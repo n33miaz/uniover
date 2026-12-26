@@ -340,6 +340,61 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ALinkOlderThanTheRemoval_StaysRefused_AfterTheAccessComesBack()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var carla = await app.PersonAsync("Carla");
+        await app.ShareAsync(alice, bruno.Login.AccessToken);
+        var (_, older) = await app.CreateLinkAsync(alice, "power");
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        using (var removed = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"members/{bruno.UserId}"), alice.Bearer))
+        {
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        await app.ShareAsync(alice, bruno.Login.AccessToken, "screen");
+
+        using (var refused = await app.AcceptAsync(bruno.Login.AccessToken, older))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Gone);
+        }
+
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "members")).Should().ContainSingle()
+            .Which.Texts("scopes").Should().Equal("control", "screen");
+        using var accepted = await app.AcceptAsync(carla.Login.AccessToken, older);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK, "the link stays valid for anybody else");
+    }
+
+    [Fact]
+    public async Task ARemovalRecordedByThePreviousVersion_StillCounts_AfterTheAccessComesBack()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, bruno.Login.AccessToken);
+        var (_, older) = await app.CreateLinkAsync(alice, "power");
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        var now = app.App.Time.GetUtcNow();
+        await using (var db = app.App.Db())
+        {
+            (await db.PcMembers.ExecuteUpdateAsync(set => set.SetProperty(m => m.RemovedAt, now), Ct)).Should().Be(1);
+            (await db.PcMembers.IgnoreQueryFilters().SingleAsync(Ct)).LastRemovedAt.Should().BeNull();
+        }
+
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        await app.ShareAsync(alice, bruno.Login.AccessToken, "screen");
+
+        using var refused = await app.AcceptAsync(bruno.Login.AccessToken, older);
+        refused.StatusCode.Should().Be(HttpStatusCode.Gone);
+        await using var after = app.App.Db();
+        (await after.PcMembers.SingleAsync(Ct)).LastRemovedAt.Should().BeCloseTo(now, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
     public async Task AMemberWhoAcceptsAnotherLink_AddsItsScopesAndLosesNone()
     {
         await using var app = await PcSharingApp.StartAsync(postgres);

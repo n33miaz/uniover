@@ -160,6 +160,55 @@ public sealed class PcSharingUnitTests
     public void TheRetentionIsNeverShorterThanTheLifeOfALink(int hours, int days, bool valid) =>
         PcSharingOptions.IsValid(new PcSharingOptions { LinkHours = hours, RetentionDays = days }).Should().Be(valid);
 
+    [Fact]
+    public void AMemberWhoWasNeverRemoved_IsAdmittedByAnyLink()
+    {
+        var member = PcMember.Create(SharedPc, User, PcMemberScopes.Control, Owner, T0.AddHours(1));
+
+        member.Admits(T0).Should().BeTrue();
+        member.Accept(PcMemberScopes.Screen, Owner, T0.AddHours(2));
+        member.Admits(T0).Should().BeTrue();
+        member.Scopes.Should().Be(PcMemberScopes.Control | PcMemberScopes.Screen);
+        member.AddedAt.Should().Be(T0.AddHours(1));
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void OnlyALinkNewerThanTheRemoval_IsAdmitted_BeforeAndAfterTheAccessComesBack(int secondsAfterRemoval, bool admitted)
+    {
+        var removedAt = T0.AddHours(1);
+        var link = removedAt.AddSeconds(secondsAfterRemoval);
+        var member = PcMember.Create(SharedPc, User, PcMemberScopes.All, Owner, T0);
+
+        member.Remove(removedAt);
+        member.Admits(link).Should().Be(admitted);
+
+        member.Accept(PcMemberScopes.Screen, Owner, removedAt.AddHours(1));
+        member.RemovedAt.Should().BeNull();
+        member.AddedAt.Should().Be(removedAt.AddHours(1));
+        member.Scopes.Should().Be(PcMemberScopes.Control | PcMemberScopes.Screen, "the access starts again with only what the new link gives");
+        member.Admits(link).Should().Be(admitted, "restoring the access does not forget the removal");
+    }
+
+    [Fact]
+    public void EachRemoval_MovesTheBoundaryForward_AndNeverBack()
+    {
+        var member = PcMember.Create(SharedPc, User, PcMemberScopes.Control, Owner, T0);
+        member.Remove(T0.AddHours(1));
+        member.Accept(PcMemberScopes.Control, Owner, T0.AddHours(2));
+        member.Remove(T0.AddHours(3));
+        member.Accept(PcMemberScopes.Control, Owner, T0.AddHours(4));
+
+        member.Admits(T0.AddHours(3)).Should().BeFalse();
+        member.Admits(T0.AddHours(3).AddTicks(1)).Should().BeTrue();
+
+        member.Remove(T0.AddHours(2));
+        member.Accept(PcMemberScopes.Control, Owner, T0.AddHours(5));
+        member.Admits(T0.AddHours(3)).Should().BeFalse("a clock that went back does not reopen an older link");
+    }
+
     private static OutboundMessage Key(string key, string action) =>
         PcMessages.KeyFor(new PcKeyRequest(key, null, null, action)) with { DeviceId = "aparelho" };
 
