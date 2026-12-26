@@ -22,6 +22,8 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters.windows_task_identity import STARTUP_APP_NAME
+
 PREFIX = "UniOver-teste-"
 MAX_AGE_SECONDS = 3600
 POWERSHELL = (
@@ -142,8 +144,12 @@ class SchedulerTasks:
         self.names.append(name)
         return name
 
-    def register(self, name: str, script: Path) -> subprocess.CompletedProcess[str]:
-        """Writes an idle script and registers a task that runs it hidden, only in 2099."""
+    def register(
+        self, name: str, script: Path, description: str = STARTUP_APP_NAME
+    ) -> subprocess.CompletedProcess[str]:
+        """Writes an idle script and registers a task that runs it hidden, only in 2099.
+
+        The description is the one the agent writes: it is what tells its tasks from the others."""
         assert name in self.names
         script.write_text("' idle\n", encoding="ascii")
         quoted = str(script).replace("'", "''")
@@ -152,7 +158,7 @@ class SchedulerTasks:
             f"-Argument '//B //Nologo \"{quoted}\"';"
             "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
             "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK "
-            "-Action $a -Trigger $t -Force | Out-Null",
+            f"-Action $a -Trigger $t -Description '{description}' -Force | Out-Null",
             task=name,
         )
 

@@ -27,10 +27,22 @@ pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Win
 SHA = "c" * 40
 FUNCTIONS = (
     "Set-Layout",
+    "Read-WindowsStartupNames",
+    "Set-StartupNames",
+    "Set-InstalledNames",
     "Get-ExistingBase",
     "Write-InstallLog",
     "Test-InstallFolder",
     "Resolve-InstallFolder",
+    "Test-BroadAccess",
+    "Test-OpenToOthers",
+    "Get-InputAncestors",
+    "Assert-ClosedPath",
+    "Assert-FreeFolder",
+    "New-InstallAcl",
+    "Get-FolderAccounts",
+    "Get-OwnerSid",
+    "Test-OwnFolder",
     "Protect-InstallFolder",
     "Initialize-InstallFolder",
     "Get-ZipComment",
@@ -42,7 +54,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$tokens, [ref]$errors)
 foreach ($name in $env:UNIOVER_TEST_FUNCTIONS.Split(',')) {
     $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $name) }, $true)
-    Invoke-Expression $found.Extent.Text
+    if ($found) { Invoke-Expression $found.Extent.Text }
 }
 $anchor = $env:UNIOVER_TEST_ANCHOR
 $pointerFile = Join-Path $anchor 'location.txt'
@@ -256,14 +268,152 @@ def test_a_reinstall_in_a_chosen_folder_protects_it_too(short: Path) -> None:
     protected_only_for_the_owner(short, existing)
 
 
-# O instalador inteiro, com substitutos para o que e do Windows ou da internet: cada chamada fica anotada.
-WHOLE = r"""
-$log = $env:UNIOVER_TEST_CALLS
-foreach ($name in 'Get-ScheduledTask', 'Start-ScheduledTask', 'Stop-ScheduledTask', 'Register-ScheduledTask',
-    'Unregister-ScheduledTask', 'Get-CimInstance', 'Start-Process', 'Invoke-WebRequest', 'Invoke-RestMethod', 'uv', 'winget') {
-    Set-Item -Path "function:$name" -Value ([scriptblock]::Create("Add-Content -LiteralPath '$log' -Value '$name'; throw 'ensaio'"))
+RECORD_BIRTH = """
+$real = ${function:Protect-InstallFolder}
+function Protect-InstallFolder([string]$Path) {
+    # As the folder is before anything closes it.
+    $script:born = [string](Get-Acl -LiteralPath $Path).AreAccessRulesProtected
+    & $real $Path
 }
+Initialize-InstallFolder
+$parent = [string](Get-Acl -LiteralPath (Split-Path -Parent $base)).AreAccessRulesProtected
+Out-Result ($script:born + '|' + $parent)
+"""
+
+
+def test_a_new_folder_and_the_missing_ones_above_it_are_born_closed(short: Path) -> None:
+    done, out = run(short, RECORD_BIRTH, install_dir=str(short / "Nova"))
+    assert done.returncode == 0, done.stderr
+    assert result(out) == "True|True"
+    protected_only_for_the_owner(short, short / "Nova" / "UniOver")
+
+
+ATTEMPT = """
+try { Initialize-InstallFolder; Out-Result 'seguiu' } catch { Out-Result $_.Exception.Message }
+"""
+
+
+def refused(short: Path, body: str, chosen: Path) -> str:
+    """What the person reads; a refusal never leaves a pointer or a file behind."""
+    done, out = run(short, body, install_dir=str(chosen))
+    assert done.returncode == 0, done.stderr
+    assert not (short / "fixa" / "location.txt").exists()
+    assert not (chosen / "UniOver" / ".escrita").exists()
+    return result(out)
+
+
+def test_a_folder_with_files_is_refused_and_stays_as_it_was(short: Path) -> None:
+    final = short / "Escolhida" / "UniOver"
+    final.mkdir(parents=True)
+    (final / "foto.txt").write_text("minha", encoding="ascii")
+    assert "ja tem arquivos" in refused(short, ATTEMPT, final.parent)
+    assert [item.name for item in final.iterdir()] == ["foto.txt"]
+    done, out = run(short, ACL_REPORT, path=str(final))
+    assert done.returncode == 0, done.stderr
+    assert result(out).startswith("False|")
+
+
+def test_what_appears_in_the_folder_before_it_is_closed_refuses_it(short: Path) -> None:
+    body = """
+$real = ${function:Protect-InstallFolder}
+function Protect-InstallFolder([string]$Path) {
+    New-Item -ItemType Directory -Path (Join-Path $Path 'app') | Out-Null
+    & $real $Path
+}
+"""
+    assert "ja tem arquivos" in refused(short, body + ATTEMPT, short / "Escolhida")
+
+
+def test_an_empty_folder_of_this_account_is_accepted_and_closed(short: Path) -> None:
+    final = short / "Escolhida" / "UniOver"
+    final.mkdir(parents=True)
+    done, out = run(short, ATTEMPT, install_dir=str(final.parent))
+    assert done.returncode == 0, done.stderr
+    assert result(out) == "seguiu"
+    protected_only_for_the_owner(short, final)
+
+
+def test_an_empty_folder_of_another_account_is_refused(short: Path) -> None:
+    final = short / "Escolhida" / "UniOver"
+    final.mkdir(parents=True)
+    body = f"$env:UNIOVER_TEST_EXISTING = '{final}'\n" + FOREIGN_OWNER + ATTEMPT
+    assert refused(short, body, final.parent) == OTHER_ACCOUNT
+
+
+OPEN_FOLDER = """
+$folder = Get-Item -LiteralPath $env:UNIOVER_TEST_PATH
+$acl = $folder.GetAccessControl('Access')
+$everyone = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-11'
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($everyone, 'Modify', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+$folder.SetAccessControl($acl)
+"""
+
+
+@pytest.mark.parametrize("kind", ["open", "link"])
+def test_a_folder_below_one_that_others_can_exchange_is_refused(short: Path, kind: str) -> None:
+    above = short / "Programas"
+    above.mkdir()
+    prepare = OPEN_FOLDER
+    if kind == "link":
+        (short / "alvo").mkdir()
+        above.rmdir()
+        prepare = (
+            f"New-Item -ItemType Junction -Path '{above}' -Target '{short / 'alvo'}' | Out-Null"
+        )
+    prepare = prepare.replace("$env:UNIOVER_TEST_PATH", f"'{above}'")
+    said = refused(short, prepare + ATTEMPT, above / "Nova")
+    assert "dentro do seu usuario ou direto na raiz de outro disco" in said
+    assert list(above.iterdir()) == []
+
+
+# What Windows gives to the root of a second disk, and what each folder made in it inherits.
+SECOND_DISK = "O:BAG:SYD:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;;0x1301bf;;;AU)(A;OICIIO;SDGXGWGR;;;AU)(A;OICI;0x1200a9;;;BU)"
+
+
+@pytest.mark.parametrize(
+    ("sddl", "path", "accepted"),
+    [
+        (SECOND_DISK, "{root}UniOver", True),
+        (SECOND_DISK, "{root}Windows\\UniOver", False),
+        (SECOND_DISK + "(A;;0x40;;;AU)", "{root}UniOver", False),
+        (SECOND_DISK + "(A;;WD;;;AU)", "{root}UniOver", False),
+        (SECOND_DISK + "(A;;WO;;;AU)", "{root}UniOver", False),
+        (SECOND_DISK.replace("O:BA", "O:S-1-5-21-1-2-3-1001"), "{root}UniOver", False),
+    ],
+    ids=["root", "below", "delete-children", "permissions", "owner-right", "owner"],
+)
+def test_the_root_of_a_disk_only_counts_what_replaces_a_folder_in_it(
+    short: Path, sddl: str, path: str, accepted: bool
+) -> None:
+    body = f"""
+function Get-Acl {{
+    param($LiteralPath)
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('{sddl}')
+    return $acl
+}}
+try {{ Assert-ClosedPath $env:UNIOVER_TEST_PATH; Out-Result 'True' }} catch {{ Out-Result 'False' }}
+"""
+    root = Path(os.environ["SystemRoot"]).anchor
+    done, out = run(short, body, path=path.format(root=root))
+    assert done.returncode == 0, done.stderr
+    assert result(out) == str(accepted)
+
+
+def test_a_reinstall_below_an_open_folder_goes_on_and_says_so_in_the_log(short: Path) -> None:
+    existing = short / "Antiga" / "UniOver"
+    existing.mkdir(parents=True)
+    prepare = OPEN_FOLDER.replace("$env:UNIOVER_TEST_PATH", f"'{existing.parent}'")
+    body = prepare + "Set-Layout $existingBase\n" + ATTEMPT
+    done, out = run(short, body, existing=existing)
+    assert done.returncode == 0, done.stderr
+    assert result(out) == "seguiu"
+    log = (existing / "logs" / "instalacao.log").read_text(encoding="utf-8")
+    assert log.count("aberta a outras contas") == 1
+
+
 # A pasta do ponteiro com outro dono: mudar o dono de verdade pede administrador.
+FOREIGN_OWNER = r"""
 function Get-Item {
     param([string]$LiteralPath, [switch]$Force)
     $item = Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
@@ -274,11 +424,21 @@ function Get-Item {
         return $acl
     }
 }
-$splat = @{ NoBrowser = $true; Package = $env:UNIOVER_TEST_PACKAGE; Commit = ('c' * 40); NetworkAttempts = 1 }
+"""
+
+# O instalador inteiro, com substitutos para o que e do Windows ou da internet: cada chamada fica anotada.
+WHOLE = r"""
+$log = $env:UNIOVER_TEST_CALLS
+foreach ($name in 'Get-ScheduledTask', 'Start-ScheduledTask', 'Stop-ScheduledTask', 'Register-ScheduledTask',
+    'Unregister-ScheduledTask', 'Get-CimInstance', 'Start-Process', 'Invoke-WebRequest', 'Invoke-RestMethod', 'uv', 'winget') {
+    Set-Item -Path "function:$name" -Value ([scriptblock]::Create("Add-Content -LiteralPath '$log' -Value '$name'; throw 'ensaio'"))
+}
+@OWNER@
+$splat = @{ NoBrowser = $true; InstallDir = 'C:\asked'; Package = $env:UNIOVER_TEST_PACKAGE; Commit = ('c' * 40); NetworkAttempts = 1 }
 if ($env:UNIOVER_TEST_MODE -eq 'manual') { $splat['TvHost'] = '192.0.2.1' }
 try { & $env:UNIOVER_TEST_INSTALLER @splat } catch { Write-Host ('Falha: ' + $_.Exception.Message); exit 1 }
 exit $LASTEXITCODE
-"""
+""".replace("@OWNER@", FOREIGN_OWNER)
 OTHER_ACCOUNT = "Essa pasta pertence a outra conta deste computador. Escolha outra."
 
 
@@ -292,7 +452,10 @@ def test_a_reinstall_stops_when_the_folder_belongs_to_another_account(
     script = existing / "app" / "tools" / "run-agent.ps1"
     script.parent.mkdir(parents=True)
     script.write_text("exit 0", encoding="ascii")
-    anchor.mkdir(parents=True)
+    # An older copy in the fixed folder: its task opens the folder of the pointer.
+    old = anchor / "app" / "tools" / "run-agent.ps1"
+    old.parent.mkdir(parents=True)
+    old.write_text("exit 0", encoding="ascii")
     (anchor / "location.txt").write_text(str(existing), encoding="utf-8")
     wrapper, calls = short / "inteiro.ps1", short / "chamadas.txt"
     wrapper.write_text(WHOLE, encoding="ascii")
@@ -320,10 +483,64 @@ def test_a_reinstall_stops_when_the_folder_belongs_to_another_account(
     assert OTHER_ACCOUNT in done.stdout
     assert OTHER_ACCOUNT in (anchor / "logs" / "instalacao.log").read_text(encoding="utf-8")
     left = {item.relative_to(existing).as_posix() for item in existing.rglob("*") if item.is_file()}
-    page = {"web/conectar.html"} if mode == "automatic" else set()
-    assert left == {"app/tools/run-agent.ps1"} | page
-    if page:  # a janela do instalador le esta pagina, na pasta do ponteiro
-        assert OTHER_ACCOUNT in (existing / "web" / "conectar.html").read_text(encoding="utf-8")
+    assert left == {"app/tools/run-agent.ps1"}
+    if mode == "automatic":
+        assert OTHER_ACCOUNT in (anchor / "web" / "conectar.html").read_text(encoding="utf-8")
+
+
+REMOVAL = r"""
+$log = $env:UNIOVER_TEST_CALLS
+foreach ($name in 'Get-ScheduledTask', 'Stop-ScheduledTask', 'Unregister-ScheduledTask') {
+    Set-Item -Path "function:$name" -Value ([scriptblock]::Create("param(`$TaskName) Add-Content -LiteralPath '$log' -Value `$TaskName"))
+}
+foreach ($name in 'Get-CimInstance', 'Get-Service', 'Get-NetFirewallRule') { Set-Item -Path "function:$name" -Value { } }
+@OWNER@
+& $env:UNIOVER_TEST_INSTALLER -Uninstall
+exit $LASTEXITCODE
+"""
+
+
+@pytest.mark.parametrize("owned", [True, False])
+def test_the_removal_reads_and_changes_only_a_folder_of_this_account(
+    short: Path, owned: bool
+) -> None:
+    anchor, existing = short / "l" / "UniOver", short / "Antiga" / "UniOver"
+    (existing / "app" / "tools").mkdir(parents=True)
+    (existing / "app" / "tools" / "windows-startup.json").write_text(
+        '{"scheduled_task_name": "Backup"}', encoding="ascii"
+    )
+    (existing / "runtime").mkdir()
+    (existing / "runtime" / "launcher-task").write_text("wscript|Notes", encoding="ascii")
+    fallback = existing / "run-agent.fallback.ps1"
+    fallback.write_text("exit 0", encoding="ascii")
+    anchor.mkdir(parents=True)
+    (anchor / "location.txt").write_text(str(existing), encoding="utf-8")
+    wrapper, calls = short / "remocao.ps1", short / "chamadas.txt"
+    wrapper.write_text(REMOVAL.replace("@OWNER@", "" if owned else FOREIGN_OWNER), encoding="ascii")
+    inherited = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    done = subprocess.run(  # noqa: S603 - Windows PowerShell do sistema e script do próprio teste
+        [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=inherited
+        | {
+            "LOCALAPPDATA": str(short / "l"),
+            "APPDATA": str(short / "r"),
+            "UNIOVER_TEST_INSTALLER": str(INSTALLER),
+            "UNIOVER_TEST_EXISTING": str(existing),
+            "UNIOVER_TEST_CALLS": str(calls),
+        },
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    asked = set(calls.read_text(encoding="utf-8").splitlines())
+    assert "uniover" in {name.lower() for name in asked}
+    assert ({"Backup", "Notes"} <= asked) is owned
+    assert (not asked & {"Backup", "Notes"}) is not owned
+    assert fallback.exists() is not owned
+    assert f"ficaram em {existing}" in done.stdout
 
 
 def test_any_failure_to_protect_the_existing_folder_stops_the_reinstall(short: Path) -> None:

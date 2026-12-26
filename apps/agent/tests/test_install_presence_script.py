@@ -69,6 +69,10 @@ function Register-PresenceService([string]$Python) { $Calls.Add('register') }
 function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
     $granted = $Rules | ForEach-Object { $_.IdentityReference.Value + '=' + $_.FileSystemRights }
     $Calls.Add('acl:' + $Path + '|' + ($granted -join ';'))
+    # A dos scripts e conferida logo depois: vale de verdade, com a conta do teste no lugar do dono.
+    if (-not $Path.EndsWith('\app\tools')) { return }
+    $me = New-Rule ([Security.Principal.WindowsIdentity]::GetCurrent().User) 'FullControl'
+    (Get-Item -LiteralPath $Path).SetAccessControl((New-ProtectedAcl ($Rules + $me)))
 }
 function Start-PresenceService {
     $Calls.Add('start-new')
@@ -407,6 +411,16 @@ def test_a_successful_reinstall_drops_the_previous_copy_without_following_links(
     assert not (layout.data / "token.bin.previous").exists()
     assert read(victim) == "nao apagar"
     assert "start-previous" not in run.calls
+
+
+def test_the_removal_script_stays_in_a_folder_only_administrators_write(layout: Layout) -> None:
+    run = run_harness(layout, HARNESS)
+    assert run.result == "ok"
+    tools = layout.program / "app" / "tools"
+    assert [path.name for path in tools.iterdir()] == [SCRIPT.name]
+    assert (tools / SCRIPT.name).read_bytes() == SCRIPT.read_bytes()
+    (acl,) = [call for call in run.calls if call.startswith(f"acl:{tools}|")]
+    assert "S-1-5-32-545=ReadAndExecute" in acl
 
 
 def test_a_leftover_from_an_interrupted_run_does_not_block_the_reinstall(layout: Layout) -> None:

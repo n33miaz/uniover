@@ -618,7 +618,8 @@ def test_the_task_carries_the_startup_label_task_manager_shows(
     def description() -> str:
         return powershell(f"(Get-ScheduledTask -TaskName '{name}').Description").stdout.strip()
 
-    registered = scheduler_tasks.register(name, tmp_path / "old.vbs")
+    # Older versions wrote no description: the task is ours because it opens the launcher.
+    registered = scheduler_tasks.register(name, root / "launcher.vbs", description="")
     assert registered.returncode == 0, registered.stderr or registered.stdout
     assert description() == ""
 

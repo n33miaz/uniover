@@ -39,11 +39,11 @@ function Say([string]$Message) {
     try { Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format 's') + ' ' + $Message) -Encoding UTF8 } catch { }
 }
 
-function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind, [string]$Path) {
+function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind, [string]$Path, [string]$Notice) {
     # Devolve 6 (Sim), 7 (Nao) ou 1 (OK). Com -NoDialogs nada aparece: o texto sai na saida padrao.
     # $Path entra no lugar de {caminho} depois das trocas: um \n ou \u dentro do caminho nao e quebra nem caractere.
     $title = Expand-Text 'Desinstalar o UniOver'
-    $body = (Expand-Text $Text).Replace('{caminho}', $Path)
+    $body = (Expand-Text $Text).Replace('{caminho}', $Path) + $Notice
     if ($NoDialogs) {
         Write-Host ($Kind + ': ' + $body)
         if ($Kind -eq 'PERGUNTA') { if ($DeclineQuestion) { return 7 } else { return 6 } }
@@ -307,84 +307,122 @@ function Get-CredentialService([string]$Base, [string]$Default) {
     return $Default
 }
 
-function Get-AgentPython([string]$Base) {
-    # O Python da versao em uso, como o supervisor escolhe: a do ponteiro runtime\current.json (atualizacao sem queda,
-    # `runtime\venv-<sha>`), a anterior dele, e por fim o layout de sempre `runtime\venv`. Caminhos do ponteiro sao
-    # relativos e ficam dentro da instalacao. Nulo se nenhuma versao estiver inteira.
-    $slots = @()
-    try {
-        $file = Join-Path $Base 'runtime\current.json'
-        if ((Get-Item -LiteralPath $file -ErrorAction Stop).Length -le 4096) {
-            $pointer = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
-            foreach ($name in @('current', 'previous')) {
-                $slot = $pointer.$name
-                if ($null -ne $slot) { $slots += , @([string]$slot.app, [string]$slot.venv) }
-            }
+function Get-OwnTask([string[]]$Names, [string]$Anchor) {
+    # As tarefas nossas com estes nomes: na raiz do Agendador e com um sinal do UniOver, a descricao que ele grava ou uma acao
+    # que abre o lancador na pasta fixa (as versoes antigas nao gravavam descricao). O nome sozinho nao prova nada: parar,
+    # mudar e remover passam por aqui. (O mesmo texto no instalador e no desinstalador.)
+    foreach ($name in $Names | Sort-Object -Unique) {
+        Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue | Where-Object {
+            $_.Description -ieq 'uniover' -or @($_.Actions | Where-Object {
+                $program = [Environment]::ExpandEnvironmentVariables([string]$_.Execute).Trim('"')
+                # Uma versao antiga gravou a variavel como o PowerShell a escreve.
+                $words = [Environment]::ExpandEnvironmentVariables(([string]$_.Arguments).Replace('$env:LOCALAPPDATA', '%LOCALAPPDATA%'))
+                Test-OwnProcess ([pscustomobject]@{ ExecutablePath = $program; CommandLine = '"' + $program + '" ' + $words }) $Anchor
+            }).Count -gt 0
         }
-    } catch { }
-    $slots += , @('app', 'runtime\venv')
-    foreach ($slot in $slots) {
-        $paths = @()
-        foreach ($relative in $slot) {
-            $full = Resolve-InsideRoot $relative $Base
-            if (-not $full) { break }
-            $paths += $full
-        }
-        if ($paths.Count -ne 2) { continue }
-        $python = Join-Path $paths[1] 'Scripts\python.exe'
-        if ((Test-Path -LiteralPath (Join-Path $paths[0] 'pyproject.toml')) -and (Test-Path -LiteralPath $python)) { return @{ Python = $python; App = $paths[0] } }
     }
-    return $null
 }
 
-function Remove-SecureDesktopService([string]$Base) {
-    # O servico do desktop seguro (ADR 0036) e do sistema: tira-lo pede administrador uma vez. Quem pede e o proprio
-    # agente (`secure-desktop uninstall`), que confere o script antes do UAC. Recusado, sem dialogos ou sem o agente, o
-    # resto da desinstalacao segue e o servico fica; `uniover-agent secure-desktop uninstall` tira depois.
-    if (-not (Get-Service -Name 'UniOverDesktop' -ErrorAction SilentlyContinue)) { return }
-    if ($NoDialogs) { Say 'Servico da tela de bloqueio mantido: remover pede o UAC (rode uniover-agent secure-desktop uninstall).'; return }
-    $agent = Get-AgentPython $Base
-    if (-not $agent) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
-    $previousApp = $env:UNIOVER_APP_DIR
-    try {
-        # O script de instalacao vem da mesma versao do Python escolhido, mesmo que o ponteiro aponte outra.
-        $env:UNIOVER_APP_DIR = $agent.App
-        & $agent.Python -I -m uniover_agent.main secure-desktop uninstall | Out-Null
-        $code = $LASTEXITCODE
-    } catch {
-        $code = -1
-    } finally {
-        $env:UNIOVER_APP_DIR = $previousApp
-    }
-    if ($code -eq 0) { Say 'Servico da tela de bloqueio removido.' }
-    elseif ($code -eq 9) { Say 'Servico da tela de bloqueio mantido: permissao recusada.' }
-    else { Say "Servico da tela de bloqueio mantido (codigo $code)." }
+function Get-OwnerSid([string]$Path) {
+    return (Get-Item -LiteralPath $Path -Force).GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 }
 
-function Remove-FirewallRules {
-    # Tira do Firewall do Windows a regra do canal direto desta conta e a da descoberta da TV. Esta ultima e do computador:
-    # fica enquanto outra conta ainda tiver a sua regra do canal direto. Pede administrador uma vez, so se ha o que tirar;
-    # recusado, o resto da remocao segue. Devolve uma frase, ou nada. (O mesmo texto no instalador e no desinstalador.)
+function Test-AdministratorsPath([string]$Path, [string]$Root) {
+    # Nada no caminho e um link e, abaixo de $Root, tudo pertence aos Administradores ou ao SYSTEM. O que falta ou nao pode
+    # ser lido e recusado.
+    try {
+        for ($level = $Path; $level; $level = [System.IO.Path]::GetDirectoryName($level)) {
+            if ([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+            if ((Test-InsideRoot $level $Root) -and @('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-OwnerSid $level)) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+
+function Get-ServiceScript([string]$Service, [string]$Programs = [Environment]::GetFolderPath('ProgramFiles')) {
+    # O script que remove o servico, na copia em que so administradores gravam. A copia da tela de bloqueio tambem traz o da
+    # presenca. Nada se nenhuma copia puder ser usada.
+    $places = @(, @('desktop', @('install-desktop.ps1', 'install-presence.ps1')))
+    if ($Service -eq 'UniOverPresence') { $places = @(@('presence', @('install-presence.ps1')), @('desktop', @('install-presence.ps1'))) }
+    foreach ($place in $places) {
+        $files = @($place[1] | ForEach-Object { $Programs + '\UniOver\' + $place[0] + '\app\tools\' + $_ })
+        if (@($files | Where-Object { -not (Test-AdministratorsPath $_ $Programs) }).Count -eq 0) { return $files[0] }
+    }
+    return ''
+}
+
+function Remove-SystemParts([switch]$NoPrompt) {
+    # O que e do computador sai num unico pedido de administrador: os servicos da presenca e da tela de bloqueio, a regra do
+    # canal direto desta conta e a da descoberta da TV. Os servicos e esta ultima ficam enquanto outra conta ainda tiver a sua
+    # regra do canal direto. Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como
+    # tira-los e se e outra conta que os usa. (O mesmo texto no instalador e no desinstalador.)
     $shared = 'UniOver-SSDP-In'
     $prefix = 'UniOver-Direct-UDP-In-'
     $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false }
+    $bits = [ordered]@{ UniOverPresence = 1; UniOverDesktop = 2 }
+    $installed = { @($bits.Keys | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue }) }
+    $services = @(& $installed)
+    $leaving = @()
+    $gone = @()
+    if ($NoPrompt -and $services.Count -eq 0) { return $result }
     try {
         $present = @(Get-NetFirewallRule -Name @($shared, ($prefix + '*')) -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
         $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
         $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
-        if ($leaving.Count -eq 0) { return }
-        # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
-        $command = @'
+        $result.InUse = $services.Count -gt 0 -and $others.Count -gt 0
+        # A presenca sai primeiro: ela pode depender da copia da tela de bloqueio.
+        $steps = [ordered]@{}
+        if (-not $result.InUse) {
+            foreach ($service in $services) {
+                $script = Get-ServiceScript $service
+                if ($script) { $steps[$service] = $script }
+            }
+        }
+        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0)) {
+            # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1). A
+            # saida 8 diz que ele chegou ao fim; somam-se 1 (presenca), 2 (tela de bloqueio) e 4 (Firewall) do que falhou.
+            $command = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
-try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch { exit 4 }
-'@.Replace('__RULES__', ($leaving -join "','"))
-        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
-        $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
-        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
-        if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
-        return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')
+$code = 8
+foreach ($step in @(__STEPS__)) {
+    $bit, $script = $step -split '\|', 2
+    $global:LASTEXITCODE = 1
+    try { & $script -Action uninstall | Out-Null } catch { }
+    if ($LASTEXITCODE -ne 0) { $code += [int]$bit }
+}
+$rules = @(__RULES__)
+try { if ($rules) { Remove-NetFirewallRule -Name $rules -ErrorAction Stop } } catch { $code += 4 }
+exit $code
+'@
+            $quoted = @($steps.Keys | ForEach-Object { "'" + $bits[$_] + '|' + $steps[$_].Replace("'", "''") + "'" })
+            $command = $command.Replace('__STEPS__', ($quoted -join ','))
+            $command = $command.Replace('__RULES__', (@($leaving | ForEach-Object { "'$_'" }) -join ','))
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+            $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+            $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
+            $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
+            # Fora da soma (processo encerrado no meio), nada esta provado: conta como falha de tudo.
+            $failed = if ($code -ge 8 -and $code -le 15) { $code - 8 } else { 7 }
+            foreach ($service in $steps.Keys) {
+                if (-not ($failed -band $bits[$service])) { $gone += $service }
+                else { $result.Lines += "A remocao de $service falhou; o motivo fica no registro dela, em ProgramData\UniOver." }
+            }
+            if ($gone.Count -gt 0) { $result.Lines += 'Servicos do UniOver removidos: ' + ($gone -join ', ') + '.' }
+            if ($leaving.Count -gt 0) {
+                $result.Lines += $(if ($failed -band 4) { "Regras do Firewall mantidas (codigo $code)." } else { 'Regras do UniOver removidas do Firewall do Windows.' })
+            }
+        }
     }
-    catch { return ('Regras do Firewall mantidas: ' + $_.Exception.Message) }
+    catch { $result.Lines += 'Regras do Firewall e servicos do UniOver mantidos: ' + $_.Exception.Message }
+    # Um servico que o passo removeu pode ainda aparecer ate o Windows soltar o registro dele.
+    $result.Services = @(& $installed | Where-Object { $gone -notcontains $_ })
+    $result.Command = @($result.Services | ForEach-Object {
+        $script = Get-ServiceScript $_
+        if ($script) { 'powershell -ExecutionPolicy Bypass -File "' + $script + '" -Action uninstall' } else { "sc.exe delete $_" }
+    }) -join '; '
+    if ($result.Services.Count -gt 0) { $result.Lines += 'Servicos do UniOver mantidos: ' + ($result.Services -join ', ') + '.' }
+    return $result
 }
 
 function Get-OwnedItemPattern {
@@ -458,7 +496,7 @@ function Remove-AgentCredentials([string]$Service) {
 
 function Invoke-Uninstall {
     # Sim/Nao (0x4), icone de pergunta (0x20), botao padrao Nao (0x100), em primeiro plano e por cima (0x50000).
-    $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos. O Windows pode pedir permiss\u00e3o para tirar as regras do Firewall.' 0x50124 'PERGUNTA'
+    $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos. O Windows pode pedir permiss\u00e3o para tirar os servi\u00e7os e as regras do Firewall.' 0x50124 'PERGUNTA'
     if ($answer -ne 6) {
         Say 'Remocao cancelada pela pessoa, nada foi apagado.'
         return 3
@@ -499,25 +537,20 @@ function Invoke-Uninstall {
     $trusted = if ($keepFolder) { $anchor } else { $base }
     $names = Get-StartupNames $trusted
     # Os nomes de hoje e os antigos; `uniover` tambem acha `UniOver`: para o Windows as letras nao mudam o nome.
-    $taskNames = @($names.scheduled_task_name, 'uniover', 'UniOver agente', 'UniOver Agent') | Select-Object -Unique
-    foreach ($task in $taskNames) {
-        if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
-            Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-        }
+    # A copia `-spare` e a que a troca das letras do nome pode deixar (installation.py).
+    $taskNames = @($names.scheduled_task_name, 'uniover', 'UniOver agente', 'UniOver Agent')
+    $taskNames += @($taskNames | ForEach-Object { $_ + '-spare' })
+    foreach ($task in @(Get-OwnTask $taskNames $anchor)) {
+        Stop-ScheduledTask -TaskName $task.TaskName -TaskPath '\' -ErrorAction SilentlyContinue
     }
     Stop-InstalledProcesses $base
     # O lancador e o uniover.exe ficam na pasta fixa mesmo quando os dados estao em outra.
     if ($anchor -ine $base) { Stop-InstalledProcesses $anchor }
-    Remove-SecureDesktopService $trusted
     if ($NoDialogs) { Say 'Regras do UniOver no Firewall, se houver, mantidas: remover pede o UAC.' }
-    else {
-        $firewall = Remove-FirewallRules
-        if ($firewall) { Say $firewall }
-    }
-    foreach ($task in $taskNames) {
-        if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
-            Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-        }
+    $system = Remove-SystemParts -NoPrompt:$NoDialogs
+    foreach ($line in $system.Lines) { Say $line }
+    foreach ($task in @(Get-OwnTask $taskNames $anchor)) {
+        Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue
     }
     $labels = @($names.startup_app_name, 'uniover', 'UniOver Agente', 'UniOver agente', 'UniOver Agent')
     try { $labels += [System.IO.File]::ReadAllText((Join-Path $trusted 'runtime\startup-label.txt'), [System.Text.Encoding]::UTF8).Trim() } catch { }
@@ -543,13 +576,21 @@ function Invoke-Uninstall {
         }
         if (-not $keepFolder) { Say "Configuracao e pareamento mantidos em $base. Rode com -ForceRemoveFolder para apagar tambem." }
     }
+    $notice = ''
+    if ($system.Services) {
+        $notice = Expand-Text ('\n\nO servi\u00e7o ' + ($system.Services -join ' e ') + ' ficou no Windows')
+        if ($system.InUse) { $notice += ': outra conta deste computador ainda usa o UniOver.' }
+        else { $notice += '; para tirar, abra o PowerShell como administrador e rode: ' + $system.Command }
+    }
     if ($keepFolder -and $base -ine $anchor) {
         Say "O UniOver foi desinstalado. Pasta mantida no disco: $base"
-        [void](Show-Box 'O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela.' 0x50040 'AVISO' $base)
+        [void](Show-Box 'O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela.' 0x50040 'AVISO' $base $notice)
         return 0
     }
-    Say 'O UniOver foi removido deste computador.'
-    [void](Show-Box 'O UniOver foi removido deste computador.\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.' 0x50040 'AVISO')
+    # Com um servico no lugar, o aviso nao diz que tudo saiu do computador.
+    $gone = if ($notice) { 'O UniOver foi removido desta conta do Windows.' } else { 'O UniOver foi removido deste computador.' }
+    Say $gone
+    [void](Show-Box ($gone + '\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.') 0x50040 'AVISO' '' $notice)
     return 0
 }
 

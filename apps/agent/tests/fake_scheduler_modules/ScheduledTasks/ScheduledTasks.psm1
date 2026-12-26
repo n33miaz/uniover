@@ -113,8 +113,8 @@ function Register-ScheduledTask {
 }
 
 function Get-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName)
-    $all = @(Read-FakeTasks)
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
+    $all = @(Read-FakeTasks | Where-Object { -not $TaskPath -or $_.TaskPath -eq $TaskPath })
     if (-not $TaskName) { return $all }
     $found = @($all | Where-Object { $_.TaskName -like $TaskName })
     if ($found.Count -eq 0 -and -not [Management.Automation.WildcardPattern]::ContainsWildcardCharacters($TaskName)) {
@@ -125,7 +125,7 @@ function Get-ScheduledTask {
 }
 
 function Set-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName, $Action, $Trigger, $Settings, $InputObject)
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath = '\', $Action, $Trigger, $Settings, $InputObject)
     if ($null -ne $InputObject) {
         # The real Set-ScheduledTask has no -Description: the whole task object carries it.
         Assert-FakePriority $InputObject.Settings
@@ -133,7 +133,7 @@ function Set-ScheduledTask {
             $InputObject.Settings $InputObject.Principal $InputObject.State $InputObject.Description `
             $InputObject.TaskPath
     }
-    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    $task = Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop
     $new = if ($PSBoundParameters.ContainsKey('Action')) { $Action } else { $task.Actions }
     $trg = if ($PSBoundParameters.ContainsKey('Trigger')) { $Trigger } else { $task.Triggers }
     $set = if ($PSBoundParameters.ContainsKey('Settings')) { $Settings } else { $task.Settings }

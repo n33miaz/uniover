@@ -192,7 +192,7 @@ def test_a_failed_reinstall_puts_back_the_task_that_worked(
         f"$taskName = '{name}'; $previousTaskName = '{previous}'; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
         "$program = Join-Path $anchor 'uniover.exe'\n"
         "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
-        "$old = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-File old.ps1'\n"
+        "$old = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -File \"' + $launcher + '\"')\n"
         "Register-ScheduledTask -TaskName $previousTaskName -Action $old -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Force | Out-Null\n"
         "$script:started = @()\n"
         "function Start-ScheduledTask { param($TaskName, $ErrorAction) $script:started += $TaskName }\n"
@@ -216,9 +216,34 @@ def test_a_failed_reinstall_puts_back_the_task_that_worked(
     assert [line.strip() for line in done.stdout.splitlines() if line.strip()] == [previous]
     state = query_task(previous)
     assert state is not None
-    assert (state.execute, state.arguments) == ("powershell.exe", "-File old.ps1")
+    assert (state.execute, state.arguments) == (
+        "powershell.exe",
+        f'-NoProfile -File "{anchor / "launcher.ps1"}"',
+    )
     if renamed:
         assert query_task(name) == TaskState(False)
+
+
+def test_the_name_of_another_program_is_not_taken(
+    tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks
+) -> None:
+    name = scheduler_tasks.name()
+    body = (
+        f"$taskName = '{name}'; $previousTaskName = $taskName; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
+        "$program = Join-Path $anchor 'uniover.exe'\n"
+        "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
+        "$other = New-ScheduledTaskAction -Execute 'other.exe' -Argument '/x'\n"
+        "Register-ScheduledTask -TaskName $taskName -Action $other -Trigger (New-ScheduledTaskTrigger -AtLogOn) | Out-Null\n"
+        "Register-AgentTask"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
+        done = run(tmp_path, body, b"", "Register-AgentTask", "Test-AgentProgram")
+    assert done.returncode != 0
+    assert "Outro programa ja usa o nome" in done.stderr.replace("\n", "")
+    state = query_task(name)
+    assert state is not None
+    assert (state.execute, state.arguments) == ("other.exe", "/x")
 
 
 @pytest.mark.parametrize("works", [True, False])

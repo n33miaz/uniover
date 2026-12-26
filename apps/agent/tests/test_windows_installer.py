@@ -675,11 +675,21 @@ def _run_cleanup(
                 "$startupAppName = 'uniover'",
                 *(
                     [
-                        "function Set-StartupNames {}",
+                        "function Test-OwnFolder { $true }",
+                        "function Set-InstalledNames {}",
                         "function Stop-Agent {}",
+                        "function Get-ScheduledTask { param($TaskName) [pscustomobject]"
+                        "@{ TaskName = $TaskName; Description = 'uniover' } }",
+                        "foreach ($name in 'Get-OwnTask', 'Get-InstalledTasks') {",
+                        "    $search = $ast.Find({ param($node) "
+                        "($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) "
+                        "-and ($node.Name -eq $name) }, $true)",
+                        "    Invoke-Expression $search.Extent.Text",
+                        "}",
+                        "$anchor = $base",
                         "function Unregister-ScheduledTask { param($TaskName) $TaskName }",
                         "$taskName = 'uniover'; $previousTaskName = 'UniOver agente'",
-                        "function Remove-FirewallRules {}",
+                        "function Remove-SystemParts { @{ Lines = @(); Services = @() } }",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
                         "$program = Join-Path $base 'uniover.exe'",
@@ -717,7 +727,7 @@ def _run_cleanup(
     if uninstall:
         # A tarefa sai com o nome de hoje e com os antigos; as letras não mudam o nome.
         gone = {line.lower() for line in result.stdout.splitlines()}
-        assert {"uniover", "uniover agente", "uniover agent"} <= gone
+        assert {"uniover", "uniover agente", "uniover agent", "uniover-spare"} <= gone
     return programs
 
 
