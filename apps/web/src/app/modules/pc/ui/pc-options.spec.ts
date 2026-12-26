@@ -162,6 +162,23 @@ describe('PcOptions keyboard', () => {
     expect(press(options(root)[0], key).defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(options(root)[0]);
   });
+
+  it.each(['altKey', 'ctrlKey', 'metaKey'])(
+    'leaves an arrow with %s to the browser',
+    (modifier) => {
+      const { root } = setup(status({ pcs: THREE }));
+      options(root)[0].focus();
+      const event = new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      options(root)[0].dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(options(root)[0]);
+    },
+  );
 });
 
 describe('PcOptions choice', () => {
