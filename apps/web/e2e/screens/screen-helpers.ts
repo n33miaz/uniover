@@ -2,16 +2,44 @@ import AxeBuilder from '@axe-core/playwright';
 import { Locator, Page } from '@playwright/test';
 import { expect } from '../fixtures';
 
-/** Espera as animações de entrada terminarem para o print e o axe verem a tela parada. */
+/** Espera as animações com fim que existem agora e diz quais eram. As que nunca terminam ficam de fora. */
+const finishAnimations = (page: Page) =>
+  page.evaluate(async () => {
+    const moving = document
+      .getAnimations()
+      .filter(
+        (a) => a.playState !== 'finished' && a.effect?.getComputedTiming().iterations !== Infinity,
+      );
+    await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    return moving.map((a) =>
+      a instanceof CSSAnimation
+        ? a.animationName
+        : a instanceof CSSTransition
+          ? a.transitionProperty
+          : a.id,
+    );
+  });
+
+/** Quanto tempo `settle` aceita que animações com fim continuem começando, em milissegundos. */
+const SETTLE_LIMIT = 10_000;
+
+/**
+ * Espera a tela parar, para o print e o axe: termina o que já se mexe, deixa a página desenhar e repete
+ * até não achar animação com fim. Assim entra na espera também a que só começa depois do desenho ou do fim de outra.
+ */
 export async function settle(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
+  const limit = Date.now() + SETTLE_LIMIT;
+  await finishAnimations(page);
+  for (;;) {
+    await afterFrames(page);
+    const names = await finishAnimations(page);
+    if (names.length === 0) return;
+    if (Date.now() > limit) {
+      throw new Error(
+        `a tela não parou em ${SETTLE_LIMIT / 1000} s: ainda começam animações (${names.join(', ')})`,
+      );
+    }
+  }
 }
 
 /**

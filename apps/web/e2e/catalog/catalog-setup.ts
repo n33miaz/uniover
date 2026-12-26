@@ -84,7 +84,6 @@ export const TV_ONLY: readonly string[] = TV_CONTROL_ONLY;
  * (as entradas escalonadas, inclusive as que ainda estão no atraso) terminarem. Por condição: sob carga espera mais.
  */
 export async function still(page: Page): Promise<void> {
-  await afterFrames(page);
   await settle(page);
   await afterFrames(page);
 }

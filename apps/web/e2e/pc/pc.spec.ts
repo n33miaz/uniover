@@ -1530,6 +1530,21 @@ test.describe('Atalhos', () => {
     await expectNoA11yViolations(page);
   });
 
+  test('a espera pela tela parada inclui o grupo que abre quando outra animação termina', async ({
+    page,
+  }) => {
+    await openPc(page, '/pc/atalhos');
+    const group = page.locator('app-pc-fold').getByRole('button', { name: 'Sistema', exact: true });
+    await group.evaluate((button: HTMLElement) => {
+      void button.animate(null, 100).finished.then(() => button.click());
+    });
+    await settle(page);
+    const opening = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.ui-collapse'), (body) => body.getAnimations().length),
+    );
+    expect(opening).toEqual([0]);
+  });
+
   test('a folha aberta tem alvos de 44 px, cabe na janela e não tem falha de acessibilidade', async ({
     page,
   }) => {

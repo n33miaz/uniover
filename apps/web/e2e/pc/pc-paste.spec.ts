@@ -313,7 +313,6 @@ test('typing on the Screen: a message under the image is not covered by the past
   await page.locator('app-pc-screen-page .echo-paste').click();
   const notice = page.getByText('Nada copiado no celular.');
   await expect(notice).toBeVisible();
-  await afterFrames(page, 3);
   await settle(page);
   const text = (await notice.boundingBox())!;
   const paste = (await page.locator('app-pc-screen-page .echo-paste').boundingBox())!;
