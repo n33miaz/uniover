@@ -450,10 +450,13 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     expect(sent.filter((request) => /guests|guest-invites|step-up/.test(request))).toEqual([]);
     // Só a leitura pública da versão, o renovar da sessão, a própria conta, o salvar do nome, as próprias preferências da
     // Início, a consulta do próprio autenticador e a lista das próprias passkeys e sessões (a Segurança dela os mostra).
+    // Cada `goto` recarrega a página logo depois de uma renovação, quando o navegador pode ainda não ter gravado o cookie:
+    // a renovação seguinte pede antes o desafio de recuperação, que é da própria sessão.
     expect(new Set(sent.map((request) => request.replace(/^(GET|POST|PATCH|PUT) /, '')))).toEqual(
       new Set([
         '/health/version',
         '/auth/refresh',
+        '/auth/refresh/challenge',
         '/me',
         '/me/preferences',
         '/me/totp',
