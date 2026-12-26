@@ -47,6 +47,8 @@ installed over the old one. That keeps the account and the settings: the app id 
   browser of the phone. The browser downloads the file and opens the installer, as in the first installation, so the app asks
   no permission to install.
 - **An app without `build`** does not open that link. The page gives it the address to open in the browser instead.
+- **An app with the old name** (build 17806144 or lower) is covered by one screen that asks for the update in place, once the
+  site serves a higher build (ADR 0052). `"outdatedLock": false` in `apps/web/public/app-shell.json` turns the screen off.
 
 ## Saving files
 
@@ -361,7 +363,8 @@ The site serves one fixed build at `/instalar/uniover.apk`, not the rolling `app
    `uniover-app.apk.sha256`. The image build downloads the file and stops when the hash differs.
 3. In the same file, change `build` to the `versionCode` of that APK, which `aapt2 dump badging uniover-app.apk` shows. It is the
    version times 2,000 plus the run number of the workflow. The installed apps with a lower one are offered the new app, so a
-   number higher than the real one would offer it for ever.
+   number higher than the real one would offer it for ever. The first one above
+   17806144 has to be built from a commit with the name `UniOver`: it is what turns on the screen of the old installations.
 
 Never run the workflow again with a tag that `app.json` already names: it replaces the file, and the next image build stops.
 

@@ -43,7 +43,7 @@ describe('what a person sees of the product', () => {
     expect(manifests).toHaveLength(4);
     for (const path of manifests) {
       const app = JSON.parse(read(path));
-      expect([app.name, app.short_name], path).toEqual(['uniover', 'uniover']);
+      expect([app.name, app.short_name], path).toEqual(['UniOver', 'UniOver']);
       expect(app.icons, path).toEqual(icons);
     }
     const touch = (folder: string) =>
@@ -52,7 +52,7 @@ describe('what a person sees of the product', () => {
       expect(touch(folder).equals(touch('')), folder).toBe(true);
     }
     expect(read('src/index.html')).toMatch(
-      /<meta name="apple-mobile-web-app-title" content="uniover" \/>/,
+      /<meta name="apple-mobile-web-app-title" content="UniOver" \/>/,
     );
   });
 });

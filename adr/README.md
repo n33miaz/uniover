@@ -67,3 +67,4 @@ que o código é como é, sem precisar adivinhar.
 | [0049](0049-entradas-da-samsung-por-nome.md) | Entradas da TV Samsung por nome: canal local da TV primeiro, SmartThings adiado | Aceito |
 | [0050](0050-compartilhar-o-pc-por-link.md) | Compartilhar o PC por link | Proposto |
 | [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto |
+| [0052](0052-instalacao-antiga-e-substituida.md) | Uma instalação com o nome antigo é substituída antes do uso: revisão no `start_url` e build do app | Aceito |

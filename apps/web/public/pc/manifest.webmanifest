@@ -1,9 +1,9 @@
 {
   "id": "/pc/",
-  "name": "uniover",
-  "short_name": "uniover",
+  "name": "UniOver",
+  "short_name": "UniOver",
   "description": "Controle do computador pelo UniOver.",
-  "start_url": "/pc/?uniover_app=pc",
+  "start_url": "/pc/?uniover_app=pc&uniover_rev=2",
   "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/pc/manifest.webmanifest", "id": "/pc/" },

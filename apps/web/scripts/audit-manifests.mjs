@@ -1,5 +1,5 @@
 // Auditoria dos manifests por módulo: campos, escopo, ícones (existência e dimensões), apple-touch-icon sem
-// alfa, URL dos ícones com a versão do conteúdo e estabilidade de `id` e `scope` contra
+// alfa, URL dos ícones com a versão do conteúdo e estabilidade de `id`, `scope`, nome e `start_url` contra
 // scripts/manifest-ids.snapshot.json. Uma linha por violação;
 // código de saída diferente de zero se houver alguma. É chamada por `npm run audit:pwa`.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -197,6 +197,11 @@ export function auditManifests({ publicDir, snapshotFile }) {
           `id/scope não podem mudar sem ADR (snapshot: id "${saved.id}", scope "${saved.scope}"; ` +
             `manifest: id "${manifest.id}", scope "${manifest.scope}")`,
         );
+      }
+      // O nome instalado e a revisão no start_url dizem ao app se a instalação é antiga (app-revision.ts, ADR 0050).
+      for (const field of ['name', 'short_name', 'start_url']) {
+        if (saved?.[field] === undefined || saved[field] === manifest[field]) continue;
+        fail(`${field} mudou (snapshot: "${saved[field]}"; manifest: "${manifest[field]}")`);
       }
     }
   }

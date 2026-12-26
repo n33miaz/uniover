@@ -24,15 +24,19 @@ test('the shell opens the site origin over https', () => {
   assert.equal(server.allowNavigation, undefined);
 });
 
-test('the installed app is named uniover and keeps its id', () => {
+test('the installed app is named UniOver and keeps its id', () => {
   const { appId, appName } = config();
-  assert.equal(appName, 'uniover');
+  assert.equal(appName, 'UniOver');
   assert.equal(appId, 'br.uniover.app');
   const strings = read(`${main}/res/values/strings.xml`);
   const valueOf = (name) => strings.match(new RegExp(`<string name="${name}">([^<]*)</string>`))?.[1];
-  assert.equal(valueOf('app_name'), 'uniover');
-  assert.equal(valueOf('title_activity_main'), 'uniover');
+  assert.equal(valueOf('app_name'), 'UniOver');
+  assert.equal(valueOf('title_activity_main'), 'UniOver');
   assert.equal(valueOf('package_name'), 'br.uniover.app');
+  // No text of the app says the old name; addresses and ids keep it.
+  const texts = [...strings.matchAll(/<string name="(?!package_name|custom_url_scheme|asset_statements)[^>]*>([^<]*)</g)];
+  assert.ok(texts.length > 2);
+  for (const [, text] of texts) assert.doesNotMatch(text, /\buniover\b/);
 });
 
 test('webDir holds only the offline page', () => {

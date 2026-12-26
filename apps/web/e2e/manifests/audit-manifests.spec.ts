@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -238,6 +238,22 @@ test.describe('auditoria dos manifests', () => {
     const out = auditManifests(fixture);
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('id/scope não podem mudar sem ADR');
+  });
+
+  test('mudar o nome ou o start_url contra o snapshot falha, porque a trava de instalação antiga depende deles', () => {
+    const snapshot = JSON.parse(readFileSync(fixture.snapshotFile, 'utf8')) as Record<
+      string,
+      Record<string, string>
+    >;
+    snapshot['/tv/manifest.webmanifest'] = {
+      ...snapshot['/tv/manifest.webmanifest'],
+      name: 'Outro nome',
+      start_url: '/tv/?uniover_rev=99',
+    };
+    writeFile(fixture.snapshotFile, JSON.stringify(snapshot));
+    const out = auditManifests(fixture).join('\n');
+    expect(out).toContain('/tv/manifest.webmanifest: name mudou (snapshot: "Outro nome"');
+    expect(out).toContain('/tv/manifest.webmanifest: start_url mudou');
   });
 
   test('manifest novo sem snapshot e manifest do snapshot que sumiu falham', () => {
