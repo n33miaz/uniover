@@ -352,6 +352,7 @@ li p {
 
 .note {
   color: var(--a-ink2);
+  text-wrap: balance;
 }
 
 .facts li {

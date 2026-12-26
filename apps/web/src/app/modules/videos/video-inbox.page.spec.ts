@@ -78,6 +78,11 @@ describe('VideoInboxPage', () => {
     return { harness, el };
   }
 
+  function press(harness: RouterTestingHarness, el: HTMLElement, selector: string): void {
+    el.querySelector<HTMLButtonElement>(selector)!.click();
+    harness.detectChanges();
+  }
+
   const saveButton = (el: HTMLElement) =>
     el.querySelector<HTMLButtonElement>('[data-action="save-share"]');
 
@@ -100,7 +105,7 @@ describe('VideoInboxPage', () => {
   it('displays empty state when no links have been saved yet', async () => {
     const { el } = await open();
     expect(el.querySelector('.empty-state')).not.toBeNull();
-    expect(el.textContent).toContain('Nenhum link na caixa ainda');
+    expect(el.textContent).toContain('Nenhum Link na Caixa');
   });
 
   it('says the list could not be read, never that it is empty, and reads it again on request', async () => {
@@ -108,6 +113,7 @@ describe('VideoInboxPage', () => {
     vi.spyOn(inboxService, 'list').mockRejectedValueOnce(new Error('blocked'));
     const { harness, el } = await open();
     expect(el.querySelector('.empty-state')).toBeNull();
+    expect(el.querySelector('.count-badge')).toBeNull();
     const failed = el.querySelector('.load-failed')!;
     expect(failed.getAttribute('role')).toBe('alert');
     failed.querySelector('button')!.click();
@@ -116,6 +122,38 @@ describe('VideoInboxPage', () => {
       expect(el.querySelectorAll('.item-card')).toHaveLength(1);
     });
     expect(el.querySelector('.load-failed')).toBeNull();
+    expect(el.querySelector('.count-badge')?.textContent?.trim()).toBe('1');
+  });
+
+  it('shows on the closed card the uses marked with the keyboard, and once only when it is open', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    await inboxService.updateTriage('a', () => ({ clips: [{ start: 2, end: 8 }] }));
+    const { harness, el } = await open();
+    expect(el.querySelector('.clips-tag')?.textContent).toContain('1');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' }));
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.use-tag')?.textContent).toBe('Vídeo');
+    });
+    press(harness, el, '.btn-more');
+    expect(el.querySelector('.use-tag, .clips-tag')).toBeNull();
+    expect(el.querySelectorAll('.btn-action[aria-pressed="true"]')).toHaveLength(1);
+  });
+
+  it('tells how many filters are on while their menus are closed', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    expect(el.querySelector('select[aria-label^="Filtrar"]')).toBeNull();
+    press(harness, el, '.btn-filters');
+    expect(el.querySelector('.btn-filters .ui-chip')).toBeNull();
+    const platform = el.querySelector<HTMLSelectElement>('[aria-label="Filtrar por plataforma"]')!;
+    platform.value = 'tiktok';
+    platform.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    press(harness, el, '.btn-filters');
+    expect(el.querySelector('.btn-filters .ui-chip')?.textContent?.trim()).toBe('1');
+    press(harness, el, '.clear-filters');
+    expect(el.querySelector('.btn-filters .ui-chip')).toBeNull();
   });
 
   it('keeps the links on the screen while the list is read again', async () => {
@@ -172,7 +210,7 @@ describe('VideoInboxPage', () => {
     });
     await preDb.items.put(fakeItem);
 
-    const { el } = await open();
+    const { harness, el } = await open();
 
     const items = el.querySelectorAll('.item-card');
     expect(items).toHaveLength(1);
@@ -181,6 +219,7 @@ describe('VideoInboxPage', () => {
     expect(el.querySelector('.btn-open')?.getAttribute('href')).toBe(
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     );
+    press(harness, el, '.btn-more');
     expect(el.querySelector('.status-tag')?.textContent?.trim()).toBe('Apenas link');
     expect(el.querySelector('.via-tag')?.textContent?.trim()).toBe('Compartilhamento');
     const captured = new Date(fakeItem.captured_at);
@@ -248,6 +287,7 @@ describe('VideoInboxPage', () => {
   it('closes an open preview when the account changes', async () => {
     await inboxService.captureShare({ url: 'https://www.instagram.com/reel/ABC/' });
     const { harness, el } = await open();
+    press(harness, el, '.btn-more');
     el.querySelector<HTMLButtonElement>('.btn-preview')!.click();
     harness.detectChanges();
     expect(el.querySelector('app-video-player')).not.toBeNull();
@@ -663,6 +703,7 @@ describe('VideoInboxPage', () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     await inboxService.updateTriage('a', () => ({ clips: [{ start: 2, end: 8 }] }));
     const { harness, el } = await open();
+    press(harness, el, '.btn-more');
     const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
     expect(clips.getAttribute('aria-label')).toContain('v=a');
     expect(el.querySelector('.btn-action[aria-pressed]')?.getAttribute('aria-label')).toContain(
@@ -684,6 +725,7 @@ describe('VideoInboxPage', () => {
   it('previews an Instagram link with the embed badge and stores a marked clip', async () => {
     await inboxService.captureShare({ url: 'https://www.instagram.com/reel/ABC/' }, 'manual', 'a');
     const { harness, el } = await open();
+    press(harness, el, '.btn-more');
     expect(el.querySelector('app-video-player')).toBeNull();
     el.querySelector<HTMLButtonElement>('.btn-preview')!.click();
     harness.detectChanges();
@@ -707,6 +749,7 @@ describe('VideoInboxPage', () => {
   it('keeps a newer clip value typed while the save is pending', async () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     const { harness, el } = await open();
+    press(harness, el, '.btn-more');
     const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -742,6 +785,7 @@ describe('VideoInboxPage', () => {
     });
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     const { harness, el } = await open();
+    press(harness, el, '.btn-filters');
     const copy = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
       b.textContent?.includes('Copiar Decisões'),
     )!;

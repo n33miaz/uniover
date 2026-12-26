@@ -6,8 +6,12 @@
   margin-inline: auto;
 }
 
-/* O respiro do aviso mora dentro da dobra: ela abre e fecha até zero, sem um salto no fim. */
+/* O respiro do aviso mora dentro da dobra: ela abre e fecha até zero, sem um salto no fim. Ele acompanha a rolagem: a ação
+   que o causou pode estar num cartão lá embaixo. */
 .inbox-container > .ui-collapse {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + var(--space-2));
+  z-index: 3;
   margin-bottom: calc(-1 * var(--space-4));
 }
 
@@ -85,7 +89,7 @@ p {
   gap: var(--space-2);
 }
 
-.triage-controls > :is(input, textarea),
+.triage-controls > :is(input, textarea, .btn-filters, .btn-preview),
 .item-card select {
   grid-column: 1 / -1;
 }
@@ -93,6 +97,21 @@ p {
 select {
   padding-inline: var(--space-2);
   text-overflow: ellipsis;
+}
+
+/* Os respiros da dobra moram dentro dela, como no aviso; os dos lados e o de baixo dão lugar ao anel de foco. */
+.fold {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+}
+
+.fold-body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+
+.fold-body > .ui-chip {
+  justify-self: start;
 }
 
 /* O "x" de limpar do Chrome é azul. */
@@ -173,6 +192,15 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* A legenda inteira aparece com o "Mais" aberto. */
+.item-card:not(.item-card--open) :is(.item-title, .item-raw-text) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
 .item-raw-text {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -187,6 +215,34 @@ textarea {
   border-color: var(--a-accent);
   background: var(--a-accent-soft);
   color: var(--a-accent-ink);
+}
+
+/* "Copiado!" ocupa o lugar de "Copiar Link": os vizinhos não andam. */
+.btn-copy {
+  min-width: 7.5rem;
+}
+
+/* O cartão que sai esmaece e fecha o lugar dele; onde a altura automática não se anima, só esmaece. */
+.item-card.leaving {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  pointer-events: none;
+  animation: card-out var(--dur-exit) var(--ease-out) forwards;
+}
+
+@keyframes card-out {
+  to {
+    height: 0;
+    margin-bottom: calc(-1 * var(--space-3));
+    padding-block: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item-card.leaving {
+    animation: none;
+  }
 }
 
 /* Com teclado, o cartão que recebe os atalhos fica marcado. */

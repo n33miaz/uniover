@@ -590,7 +590,9 @@ describe('HomePage', () => {
     storeAll(() => false);
     const { fixture, el } = await render();
     expect(el.querySelectorAll('article.card')).toHaveLength(0);
-    expect(el.querySelector('.empty')?.textContent).toContain('Nenhum módulo na Início');
+    expect(el.querySelector('.empty')?.textContent).toContain('Nenhum Módulo na Início');
+    // The button is the way: no sentence sends the person to another one.
+    expect(el.querySelector('.empty')?.textContent).not.toContain('Use Editar');
     el.querySelector<HTMLButtonElement>('.empty-action')!.click();
     await fixture.whenStable();
     expect(el.querySelector('dialog')?.hasAttribute('open')).toBe(true);

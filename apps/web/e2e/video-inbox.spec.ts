@@ -141,6 +141,7 @@ test('previews an Instagram reel through an external link without loading Instag
   await page.goto('/videos?url=https://www.instagram.com/reel/AbCdE12345x/?igsh=tracking');
   await page.getByRole('button', { name: 'Salvar link' }).click();
   const card = page.locator('.item-card');
+  await card.getByRole('button', { name: 'Mais opções' }).click();
   const preview = card.getByRole('button', { name: 'Pré-visualizar' });
   await expect(preview).toHaveAttribute('aria-expanded', 'false');
   await preview.click();
@@ -187,6 +188,8 @@ test('triages filtered links with the keyboard and restores a discarded link', a
   await expect(decision(first)).toHaveValue('transcribe');
   await page.keyboard.press('v');
   await page.keyboard.press('x');
+  await expect(first.locator('.use-tag')).toHaveText(['Vídeo', 'Texto']);
+  await first.getByRole('button', { name: 'Mais opções' }).click();
   await expect(first.getByRole('button', { name: 'Vídeo' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -203,6 +206,7 @@ test('triages filtered links with the keyboard and restores a discarded link', a
   await expect(second).toHaveCount(0);
 
   await page.reload();
+  await page.getByRole('button', { name: 'Filtros e Decisões' }).click();
   await page.getByLabel('Filtrar por decisão').selectOption('trash');
   await expect(decision(second)).toHaveValue('trash');
   await second.focus();
@@ -224,6 +228,7 @@ test('restores pasted decision text with use flags and clip ranges', async ({ co
   await page.goto('/videos?url=https://youtu.be/clip-example');
   await page.getByRole('button', { name: 'Salvar link' }).click();
   const card = page.locator('.item-card');
+  await card.getByRole('button', { name: 'Mais opções' }).click();
   const decision = card.getByLabel('Decisão do item');
   const clips = card.getByLabel('Trechos em segundos');
   await decision.selectOption('keep');
@@ -232,6 +237,7 @@ test('restores pasted decision text with use flags and clip ranges', async ({ co
   await clips.fill('0-12.50, 20-30');
   await clips.blur();
   await expect(clips).toHaveValue('0-12.5, 20-30');
+  await page.getByRole('button', { name: 'Filtros e Decisões' }).click();
   await page.getByText('Copiar ou restaurar decisões').click();
   await page.getByRole('button', { name: 'Copiar decisões' }).click();
   const text = page.getByLabel('Decisões em texto');
@@ -256,6 +262,44 @@ test('restores pasted decision text with use flags and clip ranges', async ({ co
   await expect(clips).toHaveValue('0-12.5, 20-30');
 });
 
+test('a failure in a card far down the list is told where the person is', async ({
+  context,
+  page,
+}) => {
+  (await mockIdentityApi(context)).loggedIn = true;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    });
+  });
+  await page.goto('/videos');
+  const itens = Array.from({ length: 8 }, (_, at) => ({
+    data_utc: `2026-01-0${at + 1}T12:00:00.000000Z`,
+    url: `https://www.instagram.com/reel/AbCdE1234${at}x/`,
+    texto: 'Legenda inventada e comprida. '.repeat(20),
+    autor_original: '',
+  }));
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'links.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ schema: 'uniover.instagram-links/v1', itens })),
+  });
+  const last = page.locator('.item-card').last();
+  await expect(page.locator('.item-card')).toHaveCount(8);
+
+  // A long caption takes three lines until the person asks for the rest.
+  const title = last.locator('.item-title');
+  const cut = (await title.boundingBox())!.height;
+  expect(cut).toBeLessThan(80);
+  await last.getByRole('button', { name: 'Mais opções' }).click();
+  expect((await title.boundingBox())!.height).toBeGreaterThan(cut * 2);
+
+  await last.getByRole('button', { name: 'Copiar link' }).click();
+  const notice = page.getByRole('alert');
+  await expect(notice).toHaveText('Não foi possível copiar o link.');
+  await expect(notice).toBeInViewport({ ratio: 1 });
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the inbox and a shared text pass the touch and accessibility checks (${scheme})`, async ({
     context,
@@ -272,7 +316,9 @@ for (const scheme of ['light', 'dark'] as const) {
     const card = page.locator('.item-card');
     await expect(card).toHaveCount(1);
     await expect(page.locator('app-video-inbox-page .notice')).toBeVisible();
+    await page.getByRole('button', { name: 'Filtros e Decisões' }).click();
     await page.getByText('Copiar ou restaurar decisões').click();
+    await card.getByRole('button', { name: 'Mais opções' }).click();
     await card.getByRole('button', { name: 'Pré-visualizar' }).click();
     await card.getByRole('button', { name: 'Texto' }).click();
     await settle(page);

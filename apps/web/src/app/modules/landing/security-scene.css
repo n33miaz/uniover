@@ -477,8 +477,30 @@ svg {
 }
 
 .tech summary {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  font-weight: 650;
   cursor: pointer;
+}
+
+.tech summary::-webkit-details-marker {
+  display: none;
+}
+
+.tech summary::after {
+  width: 8px;
+  height: 8px;
+  border: solid var(--a-ink3);
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.tech [open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .tech li {
