@@ -189,7 +189,7 @@
 
 /* A série atual: o cartão onde a mão trabalha (só os campos; o título e a meta ficam acima do desenho). */
 .setcard {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3);
 }
 
 .warm {
@@ -255,8 +255,12 @@
 .calm-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: var(--space-2);
+  width: 100%;
+}
+
+.calm-actions .ui-btn {
+  flex: 1 1 auto;
 }
 
 /* A única ação principal: fixa embaixo, larga e alta. O recado de "gravado" aparece logo acima dela. */
@@ -287,6 +291,8 @@
   max-width: 40rem;
   margin-inline: auto;
   box-shadow: var(--shadow-2);
+  /* O recado passa por cima dos campos por alguns segundos: o toque vai para o botão que está embaixo. */
+  pointer-events: none;
 }
 
 /*

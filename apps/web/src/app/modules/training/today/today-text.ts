@@ -125,7 +125,7 @@ export function routineSummary(routine: {
   ];
   if (routine.minutes !== null) {
     const minutes = routine.minutes;
-    parts.push($localize`:@@training.today.minutes:cerca de ${minutes}:minutes: min`);
+    parts.push($localize`:@@training.today.minutes:cerca de ${minutes}:minutes:\u00a0min`);
   }
   return parts.join(' · ');
 }

@@ -40,6 +40,11 @@
   gap: var(--space-2);
 }
 
+/* "Tentar de Novo" cabe numa linha em 360 px. */
+.pair .ui-btn {
+  padding-inline: var(--space-2);
+}
+
 .destructive {
   border-color: color-mix(in srgb, var(--a-bad) 38%, var(--a-line));
   color: var(--a-bad-ink);

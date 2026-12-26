@@ -106,9 +106,14 @@ import { TodayGlyph } from './today-glyph';
     }
     .row-actions {
       display: flex;
-      flex-wrap: wrap;
       gap: var(--space-2);
-      padding: 0 var(--space-3) var(--space-2);
+      padding: 0 var(--space-3) var(--space-3);
+    }
+    /* As duas ações cabem lado a lado em 360 px: a lista toda aparece com menos rolagem. */
+    .row-actions .ui-btn {
+      flex: 1 1 0;
+      padding-inline: var(--space-2);
+      font-size: var(--fs-small);
     }
     .ui-tile.off {
       opacity: 0.55;

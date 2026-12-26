@@ -67,7 +67,7 @@ import { setText } from './today-text';
         </p>
       }
       @if (confirming()) {
-        <div class="ui-notice warn" role="group" [attr.aria-label]="confirmLabel">
+        <div class="ui-notice warn ui-rise" role="group" [attr.aria-label]="confirmLabel">
           <app-training-glyph name="alert" />
           <div class="confirm">
             <p i18n="@@training.edit.confirm">

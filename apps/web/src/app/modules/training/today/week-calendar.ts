@@ -193,7 +193,7 @@ export class WeekCalendar {
       : $localize`:@@training.today.calendar.goal-progress:${count}:count: de ${goal}:goal:`;
   });
   protected readonly statsReady = computed(() => this.weekWorkouts() !== null);
-  protected readonly noGoalLine = $localize`:@@training.today.calendar.goal-none:Sem meta semanal definida`;
+  protected readonly noGoalLine = $localize`:@@training.today.calendar.goal-none:Sem meta semanal`;
   protected readonly streakLine = computed(() => {
     const weeks = this.streak();
     return weeks === 0
@@ -214,7 +214,7 @@ export class WeekCalendar {
   protected readonly goalNote = computed(() => {
     const goal = this.effectiveGoal();
     return goal === null
-      ? $localize`:@@training.today.calendar.goal-none:Sem meta semanal definida`
+      ? $localize`:@@training.today.calendar.goal-none:Sem meta semanal`
       : goal === 1
         ? $localize`:@@training.today.calendar.goal-note-one:Meta semanal: 1 treino`
         : $localize`:@@training.today.calendar.goal-note:Meta semanal: ${goal}:goal: treinos`;

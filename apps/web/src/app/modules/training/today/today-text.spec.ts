@@ -138,13 +138,13 @@ describe('routineSummary', () => {
 
   it('uses the singular for one exercise and one set', () => {
     expect(routineSummary({ exercises: 1, sets: 1, minutes: 5 })).toBe(
-      '1 exercício · 1 série · cerca de 5 min',
+      '1 exercício · 1 série · cerca de 5\u00a0min',
     );
   });
 
   it('uses the plural for several', () => {
     expect(routineSummary({ exercises: 5, sets: 16, minutes: 55 })).toBe(
-      '5 exercícios · 16 séries · cerca de 55 min',
+      '5 exercícios · 16 séries · cerca de 55\u00a0min',
     );
   });
 });

@@ -65,7 +65,15 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
           >
         </section>
       } @else {
-        <p class="routine-name">{{ live.workoutName() }}</p>
+        <!-- O nome, no centro, e o "i" das novidades dividem a linha; o aviso aberto ocupa a linha de baixo. -->
+        <div class="heading">
+          <p class="routine-name" [attr.title]="live.workoutName()">{{ live.workoutName() }}</p>
+          <app-quick-tour
+            [tourId]="'training-session'"
+            [heading]="tourHeading"
+            [steps]="tourSteps"
+          />
+        </div>
 
         <details class="session-limit training-fold">
           <summary>
@@ -105,7 +113,6 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
             }
           </form>
         </details>
-        <app-quick-tour [tourId]="'training-session'" [heading]="tourHeading" [steps]="tourSteps" />
 
         @if (live.plan().entries.length > 0) {
           <div class="cards">
