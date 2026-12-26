@@ -43,11 +43,12 @@ final class RemoteChannel implements AutoCloseable {
     private String token;
     /** The keyboard on the screen: open, closed or, with {@code null}, not told by the TV. */
     private Boolean keyboard;
+    /** The TV told an error that no text has told yet. It does not say which request the error answers. */
     private boolean refusedCommand;
     private List<TvApp> apps;
     private boolean open = true;
     private Runnable whenClosed;
-    /** Used only by the thread that sends commands. */
+    /** This connection already typed. Used only by the thread that sends commands. */
     private boolean announcedText;
 
     /** {@code pin} and {@code token} are {@code null} while pairing: the TV then asks "Allow" on the screen. */
@@ -185,15 +186,22 @@ final class RemoteChannel implements AutoCloseable {
         );
     }
 
-    /** The field in focus becomes {@code text}: the channel replaces the whole field, so repeating it changes nothing. */
+    /**
+     * The field in focus becomes {@code text}: the channel replaces the whole field, so repeating it changes nothing.
+     * Only the first text of a connection waits up to {@code answerMs}: a TV silent until then may never tell.
+     */
     void text(String text, long answerMs) throws TvError {
+        boolean first = !announcedText;
+        boolean lateRefusal;
         synchronized (this) {
-            if (Boolean.FALSE.equals(keyboard)) {
-                throw new TvError(TvError.TEXT_CHANGED);
-            }
+            // Before the first text an error is of another request. Later it may refuse a text that already returned.
+            lateRefusal = refusedCommand && !first;
             refusedCommand = false;
+            if (Boolean.FALSE.equals(keyboard)) {
+                throw new TvError(lateRefusal ? TvError.UNSUPPORTED : TvError.TEXT_CHANGED);
+            }
         }
-        if (!announcedText) {
+        if (first) {
             // Some models take the text only after this.
             send("ms.channel.emit", Map.of("event", "custom.remote.textReceived", "to", "broadcast"));
             announcedText = true;
@@ -202,8 +210,9 @@ final class RemoteChannel implements AutoCloseable {
         send("ms.remote.control", Map.of("Cmd", encoded, "DataOfCmd", "base64", "TypeOfRemote", "SendInputString"));
         synchronized (this) {
             // Not every model tells about a keyboard that was open before this connection.
-            waitFor(() -> keyboard != null || refusedCommand, answerMs);
-            if (refusedCommand) {
+            waitFor(() -> keyboard != null || refusedCommand, first ? answerMs : 0);
+            if (refusedCommand || lateRefusal) {
+                refusedCommand = false;
                 throw new TvError(TvError.UNSUPPORTED);
             }
             if (keyboard == null) {
