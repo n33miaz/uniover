@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { AuditItem } from './audit-model';
 import { countAfter, describeTarget } from './audit-target';
 
@@ -80,6 +83,31 @@ describe('describeTarget, direct channel', () => {
   });
 });
 
+describe('describeTarget, keys of the TV', () => {
+  const schema = JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), '../../contracts/agent/messages/tv.key.v3.schema.json'),
+      'utf8',
+    ),
+  );
+  const keys: string[] = schema.properties.body.properties.key.enum;
+
+  it('gives every key of the contract a name of its own, never its code', () => {
+    expect(keys.length).toBeGreaterThan(40);
+    const names = keys.map((key) => describe_('tv.key', `${key}/SHORT`));
+    expect(new Set(names).size).toBe(keys.length);
+    for (const name of names) expect(name).not.toMatch(/^Tecla|_|^$/);
+    expect(describe_('tv.key', 'VOLUME_DOWN')).toBe('Diminuir Volume');
+    expect(describe_('tv.key', 'CHANNEL_UP')).toBe('Canal Acima');
+  });
+
+  it('leaves out a key it does not know instead of showing its code', () => {
+    expect(describe_('tv.key', 'NEW_KEY/SHORT')).toBeNull();
+    expect(describe_('tv.key', 'toString')).toBeNull();
+    expect(describe_('tv.key', 'NEW_KEY via=siri')).toBe('Atalho da Siri');
+  });
+});
+
 describe('describeTarget, Siri shortcut', () => {
   it('adds the shortcut to any target it can read', () => {
     expect(describe_('tv.app.launch', 'com.exemplo.app via=siri')).toBe(
@@ -94,8 +122,9 @@ describe('describeTarget, Siri shortcut', () => {
 
 describe('describeTarget, each action', () => {
   it.each([
-    ['tv.key', 'HOME', 'Tecla home'],
-    ['tv.key', 'MEDIA_PLAY_PAUSE/LONG', 'Tecla media play pause'],
+    ['tv.key', 'HOME', 'Início'],
+    ['tv.key', 'PLAY_PAUSE/START_LONG', 'Play e Pausa'],
+    ['tv.key', 'NUM_5/SHORT', 'Número 5'],
     ['tv.text', 'length=0', '0 caracteres'],
     ['tv.shortcuts.reorder', 'count=0', '0 atalhos'],
     ['tv.cleanup.setting', 'background-app-closing=off', 'Desligado'],

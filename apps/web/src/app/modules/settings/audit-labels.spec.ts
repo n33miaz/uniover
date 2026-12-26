@@ -326,10 +326,10 @@ describe('describeTarget', () => {
 
   it('puts the TV targets in words: the key, the number of characters (never the text), the shortcuts, the app', () => {
     expect(describeTarget(item({ action: 'tv.key', target: 'VOLUME_UP/SHORT' }))).toBe(
-      'Tecla volume up',
+      'Aumentar Volume',
     );
     expect(describeTarget(item({ action: 'tv.key', target: 'VOLUME_UP via=siri' }))).toBe(
-      'Tecla volume up · Atalho da Siri',
+      'Aumentar Volume · Atalho da Siri',
     );
     expect(describeTarget(item({ action: 'tv.power-off', target: 'POWER via=siri' }))).toBe(
       'Atalho da Siri',
