@@ -680,6 +680,7 @@ def _run_cleanup(
                         "function Unregister-ScheduledTask { param($TaskName) $TaskName }",
                         "$taskName = 'uniover'; $previousTaskName = 'UniOver agente'",
                         "function Remove-FirewallRules {}",
+                        "function Restore-PowerSettings {}",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
                         "$program = Join-Path $base 'uniover.exe'",

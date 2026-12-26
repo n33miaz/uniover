@@ -14,7 +14,9 @@ param(
     [string]$CredentialService = 'uniover-agent',
     [string]$UninstallKeyName = 'UniOver',
     [string]$UninstallKeyRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall',
-    [string]$StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+    [string]$StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder',
+    [string]$PowerCfg = ([Environment]::SystemDirectory + '\powercfg.exe'),
+    [string]$NetworkClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
 )
 
 $ErrorActionPreference = 'Continue'
@@ -396,6 +398,113 @@ function Remove-AgentCredentials([string]$Service) {
     foreach ($t in $targets | Select-Object -Unique) { cmdkey ('/delete:' + $t) 2>$null | Out-Null }
 }
 
+# --- power-record: start ---
+# Energia de antes da instalacao (runtime\power-previous.json). O mesmo texto nos dois scripts; usa $PowerCfg e $NetworkClass.
+function Get-PowerNow([string]$Setting, [string]$Scheme = 'SCHEME_CURRENT') {
+    $name = if ($Setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+    try {
+        $text = [string](& $PowerCfg /qh $Scheme SUB_SLEEP $name | Out-String)
+        $plan = [regex]::Match($text, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+        $hex = [regex]::Matches($text, '0x[0-9a-fA-F]{8}')
+        if (-not $plan.Success -or $hex.Count -lt 2) { return $null }
+        return @{ scheme = $plan.Value; seconds = [Convert]::ToInt64($hex[$hex.Count - 2].Value, 16) }
+    } catch { return $null }
+}
+
+function Get-AdapterKey([string]$Guid) {
+    foreach ($key in @(Get-ChildItem -LiteralPath $NetworkClass -ErrorAction SilentlyContinue)) {
+        $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        if ($item.NetCfgInstanceId -eq $Guid) { return @{ Path = $key.PSPath; Value = $item.PnPCapabilities } }
+    }
+    return $null
+}
+
+function Read-PowerRecord([string]$Base) {
+    $record = @{ adapters = @{} }
+    try {
+        $saved = [System.IO.File]::ReadAllText((Join-Path $Base 'runtime\power-previous.json')) | ConvertFrom-Json
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $entry = $saved.$setting
+            if ([string]$entry.scheme -match '^[0-9a-fA-F-]{36}$' -and [string]$entry.seconds -match '^\d{1,9}$') {
+                $record[$setting] = @{ scheme = [string]$entry.scheme; seconds = [int64]$entry.seconds }
+            }
+        }
+        foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
+            if ($adapter.Name -match '^\{[0-9a-fA-F-]{36}\}$' -and [string]$adapter.Value -match '^\d{0,9}$') { $record.adapters[$adapter.Name] = $adapter.Value }
+        }
+    } catch { }
+    return $record
+}
+
+function Write-PowerRecord([string]$Base, $Record) {
+    $file = Join-Path $Base 'runtime\power-previous.json'
+    try {
+        if ($Record.Count -eq 1 -and $Record.adapters.Count -eq 0) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue; return }
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $Base 'runtime'))
+        [System.IO.File]::WriteAllText($file, ($Record | ConvertTo-Json -Depth 4))
+    } catch { }
+}
+
+function Restore-PowerSettings([string]$Base, [bool]$CanElevate = $true, [bool]$Forget = $true) {
+    # Devolve uma frase so quando algo ficou por devolver. Um valor que a pessoa mudou depois fica como esta.
+    $record = Read-PowerRecord $Base
+    if ($record.Count -eq 1 -and $record.adapters.Count -eq 0) {
+        $standby = Get-PowerNow 'standby-timeout-ac'
+        if ($standby -and $standby.seconds -eq 0) { return 'O PC continua sem suspender na tomada: se quiser mudar, abra Configuracoes > Sistema > Energia.' }
+        return
+    }
+    $left = @(); $changed = $false
+    foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+        $old = $record[$setting]
+        if (-not $old) { continue }
+        $now = Get-PowerNow $setting $old.scheme
+        if ($now -and $now.seconds -ne 0) { continue }
+        $name = if ($setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+        $done = $false
+        if ($now) {
+            try { & $PowerCfg /setacvalueindex $old.scheme SUB_SLEEP $name $old.seconds | Out-Null; $done = ($LASTEXITCODE -eq 0) } catch { }
+        }
+        if ($done) { $changed = $true } else { $left += 'O tempo para suspender na tomada nao foi restaurado: ajuste em Configuracoes > Sistema > Energia.' }
+    }
+    if ($changed) { try { & $PowerCfg /setactive SCHEME_CURRENT | Out-Null } catch { } }
+    $lines = @()
+    foreach ($guid in @($record.adapters.Keys)) {
+        $key = Get-AdapterKey $guid
+        if (-not $key -or $key.Value -ne 24) { continue }
+        $lines += "'$guid' = '$($record.adapters[$guid])'"
+    }
+    if ($lines.Count -gt 0) {
+        $code = -1
+        if ($CanElevate) {
+            $command = @'
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+$old = @{ __OLD__ }
+$code = 0
+foreach ($key in @(Get-ChildItem -LiteralPath '__CLASS__' -ErrorAction SilentlyContinue)) {
+    $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+    $id = [string]$item.NetCfgInstanceId
+    if (-not $old.ContainsKey($id) -or $item.PnPCapabilities -ne 24) { continue }
+    try {
+        if ($old[$id]) { Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value ([int]$old[$id]) -Type DWord -ErrorAction Stop }
+        else { Remove-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -ErrorAction Stop }
+    } catch { $code = 4 }
+}
+exit $code
+'@.Replace('__OLD__', ($lines -join '; ')).Replace('__CLASS__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($NetworkClass))
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+            $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+            try {
+                $code = (Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)).ExitCode
+            } catch { }
+        }
+        if ($code -ne 0) { $left += 'A economia de energia da placa de rede continua desligada: religue no Gerenciador de Dispositivos, na aba Gerenciamento de Energia.' }
+    }
+    if ($left.Count -eq 0 -and $Forget) { Remove-Item -LiteralPath (Join-Path $Base 'runtime\power-previous.json') -Force -ErrorAction SilentlyContinue }
+    if ($left.Count -eq 0) { return }
+    return (@($left | Select-Object -Unique) -join ' ')
+}
+# --- power-record: end ---
+
 function Invoke-Uninstall {
     # Sim/Nao (0x4), icone de pergunta (0x20), botao padrao Nao (0x100), em primeiro plano e por cima (0x50000).
     $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos. O Windows pode pedir permiss\u00e3o para tirar as regras do Firewall.' 0x50124 'PERGUNTA'
@@ -447,6 +556,7 @@ function Invoke-Uninstall {
         $firewall = Remove-FirewallRules
         if ($firewall) { Say $firewall }
     }
+    $power = [string](Restore-PowerSettings $base (-not $NoDialogs) (-not $keepFolder)); if ($power) { Say $power }
     foreach ($task in $taskNames) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
@@ -478,11 +588,11 @@ function Invoke-Uninstall {
     }
     if ($keepFolder -and $base -ine $anchor) {
         Say "O UniOver foi desinstalado. Pasta mantida no disco: $base"
-        [void](Show-Box 'O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela.' 0x50040 'AVISO' $base)
+        [void](Show-Box ('O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela. ' + $power) 0x50040 'AVISO' $base)
         return 0
     }
     Say 'O UniOver foi removido deste computador.'
-    [void](Show-Box 'O UniOver foi removido deste computador.\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.' 0x50040 'AVISO')
+    [void](Show-Box ('O UniOver foi removido deste computador.\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.\n\n' + $power) 0x50040 'AVISO')
     return 0
 }
 

@@ -62,7 +62,8 @@ foreach ($name in @('Initialize-InstallFolder', 'Open-Page', 'New-Item', 'Remove
         'Set-StartupNames', 'Write-StartMenuShortcut', 'Set-ConfigValues', 'Get-BaseConfig',
         'Invoke-Prepare', 'Confirm-AgentPython', 'Invoke-SelfCheck', 'Write-AgentLauncher',
         'Register-AgentTask', 'Cleanup-OldStartupShortcuts', 'Start-AgentTask',
-        'Remove-EnvironmentBackup', 'Write-InstallDiagnosis', 'Get-ConfigValue')) {
+        'Remove-EnvironmentBackup', 'Write-InstallDiagnosis', 'Get-ConfigValue',
+        'Save-PowerRecord', 'Limit-PowerRecord')) {
     Set-Item -LiteralPath "function:$name" -Value { }
 }
 function Install-Adb { 'adb' }
