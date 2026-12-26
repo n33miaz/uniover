@@ -5,6 +5,7 @@ import logging
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -457,6 +458,45 @@ async def test_a_file_finished_while_it_was_asked_again_is_not_received_twice(la
     assert len(lab.channels[0].jobs) == 1
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"folder": {"root": "documents", "path": []}},
+        {"folder": {"root": "inbox", "path": ["album"]}},
+        {"name": "other.jpg"},
+        {"conflict": "replace"},
+        {"size": 4},
+    ],
+    ids=["root", "folder", "name", "conflict", "size"],
+)
+async def test_a_received_file_is_only_known_again_by_the_same_request(
+    manager: Lab, changes: dict[str, Any]
+) -> None:
+    lab = manager
+    lab.store.part(FIRST).write_bytes(b"abc")
+    assert await lab.put(size=3) == "ok"
+    again: dict[str, Any] = {"size": 3} | changes
+    assert await lab.put(**again) == "changed"
+    # The same request still hears that the whole file is here, also with the default rule written.
+    assert await lab.put(size=3) == "ok"
+    assert await lab.put(size=3, conflict="rename") == "ok"
+    assert [body["offset"] for body in lab.answers("pc.files.put.ready.v1")] == [3, 3, 3]
+    assert (lab.store.names(), lab.documents.names()) == (["foto.jpg"], [])
+    assert list(lab.documents.parts.iterdir()) == []
+
+
+async def test_a_file_received_by_the_channel_is_only_known_by_the_same_request(lab: Lab) -> None:
+    lab.store.part(FIRST).write_bytes(b"x" * BLOCK_BYTES)
+    assert await lab.put() == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    lab.channels[0].on_end(FIRST, True)
+    assert await lab.put(name="other.jpg") == "changed"
+    assert await lab.put() == "ok"
+    assert lab.answers("pc.files.put.ready.v1")[-1]["offset"] == 2 * BLOCK_BYTES
+    assert len(lab.channels[0].jobs) == 1
+
+
 async def test_changes_are_not_part_of_this_level(lab: Lab) -> None:
     assert await lab.ask("pc.files.change.v1", {}) == "unsupported"
 
@@ -822,3 +862,119 @@ async def test_a_change_that_fails_never_shows_a_name(
         assert await manager.change(SECOND, folder=DOCUMENTS | {"path": ["secret"]}) == "missing"
     results = [m for m in manager.transport.sent if m["type"] == "command.result.v1"]
     assert "secret" not in caplog.text + str(results)
+
+
+# The end of the second approval
+
+
+def forget_approval(lab: Lab) -> None:
+    lab.manager_approvals._records.clear()
+
+
+def deny_approval(lab: Lab) -> None:
+    """As when the owner refuses another key of the same device."""
+    records = lab.manager_approvals._records
+    records.update({key: replace(record, state="denied") for key, record in records.items()})
+
+
+def count_ticks(lab: Lab) -> list[float]:
+    """Gets one item for each time the watch of the channel found nothing to end."""
+    ticks: list[float] = []
+
+    def monotonic() -> float:
+        ticks.append(lab.now)
+        return lab.now
+
+    lab.service._monotonic = monotonic
+    return ticks
+
+
+async def begin_in_documents(lab: Lab, kind: str, transfer: str = FIRST) -> str:
+    if kind == "put":
+        return await lab.put(transfer, folder=DOCUMENTS)
+    (lab.documents.root / "a.bin").write_bytes(b"abc")
+    body = {"transferId": transfer, "folder": DOCUMENTS, "name": "a.bin", "offset": 0}
+    return await lab.ask("pc.files.get.begin.v1", body)
+
+
+@pytest.mark.parametrize("end", [forget_approval, deny_approval])
+@pytest.mark.parametrize("kind", ["put", "get"])
+async def test_a_transfer_ends_with_the_approval_of_the_file_manager(
+    manager: Lab, kind: str, end: Callable[[Lab], None]
+) -> None:
+    lab = manager
+    assert await begin_in_documents(lab, kind) == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    ticks = count_ticks(lab)
+    await until(lambda: len(ticks) > 1)
+    assert not lab.channels[0].ended.is_set()
+    ticks.clear()
+    end(lab)
+    await until(lambda: bool(lab.answers("pc.rtc.closed.v1")))
+    assert ticks == []
+    assert lab.channels[0].ended.is_set()
+    # The control session is still there, and the owner was not asked anything.
+    assert lab.control.authenticated
+    assert lab.answers("pc.rtc.closed.v1") == [{"sessionId": SESSION, "reason": "revoked"}]
+    assert lab.manager_prompt.asked == ["A"]
+    # It does not come back, not even if the owner allows the device again.
+    assert await lab.offer(str(uuid.uuid4())) == "rtc_unavailable"
+    forget_approval(lab)
+    assert await begin_in_documents(lab, kind) == "device_pending"
+    await until(lambda: len(lab.manager_records.saved) == 1)
+    assert await lab.offer(str(uuid.uuid4())) == "rtc_unavailable"
+    assert len(lab.channels) == 1
+    assert await begin_in_documents(lab, kind) == "ok"
+    assert await lab.offer(str(uuid.uuid4())) == "ok"
+
+
+async def test_a_transfer_of_the_inbox_goes_on_without_the_second_approval(manager: Lab) -> None:
+    lab = manager
+    assert await begin_in_documents(lab, "put") == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    lab.channels[0].on_end(FIRST, True)
+    assert await lab.put(SECOND) == "ok"
+    ticks = count_ticks(lab)
+    forget_approval(lab)
+    await until(lambda: len(ticks) > 2)
+    assert not lab.channels[0].ended.is_set()
+    assert [job.root for job in lab.channels[0].jobs] == ["documents", "inbox"]
+    # Looking at the approval neither asked the owner nor kept anything.
+    assert lab.manager_prompt.asked == ["A"]
+    assert (lab.manager_approvals._asking, lab.manager_approvals._records) == ({}, {})
+    lab.channels[0].on_end(SECOND, True)
+    # Allowed again by a command, which has no key: another root needs a channel of its own.
+    assert await begin_in_documents(lab, "get") == "device_pending"
+    await until(lambda: bool(lab.manager_approvals._records))
+    assert await begin_in_documents(lab, "get") == "ok"
+    assert lab.channels[0].ended.is_set()
+    assert len(lab.channels[0].jobs) == 2
+
+
+@pytest.mark.parametrize("kind", ["copy", "move", "recycle"])
+async def test_a_long_change_ends_with_the_approval_of_the_file_manager(
+    manager: Lab, kind: str
+) -> None:
+    lab = manager
+    for name in ("a", "b"):
+        (lab.documents.root / name).write_bytes(b"x")
+    steps: list[str] = []
+
+    def end_at_the_first(step: str) -> None:
+        steps.append(step)
+        forget_approval(lab)
+
+    lab.disk.before = end_at_the_first
+    body: dict[str, Any] = {"changeId": FIRST, "kind": kind}
+    body |= {"folder": DOCUMENTS, "names": ["a", "b"]}
+    if kind != "recycle":
+        body["to"] = {"root": "inbox", "path": []}
+    assert await lab.ask("pc.files.change.v1", body) == "changed"
+    # The second item was not touched, and nothing is half written.
+    assert len(steps) == 1
+    assert (lab.documents.root / "b").exists()
+    assert not (lab.store.root / "b").exists()
+    assert list(lab.store.parts.iterdir()) == []
+    assert lab.manager_prompt.asked == ["A"]

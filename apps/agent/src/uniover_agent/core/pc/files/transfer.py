@@ -65,7 +65,9 @@ class FileStore(Protocol):
 
     def cancel(self, transfer: str) -> None: ...
 
-    def clean_parts(self) -> int: ...
+    def clean_parts(self, transfer: str | None = None) -> int:
+        """Removes the parts left behind; with `transfer`, also makes room for its new one."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)

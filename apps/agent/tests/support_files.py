@@ -120,7 +120,7 @@ class FolderStore:
     def cancel(self, transfer: str) -> None:
         self.part(transfer).unlink(missing_ok=True)
 
-    def clean_parts(self) -> int:
+    def clean_parts(self, transfer: str | None = None) -> int:
         self.cleanings += 1
         return 0
 

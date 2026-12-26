@@ -156,6 +156,7 @@ class Limits:
     page: int = 100
     keep_free: int = 1024**3
     part_hours: float = 24
+    max_parts: int = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,6 +487,10 @@ def set_modified(descriptor: int, stamp: int) -> None:
         raise FileRefusedError("denied")
 
 
+def _touched(item: os.DirEntry[str]) -> float:
+    return item.stat(follow_symlinks=False).st_mtime
+
+
 class OpenedFile:
     """One file being read through a single handle; refused once its size or date changes."""
 
@@ -665,6 +670,9 @@ class PcFilesStore:
     def begin(self, transfer: str, size: int) -> int:
         """Starts or resumes a transfer; gives the offset of the next block to send."""
         self._check_size(size)
+        name = self._part_name(transfer)
+        if not os.path.lexists(f"{self.place}\\{PARTS_FOLDER}\\{name}"):
+            self.reserve(size)  # a refusal leaves no new part
         with self.part(transfer, create=True) as (descriptor, _):
             held = os.fstat(descriptor).st_size
             if held > size:
@@ -730,18 +738,26 @@ class PcFilesStore:
         name = self._part_name(transfer)
         self._remove_parts(lambda part: part.name == name)
 
-    def clean_parts(self) -> int:
-        """Removes the parts untouched for `part_hours`; gives how many."""
+    def clean_parts(self, transfer: str | None = None) -> int:
+        """Removes the parts untouched for `part_hours` and, when `transfer` has none yet, the
+        oldest ones until its new part fits in `max_parts`; gives how many."""
         oldest = time.time() - self._limits.part_hours * 3600
-        return self._remove_parts(lambda part: part.stat(follow_symlinks=False).st_mtime < oldest)
+        new = None if transfer is None else self._part_name(transfer)
+        return self._remove_parts(lambda part: _touched(part) < oldest, new)
 
-    def _remove_parts(self, chosen: Callable[[os.DirEntry[str]], bool]) -> int:
-        """The only removal of the store: single files that the agent itself made and recorded."""
+    def _remove_parts(
+        self, chosen: Callable[[os.DirEntry[str]], bool], new: str | None = None
+    ) -> int:
+        """The only removal of the store: single files that the agent itself made and recorded. One
+        in use is held open and stays, so the next oldest leaves to make room for `new`."""
         removed = 0
         try:
             with self._parts() as folder, os.scandir(folder) as found:
-                for item in found:
-                    if _PART.fullmatch(item.name) and chosen(item):
+                parts = sorted((i for i in found if _PART.fullmatch(i.name)), key=_touched)
+                makes = new is not None and all(item.name != new for item in parts)
+                over = len(parts) + 1 - self._limits.max_parts if makes else 0
+                for item in parts:
+                    if chosen(item) or removed < over:
                         with suppress(FileRefusedError, OSError):
                             removed += self._remove_part(f"{folder}\\{item.name}", item.name)
         except FileRefusedError as refusal:
