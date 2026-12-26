@@ -46,6 +46,7 @@ class SamsungMessages(SamsungTVWS):
 
     # O teclado da TV nesta conexão: aberto, fechado ou (`None`) a TV ainda não disse.
     _ime_open: bool | None = None
+    # A TV disse um erro que nenhum texto contou ainda. Ela não diz de qual pedido ele é.
     _refused = False
 
     def app_icon(self, icon_path: str) -> str | None:
