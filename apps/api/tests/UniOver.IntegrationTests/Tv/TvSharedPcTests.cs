@@ -298,20 +298,16 @@ public sealed class TvSharedPcAccessTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheConfigurationOfTheAdministrator_ListsThePcsSharedWithIt()
+    public async Task TheConfigurationOfTheAdministrator_ListsOnlyThePcsItPaired()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var person = await TvSharedPc.PersonAsync(app, "Prima", 18);
         var pc = await TvRouteOwnership.PcOfAsync(app, person.UserId, "PC da Prima");
         await TvSharedPc.ShareAsync(app, pc, await TvRouteOwnership.AdministratorIdAsync(app));
 
-        var shared = (await TvSharedPc.ListedAsync(app, pc.Slug, "", "/api/v1/tv/config"))!.Value;
-        var own = (await TvSharedPc.ListedAsync(app, app.Agent.Slug, "", "/api/v1/tv/config"))!.Value;
-
-        shared.GetProperty("shared").GetBoolean().Should().BeTrue();
-        shared.GetProperty("inUse").GetBoolean().Should().BeTrue("the PC is off and nothing tells whether it drives a TV");
-        own.GetProperty("shared").GetBoolean().Should().BeFalse();
-        own.GetProperty("inUse").GetBoolean().Should().BeTrue();
+        (await TvSharedPc.ListedAsync(app, pc.Slug, "")).Should().NotBeNull("the list that connects a TV brings it");
+        (await TvSharedPc.ListedAsync(app, pc.Slug, "", "/api/v1/tv/config")).Should().BeNull();
+        (await TvSharedPc.ListedAsync(app, app.Agent.Slug, "", "/api/v1/tv/config")).Should().NotBeNull();
     }
 
     [Fact]

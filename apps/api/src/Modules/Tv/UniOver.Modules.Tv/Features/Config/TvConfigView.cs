@@ -38,16 +38,13 @@ internal static class TvAgentStatus
     public const string Unknown = "unknown";
 }
 
-/// <summary>
-/// Um computador que o administrador pareou ou recebeu. <c>Shared</c> e <c>InUse</c> como em <see cref="OwnTvAgentChoice"/>; a troca do
-/// computador da TV (<c>PUT /config/agent</c>) só aceita os que ele pareou.
-/// </summary>
-internal sealed record TvAgentChoice(string Slug, string Name, string Platform, bool Online, bool Shared, bool InUse);
+/// <summary>Um computador pareado que o administrador pode escolher para controlar a TV.</summary>
+internal sealed record TvAgentChoice(string Slug, string Name, string Platform, bool Online);
 
 /// <summary>
 /// A configuração da TV padrão como o administrador a vê. <c>AgentSlug</c> e <c>AgentName</c> são nulos quando nada está
 /// escolhido; <c>AgentName</c> também é nulo quando o computador escolhido nunca foi pareado. <c>Agents</c> traz só os
-/// não revogados que a conta pareou ou recebeu.
+/// pareados e não revogados: é a lista de onde a escolha sai.
 /// </summary>
 internal sealed record TvConfigResponse(
     string Name,
@@ -73,42 +70,32 @@ internal sealed class TvConfigView(
 {
     public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var pcs = await PcsAsync(await directory.ListActivePairedByAsync(userId, cancellationToken), userId, cancellationToken);
-        if (pcs.Count == 0)
-        {
-            return new OwnTvAgentsResponse([]);
-        }
-
-        // The PC of a TV is unique, so each PC has at most one TV here.
-        var tvs = (await selection.ListVisibleAsync(userId, cancellationToken)).Where(tv => !tv.IsAppOnly)
-            .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
-        return new OwnTvAgentsResponse([.. pcs.Select(pc => new OwnTvAgentChoice(
-            pc.Agent.Slug, pc.Agent.Name, pc.Agent.Platform, presence.IsOnline(pc.Agent.Slug),
-            tvs.TryGetValue(pc.Agent.Slug, out var tvId) ? tvId : null, pc.Shared, pc.InUse))]);
-    }
-
-    /// <summary>The own PCs, then the shared ones. Only whether a TV is saved on each is read: nothing about the TV leaves here.</summary>
-    private async Task<IReadOnlyList<ListedPc>> PcsAsync(IReadOnlyList<AgentListing> own, Guid userId, CancellationToken cancellationToken)
-    {
+        var own = await directory.ListActivePairedByAsync(userId, cancellationToken);
         var shared = await sharedPcs.ListAsync(userId, cancellationToken);
         var slugs = own.Concat(shared).Select(a => a.Slug).ToArray();
         if (slugs.Length == 0)
         {
-            return [];
+            return new OwnTvAgentsResponse([]);
         }
 
+        // Only whether a TV is saved on each PC is read here: nothing about a TV the account does not see leaves.
         var taken = (await db.Tvs.Where(t => slugs.Contains(t.AgentSlug)).Select(t => t.AgentSlug).ToListAsync(cancellationToken))
             .ToHashSet(StringComparer.Ordinal);
-        return
+
+        // The PC of a TV is unique, so each PC has at most one TV here.
+        var tvs = (await selection.ListVisibleAsync(userId, cancellationToken)).Where(tv => !tv.IsAppOnly)
+            .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
+        return new OwnTvAgentsResponse(
         [
-            .. own.Select(a => new ListedPc(a, Shared: false, taken.Contains(a.Slug))),
-            .. shared.Select(a => new ListedPc(a, Shared: true, taken.Contains(a.Slug) || !sharedPcs.LooksFree(userId, a.Slug))),
-        ];
+            .. own.Select(a => Choice(a, shared: false, taken.Contains(a.Slug))),
+            .. shared.Select(a => Choice(a, shared: true, taken.Contains(a.Slug) || !sharedPcs.LooksFree(userId, a.Slug))),
+        ]);
+
+        OwnTvAgentChoice Choice(AgentListing pc, bool shared, bool inUse) => new(
+            pc.Slug, pc.Name, pc.Platform, presence.IsOnline(pc.Slug), tvs.TryGetValue(pc.Slug, out var tvId) ? tvId : null, shared, inUse);
     }
 
-    private sealed record ListedPc(AgentListing Agent, bool Shared, bool InUse);
-
-    /// <summary>The list only brings the PCs of <paramref name="userId"/>, own or shared, even when the TV is on another one.</summary>
+    /// <summary>The list of choices only brings the PCs <paramref name="userId"/> paired, even when the TV is on another one.</summary>
     public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, Guid userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -135,9 +122,8 @@ internal sealed class TvConfigView(
             current?.Name,
             TvConfigSource.Of(binding.Source),
             status,
-            [.. (await PcsAsync(own, userId, cancellationToken)).Select(ToChoice)]);
+            [.. own.Select(ToChoice)]);
     }
 
-    private TvAgentChoice ToChoice(ListedPc pc) =>
-        new(pc.Agent.Slug, pc.Agent.Name, pc.Agent.Platform, presence.IsOnline(pc.Agent.Slug), pc.Shared, pc.InUse);
+    private TvAgentChoice ToChoice(AgentListing agent) => new(agent.Slug, agent.Name, agent.Platform, presence.IsOnline(agent.Slug));
 }

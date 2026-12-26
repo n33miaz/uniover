@@ -22373,11 +22373,9 @@ export interface components {
       items: components['schemas']['TvAccessPerson'][];
     };
     TvAgentChoice: {
-      inUse: boolean;
       name: string;
       online: boolean;
       platform: string;
-      shared: boolean;
       slug: string;
     };
     TvAppOption: {

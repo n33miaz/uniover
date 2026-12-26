@@ -66,8 +66,9 @@ conta que o PC atual da TV.
 - Desfazer: voltar a versão. Não há dado novo.
 - **PC compartilhado e livre: feito na API** (`Tv/Features/Config/TvSharedPcs.cs`). A conferência é separada de `TvLinkedAgents`,
   que também decide mover, trocar e a escolha automática. O compartilhamento é lido a cada pedido.
-  - `GET /config/agent` e a lista de `GET /config` trazem também os PCs compartilhados, com `shared` e `inUse`. `tvId` só vem
-    para uma TV que a conta vê; para outra, `inUse` é verdadeiro, `tvId` é nulo e nada mais sobre ela sai.
+  - `GET /config/agent` traz também os PCs compartilhados, com `shared` e `inUse`. `tvId` só vem para uma TV que a conta vê; para
+    outra, `inUse` é verdadeiro, `tvId` é nulo e nada mais sobre ela sai. A lista de `GET /config` continua só com os PCs que a
+    conta pareou, os únicos que a troca do PC da TV aceita.
   - **Em uso** é o PC com uma TV salva, o que o conector diz controlar (`tv.kind.*`, a TV do `hello` ou `controlled` na procura) e
     o que não tem como dizer (fora do ar, ou ainda sem `hello`). `GET /tvs/nearby` com o PC no pedido, `POST /tvs/nearby/select`,
     `POST /tvs` e `POST /pair` respondem 409. A escolha confere de novo logo antes de o comando sair.
