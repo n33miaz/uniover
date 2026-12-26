@@ -251,7 +251,9 @@ for (const { name, width, height, full } of [
             return { left, top, right, bottom };
           }),
         );
-      expect(others).toHaveLength(5);
+      expect(others, 'the line, the arrow, the mouse key and the monitors').toHaveLength(
+        full ? 5 : 6,
+      );
       for (const other of others) {
         const apart =
           other.left >= before.x + before.width ||
