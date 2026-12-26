@@ -1269,6 +1269,11 @@ test.describe('estado ao vivo', () => {
         capabilities: ['tv.remote', 'tv.kind.android'],
       },
     ];
+    // A lista de TVs só responde depois do primeiro fluxo: se chegasse antes, o app já abriria direto com o id.
+    await page.route('**/api/v1/tv/tvs', async (route) => {
+      await expect.poll(() => sseUrls(page)).toContain(tvStreamUrl());
+      await route.fallback();
+    });
     await openTv(page);
     const urls = await sseUrls(page);
     expect(urls).toEqual([tvStreamUrl(), tvStreamUrl(id)]);

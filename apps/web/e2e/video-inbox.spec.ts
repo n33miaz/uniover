@@ -330,7 +330,7 @@ test('a failure in a card far down the list is told where the person is', async 
   const cut = (await title.boundingBox())!.height;
   expect(cut).toBeLessThan(80);
   await last.getByRole('button', { name: 'Mais opções' }).click();
-  expect((await title.boundingBox())!.height).toBeGreaterThan(cut * 2);
+  await expect.poll(async () => (await title.boundingBox())!.height).toBeGreaterThan(cut * 2);
 
   await last.getByRole('button', { name: 'Copiar link' }).click();
   const notice = page.getByRole('alert');

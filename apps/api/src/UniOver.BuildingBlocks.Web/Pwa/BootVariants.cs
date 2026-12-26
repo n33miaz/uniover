@@ -15,7 +15,7 @@ internal static partial class BootVariants
     [
         (p => p is "/" or "/index.html", Home),
         (p => IsAt(p, "/tv"), "tv"),
-        (p => p is "/pc" or "/pc/mouse" or "/pc/teclado" or "/pc/tela", "pc"),
+        (p => p is "/pc" or "/pc/mouse" or "/pc/teclado" or "/pc/tela" or "/pc/mais", "pc"),
         (p => IsAt(p, "/pc"), "pc-page"),
         (p => IsAt(p, "/videos"), "videos"),
         (p => IsAt(p, "/compras"), "shopping"),
