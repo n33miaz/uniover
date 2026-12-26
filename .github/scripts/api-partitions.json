@@ -55,6 +55,18 @@
     {
       "name": "training",
       "namespaces": ["UniOver.IntegrationTests.Training*"],
+      "excludeClasses": ["UniOver.IntegrationTests.Training.BodyMetrics.UpsertBodyEntryTests", "UniOver.IntegrationTests.Training.Routines.UpsertRoutineTests", "UniOver.IntegrationTests.Training.CustomExerciseTests", "UniOver.IntegrationTests.Training.Sessions.UpsertSetTests", "UniOver.IntegrationTests.Training.Goals.UpsertGoalTests", "UniOver.IntegrationTests.Training.Sessions.UpsertSessionTests", "UniOver.IntegrationTests.Training.Routines.TrainingProgramTests"],
+      "paths": [
+        "apps/api/src/Modules/Training/**",
+        "apps/api/tests/UniOver.Modules.Training.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Training/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
+      ]
+    },
+    {
+      "name": "training-b",
+      "namespaces": ["UniOver.IntegrationTests.Training*"],
+      "classes": ["UniOver.IntegrationTests.Training.BodyMetrics.UpsertBodyEntryTests", "UniOver.IntegrationTests.Training.Routines.UpsertRoutineTests", "UniOver.IntegrationTests.Training.CustomExerciseTests", "UniOver.IntegrationTests.Training.Sessions.UpsertSetTests", "UniOver.IntegrationTests.Training.Goals.UpsertGoalTests", "UniOver.IntegrationTests.Training.Sessions.UpsertSessionTests", "UniOver.IntegrationTests.Training.Routines.TrainingProgramTests"],
       "paths": [
         "apps/api/src/Modules/Training/**",
         "apps/api/tests/UniOver.Modules.Training.Tests/**",
