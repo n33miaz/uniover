@@ -80,6 +80,10 @@
           }
         </div>
       }
+      @if (!hasFrame()) {
+        <!-- Nothing while the screen opens: when the first image comes, the empty look fades over it. -->
+        <span class="cover" aria-hidden="true" [animate.leave]="'leaving'"></span>
+      }
       <div #stage class="stage" [hidden]="!hasFrame()">
         <div class="view" [style.transform]="viewTransform()">
           <canvas
@@ -103,7 +107,7 @@
         </div>
         @if (zoomBadge(); as zoom) {
           <!-- The zoom value, at the top centre of the image only while the fingers pinch. -->
-          <span class="zoom-badge" aria-hidden="true">{{ zoom }}</span>
+          <span class="zoom-badge" aria-hidden="true" [animate.leave]="'leaving'">{{ zoom }}</span>
         }
         @if (hasFrame() && reconnecting()) {
           <!-- The last frame stays; this small status says a new session is on its way. Touch waits for it. -->
@@ -151,14 +155,23 @@
     </div>
     <p class="ui-visually-hidden" role="status">{{ loadingLight.status() }}</p>
     @if (notice(); as text) {
-      <p class="note notice" role="status">{{ text }}</p>
-    }
-    @if (touchNotice(); as text) {
-      <p class="note notice" role="status">{{ text }}</p>
+      <div class="note notice ui-collapse" role="status" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <p class="ui-notice warn">{{ text }}</p>
+        </div>
+      </div>
     }
     <!-- O aviso de falha do módulo (uma tecla que não chegou, o PC que caiu) fica fora da tela cheia: aqui ele aparece. -->
     @if (fullscreen() !== 'off' && store.notice(); as failure) {
-      <p class="note notice fullscreen-notice" role="alert">{{ failure.message }}</p>
+      <div
+        class="note notice fullscreen-notice ui-collapse"
+        role="alert"
+        [animate.leave]="'leaving'"
+      >
+        <div class="ui-collapse-inner">
+          <p class="ui-notice bad">{{ failure.message }}</p>
+        </div>
+      </div>
     }
     @if (tipsOpen()) {
       <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
