@@ -19,7 +19,8 @@ internal static class IdentityAuditNormalizer
 
     /// <summary>Eventos em que a ação não se completou.</summary>
     public static IReadOnlyList<string> FailureEvents { get; } =
-        [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed, AuditEvents.TotpChangeFailed];
+        [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed, AuditEvents.TotpChangeFailed,
+            AuditEvents.PasswordRecoveryFailed];
 
     /// <summary>Eventos em que o sistema recusou por regra (conta bloqueada, refresh reutilizado ou sem a prova do aparelho).</summary>
     public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.UsageTimeClosed];
@@ -31,7 +32,8 @@ internal static class IdentityAuditNormalizer
     /// </summary>
     public static IReadOnlyList<string> TargetAccountEvents { get; } =
         [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred,
-            AuditEvents.PeopleManagerGranted, AuditEvents.PeopleManagerRemoved, AuditEvents.UsageLimitsChanged, AuditEvents.UsageExtraGiven];
+            AuditEvents.PeopleManagerGranted, AuditEvents.PeopleManagerRemoved, AuditEvents.UsageLimitsChanged, AuditEvents.UsageExtraGiven,
+            AuditEvents.PasswordRecoveryRequested, AuditEvents.PasswordRecoveryFailed];
 
     public static AuditOutcome OutcomeOf(string eventName) =>
         FailureEvents.Contains(eventName) ? AuditOutcome.Failure
@@ -119,6 +121,8 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.LoginFailed:
             case AuditEvents.LoginLocked:
             case AuditEvents.RefreshReuseDetected:
+            case AuditEvents.PasswordRecoveryRequested:
+            case AuditEvents.PasswordRecoveryFailed:
                 // id ou id|motivo: a conta que sofreu a tentativa é o alvo e o ator fica nulo (ninguém estava autenticado).
                 // Sem o id na frente (linha antiga, com a conta como autora, ou o "passkey-registration" de quem ESTÁ
                 // autenticado) o detalhe segue como veio.
