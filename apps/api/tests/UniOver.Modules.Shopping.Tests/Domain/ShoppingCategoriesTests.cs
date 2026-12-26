@@ -31,6 +31,19 @@ public sealed class ShoppingCategoriesTests
     public void Categorize_PicksTheLongestWholeKeyword(string name, string expected) =>
         ShoppingCategories.Categorize(name).Should().Be(expected);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" \t\r\n ")]
+    public void Categorize_ReturnsTheFallback_ForAMissingName(string? name) =>
+        ShoppingCategories.Categorize(name).Should().Be(ShoppingCategories.Fallback);
+
+    [Fact]
+    public void Categorize_MatchesAKeywordAcrossIrregularSpacing() =>
+        ShoppingCategories.Categorize("  Creme \t de   leite  ").Should().Be("mercearia");
+
+    [Fact]
+    public void IsKnown_RejectsAMissingKey() => ShoppingCategories.IsKnown(null).Should().BeFalse();
+
     [Fact]
     public void TheTable_StartsInTheProduceAisle_AndEndsWithTheFallback()
     {
