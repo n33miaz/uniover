@@ -19,7 +19,8 @@ from uniover_agent.adapters.tv_samsung_messages import PASSING_EVENTS_MAX
 # Antes de enviar só se lê o que a TV já mandou: esperar por notícia aqui atrasaria todo texto. O
 # mínimo que ainda é uma leitura com tempo (zero faria a biblioteca ler sem esperar o quadro).
 SAMSUNG_TEXT_LOOK_SECONDS = 0.001
-# Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto.
+# Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto. Só no
+# primeiro texto de cada conexão: a TV que não falou nele pode nunca falar.
 SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
 # `closed`: o teclado da TV está fechado e nada foi enviado; `unconfirmed`: enviado sem sinal dela.
 TextOutcome = Literal["sent", "closed", "unconfirmed", "refused"]
@@ -32,6 +33,7 @@ class _SamsungTvWs(SamsungChannel):
     keep_pending = False
     # O aperto de mão do WebSocket passou: a partir daqui a TV pode ter mostrado o aviso.
     reached = False
+    # O aviso que vem antes do primeiro texto já saiu: esta conexão já digitou.
     _text_announced = False
 
     def open(self) -> websocket.WebSocket:
@@ -76,11 +78,15 @@ class _SamsungTvWs(SamsungChannel):
         """O campo aberto no teclado da TV passa a ter este texto (vazio o limpa)."""
         if self.connection is None:
             raise ConnectionError("o canal da TV Samsung não está aberto")
-        self._refused = False
         self._take_notices(self.connection)
+        first = not self._text_announced
+        # Antes do primeiro texto, um erro da TV é de outro pedido. Depois, pode ser a recusa de um
+        # texto cuja resposta já não era esperada: este a conta, mesmo com o teclado já fechado.
+        late_refusal = self._refused and not first
+        self._refused = False
         if self._ime_open is False:
-            return "closed"
-        if not self._text_announced:
+            return "refused" if late_refusal else "closed"
+        if first:
             # Alguns modelos só aceitam o texto depois deste aviso.
             self._send_private(
                 "ms.channel.emit", {"event": "custom.remote.textReceived", "to": "broadcast"}
@@ -95,8 +101,9 @@ class _SamsungTvWs(SamsungChannel):
             },
         )
         # Teclado aberto antes desta conexão: nem todo modelo o anuncia, então a resposta decide.
-        self._listen(0.0 if self._ime_open else SAMSUNG_TEXT_ANSWER_SECONDS)
-        if self._refused:
+        self._listen(SAMSUNG_TEXT_ANSWER_SECONDS if first and not self._ime_open else 0.0)
+        if self._refused or late_refusal:
+            self._refused = False
             return "refused"
         return self._outcome()
 
