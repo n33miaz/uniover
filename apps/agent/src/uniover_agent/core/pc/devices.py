@@ -240,6 +240,28 @@ class DeviceApprovals:
             return DeviceDecision.UNKNOWN
         return self._check(device_id, device_name, scope, peer)
 
+    def check_known_peer(
+        self, device_id: str | None, device_name: str | None, peer: str | None
+    ) -> DeviceDecision:
+        """Like `check_peer`, for apps that may not sign: the first key an allowed device proves to
+        hold is kept with its permission. From then on another key is asked about as a new device,
+        and an offer that proves nothing is refused."""
+        decision = self.check(device_id, device_name)
+        if device_id is None or decision is not DeviceDecision.APPROVED:
+            return decision
+        device = device_key(device_id)
+        bound = any(key.startswith(f"{device}{_PEER_MARK}") for key in self._records)
+        if peer is None:
+            return DeviceDecision.UNKNOWN if bound else decision
+        if bound:
+            return self._check(device_id, device_name, ApprovalScope.CONTROL, peer)
+        name = self._records[device].name if device in self._records else clean_name(device_name)
+        self._records[f"{device}{_PEER_MARK}{peer}"] = DeviceRecord(APPROVED, name, self._now())
+        self._trim()
+        self._save()
+        _log.info("permissão do aparelho ligada à chave dele (%s)", device[:8])
+        return decision
+
     def _recorded(self, key: str) -> DeviceDecision | None:
         """The decision that still holds for this record, if any."""
         record = self._records.get(key)
@@ -357,14 +379,17 @@ class DeviceApprovals:
         self._records[key.partition(_PEER_MARK)[0]] = record
         self._retry_at.pop(key, None)
         self._trim()
-        try:
-            self._store.save(dict(self._records))
-        except Exception:
-            _log.warning("não consegui gravar a decisão sobre o aparelho", exc_info=True)
+        self._save()
         how = "pelo dono" if self._ask_on_pc else "pela permissão da instalação"
         _log.info("aparelho %s %s (%s)", "aprovado" if approved else "recusado", how, key[:8])
         if scope is ApprovalScope.CONTROL:
             self._announce(device_id, key, APPROVED if approved else DENIED, force=True)
+
+    def _save(self) -> None:
+        try:
+            self._store.save(dict(self._records))
+        except Exception:
+            _log.warning("não consegui gravar a decisão sobre o aparelho", exc_info=True)
 
     def _trim(self) -> None:
         extra = len(self._records) - MAX_RECORDS

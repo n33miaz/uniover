@@ -3,7 +3,8 @@
 The API only carries the questions and the beginnings; the bytes go through the `files` channel,
 owned by a process of its own that only starts for an accepted transfer. The channel hangs from the
 direct control channel of the same device and closes with it. Every command got here past the
-approval of the device for files (see `PcLane`), and the offer of the channel asks for it again.
+approval of the device for files (see `PcLane`), and the offer of the channel asks for it again,
+there also of the key of the phone. A command has no proof of a key: only the API vouches for it.
 Changing files, and any root besides the inbox, needs a second approval of the same device. No name,
 path or content of a file reaches the log or an error: only fixed codes.
 """
@@ -81,7 +82,8 @@ class FilesSettings:
     max_lifetime_seconds: float = 900.0
     accept_timeout_seconds: float = 12.0
     tick_seconds: float = 0.5
-    # On: the answer of the owner belongs to the key the phone proves to hold, as in the control.
+    # On: every offer has to prove its key, as in the control. Off: an app that never proved one is
+    # still accepted by its device id; after the first proof, only that key is.
     bind_to_key: bool = False
 
 
@@ -374,7 +376,7 @@ class PcFilesService:
         opened = self._channel
         if opened is None:
             return
-        unproven = self._settings.bind_to_key and job.root != INBOX and not opened.manager
+        unproven = job.root != INBOX and not opened.manager
         if unproven or self._controller != (opened.parent, device):
             # Another device, or a key not yet allowed there: it opens a channel of its own.
             await self._end_channel(opened)
@@ -464,12 +466,11 @@ class PcFilesService:
         return current
 
     def _check_device(self, approvals: DeviceApprovals, command: Command, sdp: str) -> None:
+        device, name, peer = command.device_id, command.device_name, proven_peer(sdp)
         check = (
-            approvals.check_peer(
-                command.device_id, command.device_name, ApprovalScope.CONTROL, proven_peer(sdp)
-            )
+            approvals.check_peer(device, name, ApprovalScope.CONTROL, peer)
             if self._settings.bind_to_key
-            else approvals.check(command.device_id, command.device_name)
+            else approvals.check_known_peer(device, name, peer)
         )
         if check is not DeviceDecision.APPROVED:
             raise DirectRefused(_REFUSED_DEVICE.get(check, DEVICE_PENDING))

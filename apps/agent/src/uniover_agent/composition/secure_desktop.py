@@ -11,9 +11,9 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
   Confere e prepara o mesmo passo, sem pedir nada: o instalador o leva no único UAC dele.
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
   (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
-- `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e
-  deixa a diferença para o ícone da bandeja avisar e mostrar o item da trava. Nunca muda a trava
-  nem pede elevação.
+- `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e se a
+  cópia instalada é a deste agente, e deixa as diferenças para o ícone da bandeja avisar (e mostrar
+  o item da trava). Nunca muda a trava, não reinstala nem pede elevação.
 
 Registro de auditoria: `%ProgramData%\UniOver\desktop\logs` (lançamentos, conexões aceitas e
 recusadas com o pid, contagens por minuto e nomes de desktop; nunca teclas nem imagens).
@@ -38,6 +38,11 @@ from typing import Any, Final, Literal
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from uniover_agent.adapters import elevated_inputs
+from uniover_agent.adapters.installed_helper import (
+    HELPER_CHANGE_FILE,
+    HELPER_MESSAGE,
+    newer_code,
+)
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -847,7 +852,29 @@ def status() -> int:
         "unknown": "estado desconhecido",
     }
     print(f"Serviço do desktop seguro: {texts[_service_state()]}.")
+    if _newer_helper() is not None:
+        print(HELPER_MESSAGE)
     return EXIT_OK
+
+
+def _installed_app() -> Path:
+    return _protected_lock_script().parents[1]
+
+
+def _newer_helper() -> str | None:
+    return newer_code(agent_source_dir(), _installed_app())
+
+
+async def check_helper(runtime: Path) -> None:
+    """Deixa em `HELPER_CHANGE_FILE` o resumo do código que falta instalar, ou tira o arquivo."""
+    path = runtime / HELPER_CHANGE_FILE
+    change = await asyncio.to_thread(_newer_helper)
+    known = await asyncio.to_thread(path.read_text, "ascii") if path.exists() else None
+    if change == known:
+        return
+    if change is not None:
+        _log.warning("%s", HELPER_MESSAGE)
+    await asyncio.to_thread(_leave_change, path, change)
 
 
 def _leave_change(path: Path, change: str | None) -> None:
@@ -899,11 +926,16 @@ async def check_lock(
     await asyncio.to_thread(_leave_change, path, change)
 
 
+async def check_desktop(runtime: Path) -> None:
+    await check_helper(runtime)
+    await check_lock(runtime)
+
+
 @contextlib.contextmanager
 def lock_watch(
-    runtime: Path, *, check: Callable[[Path], Awaitable[None]] = check_lock
+    runtime: Path, *, check: Callable[[Path], Awaitable[None]] = check_desktop
 ) -> Iterator[None]:
-    """Confere a trava em segundo plano enquanto o agente serve."""
+    """Confere o ajudante e a trava em segundo plano enquanto o agente serve."""
     stop = threading.Event()
 
     async def once() -> None:

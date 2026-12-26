@@ -25,6 +25,7 @@ from uniover_agent.ports.pc_devices import ApprovalScope, DeviceRecord
 
 from .support import AGENT_ID
 from .support_files import FolderDisk, FolderStore
+from .test_pc_direct_peer import Phone
 
 DEVICE, OTHER = "aparelho-um", "aparelho-dois"
 CONTROL, SESSION = str(uuid.uuid4()), str(uuid.uuid4())
@@ -563,6 +564,51 @@ async def test_with_the_question_of_the_control_on_the_key_of_the_phone_is_neede
     await lab.open_control()
     assert await lab.offer() == "device_unknown"
     assert lab.channels == []
+
+
+async def test_another_key_never_uses_the_permission_of_an_allowed_device(lab: Lab) -> None:
+    phone, stranger = Phone(), Phone()
+    assert await lab.put() == "ok"
+    await lab.open_control()
+    assert await lab.offer(sdp=phone.offer()) == "ok"
+    asked = len(lab.prompt.asked)
+    # The same device id, as a compromised API would send it: without a proof, or with its own key.
+    assert await lab.offer(str(uuid.uuid4())) == "device_unknown"
+    assert await lab.offer(str(uuid.uuid4()), sdp=stranger.offer()) == "device_pending"
+    assert len(lab.channels) == 1
+    await until(lambda: len(lab.prompt.asked) == asked + 1)
+    # The phone goes on without another question, also after a restart of the agent.
+    lab.approvals.load_decisions()
+    assert await lab.offer(str(uuid.uuid4()), sdp=phone.offer("sha-256 CC:CC")) == "ok"
+    assert len(lab.prompt.asked) == asked + 1
+
+
+async def test_a_key_allowed_only_for_the_inbox_opens_its_own_channel_for_another_root(
+    manager: Lab,
+) -> None:
+    lab, phone, stranger = manager, Phone(), Phone()
+    assert await lab.put(folder=DOCUMENTS) == "ok"
+    await lab.open_control()
+    assert await lab.offer(sdp=phone.offer()) == "ok"
+    lab.channels[0].on_end(FIRST, True)
+    # The owner accepts the second key, for the inbox.
+    assert await lab.put(SECOND) == "ok"
+    assert await lab.offer(str(uuid.uuid4()), sdp=stranger.offer()) == "device_pending"
+    await until(lambda: len(lab.prompt.asked) == 2)
+    assert await lab.offer(str(uuid.uuid4()), sdp=stranger.offer()) == "ok"
+    lab.channels[1].on_end(SECOND, True)
+    # The commands carry no key, so the channel in use cannot take the job of the other root.
+    assert await lab.put(str(uuid.uuid4()), folder=DOCUMENTS) == "ok"
+    assert [job.root for job in lab.channels[1].jobs] == ["inbox"]
+    assert await lab.offer(str(uuid.uuid4()), sdp=stranger.offer()) == "device_pending"
+
+
+async def test_an_app_that_never_signed_keeps_its_permission(lab: Lab) -> None:
+    assert await lab.put() == "ok"
+    await lab.open_control()
+    for _ in range(2):
+        assert await lab.offer(str(uuid.uuid4())) == "ok"
+    assert len(lab.prompt.asked) == 1
 
 
 # The file manager
