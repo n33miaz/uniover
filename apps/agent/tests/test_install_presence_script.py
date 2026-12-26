@@ -5,10 +5,12 @@ dentro de `tmp_path`. Ficam falsas só as funções que falam com o Gerenciador 
 mover, guardar, devolver e apagar rodam como no PC.
 """
 
+import hashlib
 import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,7 @@ from uniover_agent.adapters.elevated_inputs import EXIT_CHANGED, inputs_digest
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "install-presence.ps1"
+PUBLISHED_UV = "uv"
 OLD_BINARY = '"C:\\velho\\python.exe" -I -m uniover_agent.main presence-service'
 
 # Carrega o script, troca as pastas do sistema pelas do teste (e confere que todas ficaram lá dentro
@@ -44,6 +47,9 @@ foreach ($path in $paths) {
     if (-not $path.StartsWith($root + '\')) { throw "fora da pasta do teste: $path" }
 }
 $InputsDigest = $env:UNIOVER_TEST_DIGEST
+foreach ($name in @('AMD64', 'ARM64')) {
+    $UvBuilds[$name] = @{ Target = $name; Sha256 = $env:UNIOVER_TEST_UV_SHA256 }
+}
 Assert-ProgramPaths
 $TrustedOwners += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $FailAt = $env:UNIOVER_TEST_FAIL_AT
@@ -68,6 +74,10 @@ function Start-PresenceService {
     $Calls.Add('start-new')
     if ($FailAt -eq 'start') { throw 'o servico novo nao subiu' }
 }
+function Get-UvArchive([string]$Address) {
+    $Calls.Add("download:$Address")
+    return New-Object IO.MemoryStream(, [IO.File]::ReadAllBytes((Join-Path $root 'published.zip')))
+}
 function Install-Data {
     foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) {
         Assert-TrustedFolder $folder
@@ -81,6 +91,7 @@ function Install-Data {
 function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
     $Calls.Add("run:$What")
     $Calls.Add("exe:$What=$Exe|" + (Test-Path -LiteralPath $Exe -PathType Leaf))
+    if ($What -like 'uv *') { $Calls.Add('bytes:' + [IO.File]::ReadAllText($Exe)) }
     $python = Join-Path $ProgramRoot 'python'
     switch ($What) {
         'uv python install' {
@@ -263,6 +274,7 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
     action: str = "install",
     fail_at: str = "",
     binary: str = OLD_BINARY,
+    uv: str = PUBLISHED_UV,
     script: Path = SCRIPT,
     extra: dict[str, str] | None = None,
     change: Callable[[], object] | None = None,
@@ -272,9 +284,8 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
     digest = ""
     if action == "install" and "UNIOVER_TEST_DIGEST" in harness:
         # O resumo vem do processo do usuário; `change` mexe nos arquivos depois dele.
-        uv = layout.root / "uv" / "uv.exe"
-        write(uv, "uv")
-        digest = inputs_digest(layout.root / "source", uv)
+        write(layout.root / "uv" / "uv.exe", uv)
+        digest = inputs_digest(layout.root / "source")
     if change is not None:
         change()
     # Sem o `PSModulePath` de quem chamou (um PowerShell 7 põe os módulos dele ali, e o Windows
@@ -288,6 +299,7 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
         "UNIOVER_TEST_BINARY": binary,
         "UNIOVER_TEST_LOG": str(layout.log),
         "UNIOVER_TEST_DIGEST": digest,
+        "UNIOVER_TEST_UV_SHA256": hashlib.sha256(PUBLISHED_UV.encode()).hexdigest(),
         **(extra or {}),
     }
     completed = subprocess.run(  # noqa: S603 - o PowerShell do sistema, com um script do teste
@@ -466,7 +478,6 @@ CODE = "source/src/uniover_agent"
         f"{CODE}/extra.py",
         "source/uv.lock",
         "source/pyproject.toml",
-        "uv/uv.exe",
     ],
 )
 def test_a_file_that_changed_during_the_request_is_never_used(layout: Layout, name: str) -> None:
@@ -520,6 +531,36 @@ def test_the_elevated_step_runs_a_copy_of_uv_from_an_admin_only_folder(layout: L
     acl = f"acl:{copy.parent}|S-1-5-32-544=FullControl;S-1-5-18=FullControl"
     assert run.calls.index(acl) < run.calls.index(uv_runs[0])
     assert not copy.parent.exists()
+
+
+def publish(lay: Layout, content: str) -> None:
+    with zipfile.ZipFile(lay.root / "published.zip", "w") as bundle:
+        bundle.writestr("uv.exe", content)
+
+
+def test_only_the_published_uv_runs_elevated(layout: Layout) -> None:
+    # O resumo de quem pede foi feito com este mesmo arquivo: não é ele que diz se o `uv` serve.
+    publish(layout, PUBLISHED_UV)
+    run = run_harness(layout, HARNESS, uv="outro")
+    assert run.result == "ok"
+    ran = [call for call in run.calls if call.startswith("bytes:")]
+    assert ran == [f"bytes:{PUBLISHED_UV}"] * 4
+    (address,) = [call for call in run.calls if call.startswith("download:")]
+    assert address.startswith("download:https://github.com/astral-sh/uv/releases/download/")
+
+
+def test_a_download_that_is_not_the_published_uv_never_runs(layout: Layout) -> None:
+    publish(layout, "terceiro")
+    run = run_harness(layout, HARNESS, uv="outro")
+    assert run.result.startswith("failed: o uv baixado nao e o publicado")
+    assert not [call for call in run.calls if call.startswith("run:")]
+    assert_previous_is_back(layout)
+
+
+def test_the_published_uv_of_this_pc_is_not_downloaded_again(layout: Layout) -> None:
+    run = run_harness(layout, HARNESS)
+    assert run.result == "ok"
+    assert not [call for call in run.calls if call.startswith("download:")]
 
 
 # Anota o ambiente que cada chamada do `uv` e do Python recebe e o do processo antes e depois.

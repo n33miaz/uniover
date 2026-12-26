@@ -3,8 +3,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import zipfile
 from base64 import b64decode, b64encode
 from pathlib import Path
 
@@ -39,7 +41,7 @@ def tree(tmp_path: Path) -> Path:
 
 
 def _digest(tree: Path) -> str:
-    return elevated_inputs.inputs_digest(tree, tree / "uv.exe")
+    return elevated_inputs.inputs_digest(tree)
 
 
 def _powershell(folder: Path, text: str) -> subprocess.CompletedProcess[str]:
@@ -60,10 +62,12 @@ def _powershell(folder: Path, text: str) -> subprocess.CompletedProcess[str]:
 
 def test_the_digest_covers_each_file_outside_the_bytecode_folders(tree: Path) -> None:
     code = ("Zeta.py", "core/a-b.py", "core/a_b.py", "main.py")
-    names = ["pyproject.toml", "uv.exe", "uv.lock", *(f"src/uniover_agent/{n}" for n in code)]
+    names = ["pyproject.toml", "uv.lock", *(f"src/uniover_agent/{n}" for n in code)]
     lines = [f"{hashlib.sha256((tree / n).read_bytes()).hexdigest()}  {n}" for n in names]
     expected = hashlib.sha256(("\n".join(sorted(lines)) + "\n").encode()).hexdigest()
     assert _digest(tree) == expected
+    # The step checks `uv` by itself: a value from this side would prove nothing.
+    assert elevated_inputs.inputs_digest(tree, tree / "uv.exe") == expected
 
 
 def test_a_name_outside_ascii_is_refused(tree: Path) -> None:
@@ -96,10 +100,77 @@ def test_windows_powershell_gives_the_same_digest_for_its_copies(tree: Path) -> 
         tree,
         f". {quoted(TOOLS / 'install-presence.ps1')} -Action install -Source {quoted(tree)}\n"
         f"Copy-AgentCode {quoted(app)}\n"
-        f"Get-InputsDigest {quoted(app)} {quoted(tree / 'uv.exe')}\n",
+        f"Get-InputsDigest {quoted(app)}\n",
     )
     assert done.stdout.strip() == _digest(tree), done.stderr
     assert not list(app.rglob("*.pyc"))
+
+
+# Loads the functions of the installer and answers as the agent of the installed folder would.
+PLAN_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile('INSTALLER', [ref]$null, [ref]$null)
+$kind = [Management.Automation.Language.FunctionDefinitionAst]
+$names = 'Get-Sha256', 'Get-PackageBytes', 'Get-ReleaseInputs', 'Get-DesktopPlan'
+foreach ($found in $ast.FindAll({ param($n) $n -is $kind -and $names -contains $n.Name }, $true)) {
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+function Invoke-Native { @{ Code = 0; Output = 'UNIOVER-DESKTOP=PLAN' } }
+function Write-InstallLog([string]$Message) { [Console]::Error.WriteLine($Message) }
+Add-Type -AssemblyName System.IO.Compression
+$Package = 'PACKAGE'
+$source = 'INSTALLED'
+if (Get-Command Get-ReleaseInputs -ErrorAction SilentlyContinue) {
+    $memory = New-Object IO.MemoryStream(, (Get-PackageBytes))
+    $script:releaseInputs = Get-ReleaseInputs (New-Object IO.Compression.ZipArchive($memory))
+}
+Get-DesktopPlan 'uv'
+"""
+
+
+@on_windows
+def test_the_installer_expects_the_files_of_its_package_not_the_installed_ones(
+    tmp_path: Path,
+) -> None:
+    agent = TOOLS.parent
+    installed = tmp_path / "app"
+    for name in ("src/uniover_agent", "tools"):
+        shutil.copytree(agent / name, installed / name)
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy2(agent / name, installed / name)
+    package = tmp_path / "agent.zip"
+    with zipfile.ZipFile(package, "w") as bundle:
+        for path in installed.rglob("*"):
+            if path.is_file() and "__pycache__" not in path.parts:
+                name = path.relative_to(installed).as_posix()
+                bundle.write(path, f"uniover-abc/apps/agent/{name}")
+        bundle.writestr("uniover-abc/apps/agent/README.md", "outside the step")
+    digest = elevated_inputs.inputs_digest(installed)
+    script = installed / "tools" / "install-desktop.ps1"
+    expected = json.loads(b64decode(elevated_inputs.step_data(script, SCRIPTS, [])))["Hashes"]
+
+    # Everything changes and the agent hashes the changed files: its values match them.
+    for path in (script, installed / "src" / "uniover_agent" / "main.py"):
+        path.write_bytes(path.read_bytes() + b"\n")
+    values = ["-Action", "uninstall", "-Source", str(installed), "-PythonVersion", "other"]
+    values += ["-InputsDigest", elevated_inputs.inputs_digest(installed)]
+    text = PLAN_HARNESS
+    for old, new in {
+        "INSTALLER": str(TOOLS / "install-windows.ps1"),
+        "PLAN": elevated_inputs.step_data(script, SCRIPTS, values),
+        "PACKAGE": str(package),
+        "INSTALLED": str(installed),
+    }.items():
+        text = text.replace(f"'{old}'", f"'{new}'").replace(f"={old}'", f"={new}'")
+    done = _powershell(tmp_path, text)
+    step = json.loads(b64decode(done.stdout.strip()))
+    assert step == {
+        "Action": "install",
+        "Source": str(installed),
+        "Script": str(script),
+        "Hashes": expected,
+        "InputsDigest": digest,
+    }, done.stderr
 
 
 def _installer_block() -> str:

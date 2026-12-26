@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace UniOver.Installer
 {
@@ -65,13 +67,30 @@ namespace UniOver.Installer
             return text.Append('\\', slashes * 2).Append('"').ToString();
         }
 
-        public static string InstallArguments(string script, string package, string commit, string channel, string installDir, bool secureDesktop)
+        public static string Sha256(Stream content)
         {
-            var line = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
-                " -Package " + Quote(package) + " -Commit " + commit + " -Ref " + channel + " -NoBrowser" +
+            using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
+        }
+
+        // One text value inside a PowerShell command. PowerShell also closes a single-quoted text with the curly quotes.
+        static string Literal(string value)
+        {
+            return "'" + Regex.Replace(value, "['\u2018\u2019\u201A\u201B]", "$0$0") + "'";
+        }
+
+        // The hashes come from what this program carries. The script file is read once and only those bytes run, so a file
+        // that changed on disk stops here (exit code 3); the script checks the package the same way.
+        public static string InstallArguments(string script, string scriptSha256, string package, string packageSha256, string commit, string channel, string installDir, bool secureDesktop)
+        {
+            var line = "$ErrorActionPreference = 'Stop'; $bytes = [IO.File]::ReadAllBytes(" + Literal(script) + "); " +
+                "$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', ''); " +
+                "if ($hash -ne " + Literal(scriptSha256) + ") { exit 3 }; " +
+                "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($bytes)))" +
+                " -Package " + Literal(package) + " -PackageSha256 " + Literal(packageSha256) +
+                " -Commit " + commit + " -Ref " + channel + " -NoBrowser" +
                 " -SecureDesktop " + (secureDesktop ? "on" : "off");
-            if (!string.IsNullOrEmpty(installDir)) line += " -InstallDir " + Quote(installDir);
-            return line;
+            if (!string.IsNullOrEmpty(installDir)) line += " -InstallDir " + Literal(installDir);
+            return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + Quote(line);
         }
 
         // Copies this program to the anchor. A running uniover.exe cannot be overwritten but can be renamed: it moves to

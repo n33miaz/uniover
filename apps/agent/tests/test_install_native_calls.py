@@ -268,8 +268,8 @@ def test_the_package_download_is_tried_again(tmp_path: Path) -> None:
 $script:asked = 0; $script:fetched = 0
 $sha = 'c' * 40
 function Invoke-RestMethod { param([switch]$UseBasicParsing, [string]$Uri, $Headers) $script:asked++; if ($script:asked -lt 3) { throw [System.Net.WebException]::new('sem rede') }; [pscustomobject]@{ sha = 'c' * 40 } }
-function Invoke-WebRequest { param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile) $script:fetched++; Set-Content -LiteralPath $OutFile -Value 'x' }
-function Get-ZipComment([string]$Path) { if ($script:fetched -ge 2) { return 'c' * 40 }; return $null }
+function Invoke-WebRequest { param([switch]$UseBasicParsing, [string]$Uri) $script:fetched++; [pscustomobject]@{ RawContentStream = [System.IO.MemoryStream]::new([byte[]]@(120)) } }
+function Get-ZipComment([byte[]]$Bytes) { if ($script:fetched -ge 2) { return 'c' * 40 }; return $null }
 try { Get-AgentSource (Join-Path $base 'app') } catch { }
 Write-Output "perguntas: $script:asked downloads: $script:fetched"
 """

@@ -1,8 +1,10 @@
 """O que o passo de administrador pode usar: só os bytes conferidos antes do pedido.
 
-O processo do usuário calcula o SHA-256 de cada script e um resumo do resto (o `uv`, a lista de
-dependências e o código do agente). O passo elevado copia tudo para pastas em que só administradores
-escrevem e só segue se as cópias derem os mesmos valores. Nada aqui fala com o Windows.
+O pedido leva o SHA-256 de cada script e um resumo do resto (a lista de dependências e o código do
+agente). O passo elevado copia tudo para pastas em que só administradores escrevem e só segue se as
+cópias derem os mesmos valores. No instalador esses valores saem do pacote que ele traz
+(`Get-ReleaseInputs`), não da pasta instalada. O `uv` fica fora do resumo: o passo elevado só roda o
+de hash fixo no script. Nada aqui fala com o Windows.
 """
 
 import hashlib
@@ -108,12 +110,12 @@ def _code_files(folder: Path) -> Iterator[Path]:
             yield from _code_files(path)
 
 
-def inputs_digest(source: Path | str, uv: Path | str) -> str:
-    """O resumo do `uv`, do `pyproject.toml`, do `uv.lock` e do código, como `Get-InputsDigest` no
-    `install-presence.ps1`. Levanta `InputsError` ou `OSError`."""
+def inputs_digest(source: Path | str, _uv: Path | str | None = None) -> str:
+    """O resumo do `pyproject.toml`, do `uv.lock` e do código, como `Get-InputsDigest` no
+    `install-presence.ps1` e `Get-ReleaseInputs` no `install-windows.ps1`. O `uv` de quem chama não
+    entra: o passo elevado o confere sozinho. Levanta `InputsError` ou `OSError`."""
     root = Path(source)
-    files = {"uv.exe": Path(uv)}
-    files |= {name: root / name for name in ("pyproject.toml", "uv.lock")}
+    files = {name: root / name for name in ("pyproject.toml", "uv.lock")}
     files |= {path.relative_to(root).as_posix(): path for path in _code_files(root / _CODE)}
     lines = []
     for name, path in files.items():

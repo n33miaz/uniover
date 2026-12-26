@@ -22,7 +22,7 @@ param(
     [string]$ApiUrl = '',
     [string]$AgentId = '',
     [string]$Uv = '',
-    # O resumo que o processo do usuario calculou (elevated_inputs.py); sem ele nada e instalado.
+    # O resumo do codigo, feito antes do pedido (Get-ReleaseInputs do instalador ou elevated_inputs.py); sem ele nada e instalado.
     [string]$InputsDigest = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30,
@@ -83,7 +83,14 @@ $ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataParent = Join-Path $ProgramDataRoot 'UniOver'
 $DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
-# Copia do uv que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
+# O uv que o passo elevado roda: a versao e o SHA-256 do uv.exe que o projeto dele publicou, por arquitetura. O deste PC so
+# serve se for esse mesmo arquivo; senao o publicado e baixado. Ao mudar a versao, mude os hashes juntos.
+$UvVersion = '0.14.0'
+$UvBuilds = @{
+    AMD64 = @{ Target = 'x86_64'; Sha256 = '6f6a56ca3972fb9cee588969bb47ae8578c8a19e484eb3cb6bea3aeaca8f4646' }
+    ARM64 = @{ Target = 'aarch64'; Sha256 = '7045eed7618878c5073489ff0c0c7f91ac1c69b00de4dac686269255229246e7' }
+}
+# Pasta do uv.exe que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
 # deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
 $UvCopyFolder = 'uv'
 # TEMP e TMP do uv e do Python durante a instalacao: o uv sem cache desempacota ali e roda dali. Sai no fim.
@@ -507,6 +514,23 @@ function Remove-Saved([string[]]$Saved) {
     }
 }
 
+function Get-UvArchive([string]$Address) {
+    # O zip fica na memoria: so o uv.exe vai para o disco, e so roda depois de conferido.
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    for ($try = 1; ; $try++) {
+        try { return (Invoke-WebRequest -UseBasicParsing -Uri $Address).RawContentStream } catch {
+            Write-Log ("baixar o uv (tentativa $try): " + $_.Exception.Message)
+            if ($try -ge 3) { throw }
+        }
+    }
+}
+
+function Test-UvFile([string]$Path, [string]$Sha256) {
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($Path))
+    return [BitConverter]::ToString($hash).Replace('-', '') -eq $Sha256
+}
+
 function Copy-UvToProgram {
     # A pasta da copia nasce do zero e fica so com administradores e SYSTEM antes de o uv entrar nela.
     $folder = Join-Path $ProgramRoot $UvCopyFolder
@@ -516,6 +540,15 @@ function Copy-UvToProgram {
     Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'))
     $copy = Join-Path $folder 'uv.exe'
     [IO.File]::Copy($Uv, $copy, $false)
+    $build = $UvBuilds[[string]$env:PROCESSOR_ARCHITECTURE]
+    if (-not $build) { $build = $UvBuilds['AMD64'] }
+    if (Test-UvFile $copy $build.Sha256) { return $copy }
+    Remove-DataFile $copy
+    $archive = Get-UvArchive "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-$($build.Target)-pc-windows-msvc.zip"
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $bundle = New-Object System.IO.Compression.ZipArchive($archive)
+    try { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($bundle.GetEntry('uv.exe'), $copy) } finally { $bundle.Dispose() }
+    if (-not (Test-UvFile $copy $build.Sha256)) { throw "o uv baixado nao e o publicado na versao $UvVersion" }
     return $copy
 }
 
@@ -549,10 +582,10 @@ function Copy-AgentCode([string]$App) {
     }
 }
 
-function Get-InputsDigest([string]$App, [string]$UvFile) {
-    # O mesmo de inputs_digest (elevated_inputs.py), calculado sobre as copias.
+function Get-InputsDigest([string]$App) {
+    # O mesmo de inputs_digest (elevated_inputs.py), calculado sobre as copias. O uv fica de fora: Copy-UvToProgram o confere.
     $sha = [Security.Cryptography.SHA256]::Create()
-    $files = @{ 'uv.exe' = $UvFile; 'pyproject.toml' = (Join-Path $App 'pyproject.toml'); 'uv.lock' = (Join-Path $App 'uv.lock') }
+    $files = @{ 'pyproject.toml' = (Join-Path $App 'pyproject.toml'); 'uv.lock' = (Join-Path $App 'uv.lock') }
     foreach ($name in @(Get-CodeFiles $App 'uniover_agent')) { $files['src/' + $name] = Join-Path $App $name }
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($name in $files.Keys) {
@@ -604,12 +637,12 @@ function Install-Runtime {
         $env:TMP = $temp
         Push-Location -LiteralPath $ProgramRoot
         try {
-            $uvCopy = Copy-UvToProgram
             # Antes de o uv rodar pela primeira vez: so seguem os bytes conferidos antes do pedido.
-            if ((Get-InputsDigest $app $uvCopy) -cne $InputsDigest) {
+            if ((Get-InputsDigest $app) -cne $InputsDigest) {
                 $script:ExitCode = $InputsChangedExit
                 throw 'os arquivos do agente mudaram durante o pedido'
             }
+            $uvCopy = Copy-UvToProgram
             Invoke-Checked 'uv python install' $uvCopy @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
             $found = (Invoke-Checked 'uv python find' $uvCopy @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
             $py = [IO.Path]::GetFullPath($found)

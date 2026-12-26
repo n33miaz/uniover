@@ -349,7 +349,11 @@ def _zip(path: Path, comment: bytes | None) -> None:
 
 
 READ_COMMENT = """
-$value = Get-ZipComment $env:UNIOVER_TEST_PATH
+$bytes = [byte[]]@()
+if (Test-Path -LiteralPath $env:UNIOVER_TEST_PATH) {
+    $bytes = [System.IO.File]::ReadAllBytes($env:UNIOVER_TEST_PATH)
+}
+$value = Get-ZipComment $bytes
 if ($null -eq $value) { Out-Result 'NULO' } else { Out-Result ('[' + $value + ']') }
 """
 

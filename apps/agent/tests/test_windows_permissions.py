@@ -48,8 +48,8 @@ $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
 $wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
-    'Get-DesktopPlan', 'Get-TvState', 'Invoke-Native', 'Invoke-NativeLive',
-    'Invoke-AutomaticInstall')
+    'Get-DesktopPlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState', 'Invoke-Native',
+    'Invoke-NativeLive', 'Invoke-AutomaticInstall')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -154,7 +154,10 @@ foreach ($case in $cases) {
     $script:asked = @(); $script:elevated = @(); $script:prompts = 0; $script:steps = @()
     $script:shown = @(); $script:summary = @(); $script:length = 0; $script:waited = 0
     $env:UNIOVER_TEST_RECORD = $case.record; $env:UNIOVER_TEST_ENDS = $case.ends
-    $base = 'unused'; $source = 'unused'; $config = 'unused'; $Ref = 'develop'
+    $base = 'unused'; $config = 'unused'; $Ref = 'develop'
+    $source = if ($case.source) { $case.source } else { 'unused' }
+    $script:packageBytes = $null
+    $script:releaseInputs = @{ Hashes = $case.hashes; InputsDigest = $case.digest }
     $Package = $case.package; $AdministratorWaitSeconds = 90; $tvKindGiven = $false
     $SecureDesktop = if ($case.desktop) { 'on' } else { 'off' }
     $said = @()
@@ -193,6 +196,8 @@ DESKTOP_VALUES = {
     "UnlockKeys": "AAA=,BBB=",
     "InputsDigest": "f" * 64,
 }
+# The digest of the code in the package: the one of the agent's answer never reaches the step.
+PACKAGE_DIGEST = "e" * 64
 
 
 def _manifest(**changes: dict[str, Any]) -> dict[str, Any]:
@@ -281,15 +286,14 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         {"name": "direct-unknown", "direct": ["tv-discovery-firewall", EVIL], "rounds": 1},
     ]
     # A folder name with everything PowerShell could read as syntax.
-    tools = folder / "Jo\u00e3o d'\u00c1vila [x] $(y)"
-    tools.mkdir()
+    app = folder / "Jo\u00e3o d'\u00c1vila [x] $(y)"
+    tools = app / "tools"
+    tools.mkdir(parents=True)
     (tools / "install-desktop.ps1").write_text(DESKTOP_STAND_IN, encoding="ascii")
     arguments = [part for name, value in DESKTOP_VALUES.items() for part in (f"-{name}", value)]
+    arguments += ["-Unexpected", "x"]
     plan = step_data(tools / "install-desktop.ps1", (), ["-Action", "install", *arguments])
-    # The same step with a script that is no longer the one that was checked.
-    step = json.loads(base64.b64decode(plan))
-    step["Hashes"]["install-desktop.ps1"] = "0" * 64
-    changed = base64.b64encode(json.dumps(step).encode()).decode()
+    hashes = json.loads(base64.b64decode(plan))["Hashes"]
     programs = folder / "programs"
     programs.mkdir()
     for name, changes in DESKTOP_CASES.items():
@@ -300,11 +304,15 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             "rounds": 1,
             "desktop": True,
             "plan": plan,
+            "source": str(app),
+            "hashes": hashes,
+            "digest": PACKAGE_DIGEST,
             "ends": "0",
             "record": str(folder / f"{name}.json"),
         }
         if changes.get("changed"):
-            case["plan"] = changed
+            # Installed and hashed by the agent alike, but not the script of the package.
+            case["hashes"] = dict.fromkeys(hashes, "0" * 64)
         cases.append({**case, **changes})
     spec = folder / "cases.json"
     spec.write_text(json.dumps(cases), encoding="utf-8")
@@ -475,7 +483,8 @@ def test_one_request_carries_the_system_settings_and_the_desktop_service(
     result = results["both"]
     _asked_once(result, desktop=True)
     _check(result, IDS)
-    assert result["desktop"] == {"Action": "install", **DESKTOP_VALUES}
+    sent = {"Action": "install", **DESKTOP_VALUES, "InputsDigest": PACKAGE_DIGEST}
+    assert result["desktop"] == sent
     assert result["said"] == [SYSTEM_OK]
     assert f"  - {DESKTOP_OK}" in result["summary"]
     assert result["log"] == [DESKTOP_DONE]
