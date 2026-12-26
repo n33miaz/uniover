@@ -5,10 +5,10 @@ import { welcomeGuard } from './core/auth/welcome.guard';
 
 // Cada módulo de tela é uma rota preguiçosa. O `data.title` de uma rota liga o cabeçalho do shell (com o
 // retorno ao Início) e as abas vêm do `data.tabs` da rota filha do próprio módulo. O convidado alcança os módulos que a
-// conta dele libera (a TV e o Treino, cada um pela permissão `module:*`; os Vídeos são de toda conta) e a parte de Ajustes que é dele (lista, Perfil,
-// Aparência, Segurança com as próprias sessões e Sobre): o que sobra leva `ownerOnlyGuard` (e a API recusa com 403 de
-// qualquer jeito). Quem não pode usar
-// um módulo volta à Início, que mostra somente o que a conta pode abrir.
+// conta dele libera (a TV e o Treino, cada um pela permissão `module:*`; os Vídeos são só do dono) e a parte de Ajustes
+// que é dele (lista, Perfil, Aparência, Segurança com as próprias sessões e Sobre): o que sobra leva `ownerOnlyGuard`
+// (e a API recusa com 403 de qualquer jeito). Quem não pode usar um módulo volta à Início, que mostra somente o que a
+// conta pode abrir.
 export const routes: Routes = [
   {
     // O celular onde a pessoa já entrou abre o QR de um computador aqui e confirma. Exige sessão: quem ainda não entrou
