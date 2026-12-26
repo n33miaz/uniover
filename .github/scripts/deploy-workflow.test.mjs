@@ -471,6 +471,15 @@ describe('deploy hook', () => {
     }
   });
 
+  test('only a 400 with registry tells to check the image of the panel, without the address of the hook', () => {
+    const error = (mode, code) => hook({ IMAGE_MODE: mode, IMAGE: image }, code).log.split('\n').find((line) => line.startsWith('::error::'));
+    assert.match(error('registry', 400), /a imagem definida no painel ainda existe no registro/);
+    assert.doesNotMatch(error('registry', 400), /https?:|host\.invalid|key=|ghcr/);
+    for (const [mode, code] of [['off', 400], ['registry', 401], ['registry', 500]]) {
+      assert.doesNotMatch(error(mode, code), /ainda existe no registro/, `${mode} ${code}`);
+    }
+  });
+
   test('the mode and the image come from the jobs of this run', () => {
     assert.match(step, /^ {10}IMAGE_MODE: \$\{\{ needs\.gate\.outputs\.image \}\}$/m);
     assert.match(step, /^ {10}IMAGE: \$\{\{ needs\.migrate\.outputs\.image \}\}$/m);
@@ -551,6 +560,7 @@ describe('image job', () => {
     assert.match(prune, /^ {8}continue-on-error: true$/m);
     assert.match(prune, /^ {8}timeout-minutes: \d$/m);
     assert.equal(condition(prune), '${{ !inputs.image_only }}');
+    assert.match(prune, /^ {10}DEPLOY_IMAGE_PANEL: \$\{\{ vars\.DEPLOY_IMAGE_PANEL \}\}$/m);
   });
 });
 
@@ -558,10 +568,10 @@ describe('cleanup of old images', () => {
   const sha = (n) => n.toString(16).padStart(40, '0');
   // Version n was created on day n and carries the tag of commit n.
   const version = (n, tags = [sha(n)]) => ({ id: n, created_at: new Date(Date.UTC(2026, 0, n)).toISOString(), metadata: { container: { tags } } });
-  const prune = ({ versions, live = sha(1), keep = '3', current = sha(9), listStatus = 0, deleteStatus = 0, health } = {}) => {
+  const prune = ({ versions, live = sha(1), keep = '3', current = sha(9), panel = sha(9), listStatus = 0, deleteStatus = 0, health } = {}) => {
     const pages = versions.length > 0 ? [versions] : [];
     const result = runBash(['.github/scripts/prune-images.sh'], {
-      DEPLOY_IMAGE_KEEP: keep, GITHUB_SHA: current, GITHUB_REPOSITORY: 'Owner/Repo', OWNER_TYPE: 'User', APP_URL: 'https://app.invalid',
+      DEPLOY_IMAGE_KEEP: keep, DEPLOY_IMAGE_PANEL: panel, GITHUB_SHA: current, GITHUB_REPOSITORY: 'Owner/Repo', OWNER_TYPE: 'User', APP_URL: 'https://app.invalid',
       LIST: JSON.stringify(pages[0] ?? []), LIST_STATUS: String(listStatus), DELETE_STATUS: String(deleteStatus),
       HEALTH: health ?? JSON.stringify({ commit: live }),
     }, {
@@ -584,6 +594,21 @@ esac`,
     assert.deepEqual(prune({ versions: nine, live: sha(9), current: sha(1) }).deleted.sort(), [2, 3, 4, 5, 6], 'an old commit deployed again');
   });
 
+  test('keeps the image of the panel when it is the oldest one', () => {
+    const { status, deleted } = prune({ versions: nine, live: sha(9), panel: sha(1) });
+    assert.equal(status, 0);
+    assert.deepEqual(deleted.sort(), [2, 3, 4, 5, 6]);
+  });
+
+  test('deletes nothing when the image of the panel is empty, not valid or not in the registry', () => {
+    for (const panel of ['', 'latest', sha(1).slice(0, 12), `${sha(1)}0`, 'A'.repeat(40), `ghcr.io/owner/repo:${sha(1)}`, sha(99)]) {
+      const { status, deleted, log } = prune({ versions: nine, live: sha(9), panel });
+      assert.equal(status, 0, `panel '${panel}'`);
+      assert.deepEqual(deleted, [], `panel '${panel}'`);
+      assert.match(log, /::warning::.*DEPLOY_IMAGE_PANEL.*: no old image was deleted\./, `panel '${panel}'`);
+    }
+  });
+
   test('deletes nothing when the commit in the air or the list is unknown', () => {
     for (const options of [{ health: '' }, { health: '{"commit":null}' }, { health: 'oops' }, { listStatus: 1 }]) {
       const { status, deleted, log } = prune({ versions: nine, ...options });
@@ -601,7 +626,7 @@ esac`,
   test('an invalid DEPLOY_IMAGE_KEEP warns and keeps 20', () => {
     const versions = Array.from({ length: 25 }, (_, index) => version(index + 1));
     for (const keep of ['0', '1', '-3', 'all', '1000']) {
-      const { deleted, log } = prune({ versions, keep, live: sha(25), current: sha(25) });
+      const { deleted, log } = prune({ versions, keep, live: sha(25), current: sha(25), panel: sha(25) });
       assert.deepEqual(deleted.sort((a, b) => a - b), [1, 2, 3, 4, 5], `keep '${keep}'`);
       assert.match(log, /::warning::/);
     }
