@@ -34,6 +34,7 @@ test('trocar a senha pede o código do autenticador e guarda o que foi digitado'
   const panel = page.locator('app-password-section');
   const code = panel.getByLabel('Código do aplicativo autenticador');
   const save = panel.getByRole('button', { name: 'Salvar Nova Senha' });
+  await panel.getByText('Trocar a Senha').click();
   await panel.getByLabel('Senha atual').fill('senha-de-hoje');
   await panel.getByLabel('Nova senha', { exact: true }).fill('senha-nova-de-teste');
   await panel.getByLabel('Repita a nova senha').fill('senha-nova-de-teste');

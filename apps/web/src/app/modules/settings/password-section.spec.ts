@@ -37,6 +37,16 @@ describe('PasswordSection', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   }
 
+  it('keeps the form folded until it is asked for', async () => {
+    const { root } = await render();
+    const fold = root.querySelector('details')!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')?.textContent?.trim()).toBe('Trocar a Senha');
+    expect(fold.contains(root.querySelector('#current-password'))).toBe(true);
+    // The title right before the fold is what a link or a search result asks for.
+    expect(fold.previousElementSibling?.id).toBe('password-title');
+  });
+
   it('shows validation without sending the old password to an invalid request', async () => {
     const { fixture, root } = render();
     fill(root, 'current-password', 'old-password');

@@ -6,16 +6,27 @@
   margin-inline: auto;
 }
 
-.config-group,
 .config-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
+/* Fechado, o grupo é só a linha do nome. */
 .config-group {
-  gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-1) var(--space-4);
+}
+
+.config-group[open] {
+  padding-bottom: var(--space-4);
+}
+
+.config-group > summary ~ * {
+  margin-top: var(--space-4);
+}
+
+.config-group > summary + * {
+  margin-top: var(--space-1);
 }
 
 .config-group h3 {
