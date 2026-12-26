@@ -234,10 +234,16 @@
     font-size: 0.75rem;
   }
 }
-/* No mais estreito, letra e ícone menores: nenhuma palavra se parte ao meio. */
+/*
+ * No mais estreito, letra e ícone menores e a lista avança sobre a margem da folha: nenhuma palavra se parte ao meio (em
+ * 360 px sobram 122 px ao nome; "Configurações" numa letra larga pede uns 113 px).
+ */
 @media (max-width: 389px) {
+  :host {
+    margin-inline: calc(var(--space-2) * -1);
+  }
   .row app-tv-app-icon {
-    --tile: 32px;
+    --tile: 28px;
     margin-inline-end: var(--space-1);
   }
   .name {
