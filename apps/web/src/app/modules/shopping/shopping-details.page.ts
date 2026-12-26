@@ -160,11 +160,13 @@ export class ShoppingDetailsPage {
   }
 
   protected async copy(): Promise<void> {
+    this.inviteNotice.set(null);
     try {
       await navigator.clipboard.writeText(this.link());
       this.copied.set(true);
     } catch {
       this.copied.set(false);
+      this.inviteNotice.set($localize`:@@shopping.people.failed:Não deu certo. Tente de novo.`);
     }
   }
 

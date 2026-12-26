@@ -3,8 +3,8 @@
   position: sticky;
   top: var(--space-2);
   z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -22,8 +22,11 @@
   border-color: var(--a-bad);
 }
 
+/* A largura mínima é a do valor inteiro: quando o teto não cabe ao lado dele, passa para a linha de baixo. */
 .total {
   display: flex;
+  flex: 1 0 auto;
+  width: min-content;
   flex-direction: column;
   gap: 2px;
 }
@@ -44,6 +47,7 @@
 }
 
 .budget {
+  margin-left: auto;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
@@ -52,26 +56,28 @@
 
 /* O campo do teto ganha a linha de baixo inteira: o total continua à vista. */
 .budget-form {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
 
 .line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 60px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  padding: 0 var(--space-2) 0 var(--space-4);
 }
 
-/* A linha inteira é o alvo do "peguei"; o preço fica ao lado, num botão próprio. */
+/*
+ * A linha inteira é o alvo do "peguei"; o preço fica ao lado, num botão próprio. A altura e o respiro da linha
+ * são os deste botão: postos na própria linha, não a deixariam recolher ao sair.
+ */
 .pick {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: var(--tap);
-  padding: 0;
+  min-height: 60px;
+  padding: var(--space-1) 0;
   border: 0;
   background: transparent;
   color: inherit;
@@ -81,7 +87,9 @@
 }
 
 .check {
+  display: grid;
   flex: 0 0 auto;
+  place-items: center;
   width: 24px;
   height: 24px;
   border: 2px solid var(--a-ink3);
@@ -91,7 +99,16 @@
 .picked .check {
   border-color: var(--a-accent);
   background: var(--a-accent);
-  box-shadow: inset 0 0 0 4px var(--a-surface);
+}
+
+.picked .check::after {
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid var(--a-on-accent);
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: rotate(45deg);
 }
 
 .picked .ui-row-title {

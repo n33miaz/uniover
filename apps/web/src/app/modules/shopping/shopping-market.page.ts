@@ -62,6 +62,8 @@ export class ShoppingMarketPage {
   private readonly still = inject(PrefersReducedMotion).reduced;
   private readonly finishForm = viewChild<ElementRef<HTMLFormElement>>('finishForm');
 
+  private readonly budgetInput = viewChild<ElementRef<HTMLInputElement>>('budgetInput');
+
   protected readonly draft = signal('');
   /** O campo de dinheiro que não deu para ler: o recado aparece junto dele. */
   protected readonly badMoney = signal<'budget' | 'paid' | null>(null);
@@ -170,6 +172,12 @@ export class ShoppingMarketPage {
 
   protected variants(row: MarketRow): readonly string[] {
     return variantsOf(row.product.name);
+  }
+
+  /** O teto abre pronto para digitar. */
+  protected editBudget(): void {
+    this.editingBudget.set(true);
+    afterNextRender(() => this.budgetInput()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected budgetField(): string {

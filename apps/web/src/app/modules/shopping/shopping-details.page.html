@@ -28,7 +28,7 @@
                 Enviar Link
               </button>
             }
-            <button type="button" class="ui-btn" (click)="copy()">
+            <button type="button" class="ui-btn" [class.primary]="!canShare" (click)="copy()">
               @if (copied()) {
                 <ng-container i18n="@@shopping.invite.copied">Copiado</ng-container>
               } @else {

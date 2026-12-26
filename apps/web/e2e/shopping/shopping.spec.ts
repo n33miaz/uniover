@@ -99,8 +99,9 @@ test.describe('Compras: da lista ao mercado', () => {
     await expectNoHorizontalScroll(page);
     await shot(page, testInfo, 'lista');
 
-    await page.getByRole('link', { name: 'Ir ao Mercado com a Lista' }).click();
-    await page.getByRole('button', { name: /^Usar a Lista/ }).click();
+    await page.getByRole('button', { name: 'Ir ao Mercado com a Lista' }).click();
+    await expect(page).toHaveURL(/\/compras\/mercado$/);
+    await expect(page.locator('li.row')).toHaveCount(3);
     await synced(page);
 
     await pick(page, 'Leite').click();
@@ -167,7 +168,8 @@ test.describe('Compras: da lista ao mercado', () => {
 
     // Com o service worker bloqueado no teste, a tela do mercado é carregada antes de o sinal cair (no app de verdade
     // ela já está no aparelho).
-    await page.getByRole('link', { name: 'Ir ao Mercado com a Lista' }).click();
+    await page.getByRole('button', { name: 'Voltar às Compras' }).click();
+    await page.getByRole('link', { name: /Mercado Agora/ }).click();
     await expect(page.getByRole('button', { name: /^Usar a Lista/ })).toBeVisible();
     await context.setOffline(true);
     identity.offline = true;
@@ -561,6 +563,7 @@ test.describe('Compras: o padrão das telas', () => {
     await expectStandard(page);
 
     await page.locator('button.budget').click();
+    await expect(page.getByRole('textbox', { name: 'Teto' })).toBeFocused();
     const total = await boxOf(page.locator('.total strong'));
     const field = await boxOf(page.getByRole('textbox', { name: 'Teto' }));
     expect(field.y).toBeGreaterThanOrEqual(total.y + total.height);
@@ -576,6 +579,47 @@ test.describe('Compras: o padrão das telas', () => {
     await page.getByRole('button', { name: 'Fechar a Compra' }).click();
     await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
     await expectStandard(page);
+  });
+
+  test('o mercado em 360 px: um total de milhares fica inteiro ao lado ou acima do teto', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 664 });
+    seedShopping(true);
+    shopping.put('purchaseItem', 'i0', {
+      ...shopping.rows('purchaseItem')[0].payload,
+      unitPrice: 9876.48,
+      regularPrice: null,
+    });
+    await page.goto('/compras/mercado');
+    const total = page.locator('.total strong');
+    await expect(total).toContainText('9.887,46');
+    const [value, budget] = [await boxOf(total), await boxOf(page.locator('button.budget'))];
+    const text = await total.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().right;
+    });
+    expect(text <= budget.x || value.y + value.height <= budget.y).toBe(true);
+    await expectStandard(page);
+  });
+
+  test('o mercado em 360 px: o conselho fica em linhas inteiras quando já há teto', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 664 });
+    seedShopping(true);
+    shopping.advice = {
+      available: true,
+      reason: null,
+      bestDay: '2026-11-14',
+      free: { salaryKnown: true, freeCents: 84250 },
+    };
+    await page.goto('/compras/mercado');
+    const day = page.getByText('Melhor dia para comprar');
+    await expect(day).toBeVisible();
+    await settle(page);
+    expect((await boxOf(day)).height).toBeLessThan(24);
   });
 
   test('o estado do envio aparece sem empurrar a tela', async ({ context, page }) => {
@@ -609,6 +653,10 @@ test.describe('Compras: o padrão das telas', () => {
     expect((await boxOf(page.locator('.members'))).width).toBe(
       (await boxOf(page.locator('.invite'))).width,
     );
+    // A marca "Admin" cabe dentro do botão, na linha do nome dele.
+    const link = page.getByRole('link', { name: /Contas e Acessos/ });
+    const [button, tag] = [await boxOf(link), await boxOf(link.locator('app-admin-mark'))];
+    expect(Math.abs(tag.y + tag.height / 2 - (button.y + button.height / 2))).toBeLessThan(3);
     await expectStandard(page);
   });
 
@@ -619,6 +667,42 @@ test.describe('Compras: o padrão das telas', () => {
     expect(home.y - (alert.y + alert.height)).toBeGreaterThanOrEqual(8);
     await expectStandard(page);
   });
+});
+
+/** Quanto a linha ainda ocupa no último instante da saída, com a animação parada ali. */
+async function heightAtExit(page: Page, leave: () => Promise<void>): Promise<number> {
+  await page.evaluate(() => {
+    const win = window as unknown as Record<string, unknown>;
+    win['exitHeight'] = null;
+    document.addEventListener('animationstart', (event) => {
+      if (event.animationName !== 'ui-collapse-out' || win['exitHeight'] !== null) return;
+      const row = event.target as HTMLElement;
+      const exit = row.getAnimations()[0];
+      exit.pause();
+      exit.currentTime = Number(exit.effect!.getComputedTiming().endTime) - 0.01;
+      win['exitHeight'] = row.getBoundingClientRect().height;
+      exit.play();
+    });
+  });
+  await leave();
+  const height = () =>
+    page.evaluate(() => (window as unknown as Record<string, number | null>)['exitHeight']);
+  await expect.poll(height).not.toBeNull();
+  return (await height())!;
+}
+
+test('Compras: a linha que sai do mercado e a pessoa que sai do grupo recolhem até o fim', async ({
+  page,
+}) => {
+  seedShopping(true);
+  await page.goto('/compras/mercado');
+  await expect(page.locator('li.row')).toHaveCount(6);
+  expect(await heightAtExit(page, () => pick(page, 'Banana').click())).toBeLessThan(4);
+
+  await page.goto('/compras/detalhes');
+  const remove = rowButton(page, 'Tirar', 'Raphael');
+  await expect(remove).toBeVisible();
+  expect(await heightAtExit(page, () => remove.click())).toBeLessThan(4);
 });
 
 test('Compras: o item que sai da lista recolhe, e com menos movimento some na hora', async ({

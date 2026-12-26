@@ -42,6 +42,9 @@ import {
                     <span class="ui-row-sub">{{ day(past) }}</span>
                   </span>
                   <strong class="money">{{ money(past.totalPaid) }}</strong>
+                  <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+                    <path [attr.d]="'M6 9l6 6 6-6'" />
+                  </svg>
                 </button>
                 @if (selected() === past.id) {
                   <div class="ui-collapse" [animate.leave]="'leaving'">

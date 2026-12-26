@@ -89,6 +89,24 @@ describe('ShoppingDetailsPage', () => {
     expect(el.querySelector('app-qr-code')).toBeNull();
   });
 
+  it('says so when the link could not be copied', async () => {
+    await render();
+    button('Gerar Convite')!.click();
+    await settle();
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: () => Promise.reject(new Error('blocked')) },
+    });
+    try {
+      button('Copiar Link')!.click();
+      await settle();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não deu certo');
+    expect(button('Copiar Link')).toBeDefined();
+  });
+
   it('lists the invites still waiting, each with its own Cancelar', async () => {
     people.pending = [
       { id: 'inv-a', createdAt: '2026-11-10T12:00:00Z', expiresAt: '2026-11-17T12:00:00Z' },

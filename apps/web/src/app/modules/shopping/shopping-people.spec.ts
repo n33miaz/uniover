@@ -123,6 +123,27 @@ describe('ShoppingPeople', () => {
     ]);
   });
 
+  it('keeps the people on the screen while they are read again after a change', async () => {
+    await render();
+    let answer = (): void => undefined;
+    const people = api.people_.bind(api);
+    api.people_ = async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return people();
+    };
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent!.trim().startsWith('Adicionar'))!
+      .click();
+    await settle();
+
+    expect(el.querySelector('app-loading-frame')).toBeNull();
+    expect(el.querySelector('.members')).not.toBeNull();
+    const before = el.querySelectorAll('.members li').length;
+    answer();
+    await settle();
+    expect(el.querySelectorAll('.members li')).toHaveLength(before + 1);
+  });
+
   it('says in plain words why a person could not be added, and changes nothing', async () => {
     await render();
     api.failWith = new ApiProblem(409, 'shopping-member-in-another-group', 'x');

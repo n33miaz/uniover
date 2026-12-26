@@ -1,3 +1,18 @@
+/* A seta diz que a linha abre ali mesmo, e vira quando ela está aberta. */
+.trip .arrow {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.trip[aria-expanded='true'] .arrow {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip .arrow {
+    transition: none;
+  }
+}
+
 .lines {
   display: flex;
   flex-direction: column;

@@ -124,6 +124,25 @@ describe('Compras: the screens', () => {
       expect(labels()).toEqual(['Padaria', 'Laticínios e frios']);
     });
 
+    it('goes to the market with the list in one tap, opening one purchase only', async () => {
+      await mount(ShoppingListPage);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      const enqueue = vi.spyOn(store, 'enqueue');
+      const go = button('Ir ao Mercado com a Lista');
+      go.click();
+      go.click();
+      await settle();
+
+      expect(enqueue.mock.calls.filter(([kind]) => kind === 'openPurchase')).toHaveLength(1);
+      const purchase = openPurchase(store.snapshot())!;
+      expect(purchase.fromList).toBe(true);
+      expect(marketRows(store.snapshot(), purchase)).toHaveLength(2);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/compras/mercado');
+      expect(el.querySelector('a[href="/compras/mercado"]')?.textContent).toContain(
+        'Continuar a Compra',
+      );
+    });
+
     it('suggests what the group bought and common names while typing', async () => {
       await mount(ShoppingListPage);
       await type('input[name="product"]', 'lei');
