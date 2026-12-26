@@ -15,7 +15,8 @@ const MESSAGE_FILE = /(?:^|\/)messages\/([^/]+)\/([^/]+)\/message_(\d+)\.json$/;
 const OWNER_FILE =
   /(?:^|\/)personal_information\/(?:personal_information\/)?personal_information\.json$/;
 const IGNORED_BOXES = new Set(['message_requests', 'filtered_threads']);
-const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi;
+// Aspas tipográficas e colchetes angulares encerram o link, mesmo com texto colado depois deles.
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'«»‹›「」『』《》〈〉]+/gi;
 const TRAILING_CHARS = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', "'"]);
 
 /** Desfaz o UTF-8 gravado como Latin-1 pela Meta ("Ã©" vira "é"). Texto já certo fica como está. */
