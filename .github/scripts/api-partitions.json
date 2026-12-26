@@ -152,6 +152,28 @@
       "name": "devices",
       "namespaces": ["UniOver.IntegrationTests.Devices", "UniOver.IntegrationTests.Devices.*"],
       "excludeNamespaces": ["UniOver.IntegrationTests.Devices.PcControl*"],
+      "excludeClasses": ["UniOver.IntegrationTests.Devices.RemoteCare.RemoteCareTests", "UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.Pairing.PairingFlowTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests"],
+      "paths": [
+        "apps/api/src/Modules/Devices/**",
+        "apps/api/tests/UniOver.Modules.Devices.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/*.cs",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/ClientEvents/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/Diagnostics/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/RemoteCare/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/**"
+      ],
+      "exclude": [
+        "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/**",
+        "apps/api/tests/UniOver.Modules.Devices.Tests/PcControl/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/**"
+      ]
+    },
+    {
+      "name": "devices-b",
+      "namespaces": ["UniOver.IntegrationTests.Devices", "UniOver.IntegrationTests.Devices.*"],
+      "classes": ["UniOver.IntegrationTests.Devices.RemoteCare.RemoteCareTests", "UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.Pairing.PairingFlowTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests"],
       "paths": [
         "apps/api/src/Modules/Devices/**",
         "apps/api/tests/UniOver.Modules.Devices.Tests/**",

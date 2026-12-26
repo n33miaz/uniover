@@ -26,6 +26,10 @@ output="$(MAX_PARALLEL=many bash "$here/plan-matrices.sh" 2> /dev/null)"
 check 'the warning stays out of the outputs' 'max_parallel api_matrix e2e_matrix' "$(printf '%s\n' "$output" | cut -d= -f1 | tr '\n' ' ' | sed 's/ $//')"
 parts=$(jq '.parts | length' "$here/api-partitions.json" | tr -d '\r')
 check 'every API part is still in the matrix, plus rest' "$((parts + 1))" "$(printf '%s\n' "$output" | sed -n 's/^api_matrix=//p' | jq '.include | length' | tr -d '\r')"
+# A part split by class: what its catch-all part excludes is what the -b/-c parts list, so a new class runs in the catch-all.
+split='[.parts[] | select(has("classes") or has("excludeClasses"))] | group_by(.namespaces)
+  | map(select(([.[].excludeClasses[]?] | sort) != ([.[].classes[]?] | sort) or ([.[] | select(has("classes") | not)] | length) != 1) | .[0].name) | join(" ")'
+check 'a class left out of a split part is in exactly one of its other parts' '' "$(jq -r "$split" "$here/api-partitions.json" | tr -d '\r')"
 shards=$(jq '[.[].shards] | add' "$here/e2e-shards.json" | tr -d '\r')
 check 'every E2E shard is still in the matrix' "$shards" "$(printf '%s\n' "$output" | sed -n 's/^e2e_matrix=//p' | jq '.include | length' | tr -d '\r')"
 

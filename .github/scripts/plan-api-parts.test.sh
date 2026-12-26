@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,shopping,agent-protocol,guards,rest"
+all_parts="training,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,devices-b,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -85,7 +85,7 @@ check "shopping" "módulo único: contrato embutido de Shopping" \
 check "pc-control,pc-control-b,agent-protocol,guards" "módulo único: PcControl em Devices não puxa o restante de devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
-check "devices" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
+check "devices,devices-b" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/BeaconTests.cs"
 check "rest" "parte rest isolada: teste de Edge" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
@@ -119,9 +119,9 @@ check "identity,identity-b,identity-c,pc-control,pc-control-b,shopping,agent-pro
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
-check "pc-control,pc-control-b,devices,agent-protocol,guards" "código comum interno de Devices seleciona pc-control e devices" \
+check "pc-control,pc-control-b,devices,devices-b,agent-protocol,guards" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
-check "pc-control,pc-control-b,devices,agent-protocol,guards" "rota nova em módulo também confere o contrato OpenAPI" \
+check "pc-control,pc-control-b,devices,devices-b,agent-protocol,guards" "rota nova em módulo também confere o contrato OpenAPI" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/Agents/AgentTokenCheckEndpoint.cs"
 
 check "$all_parts" "fixture compartilhada de Devices (TransportApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
@@ -129,7 +129,7 @@ check "$all_parts" "fixture compartilhada de Devices (DevicesApp) roda todas as 
 check "$all_parts" "fixture compartilhada de Devices (FakeAgent) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/FakeAgent.cs"
 check "$all_parts" "fixture compartilhada de Devices (SseReader) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs"
 check "$all_parts" "padrão seguro: teste novo em pasta de Devices sem partição roda todas"   "apps/api/tests/UniOver.IntegrationTests/Devices/Novo/NovoTests.cs"
-check "devices" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
+check "devices,devices-b" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
 check "agent-protocol,rest" "teste do contrato roda agent-protocol e o rest que usa RepositoryRoot" \
   "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/OpenApiContractTests.cs"
 
@@ -163,7 +163,7 @@ check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeament
   "apps/api/src/Modules/NovoModulo/Endpoint.cs"
 
 # Renomear: os dois caminhos chegam ao planejador (origem e destino)
-check "tv,tv-b,tv-c,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
+check "tv,tv-b,tv-c,devices,devices-b" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
 
 # Argumentos posicionais, barra invertida e GITHUB_OUTPUT
 total=$((total + 1))
