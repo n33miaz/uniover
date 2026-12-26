@@ -57,7 +57,7 @@
       </p>
     }
     @case ('entry') {
-      <form id="pair-form" class="code-form" (submit)="pair($event)">
+      <form id="pair-form" class="code-form" (submit)="$event.preventDefault()">
         <label id="pair-text" class="text" for="pair-code" i18n="@@tv.pair.code-label">
           Digite o código que aparece na TV.
         </label>
@@ -159,15 +159,6 @@
       @case ('entry') {
         <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
           Cancelar
-        </button>
-        <button
-          type="button"
-          class="ui-btn primary"
-          [disabled]="!canPair()"
-          (click)="pair()"
-          i18n="@@tv.pair.confirm"
-        >
-          Parear
         </button>
       }
       @case ('done') {

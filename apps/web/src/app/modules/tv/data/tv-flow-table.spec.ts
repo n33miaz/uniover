@@ -512,7 +512,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'status:unconfigured': {
-    shows: 'Nenhuma TV configurada',
+    shows: 'Nenhuma TV Configurada',
     tap: 'Configurar TV',
     ways: [
       {
@@ -1070,7 +1070,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await tv.toPairCode();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
         },
         wait: waits(40 * SECOND, 'pair:unreachable'),
       },
@@ -1080,7 +1079,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await tv.toPairCode();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
         },
         wait: waits(20 * SECOND, 'pair:unconfirmed'),
       },
@@ -1090,7 +1088,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await startPhonePairing(tv);
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
         },
         wait: waits(40 * SECOND, 'pair:unreachable'),
       },
@@ -1117,7 +1114,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await tv.toPairCode();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
           tv.world.routes['GET /state'] = HOT;
           await tv.told(HOT);
           await tv.pass(SECOND);
@@ -1154,7 +1150,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await startPhonePairing(tv);
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
         },
       },
     ],
@@ -1179,7 +1174,6 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         reach: async (tv) => {
           await tv.toPairCode();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Parear');
           await tv.pass(21 * SECOND);
         },
       },
@@ -1231,7 +1225,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         given: adbAnswers(agentError('adb_device_changed'), { 'POST /adb/rebind': NEVER }),
         reach: async (tv) => {
           await asksAdb(tv);
-          await tv.tap('É a mesma TV', 'Sim, é a mesma');
+          await tv.tap('É a Mesma TV', 'Sim, É a Mesma');
         },
         wait: waits(45 * SECOND, 'adb:noanswer'),
       },
@@ -1326,7 +1320,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
   },
   'adb:notfound': {
     shows: 'Outro aparelho respondeu no endereço da TV.',
-    tap: 'É a mesma TV',
+    tap: 'É a Mesma TV',
     ways: [
       {
         how: 'another device has the address of the TV',
@@ -1337,14 +1331,14 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
   },
   'adb:confirmsame': {
     shows: 'Esta é a mesma TV?',
-    tap: 'Sim, é a mesma',
+    tap: 'Sim, É a Mesma',
     ways: [
       {
         how: 'the person says it is the same TV',
         given: adbAnswers(agentError('adb_device_changed')),
         reach: async (tv) => {
           await asksAdb(tv);
-          await tv.tap('É a mesma TV');
+          await tv.tap('É a Mesma TV');
         },
       },
     ],

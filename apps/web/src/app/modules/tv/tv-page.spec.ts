@@ -606,7 +606,7 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-control, app-tv-view-only')).toBeNull();
       expect(line()).toBeNull();
       const empty = root.querySelector('.empty')!;
-      expect(empty.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV configurada');
+      expect(empty.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV Configurada');
       const actions = empty.querySelectorAll('a, button');
       expect(actions).toHaveLength(1);
       expect(actions[0].textContent?.trim()).toBe('Configurar TV');
@@ -627,7 +627,7 @@ describe('TvPage', () => {
       });
       await unconfigure();
       const empty = root.querySelector('.empty')!;
-      expect(empty.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV configurada');
+      expect(empty.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV Configurada');
       expect(empty.textContent).toContain('Peça a quem administra o app para configurar a TV.');
       expect(empty.querySelector('a, button')).toBeNull();
     });
@@ -1868,7 +1868,7 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Ajuda');
       expect(
         [...root.querySelectorAll('app-tv-help .ui-row-title')].map((el) => el.textContent?.trim()),
-      ).toEqual(['Se a internet cair', 'Ajuda para Configurar']);
+      ).toEqual(['Se a Internet Cair', 'Ajuda para Configurar']);
       expect(root.querySelector('app-tv-help a[href="/tv/internet"]')).not.toBeNull();
       expect(root.querySelector('app-tv-help a[href="/tv/configurar"]')).not.toBeNull();
       root.querySelector<HTMLButtonElement>('app-tv-panel .x')!.click();

@@ -70,7 +70,7 @@ const expectWaiting = (page: Page) =>
 const shortcut = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test.describe('a TV ainda não liberou o ADB', () => {
-  test('o atalho recusado mostra o aviso, o controle segue usável e "Agora não" não insiste', async ({
+  test('o atalho recusado mostra o aviso, o controle segue usável e "Agora Não" não insiste', async ({
     page,
   }, info) => {
     await openTv(page);
@@ -101,7 +101,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
       await screenshot(page, join(SHOTS, 'tv-adb-permission-sheet-iphone-12-light.png'));
     }
 
-    await button(notice(page), 'Agora não').click();
+    await button(notice(page), 'Agora Não').click();
     await expect(notice(page)).toBeHidden();
     // Os atalhos mostram o sinal discreto, e uma nova recusa vira só o aviso curto (a folha não volta).
     await expect(shortcut(page, 'Atalho 1, precisa de permissão')).toBeVisible();
@@ -219,7 +219,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
       await settle(page);
       await screenshot(page, join(SHOTS, 'tv-adb-permission-refused-iphone-12-light.png'));
     }
-    await button(sheet(page), 'Agora não').click();
+    await button(sheet(page), 'Agora Não').click();
     await expect(sheet(page)).toBeHidden();
   });
 
@@ -275,10 +275,10 @@ test.describe('a TV ainda não liberou o ADB', () => {
     expect(tv.count('/shortcuts/refresh')).toBe(0);
   });
 
-  test('"Agora não" vale por TV neste aparelho, mesmo recarregando o app', async ({ page }) => {
+  test('"Agora Não" vale por TV neste aparelho, mesmo recarregando o app', async ({ page }) => {
     await openTv(page);
     await saysAgent(page, 'missing', 'tv_forgot');
-    await button(notice(page), 'Agora não').click();
+    await button(notice(page), 'Agora Não').click();
     await page.reload();
     await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
@@ -288,7 +288,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await expect(notice(page)).toBeHidden();
   });
 
-  test('depois de "Agora não", "Tentar de Novo" pede a permissão à TV outra vez', async ({
+  test('depois de "Agora Não", "Tentar de Novo" pede a permissão à TV outra vez', async ({
     page,
   }) => {
     await openTv(page);
@@ -297,8 +297,8 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await shortcut(page, 'Atalho 1').click();
     await expect(notice(page)).toBeVisible();
     await expect(label(page)).toHaveText('Aceite na TV');
-    // "Agora não" fecha a folha e cala por 24h
-    await button(notice(page), 'Agora não').click();
+    // "Agora Não" fecha a folha e cala por 24h
+    await button(notice(page), 'Agora Não').click();
     await expect(notice(page)).toBeHidden();
     // Segundo toque no atalho: abre a folha de ajuda com "Tentar de Novo"
     await shortcut(page, 'Atalho 1, precisa de permissão').click();
@@ -321,7 +321,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await expect(page.locator('.shortcut.needs-permission')).toHaveCount(0);
   });
 
-  test('outro aparelho no endereço: "É a mesma TV" pede confirmação, refaz o registro e segue com o pedido de sempre', async ({
+  test('outro aparelho no endereço: "É a Mesma TV" pede confirmação, refaz o registro e segue com o pedido de sempre', async ({
     page,
   }) => {
     await openTv(page);
@@ -336,7 +336,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     // Sem o pedido de permissão aqui (o agente se recusa a falar com esse aparelho): só a saída explícita.
     await expect(button(page, 'Pedir')).toHaveCount(0);
 
-    await button(sheet(page), 'É a mesma TV').click();
+    await button(sheet(page), 'É a Mesma TV').click();
     await expect(sheet(page)).toContainText('Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo)');
     await expect(sheet(page)).toContainText(
       'A TV vai pedir permissão; aceite marcando Sempre permitir.',
@@ -348,8 +348,8 @@ test.describe('a TV ainda não liberou o ADB', () => {
 
     // Confirmado: o registro é refeito e, em seguida, vem o pedido de permissão de sempre.
     tv.commandFailure = null;
-    await button(sheet(page), 'É a mesma TV').click();
-    await button(sheet(page), 'Sim, é a mesma').click();
+    await button(sheet(page), 'É a Mesma TV').click();
+    await button(sheet(page), 'Sim, É a Mesma').click();
     await expect.poll(() => tv.count('/adb/rebind')).toBe(1);
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
     await expect(sheet(page)).toBeHidden();
@@ -375,7 +375,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     };
     await shortcut(page, 'Atalho 1').click();
     await expect(notice(page)).toContainText('Peça ao dono da TV');
-    await expect(button(notice(page), 'É a mesma TV')).toHaveCount(0);
+    await expect(button(notice(page), 'É a Mesma TV')).toHaveCount(0);
     await expect(button(notice(page), 'Pedir')).toHaveCount(0);
     expect(tv.count('/adb/rebind')).toBe(0);
   });

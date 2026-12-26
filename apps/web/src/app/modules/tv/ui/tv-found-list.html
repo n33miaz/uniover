@@ -14,9 +14,12 @@
   />
 }
 @if (matches().length > 0) {
-  <div #frame class="frame ui-group" [class.above]="above()" [class.below]="below()">
+  <div #frame class="frame ui-group">
     <ul
       #rows
+      class="edge-fade"
+      [class.more-before]="above()"
+      [class.more-after]="below()"
       [class.entered]="entered()"
       i18n-aria-label="@@tv.add.found.list"
       aria-label="TVs encontradas"

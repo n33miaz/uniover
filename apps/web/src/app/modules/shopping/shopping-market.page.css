@@ -1,4 +1,4 @@
-/* Total e teto ficam à vista enquanto a lista rola. */
+/* Total, teto e "Terminei" ficam à vista enquanto a lista rola. */
 .totals {
   position: sticky;
   top: var(--space-2);
@@ -52,6 +52,11 @@
   align-items: flex-end;
   gap: 2px;
   padding-block: var(--space-2);
+}
+
+/* Na linha de baixo inteira: ao lado do total e do teto não cabe num telefone. */
+.done {
+  flex: 1 0 100%;
 }
 
 /* O campo do teto ganha a linha de baixo inteira: o total continua à vista. */

@@ -256,6 +256,19 @@ describe('LivreSleepTime', () => {
       expect(formulario()).toBeNull();
     });
 
+    it('a dica diz o que o campo aceita: de 1 a 720, de um em um', async () => {
+      lapiz().click();
+      await settled();
+      expect(tela().querySelector('.hint')?.textContent?.trim()).toBe(
+        'De 1 a 720 minutos. Zero deixa sem limite.',
+      );
+      campo().value = '3';
+      expect(campo().checkValidity()).toBe(true);
+      formulario().dispatchEvent(new Event('submit', { cancelable: true }));
+      await settled();
+      expect(store.setSleepTime).toHaveBeenCalledWith(3);
+    });
+
     it('fecha com Escape e mantém o tempo', async () => {
       lapiz().click();
       await settled();

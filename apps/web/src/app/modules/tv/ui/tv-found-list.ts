@@ -41,7 +41,11 @@ export interface FoundTvPick {
   selector: 'app-tv-found-list',
   imports: [TvIcon],
   templateUrl: './tv-found-list.html',
-  styleUrl: './tv-found-list.css',
+  styleUrls: [
+    '../../../shared/ui/tv-drawing.css',
+    '../../../shared/ui/edge-fade.css',
+    './tv-found-list.css',
+  ],
 })
 export class TvFoundList {
   protected readonly flow = inject(TvAddFlowState);

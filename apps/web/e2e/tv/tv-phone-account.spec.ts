@@ -184,7 +184,6 @@ test('another phone of the account pairs with the TV, with no second record', as
   const sheet = page.getByRole('dialog', { name: 'Parear este celular' });
   await sheet.getByRole('button', { name: 'Procurar a TV' }).click();
   await sheet.getByRole('textbox').fill('A3F09C');
-  await sheet.getByRole('button', { name: 'Parear', exact: true }).click();
   await expect(sheet).toContainText('TV pareada');
   await sheet.getByRole('button', { name: 'Pronto' }).click();
   await okButton(page).click();

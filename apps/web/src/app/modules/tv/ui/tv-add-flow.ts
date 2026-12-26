@@ -99,7 +99,7 @@ export class TvGetApp {
   imports: [RouterLink, TvAddScene, TvAddWay, TvFoundList, TvGetApp, TvIcon, TvPeopleList],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
-  styleUrl: './tv-add-flow.css',
+  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-add-flow.css'],
   host: { '[class.many]': 'many()' },
 })
 export class TvAddFlow {

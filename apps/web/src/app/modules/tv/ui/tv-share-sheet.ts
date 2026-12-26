@@ -42,6 +42,7 @@ export class TvShareSheet implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly authApi = inject(AuthApi);
   private readonly session = inject(SessionState);
+  private readonly keep = viewChild<ElementRef<HTMLButtonElement>>('keep');
   private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('passwordField');
 
   readonly tvId = input.required<string>();
@@ -57,6 +58,8 @@ export class TvShareSheet implements OnInit {
   protected readonly copied = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A pessoa cujo acesso a folha pergunta se é para remover. */
+  protected readonly removing = signal<string | null>(null);
   protected readonly password = signal('');
   /** O pedido que espera a senha. */
   protected readonly waiting = signal<(() => Promise<unknown>) | null>(null);
@@ -69,6 +72,8 @@ export class TvShareSheet implements OnInit {
   constructor() {
     registerUnsavedWork(() => this.newLink() !== null, 'secret');
     effect(() => this.passwordField()?.nativeElement.focus());
+    // A pergunta começa no lado seguro.
+    effect(() => this.keep()?.nativeElement.focus());
   }
 
   ngOnInit(): void {
@@ -105,7 +110,14 @@ export class TvShareSheet implements OnInit {
     return this.run(() => this.api.revokeLink(this.tvId(), link.id));
   }
 
+  protected keepMember(member: TvMember): void {
+    this.removing.set(null);
+    // O botão volta no próximo desenho.
+    setTimeout(() => document.getElementById(`tv-share-remove-${member.userId}`)?.focus());
+  }
+
   protected remove(member: TvMember): Promise<void> {
+    this.removing.set(null);
     return this.run(() => this.tvPeople.change(this.tvId(), new Map([[member.userId, false]])));
   }
 

@@ -15,6 +15,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ConnectivityService } from '../../../../core/connectivity/connectivity.service';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
+import { glideRows } from '../../../../shared/ui/glide-rows';
 import { ListDrag } from '../../../../shared/ui/list-drag';
 import { CatalogRepository } from '../../data/catalog/catalog-repository';
 import type { LocalExercise } from '../../data/catalog/exercise';
@@ -258,6 +259,7 @@ export class RoutineEditorPage {
   // ---- ordem, metas e supersérie ----
 
   protected shift(id: string, delta: -1 | 1): void {
+    glideRows(this.host.nativeElement, 'id', this.injector);
     this.draft.update((draft) => ({ ...draft, items: shiftItem(draft.items, id, delta) }));
     // A linha muda de lugar na lista e o botão apertado vai com ela; devolve o foco para ele (ou para o par, na ponta).
     afterNextRender(

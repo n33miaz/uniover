@@ -8,9 +8,10 @@ import { assessmentTitle, measureLabel, measureType } from './assessment-format'
 import {
   buildImportCandidates,
   hasInvalidCandidate,
-  isDateKey,
   parseOptionalNumber,
+  readDate,
   selectedMeasurements,
+  writtenDate,
   type ImportCandidate,
 } from './assessment-import-candidates';
 import {
@@ -70,6 +71,15 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
           · {{ reviewCount() }}
           <span i18n="@@training.assessments.import-review-count">para revisar</span>
         </p>
+        <button type="button" class="select-all ui-btn" (click)="selectAll(!allSelected())">
+          @if (allSelected()) {
+            <ng-container i18n="@@training.assessments.clear-selection"
+              >Limpar Seleção</ng-container
+            >
+          } @else {
+            <ng-container i18n="@@training.assessments.select-all">Selecionar Tudo</ng-container>
+          }
+        </button>
         <fieldset>
           <legend i18n="@@training.assessments.confirm-fields">
             Confirme cada campo a importar
@@ -259,6 +269,9 @@ export class PhysicalAssessmentImportPage {
   protected readonly reviewCount = computed(
     () => this.candidates().filter((candidate) => !candidate.selected).length,
   );
+  protected readonly allSelected = computed(() =>
+    [...this.candidates(), ...this.importedDocuments()].every((row) => row.selected),
+  );
   protected readonly unitLabel = $localize`:@@training.assessments.unit:Unidade`;
   protected readonly title = (row: ImportAssessment) =>
     row.assessedOn
@@ -295,6 +308,8 @@ export class PhysicalAssessmentImportPage {
       const candidates = buildImportCandidates(row);
       // The field shows the name of the measure; the code goes back in on the way to the repository.
       for (const { measure } of candidates) if (measure) measure.type = measureLabel(measure.type);
+      for (const candidate of candidates)
+        if (candidate.key === 'assessedOn') candidate.value = writtenDate(candidate.value);
       this.candidates.set(candidates);
       this.importedDocuments.set(
         (row.documents ?? []).map((document) => ({ ...document, selected: false })),
@@ -316,6 +331,11 @@ export class PhysicalAssessmentImportPage {
     );
   }
 
+  protected selectAll(selected: boolean): void {
+    this.candidates.update((rows) => rows.map((row) => ({ ...row, selected })));
+    this.importedDocuments.update((rows) => rows.map((row) => ({ ...row, selected })));
+  }
+
   protected setDocument(index: number, selected: boolean): void {
     this.importedDocuments.update((rows) =>
       rows.map((row, current) => (current === index ? { ...row, selected } : row)),
@@ -326,8 +346,8 @@ export class PhysicalAssessmentImportPage {
     const source = this.assessment();
     if (!source) return;
     const chosen = this.candidates().filter((candidate) => candidate.selected);
-    const date = chosen.find((candidate) => candidate.key === 'assessedOn')?.value;
-    if (!date || !isDateKey(date)) {
+    const date = readDate(chosen.find(({ key }) => key === 'assessedOn')?.value ?? '');
+    if (!date) {
       this.status.set(
         $localize`:@@training.assessments.import-date-required:Confirme uma data válida para a avaliação antes de continuar.`,
       );

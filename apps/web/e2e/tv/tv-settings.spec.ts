@@ -172,7 +172,7 @@ test.describe('Wi-Fi no menu, Configurações e Entradas no controle', () => {
   });
 });
 
-test.describe('Se a internet cair', () => {
+test.describe('Se a Internet Cair', () => {
   test('a Ajuda do menu leva ao passo a passo, que é só texto e volta ao controle', async ({
     page,
   }, info) => {
@@ -181,7 +181,7 @@ test.describe('Se a internet cair', () => {
     await menuDialog(page).getByRole('button', { name: 'Ajuda', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Ajuda' })
-      .getByRole('link', { name: 'Se a internet cair' })
+      .getByRole('link', { name: 'Se a Internet Cair' })
       .click();
     await expect(page).toHaveURL(/\/tv\/internet$/);
     await expect(page.getByRole('heading', { level: 2, name: 'Só a Internet Caiu' })).toBeVisible();

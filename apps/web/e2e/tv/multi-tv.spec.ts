@@ -592,7 +592,7 @@ test.describe('duas TVs', () => {
     );
     // A convidada ajusta só para ela: a base comum do dono não recebe nada.
     expect(tv.layouts[CASA.id]?.['buttonSize']).toBe('comfortable');
-    await sheet.getByRole('button', { name: 'Voltar ao padrão da TV' }).click();
+    await sheet.getByRole('button', { name: 'Voltar ao Padrão da TV' }).click();
     await expect(sheet.getByRole('button', { name: 'Confortável', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',

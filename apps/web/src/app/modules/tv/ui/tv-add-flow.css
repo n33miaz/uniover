@@ -197,27 +197,6 @@ p[data-focus]:focus {
   cursor: pointer;
 }
 
-.tv {
-  position: relative;
-  width: 84px;
-  height: 50px;
-  box-sizing: border-box;
-  border: 2.5px solid var(--a-ink);
-  border-radius: 7px;
-  background: var(--tv-screen);
-}
-
-.tv::after {
-  position: absolute;
-  top: calc(100% + 5px);
-  left: 28%;
-  width: 44%;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--a-ink);
-  content: '';
-}
-
 .tips {
   grid-template-columns: 1fr 1fr;
 }

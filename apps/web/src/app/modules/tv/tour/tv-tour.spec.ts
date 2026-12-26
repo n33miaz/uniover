@@ -102,8 +102,8 @@ describe('TV tour', () => {
   });
 
   it.each([
-    ['two guides', undefined, ['Se a internet cair', 'Ajuda para Configurar', 'Ver o Tour']],
-    ['one guide', ['module:tv', 'tv:control'], ['Se a internet cair', 'Ver o Tour']],
+    ['two guides', undefined, ['Se a Internet Cair', 'Ajuda para Configurar', 'Ver o Tour']],
+    ['one guide', ['module:tv', 'tv:control'], ['Se a Internet Cair', 'Ver o Tour']],
     ['no guide', ['module:tv', 'tv:launch'], ['Ver o Tour']],
   ])('opens again from the help of an account with %s', async (_, permissions, lines) => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 9, 9));

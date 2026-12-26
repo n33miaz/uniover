@@ -143,17 +143,53 @@ describe('PhysicalAssessmentImportPage', () => {
   it.each([
     ['is not selected', '2026-03-04', true],
     ['does not exist in the calendar', '2026-02-30', false],
-    ['was edited into another format', '2026-03-04', false],
+    ['was edited into something that is not a date', '2026-03-04', false],
   ])('saves nothing when the date %s', async (reason, assessedOn, unselect) => {
     const page = await open();
     const save = vi.spyOn(page.stored, 'save');
     await page.choose({ assessedOn });
     if (unselect) page.select('assessedOn');
-    if (reason.startsWith('was edited')) page.type('#field-assessedOn', '04/03/2026');
+    if (reason.startsWith('was edited')) page.type('#field-assessedOn', '04/2026');
 
     await page.confirm('Confirme uma data válida');
 
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('shows the date as people write it and saves the day that was typed', async () => {
+    const page = await open();
+    const save = vi.spyOn(page.stored, 'save');
+    await page.choose({ assessedOn: '2026-04-05' });
+    const field = page.el.querySelector<HTMLInputElement>('#field-assessedOn')!;
+    expect(field.value).toBe('05/04/2026');
+
+    page.type('#field-assessedOn', '6/4/2026');
+    page.button().click();
+
+    await eventually(page.view, () => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0].assessedOn).toBe('2026-04-06');
+  });
+
+  it('selects every field and image at once, and clears them again', async () => {
+    const page = await open();
+    await page.choose({
+      assessedOn: '2026-03-04',
+      origin: 'Clinic',
+      measurements: [MEASURE],
+      documents: [IMAGE],
+    });
+    const boxes = () => [...page.el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    const all = () => page.el.querySelector<HTMLButtonElement>('.select-all')!;
+    expect(all().textContent?.trim()).toBe('Selecionar Tudo');
+
+    all().click();
+    page.view.detectChanges();
+    await eventually(page.view, () => expect(boxes().every((box) => box.checked)).toBe(true));
+    expect(all().textContent?.trim()).toBe('Limpar Seleção');
+
+    all().click();
+    page.view.detectChanges();
+    await eventually(page.view, () => expect(boxes().some((box) => box.checked)).toBe(false));
   });
 
   it.each([

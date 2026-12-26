@@ -443,7 +443,7 @@ test.describe('menu dos três pontos', () => {
     await expect(help).toBeVisible();
     await expect(menuDialog(page)).toHaveCount(0);
     expect(await page.locator('dialog[open]').count()).toBe(1);
-    await expect(help.getByRole('link', { name: 'Se a internet cair' })).toHaveAttribute(
+    await expect(help.getByRole('link', { name: 'Se a Internet Cair' })).toHaveAttribute(
       'href',
       '/tv/internet',
     );
@@ -458,7 +458,7 @@ test.describe('menu dos três pontos', () => {
     await menuDialog(page).getByRole('button', { name: 'Ajuda', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Ajuda' })
-      .getByRole('link', { name: 'Se a internet cair' })
+      .getByRole('link', { name: 'Se a Internet Cair' })
       .click();
     await expect(page).toHaveURL(/\/tv\/internet$/);
   });
@@ -592,7 +592,7 @@ test.describe('menu dos três pontos', () => {
     await menu.getByRole('button', { name: 'Ajuda', exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Ajuda' });
     await expect(help.getByRole('link')).toHaveCount(1);
-    await expect(help.getByRole('link', { name: 'Se a internet cair' })).toHaveAttribute(
+    await expect(help.getByRole('link', { name: 'Se a Internet Cair' })).toHaveAttribute(
       'href',
       '/tv/internet',
     );
@@ -617,7 +617,7 @@ test.describe('sem TV configurada', () => {
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     const empty = page.locator('.empty');
     await expect(
-      empty.getByRole('heading', { level: 2, name: 'Nenhuma TV configurada' }),
+      empty.getByRole('heading', { level: 2, name: 'Nenhuma TV Configurada' }),
     ).toBeVisible();
     const action = empty.getByRole('link', { name: 'Configurar TV' });
     await expect(action).toBeVisible();
@@ -650,7 +650,7 @@ test.describe('sem TV configurada', () => {
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     const empty = page.locator('.empty');
     await expect(
-      empty.getByRole('heading', { level: 2, name: 'Nenhuma TV configurada' }),
+      empty.getByRole('heading', { level: 2, name: 'Nenhuma TV Configurada' }),
     ).toBeVisible();
     await expect(
       empty.getByText('Peça a quem administra o app para configurar a TV.'),

@@ -65,10 +65,6 @@ import { PcSheet } from './pc-sheet';
       margin: 0;
       text-align: center;
     }
-    /* The border and the ring already show the focus; the outline returns with forced colors. */
-    .ui-input:focus-visible {
-      outline-color: transparent;
-    }
     .error {
       margin: 0;
       color: var(--a-bad-ink);

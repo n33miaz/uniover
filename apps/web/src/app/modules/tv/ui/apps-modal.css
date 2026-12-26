@@ -77,8 +77,8 @@
 }
 
 /*
- * A linha é um cartão baixo: alça, setas empilhadas, número, ícone, nome (duas linhas no máximo) e interruptor. As setas
- * dividem a altura da linha (44 x 24 px cada); a alça e as teclas do teclado fazem o mesmo com alvo maior.
+ * A linha é um cartão baixo: alça, número, setas empilhadas, ícone, nome (duas linhas no máximo) e interruptor. As setas
+ * e a alça são alvos de toque inteiros (44 x 44 px); as teclas do teclado, na alça, fazem o mesmo.
  */
 .row {
   display: flex;
@@ -129,7 +129,7 @@
   display: grid;
   place-items: center;
   width: var(--tap);
-  height: 24px;
+  height: var(--tap);
   padding: 0;
   border: 0;
   background: transparent;
@@ -167,7 +167,7 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
+  width: var(--tap);
   height: var(--tap);
   margin-inline-start: calc(var(--space-2) * -1);
   padding: 0;
@@ -204,11 +204,13 @@
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   text-align: center;
+  pointer-events: none;
 }
 /*
  * No telefone a linha cede vãos, a folga do número e a da alça ao nome: "Configurações" tem de caber inteira (em 390 px
- * sobram 114 px ao nome com os vãos de 4 px e a alça de 32 px; a palavra em negrito pede uns 129 px). A alça segue com
- * 24 x 44 px de alvo e o ícone do mesmo tamanho; setas, foto e interruptor não mudam.
+ * sobram 114 px ao nome com os vãos de 4 px e a alça de 32 px; a palavra em negrito pede uns 129 px). A alça toma só
+ * 27 px da linha e o alvo dela segue com 44 x 44 px: passa por baixo do número, que deixa o toque para ela, até as setas.
+ * O ícone cede 4 px para o nome não perder nenhum.
  */
 @media (max-width: 430px) {
   .row {
@@ -216,10 +218,12 @@
     padding-inline-end: var(--space-1);
   }
   .row app-tv-app-icon {
+    --tile: 36px;
     margin-inline-end: 2px;
   }
   .grip {
-    width: 24px;
+    justify-items: start;
+    margin-inline-end: calc(27px - var(--tap));
   }
   /* Largura fixa: do décimo app em diante o número usa um pouco dos vãos vizinhos, centrado, e não tira nada do nome. */
   .pos {
@@ -309,6 +313,10 @@
 .loading .line {
   height: 54px;
   border-radius: var(--radius);
+}
+/* A linha de quem edita tem as duas setas, uma sobre a outra. */
+.loading .line.tall {
+  height: calc(2 * var(--tap) + 6px);
 }
 
 .open {

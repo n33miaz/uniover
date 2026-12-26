@@ -163,14 +163,26 @@ describe('sharing a TV from its menu', () => {
     expect(button('Copiado')).toBeDefined();
   });
 
-  it('cancels a link and removes a person', async () => {
+  it('cancels a link, and removes a person only after the question', async () => {
     await open();
     root().querySelector<HTMLButtonElement>('.links button')!.click();
     await settle();
     expect(api.revokeLink).toHaveBeenCalledWith('t1', 'l1');
-    root().querySelector<HTMLButtonElement>('.members button')!.click();
-    await settle();
+    await press('Remover');
+    expect(tvPeople.change).not.toHaveBeenCalled();
+    expect(root().querySelector('.members')?.textContent).toContain('Remover o acesso?');
+    await press('Remover Acesso');
     expect(tvPeople.change).toHaveBeenCalledExactlyOnceWith('t1', new Map([['b', false]]));
+  });
+
+  it('gives up the removal with "Cancelar" and gives the focus back', async () => {
+    await open();
+    await press('Remover');
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Cancelar')));
+    await press('Cancelar');
+    expect(tvPeople.change).not.toHaveBeenCalled();
+    expect(button('Remover Acesso')).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Remover')));
   });
 
   it('asks the password when the API wants it, then repeats what was asked', async () => {
@@ -192,8 +204,8 @@ describe('sharing a TV from its menu', () => {
     tvPeople.change.mockRejectedValueOnce(needsPassword());
     stepUpWithPassword.mockRejectedValueOnce(new ApiProblem(403, 'invalid-password', 'x'));
     await open();
-    root().querySelector<HTMLButtonElement>('.members button')!.click();
-    await settle();
+    await press('Remover');
+    await press('Remover Acesso');
     const field = root().querySelector<HTMLInputElement>('input[type="password"]')!;
     field.value = 'errada';
     field.dispatchEvent(new Event('input'));

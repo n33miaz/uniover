@@ -611,7 +611,7 @@ describe('TvLivreStore', () => {
         expect(permission.waiting()).toBe(false);
       });
 
-      it('another device at the address opens the sheet that offers "É a mesma TV"', async () => {
+      it('another device at the address opens the sheet that offers "É a Mesma TV"', async () => {
         await open();
         api.install.mockRejectedValue(unauthorized(true));
         await store.install();

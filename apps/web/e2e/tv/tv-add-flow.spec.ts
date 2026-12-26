@@ -329,9 +329,11 @@ test.describe('many TVs on a small phone', () => {
     addDialog(page).getByRole('list', { name: 'TVs encontradas' }).getByRole('button');
   const edges = (page: Page) =>
     addDialog(page)
-      .locator('.frame')
-      .evaluate((frame) =>
-        ['::before', '::after'].map((side) => getComputedStyle(frame, side).opacity),
+      .locator('ul.edge-fade')
+      .evaluate((list) =>
+        ['--fade-before', '--fade-after'].map((side) =>
+          getComputedStyle(list).getPropertyValue(side),
+        ),
       );
 
   for (const count of [3, 20]) {
@@ -376,11 +378,11 @@ test.describe('many TVs on a small phone', () => {
     tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(20) };
     await openAdd(page);
     const rows = rowsOf(page);
-    await expect.poll(() => edges(page)).toEqual(['0', '1']);
+    await expect.poll(() => edges(page)).toEqual(['0px', '24px']);
     await rows.nth(10).scrollIntoViewIfNeeded();
-    await expect.poll(() => edges(page)).toEqual(['1', '1']);
+    await expect.poll(() => edges(page)).toEqual(['24px', '24px']);
     await rows.last().scrollIntoViewIfNeeded();
-    await expect.poll(() => edges(page)).toEqual(['1', '0']);
+    await expect.poll(() => edges(page)).toEqual(['24px', '0px']);
   });
 
   test('the last row is in place within half a second', async ({ page }) => {

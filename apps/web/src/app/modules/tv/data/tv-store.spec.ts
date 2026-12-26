@@ -2487,7 +2487,7 @@ describe('TvStore', () => {
       expect(help()).toBeNull(); // nem a folha de ajuda
     });
 
-    it('opens it for the other ADB actions too (cleanup), and after "Agora não" a refused launch offers the retry', async () => {
+    it('opens it for the other ADB actions too (cleanup), and after "Agora Não" a refused launch offers the retry', async () => {
       await started();
       api.cleanup.mockRejectedValueOnce(unauthorized());
       await store.cleanup();
@@ -2495,7 +2495,7 @@ describe('TvStore', () => {
       permission.dismiss();
       api.launch.mockRejectedValueOnce(unauthorized());
       await store.launch(shortcut(1));
-      // Depois de "Agora não": a folha de ajuda abre com o botão "Tentar de Novo"
+      // Depois de "Agora Não": a folha de ajuda abre com o botão "Tentar de Novo"
       expect(permission.sheetOpen()).toBe(false);
       expect(help()).not.toBeNull();
       expect(help()?.help.message).toBe(

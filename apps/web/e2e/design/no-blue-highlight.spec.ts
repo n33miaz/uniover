@@ -673,7 +673,7 @@ test.describe('no default blue highlight', () => {
         for (const box of await page.locator('.candidate input[type="checkbox"]').all())
           await box.check();
         await page.getByRole('button', { name: /^(Salvar|Importar|Confirmar)/ }).click();
-        await page.getByRole('button', { name: /Levar medidas ao Corpo/ }).click();
+        await page.getByRole('button', { name: /Levar Medidas ao Corpo/ }).click();
         await expect(page.locator('.transfer-option input').first()).toBeVisible();
       },
     },
@@ -764,7 +764,7 @@ test.describe('no default blue highlight', () => {
     await page.getByRole('button', { name: 'Desligar a TV' }).first().click();
     const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
     const chips = sheet.locator('.chip');
     await expect(chips).toHaveCount(5);
     await settle(page);

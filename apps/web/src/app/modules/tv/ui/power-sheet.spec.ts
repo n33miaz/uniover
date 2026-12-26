@@ -73,11 +73,11 @@ describe('PowerSheet', () => {
     expect(root.querySelector('dialog')!.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('has exactly three options, each with a title: Desligar highlighted on top, then the schedule and Modo dormir', () => {
+  it('has exactly three options, each with a title: Desligar highlighted on top, then the schedule and Modo Dormir', () => {
     store.canSchedulePowerOff.set(true);
     fixture.detectChanges();
     expect(root.querySelectorAll('dialog .opt')).toHaveLength(3);
-    expect(titles()).toEqual(['Desligar', 'Agendar desligamento', 'Modo dormir']);
+    expect(titles()).toEqual(['Desligar', 'Agendar Desligamento', 'Modo Dormir']);
     expect(root.querySelector('.opt.danger button.now')).not.toBeNull();
     // A ação destrutiva é a única vermelha, e a janela começa com o foco nela mesma, nunca no Desligar.
     expect(root.querySelectorAll('.opt.danger')).toHaveLength(1);
@@ -95,7 +95,7 @@ describe('PowerSheet', () => {
 
     it('is not offered without a safe online agent and no schedule running', () => {
       expect(row()).toBeNull();
-      expect(titles()).toEqual(['Desligar', 'Modo dormir']);
+      expect(titles()).toEqual(['Desligar', 'Modo Dormir']);
     });
 
     it('starts closed and expands on tap, saying so to assistive technology', () => {
@@ -310,7 +310,7 @@ describe('PowerSheet', () => {
       TestBed.inject(SessionState).setUser(OWNER);
       store.tvs.set([makeTv('sala', { online: false })]);
       fixture.detectChanges();
-      expect(titles()).toContain('Agendar desligamento');
+      expect(titles()).toContain('Agendar Desligamento');
       expect(row().querySelector('.chips')).toBeNull();
       expect(note()).toBe('Ligue o computador da TV para agendar');
     });
@@ -393,7 +393,7 @@ describe('PowerSheet', () => {
       });
     });
 
-    it('sits between Desligar and Modo dormir, so the main action stays the first thing the eye reaches', () => {
+    it('sits between Desligar and Modo Dormir, so the main action stays the first thing the eye reaches', () => {
       store.canSchedulePowerOff.set(true);
       fixture.detectChanges();
       const now = root.querySelector('.now')!;
@@ -612,11 +612,11 @@ describe('PowerSheet, Modo Dormir', () => {
     root = fixture.nativeElement;
   }
 
-  it('puts Modo dormir last, after Desligar, with no hint text', async () => {
+  it('puts Modo Dormir last, after Desligar, with no hint text', async () => {
     await open();
     const labels = names();
-    expect(labels.at(-1)).toBe('Modo dormir');
-    expect(labels.indexOf('Modo dormir')).toBeGreaterThan(labels.indexOf('Desligar'));
+    expect(labels.at(-1)).toBe('Modo Dormir');
+    expect(labels.indexOf('Modo Dormir')).toBeGreaterThan(labels.indexOf('Desligar'));
     const sleep = blackOut()!;
     expect(sleep.disabled).toBe(false);
     // O nome falado vem do próprio texto visível (título e dica), como pede a regra de nome igual ao rótulo.
@@ -670,7 +670,7 @@ describe('PowerSheet, Modo Dormir', () => {
     root = fixture.nativeElement;
 
     expect(root.querySelector('dialog')?.getAttribute('aria-label')).toBe('Apagar a tela');
-    expect(names()).toEqual(['Modo dormir']);
+    expect(names()).toEqual(['Modo Dormir']);
     expect(root.textContent).not.toContain('emissor infravermelho');
     expect(root.querySelector('.schedule')).toBeNull();
   });
@@ -738,7 +738,7 @@ describe('PowerSheet, Modo Dormir', () => {
     blackOut()!.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(root.querySelector('.error')).not.toBeNull();
+    expect(root.querySelector('.ui-notice.bad[role="alert"]')).not.toBeNull();
     expect(closed).not.toHaveBeenCalled();
   });
 });

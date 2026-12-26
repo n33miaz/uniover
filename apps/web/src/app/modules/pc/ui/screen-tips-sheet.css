@@ -1,3 +1,7 @@
+/* The room under the grabber is the one of the header, as in the shortcuts. */
+.grabber {
+  margin-bottom: 0;
+}
 .tips {
   display: grid;
   gap: var(--space-2);

@@ -53,6 +53,7 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
       aria-labelledby="pc-screen-tips-title"
       (cancel)="dismiss($event)"
     >
+      <span class="grabber" aria-hidden="true"></span>
       <header class="head">
         <h2 id="pc-screen-tips-title" tabindex="-1" i18n="@@pc.screen.tips.title">Gestos</h2>
         <button
@@ -82,7 +83,12 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
       </ul>
     </dialog>
   `,
-  styleUrls: ['./confirm-sheet.css', './shortcut-sheet.css', './screen-tips-sheet.css'],
+  styleUrls: [
+    './confirm-sheet.css',
+    './shortcut-sheet.css',
+    './pc-sheet-frame.css',
+    './screen-tips-sheet.css',
+  ],
 })
 export class ScreenTipsSheet {
   readonly tips = input.required<readonly ScreenTip[]>();

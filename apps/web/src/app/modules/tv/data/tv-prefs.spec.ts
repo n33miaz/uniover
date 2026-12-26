@@ -112,7 +112,7 @@ describe('TvPrefs', () => {
       expect(prefs.customized()).toBe(false);
     });
 
-    it('keep the chosen keys in order, count as a customization and go back with "Restaurar padrão"', () => {
+    it('keep the chosen keys in order, count as a customization and go back with "Restaurar Padrão"', () => {
       const prefs = fresh();
       prefs.set({ extraKeys: ['GUIDE', 'RED'] });
       expect(fresh().extraKeys()).toEqual(['GUIDE', 'RED']);
@@ -162,7 +162,7 @@ describe('TvPrefs', () => {
       expect(prefs.customized()).toBe(false);
     });
 
-    it('count as a customization and go back with "Restaurar padrão"', () => {
+    it('count as a customization and go back with "Restaurar Padrão"', () => {
       const prefs = fresh();
       prefs.set({ dismissedSuggestions: ['max'] });
       expect(prefs.customized()).toBe(true);
@@ -330,7 +330,7 @@ describe('TvPrefs', () => {
     expect(fresh().name()).toBe('Sala');
   });
 
-  it('does not count a saved nickname as a customization, so "Restaurar padrão" stays off with only a name', () => {
+  it('does not count a saved nickname as a customization, so "Restaurar Padrão" stays off with only a name', () => {
     const prefs = fresh();
     prefs.set({ name: 'Sala' });
     expect(prefs.customized()).toBe(false);

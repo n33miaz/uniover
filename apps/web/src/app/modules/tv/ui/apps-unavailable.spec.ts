@@ -50,7 +50,7 @@ describe('AppsUnavailable', () => {
     mount();
     expect(root.querySelector('[role="status"]')).not.toBeNull();
     expect(text()).toContain('A TV ainda não informou os apps instalados.');
-    expect(fix()!.textContent?.trim()).toBe('Buscar apps da TV');
+    expect(fix()!.textContent?.trim()).toBe('Buscar Apps da TV');
     expect(fix()!.classList).toContain('primary');
     fix()!.click();
     await fixture.whenStable();

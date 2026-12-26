@@ -224,6 +224,9 @@ test.describe('Compras: Detalhes', () => {
     await rowButton(page, 'Adicionar', 'Carla').click();
     await expect(members).toHaveText(['Neemias', 'Raphael', 'Carla']);
     await rowButton(page, 'Tirar', 'Raphael').click();
+    await expect(page.getByText('Tirar Raphael do grupo?')).toBeVisible();
+    expect(shopping.memberCalls).toEqual(['add:u-carla']);
+    await page.getByRole('button', { name: 'Tirar do Grupo' }).click();
     await expect(members).toHaveText(['Neemias', 'Carla']);
     expect(shopping.memberCalls).toEqual(['add:u-carla', 'remove:u-raphael']);
 
@@ -581,6 +584,37 @@ test.describe('Compras: o padrão das telas', () => {
     await expectStandard(page);
   });
 
+  test('uma compra comprida: "Terminei" está à mão no começo e no fim da lista', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 664 });
+    seedShopping(true);
+    for (let index = 0; index < 20; index++) {
+      shopping.put('product', `long${index}`, {
+        name: `Item ${index}`,
+        section: '',
+        unit: null,
+        deleted: false,
+      });
+      shopping.put('purchaseItem', `long${index}`, {
+        ...shopping.rows('purchaseItem')[0].payload,
+        productId: `long${index}`,
+      });
+    }
+    await page.goto('/compras/mercado');
+    await expect(page.locator('li.row')).toHaveCount(26);
+    const done = page.getByRole('button', { name: 'Terminei' });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await page.locator('li.row').last().scrollIntoViewIfNeeded();
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await expectStandard(page);
+    await done.click();
+    await expect(page.getByRole('button', { name: 'Fechar a Compra' })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(done).toHaveCount(0);
+  });
+
   test('o mercado em 360 px: um total de milhares fica inteiro ao lado ou acima do teto', async ({
     page,
   }) => {
@@ -700,7 +734,8 @@ test('Compras: a linha que sai do mercado e a pessoa que sai do grupo recolhem a
   expect(await heightAtExit(page, () => pick(page, 'Banana').click())).toBeLessThan(4);
 
   await page.goto('/compras/detalhes');
-  const remove = rowButton(page, 'Tirar', 'Raphael');
+  await rowButton(page, 'Tirar', 'Raphael').click();
+  const remove = page.getByRole('button', { name: 'Tirar do Grupo' });
   await expect(remove).toBeVisible();
   expect(await heightAtExit(page, () => remove.click())).toBeLessThan(4);
 });

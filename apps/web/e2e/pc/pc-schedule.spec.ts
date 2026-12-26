@@ -58,7 +58,7 @@ for (const [width, height] of [
       await openPc(page);
       let sheet = await openPowerSheet(page);
 
-      await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+      await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
       await sheet.getByRole('button', { name: '1 h', exact: true }).click();
       await settle(page);
       await expectNoHorizontalScroll(page);
@@ -85,7 +85,7 @@ for (const [width, height] of [
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
       sheet = await openPowerSheet(page);
-      await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+      await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
       await expect(sheet.getByText(/^Desliga às /)).toBeVisible();
       await expect(sheet.getByText('em 1 h', { exact: true })).toBeVisible();
       await settle(page);
@@ -108,5 +108,5 @@ test('um PC sem a capacidade não mostra a linha', async ({ page }) => {
   await openPc(page);
   const sheet = await openPowerSheet(page);
   await expect(sheet.getByRole('button', { name: 'Desligar', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Agendar desligamento' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Agendar Desligamento' })).toHaveCount(0);
 });

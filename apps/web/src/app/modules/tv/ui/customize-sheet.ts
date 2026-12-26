@@ -36,8 +36,8 @@ export class CustomizeSheet {
   private readonly isGuest = inject(SessionState).isGuest;
   protected readonly restoreLabel = computed(() =>
     this.isGuest()
-      ? $localize`:@@tv.custom.restore-tv:Voltar ao padrão da TV`
-      : $localize`:@@tv.custom.restore:Restaurar padrão`,
+      ? $localize`:@@tv.custom.restore-tv:Voltar ao Padrão da TV`
+      : $localize`:@@tv.custom.restore:Restaurar Padrão`,
   );
   private readonly access = inject(TvAccess);
   private readonly frame = viewChild.required(CustomizeFrame);

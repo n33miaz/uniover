@@ -55,6 +55,16 @@
             }
           </button>
         }
+        @if (rows().length > 0 && !closing()) {
+          <button
+            type="button"
+            class="ui-btn done"
+            (click)="openClosing()"
+            i18n="@@shopping.finish.open"
+          >
+            Terminei
+          </button>
+        }
       </div>
 
       <app-shopping-advice-card
@@ -136,15 +146,6 @@
             Fechar a Compra
           </button>
         </form>
-      } @else if (rows().length > 0) {
-        <button
-          type="button"
-          class="ui-btn block"
-          (click)="openClosing()"
-          i18n="@@shopping.finish.open"
-        >
-          Terminei
-        </button>
       }
 
       <form class="ui-action-bar" (submit)="$event.preventDefault(); add(entry.value)">

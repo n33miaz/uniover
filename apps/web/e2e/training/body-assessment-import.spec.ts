@@ -45,7 +45,7 @@ test('leva à tela Corpo as medidas novas com lado, sem inventar e sem promover 
   await page.getByRole('button', { name: 'Salvar Avaliação' }).click();
   await expect(page).toHaveURL(/\/treino\/corpo\/avaliacoes\/[0-9a-f-]{36}$/);
 
-  await page.getByRole('button', { name: /Levar medidas ao Corpo/ }).click();
+  await page.getByRole('button', { name: /Levar Medidas ao Corpo/ }).click();
   const choices = page.locator('.transfer-option input[type="checkbox"]');
   // Tórax, braço D, braço E, antebraço D e a dobra abdominal em mm; a panturrilha "00" e a dobra em cm ficam de fora.
   await expect(choices).toHaveCount(5);

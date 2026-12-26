@@ -1,10 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   computed,
+  effect,
   inject,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { problemOf } from '../../core/auth/api-problem';
 import { SessionState } from '../../core/session/session-state';
@@ -33,6 +36,12 @@ const GROUP_CHANGED = 'shopping-group-changed';
     .bone {
       width: 60%;
     }
+    .question {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: 0 var(--space-4) var(--space-3);
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -52,6 +61,9 @@ export class ShoppingPeople {
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly leaving = signal(false);
+  /** A pessoa que a tela pergunta se é para tirar. */
+  protected readonly removing = signal<string | null>(null);
+  private readonly keep = viewChild<ElementRef<HTMLButtonElement>>('keep');
 
   protected readonly members = computed(() => this.people().filter((person) => person.isMember));
   protected readonly candidates = computed(() =>
@@ -60,6 +72,8 @@ export class ShoppingPeople {
 
   constructor() {
     void this.load();
+    // A pergunta começa no lado seguro.
+    effect(() => this.keep()?.nativeElement.focus());
   }
 
   protected async load(): Promise<void> {
@@ -83,10 +97,15 @@ export class ShoppingPeople {
     return this.run(`add:${person.userId}`, (id) => this.api.setMember(person.userId, true, id));
   }
 
-  protected remove(person: ShoppingPerson): Promise<void> {
-    return this.run(`remove:${person.userId}`, (id) =>
-      this.api.setMember(person.userId, false, id),
-    );
+  protected keepMember(person: ShoppingPerson): void {
+    this.removing.set(null);
+    // O botão volta no próximo desenho.
+    setTimeout(() => document.getElementById(`shopping-remove-${person.userId}`)?.focus());
+  }
+
+  protected async remove(person: ShoppingPerson): Promise<void> {
+    await this.run(`remove:${person.userId}`, (id) => this.api.setMember(person.userId, false, id));
+    this.removing.set(null);
   }
 
   /** Sair pede dois toques: o primeiro só pergunta. */

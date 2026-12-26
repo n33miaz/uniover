@@ -86,25 +86,10 @@
 
 /* The drawn TV, small and big. */
 .tv {
-  position: relative;
-  display: block;
-  box-sizing: border-box;
-  width: 92px;
-  height: 55px;
-  border: 2.5px solid var(--a-ink);
-  border-radius: 7px;
-  background: var(--tv-screen);
-}
+  --tv-width: 92px;
+  --tv-height: 55px;
 
-.tv::after {
-  position: absolute;
-  top: calc(100% + 5px);
-  left: 28%;
-  width: 44%;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--a-ink);
-  content: '';
+  display: block;
 }
 
 .big {

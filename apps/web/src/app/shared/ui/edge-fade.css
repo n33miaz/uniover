@@ -1,0 +1,45 @@
+/*
+ * O que rola e tem mais adiante esmaece na borda, em vez de cortar uma letra ao meio: uma regra só para o app. Quem a usa
+ * inclui esta folha, põe `edge-fade` em quem rola e liga `more-before` e `more-after` conforme sobra conteúdo de cada
+ * lado. `--edge-to` diz o sentido (de cima para baixo, se nada for dito).
+ */
+@property --fade-before {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-after {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.edge-fade {
+  --fade-before: 0px;
+  --fade-after: 0px;
+
+  mask-image: linear-gradient(
+    var(--edge-to, to bottom),
+    transparent,
+    #000 var(--fade-before),
+    #000 calc(100% - var(--fade-after)),
+    transparent
+  );
+}
+
+.edge-fade.more-before {
+  --fade-before: var(--space-6);
+}
+
+.edge-fade.more-after {
+  --fade-after: var(--space-6);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .edge-fade {
+    transition:
+      --fade-before var(--dur-base) var(--ease-out),
+      --fade-after var(--dur-base) var(--ease-out);
+  }
+}

@@ -308,7 +308,7 @@ describe('PhysicalAssessmentDetailPage', () => {
       measurements: [{ type: 'waist', reportedValue: 81, unit: 'cm', kind: 'measured' }],
     });
 
-    button('Levar medidas ao Corpo…').click();
+    button('Levar Medidas ao Corpo…').click();
     await eventually(view, () => expect(el.querySelector('.transfer-option input')).not.toBeNull());
     expect(text()).not.toContain('Exportar Avaliação');
     el.querySelector<HTMLInputElement>('.transfer-option input')!.click();

@@ -21,7 +21,7 @@ export interface PendingPowerOff {
 }
 
 /**
- * "Agendar desligamento", a mesma linha na folha de energia da TV e na do PC: abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
+ * "Agendar Desligamento", a mesma linha na folha de energia da TV e na do PC: abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
  * "Escolher horário"; com um agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo. Ela só
  * escolhe a hora: quem a usa agenda, cancela e diz o que deu errado. O que for posto dentro dela aparece no fim do corpo.
  */
@@ -121,7 +121,7 @@ export class PowerSchedule {
   readonly requested = output<Date>();
   readonly cancelled = output<void>();
 
-  protected readonly heading = $localize`:@@tv.power.schedule:Agendar desligamento`;
+  protected readonly heading = $localize`:@@tv.power.schedule:Agendar Desligamento`;
   private readonly picked = signal<number | 'custom' | null>(null);
   /** O tempo pronto escolhido (em minutos), ou "personalizar" (o horário do dia), ou nada. */
   protected readonly selected = computed(() => (this.chosen() ? this.picked() : null));

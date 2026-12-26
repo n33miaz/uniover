@@ -1,14 +1,17 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
+  inject,
   input,
   output,
   viewChild,
 } from '@angular/core';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
@@ -50,7 +53,7 @@ import {
           [class.danger]="danger()"
           [class.primary]="!danger()"
           [disabled]="busy()"
-          (click)="confirmed.emit()"
+          (click)="confirm()"
         >
           {{ confirmLabel() }}
         </button>
@@ -75,8 +78,11 @@ export class PcConfirmSheet {
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
+  private leaving = false;
+  private gone = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
@@ -87,6 +93,11 @@ export class PcConfirmSheet {
     });
   }
 
+  /** Durante a saída a folha ainda está na tela: um segundo toque não vale. */
+  protected confirm(): void {
+    if (!this.leaving) this.confirmed.emit();
+  }
+
   /** Fecha sem confirmar (o navegador também chega aqui pelo Esc: quem tira a folha do DOM é a página). */
   protected dismiss(event?: Event): void {
     event?.preventDefault();
@@ -94,11 +105,15 @@ export class PcConfirmSheet {
     this.close();
   }
 
-  /** A página chama depois de o pedido dar certo. */
+  /** A página chama depois de o pedido dar certo. O `closed` sai no fim da saída, a mesma das outras folhas. */
   close(): void {
+    this.leaving = true;
     const dialog = this.dialog().nativeElement;
-    closeDialog(dialog);
-    restoreDialogFocus(this.opener);
-    this.closed.emit();
+    leaveDialog(dialog, () => {
+      if (this.gone) return;
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
   }
 }

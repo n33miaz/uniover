@@ -16,7 +16,7 @@ import { TvNoticeLine } from '../tv-page.notice';
 /**
  * Os avisos da permissão do ADB na TV, na linha única da tela (`TvNoticeBoard`): "Aceite na TV" com "Pedir", que faz o
  * pedido que mostra a pergunta na TV, e "Marque Sempre permitir" enquanto ela está lá, também quando foi um caminho
- * automático que a abriu. O "x" ("Agora não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
+ * automático que a abriu. O "x" ("Agora Não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
  *
  * A dúvida "é a mesma TV?" precisa de uma escolha, e o que se ajusta no menu da TV (ela não mostrou o pedido, ou o recusou)
  * precisa ser lido inteiro: esses têm uma folha própria (também sem bloquear). A lógica toda é de

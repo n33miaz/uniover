@@ -13,7 +13,6 @@
 }
 
 .frame {
-  position: relative;
   display: flex;
   min-height: 0;
   flex-direction: column;
@@ -59,56 +58,15 @@ li + li {
 
 /* The drawing of the card, smaller. */
 .tv {
-  position: relative;
-  box-sizing: border-box;
-  width: 42px;
-  height: 25px;
+  --tv-width: 42px;
+  --tv-height: 25px;
+  --tv-line: 2px;
+  --tv-corner: 5px;
+  --tv-gap: 4px;
+  --tv-foot: 2px;
+
   flex: none;
   margin-bottom: 5px;
-  border: 2px solid var(--a-ink);
-  border-radius: 5px;
-  background: var(--tv-screen);
-}
-
-.tv::after {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 28%;
-  width: 44%;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--a-ink);
-  content: '';
-}
-
-/* There is more on this side. */
-.frame::before,
-.frame::after {
-  position: absolute;
-  z-index: 1;
-  right: 0;
-  left: 0;
-  height: var(--space-6);
-  background: var(--a-surface);
-  mask-image: linear-gradient(var(--fade-to, to top), #000, transparent);
-  content: '';
-  opacity: 0;
-  pointer-events: none;
-}
-
-.frame::before {
-  --fade-to: to bottom;
-
-  top: 0;
-}
-
-.frame::after {
-  bottom: 0;
-}
-
-.frame.above::before,
-.frame.below::after {
-  opacity: 1;
 }
 
 .none p {
@@ -118,11 +76,6 @@ li + li {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .frame::before,
-  .frame::after {
-    transition: opacity var(--dur-base) var(--ease-out);
-  }
-
   ul:not(.entered) li {
     animation: enter 0.28s var(--ease-out) backwards;
   }

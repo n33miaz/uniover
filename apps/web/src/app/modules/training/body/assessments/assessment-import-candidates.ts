@@ -1,3 +1,4 @@
+import { parseDateKey } from '../../domain/body/date-key';
 import type { PhysicalAssessmentMeasure } from '../../data/physical-assessments/physical-assessment';
 import { KIND_LABELS } from './assessment-format';
 import type { ImportAssessment } from './assessment-import-file';
@@ -121,8 +122,14 @@ export function parseOptionalNumber(value: string | undefined): number | null {
   return value !== undefined && /^\d+(\.\d+)?$/.test(value) ? Number(value) : null;
 }
 
-export function isDateKey(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+/** The day as people write it (05/04/2026); a text that is not a day of the calendar stays as it came. */
+export function writtenDate(key: string): string {
+  return parseDateKey(key) ? key.split('-').reverse().join('/') : key;
+}
+
+/** Reads the day as people write it (5/4/2026 too) or as the file brings it; `null` when there is no such day. */
+export function readDate(text: string): string | null {
+  const [, day, month, year] = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim()) ?? [];
+  const key = year ? `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` : text.trim();
+  return parseDateKey(key) ? key : null;
 }

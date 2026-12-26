@@ -69,8 +69,8 @@ function failurePhase(error: unknown): PairPhase {
 
 /**
  * Folha "Parear a TV": o dono refaz o pareamento da Android TV sem sair do app. Tudo começa no toque dele em "Mostrar
- * Código" (nada aqui abre sozinho nem é repetido sozinho): a TV mostra um código de 6 caracteres, ele o digita e o
- * computador da TV conclui e reabre a sessão: a folha só dá a TV por pareada quando o estado dela deixa de ser "não
+ * Código" (nada aqui abre sozinho nem é repetido sozinho): a TV mostra um código de 6 caracteres, ele o digita (o sexto já o
+ * envia) e o computador da TV conclui e reabre a sessão: a folha só dá a TV por pareada quando o estado dela deixa de ser "não
  * pareada" (se não deixar, diz que a TV não aceitou). Fechar a folha com o código na tela da TV avisa o computador, que
  * larga o pareamento. O código só existe no campo desta folha: nunca vai para a URL, o armazenamento do navegador
  * nem o registro, e some quando a folha fecha. O `closed` sai depois da saída suave (a página tira a folha do DOM).
@@ -123,7 +123,6 @@ export class PairSheet {
   /** A TV que o celular está pareando (de novo, com o pareamento de antes em `old`), e a achada com que ele fala. */
   private lost: { tvId: string; kind: TvKind | null; old: PhoneTv | null } | null = null;
   private target: UniOverTvRef | null = null;
-  protected readonly canPair = computed(() => this.phase() === 'entry' && isPairCode(this.code()));
   /** Os problemas em que tentar de novo (do começo) faz sentido. */
   protected readonly canRetry = computed(() =>
     ['unreachable', 'refused', 'unconfirmed', 'wait', 'failed', 'expired', 'another'].includes(
@@ -300,12 +299,12 @@ export class PairSheet {
     // O campo mostra o que ficou (sem espaços, letras fora do código nem o que passa de 6).
     if (input.value !== clean) input.value = clean;
     this.code.set(clean);
+    if (isPairCode(clean)) void this.pair();
   }
 
-  /** "Parear": entrega o código digitado ao computador da TV, que conclui o pareamento. */
-  protected async pair(event?: Event): Promise<void> {
-    event?.preventDefault();
-    if (!this.canPair() || this.leaving) return;
+  /** O sexto caractere entrega o código ao computador da TV (ou à TV, pelo celular), que conclui o pareamento. */
+  private async pair(): Promise<void> {
+    if (this.phase() !== 'entry' || this.leaving) return;
     this.phase.set('pairing');
     if (this.lost && this.target) return this.pairByPhone(this.target);
     try {

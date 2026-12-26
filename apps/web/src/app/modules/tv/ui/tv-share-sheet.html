@@ -125,17 +125,47 @@
               <span class="ui-row-sub" i18n="@@tv.share.you">Você</span>
             }
           </span>
-          @if (person.userId !== me()) {
+          @if (person.userId !== me() && removing() !== person.userId) {
             <button
               type="button"
               class="ui-btn"
+              [id]="'tv-share-remove-' + person.userId"
               [disabled]="busy()"
               [attr.aria-describedby]="'tv-share-person-' + person.userId"
-              (click)="remove(person)"
+              (click)="removing.set(person.userId)"
               i18n="@@tv.share.remove"
             >
               Remover
             </button>
+          }
+          @if (removing() === person.userId) {
+            <div class="question">
+              <p i18n="@@tv.share.remove-question">
+                Remover o acesso? A TV sai da lista desta pessoa.
+              </p>
+              <div class="actions">
+                <button
+                  #keep
+                  type="button"
+                  class="ui-btn"
+                  [disabled]="busy()"
+                  (click)="keepMember(person)"
+                  i18n="@@tv.share.remove-cancel"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  class="ui-btn danger"
+                  [disabled]="busy()"
+                  [attr.aria-describedby]="'tv-share-person-' + person.userId"
+                  (click)="remove(person)"
+                  i18n="@@tv.share.remove-confirm"
+                >
+                  Remover Acesso
+                </button>
+              </div>
+            </div>
           }
         </li>
       } @empty {
