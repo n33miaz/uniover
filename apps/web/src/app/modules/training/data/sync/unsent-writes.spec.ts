@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import type { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { QUEUE_BOUND_ACCOUNT } from '../../../../core/offline-queue/queue-account';
 import { TEST_ACCOUNT } from '../../../../core/offline-queue/queue-test-kit';
 import { goalDto, setupGoals } from '../goals/goal-data-test-kit';
@@ -7,6 +8,7 @@ import { seedExercises, setupSessions } from '../sessions/session-data-test-kit'
 import type { TrainingDb } from '../training-db';
 import { TrainingSync } from './training-sync';
 import { closeBeforeQueue } from './training-test-kit';
+import { requeueUnsent } from './unsent-writes';
 
 const quota = () => Object.assign(new Error('cheio'), { name: 'QuotaExceededError' });
 
@@ -103,6 +105,27 @@ describe('unsent writes', () => {
     expect(await marks(reopened.trainingDb)).toHaveLength(1);
     expect(reopened.pull.calls.length).toBeGreaterThan(0);
     expect(await reopened.repository.value('daily_kcal')).toBe(2200);
+  });
+
+  it('stops at the first refused write on requeue, keeping its mark and the later ones', async () => {
+    const t = setupGoals();
+    for (const value of [2000, 2100, 2200]) {
+      await closeBeforeQueue(t.queue(), () => t.repository.set('daily_kcal', value));
+    }
+    const pending = await marks(t.trainingDb);
+    expect(pending).toHaveLength(3);
+    const enqueue = vi
+      .fn<OfflineQueue['enqueue']>()
+      .mockResolvedValue('queued')
+      .mockResolvedValueOnce('queued')
+      .mockRejectedValueOnce(quota());
+
+    await expect(
+      requeueUnsent(t.trainingDb, { enqueue } as unknown as OfflineQueue),
+    ).rejects.toThrow('cheio');
+
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(await marks(t.trainingDb)).toEqual(pending.slice(1));
   });
 
   it('never queues the mark of one account in the queue of another', async () => {
