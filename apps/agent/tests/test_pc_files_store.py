@@ -10,10 +10,12 @@ from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from uniover_agent.adapters import pc_files_store
+from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.pc_files_changes import recycle_file
 from uniover_agent.adapters.pc_files_store import (
     BLOCK_BYTES,
@@ -145,12 +147,70 @@ def test_a_root_that_is_a_link_is_refused(
     refused("link", lambda: open_store(home / "Music"))
 
 
-def test_a_root_reached_through_a_link_is_judged_by_where_it_really_is(
-    home: Path, link_folder: LinkFolder
+@pytest.fixture
+def configured(home: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """What Windows answers for each known folder, by its id, exactly as it was configured."""
+    folders: dict[str, Path] = {}
+    texts: list[ctypes.c_wchar_p] = []
+
+    def answer(guid: ctypes.Array[ctypes.c_char], _flags: int, _user: None, text: Any) -> int:
+        folder = folders.get("{" + str(uuid.UUID(bytes_le=guid.raw)).upper() + "}")
+        texts.append(ctypes.c_wchar_p(str(folder) if folder else None))
+        ctypes.memmove(text, ctypes.byref(texts[-1]), ctypes.sizeof(ctypes.c_void_p))
+        return 0
+
+    monkeypatch.setattr(ctypes.windll.shell32, "SHGetKnownFolderPath", answer)
+    monkeypatch.setattr(ctypes.windll.ole32, "CoTaskMemFree", lambda _: None)
+    monkeypatch.setattr(pc_files_store, "system_places", lambda _: places(home))
+    return folders
+
+
+@pytest.fixture
+def linked(home: Path, outside: Path, link_folder: LinkFolder) -> Path:
+    link_folder(home / "link", outside)
+    return home / "link"
+
+
+@pytest.mark.parametrize("level", ["the folder", "a folder above"])
+@pytest.mark.parametrize("identifier", ["documents", "inbox"])
+def test_a_configured_root_with_a_link_on_its_path_is_refused(
+    outside: Path, linked: Path, configured: dict[str, Path], identifier: str, level: str
 ) -> None:
-    (home / "AppData" / "x").mkdir(parents=True)
-    link_folder(home / "Link", home / "AppData")
-    refused("place", lambda: PcFilesStore(home / "Link" / "x", places(home), Limits()))
+    (outside / "sub").mkdir()
+    guid = pc_files_store._MANAGED["downloads" if identifier == "inbox" else identifier][1]
+    configured[guid] = linked if level == "the folder" else linked / "sub"
+    refused("link", lambda: pc_files_store.open_root(identifier, Limits(), ()))
+    assert sorted(os.listdir(outside)) == ["file.txt", "sub"]
+    assert os.listdir(outside / "sub") == []
+
+
+def test_only_the_configured_roots_without_a_link_are_offered(
+    home: Path, linked: Path, configured: dict[str, Path]
+) -> None:
+    (linked / "Pictures").mkdir()
+    for name, folder in (
+        ("downloads", home / "new" / "Downloads"),
+        ("documents", home / "Documents"),
+        ("pictures", linked / "Pictures"),
+    ):
+        configured[pc_files_store._MANAGED[name][1]] = folder
+    roots = pc_files_store.manager_roots(Limits(), ())
+    assert [root.id for root in roots] == ["inbox", "documents", "downloads"]
+    assert (home / "new" / "Downloads" / "uniover").is_dir()
+
+
+def test_a_root_reached_through_a_link_is_refused(home: Path, link_folder: LinkFolder) -> None:
+    (home / "real" / "x").mkdir(parents=True)
+    link_folder(home / "link", home / "real")
+    refused("link", lambda: PcFilesStore(home / "link" / "x", places(home), Limits()))
+
+
+def test_a_cloud_folder_above_a_root_is_not_a_link() -> None:
+    cloud, junction, folder = 0x9000701A, 0xA0000003, 0x10 | 0x400
+    assert not pc_files_store.is_link(folder, cloud)
+    assert not pc_files_store.is_link(0x10, 0)
+    assert pc_files_store.is_link(folder, junction)
+    assert pc_files_store.is_link(folder | OFFLINE, junction)
 
 
 def test_a_root_that_moved_behind_a_link_is_no_longer_served(
@@ -614,6 +674,51 @@ def test_the_cleaning_removes_only_old_parts_of_its_own(root: Path) -> None:
     assert store.clean_parts() == 1
     assert parts(root) == sorted([*kept, f"{OTHER}.part"])
     assert (root / f"{TRANSFER}.part").exists()
+
+
+def test_a_part_the_agent_did_not_make_is_never_touched(root: Path) -> None:
+    folder = root / ".uniover-partes"
+    folder.mkdir()
+    part(root).write_bytes(b"of the user")
+    os.utime(part(root), (1000, 1000))
+    store = open_store(root)
+    assert store.clean_parts() == 0
+    store.cancel(TRANSFER)
+    refused("changed", lambda: store.begin(TRANSFER, 5))
+    refused("changed", lambda: send(store, b"12345"))
+    refused("changed", lambda: store.finish(TRANSFER, 11, ["a.txt"]))
+    assert part(root).read_bytes() == b"of the user"
+    assert os.listdir(root) == [".uniover-partes"]
+
+
+def test_a_file_put_in_the_place_of_a_part_is_never_removed(root: Path) -> None:
+    store = open_store(root)
+    store.begin(TRANSFER, 5)
+    part(root).rename(root / "moved")
+    part(root).write_bytes(b"of the user")
+    os.utime(part(root), (1000, 1000))
+    assert store.clean_parts() == 0
+    store.cancel(TRANSFER)
+    assert part(root).read_bytes() == b"of the user"
+
+
+def test_the_parts_are_still_known_after_a_restart_and_forgotten_at_their_end(root: Path) -> None:
+    records = installation_base() / "runtime" / "pc-files-parts"
+    for transfer in (TRANSFER, OTHER):
+        open_store(root).begin(transfer, 0)
+    assert len(os.listdir(records)) == 2
+    open_store(root).finish(TRANSFER, 0, ["a.txt"])
+    os.utime(part(root, OTHER), (1000, 1000))
+    assert open_store(root).clean_parts() == 1
+    assert (parts(root), os.listdir(records)) == ([], [])
+
+
+def test_a_part_that_cannot_be_recorded_is_not_left_behind(root: Path) -> None:
+    records = installation_base() / "runtime" / "pc-files-parts"
+    records.parent.mkdir(parents=True)
+    records.write_bytes(b"in the way")
+    refused("denied", lambda: open_store(root).begin(TRANSFER, 5))
+    assert parts(root) == []
 
 
 def test_the_inbox_is_made_in_the_downloads_and_only_in_an_allowed_place(

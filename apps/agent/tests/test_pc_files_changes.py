@@ -898,6 +898,69 @@ def test_between_volumes_a_real_hidden_item_that_appears_meanwhile_keeps_the_sou
     assert into_the_bin == []
 
 
+def add_stream(path: Path, name: str, data: bytes = b"data") -> None:
+    with open(f"{path}:{name}", "wb") as stream:
+        stream.write(data)
+
+
+@windows_only
+@pytest.mark.parametrize(
+    ("where", "name", "size"),
+    [
+        ("last", "notes", 4),
+        ("f/x", "notes", 0),
+        ("f/a", "notes", 4),
+        ("f/a", "Zone.Identifier", 4),
+        ("last", "Zone.Identifier", 64 * 1024 + 1),
+    ],
+)
+def test_between_volumes_an_item_with_data_a_copy_would_lose_stays(
+    far: Desk, into_the_bin: list[str], where: str, name: str, size: int
+) -> None:
+    fill(far.home, {"first": b"1", "f/x": b"x", "f/a/y": b"y", "last": b"9"})
+    add_stream(far.home / where, name, bytes(size))
+    before = content(far.home)
+    refuses("denied", far.disk, carry("move", "first", "f", "last"))
+    assert (content(far.home), content(far.other)) == (before, {})
+    assert (far.parts(), into_the_bin) == ([], [])
+    do(far.disk, carry("copy", "first", "f", "last"))
+    assert content(far.other) == before
+
+
+@windows_only
+def test_between_volumes_extra_data_that_appears_meanwhile_keeps_the_source(
+    far: Desk, into_the_bin: list[str]
+) -> None:
+    fill(far.home, {"a": b"a"})
+
+    def stopped() -> bool:
+        if far.parts():
+            add_stream(far.home / "a", "late")
+            os.utime(far.home / "a", (1000, 1000))
+        return False
+
+    os.utime(far.home / "a", (1000, 1000))
+    refuses("denied", far.disk, carry("move", "a"), stopped)
+    assert (content(far.home), into_the_bin) == ({"a": b"a"}, [])
+
+
+@windows_only
+def test_between_volumes_the_mark_moves_only_when_it_is_kept(
+    far: Desk, into_the_bin: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(far.home, {"a": b"a"})
+    add_stream(far.home / "a", "Zone.Identifier", pc_files_store.MARK)
+    with monkeypatch.context() as patch:
+        patch.setattr(pc_files_changes, "write_mark", lambda *_: None)
+        refuses("corrupt", far.disk, carry("move", "a"))
+        patch.setattr(pc_files_changes, "mark_room", lambda _: 0)
+        refuses("denied", far.disk, carry("move", "a"))
+    assert (content(far.other), into_the_bin) == ({}, [])
+    do(far.disk, carry("move", "a"))
+    assert pc_files_store.read_mark(str(far.other / "a")) == pc_files_store.MARK
+    assert into_the_bin == ["a"]
+
+
 @windows_only
 def test_in_the_same_volume_a_folder_moves_with_its_hidden_items(desk: Desk) -> None:
     fill(desk.home, {"f/.git/config": b"kept"})

@@ -2,7 +2,8 @@
 
 Every folder from the root to the item is opened without following links and stays open, without
 sharing deletion, while the item is used, so no level can be renamed or swapped meanwhile. Each
-handle is then judged by itself: its attributes and the path where it really is.
+handle is then judged by itself: its attributes and the path where it really is. The way from the
+drive to the root is opened the same way when the root is accepted.
 """
 
 import ctypes
@@ -17,12 +18,13 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal, NamedTuple
 
+from uniover_agent.adapters.installation import installation_base
 from uniover_agent.core.pc.files import frames
 from uniover_agent.core.pc.files.changes import MAX_NUMBER
 from uniover_agent.core.pc.files.paths import (
@@ -49,11 +51,14 @@ _SHARE_DELETE: Final = 0x4
 _SHARE_ALL: Final = 0x7
 _OPEN_EXISTING: Final = 3
 _OPEN_ALWAYS: Final = 4
+_CREATE_NEW: Final = 1
 # BACKUP_SEMANTICS (folders), OPEN_REPARSE_POINT (never follow) and OPEN_NO_RECALL (never fetch).
 _OPEN_FLAGS: Final = 0x02000000 | 0x00200000 | 0x00100000
 _INVALID_HANDLE: Final = ctypes.c_void_p(-1).value
 _BASIC_INFO: Final = 0
 _RENAME_INFO: Final = 3
+_DISPOSITION_INFO: Final = 4
+_STREAM_INFO: Final = 7
 _ATTRIBUTE_TAG_INFO: Final = 9
 _ALREADY_EXISTS: Final = frozenset({80, 183})
 _FIXED_DRIVE: Final = 3
@@ -71,11 +76,17 @@ _ERRORS: Final[dict[int, RefusalReason]] = {
     32: "busy",
     33: "busy",
     39: "no_space",
+    80: "exists",
     112: "no_space",
 }
 _PART: Final = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part")
 # The mark that makes Windows warn before running a file that came from another computer.
 _MARK_STREAM: Final = ":Zone.Identifier"
+_CONTENT: Final = "::$DATA"
+# Answers for an item with no stream at all (38) and for a volume that has none (1, 50 and 87).
+_NO_STREAMS: Final = frozenset({1, 38, 50, 87})
+_NAMED_STREAMS: Final = 0x40000  # FILE_NAMED_STREAMS, in the flags of a volume
+_STREAMS_BYTES: Final = 64 * 1024
 # 1970 in the time of Windows, which counts steps of 100 ns from 1601.
 _EPOCH: Final = 116_444_736_000_000_000
 _MAX_MARK: Final = 64 * 1024
@@ -111,10 +122,12 @@ class Mode(NamedTuple):
     share: int
     disposition: int = _OPEN_EXISTING
     folder: bool | None = False  # what the item has to be; `None` for any of the two
+    above: bool = False  # a folder above a root: nothing is asked of it but not to be a link
 
 
 # A folder does not share deletion, so it cannot be renamed or removed while it is held.
 FOLDER: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ_WRITE, folder=True)
+_ABOVE: Final = Mode(_READ_ATTRIBUTES, _SHARE_READ_WRITE, folder=True, above=True)
 FILE: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_ALL)
 # Any item: only to look at it, or to rename it while nobody else may.
 LOOK: Final = Mode(_READ_ATTRIBUTES, _SHARE_ALL, folder=None)
@@ -122,7 +135,8 @@ LEAVING: Final = Mode(_DELETE | _READ_ATTRIBUTES, _SHARE_READ_WRITE, folder=None
 # A file that may leave, but not change, while it is held.
 NO_WRITER: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ | _SHARE_DELETE)
 _PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ)
-_NEW_PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ, _OPEN_ALWAYS)
+_NEW_PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ, _CREATE_NEW)
+_OLD_PART_FILE: Final = Mode(_DELETE | _READ_ATTRIBUTES, _SHARE_READ_WRITE)
 _MARK_FILE: Final = Mode(_WRITE, _SHARE_ALL, _OPEN_ALWAYS)
 
 
@@ -191,19 +205,25 @@ def _kernel() -> Any:
 
 
 def _known_folder(identifier: str) -> str:
+    """The path as it is configured, which may cross links; empty if there is none."""
     text = ctypes.c_wchar_p()
     guid = ctypes.create_string_buffer(uuid.UUID(identifier).bytes_le, 16)
     failed = ctypes.windll.shell32.SHGetKnownFolderPath(guid, _KEEP_PATH, None, ctypes.byref(text))
     try:
-        return "" if failed or not text.value else os.path.realpath(text.value)
+        return "" if failed or not text.value else text.value
     finally:
         ctypes.windll.ole32.CoTaskMemFree(text)
 
 
+def _real_folder(identifier: str) -> str:
+    folder = _known_folder(identifier)
+    return os.path.realpath(folder) if folder else ""
+
+
 def system_places(own: Iterable[Path]) -> Places:
     """The protected folders of this PC, plus the agent's `own` install and data folders."""
-    forbidden = (*map(_known_folder, _FORBIDDEN), *map(os.path.realpath, own))
-    return Places(_known_folder(_PROFILES), _known_folder(_PROFILE), forbidden)
+    forbidden = (*map(_real_folder, _FORBIDDEN), *map(os.path.realpath, own))
+    return Places(_real_folder(_PROFILES), _real_folder(_PROFILE), forbidden)
 
 
 def _drive_kind(drive: str) -> int:
@@ -226,8 +246,8 @@ def open_inbox(limits: Limits, own: Iterable[Path], recycle: Recycle = no_bin) -
         raise FileRefusedError("missing")
     folder, places = Path(downloads) / INBOX_NAME, system_places(own)
     _refuse_place(str(folder), places)
-    folder.mkdir(parents=True, exist_ok=True)
-    return PcFilesStore(folder, places, limits, recycle)
+    with _reached(folder, create=True):
+        return PcFilesStore(folder, places, limits, recycle)
 
 
 def _open_managed(
@@ -288,7 +308,14 @@ def apart(attributes: int, tag: int) -> Literal["hidden", "cloud", "link"] | Non
     return "link" if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT else None
 
 
-def _judge(descriptor: int, folder: bool | None, hidden: bool) -> str:
+def is_link(attributes: int, tag: int) -> bool:
+    """Whether an item leads somewhere else; a folder of the cloud has a tag, but does not."""
+    return bool(
+        attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and tag & _CLOUD_TAG_MASK != _CLOUD_TAG
+    )
+
+
+def _judge(descriptor: int, mode: Mode, hidden: bool) -> str:
     """Where an open item really is; refuses anything but a plain visible file or folder."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
 
@@ -304,10 +331,12 @@ def _judge(descriptor: int, folder: bool | None, hidden: bool) -> str:
         raise FileRefusedError("denied")
     attributes, tag = info
     reason = apart(attributes & ~_HIDDEN if hidden else attributes, tag)
+    if mode.above:
+        reason = "link" if is_link(attributes, tag) else None
     if reason is not None:
         raise FileRefusedError(reason)
     found = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
-    if folder is not None and found != folder:
+    if mode.folder is not None and found != mode.folder:
         raise FileRefusedError("missing")
     # A second name (hard link) may belong to a file outside the root.
     if not found and os.fstat(descriptor).st_nlink != 1:
@@ -319,7 +348,7 @@ def _judge(descriptor: int, folder: bool | None, hidden: bool) -> str:
 def _open(path: str, mode: Mode, *, hidden: bool = False) -> Iterator[tuple[int, str]]:
     descriptor = _create(path, mode)
     try:
-        yield descriptor, _judge(descriptor, mode.folder, hidden)
+        yield descriptor, _judge(descriptor, mode, hidden)
     finally:
         os.close(descriptor)
 
@@ -331,6 +360,31 @@ def confined(path: str, mode: Mode, *, hidden: bool = False) -> Iterator[int]:
         if real.casefold() != path.casefold():
             raise FileRefusedError("link")
         yield descriptor
+
+
+@contextmanager
+def _reached(folder: Path, *, create: bool = False) -> Iterator[str]:
+    """Opens a configured folder level by level from its drive, refusing a link at any of them, and
+    holds them all; gives its real path. `create` makes the levels that are missing."""
+    path = LONG_PREFIX + folder.anchor
+    with ExitStack() as held:
+        held.enter_context(confined(path, _ABOVE))
+        for name in folder.parts[1:]:
+            path = f"{path.rstrip('\\')}\\{name}"
+            if create and not os.path.lexists(path):
+                with suppress(FileExistsError):
+                    os.mkdir(path)
+            held.enter_context(confined(path, _ABOVE))
+        yield path
+
+
+def _discard(descriptor: int) -> bool:
+    """Removes the open file itself once it is closed, whatever its name is now."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    info = struct.pack("?", True)
+    handle = msvcrt.get_osfhandle(descriptor)
+    return bool(_kernel().SetFileInformationByHandle(handle, _DISPOSITION_INFO, info, len(info)))
 
 
 def rename_handle(descriptor: int, target: str) -> bool:
@@ -385,6 +439,42 @@ def write_mark(file: str, mark: bytes) -> None:
         os.close(descriptor)
 
 
+def mark_room(folder: str) -> int:
+    """The largest mark that a copy inside this folder keeps; 0 if its volume keeps none."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    flags = wintypes.DWORD()
+    with confined(folder, FOLDER) as descriptor:
+        handle = wintypes.HANDLE(msvcrt.get_osfhandle(descriptor))
+        if not _kernel().GetVolumeInformationByHandleW(
+            handle, None, 0, None, None, ctypes.byref(flags), None, 0
+        ):
+            raise FileRefusedError("denied")
+    return _MAX_MARK if flags.value & _NAMED_STREAMS else 0
+
+
+def demand_whole(descriptor: int, room: int) -> None:
+    """Refuses an open item with named data that a copy would lose: anything but a mark of up to
+    `room` bytes."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    found = ctypes.create_string_buffer(_STREAMS_BYTES)
+    handle = msvcrt.get_osfhandle(descriptor)
+    if not _kernel().GetFileInformationByHandleEx(handle, _STREAM_INFO, found, len(found)):
+        if ctypes.get_last_error() in _NO_STREAMS:
+            return
+        raise FileRefusedError("denied")
+    start, step = 0, None
+    while step != 0:
+        # FILE_STREAM_INFO: step to the next one, length of the name in bytes, size, room and name.
+        step, length, size, _ = struct.unpack_from("<IIqq", found, start)
+        name = found.raw[start + 24 : start + 24 + length].decode("utf-16-le", "replace")
+        mark = name.casefold() == f"{_MARK_STREAM}:$DATA".casefold()
+        if name != _CONTENT and not (mark and 0 < size <= room):
+            raise FileRefusedError("denied")
+        start += step
+
+
 def set_modified(descriptor: int, stamp: int) -> None:
     """The time of change of an open file, in nanoseconds; its other times stay."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
@@ -424,9 +514,11 @@ class PcFilesStore:
     ) -> None:
         # Before opening, so a network path is never touched, and again where it really is.
         _refuse_place(str(root), places)
-        with _open(str(root), FOLDER) as (_, real):
+        with _reached(root) as real, confined(real, FOLDER):
             _refuse_place(real.removeprefix(LONG_PREFIX), places)
         self.place: Final = real
+        # Which parts the agent itself made, for any process of it and after a restart.
+        self._records: Final = installation_base() / "runtime" / "pc-files-parts"
         self._limits: Final = limits
         self._recycle: Final = recycle
 
@@ -515,11 +607,43 @@ class PcFilesStore:
 
     @contextmanager
     def part(self, transfer: str, *, create: bool = False) -> Iterator[tuple[int, str]]:
+        """Holds a part that the agent made; any other file with that name is refused."""
         name = self._part_name(transfer)
         with self._parts(create=create) as folder:
             path = f"{folder}\\{name}"
-            with confined(path, _NEW_PART_FILE if create else _PART_FILE) as descriptor:
-                yield descriptor, path
+            if create:
+                self._make_part(path, name)
+            with confined(path, _PART_FILE) as descriptor:
+                record = self._record(descriptor, name)
+                if not record.exists():
+                    raise FileRefusedError("changed")
+                try:
+                    yield descriptor, path
+                finally:
+                    # It received its name, and is now a file of the user.
+                    if not os.path.lexists(path):
+                        with suppress(OSError):
+                            record.unlink()
+
+    def _record(self, descriptor: int, name: str) -> Path:
+        """The empty file that says the agent made this very part: its name is the identity."""
+        info = os.fstat(descriptor)
+        identity = f"{info.st_dev:x}-{info.st_ino:x}-{info.st_birthtime_ns:x}"
+        return self._records / f"{name}-{identity}"
+
+    def _make_part(self, path: str, name: str) -> None:
+        """Makes and records a part, unless something already has its name."""
+        try:
+            with confined(path, _NEW_PART_FILE) as descriptor:
+                try:
+                    self._records.mkdir(parents=True, exist_ok=True)
+                    self._record(descriptor, name).touch()
+                except OSError as error:
+                    _discard(descriptor)
+                    raise refusal_of(error) from None
+        except FileRefusedError as refusal:
+            if refusal.reason != "exists":
+                raise
 
     @staticmethod
     def _part_name(transfer: str) -> str:
@@ -612,17 +736,24 @@ class PcFilesStore:
         return self._remove_parts(lambda part: part.stat(follow_symlinks=False).st_mtime < oldest)
 
     def _remove_parts(self, chosen: Callable[[os.DirEntry[str]], bool]) -> int:
-        """The only removal of the store: single files that match its own name pattern."""
+        """The only removal of the store: single files that the agent itself made and recorded."""
         removed = 0
         try:
             with self._parts() as folder, os.scandir(folder) as found:
                 for item in found:
-                    plain = item.is_file(follow_symlinks=False) and not item.is_junction()
-                    if plain and _PART.fullmatch(item.name) and chosen(item):
-                        with suppress(OSError):
-                            os.unlink(f"{folder}\\{item.name}")
-                            removed += 1
+                    if _PART.fullmatch(item.name) and chosen(item):
+                        with suppress(FileRefusedError, OSError):
+                            removed += self._remove_part(f"{folder}\\{item.name}", item.name)
         except FileRefusedError as refusal:
             if refusal.reason != "missing":
                 raise
         return removed
+
+    def _remove_part(self, path: str, name: str) -> bool:
+        with confined(path, _OLD_PART_FILE, hidden=True) as descriptor:
+            record = self._record(descriptor, name)
+            if not record.exists() or not _discard(descriptor):
+                return False
+        with suppress(OSError):
+            record.unlink()
+        return True

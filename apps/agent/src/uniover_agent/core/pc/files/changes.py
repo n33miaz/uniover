@@ -113,9 +113,10 @@ class ChangeDisk(Protocol):
 
     def taken(self, item: Place) -> bool: ...
 
-    def tree(self, item: Place) -> Generator[Found]:
+    def tree(self, item: Place, to: Place | None = None) -> Generator[Found]:
         """The item and what is inside it, each folder before its content. What the phone cannot
-        see comes marked (`apart`), without its content."""
+        see comes marked (`apart`), without its content. With `to`, refuses what a copy in that
+        folder would not keep whole."""
         ...
 
     def reserve(self, folder: Place, size: int) -> None: ...
@@ -262,7 +263,7 @@ class _Run:
         goes to the bin, would leave it behind and is refused."""
         moves = self._change.kind == "move"
         # Closed here: a refusal does not leave a folder open.
-        with closing(self._disk.tree(item)) as tree:
+        with closing(self._disk.tree(item, self._change.to if moves else None)) as tree:
             for found in tree:
                 if found.apart is None:
                     yield found
