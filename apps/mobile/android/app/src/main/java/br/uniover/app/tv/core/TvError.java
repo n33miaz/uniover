@@ -34,14 +34,17 @@ public final class TvError extends Exception {
     public final String code;
     /** The device is on the network and nothing listens on that port. */
     public final boolean refused;
+    /** Nothing answered in the time given: a device may be there and slow. */
+    public final boolean silent;
 
     public TvError(String code) {
-        this(code, false);
+        this(code, false, false);
     }
 
-    TvError(String code, boolean refused) {
+    TvError(String code, boolean refused, boolean silent) {
         super(code, null, false, false);
         this.code = code;
         this.refused = refused;
+        this.silent = silent;
     }
 }

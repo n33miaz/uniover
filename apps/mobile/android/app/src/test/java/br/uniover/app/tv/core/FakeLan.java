@@ -42,7 +42,8 @@ final class FakeLan extends ProxySelector implements AutoCloseable {
 
     private final Devices devices;
     private final ProxySelector before = ProxySelector.getDefault();
-    private final Set<Socket> open = ConcurrentHashMap.newKeySet();
+    /** The connections that nobody closed yet. */
+    final Set<Socket> open = ConcurrentHashMap.newKeySet();
     private final ServerSocket server;
 
     FakeLan(Devices devices) throws IOException {
