@@ -117,6 +117,30 @@ for (const size of SIZES) {
   }
 }
 
+// The system font changes with the device, so the room is checked in em and not with the font of the
+// machine that runs the test: in DejaVu Sans Bold "Monitor dos Serviços" takes about 11.75 em.
+test('the edit sheet at 360 px keeps room for the longest name in a wide system font', async ({
+  page,
+}) => {
+  await page.setViewportSize(SIZES[0]);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  const rows = page.getByRole('dialog', { name: 'Personalizar' }).locator('.row .show');
+  await expect(rows.first()).toBeVisible();
+  await settle(page);
+  const room = await rows.evaluateAll((labels) =>
+    labels.map((label) => {
+      const name = label.querySelector('.name')!;
+      const free =
+        label.querySelector('input')!.getBoundingClientRect().left -
+        name.getBoundingClientRect().left -
+        parseFloat(getComputedStyle(label).columnGap);
+      return free / parseFloat(getComputedStyle(name).fontSize);
+    }),
+  );
+  expect(Math.min(...room)).toBeGreaterThanOrEqual(11.75);
+});
+
 test('hiding by the name of the module changes the home behind the sheet, and restoring brings it back', async ({
   page,
 }) => {

@@ -58,6 +58,13 @@
   line-height: 1.25;
 }
 
+/* Nas telas estreitas as fontes de sistema mais largas (DejaVu Sans) quebram o nome mais comprido no tamanho do corpo. */
+@media (max-width: 379px) {
+  .name {
+    font-size: var(--fs-small);
+  }
+}
+
 /* Setas só para acessibilidade: fora da vista e do layout, mas no foco do teclado e do leitor de tela. Ao receber o foco por
    teclado ficam visíveis, por cima da linha, para quem navega sem ver onde está. */
 .moves {
