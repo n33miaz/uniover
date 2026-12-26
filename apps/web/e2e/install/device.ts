@@ -42,6 +42,17 @@ export const DESKTOP_SITE: Device = {
   uaPlatform: 'Linux',
 };
 
+/** The one-time install request of Chromium, which the test browser never makes by itself. */
+export async function offerInstall(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(),
+      userChoice: Promise.resolve({ outcome: 'accepted' }),
+    });
+    window.dispatchEvent(event);
+  });
+}
+
 /** Makes the pages opened from now on see this device, whatever the browser of the project is. */
 export async function useDevice(page: Page, device: Device): Promise<void> {
   await page.addInitScript(({ uaPlatform, ...told }) => {

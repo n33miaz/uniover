@@ -1,6 +1,5 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ANDROID_GUIDE } from './install-guides';
 import { OutdatedInstall, type OutdatedLock } from './outdated-install';
 import { OutdatedInstallScreen } from './outdated-install-screen';
 
@@ -85,7 +84,7 @@ describe('OutdatedInstallScreen', () => {
     const named = (attribute: string) =>
       el.querySelector(`#${el.getAttribute(attribute)}`)?.textContent?.trim();
     expect(named('aria-labelledby')).toBe('O UniOver tem nome e ícone novos');
-    expect(named('aria-describedby')).toContain('toque em Desinstalar');
+    expect(named('aria-describedby')).toContain('desinstale o UniOver antigo');
   });
 
   it('appears when the lock arrives, leaves with it and opens again when it returns', async () => {
@@ -116,15 +115,37 @@ describe('OutdatedInstallScreen', () => {
     expect(calls).toEqual(['showModal']);
   });
 
-  it('downloads the Android app file from an old web installation on Android', async () => {
+  it('opens the installation page outside the installed app on Android, and never the app file', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 14; SM-S711B) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36',
+    );
     await open({ kind: 'android' });
     const [link, ...rest] = links();
     expect(rest).toEqual([]);
     expect(link.textContent?.trim()).toBe('Instalar a Versão Nova');
-    expect(link.getAttribute('href')).toBe(ANDROID_GUIDE.download.url);
-    expect(link.getAttribute('download')).toBe(ANDROID_GUIDE.download.file);
-    expect(link.hasAttribute('target')).toBe(false);
+    expect(link.getAttribute('href')).toMatch(/^intent:\/\/[^/]+\/instalar\?trocar#Intent;/);
+    expect(link.hasAttribute('download')).toBe(false);
+    expect(host().innerHTML).not.toContain('.apk');
   });
+
+  it('opens the installation page in a new tab where the Android browser is not known', async () => {
+    await open({ kind: 'android' });
+    const [link] = links();
+    expect(link.getAttribute('href')).toBe('/instalar?trocar');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.hasAttribute('download')).toBe(false);
+  });
+
+  it.each(['android', 'ios', 'computer'] as const)(
+    'has the button before the removal, which closes this window (%s)',
+    async (kind) => {
+      await open({ kind });
+      const said = text();
+      expect(said).toMatch(/(Toque|Clique) no botão/);
+      expect(said.search(/no botão/)).toBeLessThan(said.search(/desinstale|remova/));
+      expect(said.search(/desinstale|remova/)).toBeLessThan(said.search(/instale o novo|adicione/));
+    },
+  );
 
   it('opens the installation page in Safari from an iPhone and tells the address', async () => {
     await open({ kind: 'ios' });
@@ -140,7 +161,7 @@ describe('OutdatedInstallScreen', () => {
     await open({ kind: 'computer' });
     const [link, ...rest] = links();
     expect(rest).toEqual([]);
-    expect(link.getAttribute('href')).toBe('/instalar');
+    expect(link.getAttribute('href')).toBe('/instalar?trocar');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener');
     expect(text()).toContain('menu de três pontos');

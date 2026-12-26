@@ -23,19 +23,20 @@ export function revisionOf(startUrl: string): number | null {
   return /^\d{1,6}$/.test(revision) ? Number(revision) : null;
 }
 
+/** Chrome itself, not another browser made from Chromium: only the brands tell them apart. */
+export function isGoogleChrome(win: Window): boolean {
+  const { userAgentData } = win.navigator as Navigator & {
+    userAgentData?: { readonly brands?: readonly { readonly brand: string }[] };
+  };
+  return !!userAgentData?.brands?.some(({ brand }) => brand === 'Google Chrome');
+}
+
 /**
  * Whether the proof may outlive the window. It takes a browser that tells when the app was removed or installed again; if not,
  * a new installation could be locked for good. Only Chrome documents both signs (ADR 0052).
  */
 export function proofLasts(win: Window): boolean {
-  const { userAgentData } = win.navigator as Navigator & {
-    userAgentData?: { readonly brands?: readonly { readonly brand: string }[] };
-  };
-  return (
-    'onbeforeinstallprompt' in win &&
-    'onappinstalled' in win &&
-    !!userAgentData?.brands?.some(({ brand }) => brand === 'Google Chrome')
-  );
+  return 'onbeforeinstallprompt' in win && 'onappinstalled' in win && isGoogleChrome(win);
 }
 
 /**

@@ -43,6 +43,8 @@ async function installed(page: Page) {
   });
 }
 const lock = (page: Page) => page.getByRole('dialog', { name: 'O UniOver tem nome e ícone novos' });
+/** Ends in the install page of the web app, never in a file. */
+const REINSTALL = /\/instalar(\?trocar(#Intent;.*)?)?$/;
 const settled = (page: Page) =>
   page.waitForFunction(() =>
     [...document.querySelectorAll<HTMLElement>('.bs-root')].every(
@@ -63,6 +65,8 @@ for (const [app, path] of [
     await page.goto(`${path}?uniover_app=${app}`);
     await expect(lock(page)).toBeVisible();
     await expect(lock(page).getByRole('link')).toHaveCount(1);
+    await expect(lock(page).getByRole('link')).toHaveAttribute('href', REINSTALL);
+    await expect(lock(page).getByRole('link')).not.toHaveAttribute('download');
     await page.reload();
     await expect(lock(page)).toBeVisible();
   });
@@ -135,6 +139,13 @@ test.describe('in Chrome, which changes the stored start_url by itself', () => {
   test('the screen is there on the next opening too', async ({ context }) => {
     const first = await open(context, '/?uniover_app=root', true);
     await expect(lock(first)).toBeVisible();
+    // An ordinary link would open the page inside the installed app.
+    if (/Android/.test(await first.evaluate(() => navigator.userAgent))) {
+      await expect(lock(first).getByRole('link')).toHaveAttribute(
+        'href',
+        /^intent:\/\/[^/]+\/instalar\?trocar#Intent;scheme=https;package=com\.android\.chrome;/,
+      );
+    }
     await first.close();
     await expect(lock(await open(context, CURRENT, true))).toBeVisible();
   });
