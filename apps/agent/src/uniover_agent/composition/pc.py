@@ -138,6 +138,7 @@ from uniover_agent.core.pc.unlock_exchange import (
     UnlockExchange,
     UnlockSource,
 )
+from uniover_agent.core.tv.arrival import ArrivalOrder
 from uniover_agent.ports import (
     Clock,
     DirectPeerFactory,
@@ -288,11 +289,18 @@ class PcSetup:
             _DETACHED.add(task)
             task.add_done_callback(_DETACHED.discard)
 
-    def bind_tv_direct(self, deliver: Deliver, *, to_tv: Callable[..., None] | None = None) -> bool:
+    def bind_tv_direct(
+        self,
+        deliver: Deliver,
+        *,
+        to_tv: Callable[..., None] | None = None,
+        order: ArrivalOrder | None = None,
+    ) -> bool:
         """Liga as teclas e o texto da TV ao canal direto: `deliver` é o ponto de entrada do laço
         onde a sessão da TV vive (`ProcessMessage.submit_direct_tv` no laço principal, ou
         `TvLane.submit_direct` na faixa da TV). `to_tv` leva até esse laço; sem ele, vale o laço
-        principal. Falso sem canal direto neste agente."""
+        principal. `order` põe cada tecla atrás das que chegaram antes pela nuvem. Falso sem canal
+        direto neste agente."""
         direct = self.direct
         if direct is None:
             return False
@@ -310,7 +318,8 @@ class PcSetup:
             else:
                 host.post(callback)
 
-        direct.bind_tv(TvDirectBridge(deliver, to_main=to_main, to_lane=to_lane).submit)
+        ordered = to_main if order is None else order.behind(to_main)
+        direct.bind_tv(TvDirectBridge(deliver, to_main=ordered, to_lane=to_lane).submit)
         return True
 
     def on_lane(self, callback: Callable[[], None]) -> None:

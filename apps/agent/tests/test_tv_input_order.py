@@ -1,37 +1,33 @@
-"""Ordem entre as duas entradas das teclas da TV: a nuvem (socket) e o canal direto (a ponte).
+"""Ordem entre as duas entradas das teclas da TV: a nuvem (WebSocket) e o canal direto (a ponte).
 
-Aqui o laço de eventos é o de verdade. A nuvem é um socket local lido por um leitor que entrega
-cada quadro ao `ProcessMessage`, no formato do leitor do agente (`Connection._read`). O canal
-direto é a `TvDirectBridge` de produção, chamada de outra thread, como o laço do canal faz, e
-levando a tecla ao laço principal com `call_soon_threadsafe`, como o `MainLoopCaller`. A faixa da
-TV fica no laço principal, que é o padrão: a faixa em thread própria está desligada.
+Aqui o laço de eventos é o de verdade. A nuvem é um servidor WebSocket local (em outra thread, para
+seguir mandando com o laço principal parado) lido pelo `WebSocketTransport` de produção na thread da
+conexão (`CloudLinkThread`), e o leitor entrega cada quadro ao `ProcessMessage`, como o do agente
+(`Connection._read`). O canal direto é a `TvDirectBridge` de produção, chamada de outra thread, como
+o laço do canal faz, e levando a tecla ao laço principal com `call_soon_threadsafe`, como o
+`MainLoopCaller`. A faixa da TV fica no laço principal, que é o padrão.
 
-O que estes testes delimitam:
-
-* **garantido:** a cadeia das teclas executa na ordem em que cada tecla ENTRA nela, venha de onde
-  vier. Uma tecla da nuvem cujo quadro o leitor já entregou fica na frente de uma tecla direta que
-  chega depois, mesmo que a TV ainda esteja ocupada com ela. Cada caminho, sozinho, mantém a própria
-  ordem, mesmo depois de uma parada do laço;
-* **não garantido:** a ordem de CHEGADA ao agente entre os dois caminhos. A tecla direta entra
-  quando o callback dela roda; a da nuvem, só quando o laço lê o socket e o leitor processa o
-  quadro. Depois de uma parada, os callbacks postados durante ela já estão na fila de prontos, e o
-  socket só é consultado depois. Uma tecla da nuvem que chegou antes, durante a parada, passa a
-  executar depois da direta. O transporte de verdade (websockets) põe mais um passo no caminho da
-  nuvem, o que só aumenta essa vantagem do canal direto.
+O que estes testes garantem: a cadeia das teclas executa na ordem em que cada tecla CHEGOU ao
+agente, venha de onde vier, mesmo depois de uma parada do laço principal. Chegar é ser lida pela
+thread do caminho dela (a da conexão ou a do canal), que não depende do laço principal.
 """
 
 import asyncio
 import json
-import socket
+import queue
 import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
-import pytest
+from websockets.asyncio.server import ServerConnection
 
+from uniover_agent.adapters.cloud_link_thread import CLOUD_LINK_THREAD_NAME, CloudLinkThread
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport, FakeTvRemote
+from uniover_agent.adapters.pc_input_thread import PcInputThread
+from uniover_agent.adapters.transport_ws import WebSocketTransport
 from uniover_agent.core import (
     Command,
     CommandResult,
@@ -43,8 +39,9 @@ from uniover_agent.core import (
     tv_key_handler,
 )
 from uniover_agent.core.pc.tv_bridge import TvDirectBridge
+from uniover_agent.core.tv.arrival import ArrivalOrder
 
-from .support import AGENT_ID, dump, envelope
+from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
 
 # Teto de cada espera: nada aqui depende de tempo, só de eventos; o teto só evita travar a suíte.
 WAIT_SECONDS = 5.0
@@ -73,12 +70,45 @@ class GatedRemote(FakeTvRemote):
         self.applied.put_nowait(key)
 
 
+class ObservedOrder(ArrivalOrder):
+    """Avisa (`marks`) cada tecla da nuvem que chegou, da thread que a leu."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.marks: queue.Queue[int] = queue.Queue()
+
+    def arrived(self) -> int:
+        mark = super().arrived()
+        self.marks.put(mark)
+        return mark
+
+
+class CloudServer:
+    """A API: um servidor WebSocket numa thread só dele."""
+
+    def __init__(self) -> None:
+        self.host = PcInputThread(name="test-cloud")
+        self.api = FakeApi(self._serve)
+        self.connection: ServerConnection | None = None
+
+    async def _serve(self, connection: ServerConnection) -> None:
+        self.connection = connection
+
+    def send(self, text: str) -> None:
+        """De qualquer thread, sem depender do laço principal."""
+        loop, connection = self.host.loop, self.connection
+        assert loop is not None and connection is not None
+        asyncio.run_coroutine_threadsafe(connection.send(text), loop).result(WAIT_SECONDS)
+
+
 @dataclass
 class Rig:
     process: ProcessMessage
     remote: GatedRemote
     bridge: TvDirectBridge
-    cloud: socket.socket
+    cloud: CloudServer
+    order: ObservedOrder
+    transport: WebSocketTransport
     clock: FakeClock
     # Cada tecla, no instante em que entrou na cadeia (o leitor a processou ou o callback da ponte
     # rodou no laço principal).
@@ -86,9 +116,9 @@ class Rig:
     direct_results: list[str]
 
     def write_cloud(self, key: str) -> None:
-        """Um quadro da nuvem com a tecla, no socket (de qualquer thread)."""
-        frame = dump(envelope("tv.key.v3", {"key": key}))
-        self.cloud.sendall(frame.encode() + b"\n")
+        """Uma tecla da nuvem; volta quando ela chegou ao agente (de outra thread)."""
+        self.cloud.send(dump(envelope("tv.key.v3", {"key": key})))
+        self.order.marks.get(timeout=WAIT_SECONDS)
 
     def submit_direct(self, key: str) -> None:
         """Uma tecla pelo canal direto (chamado da thread do canal)."""
@@ -110,12 +140,12 @@ class Rig:
 
 
 async def read_cloud(
-    reader: asyncio.StreamReader, process: ProcessMessage, entered: asyncio.Queue[str]
+    transport: WebSocketTransport, process: ProcessMessage, entered: asyncio.Queue[str]
 ) -> None:
     # Como o leitor do agente: um quadro por vez, entregue ao `ProcessMessage` antes do próximo.
-    while line := await reader.readline():
-        await process(line.decode())
-        entered.put_nowait(json.loads(line)["body"]["key"])
+    async for raw in transport.incoming():
+        await process(raw)
+        entered.put_nowait(json.loads(raw)["body"]["key"])
 
 
 @asynccontextmanager
@@ -153,24 +183,33 @@ async def rig() -> AsyncIterator[Rig]:
     def to_lane(callback: Callable[[], None]) -> None:
         callback()  # o `ack` voltaria ao laço do canal; aqui só se anota o resultado
 
-    bridge = TvDirectBridge(deliver, to_main=to_main, to_lane=to_lane)
-    agent_side, cloud_side = socket.socketpair()
-    reader, writer = await asyncio.open_connection(sock=agent_side)
-    reading = asyncio.create_task(read_cloud(reader, process, entered))
-    built = Rig(process, remote, bridge, cloud_side, clock, entered, [])
+    order = ObservedOrder()
+    bridge = TvDirectBridge(deliver, to_main=order.behind(to_main), to_lane=to_lane)
+    cloud = CloudServer()
+    link_thread = CloudLinkThread(order)
+    cloud.host.start()
+    link_thread.start()
+    await cloud.host.call(cloud.api.__aenter__)
+    transport = WebSocketTransport(cloud.api.url, lambda: TOKEN, open_timeout=WAIT_SECONDS)
+    transport.read_on(link_thread)
+    await transport.connect()
+    reading = asyncio.create_task(read_cloud(transport, process, entered))
+    built = Rig(process, remote, bridge, cloud, order, transport, clock, entered, [])
     try:
         # A sessão já aberta, como no uso: a primeira tecla abre e as do teste só disputam a vez.
-        built.write_cloud("HOME")
+        await asyncio.to_thread(built.write_cloud, "HOME")
         await built.wait_entered("HOME")
         assert await built.wait_keys(1) == ["HOME"]
         yield built
     finally:
-        cloud_side.close()
         reading.cancel()
         await asyncio.gather(reading, return_exceptions=True)
-        writer.close()
-        await asyncio.gather(writer.wait_closed(), return_exceptions=True)
+        await transport.close()
         await process.aclose()
+        await link_thread.stop()
+        await cloud.host.call(partial(cloud.api.__aexit__, None, None, None))
+        await asyncio.to_thread(cloud.host.stop)
+    assert CLOUD_LINK_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
 
 
 async def stall_while(action: Callable[[], None]) -> None:
@@ -203,13 +242,10 @@ async def stall_while(action: Callable[[], None]) -> None:
     assert stalled.is_set()
 
 
-# --- garantido --------------------------------------------------------------------------------
-
-
 async def test_a_cloud_key_already_read_stays_ahead_of_a_later_direct_key() -> None:
     async with rig() as r:
         r.remote.hold = True
-        r.write_cloud("RIGHT")
+        await asyncio.to_thread(r.write_cloud, "RIGHT")
         await r.wait_entered("RIGHT")
         await asyncio.wait_for(r.remote.busy.wait(), WAIT_SECONDS)
 
@@ -229,14 +265,14 @@ async def test_a_direct_key_already_queued_stays_ahead_of_a_later_cloud_key() ->
         await r.wait_entered("DOWN")
         await asyncio.wait_for(r.remote.busy.wait(), WAIT_SECONDS)
 
-        r.write_cloud("LEFT")
+        await asyncio.to_thread(r.write_cloud, "LEFT")
         await r.wait_entered("LEFT")
         r.remote.gate.set()
 
         assert await r.wait_keys(2) == ["DOWN", "LEFT"]
 
 
-async def test_each_path_keeps_its_own_order_across_a_stall() -> None:
+async def test_both_paths_keep_the_arrival_order_across_a_stall() -> None:
     async with rig() as r:
 
         def arrive() -> None:
@@ -246,29 +282,10 @@ async def test_each_path_keeps_its_own_order_across_a_stall() -> None:
             r.submit_direct("DOWN")
 
         await stall_while(arrive)
-        sent = await r.wait_keys(4)
 
-        cloud = [key for key in sent if key in {"RIGHT", "LEFT"}]
-        direct = [key for key in sent if key in {"UP", "DOWN"}]
-        assert cloud == ["RIGHT", "LEFT"]
-        assert direct == ["UP", "DOWN"]
+        assert await r.wait_keys(4) == ["RIGHT", "UP", "LEFT", "DOWN"]
 
 
-# --- não garantido ----------------------------------------------------------------------------
-
-
-class DirectOvertookCloud(AssertionError):  # noqa: N818 - lê-se como o fato observado
-    """A tecla direta, que chegou depois, executou antes da tecla da nuvem."""
-
-
-@pytest.mark.xfail(
-    raises=DirectOvertookCloud,
-    strict=True,
-    reason=(
-        "a ordem de chegada entre a nuvem e o canal direto não é garantida depois de uma parada "
-        "do laço: a tecla direta entra na cadeia antes de o socket ser lido (#2084)"
-    ),
-)
 async def test_a_cloud_key_that_arrived_first_during_a_stall_runs_first() -> None:
     async with rig() as r:
 
@@ -277,10 +294,17 @@ async def test_a_cloud_key_that_arrived_first_during_a_stall_runs_first() -> Non
             r.submit_direct("OK")  # ...e esta depois, ainda com o laço parado
 
         await stall_while(arrive)
-        sent = await r.wait_keys(2)
 
-        # Só a inversão é a falha esperada; qualquer outra coisa (tecla perdida, repetida, prazo
-        # estourado) falha o teste de verdade.
-        if sent == ["OK", "RIGHT"]:
-            raise DirectOvertookCloud(sent)
-        assert sent == ["RIGHT", "OK"]
+        assert await r.wait_keys(2) == ["RIGHT", "OK"]
+
+
+async def test_a_direct_key_that_arrived_first_during_a_stall_runs_first() -> None:
+    async with rig() as r:
+
+        def arrive() -> None:
+            r.submit_direct("OK")
+            r.write_cloud("RIGHT")
+
+        await stall_while(arrive)
+
+        assert await r.wait_keys(2) == ["OK", "RIGHT"]

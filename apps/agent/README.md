@@ -143,6 +143,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_direct` | `true` | leva teclas e texto da TV pelo canal direto (só vale com `pc_direct`) |
 | `pc_input_thread` | `true` | roda a entrada do PC em laço de eventos e thread próprios |
 | `tv_lane_thread` | `false` | roda a sessão com a TV e a fila de teclas em thread própria (`UNIOVER_TV_LANE_THREAD=1`) |
+| `cloud_link_thread` | `true` | lê a conexão com a API em thread própria, para as teclas da TV pela nuvem e pelo canal direto executarem na ordem de chegada (só vale com `tv_direct` em uso) |
 | `stall_dump` | `true` | grava a pilha das threads em `logs\stalls.log` quando o laço da entrada para |
 | `pc_device_approval` | `true` | registra e anuncia à API cada aparelho que controla o PC |
 | `pc_device_prompt` | `false` | pergunta no PC antes do primeiro uso de um aparelho novo (`UNIOVER_PC_DEVICE_PROMPT=1`) |

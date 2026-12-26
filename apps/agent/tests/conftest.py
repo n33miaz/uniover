@@ -8,6 +8,7 @@ import threading
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -479,3 +480,26 @@ def scheduler_tasks() -> Iterator[scheduler.SchedulerTasks]:
     finally:
         left = tasks.remove_all()
         assert not left, f"test tasks still registered: {left}"
+
+
+@pytest.fixture(params=[False, True], ids=["main-loop", "link-thread"])
+def cloud_link(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Roda o teste com a conexão da API no laço principal e, de novo, na thread própria."""
+    if not request.param:
+        yield
+        return
+    from uniover_agent.adapters.cloud_link_thread import CloudLinkThread  # noqa: PLC0415
+    from uniover_agent.adapters.transport_ws import WebSocketTransport  # noqa: PLC0415
+    from uniover_agent.core.tv.arrival import ArrivalOrder  # noqa: PLC0415
+
+    thread = CloudLinkThread(ArrivalOrder())
+    thread.start()
+    original = WebSocketTransport.__init__
+
+    def on_thread(self: WebSocketTransport, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        self.read_on(thread)
+
+    monkeypatch.setattr(WebSocketTransport, "__init__", on_thread)
+    yield
+    thread._host.stop()
