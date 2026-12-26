@@ -30,7 +30,7 @@ from uniover_agent.core.tv.key_timing import (
 )
 from uniover_agent.ports import TvUnreachable
 
-from .support import AGENT_ID, dump, tv_key
+from .support import AGENT_ID, drain_all, dump, tv_key
 from .test_tv_composition import TV_HOST, make_tv, pair_fake_tv
 
 _LOGGER = "uniover_agent.core.tv.key_timing"
@@ -328,7 +328,7 @@ async def test_keys_through_the_queue_become_one_summary_line(
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         for key in ("UP", "DOWN", "OK", "BACK"):
             await process(dump(tv_key(key)))
-        await process.drain(1.0)
+        await drain_all(process)
         t.report()
     assert remote.keys == ["UP", "DOWN", "OK", "BACK"]
     assert lines(caplog, "tecla lenta da TV") == []
@@ -355,7 +355,7 @@ async def test_a_slow_key_through_the_queue_gets_a_detailed_line(
     process = build(ns, remote, t)
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await process(dump(tv_key("HOME")))
-        await process.drain(1.0)
+        await drain_all(process)
     (line,) = lines(caplog, "tecla lenta da TV")
     assert line.startswith("tecla lenta da TV: 440 ms ponta a ponta | idade 40 | fila 0 |")
     assert "envio 400 | caminho nuvem | resultado ok | tecla HOME | driver android-remote" in line
@@ -373,7 +373,7 @@ async def test_a_direct_key_counts_the_wait_before_the_main_loop_took_it(
         process.submit_direct_tv(
             Command("d1", "tv.key.v1", {"key": "OK"}), time.monotonic() - 0.2, results.append
         )
-        await process.drain(1.0)
+        await drain_all(process)
         t.report()
     assert [r.status for r in results] == [ResultStatus.OK]
     (line,) = lines(caplog, "teclas da TV no último minuto")
@@ -392,7 +392,7 @@ async def test_a_failed_key_is_counted_by_its_code(caplog: pytest.LogCaptureFixt
     process = build(ns, remote, t)
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await process(dump(tv_key("HOME")))
-        await process.drain(1.0)
+        await drain_all(process)
         t.report()
     (line,) = lines(caplog, "teclas da TV no último minuto")
     assert "(nuvem 1; tv_unreachable 1)" in line

@@ -14,7 +14,7 @@ from uniover_agent.core import (
     ResultStatus,
 )
 
-from .support import AGENT_ID, dump, envelope, tv_key
+from .support import AGENT_ID, drain_all, dump, envelope, tv_key
 
 
 class Spy:
@@ -32,7 +32,7 @@ class Spy:
 async def feed(process: ProcessMessage, raw: str | bytes) -> None:
     """Entrega a mensagem e espera o que ela pôs na cadeia das teclas (o leitor não espera)."""
     await process(raw)
-    await process.drain(1.0)
+    await drain_all(process)
 
 
 def build(spy: Spy) -> tuple[ProcessMessage, FakeTransport]:

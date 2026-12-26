@@ -15,7 +15,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.process_message import MAX_PENDING_REPEAT_REPLIES
 
-from .support import AGENT_ID, dump, tv_key
+from .support import AGENT_ID, drain_all, dump, tv_key
 
 
 class Counting:
@@ -31,7 +31,7 @@ class Counting:
 
 async def feed(process: ProcessMessage, raw: str) -> None:
     await process(raw)
-    await process.drain(1.0)
+    await drain_all(process)
 
 
 class Pressured(FakeTransport):
@@ -81,7 +81,7 @@ async def test_a_repeat_whose_answer_is_stuck_does_not_stop_the_reader() -> None
     assert len(transport.sent) == 1  # só a primeira resposta saiu até aqui
 
     transport.release.set()
-    await process.drain(1.0)
+    await drain_all(process)
     # Cada pedido recebe a sua resposta (a do repetido segue a cadeia dos repetidos).
     answered = [m["correlationId"] for m in transport.sent]
     assert sorted(answered) == sorted([first["id"]] * 3 + [later["id"]])
@@ -98,7 +98,7 @@ async def test_stuck_repeat_answers_are_capped_and_the_overflow_dropped() -> Non
     for _ in range(MAX_PENDING_REPEAT_REPLIES + 20):
         await asyncio.wait_for(process(dump(first)), timeout=1)
     transport.release.set()
-    await process.drain(1.0)
+    await drain_all(process)
 
     assert len(transport.sent) == 1 + MAX_PENDING_REPEAT_REPLIES
     assert handler.calls.count(first["id"]) == 1
