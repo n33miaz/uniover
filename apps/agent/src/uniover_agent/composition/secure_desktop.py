@@ -40,8 +40,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.installed_helper import (
     HELPER_CHANGE_FILE,
-    HELPER_MESSAGE,
-    newer_code,
+    HelperChange,
+    helper_change,
 )
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
@@ -852,8 +852,9 @@ def status() -> int:
         "unknown": "estado desconhecido",
     }
     print(f"Serviço do desktop seguro: {texts[_service_state()]}.")
-    if _newer_helper() is not None:
-        print(HELPER_MESSAGE)
+    change = _helper_change()
+    if change is not None:
+        print(change.message)
     return EXIT_OK
 
 
@@ -861,20 +862,21 @@ def _installed_app() -> Path:
     return _protected_lock_script().parents[1]
 
 
-def _newer_helper() -> str | None:
-    return newer_code(agent_source_dir(), _installed_app())
+def _helper_change() -> HelperChange | None:
+    return helper_change(agent_source_dir(), _installed_app())
 
 
 async def check_helper(runtime: Path) -> None:
-    """Deixa em `HELPER_CHANGE_FILE` o resumo do código que falta instalar, ou tira o arquivo."""
+    """Deixa em `HELPER_CHANGE_FILE` a diferença da cópia instalada, ou tira o arquivo."""
     path = runtime / HELPER_CHANGE_FILE
-    change = await asyncio.to_thread(_newer_helper)
+    change = await asyncio.to_thread(_helper_change)
+    note = None if change is None else change.note
     known = await asyncio.to_thread(path.read_text, "ascii") if path.exists() else None
-    if change == known:
+    if note == known:
         return
     if change is not None:
-        _log.warning("%s", HELPER_MESSAGE)
-    await asyncio.to_thread(_leave_change, path, change)
+        _log.warning("%s", change.message)
+    await asyncio.to_thread(_leave_change, path, note)
 
 
 def _leave_change(path: Path, change: str | None) -> None:

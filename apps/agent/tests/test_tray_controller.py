@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters.installed_helper import HELPER_CHANGE_FILE, HELPER_MESSAGE
+from uniover_agent.adapters.installed_helper import (
+    HELPER_CHANGE_FILE,
+    HELPER_DIFFERENT_MESSAGE,
+    HELPER_MESSAGE,
+)
 from uniover_agent.adapters.tray_controller import (
     CLOSED_FLAG,
     HELPER_TITLE,
@@ -602,6 +606,20 @@ def test_an_older_helper_warns_once_for_each_version_of_its_code(world: World) -
     assert world.balloons == [balloon] * 2
     assert "uniover-agent secure-desktop install" in HELPER_MESSAGE
     assert len(HELPER_MESSAGE) <= 255  # what Windows shows of a balloon
+
+
+def test_a_helper_not_proven_older_is_told_as_different(world: World) -> None:
+    note = world.base / "runtime" / HELPER_CHANGE_FILE
+    note.parent.mkdir()
+    for change in ("different:" + "a" * 64, "different:" + "a" * 64, "different:", "other:x"):
+        note.write_text(change, encoding="ascii")
+        world.controller().refresh()
+    assert world.balloons == [(HELPER_DIFFERENT_MESSAGE, HELPER_TITLE)]
+    note.write_text("a" * 64, encoding="ascii")  # the same code, now proven older
+    world.controller().refresh()
+    assert world.balloons[1:] == [(HELPER_MESSAGE, HELPER_TITLE)]
+    assert "secure-desktop install" not in HELPER_DIFFERENT_MESSAGE
+    assert len(HELPER_DIFFERENT_MESSAGE) <= 255  # what Windows shows of a balloon
 
 
 def _finish_lock() -> None:
