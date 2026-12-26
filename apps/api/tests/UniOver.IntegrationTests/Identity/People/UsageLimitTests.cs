@@ -184,7 +184,12 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
         var days = tv.GetProperty("days").EnumerateArray().ToDictionary(d => d.GetProperty("day").GetString()!, d => d.GetProperty("minutes").GetInt32());
         days.Should().BeEquivalentTo(new Dictionary<string, int> { ["2026-12-06"] = 15, ["2026-12-16"] = 20 });
         tv.GetProperty("timesClosed").GetProperty("last7Days").GetInt32().Should().Be(1);
-        Module(usage, AccessPermissions.PcModule).GetProperty("measured").GetBoolean().Should().BeFalse("the computer does not report its time yet");
+        var pc = Module(usage, AccessPermissions.PcModule);
+        pc.GetProperty("measured").GetBoolean().Should().BeTrue("the computer reports its time");
+        pc.GetProperty("minutesUsedToday").GetInt32().Should().Be(0, "the time of the TV is not time of the computer");
+        pc.GetProperty("minutesLast7Days").GetInt32().Should().Be(0);
+        pc.GetProperty("minutesLast30Days").GetInt32().Should().Be(0);
+        pc.GetProperty("days").GetArrayLength().Should().Be(0);
         usage.GetProperty("devices").EnumerateArray().Select(d => d.GetProperty("name").GetString()).Should().Equal("Sala");
         usage.GetProperty("lastActivityAt").GetDateTimeOffset().Should().Be(now.AddMinutes(-15));
         usage.GetRawText().Should().NotContain("SECRETKEY").And.NotContain("203.0.113.5").And.NotContain("UA-tv").And.NotContain(person.Email);
