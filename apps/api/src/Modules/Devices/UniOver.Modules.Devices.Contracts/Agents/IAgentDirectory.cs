@@ -29,6 +29,12 @@ public interface IAgentDirectory
     Task<IReadOnlyList<AgentListing>> ListActivePairedByAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The paired, non-revoked agents that another account shared with <paramref name="userId"/> with the <c>control</c> scope
+    /// (ADR 0050), oldest first, read now: an access that ended is already out. Nothing says whose they are.
+    /// </summary>
+    Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="userId"/> paired this agent, removed ones included. Only yes or no: an agent of another
     /// account and one that never existed both answer <c>false</c>, and nothing says whose it is.
     /// </summary>

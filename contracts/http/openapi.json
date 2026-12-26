@@ -5276,6 +5276,9 @@
       },
       "OwnTvAgentChoice": {
         "properties": {
+          "inUse": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -5284,6 +5287,9 @@
           },
           "platform": {
             "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
           },
           "slug": {
             "type": "string"
@@ -5301,7 +5307,9 @@
           "name",
           "platform",
           "online",
-          "tvId"
+          "tvId",
+          "shared",
+          "inUse"
         ],
         "type": "object"
       },
@@ -9583,6 +9591,9 @@
       },
       "TvAgentChoice": {
         "properties": {
+          "inUse": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -9592,6 +9603,9 @@
           "platform": {
             "type": "string"
           },
+          "shared": {
+            "type": "boolean"
+          },
           "slug": {
             "type": "string"
           }
@@ -9600,7 +9614,9 @@
           "slug",
           "name",
           "platform",
-          "online"
+          "online",
+          "shared",
+          "inUse"
         ],
         "type": "object"
       },
@@ -31356,6 +31372,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "429": {
             "content": {
               "application/problem\u002Bjson": {
@@ -31424,6 +31450,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "429": {
             "content": {

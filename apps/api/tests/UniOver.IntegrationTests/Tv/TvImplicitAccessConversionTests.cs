@@ -511,6 +511,8 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
 
         public Task<IReadOnlyList<AgentListing>> ListActivePairedByAsync(Guid userId, CancellationToken cancellationToken = default) => throw Broken();
 
+        public Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default) => throw Broken();
+
         public Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default) => throw Broken();
 
         public Task<IReadOnlyList<string>> ListSlugsPairedByAsync(Guid userId, CancellationToken cancellationToken = default) => throw Broken();

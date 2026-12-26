@@ -112,6 +112,12 @@ public sealed class TvModuleOptions
     /// </summary>
     public int DirectOverlapSeconds { get; set; } = 15;
 
+    /// <summary>
+    /// Whether a PC shared with an account (ADR 0050) is offered to connect a TV while it drives none. Off, only the PCs the account
+    /// paired are listed and accepted; the TVs already connected through a shared PC stay as they are.
+    /// </summary>
+    public bool OfferSharedPcs { get; set; } = true;
+
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);

@@ -43,7 +43,7 @@ internal static class GetConfigEndpoint
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
-        // Any account with the TV module: its own PCs only, each with the TV it drives. Kept apart from GET /config, whose
+        // Any account with the TV module: its own PCs and the ones shared with it, each with the TV it drives. Kept apart from GET /config, whose
         // answer describes the default TV and the PC behind it, so that data never depends on a filter by role.
         group.MapGet("/config/agent", async (HttpRequest request, ICurrentUser current, GetConfigHandler handler, CancellationToken cancellationToken) =>
                 LegacyConfigRoute.RejectTvId(request) ?? (current.UserId is { } userId

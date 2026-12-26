@@ -15,6 +15,9 @@ public static class TvMemberSources
     /// <summary>Chosen while the PC of the TV was approved.</summary>
     public const string Pairing = "pairing";
 
+    /// <summary>The account connected the TV itself, through a PC shared with it (ADR 0043, step a).</summary>
+    public const string Connection = "connection";
+
     /// <summary>The conversion of implicit access (ADR 0043, step d). No person granted it.</summary>
     public const string Conversion = "conversion";
 }
@@ -43,6 +46,19 @@ public sealed class TvMember
 
     /// <summary>The household the access came through; null for every source that exists today.</summary>
     public Guid? HouseholdId { get; private set; }
+
+    /// <summary>
+    /// The PC through which this account connected the TV; null for every other source. It allows pairing the TV again while the PC
+    /// still drives it, and nothing else.
+    /// </summary>
+    public string? ConnectedOn { get; private set; }
+
+    public static TvMember CreateConnected(Guid tvId, Guid userId, string agentSlug, DateTimeOffset now)
+    {
+        var member = Create(tvId, userId, now, TvMemberSources.Connection);
+        member.ConnectedOn = agentSlug;
+        return member;
+    }
 
     public static TvMember Create(
         Guid tvId, Guid userId, DateTimeOffset now, string source = TvMemberSources.Manual, Guid? grantedBy = null) => new()

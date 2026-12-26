@@ -26,6 +26,10 @@ age na sessão aberta de outra pessoa, e parte do que ele faz passa por um canal
 4. **Nunca se compartilha:** arquivos, desbloqueio da sessão, pareamento, nome, remoção e cuidado do agente. Também ficam com a dona a
    leitura da área de transferência (pode ter uma senha que quem não vê a tela não veria) e a escolha da tampa (um ajuste que continua
    valendo depois).
+   - **A TV do PC também não se compartilha com ele.** Quem recebeu o PC com `control` pode conectar uma TV nova por ele só enquanto
+     ele não controla nenhuma, e a TV fica da dona do PC ([ADR 0043](0043-de-quem-e-a-tv.md), ponto 5 e etapa a). Num PC em uso, a TV
+     nunca é trocada, e dela só se diz que existe. O PC precisa ser nomeado no pedido (item 6), e o fim do acesso (item 7) fecha isto
+     também; a TV já conectada continua com a pessoa até a dona a retirar dela.
 5. **Recusar é o padrão.** Cada rota do PC declara o que pede de quem recebeu o PC (`ForMembersWith`, `OnlyForTheOwner`). A rota que não
    declara nada é recusada, e um teste percorre todas as rotas mapeadas. A conferência fica no filtro que escolhe o PC e em
    `PcAgentResolver`, então quem esquece uma ainda encontra a outra. No canal direto, a oferta, a extensão, a reconciliação e a conferência

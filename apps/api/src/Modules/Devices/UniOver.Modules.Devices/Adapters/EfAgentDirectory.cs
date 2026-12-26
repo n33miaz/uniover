@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Persistence;
 
 namespace UniOver.Modules.Devices.Adapters;
@@ -8,7 +10,7 @@ namespace UniOver.Modules.Devices.Adapters;
 /// O <see cref="IAgentDirectory"/> sobre o banco do Devices. Projeta só os quatro campos do contrato: o hash do token e
 /// o resto da linha nunca são nem lidos para fora do módulo.
 /// </summary>
-internal sealed class EfAgentDirectory(DevicesDbContext db) : IAgentDirectory
+internal sealed class EfAgentDirectory(DevicesDbContext db, IAccessGrants grants) : IAgentDirectory
 {
     public async Task<AgentListing?> FindAsync(string slug, CancellationToken cancellationToken = default)
     {
@@ -36,6 +38,18 @@ internal sealed class EfAgentDirectory(DevicesDbContext db) : IAgentDirectory
             .OrderBy(a => a.CreatedAt)
             .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
             .ToListAsync(cancellationToken);
+
+    // The query of the members leaves out the access that ended. Losing the PC module ends the use of every shared PC (ADR 0050, item 7).
+    public async Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var shared = await db.Agents.AsNoTracking()
+            .Where(a => a.RevokedAt == null && a.PairedBy != userId
+                && db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId && (m.Scopes & PcMemberScopes.Control) != 0))
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
+            .ToListAsync(cancellationToken);
+        return shared.Count > 0 && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken) ? shared : [];
+    }
 
     // One row per slug, kept after the removal: whoever that row names is the answer.
     public async Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default) =>

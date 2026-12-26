@@ -24,7 +24,8 @@ internal sealed record SelectNearbyTvResponse(string Status);
 /// <summary>
 /// Ao adicionar uma TV, qualquer TV que o computador achou na rede dele pode ser escolhida, não só a que ele já controla:
 /// a API manda o id opaco ao agente (<c>tv.select.v1</c>) e ele passa a controlá-la. Só nos computadores que
-/// a própria conta pareou (<see cref="TvLinkedAgents"/>), e nenhum endereço passa por aqui.
+/// a própria conta pareou (<see cref="TvLinkedAgents"/>) ou num compartilhado com ela e livre (<see cref="TvSharedPcs"/>), e nenhum
+/// endereço passa por aqui.
 /// </summary>
 internal sealed partial class SelectNearbyTvHandler(
     ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
@@ -76,11 +77,12 @@ internal static class SelectNearbyTvEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> SelectAsync(
         SelectNearbyTvRequest request, ICurrentUser current, HttpContext http, SelectNearbyTvHandler handler,
-        TvLinkedAgents linked, CancellationToken cancellationToken)
+        TvLinkedAgents linked, TvSharedPcs sharedPcs, SharedPcHolds holds, CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
@@ -98,12 +100,30 @@ internal static class SelectNearbyTvEndpoint
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "TV inválida.");
         }
 
-        // Um PC que a conta não pareou: a mesma resposta de um PC que não existe, sem nada chegar ao agente.
-        if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug!, cancellationToken))
+        var slug = request.AgentSlug!;
+        var before = holds.Of(slug);
+        if (!await linked.IsLinkedAsync(origin.UserId, slug, cancellationToken))
         {
-            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
+            // Trocar a TV de um PC a tira de todos que a usam: só um PC livre, conferido aqui, logo antes de o comando sair.
+            (var access, before) = await sharedPcs.TryHoldAsync(origin.UserId, slug, cancellationToken);
+            switch (access)
+            {
+                // Um PC que a conta não pareou nem recebeu: a mesma resposta de um PC que não existe, sem nada chegar ao agente.
+                case SharedPcAccess.None:
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
+                case SharedPcAccess.InUse:
+                    return TvProblems.AgentInUse();
+            }
         }
 
-        return TypedResults.Ok(await handler.SelectAsync(origin, request.AgentSlug!, request.TvId, cancellationToken));
+        // Marcado antes de sair: se a resposta se perder, o agente pode ter trocado de TV mesmo assim.
+        holds.Choose(slug, origin.UserId);
+        var result = await handler.SelectAsync(origin, slug, request.TvId, cancellationToken);
+        if (result.Status is "offline" or "unsupported" or "not_found")
+        {
+            holds.Restore(slug, origin.UserId, before);
+        }
+
+        return TypedResults.Ok(result);
     }
 }

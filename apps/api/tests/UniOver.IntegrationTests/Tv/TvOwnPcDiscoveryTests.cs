@@ -28,7 +28,7 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
 
     private static readonly string[] TvOnly = ["module:tv", "tv:control"];
 
-    private static readonly string[] OwnPcFields = ["slug", "name", "platform", "online", "tvId"];
+    private static readonly string[] OwnPcFields = ["slug", "name", "platform", "online", "tvId", "shared", "inUse"];
 
     private static readonly object[] PairBodies = [new { }, new { code = Code }, new { cancel = true }];
 

@@ -19845,6 +19845,15 @@ export interface paths {
             'application/problem+json': components['schemas']['ProblemDetails'];
           };
         };
+        /** @description Conflict */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
         /** @description Too Many Requests */
         429: {
           headers: {
@@ -19915,6 +19924,15 @@ export interface paths {
         };
         /** @description Not Found */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Conflict */
+        409: {
           headers: {
             [name: string]: unknown;
           };
@@ -21338,9 +21356,11 @@ export interface components {
       updatePending: boolean;
     };
     OwnTvAgentChoice: {
+      inUse: boolean;
       name: string;
       online: boolean;
       platform: string;
+      shared: boolean;
       slug: string;
       /** Format: uuid */
       tvId: null | string;
@@ -22353,9 +22373,11 @@ export interface components {
       items: components['schemas']['TvAccessPerson'][];
     };
     TvAgentChoice: {
+      inUse: boolean;
       name: string;
       online: boolean;
       platform: string;
+      shared: boolean;
       slug: string;
     };
     TvAppOption: {

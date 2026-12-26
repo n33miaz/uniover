@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Selection;
@@ -37,22 +38,65 @@ internal static class ManageTvsEndpoint
         return TypedResults.Ok(handler.Describe(await selection.ListAsync(userId, ct)));
     }
 
-    /// <summary>The answer to a change describes the TV as the list does. Only its owner changes it.</summary>
-    private static async Task<TvSummary?> ForAccountAsync(TvSummary? tv, Guid userId, TvSelectionService selection, CancellationToken ct) =>
-        tv is null ? null : tv with { IsOwner = true, IsAccountDefault = (await selection.ResolveAsync(userId, requestedId: null, ct))?.Id == tv.Id };
+    /// <summary>
+    /// The answer to a change describes the TV as the list does. Only its owner changes it; who connects one through a shared PC does
+    /// not own it, and the PC is not named.
+    /// </summary>
+    private static async Task<TvSummary?> ForAccountAsync(
+        TvSummary? tv, Guid userId, TvSelectionService selection, CancellationToken ct, bool isOwner = true) =>
+        tv is null ? null : tv with
+        {
+            AgentSlug = isOwner ? tv.AgentSlug : null,
+            IsOwner = isOwner,
+            IsAccountDefault = (await selection.ResolveAsync(userId, requestedId: null, ct))?.Id == tv.Id,
+        };
 
     private static async Task<IResult> CreateAsync(
         CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc, TvLinkedAgents linked,
-        TvSelectionService selection, CancellationToken ct)
+        TvSharedPcs sharedPcs, SharedPcHolds holds, TvSelectionService selection, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
         if (request.AgentSlug is null) return await RegisterWithoutPcAsync(request, origin, withoutPc, selection, ct);
         if (request.Family is not null || request.DeviceHash is not null || request.Separate is not null) return Result(null, "invalid");
-        // A new TV only goes on a PC this account paired; another person's PC gets the same answer as an unknown one.
-        if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug, ct)) return Result(null, "invalid");
+        if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug, ct))
+        {
+            return await CreateOnSharedPcAsync(request, origin, http, handler, sharedPcs, holds, selection, ct);
+        }
+
         if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
+        if (tv is not null) holds.End(request.AgentSlug);
         return Result(await ForAccountAsync(tv, origin.UserId, selection, ct), error);
+    }
+
+    /// <summary>
+    /// The TV goes on a PC of another account, shared with this one and free. Any other PC that this account did not pair gets the
+    /// same answer as an unknown one. Looked at before the confirmation, so nobody confirms in vain, and again after it.
+    /// </summary>
+    private static async Task<IResult> CreateOnSharedPcAsync(
+        CreateTvRequest request, TvCommandOrigin origin, HttpContext http, ManageTvsHandler handler, TvSharedPcs sharedPcs,
+        SharedPcHolds holds, TvSelectionService selection, CancellationToken ct)
+    {
+        var slug = request.AgentSlug!;
+        var access = await sharedPcs.AccessAsync(origin.UserId, slug, ct);
+        if (access == SharedPcAccess.Free && await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
+        SharedPcHolds.Hold? before = null;
+        if (access == SharedPcAccess.Free) (access, before) = await sharedPcs.TryHoldAsync(origin.UserId, slug, ct);
+        if (access != SharedPcAccess.Free) return Result(null, access == SharedPcAccess.InUse ? "agent-in-use" : "invalid");
+
+        TvSummary? tv = null;
+        string? error;
+        try
+        {
+            (tv, error) = await handler.CreateAsync(request, origin, ct, throughSharedPc: true);
+        }
+        finally
+        {
+            if (tv is null) holds.Restore(slug, origin.UserId, before);
+            else holds.End(slug);
+        }
+
+        return Result(await ForAccountAsync(tv, origin.UserId, selection, ct, isOwner: false), error);
     }
 
     /// <summary>Asks for no confirmation: it only creates a record of the account, and reaches no PC and no TV.</summary>

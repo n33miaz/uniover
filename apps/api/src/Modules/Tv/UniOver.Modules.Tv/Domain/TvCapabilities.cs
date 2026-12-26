@@ -3,6 +3,9 @@ namespace UniOver.Modules.Tv.Domain;
 /// <summary>Capacidades que o agente declara no <c>agent.hello.v1</c> e que mudam o que a API lhe manda.</summary>
 internal static class TvCapabilities
 {
+    /// <summary>The agent has a TV configured. It comes with the <c>tv.kind.*</c> of that TV.</summary>
+    public const string Remote = "tv.remote";
+
     /// <summary>O agente entende <c>tv.power.off.v1</c>: desliga só com a TV lida como ligada e nunca a liga.</summary>
     public const string PowerOffV1 = "tv.power.off.v1";
 
