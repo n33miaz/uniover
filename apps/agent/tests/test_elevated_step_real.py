@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+import zipfile
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -170,9 +171,9 @@ def test_both_sides_agree_on_the_digest_of_the_real_code(source: Path) -> None:
         f"Set-ExecutionPolicy Bypass -Scope Process -Force\n"
         f". {script} -Action install -Source {quoted(source)}\n"
         f"Copy-AgentCode {quoted(app)}\n"
-        f"Get-InputsDigest {quoted(app)} {quoted(source / 'uv.exe')}\n"
+        f"Get-InputsDigest {quoted(app)}\n"
     )
-    assert done.stdout.strip() == elevated_inputs.inputs_digest(source, source / "uv.exe")
+    assert done.stdout.strip() == elevated_inputs.inputs_digest(source)
 
 
 def _append(path: Path) -> None:
@@ -185,7 +186,6 @@ CHANGES: dict[str, Callable[[Path], None]] = {
     "code": lambda root: _append(root / "src" / "uniover_agent" / "main.py"),
     "extra": lambda root: _append(root / "src" / "uniover_agent" / "extra.py"),
     "lock": lambda root: _append(root / "uv.lock"),
-    "uv": lambda root: _append(root / "uv.exe"),
 }
 
 
@@ -238,6 +238,8 @@ async def test_the_service_is_installed_and_removed(
     if requester == "other":
         sid: str = request.getfixturevalue("standard_user")
         monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: sid)
+        # Not the published `uv`: the step downloads that one and never runs this file.
+        (source / "uv.exe").write_bytes(b"not a program")
     cache = source / "src" / "uniover_agent" / "__pycache__"
     cache.mkdir(exist_ok=True)
     (cache / "planted.cpython-314.pyc").write_bytes(b"bytecode")
@@ -276,5 +278,66 @@ def test_the_plan_of_the_installer_carries_the_same_step(
     line = capsys.readouterr().out.strip().removeprefix(secure_desktop.PLAN_PREFIX)
     step = json.loads(b64decode(line))
     assert set(step["Hashes"]) == set(secure_desktop.ELEVATED_SCRIPTS)
-    digest = elevated_inputs.inputs_digest(source, source / "uv.exe")
-    assert step["InputsDigest"] == digest
+    assert step["InputsDigest"] == elevated_inputs.inputs_digest(source)
+
+
+# The functions of the installer over the package, from the question to the agent to the end of the
+# administrator step. No system setting is asked for: only the service.
+INSTALLER_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile('SCRIPT', [ref]$null, [ref]$null)
+$kind = [Management.Automation.Language.FunctionDefinitionAst]
+$names = 'Get-Sha256', 'Get-PackageBytes', 'Get-ReleaseInputs', 'Get-DesktopPlan', 'Invoke-Native',
+    'Set-SystemSettings'
+foreach ($found in $ast.FindAll({ param($n) $n -is $kind -and $names -contains $n.Name }, $true)) {
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+function Write-InstallLog([string]$Message) { [Console]::Error.WriteLine($Message) }
+Add-Type -AssemblyName System.IO.Compression
+$Package = 'PACKAGE'
+$source = 'INSTALLED'
+$AdministratorWaitSeconds = 300
+$env:UV_PROJECT_ENVIRONMENT = 'ENVIRONMENT'
+$memory = New-Object IO.MemoryStream(, (Get-PackageBytes))
+$script:releaseInputs = Get-ReleaseInputs (New-Object IO.Compression.ZipArchive($memory))
+$plan = Get-DesktopPlan 'UV'
+if (-not $plan) { throw 'no plan' }
+Set-SystemSettings '' @() $plan | Out-Null
+$script:desktopLine
+"""
+
+
+@pytest.mark.parametrize("changed", ["", "tools/install-desktop.ps1", "src/uniover_agent/main.py"])
+def test_the_installer_installs_only_what_its_package_brings(
+    source: Path, tmp_path: Path, changed: str
+) -> None:
+    package = tmp_path / "agent.zip"
+    with zipfile.ZipFile(package, "w") as bundle:
+        for path in source.rglob("*"):
+            if path.is_file() and "__pycache__" not in path.parts:
+                name = path.relative_to(source).as_posix()
+                bundle.write(path, f"uniover-abc/apps/agent/{name}")
+    if changed:
+        # Before the agent answers: the values that come with its answer match the changed file.
+        _append(source / changed)
+    text = INSTALLER_HARNESS
+    for old, new in {
+        "SCRIPT": AGENT / "tools" / "install-windows.ps1",
+        "PACKAGE": package,
+        "INSTALLED": source,
+        "ENVIRONMENT": sys.prefix,
+        "UV": source / "uv.exe",
+    }.items():
+        text = text.replace(f"'{old}'", f"'{new}'")
+    done = _powershell(text, timeout=330)
+    try:
+        if changed:
+            assert "nada dele foi instalado" in done.stdout, done.stderr
+            assert secure_desktop._service_state() == "not_installed"
+            assert not _programs().exists()
+        else:
+            assert "funciona tambem na tela de bloqueio" in done.stdout, done.stderr + _log_tail()
+            assert _service()["State"] == "Running"
+    finally:
+        if secure_desktop._service_state() != "not_installed":
+            assert asyncio.run(secure_desktop.uninstall()) == EXIT_OK, _log_tail()

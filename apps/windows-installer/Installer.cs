@@ -188,7 +188,7 @@ namespace UniOver.Installer
                 var package = Extract("agent.zip");
                 try { Setup.PlaceExecutable(Application.ExecutablePath, Path.Combine(anchor, Setup.ProgramName)); }
                 catch (Exception error) { Trace.WriteLine("uniover.exe not placed: " + error.Message); }
-                var start = new ProcessStartInfo(Setup.PowerShell(), Setup.InstallArguments(script, package, BuildInfo.Commit, BuildInfo.Channel, installDir, lockScreen.Checked));
+                var start = new ProcessStartInfo(Setup.PowerShell(), Setup.InstallArguments(script, Embedded("install-windows.ps1"), package, Embedded("agent.zip"), BuildInfo.Commit, BuildInfo.Channel, installDir, lockScreen.Checked));
                 start.UseShellExecute = false;
                 start.CreateNoWindow = true;
                 startedUtc = DateTime.UtcNow;
@@ -212,6 +212,12 @@ namespace UniOver.Installer
                 stream.CopyTo(file);
             }
             return path;
+        }
+
+        // The SHA-256 of a part, from the copy inside this program and never from the extracted file.
+        static string Embedded(string name)
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) return Setup.Sha256(stream);
         }
 
         void Poll()

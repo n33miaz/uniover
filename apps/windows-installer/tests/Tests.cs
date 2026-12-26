@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -37,6 +38,7 @@ namespace UniOver.Installer.Tests
                 { "arguments are quoted for the Windows command line", Quoting },
                 { "install arguments carry the package, the channel and the choices", InstallArguments },
                 { "install arguments leave the folder out when none was chosen", InstallArgumentsDefaultFolder },
+                { "only the script and the package this program carries are used", OnlyEmbeddedInputs },
                 { "the page lives in the folder the pointer names, else in the anchor", PageFile },
                 { "an existing installation is detected in the anchor or the pointer", Installed },
                 { "the program is placed next to the launcher", PlaceNew },
@@ -159,18 +161,47 @@ namespace UniOver.Installer.Tests
 
         static void InstallArguments()
         {
-            var line = Setup.InstallArguments("C:\\t\\i.ps1", "C:\\t\\agent.zip", new string('a', 40), "develop", "D:\\Meus Programas\\UniOver", false);
-            True(line.StartsWith("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"C:\\t\\i.ps1\" "), line);
-            True(line.Contains(" -Package \"C:\\t\\agent.zip\" -Commit " + new string('a', 40) + " -Ref develop -NoBrowser"), line);
+            var line = Setup.InstallArguments("C:\\t\\i.ps1", "5c", "C:\\t\\agent.zip", "9f", new string('a', 40), "develop", "D:\\Meus Programas\\Uni'Over", false);
+            True(line.StartsWith("-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \""), line);
+            True(line.Contains("ReadAllBytes('C:\\t\\i.ps1')") && line.Contains("-ne '5c'"), line);
+            True(line.Contains(" -Package 'C:\\t\\agent.zip' -PackageSha256 '9f' -Commit " + new string('a', 40) + " -Ref develop -NoBrowser"), line);
             True(line.Contains(" -SecureDesktop off"), line);
-            True(line.EndsWith(" -InstallDir \"D:\\Meus Programas\\UniOver\""), line);
+            True(line.EndsWith(" -InstallDir 'D:\\Meus Programas\\Uni''Over'\""), line);
         }
 
         static void InstallArgumentsDefaultFolder()
         {
-            var line = Setup.InstallArguments("i.ps1", "a.zip", new string('b', 40), "main", null, true);
+            var line = Setup.InstallArguments("i.ps1", "5c", "a.zip", "9f", new string('b', 40), "main", null, true);
             True(line.Contains(" -SecureDesktop on"), line);
             True(!line.Contains("-InstallDir"), line);
+        }
+
+        // The real command in the real PowerShell, with a stand-in script that records what it receives.
+        static void OnlyEmbeddedInputs()
+        {
+            var folder = Folder("it's \u2019 $(1) ação");
+            var script = Path.Combine(folder, "install-windows.ps1");
+            var marker = Path.Combine(folder, "ran.txt");
+            var text = "param($Package, $PackageSha256, $Commit, $Ref, [switch]$NoBrowser, $SecureDesktop, $InstallDir)\r\n" +
+                "[IO.File]::WriteAllText($InstallDir, \"$Package|$PackageSha256|$NoBrowser\")\r\nexit 7\r\n";
+            File.WriteAllText(script, text, Encoding.ASCII);
+            var embedded = Setup.Sha256(new MemoryStream(Encoding.ASCII.GetBytes(text)));
+            var line = Setup.InstallArguments(script, embedded, "a.zip", "9f", new string('c', 40), "main", marker, true);
+            Equal(7, Run(line), "exit code of the script");
+            Equal("a.zip|9f|True", File.ReadAllText(marker), "values");
+            File.Delete(marker);
+            File.AppendAllText(script, "# other\r\n");
+            Equal(3, Run(line), "exit code of a changed script");
+            True(!File.Exists(marker), "a changed script ran");
+        }
+
+        static int Run(string arguments)
+        {
+            using (var process = Process.Start(new ProcessStartInfo(Setup.PowerShell(), arguments) { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                process.WaitForExit();
+                return process.ExitCode;
+            }
         }
 
         static void PageFile()

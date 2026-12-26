@@ -58,7 +58,7 @@ $temporary = Join-Path $local 'Temp'
 foreach ($folder in @($temporary, (Join-Path $person 'AppData\Roaming'))) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
 $shellFolder = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0'
 $start = New-Object System.Diagnostics.ProcessStartInfo((Join-Path $shellFolder 'powershell.exe'))
-$start.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $rehearsal + '" -Package "' + $Package + '" -Commit ' + $Commit + ' -NoBrowser'
+$start.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $rehearsal + '" -Package "' + $Package + '" -PackageSha256 ' + (Get-FileHash -LiteralPath $Package -Algorithm SHA256).Hash + ' -Commit ' + $Commit + ' -NoBrowser'
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 foreach ($name in @($start.EnvironmentVariables.Keys)) {
