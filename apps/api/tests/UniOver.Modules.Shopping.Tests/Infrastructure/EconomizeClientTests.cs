@@ -99,6 +99,40 @@ public sealed class EconomizeClientTests
         page.HasMore.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("absent")]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public async Task Trips_read_absent_null_and_empty_optional_fields_as_unknown(string value)
+    {
+        string Optional(params string[] names) =>
+            value == "absent" ? "" : string.Concat(names.Select(name => $", \"{name}\": {value}"));
+
+        var handler = new Handler(_ => Json($$"""
+            {
+              "trips": [
+                { "id": "0199a0b0-0000-7000-8000-000000000001", "own": true, "status": "CLOSED", "startedAt": "2026-11-01T10:00:00Z",
+                  "items": [ { "checked": true {{Optional("name", "quantity", "unitPriceCents", "lineTotalCents", "createdAt")}} } ]
+                  {{Optional("storeName", "closedAt", "paidTotalCents", "receiptTotalCents", "itemsTotalCents", "receiptKey", "updatedAt")}} },
+                { "id": "0199a0b0-0000-7000-8000-000000000002", "own": true, "status": "OPEN", "startedAt": "2026-11-01T10:00:00Z"
+                  {{Optional("items")}} }
+              ]
+              {{Optional("nextCursor", "hasMore")}}
+            }
+            """));
+
+        var result = await Client(handler).GetTripsAsync(null, 200, Ct);
+
+        result.Status.Should().Be(EconomizeFetchStatus.Available);
+        result.Page!.NextCursor.Should().BeNull();
+        result.Page.HasMore.Should().BeFalse();
+        result.Page.Trips.Should().HaveCount(2, "campo opcional que falta não descarta a compra");
+        var trip = result.Page.Trips[0];
+        trip.Items.Should().Equal(new EconomizeTripItem(null, null, null, null, true, null));
+        trip.Should().Be(new EconomizeTrip(trip.Id, true, "CLOSED", null, trip.StartedAt, null, null, null, null, null, null, trip.Items));
+        result.Page.Trips[1].Items.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Trips_send_the_key_limit_and_escaped_cursor()
     {

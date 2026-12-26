@@ -72,6 +72,17 @@ public class SessionValidatorTests
     public void SessionFeeling_OutOfRange_IsRefused(int feeling) =>
         RunSession(ValidSession() with { Feeling = feeling }, out _).Should().ContainKey("feeling");
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void SessionFeeling_AbsentOrAtTheLimits_IsKeptAsSent(int? feeling)
+    {
+        RunSession(ValidSession() with { Feeling = feeling }, out var command).Should().BeEmpty();
+
+        command!.Feeling.Should().Be(feeling);
+    }
+
     [Fact]
     public void SessionLimits_AreEnforced()
     {
@@ -113,6 +124,7 @@ public class SessionValidatorTests
     [InlineData("weightKg", 82.555)]
     [InlineData("reps", 1000)]
     [InlineData("reps", -1)]
+    [InlineData("durationS", -1)]
     [InlineData("durationS", 86401)]
     [InlineData("rir", 11)]
     [InlineData("rir", -1)]
@@ -142,6 +154,21 @@ public class SessionValidatorTests
         RunSet(ValidSet() with { Reps = 999, Rir = 10, Rpe = 10m, WeightKg = 99999.99m, DurationS = 86400 }, out _).Should().BeEmpty();
         RunSet(ValidSet() with { Note = new string('a', SessionLimits.SetNoteMax) }, out _).Should().BeEmpty();
         RunSet(ValidSet() with { Note = new string('a', SessionLimits.SetNoteMax + 1) }, out _).Should().ContainKey("note");
+    }
+
+    [Fact]
+    public void SetWithoutOptionalFields_IsAccepted_AndTheyStayAbsent()
+    {
+        var request = ValidSet() with { WeightKg = null, Reps = null, DurationS = null, Rir = null, Rpe = null, Note = null };
+
+        RunSet(request, out var command).Should().BeEmpty();
+
+        command!.WeightKg.Should().BeNull();
+        command.Reps.Should().BeNull();
+        command.DurationS.Should().BeNull();
+        command.Rir.Should().BeNull();
+        command.Rpe.Should().BeNull();
+        command.Note.Should().BeNull();
     }
 
     [Fact]

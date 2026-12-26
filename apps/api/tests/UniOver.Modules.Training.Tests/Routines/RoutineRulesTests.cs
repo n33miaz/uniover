@@ -41,6 +41,20 @@ public class RoutineRulesTests
     }
 
     [Fact]
+    public void Arrange_KeepsTheArrivalOrderInsideEachTie_WhenSeveralPositionsTieAndMix()
+    {
+        // Lista maior que 16: até esse tamanho uma ordenação instável do .NET pode manter os empates por acaso.
+        var items = Enumerable.Range(0, 30).Select(i => Item(position: 2 - (i % 3))).ToList();
+
+        var arranged = RoutineRules.Arrange(items);
+
+        // As posições chegam como 2, 1, 0, 2, 1, 0...: cada posição junta um item a cada três, na ordem de chegada.
+        int[] arrival = [.. Enumerable.Range(0, 10).Select(i => (i * 3) + 2), .. Enumerable.Range(0, 10).Select(i => (i * 3) + 1), .. Enumerable.Range(0, 10).Select(i => i * 3)];
+        arranged.Select(i => i.Id).Should().Equal(arrival.Select(i => items[i].Id));
+        arranged.Select(i => i.Position).Should().Equal(Enumerable.Range(0, 30));
+    }
+
+    [Fact]
     public void Arrange_OfAnEmptyList_IsEmpty()
     {
         RoutineRules.Arrange([]).Should().BeEmpty();
