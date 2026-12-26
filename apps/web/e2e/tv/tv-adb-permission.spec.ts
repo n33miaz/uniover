@@ -59,6 +59,14 @@ const sheet = (page: Page) => page.locator('app-tv-adb-permission .sheet');
 const helpSheet = (page: Page) => page.getByRole('dialog', { name: 'Não Deu Certo' });
 const notice = (page: Page) => page.locator('.tv-notice.shown');
 const label = (page: Page) => notice(page).locator('.label');
+/**
+ * O aviso está na TV e o app já o viu (`pending`). O rótulo não serve de sinal: é o mesmo enquanto o pedido ainda está a
+ * caminho, e o texto dessa fase termina com esta mesma frase. Por isso o texto inteiro do recado é que conta.
+ */
+const expectWaiting = (page: Page) =>
+  expect(notice(page).locator('.ui-visually-hidden')).toHaveText(
+    'Aceite na TV e marque Sempre permitir.',
+  );
 const shortcut = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test.describe('a TV ainda não liberou o ADB', () => {
@@ -153,7 +161,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await button(notice(page), 'Pedir').click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
     await expect(label(page)).toHaveText('Marque Sempre permitir');
-    await expect(notice(page)).toContainText('Aceite na TV e marque Sempre permitir');
+    await expectWaiting(page);
     // O recado não pega o toque: o controle por baixo continua usável enquanto se aceita na TV.
     tv.commandFailure = null;
     await button(page, 'OK').click();
@@ -245,6 +253,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await saysAgent(page, 'pending', null, false);
     await button(notice(page), 'Pedir').click();
     await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expectWaiting(page);
     await saysAgent(page, 'missing', 'prompt_expired');
     await expect(label(page)).toHaveText('Ninguém Aceitou');
     await expect(notice(page)).toContainText('Ninguém aceitou na TV');
