@@ -28,8 +28,10 @@ from uniover_agent.adapters.pc_files_store import (
     PcFilesStore,
     apart,
     confined,
+    demand_whole,
     make_way,
     manager_roots,
+    mark_room,
     read_mark,
     refusal_of,
     rename_handle,
@@ -163,13 +165,14 @@ class PcFilesChanges:
 
     # ---- copying ------------------------------------------------------------------------------
 
-    def tree(self, item: Place) -> Generator[Found]:
+    def tree(self, item: Place, to: Place | None = None) -> Generator[Found]:
         """What the phone cannot see (links, hidden and system items) comes only marked, and is
         never opened. A visible item that cannot be copied refuses the whole copy, before anything
-        is written."""
+        is written; with `to`, also one with named data that its copy there would lose."""
+        room = None if to is None else mark_room(self.where(to))
         if not self.is_folder(item, leaves=False):
             with self._held(item) as path:
-                yield self._file((), path)
+                yield self._file((), path, room)
             return
         store = self._store(item)
         waiting: list[tuple[str, ...]] = [()]
@@ -181,6 +184,10 @@ class PcFilesChanges:
                 store.folder((*item.path, *below)) as folder,
                 os.scandir(folder) as items,
             ):
+                if room is not None:
+                    # Not even the mark: the copy of a folder is a new one.
+                    with confined(folder, LOOK) as descriptor:
+                        demand_whole(descriptor, 0)
                 for entry in items:
                     info = entry.stat(follow_symlinks=False)
                     attributes, tag = info.st_file_attributes, info.st_reparse_tag
@@ -198,11 +205,13 @@ class PcFilesChanges:
                     if is_folder:
                         waiting.append(inner)
                     else:
-                        yield self._file(inner, f"{folder}\\{entry.name}")
+                        yield self._file(inner, f"{folder}\\{entry.name}", room)
 
     @staticmethod
-    def _file(below: tuple[str, ...], path: str) -> Found:
+    def _file(below: tuple[str, ...], path: str, room: int | None) -> Found:
         with confined(path, FILE) as descriptor:
+            if room is not None:
+                demand_whole(descriptor, room)
             file = OpenedFile(descriptor)
             return Found(below, folder=False, size=file.size, stamp=file.stamp)
 
@@ -231,6 +240,8 @@ class PcFilesChanges:
                 # Only a source that came from another computer leaves its mark in the copy.
                 if mark := read_mark(path):
                     write_mark(part, mark)
+                    if verify and read_mark(part) != mark:
+                        raise FileRefusedError("corrupt")
                 set_modified(written, file.stamp)
 
                 def give(target: Place, replace: bool) -> bool:

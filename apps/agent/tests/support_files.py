@@ -179,7 +179,7 @@ class FolderDisk:
     def taken(self, item: Place) -> bool:
         return self.path(item).exists()
 
-    def tree(self, item: Place) -> Generator[Found]:
+    def tree(self, item: Place, to: Place | None = None) -> Generator[Found]:
         top = self._item(item)
         for path in (top, *(sorted(top.rglob("*")) if top.is_dir() else ())):
             below = path.relative_to(top).parts
