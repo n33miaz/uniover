@@ -1,5 +1,6 @@
 import { actionLabel as stepUpActionLabel } from '../../core/auth/step-up/step-up-dialog';
 import type { AuditItem } from './audit-model';
+import { tvKeyName } from './tv-key-names';
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -70,10 +71,8 @@ function describeDirect(action: string, target: string): string {
 
 function describeBaseTarget(action: string, target: string): string | null {
   switch (action) {
-    case 'tv.key': {
-      const key = target.split('/')[0].replaceAll('_', ' ').toLowerCase();
-      return $localize`:@@settings.audit.target.key:Tecla ${key}:key:`;
-    }
+    case 'tv.key':
+      return tvKeyName(target.split('/')[0]);
     case 'tv.text': {
       const length = countAfter(target, 'length');
       if (length === null) return null;

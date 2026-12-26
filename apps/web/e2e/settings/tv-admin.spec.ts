@@ -226,7 +226,7 @@ test.describe('Histórico da TV', () => {
     await expect(entries.nth(0)).toContainText('Erro');
     await expect(entries.nth(1)).toContainText('TV desligada');
     await expect(entries.nth(1)).toContainText('Sucesso');
-    await expect(entries.nth(2)).toContainText('Tecla volume up');
+    await expect(entries.nth(2)).toContainText('Aumentar Volume');
     await check(page, info, 'historico');
     expect(requestsTo(/^\/commands\/recent$/).map((r) => r.tvId)).toEqual([CASA.id]);
   });
