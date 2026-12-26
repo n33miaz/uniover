@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { PcStore } from '../data/pc-store';
 import { tick } from '../input/haptics';
+import { PcTile } from './pc-tile';
 
 /**
  * "Abrir no PC": os favoritos que o próprio PC deixa abrir, em grade (a lista vem do PC; o caminho do programa nunca chega
@@ -9,6 +10,7 @@ import { tick } from '../input/haptics';
  */
 @Component({
   selector: 'app-pc-favorites',
+  imports: [PcTile],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.apps().length > 0) {
@@ -19,12 +21,13 @@ import { tick } from '../input/haptics';
             <button
               type="button"
               class="app"
+              app-pc-tile
               [attr.data-app]="app.id"
               [disabled]="!store.canSend() || launching() === app.id"
               (click)="launch(app.id)"
             >
-              <span class="badge" aria-hidden="true">{{ initial(app.label) }}</span>
-              <span class="name">{{ app.label }}</span>
+              <span tileMark class="badge" aria-hidden="true">{{ initial(app.label) }}</span>
+              {{ app.label }}
             </button>
           </li>
         }
@@ -34,7 +37,7 @@ import { tick } from '../input/haptics';
       }
     }
   `,
-  styleUrl: './favorites.css',
+  styleUrls: ['./press-light.css', './favorites.css'],
 })
 export class PcFavorites {
   protected readonly store = inject(PcStore);

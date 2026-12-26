@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { PcInput } from '../data/pc-input';
 import { keysText, shortcutById, type PcShortcut } from '../data/pc-shortcuts';
 import { PcStore } from '../data/pc-store';
+import { PcTile } from './pc-tile';
 import { shortcutLabel } from './shortcut-labels';
 
 /**
@@ -13,6 +14,7 @@ import { shortcutLabel } from './shortcut-labels';
  */
 @Component({
   selector: 'app-pc-shortcut-cells',
+  imports: [PcTile],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[style.--cols]': 'columns()' },
   template: `
@@ -20,18 +22,24 @@ import { shortcutLabel } from './shortcut-labels';
       <button
         type="button"
         class="cell"
+        app-pc-tile
+        [keys]="keys(item)"
         [attr.data-shortcut]="item.id"
         [disabled]="!store.canSend() || input.held()"
         (click)="send(item)"
       >
-        <span class="name">{{ label(item) }}</span>
-        @if (keys(item); as text) {
-          <span class="keys">{{ text }}</span>
-        }
+        {{ label(item) }}
       </button>
     }
   `,
-  styleUrl: './shortcut-cells.css',
+  styleUrl: './press-light.css',
+  styles: `
+    :host {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+  `,
 })
 export class PcShortcutCells {
   private readonly pcStatus = inject(PcAvailability).status;
