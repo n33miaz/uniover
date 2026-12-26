@@ -11,7 +11,7 @@ import {
 import { PcStore } from '../data/pc-store';
 import { tick } from '../input/haptics';
 import { MAX_STEPS_AFTER_RELEASE, PX_PER_VOLUME_STEP, VolumeDrag } from '../input/volume-drag';
-import { remoteButtonIcon } from './remote-icons';
+import { muteIcon } from './remote-icons';
 
 /** Segurar o volume repete: espera um pouco antes da primeira repetição e depois segue neste ritmo. */
 const REPEAT_AFTER_MS = 420;
@@ -42,7 +42,7 @@ type VolumeAction = 'VOLUME_UP' | 'VOLUME_DOWN';
       [disabled]="!store.canSend()"
       (click)="press('MUTE')"
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="muteIcon" /></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="muteIcon()" /></svg>
     </button>
     <div
       class="bar"
@@ -118,9 +118,9 @@ type VolumeAction = 'VOLUME_UP' | 'VOLUME_DOWN';
 })
 export class PcVolume {
   protected readonly store = inject(PcStore);
-  protected readonly muteIcon = remoteButtonIcon('mute');
   /** O que o PC avisou; `null` sem leitura, ou num PC que não avisa: a tela não inventa um nível. */
   protected readonly volume = this.store.volume;
+  protected readonly muteIcon = computed(() => muteIcon(this.volume()?.muted));
   protected readonly level = computed(() => {
     const now = this.volume();
     return now && now.level / 100;

@@ -41,6 +41,10 @@ describe('PcShortcutSheet', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe('pc-shortcuts-title');
   });
 
+  it('has the grabber of the other sheets', () => {
+    expect(root.querySelector('dialog > .grabber')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('plays its way out before it tells the page it closed', async () => {
     const dialog = root.querySelector('dialog')!;
     let end!: () => void;

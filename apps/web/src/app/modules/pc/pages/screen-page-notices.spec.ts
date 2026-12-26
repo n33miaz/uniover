@@ -38,7 +38,11 @@ describe('ScreenPageNotices', () => {
     ['idle', 'device-denied', 'O PC não permitiu este aparelho a ver a tela.'],
     ['idle', 'forbidden', 'O servidor não liberou a visualização da tela'],
     ['connecting', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
-    ['locked', 'device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    [
+      'locked',
+      'device-unknown',
+      'O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.',
+    ],
     ['stopped', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
     ['failed', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
   ])('says what the channel waits for (phase %s, %s)', (phase, block, text) => {

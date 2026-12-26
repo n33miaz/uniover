@@ -120,6 +120,17 @@
   inset: auto 0 0;
   z-index: 2;
 }
+/* A saída desce o que a entrada subiu; o painel que sai já não recebe toque. */
+.overlay.leaving {
+  animation: panel-out var(--dur-exit) var(--ease-out) forwards;
+  pointer-events: none;
+}
+@keyframes panel-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
 .toast {
   inset: auto var(--space-3) calc(var(--space-3) + var(--pc-bar));
   z-index: 3;
@@ -210,6 +221,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ring {
     animation: ring-fade 300ms linear forwards;
+  }
+  .overlay.leaving {
+    animation: none;
   }
 }
 

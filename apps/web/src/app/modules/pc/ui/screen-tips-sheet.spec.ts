@@ -1,9 +1,16 @@
 import { TestBed } from '@angular/core/testing';
 import { screenTips } from '../data/screen-tips';
-import { ScreenTipsSheet } from './screen-tips-sheet';
+import { SCREEN_TIP_ICONS, ScreenTipsSheet } from './screen-tips-sheet';
 
 describe('ScreenTipsSheet', () => {
   afterEach(() => TestBed.resetTestingModule());
+
+  it.each(['direct', 'pad'] as const)('gives each gesture of %s a drawing of its own', (mode) => {
+    // The empty part of the touchpad is the same gesture as moving the pointer, so it keeps its drawing.
+    const tips = screenTips(mode, true).filter(({ result }) => !result.startsWith('Também'));
+    const drawings = tips.map(({ icon }) => SCREEN_TIP_ICONS[icon]);
+    expect(new Set(drawings).size).toBe(drawings.length);
+  });
 
   it('keeps Escape inside the sheet, so it does not also leave the full screen behind it', () => {
     const fixture = TestBed.createComponent(ScreenTipsSheet);

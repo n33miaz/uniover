@@ -68,6 +68,7 @@ type SwitchName =
       aria-labelledby="pad-settings-title"
       (cancel)="dismiss($event)"
     >
+      <span class="grabber" aria-hidden="true"></span>
       <h2 id="pad-settings-title" i18n="@@pc.settings.title">Ajustes</h2>
 
       <div class="level">
@@ -158,8 +159,12 @@ type SwitchName =
       </div>
     </dialog>
   `,
-  styleUrl: './confirm-sheet.css',
+  styleUrls: ['./confirm-sheet.css', './pc-sheet-frame.css'],
   styles: `
+    /* O espaço entre os itens da folha já separa a alça do título. */
+    .grabber {
+      margin-bottom: 0;
+    }
     .level {
       display: grid;
       gap: var(--space-1);

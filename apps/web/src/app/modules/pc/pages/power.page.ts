@@ -403,7 +403,7 @@ export class PcLidLine {
     @if (pendingSchedule(); as due) {
       <app-pc-confirm-sheet
         [heading]="scheduleTitle(due)"
-        [text]="scheduleText"
+        [text]="scheduleText(due)"
         [confirmLabel]="scheduleConfirm"
         [busy]="busy()"
         [error]="sheetError()"
@@ -547,7 +547,7 @@ export class PcPowerWindow {
     RESTART: {
       title: $localize`:@@pc.power.restart-title:Reiniciar o PC?`,
       named: (pc) => $localize`:@@pc.power.restart-title-named:Reiniciar ${pc}:pc:?`,
-      text: $localize`:@@pc.power.restart-text:O agente espera alguns segundos antes de pedir ao Windows. Dá para cancelar aqui antes do fim. O Windows pode pedir para salvar o trabalho aberto. O controle volta quando o Windows abrir de novo.`,
+      text: $localize`:@@pc.power.restart-text:Em alguns segundos o PC reinicia, e o controle volta quando o Windows abrir.`,
       confirm: $localize`:@@pc.power.restart-confirm:Reiniciar`,
     },
     LOGOFF: {
@@ -566,10 +566,9 @@ export class PcPowerWindow {
    */
   private readonly forcedTexts: Readonly<Record<Countdown, string>> = {
     SHUTDOWN: $localize`:@@pc.power.shutdown-text-forced:Os apps abertos podem fechar sem pedir para salvar. Dá para cancelar aqui antes do fim.`,
-    RESTART: $localize`:@@pc.power.restart-text-forced:Os apps abertos podem fechar sem pedir para salvar. Dá para cancelar aqui antes do fim. O controle volta quando o Windows abrir de novo.`,
+    RESTART: $localize`:@@pc.power.restart-text-forced:Em alguns segundos o PC reinicia e pode fechar os apps sem salvar.`,
   };
 
-  protected readonly scheduleText = $localize`:@@pc.power.schedule-text:O aviso aparece na tela do PC no fim da espera, e dá para cancelar nele ou aqui. Se o PC acordar mais de 10 minutos depois da hora, ele não desliga.`;
   protected readonly scheduleConfirm = $localize`:@@pc.power.schedule-confirm:Agendar`;
 
   private pcName(): string | undefined {
@@ -582,6 +581,10 @@ export class PcPowerWindow {
     return pc
       ? $localize`:@@pc.power.schedule-title-named:Desligar ${pc}:pc: às ${time}:time:?`
       : $localize`:@@pc.power.schedule-title:Desligar o PC às ${time}:time:?`;
+  }
+
+  protected scheduleText(due: Date): string {
+    return $localize`:@@pc.power.schedule-text:O PC desliga às ${clockTime(due)}:time:, com um aviso na tela dele antes.`;
   }
 
   protected sheetTitle(action: Confirmed): string {

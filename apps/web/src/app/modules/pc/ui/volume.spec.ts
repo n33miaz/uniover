@@ -399,6 +399,18 @@ describe('PcVolume with the level of the PC', () => {
     ]);
   });
 
+  it('draws the speaker as the PC told it, and what the key does when it told nothing', () => {
+    const drawing = () => mute().querySelector('path')!.getAttribute('d');
+    const withSound = drawing();
+    store.volume.set({ level: 20, muted: true });
+    fixture.detectChanges();
+    const crossed = drawing();
+    expect(crossed).not.toBe(withSound);
+    store.volume.set(null);
+    fixture.detectChanges();
+    expect(drawing()).toBe(crossed);
+  });
+
   it('shows the mute only as the PC told it', () => {
     expect(mute().getAttribute('aria-pressed')).toBe('false');
     store.volume.set({ level: 20, muted: true });

@@ -32,23 +32,28 @@ import { PcShortcutPanel } from './shortcut-panel';
       aria-labelledby="pc-shortcuts-title"
       (cancel)="dismiss($event)"
     >
+      <span class="grabber" aria-hidden="true"></span>
       <app-pc-shortcut-panel [closable]="true" (dismissed)="dismiss()" (media)="toMedia()" />
       @if (store.notice(); as notice) {
         <p class="notice ui-notice bad ui-rise" role="alert">{{ notice.message }}</p>
       }
     </dialog>
   `,
+  styleUrl: './pc-sheet-frame.css',
   styles: `
-    /* O respiro de cima é do cabeçalho do painel, que gruda no topo quando a grade rola. */
-    .sheet {
-      padding-top: 0;
+    /* O respiro embaixo da alça é do cabeçalho do painel, que gruda no topo quando a grade rola. */
+    .sheet[open] {
+      gap: 0;
+    }
+    .grabber {
+      margin-bottom: 0;
     }
     .notice {
       position: sticky;
       bottom: 0;
       z-index: 1;
       justify-content: center;
-      margin: 0;
+      margin: 10px 0 0;
       text-align: center;
     }
   `,

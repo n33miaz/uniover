@@ -11,6 +11,7 @@ export type ScreenTipIcon =
   | 'hold'
   | 'drag'
   | 'pinch'
+  | 'zoom-reset'
   | 'scroll'
   | 'move'
   | 'pan'
@@ -105,7 +106,7 @@ const DIRECT_TIPS: readonly ScreenTip[] = [
     result: $localize`:@@pc.screen.tips.pinch.result:Zoom na imagem`,
   },
   {
-    icon: 'double',
+    icon: 'zoom-reset',
     gesture: $localize`:@@pc.screen.tips.zoom.reset:Dois toques com zoom`,
     result: $localize`:@@pc.screen.tips.zoom.reset.result:Imagem no tamanho normal`,
   },

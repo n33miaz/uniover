@@ -48,6 +48,14 @@ const ICONS: Readonly<Record<string, string>> = {
   enter: 'M20 5v7a2 2 0 0 1-2 2H5M9 10l-4 4 4 4',
 };
 
+/** O alto-falante com som: o contrário do desenho de "Mudo". */
+const SOUND_ON = 'M4 10v4h3.5L12 18V6L7.5 10zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10';
+
+/** A tecla do mudo segue o som que o PC avisou; sem aviso (`undefined`), mostra o que ela faz: tirar o som. */
+export function muteIcon(muted: boolean | undefined): string {
+  return muted === false ? SOUND_ON : ICONS['mute'];
+}
+
 export function remoteButtonIcon(id: string): string | undefined {
   return ICONS[id];
 }

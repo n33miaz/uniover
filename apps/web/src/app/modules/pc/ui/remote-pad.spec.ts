@@ -197,6 +197,21 @@ describe('PcRemotePad', () => {
     localStorage.clear();
   });
 
+  it('the mute that acts on the sound of the PC follows it; the one of a program says what it does', () => {
+    const drawing = (id: RemoteId) => {
+      mount(id);
+      const path = button(id, 'mute').querySelector('path')!.getAttribute('d');
+      fixture.destroy();
+      return path;
+    };
+    const crossed = drawing('spotify');
+    store.volume.set({ level: 20, muted: false });
+    expect(drawing('spotify')).not.toBe(crossed);
+    expect(drawing('youtube')).toBe(crossed);
+    store.volume.set({ level: 20, muted: true });
+    expect(drawing('spotify')).toBe(crossed);
+  });
+
   for (const [id, cases] of Object.entries(CASES) as [RemoteId, (typeof CASES)[RemoteId]][]) {
     describe(id, () => {
       it.each(cases)('the button %s sends %s', async (buttonId, expected) => {

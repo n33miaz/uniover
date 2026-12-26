@@ -27,6 +27,9 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
   hold: 'M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 4v3M8.5 5.5l1 1.5M15.5 5.5l-1 1.5',
   drag: 'M7 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M11 12h9M16 8l4 4-4 4',
   pinch: 'M4 4l6 6M4 4h4M4 4v4M20 20l-6-6M20 20h-4M20 20v-4',
+  // The double tap, between corners that close on it.
+  'zoom-reset':
+    'M12 12h.01M12 12m-3.25 0a3.25 3.25 0 1 0 6.5 0a3.25 3.25 0 1 0 -6.5 0M7 3v4H3M17 3v4h4M7 21v-4H3M17 21v-4h4',
   scroll: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
   move: 'M5 3l14 8-6 2-3 6z',
   pan: 'M12 4v16M4 12h16M9.5 6.5 12 4l2.5 2.5M9.5 17.5 12 20l2.5-2.5M6.5 9.5 4 12l2.5 2.5M17.5 9.5 20 12l-2.5 2.5',

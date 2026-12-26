@@ -8,11 +8,11 @@ export function refusalText(cause: ScreenFailureCause | null): string | null {
     case 'forbidden':
       return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
     case 'device-denied':
-      return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.`;
+      return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Em uma hora, toque na tela para tentar de novo.`;
     case 'device-pending':
       return $localize`:@@pc.screen.approval-pending:Para ver a tela, aprove este aparelho no PC.`;
     case 'device-unknown':
-      return $localize`:@@pc.screen.approval-unknown:O PC ainda não reconheceu este aparelho. Tente novamente.`;
+      return $localize`:@@pc.screen.approval-unknown:O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.`;
     default:
       return null;
   }

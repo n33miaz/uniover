@@ -15,7 +15,7 @@ import type { PcKeyOptions } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { LONG_PRESS_MS } from '../input/pad-gesture';
 import { PcTile } from './pc-tile';
-import { remoteButtonIcon } from './remote-icons';
+import { muteIcon, remoteButtonIcon } from './remote-icons';
 import { holdHint, needsUpdateHint, remoteButtonLabel, remoteNotInFront } from './remote-labels';
 import { PcTransport, type TransportAction, type TransportKey } from './transport';
 
@@ -189,6 +189,11 @@ export class PcRemotePad {
   }
 
   protected icon(button: RemoteButton): string | undefined {
+    // Só a tecla de mídia mexe no som do PC, que ele avisa; o mudo de um programa ninguém conta.
+    const { action } = button;
+    if (action.kind === 'media' && action.action === 'MUTE') {
+      return muteIcon(this.store.volume()?.muted);
+    }
     return remoteButtonIcon(button.id);
   }
 
