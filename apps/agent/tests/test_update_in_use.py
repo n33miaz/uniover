@@ -166,6 +166,17 @@ def test_a_clock_already_right_is_not_rewritten(
     assert hits == []
 
 
+@pytest.mark.parametrize("start", ["nan", "inf", "-inf"])
+def test_a_start_that_is_not_finite_still_reaches_the_ceiling(source: Path, start: str) -> None:
+    set_clock(source, f"{SHA}|{start}")
+    assert wait(source) is True
+    later = NOW + CEILING + 1
+    assert (
+        module.should_wait_for_tv(source, later, sha=SHA, in_use=True, max_defer_seconds=CEILING)
+        is False
+    )
+
+
 @pytest.mark.parametrize("content", MALFORMED)
 def test_a_malformed_clock_is_replaced_by_a_new_wait(source: Path, content: bytes) -> None:
     clock(source).write_bytes(content)

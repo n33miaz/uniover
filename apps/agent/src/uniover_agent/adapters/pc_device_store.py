@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Final
 
@@ -57,6 +58,8 @@ class JsonDeviceStore:
                 and item.get("state") in {"approved", "denied"}
                 and isinstance(item.get("name"), str)
                 and isinstance(item.get("at"), int | float)
+                # Uma recusa com instante infinito nunca venceria.
+                and (item["state"] == "approved" or math.isfinite(item["at"]))
             ):
                 records[key] = DeviceRecord(item["state"], item["name"], float(item["at"]))
         return records

@@ -83,6 +83,17 @@ def test_malformed_entries_are_dropped_and_valid_ones_kept(tmp_path: Path) -> No
     assert JsonDeviceStore(path).load() == {"ok": DeviceRecord("denied", "Bom", 3.0)}
 
 
+@pytest.mark.parametrize("at", ["NaN", "Infinity", "-Infinity"])
+def test_a_denial_without_a_finite_time_is_dropped(tmp_path: Path, at: str) -> None:
+    path = _path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f'{{"devices": {{"k": {{"state": "denied", "name": "x", "at": {at}}}}}}}', encoding="utf-8"
+    )
+
+    assert JsonDeviceStore(path).load() == {}
+
+
 def test_a_path_that_is_a_directory_loads_empty_and_logs(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

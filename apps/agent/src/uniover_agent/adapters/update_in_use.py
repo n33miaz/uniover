@@ -4,6 +4,7 @@ Só lê e grava as marcas em `runtime`; `self_update` reexporta tudo, com os mes
 """
 
 import logging
+import math
 from pathlib import Path
 
 from uniover_agent.adapters.current_pointer import base_of
@@ -74,9 +75,11 @@ def _read_tv_wait(path: Path) -> tuple[str, float, bool] | None:
     try:
         sha, _, rest = path.read_text(encoding="utf-8").strip().partition("|")
         stamp, _, flag = rest.partition("|")
-        return sha, float(stamp), flag == TV_AGAIN_FLAG
+        since = float(stamp)
     except OSError, ValueError:
         return None
+    # Com `nan` as comparações de `should_wait_for_tv` falham e o teto nunca chega.
+    return (sha, since, flag == TV_AGAIN_FLAG) if math.isfinite(since) else None
 
 
 def _write_tv_wait(path: Path, sha: str, since: float, *, again: bool) -> bool:
