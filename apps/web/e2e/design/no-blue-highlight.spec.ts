@@ -254,8 +254,9 @@ async function tapAndCheck(page: Page, index: number, label: string): Promise<Ta
   if (ready === undefined) return unverified('could not read the control state');
   if (!ready) return { failures: [], unverified: [], skipped: true };
   // The element must be in the viewport for the tap to land; scrolling keeps the index walk deterministic.
+  // Scrolling first waits for two frames with the same box, and a busy WebKit runner can take over 2 s to paint them.
   const scrolled = await handle
-    .scrollIntoViewIfNeeded({ timeout: 2000 })
+    .scrollIntoViewIfNeeded({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
   if (!scrolled) return unverified('could not scroll into view');
