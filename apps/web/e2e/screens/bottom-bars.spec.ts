@@ -9,7 +9,14 @@ import { SEED_ROUTINE_IDS } from '../training/support/training-seed';
 import { afterFrames, settle } from './screen-helpers';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
-test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
+// Fator de escala 1: toda medida aqui é em px de CSS, que não mudam com ele, e o WebKit a 3x pinta em software cada quadro
+// depois de uma mudança de estilo (300 a 470 ms por quadro), o que estoura o prazo dos testes com a máquina ocupada.
+test.use({
+  serviceWorkers: 'block',
+  timezoneId: 'America/Sao_Paulo',
+  locale: 'pt-BR',
+  deviceScaleFactor: 1,
+});
 
 /**
  * A varredura de "nada tocável sob a barra do sistema". Playwright não simula `env(safe-area-inset-bottom)`; o app lê a
@@ -268,29 +275,25 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     );
   });
 
-  test('Treino: Hoje, barra de abas e editor com barra de ação', async ({
-    context,
-    page,
-  }, info) => {
-    await startTraining(context, page);
-    const inset = insetOf(info);
-    await openTraining(page, '/treino');
-    await settle(page);
-    await simulateInset(page, inset);
-    await expectBottomClear(page, inset);
-    for (const path of ['/treino/rotinas', '/treino/exercicios', '/treino/corpo']) {
+  // Um teste por tela: cada uma recarrega o app inteiro, e as seis somadas não cabem no prazo de um teste só quando a
+  // máquina está ocupada (no WebKit a 3x, cada quadro depois de uma mudança de estilo é pintado em software).
+  for (const [screen, path] of [
+    ['Hoje', '/treino'],
+    ['aba Rotinas', '/treino/rotinas'],
+    ['aba Exercícios', '/treino/exercicios'],
+    ['aba Corpo', '/treino/corpo'],
+    ['editor de rotina com barra de ação', `/treino/rotinas/${SEED_ROUTINE_IDS.a}`],
+    ['editor de exercício com barra de ação', '/treino/exercicios/novo'],
+  ] as const) {
+    test(`Treino: ${screen}`, async ({ context, page }, info) => {
+      await startTraining(context, page);
+      const inset = insetOf(info);
       await openTraining(page, path);
       await settle(page);
       await simulateInset(page, inset);
       await expectBottomClear(page, inset);
-    }
-    await openTraining(page, `/treino/rotinas/${SEED_ROUTINE_IDS.a}`);
-    await simulateInset(page, inset);
-    await expectBottomClear(page, inset);
-    await openTraining(page, '/treino/exercicios/novo');
-    await simulateInset(page, inset);
-    await expectBottomClear(page, inset);
-  });
+    });
+  }
 
   test('Ajustes e Auditoria com a folha de filtros', async ({ context, page }, info) => {
     const identity = await mockIdentityApi(context);
@@ -555,6 +558,9 @@ test.describe('o manifest usa background_color do tema atual', () => {
     await installFakeEventSource(page);
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     await page.goto('/ajustes/aparencia');
+    // Primeiro a instalação do worker (ele guarda a casca inteira): com a máquina ocupada ela disputa o processador com a
+    // abertura da tela, e o prazo curto da verificação seguinte vencia no meio.
+    await waitForServiceWorkerControl(page);
     await expect(page.getByRole('radio', { name: 'Escuro' })).toBeVisible();
 
     await page.getByRole('radio', { name: 'Escuro' }).check();
