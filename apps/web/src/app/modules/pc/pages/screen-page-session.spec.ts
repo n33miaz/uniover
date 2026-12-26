@@ -197,6 +197,25 @@ describe('ScreenPageSession', () => {
     expect(page.fail).not.toHaveBeenCalled();
   });
 
+  it('ignores the answer to an offer whose channel was replaced', async () => {
+    const accepted = setup();
+    accepted.signaling.offer.mockImplementationOnce(async () => {
+      accepted.link().ended = true;
+      return ANSWER;
+    });
+    await accepted.open();
+    expect(accepted.signaling.close).toHaveBeenCalledExactlyOnceWith('screen-1', true);
+    expect(accepted.page.accepted).not.toHaveBeenCalled();
+
+    const refused = setup();
+    refused.signaling.offer.mockImplementationOnce(async () => {
+      refused.link().ended = true;
+      throw new Error('refused');
+    });
+    await refused.open();
+    expect(refused.page.fail).not.toHaveBeenCalled();
+  });
+
   it('closes the channel, the connection and the server session, with no timer left', async () => {
     const { state, signaling, page, session, open, link, peer } = setup();
     await open();

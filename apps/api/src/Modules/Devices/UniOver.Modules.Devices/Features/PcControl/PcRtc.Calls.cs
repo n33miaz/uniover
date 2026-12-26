@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Security;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -25,6 +26,32 @@ internal sealed partial class PcRtcHandler
             // Grava já: o fechamento do canal anterior não pode se perder se algo falhar adiante.
             await db.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Fecha as telas que não são do login do canal de controle novo. Só sai do registro a que o aviso alcançou: se uma falhar, ela fica
+    /// marcada, para a próxima oferta (ou a volta do agente) a fechar, e o erro devolvido impede a entrega deste canal.
+    /// </summary>
+    private async Task<Error?> EndScreensOfAnotherLoginAsync(PcRtcSession control, ClientInfo client, CancellationToken cancellationToken)
+    {
+        foreach (var screen in sessions.ScreensOfAnotherLogin(control))
+        {
+            var sent = await gateway.SendAsync(
+                control.AgentSlug, PcMessages.RtcClose(screen.Id, PcRtcCloseV1BodyReason.Replaced), cancellationToken);
+            if (sent.IsFailure)
+            {
+                sessions.MarkRevokePending(screen.Id);
+                return sent.Error;
+            }
+
+            if (sessions.TakeOwned(screen.Id, screen.UserId) is not null)
+            {
+                audit.Add(PcRtcAudit.ClosedEvent(screen), client, agentId: screen.AgentId, userId: screen.UserId);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        return null;
     }
 
     public async Task<IResult> CandidateAsync(

@@ -230,11 +230,14 @@ export class ScreenPageLink {
       this.renew(link);
       return;
     }
+    const parentSessionId = link.parentSessionId;
+    // The next channel asks for itself: what comes back for the one it replaced changes nothing.
+    const present = () => this.inUse(link) && link.parentSessionId === parentSessionId;
     try {
-      const goodFor = await this.sources.requestExtension(link.sessionId, link.parentSessionId);
-      if (this.inUse(link)) this.confirmed(link, goodFor);
+      const goodFor = await this.sources.requestExtension(link.sessionId, parentSessionId);
+      if (present()) this.confirmed(link, goodFor);
     } catch (error) {
-      if (!this.inUse(link)) return;
+      if (!present()) return;
       switch (extensionFailure(error)) {
         case 'refused': {
           const cause = offerFailureCause(error);

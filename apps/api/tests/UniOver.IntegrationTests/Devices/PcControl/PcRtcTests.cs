@@ -13,9 +13,12 @@ using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Security;
+using UniOver.SharedKernel;
 
 namespace UniOver.IntegrationTests.Devices.PcControl;
 
@@ -378,6 +381,27 @@ public sealed class PcRtcTests(PostgresFixture postgres)
                     provider => new GatedGrants(provider.GetRequiredService<AccessGrantsService>(), gate)),
         });
 
+    /// <summary>A entrega ao agente de verdade, menos a das mensagens que o teste perde no caminho.</summary>
+    private sealed class LossyGateway(IAgentGateway inner, Func<OutboundMessage, bool> lost) : IAgentGateway
+    {
+        public Task<Result> SendAsync(string agentId, OutboundMessage message, CancellationToken cancellationToken = default) =>
+            lost(message) ? Task.FromResult(Result.Failure(AgentErrors.Offline)) : inner.SendAsync(agentId, message, cancellationToken);
+
+        public Task<Result<AgentReply>> RequestAsync(
+            string agentId, OutboundMessage message, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+            lost(message)
+                ? Task.FromResult(Result.Failure<AgentReply>(AgentErrors.Timeout))
+                : inner.RequestAsync(agentId, message, timeout, cancellationToken);
+    }
+
+    private Task<TransportApp> StartLossyScreenAppAsync(Func<OutboundMessage, bool> lost) =>
+        TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            PcScreen = true,
+            ConfigureServices = services => services.AddSingleton<IAgentGateway>(
+                provider => new LossyGateway(provider.GetRequiredService<AgentGateway>(), lost)),
+        });
+
     private static Task<FakeAgent> ConnectScreenAsync(TransportApp app) =>
         ConnectAsync(app, "transport.keepalive.v1", Control, Rtc, "pc.device.v1", "pc.screen.v1");
 
@@ -678,6 +702,70 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         using var taken = await ExtendAsync(app, screenId, nextId, anotherLogin.AccessToken);
         taken.StatusCode.Should().Be(HttpStatusCode.Gone);
         (await ScreenTrailAsync(app)).Should().Be((1, 1, 1));
+    }
+
+    [Fact]
+    public async Task WhenTheScreenOfTheLastLoginCannotBeClosed_TheChannelOfAnotherLoginIsNotGiven()
+    {
+        Guid? unreachable = null;
+        await using var app = await StartLossyScreenAppAsync(
+            message => message.Type == "pc.rtc.close.v1" && message.Body.GetProperty("sessionId").GetGuid() == unreachable);
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        await DropControlAsync(app, agent, parentId);
+        var anotherLogin = await app.App.LoginAsync();
+
+        unreachable = screenId;
+        var refusing = PostAsync(app, "offer", new { sdp = FakeSdp }, anotherLogin.AccessToken);
+        var offer = await AnswerOfferAsync(agent);
+        using (var refused = await refusing.WaitAsync(FakeAgent.Patience, Ct))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        }
+
+        await ExpectRevokedCloseAsync(agent, offer.GetProperty("body").GetProperty("sessionId").GetGuid());
+        (await ScreenTrailAsync(app)).ScreenClosed.Should().Be(0, "o aviso não alcançou o agente");
+
+        // A tela segue no registro: a tentativa seguinte a fecha antes de entregar o canal.
+        unreachable = null;
+        var posting = PostAsync(app, "offer", new { sdp = FakeSdp }, anotherLogin.AccessToken);
+        await AnswerOfferAsync(agent);
+        (await agent.ReceiveAsync())!.Value.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(screenId);
+        using var opened = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        opened.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ScreenTrailAsync(app)).ScreenClosed.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AfterARestart_AScreenWhoseExtensionHadNoAnswer_StillEndsBeforeTheChannelOfAnotherLogin()
+    {
+        await using var app = await StartLossyScreenAppAsync(message => message.Type == "pc.rtc.extend.v1");
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var ownerId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        var control = registry.TakeOwned(parent.GetProperty("sessionId").GetGuid(), ownerId)!;
+        var restored = registry.Restore(control with { Id = Guid.CreateVersion7() }).Session!;
+        var screenId = Guid.CreateVersion7();
+
+        using var unanswered = await ExtendAsync(app, screenId, restored.Id);
+        unanswered.IsSuccessStatusCode.Should().BeFalse();
+
+        // O agente pode ter recebido o prazo novo: a tela fica no registro, com o login que a declarou.
+        var anotherLogin = await app.App.LoginAsync();
+        var posting = PostAsync(app, "offer", new { sdp = FakeSdp }, anotherLogin.AccessToken);
+        await AnswerOfferAsync(agent);
+        var told = new List<Guid>();
+        for (var i = 0; i < 2; i++)
+        {
+            told.Add((await agent.ReceiveAsync())!.Value.GetProperty("body").GetProperty("sessionId").GetGuid());
+        }
+
+        told.Should().BeEquivalentTo([restored.Id, screenId]);
+        using var opened = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        opened.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

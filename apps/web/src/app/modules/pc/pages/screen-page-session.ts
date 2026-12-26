@@ -111,7 +111,7 @@ export class ScreenPageSession {
         painting: false,
         preferredMonitorId,
       };
-      const mine = () => state.link === active || state.standby === active;
+      const mine = () => !active.ended && (state.link === active || state.standby === active);
       link = active;
       if (behind) state.standby = active;
       else {
@@ -157,6 +157,8 @@ export class ScreenPageSession {
       step = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
     } catch (error) {
+      // Its channel was replaced, and another session is opening on the present one.
+      if (link?.ended) return;
       if (!link) connection?.close();
       if (offering) this.sources.fail(link, offerFailureCause(error), 'cloud');
       else this.sources.fail(link, step);

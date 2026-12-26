@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -219,6 +220,32 @@ describe('ScreenPageLink', () => {
       expect(page.link.ended).toBeUndefined();
       await vi.advanceTimersByTimeAsync(10 * IMAGE_CHECK_MS);
       expect(page.finish).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a refusal', () => Promise.reject(new HttpErrorResponse({ status: 403 }))],
+      ['a confirmation', () => Promise.resolve(10_000)],
+    ])('ignores %s asked under the channel that was replaced', async (_case, answer) => {
+      let late!: () => void;
+      const page = setup();
+      page.link.sessionId = 'screen-1';
+      page.requestExtension.mockImplementationOnce(() =>
+        new Promise<void>((resolve) => (late = resolve)).then(answer),
+      );
+      page.life.confirmed(page.link);
+      await vi.advanceTimersByTimeAsync(EXTEND_MS);
+      page.session.outlivesChannel.mockReturnValue(true);
+      page.session.samePc.mockReturnValue(true);
+      await back(page as Page);
+      expect(page.requestExtension).toHaveBeenLastCalledWith('screen-1', 'parent-2');
+      const { renew, limit } = page.link;
+
+      late();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.finish).not.toHaveBeenCalled();
+      expect(page.telemetry.record).not.toHaveBeenCalled();
+      expect(page.link.renew).toBe(renew);
+      expect(page.link.limit).toBe(limit);
     });
 
     it.each([false, null])(

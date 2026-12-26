@@ -189,7 +189,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     /// O canal pode ser o seguinte ao que a abriu: depois de uma queda a tela espera por ele no PC, e o agente confirma que é do mesmo
     /// aparelho (<see cref="FinishNegotiation"/> só então a liga a ele). Se a API reiniciou com a tela aberta, ela não está no registro: o canal de controle reconstruído
     /// (<see cref="PcRtcSession.Restored"/>) a deixa voltar com o id que o app declara (<paramref name="adopted"/>), e quem chama a tira se o
-    /// agente não confirmar que é a dele. Uma sessão já fechada nunca volta.
+    /// agente disser que não é a dele. Uma sessão já fechada nunca volta, e a que passou do período confirmado não é estendida.
     /// </summary>
     public PcRtcSession? ScreenToExtend(
         Guid sessionId, Guid userId, Guid agentId, string agentSlug, Guid? family, Guid parentId, out bool adopted)
@@ -207,6 +207,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
             {
                 return !_closing.Contains(sessionId) && known.Scopes == PcRtcScopes.Screen && known.UserId == userId
                     && known.AgentId == agentId && known.SessionFamily == family && !known.RevokePending
+                    && (known.NegotiatedUntil is null || known.NegotiatedUntil > now)
                         ? known
                         : null;
             }
@@ -249,7 +250,8 @@ internal sealed class PcRtcSessions(TimeProvider time)
 
     /// <summary>
     /// Como <see cref="FinishNegotiation"/>, para a tela que o agente aceitou estender: diz também quando o que falta é só o canal de controle,
-    /// que caiu enquanto o agente respondia. Um canal ou uma tela com a revogação pendente não é uma queda.
+    /// que caiu, ou foi trocado pelo que tem a tela agora, enquanto o agente respondia. Um canal ou uma tela com a revogação pendente não é
+    /// uma queda.
     /// </summary>
     public PcRtcExtension FinishExtension(Guid sessionId, Guid userId, DateTimeOffset until, Guid parentId)
     {
@@ -261,7 +263,9 @@ internal sealed class PcRtcSessions(TimeProvider time)
             }
 
             return TryGetVisible(sessionId, out var session) && session.UserId == userId && !session.RevokePending
-                && !TryGetVisible(parentId, out _)
+                && (!TryGetVisible(parentId, out _)
+                    || session.ParentSessionId is { } present && present != parentId
+                        && HasScreenParentLocked(present, userId, session.AgentId, session.SessionFamily, time.GetUtcNow()))
                     ? PcRtcExtension.ChannelGone
                     : PcRtcExtension.Refused;
         }
