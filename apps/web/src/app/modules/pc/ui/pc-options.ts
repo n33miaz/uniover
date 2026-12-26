@@ -116,6 +116,8 @@ export class PcOptions {
   });
 
   protected move(event: KeyboardEvent, from: number): void {
+    // A modified arrow is a browser or system shortcut, such as Alt+Left to go back.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const count = this.pcs().length;
     const targets: Partial<Record<string, number>> = {
       ArrowDown: (from + 1) % count,
