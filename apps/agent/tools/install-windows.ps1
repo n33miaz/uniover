@@ -1369,15 +1369,92 @@ function Get-ServiceScript([string]$Service, [string]$Programs = [Environment]::
     return ''
 }
 
-function Remove-SystemParts([switch]$NoPrompt) {
+function Get-PowerNow([string]$Setting, [string]$Scheme = 'SCHEME_CURRENT') {
+    # O plano e os segundos de agora, na tomada. O powercfg traduz os textos: so os numeros sao lidos. Nada se ele falhar.
+    $name = if ($Setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+    try {
+        $text = [string](& $PowerCfg /qh $Scheme SUB_SLEEP $name | Out-String)
+        $plan = [regex]::Match($text, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+        $hex = [regex]::Matches($text, '0x[0-9a-fA-F]{8}')
+        if ($plan.Success -and $hex.Count -ge 2) { return @{ scheme = $plan.Value; seconds = [Convert]::ToInt64($hex[$hex.Count - 2].Value, 16) } }
+    } catch { }
+    return $null
+}
+
+function Get-AdapterValue([string]$Guid) {
+    # A economia de energia da placa: `Value` vazio e o ajuste ausente. Nada se a placa nao existe mais.
+    foreach ($key in @(Get-ChildItem -LiteralPath $NetworkClass -ErrorAction SilentlyContinue)) {
+        $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        if ($item.NetCfgInstanceId -eq $Guid) { return @{ Value = $item.PnPCapabilities } }
+    }
+    return $null
+}
+
+function Read-PowerRecord([string]$Anchor) {
+    # Os ajustes de energia de antes do UniOver (power-previous.json, na pasta fixa). So numeros e identificadores passam:
+    # parte deles entra no passo de administrador.
+    $record = @{ adapters = @{} }
+    try {
+        $saved = [System.IO.File]::ReadAllText((Join-Path $Anchor 'power-previous.json')) | ConvertFrom-Json
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $entry = $saved.$setting
+            if ([string]$entry.scheme -match '\A[0-9a-fA-F-]{36}\z' -and [string]$entry.seconds -match '\A[0-9]{1,10}\z') {
+                $record[$setting] = @{ scheme = [string]$entry.scheme; seconds = [int64]$entry.seconds }
+            }
+        }
+        foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
+            if ($adapter.Name -match '\A\{[0-9a-fA-F-]{36}\}\z' -and [string]$adapter.Value -match '\A[0-9]{0,9}\z') { $record.adapters[$adapter.Name] = $adapter.Value }
+        }
+    } catch { }
+    return $record
+}
+
+function Get-AdapterRestore([string]$Anchor) {
+    # As placas que continuam como o instalador deixou (24), com o valor de antes, no texto que o passo de administrador le.
+    try {
+        $adapters = (Read-PowerRecord $Anchor).adapters
+        return @($adapters.Keys | Where-Object { (Get-AdapterValue $_).Value -eq 24 } | ForEach-Object { "'$_' = '$($adapters[$_])'" }) -join '; '
+    } catch { return '' }
+}
+
+function Restore-PowerSettings([string]$Anchor, [bool]$AdaptersLeft) {
+    # Devolve os tempos da tomada que continuam como o instalador deixou (0); um valor que a pessoa mudou depois, ou que nao
+    # pode ser lido, fica. As placas voltam em Remove-SystemParts, que pede o administrador. Uma falha aqui vira uma frase (sem
+    # acento: ela tambem aparece na janela final) e a remocao segue.
+    $left = @()
+    try {
+        $record = Read-PowerRecord $Anchor
+        if ($record.Count -eq 1 -and $record.adapters.Count -eq 0) {
+            if ((Get-PowerNow 'standby-timeout-ac').seconds -ne 0) { return '' }
+            return 'O PC continua sem suspender na tomada: o ajuste de antes do UniOver nunca foi guardado. Para mudar, abra Sistema > Energia nos ajustes do Windows.'
+        }
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $old = $record[$setting]
+            if (-not $old) { continue }
+            $now = Get-PowerNow $setting $old.scheme
+            if ($now -and $now.seconds -ne 0) { continue }
+            $name = if ($setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+            $global:LASTEXITCODE = 1
+            if ($now) { try { & $PowerCfg /setacvalueindex $old.scheme SUB_SLEEP $name $old.seconds | Out-Null } catch { } }
+            if ($LASTEXITCODE -ne 0) { $left = @('O tempo para o PC suspender na tomada ficou como o UniOver deixou. Para mudar, abra Sistema > Energia nos ajustes do Windows.') }
+        }
+        try { & $PowerCfg /setactive SCHEME_CURRENT | Out-Null } catch { }
+        if ($AdaptersLeft) { $left += 'A economia de energia da placa de rede continua desligada. Para ligar, abra o Gerenciador de Dispositivos, na aba Gerenciamento de Energia da placa.' }
+        if ($left.Count -eq 0) { Remove-Item -LiteralPath (Join-Path $Anchor 'power-previous.json') -Force -ErrorAction SilentlyContinue }
+    } catch { $left += 'Os ajustes de energia ficaram como o UniOver deixou: ' + $_.Exception.Message }
+    return $left -join ' '
+}
+
+function Remove-SystemParts([switch]$NoPrompt, [string]$Adapters) {
     # O que e do computador sai num unico pedido de administrador: os servicos da presenca e da tela de bloqueio, a regra do
     # canal direto desta conta e a da descoberta da TV. Os servicos e esta ultima ficam enquanto outra conta ainda tiver a sua
-    # regra do canal direto. Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como
-    # tira-los e se e outra conta que os usa. (O mesmo texto no instalador e no desinstalador.)
+    # regra do canal direto. As placas de rede de $Adapters (Get-AdapterRestore) voltam ao valor de antes no mesmo pedido.
+    # Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como tira-los, se e outra
+    # conta que os usa e se alguma placa ficou como estava. (O mesmo texto no instalador e no desinstalador.)
     $shared = 'UniOver-SSDP-In'
     $prefix = 'UniOver-Direct-UDP-In-'
     $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false }
+    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false; AdaptersLeft = [bool]$Adapters }
     $bits = [ordered]@{ UniOverPresence = 1; UniOverDesktop = 2 }
     $installed = { @($bits.Keys | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue }) }
     $services = @(& $installed)
@@ -1397,9 +1474,10 @@ function Remove-SystemParts([switch]$NoPrompt) {
                 if ($script) { $steps[$service] = $script }
             }
         }
-        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0)) {
+        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0 -or $Adapters)) {
             # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1). A
-            # saida 8 diz que ele chegou ao fim; somam-se 1 (presenca), 2 (tela de bloqueio) e 4 (Firewall) do que falhou.
+            # saida 8 diz que ele chegou ao fim; soma-se o que falhou: 1 (presenca), 2 (tela de
+            # bloqueio), 4 (Firewall) e 16 (placa de rede).
             $command = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 $code = 8
@@ -1411,17 +1489,31 @@ foreach ($step in @(__STEPS__)) {
 }
 $rules = @(__RULES__)
 try { if ($rules) { Remove-NetFirewallRule -Name $rules -ErrorAction Stop } } catch { $code += 4 }
+$old = @{ __ADAPTERS__ }
+$missed = 0
+foreach ($key in @(if ($old.Count) { Get-ChildItem -LiteralPath '__CLASS__' -ErrorAction SilentlyContinue })) {
+    $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+    $value = $old[[string]$item.NetCfgInstanceId]
+    if ($null -eq $value -or $item.PnPCapabilities -ne 24) { continue }
+    try {
+        if ($value) { Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value ([int]$value) -Type DWord -ErrorAction Stop }
+        else { Remove-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -ErrorAction Stop }
+    } catch { $missed = 16 }
+}
+$code += $missed
 exit $code
 '@
             $quoted = @($steps.Keys | ForEach-Object { "'" + $bits[$_] + '|' + $steps[$_].Replace("'", "''") + "'" })
             $command = $command.Replace('__STEPS__', ($quoted -join ','))
             $command = $command.Replace('__RULES__', (@($leaving | ForEach-Object { "'$_'" }) -join ','))
+            $command = $command.Replace('__ADAPTERS__', $Adapters).Replace('__CLASS__', $NetworkClass)
             $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
             $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
             $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
             $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
             # Fora da soma (processo encerrado no meio), nada esta provado: conta como falha de tudo.
-            $failed = if ($code -ge 8 -and $code -le 15) { $code - 8 } else { 7 }
+            $failed = if (($code -band (-bnot 23)) -eq 8) { $code - 8 } else { 23 }
+            $result.AdaptersLeft = [bool]($Adapters -and ($failed -band 16))
             foreach ($service in $steps.Keys) {
                 if (-not ($failed -band $bits[$service])) { $gone += $service }
                 else { $result.Lines += "A remocao de $service falhou; o motivo fica no registro dela, em ProgramData\UniOver." }
@@ -1443,6 +1535,10 @@ exit $code
     return $result
 }
 
+# Lidos por Get-PowerNow, Get-AdapterValue e Remove-SystemParts.
+$PowerCfg = [Environment]::SystemDirectory + '\powercfg.exe'
+$NetworkClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+
 if ($Uninstall) {
     # Uma pasta de outra conta nao da nomes nem e alterada: ela so serve para achar os processos e os atalhos que saem.
     if ($existingBase -and -not (Test-OwnFolder $existingBase)) { Set-Layout $anchor }
@@ -1456,8 +1552,10 @@ if ($Uninstall) {
     foreach ($file in @($program, "$program.old", "$program.new")) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
     Cleanup-OldStartupShortcuts -IncludeCurrent
-    $system = Remove-SystemParts
+    $system = Remove-SystemParts -Adapters (Get-AdapterRestore $anchor)
     foreach ($line in $system.Lines) { Write-Host $line }
+    $power = Restore-PowerSettings $anchor $system.AdaptersLeft
+    if ($power) { Write-Host $power }
     Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar nesta conta.'
     $kept = if ($existingBase) { $existingBase } else { $anchor }
     Write-Host "Suas configuracoes e o pareamento ficaram em $kept; apague essa pasta se quiser tirar tudo."
@@ -1518,6 +1616,48 @@ function Confirm-AgentPython([string]$Expected) {
     if ($actual -and $actual -ine $Expected) {
         Write-InstallLog "A regra do canal direto vale para $Expected, mas o agente usa $actual; rode o instalador de novo para corrigir."
     }
+}
+
+function Write-PowerRecord([string]$Anchor, [hashtable]$Record) {
+    $file = Join-Path $Anchor 'power-previous.json'
+    try {
+        if ($Record.Count -eq 1 -and $Record.adapters.Count -eq 0) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+        else { [System.IO.File]::WriteAllText($file, ($Record | ConvertTo-Json -Depth 4)) }
+    }
+    catch { Write-InstallLog ('Ajustes de energia de antes nao guardados: ' + $_.Exception.Message) }
+}
+
+function Save-PowerRecord([string]$Anchor, [string[]]$Grants) {
+    # Antes do pedido de administrador. Um valor que ja e o do instalador nao apaga o guardado por uma instalacao anterior.
+    $record = Read-PowerRecord $Anchor
+    if ($Grants -ccontains 'power-ac') {
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $now = Get-PowerNow $setting
+            if ($now -and $now.seconds -ne 0) { $record[$setting] = $now }
+        }
+    }
+    if ($Grants -ccontains 'network-card-power') {
+        foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
+            $now = Get-AdapterValue ([string]$adapter.InterfaceGuid)
+            if ($now -and $now.Value -ne 24) { $record.adapters[[string]$adapter.InterfaceGuid] = $now.Value }
+        }
+    }
+    Write-PowerRecord $Anchor $record
+}
+
+function Limit-PowerRecord([string]$Anchor) {
+    # Depois do pedido: o que nao ficou com o valor do instalador (recusa ou falha) nao tem o que devolver.
+    $record = Read-PowerRecord $Anchor
+    foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+        if (-not $record[$setting]) { continue }
+        $now = Get-PowerNow $setting $record[$setting].scheme
+        if ($now -and $now.seconds -ne 0) { $record.Remove($setting) }
+    }
+    foreach ($guid in @($record.adapters.Keys)) {
+        $now = Get-AdapterValue $guid
+        if ($now -and $now.Value -ne 24) { $record.adapters.Remove($guid) }
+    }
+    Write-PowerRecord $Anchor $record
 }
 
 function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '') {
@@ -1667,6 +1807,7 @@ exit $failed
     $ended = $true
     if ($Desktop) { try { $ended = $process.WaitForExit($AdministratorWaitSeconds * 1000) } catch { $ended = $false } }
     if (-not $ended) {
+        $script:adminPending = $true
         Write-InstallLog "O passo de administrador nao terminou em $AdministratorWaitSeconds s e segue sozinho; o resultado dele nao foi visto."
         $script:desktopLine = 'O controle na tela de bloqueio ainda nao terminou de ser instalado (pode haver uma janela aberta esperando voce).'
         if (-not $Grants) { return $nothing }
@@ -1990,7 +2131,11 @@ function Invoke-AutomaticInstall {
     }
     $consent = Get-ConsentText $grants ([bool]$desktop)
     if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
+    # O que o passo muda fica guardado antes, para a remocao devolver. Se ele ainda nao terminou, o guardado fica inteiro.
+    Save-PowerRecord $anchor @($grants | ForEach-Object { $_.Id })
+    $script:adminPending = $false
     $system = Set-SystemSettings $agentPython @($grants | ForEach-Object { $_.Id }) $desktop
+    if (-not $script:adminPending) { Limit-PowerRecord $anchor }
 
     # 2. Acha a TV na rede (o agente grava tipo, endereco e identificador no agent.toml) e, na Samsung, pede o "Permitir"
     # na tela da TV. Na Android TV o codigo que a TV mostra e digitado no app do celular: nenhuma janela no PC.

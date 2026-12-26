@@ -97,6 +97,9 @@ $hkcu.CreateSubKey($scratch + '\Uninstall').Dispose()
 if (-not $env:UNIOVER_TEST_NOREG) { $hkcu.CreateSubKey($scratch + '\Uninstall\UniOver').Dispose() }
 $splat['UninstallKeyRoot'] = $scratch + '\Uninstall'
 $splat['StartupApprovedKey'] = $scratch + '\Approved'
+$fake = Join-Path $PSScriptRoot 'powercfg.ps1'
+Set-Content -LiteralPath $fake -Value ($env:UNIOVER_TEST_POWERCFG + "`nexit 1")
+$splat['PowerCfg'] = $fake
 & $env:UNIOVER_TEST_SCRIPT @splat
 $code = $LASTEXITCODE
 $approved = $hkcu.OpenSubKey($scratch + '\Approved')
@@ -313,10 +316,11 @@ function Start-Process {
     $code = & ([scriptblock]::Create(($text -replace '\bexit (\d|\$code)', '$1')))
     [pscustomobject]@{ ExitCode = $code }
 }
-$first = Remove-SystemParts -NoPrompt:([bool]$case.quiet)
+$NetworkClass = 'HKCU:\Software\UniOverUninstallTest-none'
+$first = Remove-SystemParts -NoPrompt:([bool]$case.quiet) -Adapters ([string]$case.adapters)
 if ($case.twice) { [void](Remove-SystemParts) }
 @{ said = ($first.Lines -join ' '); prompts = $script:prompts; services = @($first.Services)
-   command = $first.Command; inUse = [bool]$first.InUse
+   command = $first.Command; inUse = [bool]$first.InUse; adaptersLeft = [bool]$first.AdaptersLeft
    left = (@($script:rules | ForEach-Object { $_.Replace($sid, '<sid>') }) -join ',') } |
     ConvertTo-Json -Compress
 """
@@ -421,6 +425,20 @@ def test_both_services_and_the_rules_leave_with_one_prompt(
         "desktop/install-desktop.ps1 uninstall",
     ]
     assert (result["prompts"], result["left"], result["services"]) == (1, "", [])
+
+
+@REMOVALS
+@pytest.mark.parametrize("answer", ["", "refused", "killed", "quiet"])
+def test_the_network_adapter_shares_the_prompt_of_the_rules(
+    programs: Programs, script: Path, answer: str
+) -> None:
+    adapters = "'{11111111-2222-3333-4444-555555555555}' = '0'"
+    result = programs.remove(
+        script, rules=[SSDP, OWN], answer=answer, quiet=answer == "quiet", adapters=adapters
+    )
+    assert result["prompts"] == (0 if answer == "quiet" else 1)
+    assert result["left"] == (f"{SSDP},{OWN}" if answer else "")
+    assert result["adaptersLeft"] is bool(answer)
 
 
 @REMOVALS

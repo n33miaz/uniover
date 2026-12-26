@@ -282,6 +282,11 @@ def test_the_removal_of_the_installer_runs_after_the_functions_it_needs() -> Non
         "Get-OwnTask",
         "Test-AdministratorsPath",
         "Get-ServiceScript",
+        "Get-PowerNow",
+        "Get-AdapterValue",
+        "Read-PowerRecord",
+        "Get-AdapterRestore",
+        "Restore-PowerSettings",
         "Remove-SystemParts",
     ],
 )

@@ -416,7 +416,7 @@ def test_the_real_install_reregisters_the_task_and_the_takeover_starts_wscript_n
     monkeypatch.setattr(installation, "_is_real_installation", lambda _root: True)
     monkeypatch.setattr(installation, "_register_launcher_task", register)
     monkeypatch.setattr(installation, "_windows_script_host_works", lambda _root: True)
-    monkeypatch.setattr(installation, "_apply_power_settings", lambda _root: None)
+    monkeypatch.setattr(installation, "_apply_power_settings", lambda *_args: None)
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.delenv("UNIOVER_LEGACY_TAKEOVER", raising=False)
 
@@ -690,6 +690,8 @@ def _run_cleanup(
                         "function Unregister-ScheduledTask { param($TaskName) $TaskName }",
                         "$taskName = 'uniover'; $previousTaskName = 'UniOver agente'",
                         "function Remove-SystemParts { @{ Lines = @(); Services = @() } }",
+                        "function Get-AdapterRestore {}",
+                        "function Restore-PowerSettings {}",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
                         "$program = Join-Path $base 'uniover.exe'",
