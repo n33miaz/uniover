@@ -31,8 +31,7 @@ const remotesTitle = (page: Page) =>
 
 async function openPc(page: Page, path: string) {
   await page.goto(path);
-  const title = path === '/pc/mais' ? 'Mais opções' : 'Controles de Apps';
-  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+  await expect(remotesTitle(page)).toBeVisible();
   await expect(status(page)).toHaveText('Conectado');
   await settle(page);
 }
@@ -107,9 +106,14 @@ const CASES: readonly {
 ];
 
 test.describe('Controles', () => {
-  test('a tela Mais opções leva à lista, com o título dos Controles', async ({ page }) => {
-    await openPc(page, '/pc/mais');
-    await page.getByRole('link', { name: 'Controles' }).click();
+  test('o menu Mais opções leva à lista, com o título dos Controles', async ({ page }) => {
+    await page.goto('/pc');
+    await expect(status(page)).toHaveText('Conectado');
+    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Mais opções' })
+      .getByRole('button', { name: 'Controles de Apps' })
+      .click();
     await expect(page).toHaveURL(/\/pc\/controles$/);
     await expect(page.locator('a.ui-row')).toHaveText(CASES.map((item) => item.name));
     await expect(remotesTitle(page)).toBeVisible();

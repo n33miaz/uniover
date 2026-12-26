@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcArmedPills } from './armed-pills';
+import { PcIcon } from './pc-icon';
 import { PcShortcutGrid } from './shortcut-grid';
 
 /**
  * O que a aba Atalhos e a folha do ⚡ mostram igual: o título, as teclas armadas, o lápis (tocar fixa ou solta, em vez de
- * enviar) e a grade. Na folha o cabeçalho gruda no topo e traz o X.
+ * enviar), a grade e a linha que leva à Mídia. Na folha o cabeçalho gruda no topo e traz o X.
  */
 @Component({
   selector: 'app-pc-shortcut-panel',
-  imports: [PcArmedPills, PcShortcutGrid, PressFx],
+  imports: [PcArmedPills, PcIcon, PcShortcutGrid, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="head" [class.sticky]="closable()">
@@ -52,6 +53,13 @@ import { PcShortcutGrid } from './shortcut-grid';
       }
     </header>
     <app-pc-shortcut-grid [editing]="editing()" (began)="dismissed.emit()" />
+    <button type="button" class="media ui-row" (click)="media.emit()">
+      <app-pc-icon name="media" />
+      <span class="ui-row-text ui-row-title" i18n="@@pc.sc.media"
+        >Vídeo e slides ficam em Mídia</span
+      >
+      <app-pc-icon class="chevron" name="right" />
+    </button>
   `,
   styleUrls: ['./press-light.css', './shortcut-sheet.css', './shortcut-panel.css'],
 })
@@ -60,5 +68,7 @@ export class PcShortcutPanel {
   readonly closable = input(false);
   /** O X, ou um atalho que continua depois do toque e precisa da tela livre (o "Trocar Janela" segurou o Alt). */
   readonly dismissed = output<void>();
+  /** A linha de Mídia: quem tem o painel sabe se ela é uma página ou uma folha por cima. */
+  readonly media = output<void>();
   protected readonly editing = signal(false);
 }

@@ -25,7 +25,7 @@ let nextFold = 0;
   imports: [NgTemplateOutlet, PcIcon, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h3 class="title">
+    <h3 class="title" [attr.aria-level]="level()">
       <button
         type="button"
         class="head"
@@ -43,7 +43,9 @@ let nextFold = 0;
     </h3>
     @if (open()) {
       <div #body class="ui-collapse" [id]="id" [animate.leave]="'leaving'">
-        <div class="ui-collapse-inner"><ng-container [ngTemplateOutlet]="content()" /></div>
+        <div class="ui-collapse-inner">
+          <div class="body"><ng-container [ngTemplateOutlet]="content()" /></div>
+        </div>
       </div>
     }
   `,
@@ -54,6 +56,8 @@ export class PcFold {
   readonly icon = input.required<string>();
   readonly count = input.required<number>();
   readonly open = input(false);
+  /** O nível do título, conforme o que vem antes dele na tela. */
+  readonly level = input(3);
   readonly toggled = output<void>();
 
   protected readonly id = `pc-fold-${nextFold++}`;

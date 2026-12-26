@@ -17,7 +17,7 @@ import { LONG_PRESS_MS } from '../input/pad-gesture';
 import { PcTile } from './pc-tile';
 import { remoteButtonIcon } from './remote-icons';
 import { holdHint, needsUpdateHint, remoteButtonLabel, remoteNotInFront } from './remote-labels';
-import { PcTransport } from './transport';
+import { PcTransport, type TransportAction, type TransportKey } from './transport';
 
 /**
  * O painel de um controle por programa: a barra de endereço (só o navegador), os três botões grandes (quando o programa os
@@ -66,17 +66,8 @@ import { PcTransport } from './transport';
       </form>
     }
 
-    @if (remote().transport; as transport) {
-      <app-pc-transport
-        [kind]="transport.kind"
-        [disabled]="input.held() || !canUse(transport.toggle)"
-        [previousLabel]="label(transport.previous)"
-        [toggleLabel]="label(transport.toggle)"
-        [nextLabel]="label(transport.next)"
-        (previous)="send(transport.previous)"
-        (playPause)="send(transport.toggle)"
-        (next)="send(transport.next)"
-      />
+    @if (transport(); as keys) {
+      <app-pc-transport [keys]="keys" />
     }
 
     <div class="grid" [class.digits]="remote().id === 'teclado-numerico'">
@@ -153,6 +144,25 @@ export class PcRemotePad {
   protected readonly canPressKeys = computed(
     () => this.store.canSend() && !this.input.held() && this.guarded(),
   );
+
+  /** Os três botões grandes: a faixa ou o salto de 10 segundos, conforme o programa. */
+  protected readonly transport = computed<readonly TransportKey[] | null>(() => {
+    const transport = this.remote().transport;
+    if (!transport) return null;
+    const disabled = this.input.held() || !this.canUse(transport.toggle);
+    const key = (action: TransportAction, button: RemoteButton): TransportKey => ({
+      action,
+      label: this.label(button),
+      disabled,
+      press: () => this.send(button),
+    });
+    const seek = transport.kind === 'seek';
+    return [
+      key(seek ? 'back' : 'previous', transport.previous),
+      key('toggle', transport.toggle),
+      key(seek ? 'forward' : 'next', transport.next),
+    ];
+  });
 
   constructor() {
     // A falha de uma tecla ou do texto (pela fila de entrada) vira a linha de aviso: o caso comum é outro programa na frente.

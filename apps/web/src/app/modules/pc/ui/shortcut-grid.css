@@ -24,70 +24,11 @@
 .cells.pinned {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-/* Dentro de um grupo: sem contorno, sobre o fundo dele. O respiro também guarda o contorno do foco, que a faixa cortaria. */
-.cells:not(.pinned) {
-  padding: var(--space-1) var(--space-3) var(--space-3);
-}
 @media (min-width: 600px) {
   .cells:not(.pinned) {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
-.cells:not(.pinned) .cell {
-  --tile-name: var(--fs-label);
-  --tile-lines: 3;
-  min-height: 76px;
-  padding-inline: 2px;
-}
-.cells:not(.pinned) .cell:not(.on) {
-  border-color: transparent;
-}
-
-/* "Ir ao slide": o número e o botão, numa linha. */
-.goto {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.goto-label {
-  flex: 1;
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-.goto-input {
-  width: 5.5rem;
-  min-height: var(--key);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font: inherit;
-  font-size: 1rem;
-  text-align: center;
-}
-.goto-go {
-  min-width: 64px;
-  min-height: var(--key);
-  border: 1px solid var(--a-accent);
-  border-radius: var(--radius);
-  background: var(--a-accent);
-  color: var(--a-on-accent, #fff);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.goto-go:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.goto-input:focus-visible,
-.goto-go:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
-
 .note {
   margin: 0;
   color: var(--a-bad);

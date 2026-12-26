@@ -9,7 +9,7 @@ import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from '.
 // The API is mocked by the Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 664 } });
 
-const SUB_PAGES = ['/pc/mais', '/pc/controles', '/pc/energia', '/pc/area-de-transferencia'];
+const SUB_PAGES = ['/pc/controles', '/pc/area-de-transferencia', '/pc/midia'];
 const TIMEOUT = { status: 504, kind: 'agent-timeout' };
 
 let pc: PcMock;
@@ -155,7 +155,7 @@ test('the content of every page starts at the same height', async ({ page }) => 
       .locator('app-pc-page router-outlet + * button, app-pc-page router-outlet + * a')
       .first()
       .evaluate((node) => {
-        const first = node.closest('ul, .ui-card') ?? node;
+        const first = node.closest('ul, .ui-card, .modes') ?? node;
         return Math.round(first.getBoundingClientRect().top);
       });
   }
@@ -163,27 +163,31 @@ test('the content of every page starts at the same height', async ({ page }) => 
 });
 
 test('a page of the control waits with the shape of its rows, in their place', async ({ page }) => {
-  const boxOf = (locator: Locator) =>
-    locator.evaluate((node) => {
-      const { x, y, width, height } = node.getBoundingClientRect();
-      return [x, y, width, height].map(Math.round);
-    });
+  // The waiting shape has four rows; a page may have more, in the same places.
+  const rowsOf = (group: Locator) =>
+    group.locator('> *').evaluateAll((rows) =>
+      rows.slice(0, 4).map((row) => {
+        const { x, y, width, height } = row.getBoundingClientRect();
+        return [x, y, width, height].map(Math.round);
+      }),
+    );
   let answer!: () => void;
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/api/v1/pc/status**', async (route) => {
     await held;
     await route.fallback();
   });
-  await page.goto('/pc/mais');
+  await page.goto('/pc/controles');
   const wait = page.locator('app-pc-loading');
   await expect(wait).toBeVisible();
   await expect(wait.locator('.pad')).toHaveCount(0);
-  const waiting = await boxOf(wait.locator('.ui-group'));
+  const waiting = await rowsOf(wait.locator('.ui-group'));
+  expect(waiting).toHaveLength(4);
   answer();
-  const list = page.locator('app-pc-more-page .ui-group');
+  const list = page.locator('app-pc-remotes-page .ui-group');
   await expect(list).toBeVisible();
   await settle(page);
-  expect(waiting).toEqual(await boxOf(list));
+  expect(waiting).toEqual(await rowsOf(list));
 });
 
 for (const [name, available, main] of [
@@ -194,7 +198,7 @@ for (const [name, available, main] of [
     page,
   }) => {
     pc.status = { available, online: false, apps: [] };
-    await page.goto('/pc/mais');
+    await page.goto('/pc/controles');
     await expect(page.locator('app-pc-page .empty h2')).toBeVisible();
     await expect(page.locator('app-pc-page .ui-btn.primary')).toHaveText([...main]);
     // The title says it on the page; the word of the state is for the screen reader.

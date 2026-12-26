@@ -9,7 +9,7 @@ import { remoteName } from '../ui/remote-labels';
 import { PcRemotePad } from '../ui/remote-pad';
 
 /**
- * Controles: a lista de programas (uma linha larga por programa, como a tela Mais), e cada um abre o próprio painel em
+ * Controles: a lista de programas (uma linha larga por programa), e cada um abre o próprio painel em
  * `/pc/controles/<id>`. O que precisa da `pc.key.v2` (o teclado numérico) só entra na lista de um PC que a declarou.
  */
 @Component({

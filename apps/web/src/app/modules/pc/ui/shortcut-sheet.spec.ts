@@ -114,6 +114,15 @@ describe('PcShortcutSheet', () => {
     expect(closed).toBe(1);
   });
 
+  it('the row of Media closes it and then asks for Media', () => {
+    const told: string[] = [];
+    fixture.componentInstance.closed.subscribe(() => told.push('closed'));
+    fixture.componentInstance.media.subscribe(() => told.push('media'));
+    root.querySelector<HTMLButtonElement>('.media')!.click();
+    expect(told).toEqual(['closed', 'media']);
+    expect(root.querySelector('dialog')!.open).toBe(false);
+  });
+
   it('the X closes it', () => {
     let closed = 0;
     fixture.componentInstance.closed.subscribe(() => closed++);

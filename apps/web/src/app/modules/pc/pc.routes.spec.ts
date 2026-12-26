@@ -133,6 +133,25 @@ describe('PC entry route', () => {
     );
   });
 
+  it.each(['/pc/mais', '/pc/mais?x=1'])('the old address %s leads to the remote', async (old) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'pc', children: PC_ROUTES }]),
+        { provide: PcStore, useValue: createFakePcStore() },
+      ],
+    });
+    await (await RouterTestingHarness.create()).navigateByUrl(old);
+    expect(TestBed.inject(Router).url.split('?')[0]).toBe('/pc');
+  });
+
+  it('the address of the power window keeps its own title, under the app header', () => {
+    const energia = PC_ROUTES[0].children!.find((route) => route.path === 'energia')!;
+    expect(energia.data).toEqual({
+      title: 'Energia do PC',
+      back: { link: '/pc', label: 'Voltar ao controle' },
+    });
+  });
+
   it('draws its own header and has no tab bar, like the TV; sub-pages get the app header back', () => {
     expect(PC_ROUTES[0].data).toEqual({ title: '' });
     expect(PC_ROUTES[0].resolve).toBeUndefined();

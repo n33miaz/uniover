@@ -9,3 +9,14 @@
   padding: 0;
   background: none;
 }
+.media {
+  border-radius: var(--radius);
+}
+.media:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: -3px;
+}
+.chevron {
+  --pc-icon: 20px;
+  color: var(--a-ink3);
+}

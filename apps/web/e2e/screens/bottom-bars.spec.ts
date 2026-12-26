@@ -218,7 +218,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
       ['/pc/teclado', 'PC'],
       ['/pc/midia', 'Mídia'],
       ['/pc/energia', 'Energia do PC'],
-      ['/pc/mais', 'Mais opções'],
+      ['/pc/controles', 'Controles de Apps'],
     ] as const;
     for (const [path, title] of pages) {
       await page.goto(path);

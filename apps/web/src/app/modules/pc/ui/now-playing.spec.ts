@@ -126,6 +126,36 @@ describe('PcNowPlayingPanel', () => {
     expect(root.querySelector('h2')?.textContent?.trim()).toBe('Pausado');
   });
 
+  it('a new track comes in from the side it was asked from; the first one just shows', async () => {
+    const text = () => root.querySelector('.track')!;
+    create();
+    await flush();
+    expect(text().className).toBe('track');
+    const first = text();
+
+    // The same track again: nothing moves.
+    vi.advanceTimersByTime(NOW_PLAYING_POLL_MS);
+    await flush();
+    expect(text()).toBe(first);
+
+    store.nowPlaying.mockResolvedValue({ ...TRACK, title: 'Garota de Ipanema' });
+    vi.advanceTimersByTime(NOW_PLAYING_POLL_MS);
+    await flush();
+    expect(text()).not.toBe(first);
+    expect(text().className).toBe('track forward');
+
+    store.nowPlaying.mockResolvedValue(TRACK);
+    fixture.componentInstance.refreshSoon(true);
+    vi.advanceTimersByTime(NOW_PLAYING_AFTER_KEY_MS);
+    await flush();
+    expect(text().className).toBe('track back');
+
+    store.nowPlaying.mockResolvedValue({ ...TRACK, title: 'Garota de Ipanema' });
+    vi.advanceTimersByTime(NOW_PLAYING_POLL_MS);
+    await flush();
+    expect(text().className).toBe('track forward');
+  });
+
   it('keeps the last track when a read fails, instead of blanking it', async () => {
     create();
     await flush();

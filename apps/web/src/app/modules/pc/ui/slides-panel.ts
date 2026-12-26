@@ -53,7 +53,7 @@ export const SWIPE_CLICK_MS = 500;
       </button>
     </div>
     <app-pc-shortcut-cells [ids]="['slides-start', 'slides-here', 'slides-end']" />
-    <app-pc-shortcut-cells [ids]="['slides-black', 'slides-white']" [columns]="2" />
+    <app-pc-shortcut-cells [ids]="['slides-black', 'slides-white']" [row]="true" />
     <app-pc-slide-goto />
     <app-pc-slide-timer />
   `,

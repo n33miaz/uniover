@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  computed,
   effect,
   inject,
   signal,
@@ -9,24 +10,24 @@ import {
 } from '@angular/core';
 import { PcStore } from '../data/pc-store';
 import { tick } from '../input/haptics';
-import { MAX_STEPS_AFTER_RELEASE, VolumeDrag } from '../input/volume-drag';
+import { MAX_STEPS_AFTER_RELEASE, PX_PER_VOLUME_STEP, VolumeDrag } from '../input/volume-drag';
+import { remoteButtonIcon } from './remote-icons';
 
 /** Segurar o volume repete: espera um pouco antes da primeira repetição e depois segue neste ritmo. */
 const REPEAT_AFTER_MS = 420;
 const REPEAT_EVERY_MS = 190;
 /** Passos do volume sem resposta que a repetição tolera (com a rede lenta, o pedido seguinte não espera o anterior). */
 const MAX_VOLUME_IN_FLIGHT = 3;
-/** O quanto o botão do arrasto pode sair do centro, como fração da meia largura (o resto do arrasto vale, só o desenho para). */
+/** O quanto a palavra pode sair do centro, como fração da meia largura (o resto do arrasto vale, só o desenho para). */
 const THUMB_REACH = 0.5;
 
 type VolumeAction = 'VOLUME_UP' | 'VOLUME_DOWN';
 
 /**
- * O volume do PC, em passos relativos: menos, uma faixa de arrastar e mais. Segurar os botões repete (já existia); arrastar
- * a faixa para os lados sobe e desce o volume continuamente, no ritmo do dedo, e o botão volta ao meio ao soltar. A faixa
- * não mostra nível nenhum: ela é relativa, e quem diz em que volume o PC está é o controle de nível (`app-pc-volume-level`), que só aparece com um PC que avisa o volume. Os botões seguem sendo o
- * caminho do teclado e do leitor de tela (a faixa é só de toque). Tudo sai por `sendMedia`, o mesmo caminho dos outros
- * comandos de mídia.
+ * O volume do PC: o mudo e uma barra só. Com um PC que avisa o volume, a barra se enche até o nível, e tocar ou arrastar pede o
+ * nível debaixo do dedo (`setVolume`); por baixo há uma faixa nativa, para o teclado e o leitor de tela. Sem leitura não há
+ * nível nem número: arrastar vira passos relativos, no ritmo do dedo, e a palavra volta ao meio ao soltar. Menos e mais mandam
+ * sempre a tecla de volume, e segurar repete. Os passos e o mudo saem por `sendMedia`, como os outros comandos de mídia.
  */
 @Component({
   selector: 'app-pc-volume',
@@ -34,68 +35,105 @@ type VolumeAction = 'VOLUME_UP' | 'VOLUME_DOWN';
   template: `
     <button
       type="button"
-      class="vol"
-      aria-label="Diminuir o volume"
-      i18n-aria-label="@@pc.media.volume-down"
+      class="key mute"
+      aria-label="Mudo"
+      i18n-aria-label="@@pc.media.mute"
+      [attr.aria-pressed]="volume()?.muted"
       [disabled]="!store.canSend()"
-      (pointerdown)="hold('VOLUME_DOWN', $event)"
-      (pointerup)="release()"
-      (pointercancel)="release()"
-      (lostpointercapture)="release()"
-      (pointerleave)="release()"
-      (click)="$event.detail === 0 && press('VOLUME_DOWN')"
-      (contextmenu)="$event.preventDefault()"
+      (click)="press('MUTE')"
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path [attr.d]="'M4 10v4h3.5L12 18V6L7.5 10zM16 9.5a4 4 0 0 1 0 5'" />
-      </svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="muteIcon" /></svg>
     </button>
-
     <div
-      class="strip"
-      aria-hidden="true"
+      class="bar"
       [class.dragging]="dragging()"
-      [class.off]="!store.canSend()"
-      (pointerdown)="begin($event)"
-      (pointermove)="move($event)"
-      (pointerup)="end($event)"
-      (pointercancel)="end($event)"
-      (lostpointercapture)="end($event)"
-      (pointerleave)="leave($event)"
-      (contextmenu)="$event.preventDefault()"
+      [class.muted]="volume()?.muted"
+      [style.--level]="level()"
     >
-      <svg class="hint left" viewBox="0 0 24 24"><path [attr.d]="'M14 7l-5 5 5 5'" /></svg>
-      <svg class="hint right" viewBox="0 0 24 24"><path [attr.d]="'M10 7l5 5-5 5'" /></svg>
-      <span class="thumb" [style.transform]="'translateX(' + offset() + 'px)'"></span>
-    </div>
-
-    <button
-      type="button"
-      class="vol"
-      aria-label="Aumentar o volume"
-      i18n-aria-label="@@pc.media.volume-up"
-      [disabled]="!store.canSend()"
-      (pointerdown)="hold('VOLUME_UP', $event)"
-      (pointerup)="release()"
-      (pointercancel)="release()"
-      (lostpointercapture)="release()"
-      (pointerleave)="release()"
-      (click)="$event.detail === 0 && press('VOLUME_UP')"
-      (contextmenu)="$event.preventDefault()"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          [attr.d]="'M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'"
+      <button
+        type="button"
+        class="key"
+        aria-label="Diminuir o volume"
+        i18n-aria-label="@@pc.media.volume-down"
+        [disabled]="!store.canSend()"
+        (pointerdown)="hold('VOLUME_DOWN', $event)"
+        (pointerup)="release()"
+        (pointercancel)="release()"
+        (lostpointercapture)="release()"
+        (pointerleave)="release()"
+        (click)="$event.detail === 0 && press('VOLUME_DOWN')"
+        (contextmenu)="$event.preventDefault()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="'M6 12h12'" /></svg>
+      </button>
+      @if (volume(); as now) {
+        <input
+          type="range"
+          class="range"
+          min="0"
+          max="100"
+          aria-label="Volume"
+          i18n-aria-label="@@pc.volume.level-name"
+          [attr.aria-valuetext]="text()"
+          [value]="now.level"
+          [disabled]="!store.canSend()"
+          (input)="ask($any($event.target).valueAsNumber)"
         />
-      </svg>
-    </button>
+      }
+      <output class="value" [style.transform]="'translateX(' + offset() + 'px)'">{{
+        text()
+      }}</output>
+      <div
+        class="strip"
+        aria-hidden="true"
+        [class.dragging]="dragging()"
+        [class.off]="!store.canSend()"
+        (pointerdown)="begin($event)"
+        (pointermove)="move($event)"
+        (pointerup)="end($event)"
+        (pointercancel)="end($event)"
+        (lostpointercapture)="end($event)"
+        (pointerleave)="leave($event)"
+        (contextmenu)="$event.preventDefault()"
+      ></div>
+      <button
+        type="button"
+        class="key"
+        aria-label="Aumentar o volume"
+        i18n-aria-label="@@pc.media.volume-up"
+        [disabled]="!store.canSend()"
+        (pointerdown)="hold('VOLUME_UP', $event)"
+        (pointerup)="release()"
+        (pointercancel)="release()"
+        (lostpointercapture)="release()"
+        (pointerleave)="release()"
+        (click)="$event.detail === 0 && press('VOLUME_UP')"
+        (contextmenu)="$event.preventDefault()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="'M6 12h12M12 6v12'" /></svg>
+      </button>
+    </div>
   `,
   styleUrl: './volume.css',
 })
 export class PcVolume {
   protected readonly store = inject(PcStore);
+  protected readonly muteIcon = remoteButtonIcon('mute');
+  /** O que o PC avisou; `null` sem leitura, ou num PC que não avisa: a tela não inventa um nível. */
+  protected readonly volume = this.store.volume;
+  protected readonly level = computed(() => {
+    const now = this.volume();
+    return now && now.level / 100;
+  });
+  protected readonly text = computed(() => {
+    const now = this.volume();
+    if (now === null) return $localize`:@@pc.volume.level-name:Volume`;
+    return now.muted
+      ? $localize`:@@pc.volume.level-muted:${now.level}:level:% · mudo`
+      : `${now.level}%`;
+  });
   protected readonly dragging = signal(false);
-  /** O quanto o botão do arrasto está fora do meio, em pixels (só o desenho). */
+  /** O quanto a palavra está fora do meio enquanto o arrasto é relativo, em pixels (só o desenho). */
   protected readonly offset = signal(0);
 
   private startTimer: number | null = null;
@@ -106,6 +144,10 @@ export class PcVolume {
   private readonly drag = new VolumeDrag();
   private pointerId: number | null = null;
   private lastX = 0;
+  /** O arrasto pede níveis, e esta é a barra que os mede; `null` no arrasto em passos. Vale do começo ao fim do toque. */
+  private scale: DOMRect | null = null;
+  /** O dedo já andou: antes disso pode ser só a página rolando, ou um toque. */
+  private moved = false;
   private reach = 0;
   /** Há um pedido do arrasto em voo: o seguinte só sai quando ele volta (um por vez, na ordem). */
   private sending = false;
@@ -152,7 +194,7 @@ export class PcVolume {
     this.offset.set(0);
   }
 
-  protected press(action: VolumeAction): void {
+  protected press(action: VolumeAction | 'MUTE'): void {
     tick();
     void this.store.sendMedia(action);
   }
@@ -180,6 +222,8 @@ export class PcVolume {
     const strip = event.currentTarget as HTMLElement;
     this.pointerId = event.pointerId;
     this.lastX = event.clientX;
+    this.scale = this.volume() && strip.parentElement!.getBoundingClientRect();
+    this.moved = false;
     this.reach = (strip.getBoundingClientRect().width / 2) * THUMB_REACH;
     this.drag.reset();
     this.offset.set(0);
@@ -196,6 +240,11 @@ export class PcVolume {
   protected move(event: PointerEvent): void {
     if (event.pointerId !== this.pointerId) return;
     const dx = event.clientX - this.lastX;
+    if (this.scale) {
+      this.moved ||= Math.abs(dx) >= PX_PER_VOLUME_STEP;
+      if (this.moved) this.askAt(event.clientX, this.scale);
+      return;
+    }
     this.lastX = event.clientX;
     this.offset.set(Math.max(-this.reach, Math.min(this.reach, this.offset() + dx)));
     this.drag.move(dx);
@@ -208,7 +257,7 @@ export class PcVolume {
   }
 
   /**
-   * O dedo saiu: o botão volta ao meio e o que já foi andado ainda sai, mas só um pouco (`MAX_STEPS_AFTER_RELEASE`): a rede
+   * O dedo saiu: um toque parado pede o nível daquele ponto. Nos passos, a palavra volta ao meio e o que já foi andado ainda sai, mas só um pouco (`MAX_STEPS_AFTER_RELEASE`): a rede
    * lenta não pode seguir mexendo no volume muito depois de soltar. Nenhum pedido novo nasce depois disto.
    */
   protected end(event: PointerEvent): void {
@@ -217,8 +266,21 @@ export class PcVolume {
     this.captured = false;
     this.dragging.set(false);
     this.offset.set(0);
+    if (this.scale && !this.moved && event.type === 'pointerup') {
+      this.askAt(event.clientX, this.scale);
+    }
     this.drag.limit(MAX_STEPS_AFTER_RELEASE);
     this.flush();
+  }
+
+  /** Pede o nível debaixo do dedo: a ponta esquerda da barra é 0 e a direita, 100. */
+  private askAt(x: number, bar: DOMRect): void {
+    this.ask(Math.round(Math.max(0, Math.min(1, (x - bar.left) / bar.width)) * 100));
+  }
+
+  /** O pedido em voo é um só e o mais novo ganha (`PcStoreVolume`). */
+  protected ask(level: number): void {
+    if (level !== this.volume()?.level) void this.store.setVolume({ level });
   }
 
   /** Manda o próximo grupo de passos se não há pedido em voo; ao voltar, segue com o que juntou nesse meio tempo. */

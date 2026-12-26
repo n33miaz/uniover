@@ -8,42 +8,46 @@ import {
   viewChild,
 } from '@angular/core';
 import { PcInput } from '../data/pc-input';
+import { PcPrefs } from '../data/pc-prefs';
+import { shortcutById } from '../data/pc-shortcuts';
 import { PcStore } from '../data/pc-store';
 import type { PcMediaAction } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { PcFavorites } from '../ui/favorites';
 import { PcNowPlayingPanel } from '../ui/now-playing';
+import { PcFold } from '../ui/pc-fold';
+import { PC_ICON_PATHS } from '../ui/pc-icon';
 import { PcTile } from '../ui/pc-tile';
 import { remoteButtonIcon } from '../ui/remote-icons';
+import { PcShortcutCells } from '../ui/shortcut-cells';
 import { PcSlidesPanel } from '../ui/slides-panel';
-import { PcTransport } from '../ui/transport';
-import { PcVideoPanel } from '../ui/video-panel';
+import { PcTransport, type TransportKey } from '../ui/transport';
 import { PcVolume } from '../ui/volume';
-import { PcVolumeLevelControl } from '../ui/volume-level';
 
-/** Os três modos da tela, na ordem em que aparecem. */
-export type MediaMode = 'music' | 'video' | 'slides';
-const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
+/** Os dois modos da tela, na ordem em que aparecem. */
+export type MediaMode = 'play' | 'slides';
+const MODES: readonly MediaMode[] = ['play', 'slides'];
 
 /**
- * Mídia do PC, com três modos numa linha só: Música (faixa anterior e seguinte, tocar e pausar), Vídeo (saltos de 10
- * segundos, tela cheia, legendas) e Slides (anterior e próximo ocupando a tela, iniciar, ir ao slide, cronômetro). Música e
- * Vídeo dividem o volume (relativo: arrastar, ou os botões, que repetem segurando), o mudo e o parar. Embaixo, nos três, os
- * favoritos que o próprio PC deixa abrir. Os comandos de mídia saem por `sendMedia` e as teclas pela fila de entrada
- * compartilhada: os dois pelo mesmo `PcApi`, então o canal direto e a nuvem valem para tudo. Na Música e no
- * Vídeo, em cima, o "Tocando agora" do Windows do PC, para um PC que o declara; na Música, o botão do meio segue essa leitura.
+ * Mídia do PC, com dois modos numa linha só. Tocar é um cartão com o "Tocando agora" do Windows (para um PC que o declara) e
+ * faixa, 10 segundos e tocar numa fileira; embaixo, a barra do volume e, num grupo que abre ao toque, o resto do vídeo. Slides
+ * tem anterior e próximo ocupando a tela, iniciar, ir ao slide e o cronômetro. No fim, nos dois, os favoritos que o próprio PC
+ * deixa abrir.
+ *
+ * Faixa, tocar, parar e volume saem por `sendMedia` e valem para o programa que toca. As outras são teclas do catálogo de
+ * atalhos, que o player só escuta com o foco: até o primeiro toque numa delas há um aviso de uma linha, que não volta.
  */
 @Component({
   selector: 'app-pc-media-page',
   imports: [
     PcFavorites,
+    PcFold,
     PcNowPlayingPanel,
+    PcShortcutCells,
     PcSlidesPanel,
     PcTile,
     PcTransport,
-    PcVideoPanel,
     PcVolume,
-    PcVolumeLevelControl,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -58,7 +62,7 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
           [attr.aria-selected]="mode() === item.id"
           [attr.aria-controls]="mode() === item.id ? 'pc-mode-panel' : null"
           [attr.tabindex]="mode() === item.id ? 0 : -1"
-          (click)="select(item.id)"
+          (click)="mode.set(item.id)"
           (keydown)="onKey($event)"
         >
           {{ item.label }}
@@ -73,62 +77,41 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
       [class.grow]="mode() === 'slides'"
       [attr.aria-labelledby]="'pc-mode-' + mode()"
     >
-      @if (mode() !== 'slides') {
-        <app-pc-now-playing />
-      }
-      @switch (mode()) {
-        @case ('music') {
-          <app-pc-transport
-            previousLabel="Faixa anterior"
-            i18n-previousLabel="@@pc.media.previous"
-            [playing]="playing() === true"
-            [toggleLabel]="toggleLabel()"
-            nextLabel="Próxima faixa"
-            i18n-nextLabel="@@pc.media.next"
-            (previous)="press('PREVIOUS')"
-            (playPause)="press('PLAY_PAUSE')"
-            (next)="press('NEXT')"
-          />
-        }
-        @case ('video') {
-          <app-pc-video-panel />
-        }
-        @case ('slides') {
-          <app-pc-slides-panel />
-        }
-      }
-
-      @if (mode() !== 'slides') {
-        @if (store.supportsVolume()) {
-          <app-pc-volume-level />
-        }
-        <app-pc-volume />
-        <div class="extras">
-          <button
-            type="button"
-            app-pc-tile
-            [variant]="'row'"
-            [icon]="muteIcon"
-            [attr.data-action]="'mute'"
-            [disabled]="!store.canSend()"
-            (click)="press('MUTE')"
-            i18n="@@pc.media.mute"
-          >
-            Mudo
-          </button>
-          <button
-            type="button"
-            app-pc-tile
-            [variant]="'row'"
-            [icon]="'M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z'"
-            [attr.data-action]="'stop'"
-            [disabled]="!store.canSend()"
-            (click)="press('STOP')"
-            i18n="@@pc.media.stop"
-          >
-            Parar
-          </button>
+      @if (mode() === 'slides') {
+        <app-pc-slides-panel />
+      } @else {
+        <div class="card">
+          <app-pc-now-playing />
+          <app-pc-transport [keys]="keys()" [playing]="playing() === true" />
+          @if (!prefs.videoHintSeen()) {
+            <p class="hint" i18n="@@pc.video.hint">O player precisa estar em foco.</p>
+          }
         </div>
+        <app-pc-volume />
+        <app-pc-fold
+          heading="Mais controles do vídeo"
+          i18n-heading="@@pc.media.more"
+          [icon]="moreIcon"
+          [level]="2"
+          [count]="extras.length + 1"
+          [open]="more()"
+          (toggled)="more.set(!more())"
+        >
+          <ng-template>
+            <app-pc-shortcut-cells [ids]="extras" (used)="seen()">
+              <button
+                type="button"
+                app-pc-tile
+                [icon]="stopIcon"
+                [disabled]="!store.canSend()"
+                (click)="press('STOP')"
+                i18n="@@pc.media.stop"
+              >
+                Parar
+              </button>
+            </app-pc-shortcut-cells>
+          </ng-template>
+        </app-pc-fold>
       }
     </div>
 
@@ -138,20 +121,28 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
 })
 export class MediaPage {
   protected readonly store = inject(PcStore);
+  protected readonly prefs = inject(PcPrefs);
   private readonly input = inject(PcInput);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly modes: readonly { readonly id: MediaMode; readonly label: string }[] = [
-    { id: 'music', label: $localize`:@@pc.media.mode.music:Música` },
-    { id: 'video', label: $localize`:@@pc.media.mode.video:Vídeo` },
+    { id: 'play', label: $localize`:@@pc.media.mode.play:Tocar` },
     { id: 'slides', label: $localize`:@@pc.media.mode.slides:Slides` },
   ];
-  protected readonly muteIcon = remoteButtonIcon('mute');
-  protected readonly mode = signal<MediaMode>('music');
-
-  protected select(mode: MediaMode): void {
-    this.mode.set(mode);
-  }
+  protected readonly moreIcon = PC_ICON_PATHS.options;
+  protected readonly stopIcon = remoteButtonIcon('stop');
+  protected readonly extras: readonly string[] = [
+    'video-back-5',
+    'video-forward-5',
+    'video-fullscreen',
+    'video-subtitles',
+    'video-volume-down',
+    'video-volume-up',
+    'video-mute',
+    'play-pause',
+  ];
+  protected readonly mode = signal<MediaMode>('play');
+  protected readonly more = signal(false);
 
   /** As setas trocam de modo (e levam o foco junto), como numa lista de abas. */
   protected onKey(event: KeyboardEvent): void {
@@ -168,25 +159,52 @@ export class MediaPage {
   private readonly nowPlaying = viewChild(PcNowPlayingPanel);
   protected readonly playing = computed(() => this.nowPlaying()?.isPlaying() ?? null);
   /** O nome do botão do meio diz o que o toque faz; sem saber se toca, diz as duas coisas. */
-  protected readonly toggleLabel = computed(() => {
+  private readonly toggleLabel = computed(() => {
     const playing = this.playing();
     if (playing === null) return $localize`:@@pc.media.play-pause:Tocar ou pausar`;
     return playing ? $localize`:@@pc.media.pause:Pausar` : $localize`:@@pc.media.play:Tocar`;
   });
+  protected readonly keys = computed<readonly TransportKey[]>(() => [
+    {
+      action: 'previous',
+      label: $localize`:@@pc.media.previous:Faixa anterior`,
+      press: () => this.press('PREVIOUS'),
+    },
+    {
+      action: 'back',
+      label: $localize`:@@pc.video.back-10:Voltar 10 segundos`,
+      disabled: this.input.held(),
+      press: () => this.jump('video-back-10'),
+    },
+    { action: 'toggle', label: this.toggleLabel(), press: () => this.press('PLAY_PAUSE') },
+    {
+      action: 'forward',
+      label: $localize`:@@pc.video.forward-10:Avançar 10 segundos`,
+      disabled: this.input.held(),
+      press: () => this.jump('video-forward-10'),
+    },
+    {
+      action: 'next',
+      label: $localize`:@@pc.media.next:Próxima faixa`,
+      press: () => this.press('NEXT'),
+    },
+  ]);
 
+  /** A tecla do catálogo e nada mais: as teclas armadas na tela do mouse não valem aqui. */
+  private jump(id: 'video-back-10' | 'video-forward-10'): void {
+    const action = shortcutById(id)?.action;
+    if (action?.kind === 'keys' && this.input.plain(action.key, action.modifiers)) this.seen();
+  }
+
+  protected seen(): void {
+    if (!this.prefs.videoHintSeen()) this.prefs.set({ videoHintSeen: true });
+  }
+
+  /** Muda o que toca: o "Tocando agora" pergunta de novo assim que o PC confirmou. */
   protected press(action: PcMediaAction): void {
     tick();
-    const sent = this.store.sendMedia(action);
-    // A faixa e a pausa mudam o que toca: o "Tocando agora" pergunta de novo assim que o PC confirmou.
-    if (
-      action === 'PLAY_PAUSE' ||
-      action === 'NEXT' ||
-      action === 'PREVIOUS' ||
-      action === 'STOP'
-    ) {
-      void sent.then((failure) => {
-        if (failure === null) this.nowPlaying()?.refreshSoon();
-      });
-    }
+    void this.store.sendMedia(action).then((failure) => {
+      if (failure === null) this.nowPlaying()?.refreshSoon(action === 'PREVIOUS');
+    });
   }
 }

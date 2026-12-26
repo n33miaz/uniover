@@ -38,7 +38,7 @@ describe('PcSlideGoto', () => {
     expect(field().value).toBe('');
   });
 
-  it.each(['', '0', 'abc', '1000', '-1', '1.5'])(
+  it.each(['', '   ', '0', '00', 'abc', '1a', '1000', '-1', '1.5'])(
     'refuses %j with its own message and sends nothing',
     async (text) => {
       field().value = text;
@@ -49,6 +49,22 @@ describe('PcSlideGoto', () => {
       expect(root.querySelector('.note')?.textContent).toContain('de 1 a 999');
     },
   );
+
+  it('a refusal is cleared by the next good number', async () => {
+    field().value = 'x';
+    go();
+    fixture.detectChanges();
+    expect(root.querySelector('.note')).not.toBeNull();
+    field().value = '7';
+    go();
+    await flush();
+    fixture.detectChanges();
+    expect(root.querySelector('.note')).toBeNull();
+    expect(store.sendKey.mock.calls).toEqual([
+      ['D7', []],
+      ['ENTER', []],
+    ]);
+  });
 
   it('has a numeric field with its own name for the screen reader, and no browser validation bubble', () => {
     expect(field().getAttribute('inputmode')).toBe('numeric');

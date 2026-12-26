@@ -249,7 +249,6 @@ test('PC', async ({ page }) => {
     ['/pc', 'mouse'],
     ['/pc/atalhos', 'atalhos'],
     ['/pc/midia', 'mídia'],
-    ['/pc/mais', 'mais'],
     ['/pc/energia', 'energia'],
   ];
   for (const [route, name] of tabs) {

@@ -96,7 +96,6 @@ test.describe('tela do PC (/pc/tela)', () => {
       ['/pc/mouse', 'PC'],
       ['/pc/atalhos', 'Atalhos'],
       ['/pc/midia', 'Mídia'],
-      ['/pc/mais', 'Mais opções'],
       ['/pc/energia', 'Energia do PC'],
       ['/pc/area-de-transferencia', 'Área de Transferência'],
       ['/pc/controles', 'Controles de Apps'],
@@ -106,6 +105,10 @@ test.describe('tela do PC (/pc/tela)', () => {
       await expect(page).toHaveURL((url) => url.pathname === path);
       await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
     }
+
+    await page.goto('/pc/mais', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/\/pc\/?$/);
+    await expect(page.locator('app-pc-mouse-page')).toBeVisible();
 
     await page.goto('/pc/teclado', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/pc\/?\?teclado=1$/);

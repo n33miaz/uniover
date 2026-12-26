@@ -89,9 +89,9 @@ export const PC_ROUTES: Routes = [
         loadComponent: () => import('./pages/media.page').then((m) => m.MediaPage),
       },
       {
+        // The old "Mais opções": its rows are in the menu, the header and the bottom keys of the remote.
         path: 'mais',
-        data: subPage($localize`:@@pc.menu.options:Mais opções`),
-        loadComponent: () => import('./pages/more.page').then((m) => m.MorePage),
+        redirectTo: '/pc',
       },
       {
         path: 'tela',
@@ -99,10 +99,9 @@ export const PC_ROUTES: Routes = [
         loadComponent: () => import('./pages/screen-slot').then((m) => m.ScreenSlotPage),
       },
       {
-        // The power window over "Mais opções"; closing it goes to the address of that page.
         path: 'energia',
-        data: { ...subPage($localize`:@@pc.power.sheet-title:Energia do PC`), power: true },
-        loadComponent: () => import('./pages/more.page').then((m) => m.MorePage),
+        data: subPage($localize`:@@pc.power.sheet-title:Energia do PC`),
+        loadComponent: () => import('./pages/power-address.page').then((m) => m.PowerAddressPage),
       },
       {
         path: 'area-de-transferencia',

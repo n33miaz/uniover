@@ -7,7 +7,7 @@ import { PcShortcutCells } from './shortcut-cells';
 
 @Component({
   imports: [PcShortcutCells],
-  template: `<app-pc-shortcut-cells [ids]="ids" [columns]="2" (used)="used.push($event)" />`,
+  template: `<app-pc-shortcut-cells [ids]="ids" [row]="true" (used)="used.push($event)" />`,
 })
 class Host {
   ids: readonly string[] = [
@@ -39,16 +39,14 @@ describe('PcShortcutCells', () => {
     root = fixture.nativeElement;
   });
 
-  it('shows only catalog shortcuts that are keys, with the name and the keys small', () => {
+  it('shows only catalog shortcuts that are keys, with the drawing beside the name', () => {
     // `lock` não é tecla e `nope` não existe; `zoom-in` precisa da `pc.key.v2`, que este PC não declarou.
     expect([...root.querySelectorAll('.cell')].map((b) => b.getAttribute('data-shortcut'))).toEqual(
       ['video-back-5', 'slides-start', 'slides-here'],
     );
     expect(cell('slides-here').querySelector('.name')?.textContent?.trim()).toBe('Iniciar Daqui');
-    expect(cell('slides-here').querySelector('.keys')?.textContent?.trim()).toBe('Shift+F5');
-    expect(
-      root.querySelector<HTMLElement>('app-pc-shortcut-cells')!.style.getPropertyValue('--cols'),
-    ).toBe('2');
+    expect(cell('slides-here').querySelector('.icon path')?.getAttribute('d')).toBeTruthy();
+    expect(cell('slides-here').classList).toContain('row');
   });
 
   it('shows what needs pc.key.v2 once the PC declares it', () => {

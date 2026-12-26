@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { PcArmed } from '../data/pc-armed';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { MediaPage } from './media.page';
@@ -41,35 +43,30 @@ describe('MediaPage', () => {
   });
 
   describe('modes', () => {
-    it('has Music, Video and Slides in one tab list, with Music open', () => {
+    it('has Play and Slides in one tab list, with Play open', () => {
       expect([...root.querySelectorAll('[role="tab"]')].map((b) => b.textContent?.trim())).toEqual([
-        'Música',
-        'Vídeo',
+        'Tocar',
         'Slides',
       ]);
-      expect(tab('music').getAttribute('aria-selected')).toBe('true');
-      expect(tab('video').getAttribute('aria-selected')).toBe('false');
+      expect(tab('play').getAttribute('aria-selected')).toBe('true');
+      expect(tab('slides').getAttribute('aria-selected')).toBe('false');
       expect(root.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe(
-        'pc-mode-music',
+        'pc-mode-play',
       );
       expect(named('Faixa anterior')).toBeDefined();
-      expect(root.querySelector('app-pc-video-panel')).toBeNull();
       expect(root.querySelector('app-pc-slides-panel')).toBeNull();
     });
 
-    it('switches the panel, and the volume stays for Music and Video but not for Slides', () => {
-      tab('video').click();
-      fixture.detectChanges();
-      expect(root.querySelector('app-pc-video-panel')).not.toBeNull();
+    it('switches the panel: Slides has neither the player nor the volume', () => {
       expect(root.querySelector('app-pc-volume')).not.toBeNull();
-      expect(named('Faixa anterior')).toBeUndefined();
       tab('slides').click();
       fixture.detectChanges();
       expect(root.querySelector('app-pc-slides-panel')).not.toBeNull();
       expect(root.querySelector('app-pc-volume')).toBeNull();
+      expect(named('Faixa anterior')).toBeUndefined();
       expect(tab('slides').getAttribute('aria-selected')).toBe('true');
       expect(tab('slides').getAttribute('tabindex')).toBe('0');
-      expect(tab('music').getAttribute('tabindex')).toBe('-1');
+      expect(tab('play').getAttribute('tabindex')).toBe('-1');
     });
 
     it('the arrow keys move between the modes, with the focus, and wrap around', async () => {
@@ -79,8 +76,10 @@ describe('MediaPage', () => {
           .dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }));
       key('ArrowRight');
       fixture.detectChanges();
-      expect(tab('video').getAttribute('aria-selected')).toBe('true');
-      key('ArrowLeft');
+      expect(tab('slides').getAttribute('aria-selected')).toBe('true');
+      key('ArrowRight');
+      fixture.detectChanges();
+      expect(tab('play').getAttribute('aria-selected')).toBe('true');
       key('ArrowLeft');
       fixture.detectChanges();
       expect(tab('slides').getAttribute('aria-selected')).toBe('true');
@@ -90,12 +89,9 @@ describe('MediaPage', () => {
   });
 
   describe('Now playing', () => {
-    it('appears in Music and Video, not in Slides, only for a PC that declared it', () => {
+    it('appears in Play, not in Slides, only for a PC that declared it', () => {
       expect(root.querySelector('app-pc-now-playing .now')).toBeNull();
       store.capabilities.set(['pc.media.state.v1']);
-      fixture.detectChanges();
-      expect(root.querySelector('app-pc-now-playing .now')).not.toBeNull();
-      tab('video').click();
       fixture.detectChanges();
       expect(root.querySelector('app-pc-now-playing .now')).not.toBeNull();
       tab('slides').click();
@@ -161,8 +157,126 @@ describe('MediaPage', () => {
     });
   });
 
-  describe('Music', () => {
+  describe('the player', () => {
+    const cell = (id: string) => root.querySelector<HTMLButtonElement>(`[data-shortcut="${id}"]`)!;
+    const openMore = () => {
+      root.querySelector<HTMLButtonElement>('app-pc-fold h3 button')!.click();
+      fixture.detectChanges();
+    };
+
+    it('has the track, 10 seconds and play in one row, in this order', () => {
+      expect(
+        [...root.querySelectorAll('app-pc-transport button')].map((b) =>
+          b.getAttribute('aria-label'),
+        ),
+      ).toEqual([
+        'Faixa anterior',
+        'Voltar 10 segundos',
+        'Tocar ou pausar',
+        'Avançar 10 segundos',
+        'Próxima faixa',
+      ]);
+    });
+
+    it('jumps 10 seconds with the keys of a video player, without what is armed on the mouse', async () => {
+      TestBed.inject(PcArmed).toggle('CTRL');
+      named('Voltar 10 segundos').click();
+      named('Avançar 10 segundos').click();
+      await flush();
+      expect(store.sendKey.mock.calls).toEqual([
+        ['J', []],
+        ['L', []],
+      ]);
+      expect(store.sendMedia).not.toHaveBeenCalled();
+    });
+
+    it('keeps every other video command one tap away, under "Mais controles do vídeo"', async () => {
+      const fold = root.querySelector('app-pc-fold')!;
+      expect(fold.querySelector('.name')?.textContent).toBe('Mais controles do vídeo');
+      expect(root.querySelector('[data-shortcut]')).toBeNull();
+      openMore();
+      const buttons = [...fold.querySelectorAll<HTMLButtonElement>('.ui-collapse button')];
+      expect(fold.querySelector('.count')?.textContent).toBe(String(buttons.length));
+      expect(buttons.map((b) => b.textContent?.trim())).toEqual([
+        'Voltar 5 s',
+        'Avançar 5 s',
+        'Tela Cheia do Vídeo',
+        'Legendas',
+        'Volume − do Player',
+        'Volume + do Player',
+        'Mudo do Player',
+        'Tocar com Espaço',
+        'Parar',
+      ]);
+      for (const button of buttons) {
+        button.click();
+        await flush();
+      }
+      expect(store.sendKey.mock.calls).toEqual([
+        ['LEFT', []],
+        ['RIGHT', []],
+        ['F', []],
+        ['C', []],
+        ['DOWN', []],
+        ['UP', []],
+        ['M', []],
+        ['SPACE', []],
+      ]);
+      expect(store.sendMedia).toHaveBeenCalledExactlyOnceWith('STOP');
+      openMore();
+      expect(root.querySelector('[data-shortcut]')).toBeNull();
+    });
+
+    it('with the Alt of the window switcher held the keys are off, and the media commands are not', async () => {
+      store.heldKeys.set(['ALT']);
+      fixture.detectChanges();
+      openMore();
+      const off = ['Voltar 10 segundos', 'Avançar 10 segundos', 'Voltar 5 s', 'Tocar com Espaço'];
+      for (const label of off) expect(named(label).disabled, label).toBe(true);
+      named('Voltar 10 segundos').click();
+      cell('video-mute').click();
+      await flush();
+      expect(store.sendKey).not.toHaveBeenCalled();
+      expect(TestBed.inject(PcPrefs).videoHintSeen()).toBe(false);
+      for (const label of ['Faixa anterior', 'Tocar ou pausar', 'Próxima faixa', 'Mudo', 'Parar'])
+        expect(named(label).disabled, label).toBe(false);
+    });
+
+    describe('the warning that the player needs focus', () => {
+      const warning = () => root.querySelector('.hint')?.textContent?.trim();
+      const seen = () => TestBed.inject(PcPrefs).videoHintSeen();
+
+      it('goes away for good with the first key of the player', () => {
+        expect(warning()).toBe('O player precisa estar em foco.');
+        named('Voltar 10 segundos').click();
+        fixture.detectChanges();
+        expect(warning()).toBeUndefined();
+        expect(seen()).toBe(true);
+        fixture.destroy();
+        fixture = TestBed.createComponent(MediaPage);
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.hint')).toBeNull();
+      });
+
+      it('stays after a media command, which needs no focus, and after a touch that did not go out', () => {
+        named('Tocar ou pausar').click();
+        expect(seen()).toBe(false);
+        store.phase.set('offline');
+        fixture.detectChanges();
+        named('Voltar 10 segundos').click();
+        expect(seen()).toBe(false);
+        store.phase.set('ready');
+        fixture.detectChanges();
+        openMore();
+        named('Parar').click();
+        expect(seen()).toBe(false);
+        cell('video-fullscreen').click();
+        expect(seen()).toBe(true);
+      });
+    });
+
     it('the transport buttons, mute and stop send the media commands', () => {
+      openMore();
       named('Tocar ou pausar').click();
       named('Próxima faixa').click();
       named('Faixa anterior').click();
@@ -285,22 +399,19 @@ describe('MediaPage', () => {
     store.phase.set('offline');
     store.apps.set([{ id: 'notas', label: 'Notas' }]);
     fixture.detectChanges();
-    // O cronômetro é só da tela (não manda nada ao PC): fica de fora.
+    root.querySelector<HTMLButtonElement>('app-pc-fold h3 button')!.click();
+    fixture.detectChanges();
+    // O cronômetro e abrir o grupo são só da tela (não mandam nada ao PC): ficam de fora.
     const buttons = (): HTMLButtonElement[] =>
       [...root.querySelectorAll<HTMLButtonElement>('button:not([role="tab"])')].filter(
-        (b) => !b.closest('app-pc-slide-timer'),
+        (b) => !b.closest('app-pc-slide-timer, h3'),
       );
-    expect(buttons().length).toBeGreaterThan(5);
+    expect(buttons().length).toBeGreaterThan(15);
     expect(buttons().every((b) => b.disabled)).toBe(true);
-    for (const id of ['video', 'slides']) {
-      tab(id).click();
-      fixture.detectChanges();
-      await flush();
-      expect(buttons().length, id).toBeGreaterThan(3);
-      expect(
-        buttons().every((b) => b.disabled),
-        id,
-      ).toBe(true);
-    }
+    tab('slides').click();
+    fixture.detectChanges();
+    await flush();
+    expect(buttons().length).toBeGreaterThan(3);
+    expect(buttons().every((b) => b.disabled)).toBe(true);
   });
 });

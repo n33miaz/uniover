@@ -246,9 +246,9 @@ test('a shared computer stands beside the own ones with the name of its owner, a
     await expect(page).toHaveURL(/\/pc\/?$/);
   }
   await page.goto('/pc/energia');
-  await expect(page).toHaveURL(/\/pc\/mais$/);
-  await expect(page.getByRole('link', { name: 'Controles de Apps' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Energia', exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/pc\/?$/);
+  await expect(title(page)).toHaveText('Mesa');
+  await expect(power(page)).toHaveCount(0);
   await expect(page.locator('app-pc-power-window')).toHaveCount(0);
   await page.goto('/pc');
   await expect(title(page)).toHaveText('Mesa');

@@ -137,6 +137,31 @@ describe('PcPage remote', () => {
     },
   );
 
+  describe('what only the menu has', () => {
+    const pick = (fixture: Awaited<ReturnType<typeof open>>['fixture'], label: string) => {
+      const at = menuLabels(fixture).indexOf(label);
+      fixture.nativeElement.querySelectorAll('.menu button')[at].click();
+    };
+
+    it('"Controles de Apps" goes to its own screen', async () => {
+      const { fixture, router } = await open('/pc/mouse');
+      pick(fixture, 'Controles de Apps');
+      await fixture.whenStable();
+      expect(router.url).toBe('/pc/controles');
+    });
+
+    it('"Ajustes" opens the whole settings sheet over the page', async () => {
+      const { fixture, router, root } = await open('/pc/mouse');
+      pick(fixture, 'Ajustes');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(root.querySelector('app-pc-pad-settings-sheet dialog')!.hasAttribute('open')).toBe(
+        true,
+      );
+      expect(router.url).toBe('/pc/mouse');
+    });
+  });
+
   describe('the clipboard option', () => {
     const custom = { provide: PC_BOTTOM_KEYS, useValue: ['clipboard', 'keyboard', 'media'] };
     const barKeys = (root: HTMLElement) =>
@@ -332,6 +357,32 @@ describe('PcPage remote', () => {
       expect(root.querySelector(content)).toBeNull();
       expect(lit()).toEqual([]);
     });
+  });
+
+  it.each(['/pc/mouse', '/pc/tela'])(
+    'the row of Media in the shortcuts opens it over %s, in their place',
+    async (url) => {
+      const { fixture, router, root } = await open(url, [withStore(pcStore([]))], true);
+      root.querySelector<HTMLButtonElement>('.bottom [data-key="shortcuts"]')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('app-pc-shortcut-sheet .media')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(root.querySelector('app-pc-shortcut-sheet')).toBeNull();
+      expect(root.querySelector('app-pc-media-page')).not.toBeNull();
+      expect(router.url).toBe(url);
+    },
+  );
+
+  it('the page on show can ask for Media too (the shortcuts opened while typing)', async () => {
+    const { fixture, root } = await open('/pc/mouse', [withStore(pcStore([]))]);
+    let ask!: () => void;
+    const mediaAsked = { subscribe: (listener: () => void) => (ask = listener) };
+    (fixture.componentInstance as unknown as ActivePageHook).onActivate({ mediaAsked });
+    ask();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-media-page')).not.toBeNull();
   });
 
   describe('a sheet of the bottom keys', () => {

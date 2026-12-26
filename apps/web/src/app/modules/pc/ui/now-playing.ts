@@ -51,16 +51,18 @@ export function appLabel(app: string): string {
         </span>
         <div class="about">
           <h2 id="pc-now-playing-heading" class="heading">{{ heading() }}</h2>
-          @if (playing(); as track) {
-            @if (track.title) {
-              <p class="title">{{ track.title }}</p>
-            }
-            @if (track.artist) {
-              <p class="artist">{{ track.artist }}</p>
-            }
-            @if (source(); as name) {
-              <p class="app">{{ name }}</p>
-            }
+          @for (track of tracks(); track track.title + track.artist) {
+            <div class="track" [class]="way()">
+              @if (track.title) {
+                <p class="title">{{ track.title }}</p>
+              }
+              @if (track.artist) {
+                <p class="artist">{{ track.artist }}</p>
+              }
+              @if (source(); as name) {
+                <p class="app">{{ name }}</p>
+              }
+            </div>
           }
         </div>
       </section>
@@ -69,6 +71,10 @@ export function appLabel(app: string): string {
   styles: `
     :host {
       display: block;
+    }
+    /* Num PC que não diz o que toca não há nada aqui, nem o respiro do cartão. */
+    :host(:empty) {
+      display: none;
     }
     .now {
       display: flex;
@@ -81,11 +87,11 @@ export function appLabel(app: string): string {
       display: grid;
       flex: none;
       place-items: center;
-      width: 58px;
-      height: 58px;
-      border-radius: var(--radius);
-      background: var(--a-accent-soft);
-      color: var(--a-accent-ink);
+      width: 64px;
+      height: 64px;
+      border-radius: var(--radius-lg);
+      background: var(--a-accent);
+      color: var(--a-on-accent);
     }
     .art svg {
       width: 28px;
@@ -97,15 +103,17 @@ export function appLabel(app: string): string {
       stroke-linejoin: round;
     }
     .about {
-      display: flex;
       flex: 1;
-      flex-direction: column;
-      gap: 2px;
       min-width: 0;
+      overflow-x: clip;
+    }
+    .track {
+      display: grid;
+      gap: 2px;
     }
     .heading {
       margin: 0;
-      color: var(--a-ink3);
+      color: var(--a-ink2);
       font-size: 0.8rem;
       font-weight: 650;
       text-transform: uppercase;
@@ -127,8 +135,23 @@ export function appLabel(app: string): string {
       color: var(--a-ink);
     }
     .app {
-      color: var(--a-ink3);
+      color: var(--a-ink2);
       font-size: 0.85rem;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .forward,
+      .back {
+        animation: track-in 300ms var(--ease-out);
+      }
+      .back {
+        --from: -26px;
+      }
+    }
+    @keyframes track-in {
+      from {
+        transform: translateX(var(--from, 26px));
+        opacity: 0;
+      }
     }
   `,
 })
@@ -138,6 +161,14 @@ export class PcNowPlayingPanel {
   readonly active = input(true);
 
   protected readonly playing = signal<PcNowPlaying | null>(null);
+  /** O que toca, numa lista de um: uma faixa nova é um elemento novo, e entra pelo lado de onde veio (`way`). */
+  protected readonly tracks = computed(() => {
+    const now = this.playing();
+    return now ? [now] : [];
+  });
+  protected readonly way = signal<'forward' | 'back' | ''>('');
+  /** A última tecla pediu a faixa anterior. */
+  private goingBack = false;
   protected readonly heading = computed(() => {
     switch (this.playing()?.status) {
       case 'playing':
@@ -177,13 +208,14 @@ export class PcNowPlayingPanel {
     });
   }
 
-  /** Pergunta de novo daqui a pouco: a tecla de mídia acabou de trocar ou pausar a faixa. */
-  refreshSoon(): void {
+  /** Pergunta de novo daqui a pouco: a tecla de mídia acabou de trocar (`back`: para a anterior) ou pausar a faixa. */
+  refreshSoon(back = false): void {
     if (!this.store.supportsNowPlaying()) return;
+    this.goingBack = back;
     if (this.soonTimer !== null) clearTimeout(this.soonTimer);
     this.soonTimer = setTimeout(() => {
       this.soonTimer = null;
-      void this.read();
+      void this.read().then(() => (this.goingBack = false));
     }, NOW_PLAYING_AFTER_KEY_MS);
   }
 
@@ -193,7 +225,12 @@ export class PcNowPlayingPanel {
     this.reading = true;
     try {
       const now = await this.store.nowPlaying();
-      if (now !== null) this.playing.set(now);
+      if (now === null) return;
+      const before = this.playing();
+      if (before && before.title + before.artist !== now.title + now.artist) {
+        this.way.set(this.goingBack ? 'back' : 'forward');
+      }
+      this.playing.set(now);
     } finally {
       this.reading = false;
     }
