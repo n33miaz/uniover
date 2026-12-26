@@ -219,7 +219,7 @@ test.describe('convidado que só tem o Treino', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();
     await expect(page.locator('app-training-page')).toBeVisible();
     // O endereço do manifest leva a marca do app instalado (`?uniover_app=treino`); o caminho continua sendo o do Treino.
-    await expect(page).toHaveURL(/\/treino\/?\?uniover_app=treino$/);
+    await expect(page).toHaveURL(/\/treino\/?\?uniover_app=treino&uniover_rev=\d+$/);
     expect(tvRequests).toEqual([]);
   });
 

@@ -2,21 +2,21 @@
   "root": {
     "manifest": "/manifest.webmanifest",
     "appleTouchIcon": "/apple-touch-icon.png?v=3ea881bb24",
-    "identity": "d7f10b2d60"
+    "identity": "581b7dfb20"
   },
   "pc": {
     "manifest": "/pc/manifest.webmanifest",
     "appleTouchIcon": "/pc/apple-touch-icon.png?v=3ea881bb24",
-    "identity": "8957a0740d"
+    "identity": "5fac875888"
   },
   "treino": {
     "manifest": "/treino/manifest.webmanifest",
     "appleTouchIcon": "/treino/apple-touch-icon.png?v=3ea881bb24",
-    "identity": "707fbba40a"
+    "identity": "a6ddd8a206"
   },
   "tv": {
     "manifest": "/tv/manifest.webmanifest",
     "appleTouchIcon": "/tv/apple-touch-icon.png?v=3ea881bb24",
-    "identity": "e6f63c5753"
+    "identity": "3be4722f5f"
   }
 }

@@ -1,9 +1,9 @@
 {
   "id": "/treino/",
-  "name": "uniover",
-  "short_name": "uniover",
+  "name": "UniOver",
+  "short_name": "UniOver",
   "description": "Seu treino do dia no UniOver.",
-  "start_url": "/treino/?uniover_app=treino",
+  "start_url": "/treino/?uniover_app=treino&uniover_rev=2",
   "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/treino/manifest.webmanifest", "id": "/treino/" },

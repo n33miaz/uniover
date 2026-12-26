@@ -1,9 +1,9 @@
 {
   "id": "/tv/",
-  "name": "uniover",
-  "short_name": "uniover",
+  "name": "UniOver",
+  "short_name": "UniOver",
   "description": "Controle da TV de casa pelo UniOver.",
-  "start_url": "/tv/?uniover_app=tv",
+  "start_url": "/tv/?uniover_app=tv&uniover_rev=2",
   "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/tv/manifest.webmanifest", "id": "/tv/" },

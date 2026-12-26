@@ -2,7 +2,10 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { SCOPED_MODULE_SLUGS } from '../modules/module-slugs';
 import { APP_IDENTITIES, AppKey } from './app-identity';
+import { installedIsOutdated, oldInstallationIsGone, proofLasts } from './app-revision';
 import { InstallEnvInput, isAndroid, isIos, isStandalone, readInstallEnv } from './install-env';
+import { InstallPromptCapture } from './install-prompt-capture';
+import { moduleScopeOf } from './module-head.service';
 
 /**
  * A partir desta versão o Chrome deixou de perguntar sozinho pela troca de nome ou ícone do app instalado: a pergunta fica
@@ -82,8 +85,17 @@ function chromeMajorOf(env: InstallEnvInput): number | null {
 export class AppIdentityNotice {
   private readonly win = inject(DOCUMENT).defaultView;
   private readonly minChrome = inject(APP_IDENTITY_MENU_MIN_CHROME);
+  private readonly capture = inject(InstallPromptCapture);
   private app: AppKey | null = null;
 
+  /** The app of this window, when there is proof that it was installed with an older name or icon. Read again each time. */
+  get outdatedApp(): AppKey | null {
+    const { win, app } = this;
+    return win && app && installedIsOutdated(win, app, null, proofLasts(win)) ? app : null;
+  }
+
+  /** The screen of an old installation (`OutdatedInstall`) covers the app: no other notice shows. */
+  readonly locked = signal(false);
   /** O aviso a mostrar nesta janela (`null`: nenhum). */
   readonly pending = signal<IdentityNoticePlatform | null>(null);
 
@@ -93,10 +105,13 @@ export class AppIdentityNotice {
     if (!win) return;
     try {
       const env = readInstallEnv(win);
+      this.watchReplacement(win, isStandalone(env));
       if (!isStandalone(env)) return;
       const app = this.windowApp(win);
       if (!app) return;
       this.app = app;
+      const launch = launchedAppOf(win.location.href) ? win.location.href : null;
+      installedIsOutdated(win, app, launch, proofLasts(win));
       const current = APP_IDENTITIES[app].identity;
       const seen = win.localStorage.getItem(APP_IDENTITY_SEEN_PREFIX + app);
       const notice = identityNoticeFor({
@@ -113,6 +128,23 @@ export class AppIdentityNotice {
     } catch {
       this.pending.set(null);
     }
+  }
+
+  /**
+   * What the browser tells about the installation ends the proof of an old one. Both events are about the manifest of the page:
+   * the one it loaded with or, after moving to another module without a load, maybe the one of that module.
+   */
+  private watchReplacement(win: Window, standalone: boolean): void {
+    const appOfPage = (): AppKey => moduleScopeOf(win.location.pathname) ?? 'root';
+    const loaded = appOfPage();
+    this.capture.onInstalled(() => {
+      // In doubt both are free: missing an old installation is better than locking a new one.
+      for (const app of new Set([loaded, appOfPage()])) oldInstallationIsGone(win, app, true);
+    });
+    if (standalone) return;
+    this.capture.onPrompt(() => {
+      if (appOfPage() === loaded) oldInstallationIsGone(win, loaded, false);
+    });
   }
 
   /** A pessoa fechou o aviso: ele não volta para a mesma mudança. */

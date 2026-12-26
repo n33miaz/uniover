@@ -1,13 +1,13 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">uniover</string>
-    <string name="title_activity_main">uniover</string>
+    <string name="app_name">UniOver</string>
+    <string name="title_activity_main">UniOver</string>
     <string name="package_name">br.uniover.app</string>
     <string name="custom_url_scheme">br.uniover.app</string>
     <string name="shortcut_tv">TV</string>
     <string name="shortcut_pc">PC</string>
     <string name="shortcut_treino">Treino</string>
-    <string name="tv_permission_why">Para achar e controlar a TV, o uniover precisa falar com os aparelhos da sua rede Wi-Fi.</string>
+    <string name="tv_permission_why">Para achar e controlar a TV, o UniOver precisa falar com os aparelhos da sua rede Wi-Fi.</string>
     <string name="tv_permission_continue">Continuar</string>
     <string name="tv_permission_not_now">Agora não</string>
     <!-- Where the key that TVs know this phone by is kept: keystore, or wrapped (a software key, encrypted). -->

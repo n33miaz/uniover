@@ -7,7 +7,7 @@ const version = readFileSync(join(__dirname, '../../VERSION'), 'utf8').trim();
 
 module.exports = {
   appId: 'br.uniover.app',
-  appName: 'uniover',
+  appName: 'UniOver',
   webDir: 'www',
   server: {
     url: siteOrigin,

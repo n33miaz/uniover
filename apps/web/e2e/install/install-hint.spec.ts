@@ -507,7 +507,7 @@ test.describe('no ambiente de fábrica do projeto', () => {
     await projectDefaultEnvironment(page, info.project.name);
     await simulateStandalone(page);
     await signInAsOwner();
-    await page.goto('/?uniover_app=root');
+    await page.goto('/?uniover_app=root&uniover_rev=2');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
     await page.clock.fastForward(AFTER_DELAY_MS);
     await expectSheetClosed(page);
@@ -766,7 +766,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
       localStorage.setItem('uniover.install-hint.v1.treino', JSON.stringify({ installed: true }));
     });
     await signInAsOwner();
-    await page.goto('/?uniover_app=root');
+    await page.goto('/?uniover_app=root&uniover_rev=2');
     await page.getByRole('link', { name: 'Ver treino' }).click();
     await expect(trainingHeading(page)).toBeVisible();
     await page.clock.fastForward(AFTER_DELAY_MS);
@@ -835,7 +835,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
   }) => {
     await simulateStandalone(page);
     await signInAsOwner();
-    await page.goto('/treino/?uniover_app=treino');
+    await page.goto('/treino/?uniover_app=treino&uniover_rev=2');
     await expect(trainingHeading(page)).toBeVisible();
     await page.clock.fastForward(AFTER_DELAY_MS);
     await expectSheetClosed(page);
@@ -916,7 +916,7 @@ test.describe('iPhone: quem já instalou ou já respondeu não é perguntado de 
     }) => {
       await simulateStandalone(page);
       await signInAsOwner();
-      await page.goto('/?uniover_app=root');
+      await page.goto('/?uniover_app=root&uniover_rev=2');
       await homeReady(page);
       await page.getByRole('link', { name: 'Ver treino' }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();

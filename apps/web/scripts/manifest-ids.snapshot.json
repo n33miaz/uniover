@@ -1,18 +1,30 @@
 {
   "/manifest.webmanifest": {
     "id": "/",
-    "scope": "/"
+    "scope": "/",
+    "name": "UniOver",
+    "short_name": "UniOver",
+    "start_url": "/?uniover_app=root&uniover_rev=2"
   },
   "/tv/manifest.webmanifest": {
     "id": "/tv/",
-    "scope": "/"
+    "scope": "/",
+    "name": "UniOver",
+    "short_name": "UniOver",
+    "start_url": "/tv/?uniover_app=tv&uniover_rev=2"
   },
   "/treino/manifest.webmanifest": {
     "id": "/treino/",
-    "scope": "/"
+    "scope": "/",
+    "name": "UniOver",
+    "short_name": "UniOver",
+    "start_url": "/treino/?uniover_app=treino&uniover_rev=2"
   },
   "/pc/manifest.webmanifest": {
     "id": "/pc/",
-    "scope": "/"
+    "scope": "/",
+    "name": "UniOver",
+    "short_name": "UniOver",
+    "start_url": "/pc/?uniover_app=pc&uniover_rev=2"
   }
 }

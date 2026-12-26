@@ -52,7 +52,7 @@ async function expectHead(page: Page, scope: Scope) {
   await expect(touchIcon).toHaveAttribute('href', scope.touchIcon);
   const appName = page.locator('head meta[name="apple-mobile-web-app-title"]');
   await expect(appName).toHaveCount(1);
-  await expect(appName).toHaveAttribute('content', 'uniover');
+  await expect(appName).toHaveAttribute('content', 'UniOver');
 }
 
 /** O que o head aponta tem de existir: manifest e ícone respondem 200 com o tipo certo. */

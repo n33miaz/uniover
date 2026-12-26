@@ -56,7 +56,7 @@ test.describe('aviso de nome e ícone novos do app instalado', () => {
   }, testInfo) => {
     await simulateInstalledApp(page, browserName);
     // Instalação nova: só registra a identidade, sem aviso.
-    await page.goto('/?uniover_app=root');
+    await page.goto('/?uniover_app=root&uniover_rev=2');
     await expect(page.locator('app-root')).toBeAttached();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), SEEN))
@@ -65,7 +65,7 @@ test.describe('aviso de nome e ícone novos do app instalado', () => {
 
     // O app ganhou outro nome ou ícone desde a última abertura.
     await page.evaluate((key) => localStorage.setItem(key, 'identidade-antiga'), SEEN);
-    await page.goto('/?uniover_app=root');
+    await page.goto('/?uniover_app=root&uniover_rev=2');
     await expect(card(page)).toBeVisible();
     const text = browserName === 'webkit' ? /Remover App/ : /Revisar atualização do app/;
     await expect(card(page)).toContainText(text);
@@ -91,7 +91,7 @@ test.describe('aviso de nome e ícone novos do app instalado', () => {
 
   test('nunca aparece numa aba do navegador', async ({ page }) => {
     await page.addInitScript((key) => localStorage.setItem(key, 'identidade-antiga'), SEEN);
-    await page.goto('/?uniover_app=root');
+    await page.goto('/?uniover_app=root&uniover_rev=2');
     await expect(page.locator('app-root')).toBeAttached();
     await page.waitForTimeout(500);
     await expect(card(page)).toHaveCount(0);
