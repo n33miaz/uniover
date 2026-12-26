@@ -431,6 +431,22 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Recovery_RequestsAtTheSameInstantAsTheRecovery_DoNotCountAgainstTheNextCycle()
+    {
+        await using var scene = await LostResponse.StartAsync(postgres);
+        for (var i = 0; i < RefreshPolicy.DefaultProofRequestLimit; i++)
+        {
+            (await scene.App.RefreshRawAsync(scene.OldSecret)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
+        // O relógio não andou: os pedidos e a recuperação gravam o mesmo horário.
+        (await scene.App.RecoverAsync(scene.OldSecret, scene.Device)).StatusCode.Should().Be(HttpStatusCode.OK);
+        scene.App.Time.Advance(TimeSpan.FromSeconds(30));
+
+        await AskForProofAsync(scene.App, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
+    }
+
+    [Fact]
     public async Task Recovery_OnceTheSuccessorIsUsed_TheOldTokenEndsTheSession_EvenWithRequestsLeft()
     {
         await using var scene = await LostResponse.StartAsync(postgres);

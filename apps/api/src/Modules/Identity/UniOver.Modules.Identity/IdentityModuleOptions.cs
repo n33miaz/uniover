@@ -1,3 +1,4 @@
+using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Identity.Domain;
 
 namespace UniOver.Modules.Identity;
@@ -130,6 +131,8 @@ public sealed class IdentityModuleOptions
         && o.ReuseGraceSeconds >= 0
         && o.RefreshRecoverySeconds >= 0
         && o.RefreshRecoverySeconds <= (long)o.RefreshSlidingDays * 86_400
+        // Os pedidos de prova são contados na auditoria: uma janela maior que a retenção deixaria a limpeza zerar a conta.
+        && o.RefreshRecoverySeconds <= (long)AuditRetentionPolicy.SecurityDays * 86_400
         && o.RefreshChallengeSeconds is >= 10 and <= 600
         && o.RefreshRecoveryChainLimit is >= 0 and <= 20
         && o.RefreshProofRequestLimit is >= 0 and <= 20

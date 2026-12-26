@@ -246,6 +246,16 @@ public class IdentityOptionsTests
         IdentityModuleOptions.IsValid(options).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(180 * 86_400, true)]
+    [InlineData((180 * 86_400) + 1, false)]
+    public void IsValid_KeepsTheRecoveryWindowWithinTheAuditRetention(int recoverySeconds, bool valid)
+    {
+        var options = new IdentityModuleOptions { RefreshSlidingDays = 200, RefreshRecoverySeconds = recoverySeconds };
+
+        IdentityModuleOptions.IsValid(options).Should().Be(valid);
+    }
+
     [Fact]
     public void IsValid_AcceptsTurningTheRecoveryOff()
     {
