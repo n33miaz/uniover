@@ -18,6 +18,9 @@
       <span class="text">
         <span class="title" i18n="@@settings.people.share-tv.title">Compartilhar a minha TV</span>
         <span class="sub">{{ tvs()[0].name }}</span>
+        @if (tvs()[0].appOnly) {
+          <span class="sub">{{ appOnlyText }}</span>
+        }
       </span>
       <input
         type="checkbox"
@@ -35,7 +38,12 @@
       @for (tv of tvs(); track tv.id) {
         <li>
           <label class="row">
-            <span class="title">{{ tv.name }}</span>
+            <span class="text">
+              <span class="title">{{ tv.name }}</span>
+              @if (tv.appOnly) {
+                <span class="sub">{{ appOnlyText }}</span>
+              }
+            </span>
             <input
               type="checkbox"
               role="switch"
