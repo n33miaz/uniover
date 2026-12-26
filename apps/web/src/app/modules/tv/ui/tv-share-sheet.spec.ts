@@ -250,4 +250,110 @@ describe('sharing a TV from its menu', () => {
     expect(api.people).not.toHaveBeenCalled();
     expect(sheet()!.querySelectorAll('.members button')).toHaveLength(1);
   });
+
+  it.each([
+    ['guest', 'Não deu para ver quem usa a TV.'],
+    ['owner', 'Não deu para ver os links.'],
+  ] as const)('says the lists failed to load (%s) and reads them again', async (role, message) => {
+    api.links.mockRejectedValueOnce(new Error('offline'));
+    await open(role);
+    expect(sheet()?.textContent).toContain(message);
+    expect(sheet()!.querySelector('.links')).toBeNull();
+
+    await press('Tentar de Novo');
+    expect(sheet()?.textContent).not.toContain(message);
+    expect(sheet()!.querySelectorAll('.links li')).toHaveLength(1);
+  });
+
+  it('shows a loading frame until the lists arrive', async () => {
+    api.links.mockReturnValue(new Promise(() => undefined));
+    await open();
+    expect(sheet()!.querySelector('app-loading-frame')).not.toBeNull();
+    expect(sheet()!.querySelector('.members')).toBeNull();
+  });
+
+  it('says when nobody uses the TV, and hides the links when none is waiting', async () => {
+    tvPeople.members.mockResolvedValue([]);
+    api.links.mockResolvedValue([]);
+    await open();
+    expect(sheet()!.querySelector('.members')?.textContent).toContain('Ninguém ainda.');
+    expect(sheet()!.querySelector('.links')).toBeNull();
+  });
+
+  it('names a person who has no display name', async () => {
+    tvPeople.members.mockResolvedValue([{ userId: 'c', displayName: '' }]);
+    await open();
+    expect(sheet()!.querySelector('.members')?.textContent).toContain('Conta sem nome');
+  });
+
+  it('says how to copy by hand when the clipboard refuses', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await open();
+    await press('Criar Link');
+    await press('Copiar Link');
+    expect(sheet()?.textContent).toContain('Não deu para copiar');
+    expect(button('Copiado')).toBeUndefined();
+  });
+
+  it('sends the link, and keeps it quietly when the person closes the share panel', async () => {
+    const share = vi.fn().mockRejectedValue(new DOMException('closed', 'AbortError'));
+    vi.stubGlobal('navigator', { share });
+    await open();
+    await press('Criar Link');
+    await press('Enviar');
+    expect(share).toHaveBeenCalledExactlyOnceWith({
+      url: `${location.origin}/tv/convite#${SECRET}`,
+    });
+    expect(sheet()!.querySelector('[role="alert"]')).toBeNull();
+    expect(sheet()!.querySelector('input[readonly]')).not.toBeNull();
+  });
+
+  it('sends no empty password, and drops the request with "Voltar"', async () => {
+    api.createLink.mockRejectedValueOnce(needsPassword());
+    await open();
+    await press('Criar Link');
+    expect(button('Confirmar')!.disabled).toBe(true);
+    sheet()!
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    expect(stepUpWithPassword).not.toHaveBeenCalled();
+
+    await press('Voltar');
+    expect(sheet()!.querySelector('input[type="password"]')).toBeNull();
+    expect(button('Criar Link')).toBeDefined();
+    expect(api.createLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks no password for a confirmation of another action', async () => {
+    api.createLink.mockRejectedValueOnce(
+      new ApiProblem(403, 'step-up-required', 'x', 'step_up_required', 'tv.bind-agent'),
+    );
+    await open();
+    await press('Criar Link');
+    expect(sheet()!.querySelector('input[type="password"]')).toBeNull();
+    expect(sheet()!.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('reports an unexpected failure and clears it on the next request', async () => {
+    api.revokeLink.mockRejectedValueOnce(new Error('boom'));
+    await open();
+    sheet()!.querySelector<HTMLButtonElement>('.links button')!.click();
+    await settle();
+    expect(sheet()!.querySelector('[role="alert"]')?.textContent).toContain('Não deu certo');
+
+    await press('Criar Link');
+    expect(sheet()!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('holds the other actions while a request is running', async () => {
+    api.createLink.mockReturnValue(new Promise(() => undefined));
+    await open();
+    await press('Criar Link');
+    expect(button('Criar Link')!.disabled).toBe(true);
+    expect(button('Remover')!.disabled).toBe(true);
+    expect(sheet()!.querySelector<HTMLButtonElement>('.links button')!.disabled).toBe(true);
+    expect(api.createLink).toHaveBeenCalledTimes(1);
+  });
 });
