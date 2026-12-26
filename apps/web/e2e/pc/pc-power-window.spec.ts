@@ -149,6 +149,48 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+/** The system font changes with the device: a wide one set through the CSSOM, and then the one of the machine. */
+const FONTS = ['Verdana, "DejaVu Sans", sans-serif', ''];
+
+/** The title of a row that opens: the width its text needs in one line, the width it has, and where the text falls. */
+const titleOf = (title: Locator) =>
+  title.evaluate((element: HTMLElement) => {
+    const head = element.closest('.opt-head')!;
+    const { paddingRight, columnGap } = getComputedStyle(head);
+    const row = head.getBoundingClientRect();
+    const icon = head.querySelector('.opt-icon')!.getBoundingClientRect();
+    const arrow = head.querySelector('.chevron')!.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    const overflow = head.scrollWidth - head.clientWidth;
+    const before = element.style.cssText;
+    element.style.flex = 'none';
+    element.style.width = 'max-content';
+    element.style.maxWidth = 'none';
+    element.style.whiteSpace = 'nowrap';
+    const needed = element.getBoundingClientRect().width;
+    element.style.cssText = before;
+    return {
+      needed,
+      room: box.width,
+      /** What the row can give: from the icon to its right padding, without the arrow and the two gaps. */
+      free:
+        row.right - parseFloat(paddingRight) - arrow.width - icon.right - 2 * parseFloat(columnGap),
+      lines,
+      overflow,
+      /** The space left on the tighter side: between the text and its box, and above and below it in the row. */
+      spare: Math.min(
+        text.left - box.left,
+        box.right - text.right,
+        text.top - row.top,
+        row.bottom - text.bottom,
+      ),
+    };
+  });
+
 for (const [width, height] of [
   [360, 740],
   [412, 915],
@@ -163,10 +205,22 @@ for (const [width, height] of [
       const sheet = await openPcWindow(page);
       const more = sheet.getByRole('button', { name: 'Mais opções' });
       const top = (await more.boundingBox())!.height;
-      const line = await sheet
-        .locator('.opt-title', { hasText: 'Agendar Desligamento' })
-        .evaluate((title) => title.getClientRects().length && title.scrollHeight);
-      expect(line, 'the title in one line').toBeLessThan(30);
+      const title = sheet.locator('.opt-title', { hasText: 'Agendar Desligamento' });
+      for (const font of FONTS) {
+        await page.evaluate((family) => (document.body.style.fontFamily = family), font);
+        await settle(page);
+        const seen = await titleOf(title);
+        const what = `${font || 'system font'}: ${JSON.stringify(seen)}`;
+        expect(seen.room, `the title has all the room of the row, ${what}`).toBeCloseTo(
+          seen.free,
+          0,
+        );
+        expect(seen.lines, `one line when it fits, two at most, ${what}`).toBe(
+          seen.needed <= seen.room ? 1 : 2,
+        );
+        expect(seen.spare, `no letter cut or over its neighbours, ${what}`).toBeGreaterThan(-0.5);
+        expect(seen.overflow, `nothing leaves the row, ${what}`).toBeLessThanOrEqual(0);
+      }
       await more.click();
       await settle(page);
       expect((await more.boundingBox())!.height).toBe(top);
