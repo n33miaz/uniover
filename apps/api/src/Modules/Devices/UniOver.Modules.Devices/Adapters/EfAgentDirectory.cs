@@ -40,15 +40,17 @@ internal sealed class EfAgentDirectory(DevicesDbContext db, IAccessGrants grants
             .ToListAsync(cancellationToken);
 
     // The query of the members leaves out the access that ended. Losing the PC module ends the use of every shared PC (ADR 0050, item 7).
-    public async Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ReachableAgent>> ListActiveWithSharedAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var shared = await db.Agents.AsNoTracking()
-            .Where(a => a.RevokedAt == null && a.PairedBy != userId
-                && db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId && (m.Scopes & PcMemberScopes.Control) != 0))
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => a.RevokedAt == null && (a.PairedBy == userId
+                || db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId && (m.Scopes & PcMemberScopes.Control) != 0)))
             .OrderBy(a => a.CreatedAt)
-            .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
+            .Select(a => new ReachableAgent(new AgentListing(a.Slug, a.Name, a.Platform, false), a.PairedBy != userId))
             .ToListAsync(cancellationToken);
-        return shared.Count > 0 && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken) ? shared : [];
+        return agents.Exists(a => a.Shared) && !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
+            ? agents.FindAll(a => !a.Shared)
+            : agents;
     }
 
     // One row per slug, kept after the removal: whoever that row names is the answer.

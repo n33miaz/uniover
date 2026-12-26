@@ -213,7 +213,8 @@ public sealed class TvSharedPcAccessTests(PostgresFixture postgres)
         async Task<IReadOnlyList<AgentListing>> SharedAsync(Guid userId)
         {
             await using var scope = app.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IAgentDirectory>().ListActiveSharedWithAsync(userId, Ct);
+            return [.. (await scope.ServiceProvider.GetRequiredService<IAgentDirectory>().ListActiveWithSharedAsync(userId, Ct))
+                .Where(a => a.Shared).Select(a => a.Agent)];
         }
     }
 

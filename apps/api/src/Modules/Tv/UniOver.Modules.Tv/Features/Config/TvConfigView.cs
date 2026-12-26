@@ -70,29 +70,25 @@ internal sealed class TvConfigView(
 {
     public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var own = await directory.ListActivePairedByAsync(userId, cancellationToken);
-        var shared = await sharedPcs.ListAsync(userId, cancellationToken);
-        var slugs = own.Concat(shared).Select(a => a.Slug).ToArray();
-        if (slugs.Length == 0)
+        var agents = await sharedPcs.ListWithOwnAsync(userId, cancellationToken);
+        if (agents.Count == 0)
         {
             return new OwnTvAgentsResponse([]);
         }
 
-        // Only whether a TV is saved on each PC is read here: nothing about a TV the account does not see leaves.
-        var taken = (await db.Tvs.Where(t => slugs.Contains(t.AgentSlug)).Select(t => t.AgentSlug).ToListAsync(cancellationToken))
-            .ToHashSet(StringComparer.Ordinal);
-
         // The PC of a TV is unique, so each PC has at most one TV here.
         var tvs = (await selection.ListVisibleAsync(userId, cancellationToken)).Where(tv => !tv.IsAppOnly)
             .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
-        return new OwnTvAgentsResponse(
-        [
-            .. own.Select(a => Choice(a, shared: false, taken.Contains(a.Slug))),
-            .. shared.Select(a => Choice(a, shared: true, taken.Contains(a.Slug) || !sharedPcs.LooksFree(userId, a.Slug))),
-        ]);
 
-        OwnTvAgentChoice Choice(AgentListing pc, bool shared, bool inUse) => new(
-            pc.Slug, pc.Name, pc.Platform, presence.IsOnline(pc.Slug), tvs.TryGetValue(pc.Slug, out var tvId) ? tvId : null, shared, inUse);
+        // The account sees every TV on its own PCs. Only the shared ones need another read: whether a TV is saved there, and nothing about it.
+        var shared = agents.Where(a => a.Shared).Select(a => a.Agent.Slug).ToArray();
+        var taken = shared.Length == 0
+            ? []
+            : await db.Tvs.Where(t => shared.Contains(t.AgentSlug)).Select(t => t.AgentSlug).ToListAsync(cancellationToken);
+        return new OwnTvAgentsResponse([.. agents.Select(a => new OwnTvAgentChoice(
+            a.Agent.Slug, a.Agent.Name, a.Agent.Platform, presence.IsOnline(a.Agent.Slug),
+            tvs.TryGetValue(a.Agent.Slug, out var tvId) ? tvId : null, a.Shared,
+            a.Shared ? taken.Contains(a.Agent.Slug) || !sharedPcs.LooksFree(userId, a.Agent.Slug) : tvs.ContainsKey(a.Agent.Slug)))]);
     }
 
     /// <summary>The list of choices only brings the PCs <paramref name="userId"/> paired, even when the TV is on another one.</summary>

@@ -23,12 +23,14 @@ internal enum SharedPcAccess
 internal sealed class TvSharedPcs(
     IAgentDirectory directory, TvDbContext db, IAgentPresenceReader presence, SharedPcHolds holds, IOptions<TvModuleOptions> options)
 {
-    public async Task<IReadOnlyList<AgentListing>> ListAsync(Guid userId, CancellationToken cancellationToken) =>
-        options.Value.OfferSharedPcs ? await directory.ListActiveSharedWithAsync(userId, cancellationToken) : [];
+    /// <summary>The PCs the account paired, then the ones shared with it, in one read.</summary>
+    public async Task<IReadOnlyList<ReachableAgent>> ListWithOwnAsync(Guid userId, CancellationToken cancellationToken) =>
+        [.. (await directory.ListActiveWithSharedAsync(userId, cancellationToken))
+            .Where(a => !a.Shared || options.Value.OfferSharedPcs).OrderBy(a => a.Shared)];
 
     public async Task<SharedPcAccess> AccessAsync(Guid userId, string slug, CancellationToken cancellationToken)
     {
-        if (!(await ListAsync(userId, cancellationToken)).Any(a => a.Slug == slug))
+        if (!(await ListWithOwnAsync(userId, cancellationToken)).Any(a => a.Shared && a.Agent.Slug == slug))
         {
             return SharedPcAccess.None;
         }
