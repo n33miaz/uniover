@@ -76,6 +76,8 @@ test('guarda uma avaliação e as fotos do relatório só neste aparelho, sem re
   await page.getByRole('button', { name: 'relatorio-sintetico.jpg', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Imagem do relatório anexado' })).toBeVisible();
   await page.getByRole('button', { name: 'Fechar' }).click();
+  // A folha esmaece ao sair e só então deixa a página: antes disso o axe mediria o texto dela meio transparente.
+  await expect(page.locator('dialog')).toHaveCount(0);
 
   await expectNoHorizontalScroll(page);
   const { violations } = await new AxeBuilder({ page }).analyze();
