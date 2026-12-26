@@ -1,8 +1,7 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
-import { AuthApi, GuestSummary } from '../../core/auth/auth-api';
-import { AuthService } from '../../core/auth/auth.service';
+import { Router, provideRouter } from '@angular/router';
+import { TvPeople, TvPerson } from '../../core/tv-people/tv-people';
 import { TvPermissionService } from '../../core/tv-permission/tv-permission.service';
 import { SystemApi, TvComputer, TvItem } from './system-api';
 import { TvEditSheet } from './tv-edit-sheet';
@@ -56,18 +55,12 @@ const TV: TvItem = {
 };
 const DEFAULT_TV: TvItem = { ...TV, id: 'tv-1', name: 'Sala', isDefault: true, kind: 'android' };
 
-const guest = (
-  id: string,
-  displayName: string,
-  disabledAt: string | null = null,
-): GuestSummary => ({
+const person = (id: string, name: string, uses = false): TvPerson => ({
   id,
-  displayName,
-  email: `${id}@exemplo.com`,
-  createdAt: '2026-10-19T15:00:00Z',
-  disabledAt,
-  pausedAt: null,
-  permissions: ['module:tv'],
+  name,
+  uses,
+  paused: false,
+  opensTv: true,
 });
 
 describe('TvEditSheet', () => {
@@ -76,16 +69,14 @@ describe('TvEditSheet', () => {
     updateTv: vi.fn(),
     mergeTv: vi.fn(),
     deleteTv: vi.fn(),
-    tvMembers: vi.fn(),
     tvCleanupReports: vi.fn(),
     tvApps: vi.fn(),
     tvFocusCatalog: vi.fn(),
-    setTvMembers: vi.fn(),
     nearbyTvs: vi.fn(),
     tvs: vi.fn(),
   };
   const permission = { ask: vi.fn(), waitForGrant: vi.fn(), stillPending: vi.fn() };
-  const authApi = { guests: vi.fn() };
+  const tvPeople = { people: vi.fn(), change: vi.fn() };
 
   beforeEach(() => {
     api.createTv.mockReset().mockImplementation(async (agentSlug: string, name: string) => ({
@@ -101,7 +92,6 @@ describe('TvEditSheet', () => {
     }));
     api.mergeTv.mockReset().mockResolvedValue(DEFAULT_TV);
     api.deleteTv.mockReset().mockResolvedValue(undefined);
-    api.tvMembers.mockReset().mockResolvedValue(['g1']);
     api.tvCleanupReports.mockReset().mockResolvedValue([]);
     api.tvApps.mockReset().mockResolvedValue([]);
     api.tvFocusCatalog.mockReset().mockRejectedValue(new Error('sem catálogo neste teste'));
@@ -110,25 +100,19 @@ describe('TvEditSheet', () => {
     permission.ask.mockReset().mockResolvedValue('asked');
     permission.waitForGrant.mockReset().mockResolvedValue(true);
     permission.stillPending.mockReset().mockResolvedValue(true);
-    api.setTvMembers
+    tvPeople.people
       .mockReset()
-      .mockImplementation(async (_id: string, ids: readonly string[]) => [...ids]);
-    authApi.guests
-      .mockReset()
-      .mockResolvedValue([
-        guest('g1', 'Bia'),
-        guest('g2', 'Caio'),
-        guest('g3', 'Antiga', '2026-10-01T10:00:00Z'),
+      .mockImplementation(async (tvId: string | null) => [
+        person('g1', 'Bia', tvId !== null),
+        person('g2', 'Caio'),
       ]);
+    tvPeople.change.mockReset().mockResolvedValue([]);
     TestBed.configureTestingModule({
       providers: [
         { provide: SystemApi, useValue: api },
-        { provide: AuthApi, useValue: authApi },
+        provideRouter([]),
+        { provide: TvPeople, useValue: tvPeople },
         { provide: TvPermissionService, useValue: permission },
-        {
-          provide: AuthService,
-          useValue: { authorized: (call: (t: string) => unknown) => call('token') },
-        },
       ],
     });
   });
@@ -163,8 +147,8 @@ describe('TvEditSheet', () => {
       await settle();
     };
     const person = (personName: string) =>
-      Array.from(el.querySelectorAll<HTMLElement>('label.option'))
-        .find((row) => row.querySelector('.option-title')?.textContent?.trim() === personName)!
+      Array.from(el.querySelectorAll<HTMLElement>('app-tv-people-rows label'))
+        .find((row) => row.querySelector('.ui-row-title')?.textContent?.trim() === personName)!
         .querySelector<HTMLInputElement>('input')!;
     const flip = async (personName: string) => {
       person(personName).click();
@@ -300,16 +284,16 @@ describe('TvEditSheet', () => {
       expect(button('Salvar').disabled).toBe(false);
     });
 
-    it('creates with the computer and then replaces the people, in that order', async () => {
+    it('creates with the computer and then sends the marked people, in that order', async () => {
       const { type, pick, flip, save, closed } = await render(null, [FREE, OTHER]);
       await type('  Quarto  ');
       await pick('PC do quarto');
       await flip('Caio');
       await save();
       expect(api.createTv).toHaveBeenCalledWith('pc-outro', 'Quarto');
-      expect(api.setTvMembers).toHaveBeenCalledWith('tv-novo', ['g2']);
+      expect(tvPeople.change).toHaveBeenCalledExactlyOnceWith('tv-novo', new Map([['g2', true]]));
       expect(api.createTv.mock.invocationCallOrder[0]).toBeLessThan(
-        api.setTvMembers.mock.invocationCallOrder[0],
+        tvPeople.change.mock.invocationCallOrder[0],
       );
       expect(closed).toEqual([true]);
     });
@@ -319,12 +303,12 @@ describe('TvEditSheet', () => {
       await type('Quarto');
       await save();
       expect(api.createTv).toHaveBeenCalledWith('pc-livre', 'Quarto');
-      expect(api.setTvMembers).not.toHaveBeenCalled();
+      expect(tvPeople.change).not.toHaveBeenCalled();
       expect(closed).toEqual([true]);
     });
 
     it('if the TV was created but the people were not, stays open on the created TV and only retries the people', async () => {
-      api.setTvMembers.mockRejectedValueOnce(problem(500));
+      tvPeople.change.mockRejectedValueOnce(problem(500));
       const { type, flip, save, error, closed, el } = await render(null, [FREE]);
       await type('Quarto');
       await flip('Bia');
@@ -335,7 +319,7 @@ describe('TvEditSheet', () => {
 
       await save();
       expect(api.createTv).toHaveBeenCalledTimes(1);
-      expect(api.setTvMembers).toHaveBeenCalledTimes(2);
+      expect(tvPeople.change).toHaveBeenCalledTimes(2);
       expect(closed).toEqual([true]);
     });
 
@@ -363,16 +347,8 @@ describe('TvEditSheet', () => {
       expect(radio('PC do Raphael').checked).toBe(true);
       expect(person('Bia').checked).toBe(true);
       expect(person('Caio').checked).toBe(false);
-      expect(api.tvMembers).toHaveBeenCalledWith('tv-2');
+      expect(tvPeople.people).toHaveBeenCalledWith('tv-2');
       expect(button('Salvar').disabled).toBe(true);
-    });
-
-    it('lists only the active accounts', async () => {
-      const { el } = await render(TV, [OWN]);
-      const names = Array.from(el.querySelectorAll('label.option .option-title')).map((n) =>
-        n.textContent?.trim(),
-      );
-      expect(names).toEqual(['Bia', 'Caio']);
     });
 
     it('changes only the name when only the name changed', async () => {
@@ -380,7 +356,7 @@ describe('TvEditSheet', () => {
       await type('Quarto');
       await save();
       expect(api.updateTv).toHaveBeenCalledWith('tv-2', { name: 'Quarto' });
-      expect(api.setTvMembers).not.toHaveBeenCalled();
+      expect(tvPeople.change).not.toHaveBeenCalled();
       expect(closed).toEqual([true]);
     });
 
@@ -435,14 +411,60 @@ describe('TvEditSheet', () => {
       expect(api.updateTv).toHaveBeenCalledWith('tv-2', { agentSlug: 'pc-livre' });
     });
 
-    it('sends the complete list of people when only the people changed, and does not touch the TV', async () => {
-      const { flip, save, closed } = await render(TV, [OWN]);
+    it('sends only the switches turned here, after asking who leaves, and does not touch the TV', async () => {
+      const { el, flip, save, settle, button, closed } = await render(TV, [OWN]);
       await flip('Caio');
       await flip('Bia');
       await save();
+      expect(el.textContent).toContain('Tirar Bia desta TV?');
+      expect(button('Salvar')).toBeUndefined();
+      expect(tvPeople.change).not.toHaveBeenCalled();
+      button('Voltar').click();
+      await settle();
+      expect(tvPeople.change).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(button('Salvar'));
+
+      await save();
+      button('Tirar').click();
+      await settle();
       expect(api.updateTv).not.toHaveBeenCalled();
-      expect(api.setTvMembers).toHaveBeenCalledWith('tv-2', ['g2']);
+      expect(tvPeople.change).toHaveBeenCalledExactlyOnceWith(
+        'tv-2',
+        new Map([
+          ['g2', true],
+          ['g1', false],
+        ]),
+      );
       expect(closed).toEqual([true]);
+    });
+
+    it('asks before the TV itself changes, and a touch on a switch takes the question away', async () => {
+      const { type, flip, save, settle, button } = await render(TV, [OWN]);
+      await type('Quarto');
+      await flip('Bia');
+      await save();
+      await save();
+      expect(button('Tirar')).toBeDefined();
+      expect(api.updateTv).not.toHaveBeenCalled();
+      await flip('Bia');
+      expect(button('Tirar')).toBeUndefined();
+      await save();
+      await settle();
+      expect(api.updateTv).toHaveBeenCalledExactlyOnceWith('tv-2', { name: 'Quarto' });
+      expect(tvPeople.change).not.toHaveBeenCalled();
+    });
+
+    it('goes back to Salvar with what was marked when taking somebody out failed', async () => {
+      tvPeople.change.mockRejectedValueOnce(problem(500));
+      const { flip, save, settle, button, person: field, error, closed } = await render(TV, [OWN]);
+      await flip('Bia');
+      await save();
+      button('Tirar').click();
+      await settle();
+      expect(error()).toContain('as pessoas não');
+      expect(field('Bia').checked).toBe(false);
+      expect(document.activeElement).toBe(button('Salvar'));
+      expect(closed).toEqual([]);
     });
 
     it('offers the background app closing switch off by default, only when editing', async () => {
@@ -920,7 +942,7 @@ describe('TvEditSheet', () => {
       await settle();
       await save();
       expect(api.updateTv).toHaveBeenCalledWith('tv-2', { allowBackgroundAppClosing: true });
-      expect(api.setTvMembers).not.toHaveBeenCalled();
+      expect(tvPeople.change).not.toHaveBeenCalled();
       expect(closed).toEqual([true]);
     });
 
@@ -980,8 +1002,7 @@ describe('TvEditSheet', () => {
       expect(el.querySelector('.report')).toBeNull();
     });
 
-    it('treats the same people in another order as no change', async () => {
-      api.tvMembers.mockResolvedValue(['g2', 'g1']);
+    it('treats a switch put back as it was as no change', async () => {
       const { flip, button } = await render(TV, [OWN]);
       await flip('Caio');
       await flip('Caio');
@@ -1020,7 +1041,7 @@ describe('TvEditSheet', () => {
     });
 
     it('keeps the sheet usable when the people cannot be loaded, saying so', async () => {
-      authApi.guests.mockRejectedValue(problem(500));
+      tvPeople.people.mockRejectedValue(problem(500));
       const { el, type, save } = await render(TV, [OWN]);
       expect(el.querySelector('[role="alert"]')?.textContent).toContain(
         'Não foi possível carregar as pessoas',
@@ -1031,10 +1052,10 @@ describe('TvEditSheet', () => {
     });
 
     it('says when nobody else has an account yet, and offers no switch', async () => {
-      authApi.guests.mockResolvedValue([]);
+      tvPeople.people.mockResolvedValue([]);
       const { el } = await render(TV, [OWN]);
       expect(el.textContent).toContain('Ninguém mais tem conta ainda.');
-      expect(el.querySelector('label.option')).toBeNull();
+      expect(el.querySelector('app-tv-people-rows')).toBeNull();
     });
 
     it.each([
@@ -1042,9 +1063,9 @@ describe('TvEditSheet', () => {
       ['the default TV', DEFAULT_TV, []],
     ])('says who sees %s', async (_label, tv, members) => {
       const { el } = await render(tv, members);
-      expect(Array.from(el.querySelectorAll('.hint')).map((hint) => hint.textContent)).toContain(
-        'Além de você, só quem estiver marcado vê esta TV.',
-      );
+      expect(
+        Array.from(el.querySelectorAll('.hint')).map((hint) => hint.textContent?.trim()),
+      ).toContain('Além de você, só quem estiver marcado vê esta TV.');
     });
   });
 
@@ -1201,7 +1222,7 @@ describe('TvEditSheet', () => {
   });
 
   it('reads the people and the last cleanups again on request after a failure', async () => {
-    authApi.guests.mockRejectedValueOnce(problem(500));
+    tvPeople.people.mockRejectedValueOnce(problem(500));
     api.tvCleanupReports.mockRejectedValueOnce(problem(500));
     const { el, settle } = await render(TV, [OWN]);
     const notice = (text: string) =>
@@ -1211,7 +1232,7 @@ describe('TvEditSheet', () => {
 
     notice('Não foi possível carregar as pessoas agora.')!.querySelector('button')!.click();
     await settle();
-    expect(el.querySelectorAll('label.option')).toHaveLength(2);
+    expect(el.querySelectorAll('app-tv-people-rows label')).toHaveLength(2);
 
     notice('Não foi possível carregar as limpezas agora.')!.querySelector('button')!.click();
     await settle();

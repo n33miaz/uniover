@@ -11,9 +11,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import type { GuestSummary } from '../../core/auth/auth-api';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
+import { TvPeople, tvPeopleError } from '../../core/tv-people/tv-people';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { AccountTv, GuestPermissions, PeopleApi } from './people-api';
 import { TV_MODULE } from './people-permissions';
@@ -35,6 +35,7 @@ import { SystemApi } from './system-api';
 })
 export class PersonTvs implements OnInit {
   private readonly api = inject(PeopleApi);
+  private readonly tvPeople = inject(TvPeople);
   private readonly system = inject(SystemApi);
   private readonly injector = inject(Injector);
   private readonly question = viewChild<ElementRef<HTMLElement>>('question');
@@ -124,7 +125,7 @@ export class PersonTvs implements OnInit {
     try {
       for (const { id } of this.changes()) {
         const uses = marked.includes(id);
-        await this.api.setTvMember(id, this.person().id, uses);
+        await this.tvPeople.change(id, new Map([[this.person().id, uses]]));
         this.used.update((used) => (uses ? [...used, id] : used.filter((item) => item !== id)));
         sent++;
       }
@@ -147,15 +148,11 @@ export class PersonTvs implements OnInit {
 }
 
 function errorText(error: unknown, some: boolean): string {
-  const problem = problemOf(error);
   if (some) {
     return $localize`:@@settings.person.tvs.error-some:Só uma parte foi salva. Tente de novo.`;
   }
-  if (problem && isStepUpRequired(problem)) {
-    return $localize`:@@settings.person.tvs.error-unconfirmed:Faltou a confirmação. Nada mudou.`;
-  }
-  if (problem?.isNetwork) {
-    return $localize`:@@settings.person.tvs.error-offline:Sem sinal. Tente de novo quando voltar.`;
-  }
-  return $localize`:@@settings.person.tvs.error:Não deu para salvar. Tente de novo.`;
+  return tvPeopleError(
+    error,
+    $localize`:@@settings.person.tvs.error:Não deu para salvar. Tente de novo.`,
+  );
 }

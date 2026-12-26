@@ -617,25 +617,4 @@ export class SystemApi {
       ),
     );
   }
-
-  /** As contas que usam a TV (os ids). */
-  async tvMembers(id: string): Promise<string[]> {
-    const dto = await firstValueFrom(
-      this.http.get<{ userIds?: unknown }>(`${BASE}/tvs/${encodeURIComponent(id)}/members`),
-    );
-    if (!Array.isArray(dto?.userIds)) throw new Error('Lista de contas em formato inesperado.');
-    return dto.userIds.filter((item): item is string => typeof item === 'string');
-  }
-
-  /** Troca as contas da TV pela lista COMPLETA desejada (não é um acréscimo). Exige a passkey. */
-  async setTvMembers(id: string, userIds: readonly string[]): Promise<string[]> {
-    const dto = await firstValueFrom(
-      this.http.put<{ userIds?: unknown }>(`${BASE}/tvs/${encodeURIComponent(id)}/members`, {
-        userIds: [...userIds],
-      }),
-    );
-    return Array.isArray(dto?.userIds)
-      ? dto.userIds.filter((item): item is string => typeof item === 'string')
-      : [...userIds];
-  }
 }

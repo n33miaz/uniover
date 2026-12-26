@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { TvPeople } from '../../core/tv-people/tv-people';
 import { AuditApi } from './audit-api';
 import { PeopleApi } from './people-api';
 import { PersonPage } from './person-page';
@@ -40,14 +41,20 @@ describe('PersonPage', () => {
     time: vi.fn(),
     setPeopleManager: vi.fn(),
     tvs: vi.fn(),
-    setTvMember: vi.fn(),
     setPermissions: vi.fn(),
   };
+  const tvPeople = { change: vi.fn() };
   const system = { tvAccess: vi.fn() };
   const audit = { list: vi.fn() };
 
   beforeEach(() => {
-    for (const fn of [...Object.values(auth), ...Object.values(api), system.tvAccess, audit.list])
+    for (const fn of [
+      ...Object.values(auth),
+      ...Object.values(api),
+      tvPeople.change,
+      system.tvAccess,
+      audit.list,
+    ])
       fn.mockReset();
     auth.refresh.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
     auth.me.mockResolvedValue({ id: '1', email: 'a@b.c', displayName: 'Dono', role: 'owner' });
@@ -60,7 +67,7 @@ describe('PersonPage', () => {
       { id: 't3', name: 'Praia', isDefault: false, own: true },
       { id: 't9', name: 'De outra conta', isDefault: false, own: false },
     ]);
-    api.setTvMember.mockResolvedValue(undefined);
+    tvPeople.change.mockResolvedValue([]);
     system.tvAccess.mockResolvedValue([{ userId: 'g1', tvIds: ['t1', 't9'] }]);
     audit.list.mockResolvedValue({ items: [item('a1')], nextCursor: null });
     TestBed.configureTestingModule({
@@ -69,6 +76,7 @@ describe('PersonPage', () => {
         { provide: AuthApi, useValue: auth },
         { provide: PeopleApi, useValue: api },
         { provide: SystemApi, useValue: system },
+        { provide: TvPeople, useValue: tvPeople },
         { provide: AuditApi, useValue: audit },
       ],
     });
@@ -212,9 +220,9 @@ describe('PersonPage', () => {
       expect(tvs(el).querySelectorAll('[role="switch"]')).toHaveLength(3);
       expect(field(el, 'Sala').checked).toBe(true);
       await press(fixture, field(el, 'Quarto'));
-      expect(api.setTvMember).not.toHaveBeenCalled();
+      expect(tvPeople.change).not.toHaveBeenCalled();
       await press(fixture, button(el, 'Salvar'));
-      expect(api.setTvMember.mock.calls).toEqual([['t2', 'g1', true]]);
+      expect(tvPeople.change.mock.calls).toEqual([['t2', new Map([['g1', true]])]]);
       expect(tvs(el).textContent).toContain('Pronto');
     });
 
@@ -223,13 +231,13 @@ describe('PersonPage', () => {
       await press(fixture, field(el, 'Sala'));
       await press(fixture, button(el, 'Salvar'));
       expect(tvs(el).textContent).toContain('Tirar Sala de Bia?');
-      expect(api.setTvMember).not.toHaveBeenCalled();
+      expect(tvPeople.change).not.toHaveBeenCalled();
       await press(fixture, button(el, 'Tirar'));
-      expect(api.setTvMember.mock.calls).toEqual([['t1', 'g1', false]]);
+      expect(tvPeople.change.mock.calls).toEqual([['t1', new Map([['g1', false]])]]);
     });
 
     it('keeps what was marked and could not be saved, and does not send again what was', async () => {
-      api.setTvMember.mockResolvedValueOnce(undefined).mockRejectedValueOnce(problem(500));
+      tvPeople.change.mockResolvedValueOnce([]).mockRejectedValueOnce(problem(500));
       const { fixture, el } = await render();
       await press(fixture, field(el, 'Quarto'));
       await press(fixture, field(el, 'Praia'));
@@ -237,7 +245,7 @@ describe('PersonPage', () => {
       expect(tvs(el).querySelector('[role="alert"]')?.textContent).toContain('Só uma parte');
       expect(field(el, 'Praia').checked).toBe(true);
       await press(fixture, button(el, 'Salvar'));
-      expect(api.setTvMember.mock.calls.map(([tv]) => tv)).toEqual(['t2', 't3', 't3']);
+      expect(tvPeople.change.mock.calls.map(([tv]) => tv)).toEqual(['t2', 't3', 't3']);
     });
 
     it('is not there for who administers people without being the administrator', async () => {

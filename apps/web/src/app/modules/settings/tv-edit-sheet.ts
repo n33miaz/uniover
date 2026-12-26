@@ -12,8 +12,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { ApiProblem, isStepUpRequired, problemOf } from '../../core/auth/api-problem';
-import { AuthApi, GuestSummary } from '../../core/auth/auth-api';
-import { AuthService } from '../../core/auth/auth.service';
+import { TvPeople, TvPeopleChanges, TvPerson } from '../../core/tv-people/tv-people';
+import { TvPeopleAsk } from '../../core/tv-people/tv-people-ask';
+import { TvPeopleRows } from '../../core/tv-people/tv-people-rows';
 import {
   closeDialog,
   leaveDialog,
@@ -88,16 +89,16 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
  */
 @Component({
   selector: 'app-tv-edit-sheet',
-  imports: [SettingsGlyph, LoadingSkeleton, TvPermissionSheet],
+  imports: [SettingsGlyph, LoadingSkeleton, TvPeopleAsk, TvPeopleRows, TvPermissionSheet],
   templateUrl: './tv-edit-sheet.html',
   styleUrls: ['./settings-shared.css', './tv-edit-sheet.css'],
 })
 export class TvEditSheet implements OnInit {
   private readonly api = inject(SystemApi);
-  private readonly auth = inject(AuthService);
-  private readonly authApi = inject(AuthApi);
+  private readonly tvPeople = inject(TvPeople);
   private readonly router = inject(Router);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly ask = viewChild.required(TvPeopleAsk);
   private opener: Element | null = null;
 
   /** A TV a editar; `null` cria uma nova. */
@@ -174,10 +175,10 @@ export class TvEditSheet implements OnInit {
   protected readonly reports = signal<readonly TvCleanupReportItem[] | null>(null);
   protected readonly reportsFailed = signal(false);
 
-  protected readonly people = signal<readonly GuestSummary[] | null>(null);
-  /** As contas marcadas e as que já estavam (`null` até a lista da TV chegar: sem ela não há o que comparar). */
-  protected readonly members = signal<readonly string[]>([]);
-  private readonly savedMembers = signal<readonly string[] | null>(null);
+  /** `null` enquanto a lista não chegou. */
+  protected readonly people = signal<readonly TvPerson[] | null>(null);
+  /** Só os interruptores virados aqui, por conta: é o que `Salvar` manda. */
+  protected readonly changes = signal<TvPeopleChanges>(new Map());
   protected readonly peopleFailed = signal(false);
 
   /**
@@ -232,10 +233,6 @@ export class TvEditSheet implements OnInit {
     const tv = this.current();
     return tv !== null && !tv.isDefault;
   });
-  protected readonly membersHint = computed(
-    () =>
-      $localize`:@@settings.system.tv.sheet.members-hint:Além de você, só quem estiver marcado vê esta TV.`,
-  );
 
   private readonly nameUpdate = computed(() => {
     const tv = this.current();
@@ -280,10 +277,6 @@ export class TvEditSheet implements OnInit {
       !sameSet(this.catalog(), saved.packages)
     );
   });
-  private readonly membersChanged = computed(() => {
-    const base = this.savedMembers();
-    return base !== null && !sameSet(this.members(), base);
-  });
   protected readonly canSave = computed(() => {
     if (this.busy() || this.leaving() || this.confirmingRemove()) return false;
     const name = this.name().trim();
@@ -296,7 +289,7 @@ export class TvEditSheet implements OnInit {
       this.maintenanceChanged() ||
       this.lightSettingsChanged() ||
       this.catalogChanged() ||
-      this.membersChanged()
+      this.changes().size > 0
     );
   });
 
@@ -423,17 +416,6 @@ export class TvEditSheet implements OnInit {
       : $localize`:@@settings.system.tv.state-offline:Desligado`;
   }
 
-  protected isMember(id: string): boolean {
-    return this.members().includes(id);
-  }
-
-  protected toggleMember(id: string, event: Event): void {
-    const on = (event.target as HTMLInputElement).checked;
-    this.members.update((list) =>
-      on ? (list.includes(id) ? list : [...list, id]) : list.filter((item) => item !== id),
-    );
-  }
-
   protected toggleMaintenance(event: Event): void {
     this.maintenance.set((event.target as HTMLInputElement).checked);
   }
@@ -490,6 +472,7 @@ export class TvEditSheet implements OnInit {
 
   protected askRemove(): void {
     this.error.set(null);
+    this.ask().asking.set(false);
     this.confirmingRemove.set(true);
   }
 
@@ -513,8 +496,14 @@ export class TvEditSheet implements OnInit {
     }
   }
 
-  protected async save(event: Event): Promise<void> {
+  /** Tirar alguém pergunta antes de qualquer pedido. */
+  protected save(event: Event): void {
     event.preventDefault();
+    if (this.canSave()) this.ask().start();
+  }
+
+  /** `asked`: depois da pergunta, cujo foco volta a `Salvar` se não deu. */
+  protected async send(asked: boolean): Promise<void> {
     if (!this.canSave()) return;
     this.busy.set(true);
     this.error.set(null);
@@ -526,8 +515,6 @@ export class TvEditSheet implements OnInit {
         tv = await this.api.createTv(this.agent()!, this.name().trim() || LEGACY_DEFAULT_TV_NAME);
         this.dirty = true;
         this.current.set(tv);
-        // Uma TV nova não tem ninguém: o que estiver marcado agora ainda é só rascunho.
-        this.savedMembers.set([]);
       } else if (
         nameUpdate !== undefined ||
         this.agentChanged() ||
@@ -558,15 +545,14 @@ export class TvEditSheet implements OnInit {
         this.dirty = true;
         this.current.set(tv);
       }
-      if (this.membersChanged()) {
+      if (this.changes().size > 0) {
         step = 'members';
-        const saved = await this.api.setTvMembers(tv.id, this.members());
-        this.dirty = true;
-        this.savedMembers.set(saved);
+        await this.tvPeople.change(tv.id, this.changes());
       }
       this.leave(true);
     } catch (error) {
       this.error.set(this.errorText(problemOf(error), step));
+      if (asked) this.ask().goBack();
     } finally {
       this.busy.set(false);
     }
@@ -653,14 +639,7 @@ export class TvEditSheet implements OnInit {
   protected async loadPeople(): Promise<void> {
     this.peopleFailed.set(false);
     try {
-      const tv = this.current();
-      const [guests, members] = await Promise.all([
-        this.auth.authorized((token) => this.authApi.guests(token)),
-        tv ? this.api.tvMembers(tv.id) : Promise.resolve<string[]>([]),
-      ]);
-      this.people.set(guests.filter((guest) => guest.disabledAt === null));
-      this.members.set(members);
-      this.savedMembers.set(members);
+      this.people.set(await this.tvPeople.people(this.current()?.id ?? null));
     } catch {
       this.peopleFailed.set(true);
     }

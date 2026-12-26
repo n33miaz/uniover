@@ -183,23 +183,10 @@
             Ninguém mais tem conta ainda.
           </p>
         } @else {
-          <p class="hint">{{ membersHint() }}</p>
-          <ul class="ui-group">
-            @for (person of list; track person.id) {
-              <li>
-                <label class="option">
-                  <span class="option-title">{{ person.displayName }}</span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    class="ui-switch"
-                    [checked]="isMember(person.id)"
-                    (change)="toggleMember(person.id, $event)"
-                  />
-                </label>
-              </li>
-            }
-          </ul>
+          <p class="hint" i18n="@@settings.system.tv.sheet.members-hint">
+            Além de você, só quem estiver marcado vê esta TV.
+          </p>
+          <app-tv-people-rows [people]="list" [(changes)]="changes" [disabled]="busy()" />
         }
       } @else {
         <app-loading-skeleton
@@ -527,19 +514,21 @@
         }
       </div>
 
-      <div class="sheet-buttons">
-        <button
-          type="button"
-          class="secondary ui-btn"
-          [disabled]="busy() || leaving()"
-          (click)="cancel()"
-        >
-          <span i18n="@@settings.system.tv.sheet.cancel">Cancelar</span>
-        </button>
-        <button type="submit" class="primary ui-btn" [disabled]="!canSave()">
-          <span i18n="@@settings.system.tv.sheet.save">Salvar</span>
-        </button>
-      </div>
+      <app-tv-people-ask [people]="people()" [changes]="changes()" (confirmed)="send($event)">
+        <div class="sheet-buttons">
+          <button
+            type="button"
+            class="secondary ui-btn"
+            [disabled]="busy() || leaving()"
+            (click)="cancel()"
+          >
+            <span i18n="@@settings.system.tv.sheet.cancel">Cancelar</span>
+          </button>
+          <button type="submit" class="primary ui-btn" [disabled]="!canSave()">
+            <span i18n="@@settings.system.tv.sheet.save">Salvar</span>
+          </button>
+        </div>
+      </app-tv-people-ask>
     </div>
   </form>
 
