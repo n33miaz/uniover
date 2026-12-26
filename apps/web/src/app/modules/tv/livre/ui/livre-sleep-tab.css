@@ -27,10 +27,7 @@
   color: var(--a-ink2);
   font-size: var(--fs-small);
   text-align: center;
-}
-
-.ui-field .hint {
-  text-align: start;
+  text-wrap: balance;
 }
 
 .time {

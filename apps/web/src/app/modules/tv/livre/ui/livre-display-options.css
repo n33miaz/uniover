@@ -7,31 +7,24 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-
-.title {
-  margin: 0;
-  font-size: var(--fs-body);
-  font-weight: 700;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 44px;
+  gap: var(--space-2);
 }
 
 .text {
-  font-size: var(--fs-body);
+  flex: 1 1 auto;
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+/* O mesmo fio entre as linhas do cartão, também nas que não são `.ui-row` e nas que abrem com o relógio. */
+.ui-group > * + *,
+.ui-collapse-inner > * + * {
+  border-top: 1px solid var(--a-line);
 }
 
 .seg {
@@ -44,19 +37,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 0 var(--space-2);
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
   background: var(--a-surface);
   font-weight: 650;
-  font-size: 0.9rem;
+  font-size: var(--fs-small);
   text-align: center;
   cursor: pointer;
   transition:
-    background-color 0.15s,
-    border-color 0.15s,
-    color 0.15s;
+    background-color var(--dur-fast),
+    border-color var(--dur-fast),
+    color var(--dur-fast);
 }
 
 .opt.on {

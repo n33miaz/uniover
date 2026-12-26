@@ -104,7 +104,13 @@ export class LivreSleepTime {
       });
     });
     effect(() => {
-      if (this.editing()) queueMicrotask(() => this.field()?.nativeElement.focus());
+      if (!this.editing()) return;
+      // O tempo que vale já vem selecionado: digitar troca o número em vez de emendar nele.
+      queueMicrotask(() => {
+        const field = this.field()?.nativeElement;
+        field?.focus();
+        field?.select();
+      });
     });
   }
 

@@ -10,7 +10,7 @@
         @case (0) {
           @if (phoneConnects) {
             <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.phone.title">
-              Conecte pelo celular
+              Conecte pelo Celular
             </h2>
             <p i18n="@@tv.setup.phone.body">
               Deixe a TV ligada e o celular no mesmo Wi-Fi da TV. Toque em Conectar nova TV e
@@ -36,12 +36,12 @@
                 class="ui-btn secondary"
                 routerLink="/ajustes/dispositivos"
                 i18n="@@tv.setup.computer.link"
-                >Ver computadores</a
+                >Ver Computadores</a
               >
             </details>
           } @else {
             <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.computer.title">
-              Prepare o computador
+              Prepare o Computador
             </h2>
             <p i18n="@@tv.setup.computer.body">
               No navegador e no iPhone, o UniOver precisa de um computador Windows na mesma rede da
@@ -51,7 +51,7 @@
               class="ui-btn secondary"
               routerLink="/ajustes/dispositivos"
               i18n="@@tv.setup.computer.link"
-              >Ver computadores</a
+              >Ver Computadores</a
             >
             <details class="alternative">
               <summary i18n="@@tv.setup.no-computer.title">
@@ -68,7 +68,7 @@
         }
         @case (1) {
           <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.pair.title">
-            Conecte o computador
+            Conecte o Computador
           </h2>
           <p i18n="@@tv.setup.pair.body">
             No computador Windows, abra a página Conectar e baixe o uniover. Na janela que abrir,
@@ -109,7 +109,7 @@
         }
         @default {
           <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.check.title">
-            Confira o controle
+            Confira o Controle
           </h2>
           <p i18n="@@tv.setup.check.body">
             Volte ao controle e tente uma tecla que não desligue a TV. Se o controle de uma Android
@@ -135,15 +135,16 @@
   }
 
   <nav class="steps" aria-label="Etapas da configuração" i18n-aria-label="@@tv.setup.navigation">
-    <button
-      type="button"
-      class="ui-btn secondary"
-      [disabled]="step() === 0"
-      (click)="previous()"
-      i18n="@@tv.setup.previous"
-    >
-      Voltar
-    </button>
+    @if (step() > 0) {
+      <button
+        type="button"
+        class="ui-btn secondary"
+        (click)="previous()"
+        i18n="@@tv.setup.previous"
+      >
+        Voltar
+      </button>
+    }
     @if (step() < 3) {
       <!-- Uma ação principal por etapa: na primeira do app ela é "Conectar nova TV". -->
       <button

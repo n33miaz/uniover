@@ -30,9 +30,12 @@ import { LivreConfig } from '../data/livre-types';
           <span class="dim" [style.opacity]="config().wallpaper.dim"></span>
         }
         <div class="content">
-          @if (config().clock.enabled) {
+          <!-- Na TV a data tem a própria chave: sem o relógio ela continua na tela. -->
+          @if (config().clock.enabled || config().clock.date) {
             <div class="clock">
-              <p class="time">{{ clock().time }}</p>
+              @if (config().clock.enabled) {
+                <p class="time">{{ clock().time }}</p>
+              }
               @if (config().clock.date) {
                 <p class="date">{{ clock().date }}</p>
               }

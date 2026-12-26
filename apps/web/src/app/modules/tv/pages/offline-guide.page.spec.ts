@@ -14,9 +14,9 @@ describe('OfflineGuidePage', () => {
   it('covers the two cases and the preparation, each title on one short line', async () => {
     const root = await render();
     expect([...root.querySelectorAll('h2')].map((title) => title.textContent?.trim())).toEqual([
-      'Só a internet caiu',
-      'O roteador desligou',
-      'Deixe preparado',
+      'Só a Internet Caiu',
+      'O Roteador Desligou',
+      'Deixe Preparado',
     ]);
   });
 

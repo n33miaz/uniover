@@ -150,12 +150,18 @@ describe('LivrePreview', () => {
       expect(find('.date')).toBeNull();
     });
 
-    it('leaves out the time and the date when the clock is off', async () => {
+    it('keeps the date when only the clock is off, as the TV does', async () => {
       await mount(configWith({ clock: { enabled: false, date: true } }));
 
-      expect(find('.clock')).toBeNull();
       expect(find('.time')).toBeNull();
-      expect(find('.date')).toBeNull();
+      expect(find('.date')).not.toBeNull();
+      expect(all('app-tv-app-icon')).toHaveLength(2);
+    });
+
+    it('leaves out the time and the date when both are off', async () => {
+      await mount(configWith({ clock: { enabled: false, date: false } }));
+
+      expect(find('.clock')).toBeNull();
       expect(all('app-tv-app-icon')).toHaveLength(2);
     });
   });

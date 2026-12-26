@@ -1,5 +1,5 @@
 @if (newLink(); as link) {
-  <section class="new" aria-labelledby="tv-share-new">
+  <section class="new ui-rise" aria-labelledby="tv-share-new">
     <h3 id="tv-share-new" class="ui-section-label" i18n="@@tv.share.new">Link novo</h3>
     <input
       class="ui-input"
@@ -30,7 +30,7 @@
 }
 
 @if (waiting()) {
-  <form class="confirm" (submit)="confirm($event)">
+  <form class="confirm ui-rise" (submit)="confirm($event)">
     <label for="tv-share-password" i18n="@@tv.share.password">Confirme com a sua senha</label>
     <input
       #passwordField
@@ -56,7 +56,13 @@
     </div>
   </form>
 } @else {
-  <button type="button" class="ui-btn block" [disabled]="busy()" (click)="create()">
+  <button
+    type="button"
+    class="ui-btn block"
+    [class.primary]="!newLink()"
+    [disabled]="busy()"
+    (click)="create()"
+  >
     @if (newLink()) {
       <span i18n="@@tv.share.create-another">Criar Outro Link</span>
     } @else {
@@ -83,6 +89,7 @@
     [reload]="false"
     (retried)="load()"
   >
+    <span appSkeleton class="bone label"></span>
     <span appSkeleton class="bone"></span>
   </app-loading-frame>
 }

@@ -39,7 +39,7 @@ describe('SetupGuidePage', () => {
     const next = () => root.querySelector<HTMLButtonElement>('.steps .primary')!.click();
 
     // O título da tela é o da casca, uma vez só.
-    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Prepare o computador');
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Prepare o Computador');
     expect(root.querySelector('a[href="/ajustes/dispositivos"]')).not.toBeNull();
     next();
     await fixture.whenStable();
@@ -69,7 +69,7 @@ describe('SetupGuidePage', () => {
 
   it('in a browser starts with the computer, and the Android app is the alternative', async () => {
     const root: HTMLElement = (await render()).nativeElement;
-    expect(text(root.querySelector('h2'))).toBe('Prepare o computador');
+    expect(text(root.querySelector('h2'))).toBe('Prepare o Computador');
     expect(text(root.querySelector('.step > p'))).toContain('No navegador e no iPhone');
     const other = root.querySelector('.alternative')!;
     expect(text(other.querySelector('summary'))).toBe('Não tenho computador para deixar ligado');
@@ -83,7 +83,7 @@ describe('SetupGuidePage', () => {
     createFakeTvPlugin().install();
     const fixture = await render();
     const root: HTMLElement = fixture.nativeElement;
-    expect(text(root.querySelector('h2'))).toBe('Conecte pelo celular');
+    expect(text(root.querySelector('h2'))).toBe('Conecte pelo Celular');
     expect(text(root.querySelector('.step > p'))).toContain('mesmo Wi-Fi da TV');
     const other = root.querySelector('.alternative')!;
     expect(text(other.querySelector('summary'))).toBe('Prefiro usar um computador');
@@ -118,6 +118,16 @@ describe('SetupGuidePage', () => {
     await fixture.whenStable();
     expect(root.querySelector('dialog')).toBeNull();
     expect(navigate).toHaveBeenCalledWith('/tv');
+  });
+
+  it('has a way back only when there is a step before', async () => {
+    const fixture = await render();
+    const root: HTMLElement = fixture.nativeElement;
+    const steps = () => [...root.querySelectorAll('.steps .ui-btn')].map(text);
+    expect(steps()).toEqual(['Próximo']);
+    root.querySelector<HTMLButtonElement>('.steps .primary')!.click();
+    await fixture.whenStable();
+    expect(steps()).toEqual(['Voltar', 'Próximo']);
   });
 
   it('offers the three Remote Service checks without claiming automatic diagnosis', async () => {

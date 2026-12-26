@@ -18,13 +18,15 @@ interface SinaisStore {
   rascunho: WritableSignal<{ sleep: { maxMinutes: number } } | null>;
 }
 
-function criaStore(overrides: {
-  canUse?: boolean;
-  busy?: 'sleep-time' | null;
-  quickSleep?: boolean;
-  dirty?: boolean;
-  draftMaxMinutes?: number | null;
-} = {}): { mock: LivreStoreMock } & SinaisStore {
+function criaStore(
+  overrides: {
+    canUse?: boolean;
+    busy?: 'sleep-time' | null;
+    quickSleep?: boolean;
+    dirty?: boolean;
+    draftMaxMinutes?: number | null;
+  } = {},
+): { mock: LivreStoreMock } & SinaisStore {
   const {
     canUse = true,
     busy = null,
@@ -77,10 +79,8 @@ describe('LivreSleepTime', () => {
   }
 
   const tela = () => fixture.nativeElement as HTMLElement;
-  const botoes = () =>
-    Array.from(tela().querySelectorAll<HTMLButtonElement>('.chip:not(.pencil)'));
-  const chip = (rotulo: string) =>
-    botoes().find((b) => b.textContent?.trim().startsWith(rotulo))!;
+  const botoes = () => Array.from(tela().querySelectorAll<HTMLButtonElement>('.chip:not(.pencil)'));
+  const chip = (rotulo: string) => botoes().find((b) => b.textContent?.trim().startsWith(rotulo))!;
   const lapiz = () => tela().querySelector<HTMLButtonElement>('.chip.pencil')!;
   const campo = () => tela().querySelector<HTMLInputElement>('input')!;
   const formulario = () => tela().querySelector<HTMLFormElement>('form')!;
@@ -216,6 +216,14 @@ describe('LivreSleepTime', () => {
       expect(campo()).not.toBeNull();
     });
 
+    it('abre com o tempo atual selecionado, para o digitado entrar no lugar dele', async () => {
+      const select = vi.spyOn(HTMLInputElement.prototype, 'select');
+      lapiz().click();
+      await settled();
+      expect(select.mock.contexts).toEqual([campo()]);
+      select.mockRestore();
+    });
+
     it('clampa o digitado entre 0 e 720', async () => {
       lapiz().click();
       await settled();
@@ -251,9 +259,7 @@ describe('LivreSleepTime', () => {
     it('fecha com Escape e mantém o tempo', async () => {
       lapiz().click();
       await settled();
-      formulario().dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
+      formulario().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await settled();
       expect(formulario()).toBeNull();
       expect(chip('30 min').getAttribute('aria-pressed')).toBe('true');

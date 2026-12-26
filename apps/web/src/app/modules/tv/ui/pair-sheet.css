@@ -1,11 +1,18 @@
 .footer {
-  margin-top: 6px;
+  margin-top: var(--space-2);
+}
+
+/* Enquanto a TV, o PC ou o celular trabalha, o giro ao lado da frase. */
+.busy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .choices {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .footer button,
@@ -16,20 +23,14 @@
 .code-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 /* O código é lido da TV e digitado de uma vez: letras grandes, espaçadas e sem quebra. */
 .code {
-  box-sizing: border-box;
-  width: 100%;
   min-height: 56px;
-  padding: 0 14px;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font: inherit;
+  /* O espaço depois da última letra também conta: o recuo igual do outro lado deixa o código no centro. */
+  padding-inline: calc(var(--space-3) + 0.3em) var(--space-3);
   font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: 0.3em;

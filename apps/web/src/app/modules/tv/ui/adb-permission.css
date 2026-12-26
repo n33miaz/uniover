@@ -27,8 +27,8 @@
 .sheet {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 .sheet h2,
 .sheet p {
@@ -36,16 +36,15 @@
 }
 .text {
   color: var(--a-ink);
-  font-size: 0.95rem;
+  text-wrap: pretty;
 }
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: flex-end;
 }
 .actions .ui-btn {
   flex: 1 1 0;
-  gap: 8px;
   max-width: 11rem;
 }
 
@@ -61,7 +60,7 @@
   }
 }
 .notice-leave {
-  animation: notice-out var(--dur-base) var(--ease-out) forwards;
+  animation: notice-out var(--dur-exit) var(--ease-out) forwards;
 }
 @keyframes notice-out {
   to {

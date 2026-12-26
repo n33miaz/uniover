@@ -256,7 +256,7 @@ test('the guide of an account with no TV connects one without a computer', async
   tv.wakeFailure = { status: 503, kind: 'agent-not-configured' };
   await installApp(context, {});
   await page.goto('/tv/configurar');
-  await expect(page.getByRole('heading', { name: 'Conecte pelo celular' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conecte pelo Celular' })).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Conectar nova TV', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Conectar nova TV' });

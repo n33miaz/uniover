@@ -52,7 +52,8 @@
       </div>
     }
 
-    @if (store.updateAvailable()) {
+    <!-- Em Instalação quem oferece a versão nova é o próprio passo 1. -->
+    @if (store.updateAvailable() && currentTab() !== 'install') {
       <div class="ui-notice block update" role="status">
         <p i18n="@@tv-livre.update.available">Há versão nova do TV Livre.</p>
         <button
@@ -98,7 +99,7 @@
           <ng-container *ngTemplateOutlet="noticeTemplate" />
           @if (needsInstall()) {
             <button type="button" class="ui-btn primary block" (click)="select('install')">
-              <span i18n="@@tv-livre.go-to-install">Instalar TV Livre primeiro</span>
+              <span i18n="@@tv-livre.go-to-install">Instalar TV Livre Primeiro</span>
             </button>
           } @else if (store.pending() || applying()) {
             <div class="apply-row">

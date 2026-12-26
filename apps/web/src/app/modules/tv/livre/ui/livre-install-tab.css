@@ -51,13 +51,16 @@
 
 .option {
   display: flex;
+  flex-direction: row-reverse;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--tap);
 }
 
+/* O texto à esquerda e a chave à direita, como em toda linha com interruptor. */
 .option-text {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
 }
@@ -83,10 +86,12 @@
 .ask {
   margin: 0;
   font-weight: 650;
+  text-wrap: balance;
 }
 
+/* "Voltar ao Original" fica com a sobra da largura: em 360 px, em duas metades, quebrava em duas linhas. */
 .ask-buttons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: auto 1fr;
   gap: var(--space-3);
 }

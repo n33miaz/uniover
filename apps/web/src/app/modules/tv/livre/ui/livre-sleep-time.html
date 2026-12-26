@@ -48,32 +48,40 @@
 </div>
 
 @if (editing()) {
-  <form class="editor" (submit)="applyTyped($event)" (keydown.escape)="closeEditor()">
-    <input
-      #field
-      class="ui-input"
-      type="number"
-      [attr.inputmode]="'numeric'"
-      min="0"
-      [max]="max"
-      step="5"
-      [value]="selected()"
-      aria-label="Minutos"
-      i18n-aria-label="@@tv-livre.sleep.minutes-label"
-    />
-    <span class="unit" i18n="@@tv-livre.sleep.unit">min</span>
-    <button
-      type="submit"
-      class="confirm"
-      aria-label="Aplicar"
-      i18n-aria-label="@@tv-livre.sleep.confirm-label"
-    >
-      <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-        <path [attr.d]="'M5 12.5l4.5 4.5L19 7.5'" />
-      </svg>
-    </button>
-  </form>
-  <p class="hint" i18n="@@tv-livre.sleep.editor-hint">De 5 a 720 minutos. Zero deixa sem limite.</p>
+  <div class="editor-fold ui-collapse" [animate.leave]="'leaving'">
+    <div class="ui-collapse-inner">
+      <div class="editor-room">
+        <form class="editor" (submit)="applyTyped($event)" (keydown.escape)="closeEditor()">
+          <input
+            #field
+            class="ui-input"
+            type="number"
+            [attr.inputmode]="'numeric'"
+            min="0"
+            [max]="max"
+            step="5"
+            [value]="selected()"
+            aria-label="Minutos"
+            i18n-aria-label="@@tv-livre.sleep.minutes-label"
+          />
+          <span class="unit" i18n="@@tv-livre.sleep.unit">min</span>
+          <button
+            type="submit"
+            class="confirm ui-btn primary"
+            aria-label="Aplicar"
+            i18n-aria-label="@@tv-livre.sleep.confirm-label"
+          >
+            <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+              <path [attr.d]="'M5 12.5l4.5 4.5L19 7.5'" />
+            </svg>
+          </button>
+        </form>
+        <p class="hint" i18n="@@tv-livre.sleep.editor-hint">
+          De 5 a 720 minutos. Zero deixa sem limite.
+        </p>
+      </div>
+    </div>
+  </div>
 }
 
 <p class="status" role="status" [class.sending]="sending()">

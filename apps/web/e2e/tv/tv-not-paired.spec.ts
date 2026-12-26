@@ -76,6 +76,8 @@ test.describe('TV não pareada', () => {
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     const field = sheet(page).getByLabel('Digite o código que aparece na TV.');
     await expect(field).toBeVisible();
+    // A pessoa olha a TV e digita: o campo já vem com o foco.
+    await expect(field).toBeFocused();
     expect(tv.pairBodies()).toEqual([{}]);
 
     const confirm = sheet(page).getByRole('button', { name: 'Parear', exact: true });

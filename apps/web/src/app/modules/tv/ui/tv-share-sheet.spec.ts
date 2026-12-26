@@ -120,6 +120,15 @@ describe('sharing a TV from its menu', () => {
     expect(sheet()?.querySelectorAll('.links li')).toHaveLength(1);
   });
 
+  it('has one main action at a time: create the link, then copy it', async () => {
+    const primary = () =>
+      [...sheet()!.querySelectorAll('.ui-btn.primary')].map((item) => item.textContent?.trim());
+    await open();
+    expect(primary()).toEqual(['Criar Link']);
+    await press('Criar Link');
+    expect(primary()).toEqual(['Copiar Link']);
+  });
+
   it('shows the new link once, with the secret only in the fragment', async () => {
     await open();
     await press('Criar Link');
