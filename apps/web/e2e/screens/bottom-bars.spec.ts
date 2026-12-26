@@ -10,7 +10,7 @@ import { afterFrames, settle } from './screen-helpers';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 // Fator de escala 1: toda medida aqui é em px de CSS, que não mudam com ele, e o WebKit a 3x pinta em software cada quadro
-// depois de uma mudança de estilo (300 a 470 ms por quadro), o que estoura o prazo dos testes com a máquina ocupada.
+// depois de uma mudança de estilo (160 a 470 ms nos primeiros quadros), o que estoura o prazo dos testes com a máquina ocupada.
 test.use({
   serviceWorkers: 'block',
   timezoneId: 'America/Sao_Paulo',
