@@ -17,6 +17,12 @@ export async function expectNoA11yViolations(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
+/** No Perfil: a sessão está confirmada. Dá para sair, e nada diz que o acesso espera (um acesso normal não vira aviso). */
+export async function expectSignedIn(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Sair', exact: true })).toBeVisible();
+  await expect(page.locator('.session')).toHaveCount(0);
+}
+
 /** Responde a esta rota de identidade com um erro no formato da API. A rota da página vence a do contexto (o simulador). */
 export async function failWith(
   page: Page,

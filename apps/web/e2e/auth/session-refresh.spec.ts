@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { expectSignedIn } from './entry-helpers';
 import { GUEST, IdentityMock, OWNER, TV_CONTROL_ONLY, mockIdentityApi } from './identity-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -96,14 +97,14 @@ test.describe('a chave do aparelho e a saída', () => {
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await page.goto('/ajustes/perfil');
-    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expectSignedIn(page);
   });
 
   test('quem só perde os cookies continua dentro, na mesma tela', async ({ context, page }) => {
     await context.clearCookies();
     await page.reload();
 
-    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expectSignedIn(page);
     await expect(page).toHaveURL(/\/ajustes\/perfil$/);
     expect(mock.deviceProofs).toBe(1);
   });
