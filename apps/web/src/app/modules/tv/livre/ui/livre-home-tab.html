@@ -1,5 +1,10 @@
 @if (store.draft(); as draft) {
-  <app-livre-preview [config]="draft" [apps]="store.preview()" [photoUrl]="store.photoUrl()" />
+  <app-livre-preview
+    [config]="draft"
+    [apps]="store.preview()"
+    [photoUrl]="store.photoUrl()"
+    [extras]="store.launcherExtras()"
+  />
 
   <!-- A fileira do controle já foi arrumada pela pessoa: copiar a ordem poupa arrumar tudo de novo com as setas. -->
   @if (store.controlApps().length > 0) {
