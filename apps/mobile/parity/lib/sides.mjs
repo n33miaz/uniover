@@ -13,7 +13,7 @@ const closeWithin = (closing) =>
 export const SHELL_TOKEN = / UniOverApp\/\d+\.\d+\.\d+$/;
 
 /** The installed app, started from a clean state. `page` is the page that the app itself opened. */
-export async function openApp({ packageName, siteOrigin, setup, settleMs, timeoutMs }) {
+export async function openApp({ packageName, siteOrigin, setup, settleMs, timeoutMs, loadsMs }) {
   const [device] = await _android.devices();
   if (!device) throw new Error('no Android device is connected');
   device.setDefaultTimeout(timeoutMs);
@@ -33,7 +33,7 @@ export async function openApp({ packageName, siteOrigin, setup, settleMs, timeou
   // The offline page or any other address here means that the app did not open the site.
   await page.waitForURL((url) => url.origin === siteOrigin, { waitUntil: 'load' });
   // The first launch is slow enough for the site to give up waiting for the session: let it finish, record later.
-  await readSettledPage(page, { settleMs, timeoutMs });
+  await readSettledPage(page, { settleMs, timeoutMs, loadsMs });
   const environment = await readStableEnvironment(page, timeoutMs);
   if (!SHELL_TOKEN.test(environment.userAgent)) {
     throw new Error(`the app does not declare its version: ${environment.userAgent}`);
@@ -54,7 +54,10 @@ export async function openApp({ packageName, siteOrigin, setup, settleMs, timeou
 }
 
 /** A mobile Chromium with the same viewport, insets, language and preferences as the app. */
-export async function openBrowser(environment, { profile, siteOrigin, settleMs, timeoutMs }) {
+export async function openBrowser(
+  environment,
+  { profile, siteOrigin, settleMs, timeoutMs, loadsMs },
+) {
   // Android draws text without hinting; with it, desktop Linux gives lines another size.
   const browser = await chromium.launch({ args: ['--font-render-hinting=none'] });
   const { userAgent, insets, ...screenOptions } = environment;
@@ -70,7 +73,7 @@ export async function openBrowser(environment, { profile, siteOrigin, settleMs, 
   await session.send('Emulation.setSafeAreaInsetsOverride', { insets });
   // The app has already opened the site once: same starting point.
   await page.goto(siteOrigin);
-  await readSettledPage(page, { settleMs, timeoutMs });
+  await readSettledPage(page, { settleMs, timeoutMs, loadsMs });
   return { browser, page, close: () => closeWithin(browser.close()) };
 }
 

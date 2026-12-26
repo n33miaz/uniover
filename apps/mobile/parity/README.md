@@ -23,6 +23,10 @@ device.
 
 A page is read when it is still: no animation that ends is running and two readings are the same.
 
+It must also have ended its loading on demand. After the first screen has its answers, the site loads the code of the
+other areas in idle time, one area at a time. So a reading counts only when no script, stylesheet or unanswered call is on
+its way and the page has had idle time, on both sides. Above `--loads-ms` the run fails and names what was still loading.
+
 The run fails too when the app opens anything other than the site (its offline page, for example).
 
 ## A deploy in the middle
@@ -87,6 +91,7 @@ The first opening of the app comes before all this and is the signed-out start p
 | `--sabotage` (the browser opens other pages: must fail) | off | `sabotage` |
 | `--profile` (Playwright device) | `Pixel 7` | |
 | `--settle-ms`, `--timeout-ms` | `1500`, `60000` | |
+| `--loads-ms` (wait for the files loaded on demand, inside `--timeout-ms`) | `30000` | |
 | `--package`, `--out` | `br.uniover.app`, `results` | |
 
 `emulator.sh` also reads `DENSITY` (default 480, so that the widths in CSS pixels are whole numbers).

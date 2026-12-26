@@ -1,7 +1,15 @@
 import { readCommit } from './redeploys.mjs';
 
+/** How long a reading waits, by default, for the files that the page loads on demand. */
+export const DEFAULT_LOADS_MS = 30_000;
+
 /** Runs inside the page, so it must not use anything from this module. */
-function readPage() {
+async function readPage(idleWithinMs) {
+  // The site asks for its next chunk in idle time. These callbacks run in order: after this one, a chunk that was
+  // waiting for its turn has been asked for.
+  const idle = await new Promise((resolve) =>
+    requestIdleCallback(({ didTimeout }) => resolve(!didTimeout), { timeout: idleWithinMs }),
+  );
   const clean = (text) =>
     text
       .replace(/\s+/g, ' ')
@@ -104,6 +112,7 @@ function readPage() {
         animation.effect?.getComputedTiming().iterations !== Infinity,
     );
   return {
+    idle,
     moving,
     path: location.pathname + location.search,
     title: document.title,
@@ -114,18 +123,64 @@ function readPage() {
   };
 }
 
-/** Reads the page until two readings `settleMs` apart are the same and still, or fails after `timeoutMs`. */
-export async function readSettledPage(page, { settleMs, timeoutMs }) {
+/**
+ * The addresses that `page` asked for from now on and that may still bring files: scripts and stylesheets until they
+ * end, and calls until their answer starts (the site loads nothing ahead before the answers, and a stream never ends).
+ */
+function followLoads(page) {
+  const loading = new Map();
+  const isFile = (request) => ['script', 'stylesheet'].includes(request.resourceType());
+  const isCall = (request) => ['fetch', 'xhr'].includes(request.resourceType());
+  const started = (request) => {
+    if (isFile(request) || isCall(request)) loading.set(request, request.url());
+  };
+  const ended = (request) => loading.delete(request);
+  const answered = (response) => isCall(response.request()) && ended(response.request());
+  const listeners = {
+    request: started,
+    requestfinished: ended,
+    requestfailed: ended,
+    response: answered,
+  };
+  for (const [event, listener] of Object.entries(listeners)) page.on(event, listener);
+  return {
+    loading,
+    stop: () => {
+      for (const [event, listener] of Object.entries(listeners)) page.off(event, listener);
+    },
+  };
+}
+
+/**
+ * Reads the page until two readings `settleMs` apart are the same and still, or fails after `timeoutMs`. A reading counts
+ * only when the page had idle time and nothing of `loading` is on its way; that wait fails after `loadsMs`.
+ */
+export async function readSettledPage(
+  page,
+  { settleMs, timeoutMs, loadsMs = DEFAULT_LOADS_MS },
+  loading = new Map(),
+) {
   const deadline = Date.now() + timeoutMs;
+  const loadsDeadline = Date.now() + loadsMs;
   let previous;
   while (Date.now() < deadline) {
     let current;
+    let waiting = [];
     try {
-      const { moving, ...content } = await page.evaluate(readPage);
-      current = moving ? undefined : content;
+      const idleWithinMs = Math.max(settleMs, loadsDeadline - Date.now());
+      const { idle, moving, ...content } = await page.evaluate(readPage, idleWithinMs);
+      waiting = [
+        ...loading.values(),
+        ...(idle ? [] : ['the page itself: it had no idle time']),
+      ];
+      current = moving || waiting.length ? undefined : content;
     } catch (error) {
       // A redirect in the middle of a reading destroys the context: read again.
       if (!/context was destroyed|navigat/i.test(error.message)) throw error;
+    }
+    if (waiting.length && Date.now() >= loadsDeadline) {
+      const list = waiting.join('\n');
+      throw new Error(`${page.url()} was still loading after ${loadsMs} ms:\n${list}`);
     }
     if (current?.dom.length && JSON.stringify(current) === JSON.stringify(previous)) return current;
     previous = current;
@@ -140,13 +195,19 @@ export async function readSettledPage(page, { settleMs, timeoutMs }) {
  */
 export async function recordPage(page, base, { name, path, shows, open, gone }, options) {
   const commitBefore = await readCommit(base);
-  await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: options.timeoutMs });
-  await open?.(page, options);
-  if (shows) await page.locator(shows).first().waitFor({ timeout: options.timeoutMs });
-  if (gone) {
-    await page.locator(gone).first().waitFor({ state: 'hidden', timeout: options.timeoutMs });
+  const { loading, stop } = followLoads(page);
+  let content;
+  try {
+    await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: options.timeoutMs });
+    await open?.(page, options);
+    if (shows) await page.locator(shows).first().waitFor({ timeout: options.timeoutMs });
+    if (gone) {
+      await page.locator(gone).first().waitFor({ state: 'hidden', timeout: options.timeoutMs });
+    }
+    content = await readSettledPage(page, options, loading);
+  } finally {
+    stop();
   }
-  const content = await readSettledPage(page, options);
   const commit = await page.evaluate(async () => {
     const response = await fetch('/health/version', { cache: 'no-store' });
     return response.ok ? (await response.json()).commit : `HTTP ${response.status}`;
