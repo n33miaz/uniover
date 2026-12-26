@@ -1,37 +1,53 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
   Injector,
   afterNextRender,
+  computed,
   effect,
   inject,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AppHandover } from '../../../core/native/app-handover/app-handover.service';
 import { isAndroid } from '../../../core/pwa/install-env';
 import { ANDROID_GUIDE } from '../../../core/pwa/install-guides';
 import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
-import { AddFoundTv, AddPc } from '../data/tv-add-api';
+import { AddFoundTv, PHONE_PC } from '../data/tv-add-api';
+import { addNoListText, addScanText } from '../data/tv-add-failure';
 import {
   ADD_KIND_ACCEPT,
-  ADD_KIND_LABELS,
-  ADD_STEPS,
+  ADD_SCREENS,
   ADD_WAIT_MS,
   ALLOW_SECONDS,
   AddStep,
   TvAddFlowState,
 } from '../data/tv-add-flow';
 import { TvIcon } from '../../../shared/ui/tv-icon';
-import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
-import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
+import { AddScene, TvAddScene } from './tv-add-scene';
+import { TvAddWay } from './tv-add-way';
 
-/** As teclas que andam numa lista de opções (`radiogroup`): a seta para baixo ou para a direita vai à próxima. */
-const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];
-const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
+/** What the person sees: a step of the flow, with its phases and the ways it may stop told apart. */
+type AddView =
+  | 'search'
+  | 'no-way'
+  | 'found'
+  | 'none'
+  | 'all'
+  | 'swap'
+  | 'link'
+  | 'allow'
+  | 'code'
+  | 'expired'
+  | 'trouble'
+  | 'done';
+
+/** The big TV of the drawing: its size on the list, and where its middle is from the top of the scene. */
+const CARD_TV_SCALE = 0.32;
+const BIG_TV_MIDDLE = 95;
 
 /**
  * The way to the Android app, only on an Android device: the button opens the app where the browser can, and the install page
@@ -64,14 +80,15 @@ export class TvGetApp {
 }
 
 /**
- * "Conectar nova TV" dentro do controle (vai num `TvPanel`). Só a tela: o passo a passo fica em
- * `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao título dele; dentro do passo, quando o que
- * tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que entrou no lugar (`data-focus`) ou ao título.
- * "Concluir" espera a TV nova virar a do controle e avisa a página (`finished`) para fechar o painel.
+ * "Conectar nova TV" dentro do controle (vai num `TvPanel`), em três telas: abre já procurando, a pessoa toca na TV, aceita
+ * nela e pronto. Só a tela: o passo a passo fica em `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao
+ * título dele; dentro do passo, quando o que tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que
+ * entrou no lugar (`data-focus`) ou ao título. "Abrir o controle" espera a TV nova virar a do controle e avisa a página
+ * (`finished`) para fechar o painel; `dismissed` pede para fechar sem ter conectado nada.
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [LoadingFrame, NgTemplateOutlet, Skeleton, TvGetApp, TvIcon, RouterLink],
+  imports: [RouterLink, TvAddScene, TvAddWay, TvGetApp, TvIcon],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
   styleUrl: './tv-add-flow.css',
@@ -80,38 +97,117 @@ export class TvAddFlow {
   protected readonly flow = inject(TvAddFlowState);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly drawing = viewChild.required(TvAddScene, { read: ElementRef });
 
   /** Quantos segundos o "Permitir" da Samsung espera (os testes encurtam). */
   readonly allowSeconds = input(ALLOW_SECONDS);
   /** Quanto cada pedido do passo a passo espera antes de desistir (os testes encurtam). */
   readonly stepWaitMs = input(ADD_WAIT_MS);
   readonly finished = output<void>();
+  readonly dismissed = output<void>();
 
-  protected readonly steps = ADD_STEPS;
-  /** What the drawing of the intro says, for each way (`TvAddFlowState.way`). */
-  protected readonly sceneLabels = {
-    phone: $localize`:@@tv.add.intro.scene-phone:Celular e TV na mesma rede Wi-Fi`,
-    any: $localize`:@@tv.add.intro.scene-any:Celular ou PC da casa, na mesma rede Wi-Fi da TV`,
-    pc: $localize`:@@tv.add.intro.scene:Celular, PC e TV: o PC e a TV ficam na mesma rede Wi-Fi`,
-  };
-  protected readonly kindLabels = ADD_KIND_LABELS;
-  protected readonly kindAccept = ADD_KIND_ACCEPT;
-  /** "Concluir" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */
+  protected readonly screens = Array.from({ length: ADD_SCREENS }, (_, at) => at + 1);
+  protected readonly cells = [0, 1, 2, 3, 4, 5];
+  protected readonly names = [
+    $localize`:@@tv.add.done.name-living:Sala`,
+    $localize`:@@tv.add.done.name-bedroom:Quarto`,
+    $localize`:@@tv.add.done.name-kitchen:Cozinha`,
+  ];
+  /** "Abrir o controle" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */
   protected readonly finishing = signal(false);
-  /** "Concluir" não guardou o apelido digitado: o passo segue aberto, com o texto e o mesmo botão. */
+  /** "Abrir o controle" não guardou o apelido digitado: o passo segue aberto, com o texto e o mesmo botão. */
   protected readonly nameFailed = signal(false);
+  /** Where the big TV grows from: the place of the one that was touched. */
+  protected readonly from = signal<string | null>(null);
+
+  protected readonly view = computed<AddView>(() => {
+    const flow = this.flow;
+    switch (flow.step()) {
+      case 'scan':
+        if (flow.noWay()) return 'no-way';
+        return flow.pcsFailed() || (flow.scanStatus() ?? 'ok') !== 'ok' ? 'trouble' : 'search';
+      case 'found':
+        return flow.allConnected() ? 'all' : flow.found().length > 0 ? 'found' : 'none';
+      case 'accept':
+        return this.acceptView();
+      default:
+        return flow.step() as 'swap' | 'done';
+    }
+  });
+
+  /** Why the flow stopped, and what the main button does about it. */
+  protected readonly trouble = computed(() => {
+    const flow = this.flow;
+    if (flow.step() === 'scan') {
+      if (flow.pcsFailed()) return { ...addNoListText(), go: 'open' as const };
+      const text = addScanText(flow.scanStatus() ?? 'failed', flow.byPhone());
+      return { ...text, go: 'scan' as const };
+    }
+    const failure = flow.failure();
+    const go =
+      failure === 'permission'
+        ? ('leave' as const)
+        : failure === 'taken'
+          ? ('back' as const)
+          : failure === 'gone'
+            ? ('scan' as const)
+            : ('accept' as const);
+    return { ...flow.failureText(), go };
+  });
+
+  /** The other way to offer when the search failed or the PC cannot take the TV. */
+  protected readonly other = computed(() => {
+    const { go } = this.trouble();
+    return this.flow.step() === 'scan' || go === 'back' ? this.flow.otherWay() : null;
+  });
+  protected readonly otherIsPhone = computed(() => this.other()?.slug === PHONE_PC);
+
+  /** A PC shared with the account that already controls a TV: named when no way is left. */
+  protected readonly usedPc = computed(() =>
+    (this.flow.pcs() ?? []).find((pc) => pc.shared && this.flow.pcState(pc) === 'taken'),
+  );
+
+  protected readonly scene = computed<AddScene>(() => {
+    const view = this.view();
+    switch (view) {
+      case 'no-way':
+        return 'search';
+      case 'none':
+      case 'expired':
+        return 'off';
+      case 'trouble':
+        return this.troubleScene();
+      default:
+        return view;
+    }
+  });
+  /** Something is under way, with no button to press. */
+  protected readonly waits = computed(() => {
+    const view = this.view();
+    return (
+      ['search', 'link', 'allow'].includes(view) ||
+      (view === 'code' && this.flow.phase() === 'asking')
+    );
+  });
+  /** The drawing of who searches: this phone, or the phone the app would run on. */
+  protected readonly drawsPhone = computed(() =>
+    this.view() === 'no-way' ? this.flow.android : this.flow.byPhone(),
+  );
+  protected readonly left = computed(() =>
+    this.flow.phase() === 'waiting' ? this.flow.left() / this.allowSeconds() : 1,
+  );
 
   constructor() {
-    void this.flow.loadPcs();
     effect(() => (this.flow.allowSeconds = this.allowSeconds()));
     effect(() => (this.flow.waitMs = this.stepWaitMs()));
+    void this.flow.open();
     // O primeiro passo fica com o foco que o painel deu ao abrir; os seguintes levam o foco ao próprio título.
     let shown: AddStep | null = null;
     effect(() => {
       const step = this.flow.step();
+      this.view();
       this.flow.phase();
       this.flow.scanStatus();
-      this.flow.pcsFailed();
       this.flow.canConfirm();
       this.nameFailed();
       const first = shown === null;
@@ -124,74 +220,88 @@ export class TvAddFlow {
     });
   }
 
+  private acceptView(): AddView {
+    const flow = this.flow;
+    const how = ADD_KIND_ACCEPT[flow.tv()?.kind ?? 'samsung'];
+    switch (flow.phase()) {
+      case 'failed':
+        return 'trouble';
+      case 'expired':
+      case 'confirm':
+        return 'expired';
+      case 'code':
+        return 'code';
+      case 'waiting':
+        return how === 'none' ? 'link' : 'allow';
+      case 'asking':
+        return how === 'none' || flow.codeOk() ? 'link' : how;
+      default:
+        return 'link';
+    }
+  }
+
+  private troubleScene(): AddScene {
+    const flow = this.flow;
+    if (flow.step() === 'scan') return flow.byPhone() ? 'off' : 'quiet';
+    switch (flow.failure()) {
+      case 'permission':
+        return 'locked';
+      case 'taken':
+      case 'offline':
+      case 'switch':
+      case 'unsupported':
+        return 'quiet';
+      case 'gone':
+        return 'off';
+      default:
+        return 'refused';
+    }
+  }
+
+  /** A TV of the list was touched: it grows from its place while the flow connects it. */
+  protected choose(event: Event, tv: AddFoundTv): void {
+    const card = (event.currentTarget as HTMLElement).querySelector('.tv');
+    const small = card?.getBoundingClientRect();
+    const scene = (this.drawing() as ElementRef<HTMLElement>).nativeElement.getBoundingClientRect();
+    if (small) {
+      const x = small.left + small.width / 2 - scene.left - scene.width / 2;
+      const y = small.top + small.height / 2 - scene.top - BIG_TV_MIDDLE;
+      this.from.set(`translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${CARD_TV_SCALE})`);
+    }
+    void this.flow.choose(tv);
+  }
+
+  /** O código completo já segue sozinho para a TV. */
   protected typeCode(event: Event): void {
     const field = event.target as HTMLInputElement;
     field.value = this.flow.typeCode(field.value);
+    if (this.flow.codeOk()) void this.flow.pair(true);
   }
 
   protected typeNickname(event: Event): void {
     this.flow.nickname.set((event.target as HTMLInputElement).value);
   }
 
-  /**
-   * Setas numa lista de opções: escolhem a próxima (ou a anterior) que pode ser escolhida, dando a volta no fim, e levam
-   * o foco a ela. Só a escolhida fica no Tab (`tabindex`), como num grupo de rádios nativo.
-   */
-  protected moveChoice(event: KeyboardEvent): void {
-    const step = NEXT_KEYS.includes(event.key) ? 1 : PREVIOUS_KEYS.includes(event.key) ? -1 : 0;
-    if (step === 0) return;
-    const group = event.currentTarget as HTMLElement;
-    const radios = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
-    if (radios.length === 0) return;
-    event.preventDefault();
-    const at = radios.indexOf(event.target as HTMLButtonElement);
-    const next =
-      radios[
-        at < 0 ? (step > 0 ? 0 : radios.length - 1) : (at + step + radios.length) % radios.length
-      ];
-    next.click();
-    next.focus();
-  }
-
-  /** A opção de PC que fica no Tab (`rovingStop`): a marcada, se pode ser escolhida; senão a primeira que pode. */
-  protected pcTab(list: readonly AddPc[], item: AddPc): 0 | -1 {
-    return rovingStop(
-      list,
-      (pc) => pc.slug === this.flow.pc()?.slug,
-      (pc) => this.flow.pcChoosable(pc),
-    ) === item
-      ? 0
-      : -1;
-  }
-
-  /** A opção de TV que fica no Tab, pela mesma regra dos PCs. */
-  protected tvTab(item: AddFoundTv): 0 | -1 {
-    return rovingStop(
-      this.flow.found(),
-      (tv) => tv.id === this.flow.tv()?.id,
-      () => true,
-    ) === item
-      ? 0
-      : -1;
-  }
-
-  /** A TV escolhida sumiu da rede do PC: volta às achadas e procura de novo. */
-  protected searchAgain(): void {
-    this.flow.back();
-    void this.flow.scan();
+  /** The main button of a screen that stopped. */
+  protected solve(): void {
+    switch (this.trouble().go) {
+      case 'open':
+        return void this.flow.open();
+      case 'accept':
+        return void this.flow.accept();
+      case 'back':
+        return this.flow.back();
+      case 'leave':
+        return this.dismissed.emit();
+      case 'scan':
+        // From the accept, the TV left the network of the PC: back to the list and search again.
+        if (this.flow.step() === 'accept') this.flow.back();
+        return void this.flow.scan();
+    }
   }
 
   /**
-   * O PC escolhido não serve (já tem TV, ou o conector dele não usa a TV achada): volta à escolha do PC, de onde quer que
-   * esteja (achadas ou aceite), para escolher outro.
-   */
-  protected choosePc(): void {
-    while (this.flow.step() !== 'pc') this.flow.back();
-    this.flow.pc.set(null);
-  }
-
-  /**
-   * "Concluir": a TV nova vira a do controle (e leva o apelido) e o painel fecha. Um segundo toque não repete, nem
+   * "Abrir o controle": a TV nova vira a do controle (e leva o apelido) e o painel fecha. Um segundo toque não repete, nem
    * durante a saída do painel; a TV já existe, então uma releitura que falhou também fecha (a lista se acerta na próxima),
    * a não ser que haja um apelido digitado: aí o passo fica aberto para tentar de novo.
    */
@@ -208,6 +318,8 @@ export class TvAddFlow {
   }
 
   private focusTitle(): void {
+    // Who is choosing another way keeps the menu while the search ends behind it.
+    if (this.host.nativeElement.querySelector('[role="menu"]')) return;
     this.host.nativeElement.querySelector<HTMLElement>('.step-title')?.focus();
   }
 
@@ -229,16 +341,4 @@ export class TvAddFlow {
     if (target) target.focus();
     else this.focusTitle();
   }
-}
-
-/**
- * Num grupo de rádios só uma opção fica no Tab: a marcada, se ela pode ser escolhida; senão a primeira que pode. Assim o
- * grupo nunca fica fora do Tab quando nada está marcado (ou quando a marcada deixou de valer).
- */
-function rovingStop<T>(
-  list: readonly T[],
-  chosen: (item: T) => boolean,
-  enabled: (item: T) => boolean,
-): T | undefined {
-  return list.find((item) => chosen(item) && enabled(item)) ?? list.find(enabled);
 }

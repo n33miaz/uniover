@@ -1,0 +1,103 @@
+:host {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+app-tv-add-device,
+app-tv-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.who {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: var(--tap);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-2);
+  color: var(--a-ink2);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.menu {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  max-height: 20rem;
+  padding: var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: 22px;
+  background: var(--a-surface-raised);
+  box-shadow: var(--shadow-3);
+  overflow-y: auto;
+}
+
+.menu button,
+.menu a {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 14px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--a-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu [aria-checked='true'] {
+  background: var(--a-accent-soft);
+  font-weight: 600;
+}
+
+.menu [aria-disabled='true'] {
+  color: var(--a-ink3);
+  cursor: default;
+}
+
+.text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+small {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu {
+    animation: rise 0.28s var(--ease-out);
+  }
+}
+
+/* Nothing starts transparent: the words can be read from the first frame. */
+@keyframes rise {
+  from {
+    transform: translateY(14px);
+  }
+}

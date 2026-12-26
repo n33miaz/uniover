@@ -13,13 +13,11 @@ import { PhoneTvs, isDeviceTv, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
-import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
+import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import {
   ADD_CODE_MS,
   ADD_KIND_ACCEPT,
-  ADD_SHOW_INTRO,
-  ADD_STEPS,
   ADD_SWITCH_MS,
   ADD_SWITCH_POLL_MS,
   ADD_SWITCH_SCAN_MAX_MS,
@@ -29,6 +27,7 @@ import {
   AcceptPhase,
   AddScanOutcome,
   AddStep,
+  addScreenOf,
   foundTvLabels,
   ownName,
 } from './tv-add-steps';
@@ -41,9 +40,7 @@ export type { AddFailure } from './tv-add-failure';
 export {
   ADD_CODE_MS,
   ADD_KIND_ACCEPT,
-  ADD_KIND_LABELS,
-  ADD_SHOW_INTRO,
-  ADD_STEPS,
+  ADD_SCREENS,
   ADD_SWITCH_MS,
   ADD_SWITCH_POLL_MS,
   ADD_SWITCH_SCAN_MAX_MS,
@@ -58,13 +55,14 @@ class LeaseLost extends Error {}
 
 /**
  * O estado do passo a passo "Conectar nova TV", sem tela: vai nos `providers` do componente que o
- * mostra. Segue o caminho real do conector: escolher o PC ligado que ainda não tem TV, o PC procura as TVs da rede
- * (`tv.discover.v1`), escolher qualquer TV achada que ainda não está conectada (o PC passa a controlá-la: `tv.select.v1`), criar a TV (passkey) e aceitar nela: o "Permitir"
- * da Samsung com contagem e "tentar de novo" quando vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido
- * opcional; `finish` passa o controle para a TV nova.
+ * mostra. Abre procurando pelo melhor caminho que houver (`open`): este celular, ou um PC ligado da conta
+ * (`tv.discover.v1`). A pessoa toca numa TV achada que ainda não está conectada (`choose`; o PC passa a controlá-la:
+ * `tv.select.v1`), a TV é criada (passkey) e aceita nela: o "Permitir" da Samsung com contagem e "tentar de novo" quando
+ * vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido opcional; `finish` passa o controle para a TV nova.
  *
- * Para quem não é o administrador a TV já existe (parear o PC a criou, `AddPc.tvId`): nada é criado, e o PC sem TV fica
- * fora da escolha.
+ * Para quem não é o administrador a TV do próprio PC já existe (parear o PC a criou, `AddPc.tvId`): nada é criado, e o PC
+ * próprio sem TV fica fora da escolha. Num PC compartilhado com a conta (`AddPc.shared`) a TV é criada, e só enquanto ele
+ * não controla nenhuma (`AddPc.inUse`).
  *
  * No app, "Este celular" vem na lista dos PCs: ele mesmo procura e pareia a TV, sem PC e sem aval. No fim a pessoa diz se
  * essa TV já é uma das que um PC da conta controla; se não é, ela entra na conta sozinha (`PhoneTvAccount`).
@@ -103,8 +101,8 @@ export class TvAddFlowState implements OnDestroy {
   switchScanMs = ADD_SWITCH_SCAN_MS;
   switchScanMaxMs = ADD_SWITCH_SCAN_MAX_MS;
 
-  readonly step = signal<AddStep>(ADD_STEPS[0]);
-  readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
+  readonly step = signal<AddStep>('scan');
+  readonly screen = computed(() => addScreenOf(this.step()));
   readonly pcs = signal<AddPc[] | null>(null);
   readonly pcsFailed = signal(false);
   readonly pc = signal<AddPc | null>(null);
@@ -126,7 +124,7 @@ export class TvAddFlowState implements OnDestroy {
    * The chosen TV is new to the PC, so it will ask to be accepted, and this account may not ask it to: said before
    * anything changes.
    */
-  readonly blocked = computed(() => {
+  private readonly blocked = computed(() => {
     const tv = this.tv();
     if (this.byPhone()) return tv !== null && !this.access.control();
     return tv !== null && !tv.controlled && !this.mayAsk(tv.kind);
@@ -159,6 +157,8 @@ export class TvAddFlowState implements OnDestroy {
       this.step() === 'accept' &&
       (this.phase() === 'confirm' || (this.phase() === 'waiting' && !this.tracked())),
   );
+  /** The last search showed the PC controlling a TV, of the account or not. */
+  private controls = false;
   private created: { slug: string; id: string } | null = null;
   /** A criação de cada PC neste passo a passo, a caminho ou pronta: voltar não a repete. A que falha sai daqui. */
   private readonly creations = new Map<string, Promise<{ id: string }>>();
@@ -188,6 +188,7 @@ export class TvAddFlowState implements OnDestroy {
 
   ngOnDestroy(): void {
     this.run++;
+    this.pcsRun++;
     this.stopTimer();
     this.dropLease();
     this.dropPair();
@@ -199,39 +200,44 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   pcState(pc: AddPc): 'ready' | 'off' | 'taken' | 'no-tv' {
+    const refused = this.refused().has(pc.slug);
+    if (pc.shared) return pc.inUse || refused ? 'taken' : pc.online ? 'ready' : 'off';
     if (pc.tvId === null) return 'no-tv';
-    const taken = this.taken().has(pc.slug) || this.refused().has(pc.slug);
+    const taken = this.taken().has(pc.slug) || refused;
     if (taken && this.created?.slug !== pc.slug) return 'taken';
     return pc.online ? 'ready' : 'off';
   }
 
   /**
-   * Todo PC ligado pode ser escolhido: o que já tem TV reconecta a TV dele, sem criar outra nem pedir aceite. Só fica de
-   * fora o que a API recusou com uma TV que esta lista não mostra (escolhê-lo de novo daria o mesmo erro).
+   * Todo PC ligado da própria conta pode ser escolhido: o que já tem TV reconecta a TV dele, sem criar outra nem pedir
+   * aceite. Só fica de fora o que a API recusou com uma TV que esta lista não mostra (escolhê-lo de novo daria o mesmo
+   * erro). Um PC compartilhado só serve enquanto não controla TV nenhuma.
    */
   pcChoosable(pc: AddPc): boolean {
-    return pc.online && pc.tvId !== null && !this.refused().has(pc.slug);
+    if (!pc.online || this.refused().has(pc.slug)) return false;
+    return pc.shared ? !pc.inUse : pc.tvId !== null;
   }
 
-  /** Algum PC da lista pode ser escolhido agora; sem nenhum, a tela oferece reler a lista. */
-  readonly anyChoosable = computed(() => (this.pcs() ?? []).some((pc) => this.pcChoosable(pc)));
+  /** The list was read and nothing in it can connect a TV now: the screen says what works on this device. */
+  readonly noWay = computed(() => {
+    const list = this.pcs();
+    return list !== null && !list.some((pc) => this.pcChoosable(pc));
+  });
 
-  /** Some PC of the list has a TV (or may get one), so turning a PC on helps. */
-  readonly anyWithTv = computed(() => (this.pcs() ?? []).some((pc) => pc.tvId !== null));
-
-  /** The list was read and nothing in it can connect a TV now: the step says what works on this device. */
-  readonly noWay = computed(() => this.pcs() !== null && !this.anyChoosable());
+  /** The best way besides the one in use, to offer when that one fails. */
+  readonly otherWay = computed(() => this.bestWay(this.pc()));
 
   /**
-   * What the intro tells: `phone` the phone connects the TV alone (in the app, or in an Android browser of an account without
-   * a PC), `pc` a PC of the home does it, `any` either one, on a device that cannot. A list not read yet counts as `pc`.
+   * This phone, when the app can do it; then an own PC that is on, first one without a TV (it leaves none behind); a PC
+   * shared with the account comes last.
    */
-  readonly way = computed<'phone' | 'pc' | 'any'>(() => {
-    const list = this.pcs();
-    if (list ? list.some((pc) => pc.slug === PHONE_PC) : this.phones.present) return 'phone';
-    if (!list || this.anyWithTv()) return 'pc';
-    return this.android ? 'phone' : 'any';
-  });
+  private bestWay(except: AddPc | null = null): AddPc | null {
+    const usable = (this.pcs() ?? []).filter(
+      (pc) => pc.slug !== except?.slug && this.pcChoosable(pc),
+    );
+    const own = usable.filter((pc) => !pc.shared);
+    return own.find((pc) => this.pcState(pc) === 'ready') ?? own[0] ?? usable[0] ?? null;
+  }
 
   /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
   private readonly labels = computed(() => foundTvLabels(this.found()));
@@ -240,29 +246,47 @@ export class TvAddFlowState implements OnDestroy {
     return this.labels().get(tv.id) ?? ownName(tv);
   }
 
-  /** Lê os PCs e já marca o primeiro ligado sem TV; sem nenhum, o primeiro ligado (reconecta a TV dele). */
+  /** Lê quem pode conectar e procura pelo melhor caminho, sem nenhum toque. */
+  async open(): Promise<void> {
+    await this.loadPcs();
+    await this.scan();
+  }
+
+  /** Lê os PCs e já escolhe o melhor caminho (`bestWay`). */
   async loadPcs(): Promise<void> {
     const read = ++this.pcsRun;
     this.pcsFailed.set(false);
-    // Sem a lista antiga na tela: a releitura mostra "Lendo os PCs..." e, se falhar, o aviso de falha.
+    // Sem a lista antiga na tela: a releitura mostra a procura e, se falhar, o aviso de falha.
     this.pcs.set(null);
+    this.pc.set(null);
+    this.scanStatus.set(null);
     try {
       const list = await this.within(this.api.pcs());
       if (read !== this.pcsRun) return;
       this.pcs.set(list);
-      this.pc.set(
-        list.find((pc) => this.pcState(pc) === 'ready') ??
-          list.find((pc) => this.pcChoosable(pc)) ??
-          null,
-      );
+      this.pc.set(this.bestWay());
     } catch {
       if (read === this.pcsRun) this.pcsFailed.set(true);
     }
   }
 
-  /** "Começar": sai do "Como funciona" e vai escolher o PC. */
-  start(): void {
-    this.step.set('pc');
+  /** Procura por este caminho: a procura que estava no meio é largada. */
+  async use(pc: AddPc): Promise<void> {
+    if (!this.pcChoosable(pc)) return;
+    this.run++;
+    this.busy = false;
+    this.pc.set(pc);
+    await this.scan();
+  }
+
+  /** O caminho em uso não serve mais: procura pelo melhor dos outros, ou a tela diz o que funciona neste aparelho. */
+  private restart(): void {
+    this.run++;
+    this.busy = false;
+    this.pc.set(this.bestWay());
+    this.found.set([]);
+    this.step.set('scan');
+    void this.scan();
   }
 
   async scan(): Promise<void> {
@@ -270,6 +294,7 @@ export class TvAddFlowState implements OnDestroy {
     if (!pc || !this.pcChoosable(pc) || this.busy) return;
     const run = ++this.run;
     this.scanStatus.set(null);
+    this.tv.set(null);
     this.step.set('scan');
     const result: { status: AddScanOutcome; items: AddFoundTv[]; left: AddFoundTv[] } =
       await this.send(run, async () => {
@@ -285,9 +310,7 @@ export class TvAddFlowState implements OnDestroy {
     this.scanStatus.set(status);
     this.found.set(left);
     this.allConnected.set(items.length > 0 && left.length === 0);
-    // A TV que o PC já controla e ainda pede algo à pessoa vem marcada; sem ela, a única que sobrou.
-    const only = left.length === 1 ? left[0] : null;
-    this.tv.set(left.find((tv) => tv.controlled) ?? only);
+    this.controls = items.some((tv) => tv.controlled);
     if (status === 'ok') this.step.set('found');
   }
 
@@ -317,16 +340,34 @@ export class TvAddFlowState implements OnDestroy {
     return (await this.forgot(id, tv.kind).catch(() => null)) === false;
   }
 
-  /** The TV of the account this PC controls. */
+  /** The TV of the account this PC controls. A shared PC has none to give: its TV is always created. */
   private tvOf(pc: AddPc): string | undefined {
+    if (pc.shared) return undefined;
     return pc.tvId ?? this.store.tvs()?.find((item) => item.agentSlug === pc.slug)?.id;
+  }
+
+  /** A pessoa tocou numa TV: conecta, ou pergunta antes se o PC pode deixar a TV que controla agora. */
+  async choose(tv: AddFoundTv): Promise<void> {
+    if (this.busy) return;
+    this.tv.set(tv);
+    if (this.asksSwap(tv) && !this.blocked()) this.step.set('swap');
+    else await this.accept();
+  }
+
+  /** Only a PC of the account itself changes TV, and one switched to here was already asked about. */
+  private asksSwap(tv: AddFoundTv): boolean {
+    const pc = this.pc();
+    if (!pc || pc.shared || this.byPhone() || tv.controlled || this.switched.has(tv.id)) {
+      return false;
+    }
+    return this.controls || this.creations.has(pc.slug) || this.tvOf(pc) !== undefined;
   }
 
   /** Cria a TV (uma vez por PC) e pede o aceite: a Samsung mostra "Permitir"; a Android TV, um código. */
   async accept(): Promise<void> {
     const pc = this.pc();
     const tv = this.tv();
-    if (!pc || pc.tvId === null || !tv || this.busy) return;
+    if (!pc || !this.pcChoosable(pc) || !tv || this.busy) return;
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
@@ -335,7 +376,7 @@ export class TvAddFlowState implements OnDestroy {
       return;
     }
     if (this.byPhone()) {
-      if (ADD_KIND_ACCEPT[tv.kind] === 'code') this.phase.set('show-code');
+      if (ADD_KIND_ACCEPT[tv.kind] === 'code') await this.pairOnPhone(false);
       else await this.acceptOnTv(run, tv);
       return;
     }
@@ -351,7 +392,7 @@ export class TvAddFlowState implements OnDestroy {
       }
     } else {
       try {
-        const made = await this.send(run, () => this.createOnce(pc.slug, ownName(tv)));
+        const made = await this.send(run, () => this.createOnce(pc, ownName(tv)));
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
@@ -369,7 +410,7 @@ export class TvAddFlowState implements OnDestroy {
   private async askTv(kind: AddTvKind): Promise<void> {
     const how = ADD_KIND_ACCEPT[kind];
     if (!this.mayAsk(kind)) this.fail('permission');
-    else if (how === 'code') this.phase.set('show-code');
+    else if (how === 'code') await this.pair(false);
     else if (how === 'allow') await this.askAllow();
     else this.step.set('done');
   }
@@ -406,6 +447,7 @@ export class TvAddFlowState implements OnDestroy {
       list.map((item) => (item.id === tv.id ? now : { ...item, controlled: false })),
     );
     this.tv.set(now);
+    this.controls = true;
     this.phase.set('creating');
     return true;
   }
@@ -643,6 +685,7 @@ export class TvAddFlowState implements OnDestroy {
     return clean;
   }
 
+  /** Volta às TVs achadas, da pergunta ou do aceite. */
   back(): void {
     this.run++;
     this.busy = false;
@@ -650,13 +693,10 @@ export class TvAddFlowState implements OnDestroy {
     this.dropLease();
     this.dropPair();
     this.code.set('');
-    const step = this.step();
     const pc = this.pc();
-    // Um PC recusado não segue escolhido: a volta vai direto à escolha do PC.
-    const unusable = pc !== null && !this.pcChoosable(pc);
-    if (unusable) this.pc.set(null);
-    if (step === 'accept' && !unusable) this.step.set('found');
-    else this.step.set(step === 'pc' && ADD_SHOW_INTRO ? 'intro' : 'pc');
+    // Um PC recusado não segue escolhido: a volta procura por outro.
+    if (pc && this.pcChoosable(pc)) this.step.set('found');
+    else this.restart();
   }
 
   /**
@@ -683,13 +723,9 @@ export class TvAddFlowState implements OnDestroy {
     return true;
   }
 
-  readonly permissionText = addPermissionText();
+  readonly failureText = computed(() => addFailureText(this.failure()));
 
-  failureText(): string {
-    return addFailureText(this.failure());
-  }
-
-  private createOnce(slug: string, name: string): Promise<{ id: string }> {
+  private createOnce({ slug, shared }: AddPc, name: string): Promise<{ id: string }> {
     let request = this.creations.get(slug);
     if (!request) {
       request = this.api.create(slug, name);
@@ -697,7 +733,9 @@ export class TvAddFlowState implements OnDestroy {
       // Runs even when the step that asked was left: a refusal that answers late still counts.
       request.catch((error: unknown) => {
         this.creations.delete(slug);
-        if (createFailureOf(error) === 'taken' && !this.taken().has(slug)) this.refuse(slug);
+        if (createFailureOf(error) === 'taken' && (shared || !this.taken().has(slug))) {
+          this.refuse(slug);
+        }
       });
     }
     return request;
@@ -705,17 +743,12 @@ export class TvAddFlowState implements OnDestroy {
 
   /**
    * Marks a PC the API refused. Off the accept step, which shows the failure itself, it also stops being chosen and the
-   * steps that depend on it go back to the PC choice.
+   * search goes on with another way.
    */
   private refuse(slug: string): void {
     this.refused.update((slugs) => new Set([...slugs, slug]));
     const step = this.step();
-    if (step === 'accept' || this.pc()?.slug !== slug) return;
-    this.pc.set(null);
-    if (step !== 'scan' && step !== 'found') return;
-    this.run++;
-    this.busy = false;
-    this.step.set('pc');
+    if (step !== 'accept' && step !== 'done' && this.pc()?.slug === slug) this.restart();
   }
 
   /**

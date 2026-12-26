@@ -84,6 +84,10 @@ async function openAdd(page: Page) {
   expect(maxOpen).toBe(1);
 }
 
+const card = (page: Page, name: string) =>
+  addDialog(page).getByRole('list', { name: 'TVs encontradas' }).getByRole('button', { name });
+const way = (page: Page) => addDialog(page).getByRole('button', { name: /^Procurar por:/ });
+
 async function expectSound(page: Page) {
   await settle(page);
   await expectNoHorizontalScroll(page);
@@ -96,33 +100,17 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
   await openAdd(page);
   const dialog = addDialog(page);
 
-  await expect(dialog).toContainText('Passo 1 de 6');
-  await expect(
-    dialog.getByRole('heading', { name: 'A TV é conectada pelo PC da sua casa' }),
-  ).toBeVisible();
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await expect(dialog).toContainText('Passo 2 de 6');
-  await expect(dialog.getByRole('radio', { name: /pc-da-sala/ })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await expect(dialog.getByRole('radio', { name: /pc-do-escritorio/ })).toBeDisabled();
-  // O PC que já tem TV continua escolhível: reconecta a TV dele.
-  await expect(dialog.getByRole('radio', { name: /pc-de-casa/ })).toBeEnabled();
-  await expect(dialog.getByRole('radio').locator('.ui-chip')).toHaveCount(0);
+  // Abre já procurando, pelo primeiro PC ligado e sem TV: nenhum toque antes de escolher a TV.
+  await expect(dialog.getByRole('heading', { name: 'Toque na sua TV' })).toBeFocused();
+  await expect(dialog).toContainText('Passo 1 de 3');
+  await expect(way(page)).toContainText('pc-da-sala');
+  await expect(card(page, 'TCL S65')).toBeEnabled();
   await expectSound(page);
+  await card(page, 'Samsung UN50').click();
 
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
-  // Toda TV achada pode ser escolhida, sem selo nenhum ao lado.
-  await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeEnabled();
-  await expect(dialog.getByRole('radio').locator('.ui-chip')).toHaveCount(0);
-  await expect(dialog).not.toContainText('Outra TV');
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
-
-  await expect(dialog.getByRole('heading', { name: 'Aceite o aviso na TV' })).toBeVisible();
-  await expect(dialog.locator('.ring')).toContainText(/^\s*\d+\s*$/);
-  const confirm = dialog.getByRole('button', { name: 'Já apertei Permitir' });
+  await expect(dialog.getByRole('heading', { name: 'Aceite na TV' })).toBeVisible();
+  await expect(dialog).toContainText('Passo 2 de 3');
+  const confirm = dialog.getByRole('button', { name: 'Já aceitei' });
   await expect(confirm).toBeVisible();
   expect(tv.requests.filter((r) => r.method === 'POST' && r.path === '/tvs')).toEqual([
     expect.objectContaining({ body: { agentSlug: 'pc-sala', name: 'Samsung UN50' } }),
@@ -134,10 +122,11 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
 
   await confirm.click();
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeFocused();
-  await expect(dialog).toContainText('Passo 6 de 6');
-  await dialog.getByLabel('Apelido (opcional)').fill('Sala');
+  await expect(dialog).toContainText('Passo 3 de 3');
+  await dialog.getByRole('button', { name: 'Sala', exact: true }).click();
+  await expect(dialog.getByLabel('Nome da TV')).toHaveValue('Sala');
   await expectSound(page);
-  await dialog.getByRole('button', { name: 'Concluir' }).click();
+  await dialog.getByRole('button', { name: 'Abrir o controle' }).click();
 
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Sala' })).toBeVisible();
@@ -147,49 +136,44 @@ test('pairs a new Android TV with the code it shows', async ({ page }) => {
   tv.nearby['pc-sala'] = { status: 'ok', items: [ANDROID] };
   await openAdd(page);
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
+  await card(page, 'TCL C7').click();
 
   await expect(dialog.getByRole('heading', { name: 'Digite o código da TV' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
   const field = dialog.getByLabel('Código da TV (0-9 e A-F)');
   await expect(field).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Conectar', exact: true })).toBeDisabled();
+  await expectSound(page);
+  await field.fill('a3-f0');
+  await expect(field).toHaveValue('A3F0');
+  expect(tv.pairBodies()).toEqual([{}]);
+  // O código completo segue sozinho.
   await field.fill('a3-f0 9c');
-  await expect(field).toHaveValue('A3F09C');
-  await dialog.getByRole('button', { name: 'Conectar', exact: true }).click();
 
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
   expect(tv.pairBodies()).toEqual([{}, { code: 'A3F09C' }]);
   expect(tv.count('/permission/request')).toBe(0);
 });
 
-test('connects a TV the PC did not drive yet: the PC switches to it and pairs it', async ({
+test('asks before the PC leaves its TV, then switches to the new one and pairs it', async ({
   page,
 }) => {
   tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG, NEIGHBOR] };
   await openAdd(page);
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await dialog.getByRole('radio', { name: /TCL S65/ }).click();
-  await expect(dialog).toContainText('pc-da-sala vai passar a controlar esta TV');
+  await card(page, 'TCL S65').click();
+  await expect(dialog.getByRole('heading', { name: 'Trocar de TV?' })).toBeFocused();
+  await expect(dialog).toContainText('pc-da-sala controla uma por vez.');
   await expectSound(page);
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
+  expect(tv.count('/tvs/nearby/select')).toBe(0);
+  await dialog.getByRole('button', { name: 'Trocar', exact: true }).click();
 
-  await expect(dialog.getByRole('heading', { name: 'Digite o código da TV' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Mostrar o código na TV' })).toBeVisible();
+  await dialog.getByLabel('Código da TV (0-9 e A-F)').fill('A3F09C');
+  await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
   expect(tv.requests.filter((r) => r.path === '/tvs/nearby/select')).toEqual([
     expect.objectContaining({ method: 'POST', body: { agentSlug: 'pc-sala', tvId: 'n2' } }),
   ]);
   expect(tv.requests.filter((r) => r.method === 'POST' && r.path === '/tvs')).toEqual([
     expect.objectContaining({ body: { agentSlug: 'pc-sala', name: 'TCL S65' } }),
   ]);
-  await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
-  await dialog.getByLabel('Código da TV (0-9 e A-F)').fill('A3F09C');
-  await dialog.getByRole('button', { name: 'Conectar', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
 });
 
 test('explains a TV that does not answer and asks again on retry', async ({ page }) => {
@@ -197,14 +181,14 @@ test('explains a TV that does not answer and asks again on retry', async ({ page
   tv.permissionAnswer = 'unreachable';
   await openAdd(page);
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
+  await card(page, 'Samsung UN50').click();
 
-  await expect(dialog.getByRole('alert')).toContainText('A TV não respondeu ao PC');
+  await expect(dialog.getByRole('heading', { name: 'A TV não respondeu' })).toBeFocused();
+  await expect(dialog.getByRole('alert')).toContainText('ligada e no mesmo Wi-Fi');
+  await expectSound(page);
   tv.permissionAnswer = 'asked';
-  await dialog.getByRole('button', { name: 'Tentar de Novo' }).click();
-  await expect(dialog.getByRole('button', { name: 'Já apertei Permitir' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(dialog.getByRole('button', { name: 'Já aceitei' })).toBeVisible();
   expect(tv.requests.filter((r) => r.method === 'POST' && r.path === '/tvs')).toHaveLength(1);
   expect(tv.count('/permission/request')).toBe(2);
 });
@@ -213,14 +197,12 @@ test('goes back a step and returns the focus to the TV title when closed', async
   tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG] };
   await openAdd(page);
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
-  await expect(dialog.getByRole('button', { name: 'Já apertei Permitir' })).toBeVisible();
+  await card(page, 'Samsung UN50').click();
+  await expect(dialog.getByRole('button', { name: 'Já aceitei' })).toBeVisible();
 
   await dialog.getByRole('button', { name: 'Voltar' }).click();
-  await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
-  await expect(dialog).toContainText('Passo 4 de 6');
+  await expect(dialog.getByRole('heading', { name: 'Toque na sua TV' })).toBeFocused();
+  await expect(dialog).toContainText('Passo 1 de 3');
 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -228,22 +210,99 @@ test('goes back a step and returns the focus to the TV title when closed', async
   await expect(page.getByRole('heading', { level: 1, name: 'Casa' })).toBeVisible();
 });
 
-test('a TV the PC already connected is not offered again', async ({ page }) => {
+test('searches by another PC from the small control, by keyboard too', async ({ page }) => {
+  tv.nearby['pc-sala'] = { status: 'ok', items: [] };
   tv.nearby['pc-casa'] = { status: 'ok', items: [ANDROID, NEIGHBOR] };
   await openAdd(page);
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await dialog.getByRole('radio', { name: /pc-de-casa/ }).click();
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await expect(dialog.getByRole('radio')).toHaveCount(1);
-  await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeChecked();
+  await expect(dialog.getByRole('heading', { name: 'Nenhuma TV encontrada' })).toBeFocused();
+  await expectSound(page);
+
+  const menu = dialog.getByRole('menu', { name: 'Por onde conectar a TV?' });
+  await way(page).press('Enter');
+  await expect(menu.getByRole('menuitemradio', { name: 'pc-da-sala' })).toBeFocused();
+  await expect(menu.getByRole('menuitemradio', { name: 'pc-da-sala' })).toBeChecked();
+  const off = menu.getByRole('menuitemradio', { name: /pc-do-escritorio/ });
+  await expect(off).toBeDisabled();
+  await expect(off).toContainText('desligado');
+  await expect(menu.getByRole('menuitem', { name: 'Usar um PC novo' })).toHaveAttribute(
+    'href',
+    '/conectar',
+  );
+  await expectSound(page);
+  // O Esc fecha só o menu.
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(way(page)).toBeFocused();
+
+  await way(page).click();
+  await menu.getByRole('menuitemradio', { name: 'pc-de-casa' }).click();
+  // A TV que este PC já conectou não aparece de novo.
+  await expect(card(page, 'TCL S65')).toBeVisible();
+  await expect(card(page, 'TCL C7')).toHaveCount(0);
+  await expect(way(page)).toContainText('pc-de-casa');
 
   tv.nearby['pc-casa'] = { status: 'ok', items: [ANDROID] };
-  await dialog.getByRole('button', { name: 'Procurar de novo' }).click();
-  await expect(
-    dialog.getByRole('heading', { name: 'Todas as TVs desta rede já estão conectadas.' }),
-  ).toBeFocused();
-  await expect(dialog.getByRole('radio')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Procurar de novo' })).toBeVisible();
+  await way(page).click();
+  await menu.getByRole('menuitem', { name: 'Procurar de novo' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Tudo conectado' })).toBeFocused();
   await expectSound(page);
+  await dialog.locator('.view').getByRole('button', { name: 'Fechar' }).click();
+  await expect(dialog).toBeHidden();
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`every screen fits from 360 to 1280 px, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    tv.nearby['pc-sala'] = {
+      status: 'ok',
+      items: [{ ...SAMSUNG, name: 'Samsung Crystal UHD 50 da varanda' }, NEIGHBOR, ANDROID],
+    };
+    await openAdd(page);
+    const dialog = addDialog(page);
+    const fits = async () => {
+      for (const width of [360, 412, 1280]) {
+        await page.setViewportSize({ width, height: 740 });
+        await expectSound(page);
+        const cut = await dialog.locator('.body').evaluate((body) => ({
+          x: body.scrollWidth - body.clientWidth,
+          y: body.scrollHeight - body.clientHeight,
+        }));
+        expect(cut).toEqual({ x: 0, y: 0 });
+      }
+    };
+    await expect(card(page, 'TCL S65')).toBeVisible();
+    await fits();
+    await card(page, 'TCL S65').click();
+    await expect(dialog.getByRole('heading', { name: 'Trocar de TV?' })).toBeVisible();
+    await fits();
+    await dialog.locator('.view').getByRole('button', { name: 'Voltar' }).click();
+    await card(page, 'TCL C7').click();
+    await expect(dialog.getByLabel('Código da TV (0-9 e A-F)')).toBeVisible();
+    await fits();
+    await dialog.getByRole('button', { name: 'Voltar' }).click();
+    await card(page, 'Samsung').click();
+    await expect(dialog.getByRole('button', { name: 'Já aceitei' })).toBeVisible();
+    await fits();
+    await dialog.getByRole('button', { name: 'Já aceitei' }).click();
+    await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
+    await fits();
+  });
+}
+
+test('with reduced motion nothing in the drawings moves', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG] };
+  await openAdd(page);
+  const dialog = addDialog(page);
+  const moving = () =>
+    dialog.evaluate(
+      (root) =>
+        root.getAnimations({ subtree: true }).filter((item) => item.playState === 'running').length,
+    );
+  await expect(card(page, 'Samsung UN50')).toBeVisible();
+  expect(await moving()).toBe(0);
+  await card(page, 'Samsung UN50').click();
+  await expect(dialog.getByRole('heading', { name: 'Aceite na TV' })).toBeVisible();
+  expect(await moving()).toBe(0);
 });

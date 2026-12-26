@@ -38,6 +38,8 @@ type FlowState =
   | `adb:${AdbSheetPhase}`
   | 'add:reading-pcs'
   | 'add:pcs-failed'
+  | 'add:no-way'
+  | 'add:none'
   | 'add:saving'
   | 'scan:searching'
   | 'adb:on-the-tv'
@@ -175,6 +177,9 @@ class Screen {
     if (add) {
       const step = add.step();
       if (step === 'scan') {
+        if (add.pcsFailed()) return 'add:pcs-failed';
+        if (add.pcs() === null) return 'add:reading-pcs';
+        if (add.noWay()) return 'add:no-way';
         const status = add.scanStatus();
         return status === null || status === 'ok' ? 'scan:searching' : `scan:${status}`;
       }
@@ -182,9 +187,7 @@ class Screen {
         const phase = add.phase();
         return phase === 'failed' ? `failure:${add.failure()}` : `accept:${phase}`;
       }
-      if (step === 'pc' && add.pcs() === null) {
-        return add.pcsFailed() ? 'add:pcs-failed' : 'add:reading-pcs';
-      }
+      if (step === 'found' && add.found().length === 0) return 'add:none';
       if (step === 'done' && this.part(TvAddFlow)!['finishing']()) return 'add:saving';
       return `add:${step}`;
     }
@@ -243,7 +246,7 @@ class Screen {
 
   /** The screen says that something is under way. */
   busy(): boolean {
-    const signs = '.ui-spinner, .radar, .wait .ring, [aria-busy="true"]';
+    const signs = '.ui-spinner, .wait .ring, [aria-busy="true"]';
     // A notice on its way out is still drawn for an instant.
     return [...this.front.querySelectorAll(signs)].some(
       (sign) => !sign.closest('.tv-notice:not(.shown)'),
@@ -257,24 +260,11 @@ class Screen {
     await this.settle();
   }
 
-  async toPcs(): Promise<void> {
-    await this.openAdd();
-    await this.tap('Começar');
-  }
-
-  async toFound(): Promise<void> {
-    await this.toPcs();
-    await this.tap('Procurar TVs');
-  }
-
+  /** Touches the TV of the list. */
   async toAccept(): Promise<void> {
-    await this.toFound();
-    await this.tap('Conectar esta TV');
-  }
-
-  async toCode(): Promise<void> {
-    await this.toAccept();
-    await this.tap('Mostrar o código na TV');
+    await this.openAdd();
+    this.front.querySelector<HTMLElement>('.cards button')!.click();
+    await this.settle();
   }
 
   async toPair(): Promise<void> {
@@ -331,13 +321,13 @@ const adbAnswers = (answer: Answer, routes: Record<string, Route> = {}) =>
 const failsWith = (how: string, answer: Answer): Way => ({
   how,
   given: answers({ 'GET /tvs/nearby': answer }),
-  reach: (tv) => tv.toFound(),
+  reach: (tv) => tv.openAdd(),
 });
 /** The API refuses to create the TV, or the TV refuses the code. */
 const pairRefuses = (how: string, answer: Answer): Way => ({
   how,
   given: finds(ANDROID, { 'POST /pair': answer }),
-  reach: (tv) => tv.toCode(),
+  reach: (tv) => tv.toAccept(),
 });
 const pairSheetRefuses = (how: string, answer: Answer): Way => ({
   how,
@@ -567,118 +557,127 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
   },
 
   // Adding a TV.
-  'add:intro': {
-    shows: 'A TV é conectada pelo PC da sua casa',
-    tap: 'Começar',
-    ways: [{ how: 'the step by step opens', reach: (tv) => tv.openAdd() }],
-  },
   'add:reading-pcs': {
-    shows: 'Lendo os PCs…',
+    shows: 'Procurando TVs',
     ways: [
       {
         how: 'the list of PCs gets no answer',
         given: answers({ 'GET /config': NEVER }),
-        reach: (tv) => tv.toPcs(),
+        reach: (tv) => tv.openAdd(),
         wait: waits(40 * SECOND, 'add:pcs-failed'),
       },
     ],
   },
   'add:pcs-failed': {
-    shows: 'Não deu para ler os PCs agora.',
-    tap: 'Tentar de Novo',
+    shows: 'Não deu para procurar',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the list of PCs is refused',
         given: answers({ 'GET /config': problem(500) }),
-        reach: (tv) => tv.toPcs(),
+        reach: (tv) => tv.openAdd(),
       },
     ],
   },
-  'add:pc': {
-    shows: 'Por onde conectar a TV?',
-    tap: 'Procurar TVs',
+  'add:no-way': {
+    shows: 'Ligue um PC da casa',
+    tap: 'Procurar de novo',
     ways: [
-      { how: 'a PC is on', reach: (tv) => tv.toPcs() },
       {
         how: 'every PC is off',
         given: answers({ 'GET /config': { agents: [{ ...FRESH_PC, online: false }] } }),
-        reach: (tv) => tv.toPcs(),
-        tap: 'Atualizar a lista',
+        reach: (tv) => tv.openAdd(),
       },
       {
         how: 'the account has no PC',
         given: answers({ 'GET /config': { agents: [] } }),
-        reach: (tv) => tv.toPcs(),
-        tap: 'Atualizar a lista',
+        reach: (tv) => tv.openAdd(),
       },
     ],
   },
   'scan:searching': {
-    shows: 'Procurando TVs na rede...',
+    shows: 'Procurando TVs',
     ways: [
       {
         how: 'the PC gets no answer',
         given: answers({ 'GET /tvs/nearby': NEVER }),
-        reach: (tv) => tv.toFound(),
+        reach: (tv) => tv.openAdd(),
         wait: waits(40 * SECOND, 'scan:timeout'),
       },
       {
         how: 'the phone gets no answer',
         given: byPhone((plugin) => plugin.discover.mockImplementation(silent)),
-        reach: (tv) => tv.toFound(),
+        reach: (tv) => tv.openAdd(),
         wait: waits(40 * SECOND, 'scan:timeout'),
       },
     ],
   },
   'scan:timeout': {
-    shows: 'O PC não respondeu a tempo.',
+    shows: 'O PC não respondeu',
     tap: 'Procurar de novo',
     ways: [
       {
         how: 'the search missed its deadline',
         given: answers({ 'GET /tvs/nearby': NEVER }),
         reach: async (tv) => {
-          await tv.toFound();
+          await tv.openAdd();
           await tv.pass(41 * SECOND);
         },
       },
     ],
   },
   'scan:offline': {
-    shows: 'O PC ficou sem conexão.',
+    shows: 'O PC não respondeu',
     tap: 'Procurar de novo',
     ways: [failsWith('the PC went off', { status: 'offline' })],
   },
   'scan:unsupported': {
-    shows: 'O conector deste PC é antigo e não procura TVs.',
+    shows: 'O PC precisa de atualização',
     tap: 'Procurar de novo',
     ways: [failsWith('the PC is old', { status: 'unsupported' })],
   },
   'scan:busy': {
-    shows: 'O PC já está procurando.',
+    shows: 'O PC já está procurando',
     tap: 'Procurar de novo',
     ways: [failsWith('another search is on', { status: 'busy' })],
   },
   'scan:failed': {
-    shows: 'A procura falhou.',
+    shows: 'A procura falhou',
     tap: 'Procurar de novo',
     ways: [failsWith('the API fails', problem(500))],
   },
   'add:found': {
-    shows: 'TVs encontradas',
-    tap: 'Conectar esta TV',
+    shows: 'Toque na sua TV',
+    tap: 'Samsung',
+    ways: [{ how: 'one TV answers', reach: (tv) => tv.openAdd() }],
+  },
+  'add:none': {
+    shows: 'Nenhuma TV encontrada',
+    tap: 'Procurar de novo',
     ways: [
-      { how: 'one TV answers', reach: (tv) => tv.toFound() },
       {
         how: 'no TV answers',
         given: answers({ 'GET /tvs/nearby': { status: 'ok', items: [] } }),
-        reach: (tv) => tv.toFound(),
-        tap: 'Procurar de novo',
+        reach: (tv) => tv.openAdd(),
+      },
+    ],
+  },
+  'add:swap': {
+    shows: 'Trocar de TV?',
+    tap: 'Trocar',
+    ways: [
+      {
+        how: 'the PC controls another TV',
+        given: finds(
+          { ...SAMSUNG, controlled: false },
+          { 'GET /config': { agents: [{ slug: 'pc-casa', name: 'pc-de-casa', online: true }] } },
+        ),
+        reach: (tv) => tv.toAccept(),
       },
     ],
   },
   'accept:switching': {
-    shows: 'Trocando a TV do PC',
+    shows: 'O PC está passando para esta TV.',
     ways: [
       {
         how: 'the PC does not answer the request',
@@ -713,9 +712,9 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
           'GET /state': NOT_PAIRED,
         }),
         reach: async (tv) => {
-          await tv.toFound();
+          await tv.openAdd();
           tv.world.routes['GET /state'] = NEVER;
-          await tv.tap('Conectar esta TV');
+          await tv.tap('TCL');
         },
         wait: waits(15 * SECOND, 'failure:failed'),
       },
@@ -733,19 +732,19 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
       {
         how: 'the PC does not say if the TV shows the code',
         given: finds(ANDROID, { 'POST /pair': NEVER }),
-        reach: (tv) => tv.toCode(),
+        reach: (tv) => tv.toAccept(),
         wait: waits(40 * SECOND, 'failure:timeout'),
       },
       {
         how: 'the TV does not answer the phone',
         given: byPhone((plugin) => plugin.pairStart.mockImplementation(silent)),
-        reach: (tv) => tv.toCode(),
+        reach: (tv) => tv.toAccept(),
         wait: waits(40 * SECOND, 'failure:timeout'),
       },
     ],
   },
   'accept:waiting': {
-    shows: 'Aguardando você aceitar na TV...',
+    shows: 'Aguardando você aceitar na TV.',
     ways: [
       {
         how: 'nobody accepts, and the API cannot tell',
@@ -755,14 +754,14 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
       {
         how: 'nobody accepts, and the phone tells',
         given: byPhone((plugin) => plugin.pairStart.mockResolvedValue({ method: 'allow' })),
-        reach: (tv) => tv.toCode(),
+        reach: (tv) => tv.toAccept(),
         wait: waits(60 * SECOND, 'accept:expired'),
       },
     ],
   },
   'accept:confirm': {
-    shows: 'O aviso sumiu da TV.',
-    tap: 'Já apertei Permitir',
+    shows: 'O aviso sumiu da TV',
+    tap: 'Já aceitei',
     ways: [
       {
         how: 'the question left the TV',
@@ -774,23 +773,18 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'accept:expired': {
-    shows: 'O aviso expirou',
-    tap: 'Tentar de Novo',
+    shows: 'O aviso sumiu da TV',
+    tap: 'Mostrar de novo',
     ways: [
       {
         how: 'the phone knows that nobody accepted',
         given: byPhone((plugin) => plugin.pairStart.mockResolvedValue({ method: 'allow' })),
         reach: async (tv) => {
-          await tv.toCode();
+          await tv.toAccept();
           await tv.pass(61 * SECOND);
         },
       },
     ],
-  },
-  'accept:show-code': {
-    shows: 'a TV mostra um código de 6 caracteres',
-    tap: 'Mostrar o código na TV',
-    ways: [{ how: 'the TV pairs by code', given: finds(ANDROID), reach: (tv) => tv.toAccept() }],
   },
   'accept:code': {
     shows: 'Código da TV (0-9 e A-F)',
@@ -798,20 +792,20 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
       {
         how: 'the PC waits for the code',
         given: finds(ANDROID),
-        reach: (tv) => tv.toCode(),
+        reach: (tv) => tv.toAccept(),
         wait: waits(180 * SECOND, 'failure:code'),
       },
       {
         how: 'the phone waits for the code',
         given: byPhone(),
-        reach: (tv) => tv.toCode(),
+        reach: (tv) => tv.toAccept(),
         wait: waits(180 * SECOND, 'failure:code'),
       },
     ],
   },
   'failure:taken': {
-    shows: 'Este PC já tem uma TV.',
-    tap: 'Escolher outro PC',
+    shows: 'Este PC já controla uma TV.',
+    tap: 'Entendi',
     ways: [
       {
         how: 'the API knows a TV this list does not',
@@ -821,8 +815,8 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:unreachable': {
-    shows: 'A TV não respondeu ao PC.',
-    tap: 'Tentar de Novo',
+    shows: 'A TV não respondeu',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the TV does not answer the PC',
@@ -832,8 +826,8 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:unsupported': {
-    shows: 'O conector deste PC é antigo.',
-    tap: 'Tentar de Novo',
+    shows: 'O PC precisa de atualização',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the PC cannot ask',
@@ -843,28 +837,27 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:code': {
-    shows: 'O código não serviu ou venceu.',
-    tap: 'Tentar de Novo',
+    shows: 'O código não serviu',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the TV refuses the code',
         given: finds(ANDROID, { 'POST /pair': toTheCode(agentError('invalid_code')) }),
         reach: async (tv) => {
-          await tv.toCode();
+          await tv.toAccept();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Conectar');
         },
       },
     ],
   },
   'failure:wait': {
-    shows: 'Espere alguns segundos',
-    tap: 'Tentar de Novo',
+    shows: 'Espere um pouco',
+    tap: 'Tentar de novo',
     ways: [pairRefuses('two codes were asked too fast', problem(429))],
   },
   'failure:stepup': {
     shows: 'A passkey não foi confirmada.',
-    tap: 'Tentar de Novo',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the passkey was closed',
@@ -874,32 +867,32 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:timeout': {
-    shows: 'A TV não respondeu a tempo.',
-    tap: 'Tentar de Novo',
+    shows: 'A TV demorou para responder',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the request for the code missed its deadline',
         given: finds(ANDROID, { 'POST /pair': NEVER }),
         reach: async (tv) => {
-          await tv.toCode();
+          await tv.toAccept();
           await tv.pass(41 * SECOND);
         },
       },
     ],
   },
   'failure:offline': {
-    shows: 'O PC ficou sem conexão.',
-    tap: 'Tentar de Novo',
+    shows: 'O PC não respondeu',
+    tap: 'Tentar de novo',
     ways: [switchFails('the PC went off before the switch', 'offline')],
   },
   'failure:gone': {
-    shows: 'A TV não apareceu mais na rede do PC.',
+    shows: 'A TV sumiu da rede',
     tap: 'Procurar de novo',
     ways: [switchFails('the TV left the network of the PC', 'not_found')],
   },
   'failure:switch': {
-    shows: 'O PC não confirmou a troca de TV.',
-    tap: 'Tentar de Novo',
+    shows: 'O PC não trocou de TV',
+    tap: 'Tentar de novo',
     ways: [
       {
         ...switchFails('the PC never confirmed', 'ok'),
@@ -911,8 +904,8 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:permission': {
-    shows: 'Sua conta não pode controlar a TV',
-    leave: 'Voltar',
+    shows: 'Sua conta não conecta TVs',
+    leave: 'Entendi',
     ways: [
       {
         how: 'the account lost the control of the TV on the way',
@@ -925,8 +918,8 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
           };
         },
         reach: async (tv) => {
-          await tv.toFound();
-          const go = tv.find('Conectar esta TV')!;
+          await tv.openAdd();
+          const go = tv.find('Samsung')!;
           signIn('1', ['module:tv']);
           go.click();
           await tv.settle();
@@ -935,8 +928,8 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'failure:failed': {
-    shows: 'Não deu para conectar agora.',
-    tap: 'Tentar de Novo',
+    shows: 'Não deu para conectar',
+    tap: 'Tentar de novo',
     ways: [
       {
         how: 'the API fails',
@@ -947,23 +940,22 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
   },
   'add:done': {
     shows: 'TV conectada',
-    tap: 'Concluir',
+    tap: 'Abrir o controle',
     ways: [
       {
         how: 'the TV accepted',
         reach: async (tv) => {
           await tv.toAccept();
-          await tv.tap('Já apertei Permitir');
+          await tv.tap('Já aceitei');
         },
       },
       {
         how: 'the TV accepted the phone, which then does not tell its TVs again',
         given: byPhone(),
         reach: async (tv) => {
-          await tv.toCode();
+          await tv.toAccept();
           tv.world.plugin!.list.mockImplementation(silent);
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Conectar');
           await tv.pass(11 * SECOND);
         },
       },
@@ -976,9 +968,9 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         how: 'the list of TVs gets no answer',
         reach: async (tv) => {
           await tv.toAccept();
-          await tv.tap('Já apertei Permitir');
+          await tv.tap('Já aceitei');
           tv.world.routes['GET /tvs'] = NEVER;
-          await tv.tap('Concluir');
+          await tv.tap('Abrir o controle');
         },
         wait: waits(40 * SECOND, 'closed'),
       },
@@ -990,11 +982,10 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
           world.routes['GET /tvs'] = { items: [{ ...CASA, kind: 'roku' }] };
         },
         reach: async (tv) => {
-          await tv.toCode();
+          await tv.toAccept();
           await tv.type('input.code', 'A3F09C');
-          await tv.tap('Conectar');
           tv.world.plugin!.accountHash.mockImplementation(silent);
-          await tv.tap('Concluir');
+          await tv.tap('Abrir o controle');
         },
         wait: waits(10 * SECOND, 'closed'),
       },

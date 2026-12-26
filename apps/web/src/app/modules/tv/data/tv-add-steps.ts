@@ -1,27 +1,22 @@
 import type { AddFoundTv, AddScanStatus, AddTvKind } from './tv-add-api';
 
-export type AddStep = 'intro' | 'pc' | 'scan' | 'found' | 'accept' | 'done';
+/**
+ * `scan`: reading who may connect a TV and searching with it, or why that did not work. `swap`: the PC leaves the TV it
+ * controls now, asked before anything changes.
+ */
+export type AddStep = 'scan' | 'found' | 'swap' | 'accept' | 'done';
 
-/** The "Como funciona" step opens the flow (the drawing of the phone, the PC and the TV); off, it starts at the PC. */
-export const ADD_SHOW_INTRO = true;
-export const ADD_STEPS: readonly AddStep[] = ADD_SHOW_INTRO
-  ? ['intro', 'pc', 'scan', 'found', 'accept', 'done']
-  : ['pc', 'scan', 'found', 'accept', 'done'];
+/** The person sees three screens: search, accept and connected. */
+export const ADD_SCREENS = 3;
+export const addScreenOf = (step: AddStep): number =>
+  step === 'done' ? ADD_SCREENS : step === 'scan' || step === 'found' ? 1 : 2;
 
 /**
  * The accept step: creating the TV, asking, waiting for "Permitir" (Samsung), prompt expired, prompt over without the
  * API being able to tell whether it was accepted (`confirm`: the person says so), code (Android) or failure.
  */
 export type AcceptPhase =
-  | 'switching'
-  | 'creating'
-  | 'asking'
-  | 'waiting'
-  | 'expired'
-  | 'confirm'
-  | 'show-code'
-  | 'code'
-  | 'failed';
+  'switching' | 'creating' | 'asking' | 'waiting' | 'expired' | 'confirm' | 'code' | 'failed';
 /** How the search ended: what the API said, or `timeout` (the answer did not come in time). */
 export type AddScanOutcome = AddScanStatus | 'timeout';
 

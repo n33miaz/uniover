@@ -115,7 +115,6 @@ const NOT_DECORATION: [file: string, rule: string, why: string][] = [
     '.preview.auto',
     'theme sample, half light half dark',
   ],
-  ['app/modules/tv/ui/tv-add-flow.css', '.ring', 'countdown: the angle is the time left'],
   ['app/modules/tv/ui/directional-ring.css', '.disk::before', 'hairlines between the four keys'],
   // Drawn pictures: Chromium loses the hue of a hard edge that comes after `transparent` in oklch.
   ['app/modules/landing/pc-scene.css', '.photos i', 'drawn photo, hard edges'],

@@ -35,6 +35,10 @@ export interface AddPc {
   readonly online: boolean;
   /** Only for an account that is not the administrator: the TV this PC drives, or `null` when it has none. */
   readonly tvId?: string | null;
+  /** The PC is of another account, which shared it with this one. Absent: it is of the account itself. */
+  readonly shared?: boolean;
+  /** Only for a shared PC: it already controls a TV, so it can be seen and not used. */
+  readonly inUse?: boolean;
 }
 
 /** Os tipos de TV que a procura do PC devolve (`tv.discovery.v1`) e que o passo a passo sabe conectar. */
@@ -106,8 +110,8 @@ function registrationFailure(error: unknown): AddRegistration {
 
 /**
  * As rotas do passo a passo "Conectar nova TV": os PCs, as TVs que um PC acha na rede (`tv.discover.v1`), criar a TV
- * ligada ao PC (só do administrador, pede a passkey) e parear a Android TV (`tv.pair.v1`). As outras contas só alcançam os
- * PCs que elas mesmas parearam.
+ * ligada ao PC (pede a passkey) e parear a Android TV (`tv.pair.v1`). As outras contas só alcançam os PCs que elas mesmas
+ * parearam e os compartilhados com elas.
  */
 @Injectable({ providedIn: 'root' })
 export class TvAddApi {
@@ -144,7 +148,10 @@ export class TvAddApi {
     }
   }
 
-  /** The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one. */
+  /**
+   * The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one, and
+   * those shared with them.
+   */
   private async agents(): Promise<AddPc[]> {
     const own = this.session.isGuest();
     const dto = await firstValueFrom(
@@ -158,6 +165,7 @@ export class TvAddApi {
         name: typeof pc['name'] === 'string' ? pc['name'] : (pc['slug'] as string),
         online: pc['online'] === true,
         ...(own ? { tvId: typeof pc['tvId'] === 'string' ? pc['tvId'] : null } : {}),
+        ...(own && pc['shared'] === true ? { shared: true, inUse: pc['inUse'] === true } : {}),
       }));
   }
 
