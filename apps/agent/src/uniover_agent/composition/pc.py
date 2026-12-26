@@ -497,6 +497,7 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         page=settings.pc_files_page_items,
         keep_free=settings.pc_files_keep_free_bytes,
         part_hours=settings.pc_files_part_hours,
+        max_parts=settings.pc_files_max_parts,
     )
     approvals = approvals or _files_approvals()
     if settings.pc_files_manager:

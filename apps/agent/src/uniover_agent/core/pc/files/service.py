@@ -5,8 +5,8 @@ owned by a process of its own that only starts for an accepted transfer. The cha
 direct control channel of the same device and closes with it. Every command got here past the
 approval of the device for files (see `PcLane`), and the offer of the channel asks for it again,
 there also of the key of the phone. A command has no proof of a key: only the API vouches for it.
-Changing files, and any root besides the inbox, needs a second approval of the same device. No name,
-path or content of a file reaches the log or an error: only fixed codes.
+Changing or replacing files, and any root besides the inbox, needs a second approval of the same
+device. No name, path or content of a file reaches the log or an error: only fixed codes.
 """
 
 import asyncio
@@ -33,6 +33,7 @@ from uniover_agent.core.pc.direct import (
     REASON_FAILED,
     REASON_IDLE,
     REASON_LIFETIME,
+    REASON_REVOKED,
     REFUSED_CLOSED,
     REFUSED_FAILED,
     REFUSED_UNAVAILABLE,
@@ -100,6 +101,7 @@ class _Open:
     parent: str
     channel: FilesChannel
     deadline: float
+    device: str | None
     # The owner also allowed the file manager to the key at the other end.
     manager: bool
 
@@ -154,7 +156,10 @@ class PcFilesService:
         self._channel: _Open | None = None
         # The device of the control channel the API opened last (its session, the device).
         self._controller: tuple[str, str | None] | None = None
-        self._received: Remembered[str, tuple[int, str | None]] = Remembered()
+        # The whole request of each file received, before any offset, and its device.
+        self._received: Remembered[str, tuple[Job, str | None]] = Remembered()
+        # The device that first began each sending: its part is only removed for that one.
+        self._senders: Remembered[str, str | None] = Remembered()
         self._fetched: Remembered[str, tuple[str, tuple[str, ...], int, int]] = Remembered()
         self._closed: Remembered[str, None] = Remembered()
         self._turn = asyncio.Lock()
@@ -228,6 +233,18 @@ class PcFilesService:
         if decision is not DeviceDecision.APPROVED:
             raise _Refused(_REFUSED_DEVICE.get(decision, DEVICE_PENDING))
 
+    def _still_manages(self, device: str | None) -> bool:
+        """Whether the second approval still holds; only looks, never asks the owner."""
+        approvals = self._manager_approvals
+        return approvals is not None and approvals.approved_name(device) is not None
+
+    def _demand_replacing(self, device: str | None) -> None:
+        """Replacing needs the second approval in every root, the inbox too; only looks."""
+        if self._manager_approvals is None:
+            raise _Refused("unsupported")
+        if not self._still_manages(device):
+            raise _Refused(DEVICE_PENDING)
+
     async def _store(self, root: str, command: Command) -> FileStore:
         """The store of a root this device may use; an id out of the list is `missing`."""
         stores = {root.id: root.store for root in (await self._files()).roots}
@@ -238,10 +255,14 @@ class PcFilesService:
         return stores[root]
 
     async def _roots(self, command: Command) -> None:
+        """The app asks for the second approval by opening one of the other roots, so a device that
+        may still ask hears about them; one the owner refused does not."""
+        approvals = self._manager_approvals
+        others = approvals is not None and not approvals.is_denied(command.device_id)
         roots = [
             (root.id, root.label)
             for root in (await self._files()).roots
-            if root.id == INBOX or self._manager_approvals is not None
+            if root.id == INBOX or others
         ]
         await self._sender.send(self._envelopes.files_roots(roots, command.id))
 
@@ -264,24 +285,29 @@ class PcFilesService:
         path, root = (*body["folder"]["path"], body["name"]), body["folder"]["root"]
         store = await self._store(root, command)
         async with self._turn:
-            whole = (size, command.device_id)
-            if self._received.get(transfer) != whole:
+            job = Job(transfer, "put", path, size, 0, body.get("conflict", "rename"), root=root)
+            if job.conflict == "replace":
+                self._demand_replacing(command.device_id)
+            if transfer not in self._received:
                 await self._take_turn(transfer, command.device_id)
             # Also if it ended just now: when the phone did not hear that the file arrived, it is
             # not received twice.
-            if self._received.get(transfer) == whole:
+            if transfer not in self._received:
+                offset = await self._start_put(store, job, command)
+            elif self._received[transfer] == (job, command.device_id):
                 offset = size
             else:
-                job = Job(transfer, "put", path, size, 0, body.get("conflict", "rename"), root=root)
-                offset = await self._start_put(store, job, command)
+                raise FileRefusedError("changed")
             await self._sender.send(
                 self._envelopes.files_put_ready(body["transferId"], offset, command.id)
             )
 
     async def _start_put(self, store: FileStore, job: Job, command: Command) -> int:
-        await asyncio.to_thread(store.clean_parts)
+        await asyncio.to_thread(store.clean_parts, job.transfer)
         if job.conflict == "refuse" and await asyncio.to_thread(store.taken, job.path):
             raise FileRefusedError("exists")
+        if job.transfer not in self._senders:
+            self._senders.note(job.transfer, command.device_id)
         try:
             offset = await asyncio.to_thread(store.begin, job.transfer, job.size)
         except FileRefusedError as refusal:
@@ -293,8 +319,11 @@ class PcFilesService:
                 )
             raise
         if offset == job.size:
-            await asyncio.to_thread(finish, store, job)
-            self._received.note(job.transfer, (job.size, command.device_id))
+            replaces = job.conflict == "replace"
+            if replaces:
+                self._demand_replacing(command.device_id)
+            await asyncio.to_thread(finish, store, job, may_replace=replaces)
+            self._received.note(job.transfer, (job, command.device_id))
         else:
             await self._start(replace(job, offset=offset), command.device_id)
         return offset
@@ -324,7 +353,10 @@ class PcFilesService:
         if self._open_manager is None:
             raise _Refused("unsupported")
 
-        async def work(stopped: Stopped) -> None:
+        async def work(cancelled: Stopped) -> None:
+            def stopped() -> bool:
+                return cancelled() or not self._still_manages(command.device_id)
+
             disk = (await self._files()).disk
             if disk is None:
                 raise FileRefusedError("denied")
@@ -334,18 +366,22 @@ class PcFilesService:
         await self._changes.run(_own_id(command.body["changeId"]), command.device_id, work)
 
     async def _cancel(self, command: Command) -> None:
-        target = _own_id(command.body["targetId"])
-        if self._changes.cancel(target, command.device_id):
+        target, device = _own_id(command.body["targetId"]), command.device_id
+        if self._changes.cancel(target, device):
             return
         async with self._turn:
-            current = self._current
+            current, reached = self._current, {INBOX}
             if current is not None and current.job.transfer == target:
-                if current.device != command.device_id:
+                if current.device != device:
                     return
                 await self._forget_current()
+                reached.add(current.job.root)
+            if self._senders.get(target, device) != device:
+                return
             # Also the part of a transfer that was cut before, or by a restart of the agent.
             for root in (await self._files()).roots:
-                await asyncio.to_thread(root.store.cancel, target)
+                if root.id in reached or self._still_manages(device):
+                    await asyncio.to_thread(root.store.cancel, target)
 
     # ---- the turn -----------------------------------------------------------------------------
 
@@ -392,7 +428,7 @@ class PcFilesService:
             return
         self._current = None
         if whole and current.job.kind == "put":
-            self._received.note(transfer, (current.job.size, current.device))
+            self._received.note(transfer, (replace(current.job, offset=0), current.device))
         _log.info("troca de arquivo encerrada (%s)", "inteira" if whole else "interrompida")
 
     # ---- the channel --------------------------------------------------------------------------
@@ -484,7 +520,8 @@ class PcFilesService:
         lifetime = min(int(body["maxLifetimeSeconds"]), int(settings.max_lifetime_seconds))
         channel = self._factory(self._on_end)
         deadline = self._monotonic() + lifetime
-        opened = _Open(session, parent, channel, deadline, current.job.root != INBOX)
+        managed = current.job.root != INBOX
+        opened = _Open(session, parent, channel, deadline, command.device_id, managed)
         self._channel = opened
         try:
             async with asyncio.timeout(settings.accept_timeout_seconds):
@@ -517,8 +554,18 @@ class PcFilesService:
         with contextlib.suppress(Exception):
             await asyncio.wait_for(opened.channel.wait(), PEER_CLOSE_TIMEOUT_SECONDS)
 
+    def _revoked(self, opened: _Open) -> bool:
+        """Whether what the channel carries lost the second approval. The inbox does not need it,
+        but from then on no other root goes through this channel."""
+        if not opened.manager or self._still_manages(opened.device):
+            return False
+        opened.manager = False
+        current = self._current
+        return self._channel is opened and current is not None and current.job.root != INBOX
+
     async def _watch(self, opened: _Open) -> None:
-        """Ends the channel with its parent or its time, and tells the API when it ended."""
+        """Ends the channel with its parent, its time or the approval of what it carries, and tells
+        the API when it ended."""
         ended = asyncio.ensure_future(opened.channel.wait())
         reason = REASON_IDLE
         try:
@@ -526,7 +573,11 @@ class PcFilesService:
                 await asyncio.wait((ended,), timeout=self._settings.tick_seconds)
                 if ended.done():
                     break
-                if self._monotonic() >= opened.deadline:
+                if self._revoked(opened):
+                    reason = REASON_REVOKED
+                    # Forgotten, not cut: another channel does not take it.
+                    self._current = None
+                elif self._monotonic() >= opened.deadline:
                     reason = REASON_LIFETIME
                 elif self._parent_alive(opened.parent):
                     continue
