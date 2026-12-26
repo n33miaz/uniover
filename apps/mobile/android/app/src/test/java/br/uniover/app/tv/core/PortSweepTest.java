@@ -94,11 +94,100 @@ public class PortSweepTest {
     public void anAddressThatNeverAnswersDoesNotHoldTheOthers() throws IOException {
         limits.sweepThreads = 1;
         limits.sweepTimeoutMs = 1_000;
+        limits.sweepPasses = 1;
         lan = new FakeLan(address -> address.equals("192.168.40.3") ? FakeLan.Answer.SILENCE : FakeLan.Answer.ACCEPT);
         sweep(HOME);
         assertEquals(HOSTS, lan.asked.size());
         assertEquals(HOSTS - 1, search.found.size());
         assertFalse(search.found.contains("192.168.40.3"));
+    }
+
+    @Test(timeout = 60_000)
+    public void aDeviceThatAnswersOnlyTheSecondConnectionIsFoundOnce() throws IOException {
+        limits.sweepTimeoutMs = 1_000;
+        AtomicInteger tries = new AtomicInteger();
+        lan = new FakeLan(address -> {
+            boolean late = address.equals("192.168.40.5");
+            return !late ? FakeLan.Answer.REFUSE : tries.incrementAndGet() == 1 ? FakeLan.Answer.SILENCE : FakeLan.Answer.ACCEPT;
+        });
+        sweep(HOME);
+        assertEquals(List.of("192.168.40.5"), List.copyOf(search.found));
+        assertEquals(2, tries.get());
+    }
+
+    @Test(timeout = 60_000)
+    public void onlyTheSilentAddressesAreAskedAgainAndAfterAllTheOthers() throws IOException {
+        limits.sweepThreads = 1;
+        limits.sweepTimeoutMs = 1_000;
+        lan = new FakeLan(address ->
+            switch (address) {
+                case "192.168.40.3", "192.168.40.9" -> FakeLan.Answer.SILENCE;
+                case "192.168.40.5" -> FakeLan.Answer.ACCEPT;
+                default -> FakeLan.Answer.REFUSE;
+            }
+        );
+        sweep(HOME);
+        List<String> expected = new ArrayList<>();
+        for (int host = 3; host <= 14; host++) {
+            expected.add("192.168.40." + host + ":" + PORT);
+        }
+        expected.add("192.168.40.3:" + PORT);
+        expected.add("192.168.40.9:" + PORT);
+        assertEquals(expected, List.copyOf(lan.asked));
+        assertEquals(List.of("192.168.40.5"), List.copyOf(search.found));
+    }
+
+    @Test(timeout = 60_000)
+    public void aTvOfTheFirstPassIsReportedBeforeTheSecond() throws IOException {
+        limits.sweepThreads = 1;
+        limits.sweepTimeoutMs = 1_000;
+        AtomicInteger tries = new AtomicInteger();
+        List<Integer> foundBefore = new ArrayList<>();
+        lan = new FakeLan(address -> {
+            if (!address.equals("192.168.40.3")) {
+                return FakeLan.Answer.ACCEPT;
+            }
+            if (tries.incrementAndGet() == 2) {
+                foundBefore.add(search.found.size());
+            }
+            return FakeLan.Answer.SILENCE;
+        });
+        sweep(HOME);
+        assertEquals(List.of(HOSTS - 1), foundBefore);
+        assertEquals(HOSTS - 1, search.found.size());
+    }
+
+    @Test(timeout = 60_000)
+    public void aSecondPassThatDoesNotFitStopsWithTheSearchAndClosesItsConnections() throws Exception {
+        limits.sweepTimeoutMs = 300;
+        LocalNetwork wide = AddressRulesTest.network("10.1.2.3", 16, "10.1.2.1");
+        int hosts = AddressRules.searchable(wide).size();
+        AtomicInteger asked = new AtomicInteger();
+        lan = new FakeLan(address -> {
+            if (asked.incrementAndGet() == hosts + 1) {
+                search.stopped = true;
+            }
+            return FakeLan.Answer.SILENCE;
+        });
+        sweep(wide);
+        assertEquals(254, hosts);
+        assertTrue(asked.get() > hosts);
+        // Only the connections already made when the search ended.
+        assertTrue(asked.get() <= hosts + limits.sweepThreads);
+        for (int i = 0; i < 100 && !lan.open.isEmpty(); i++) {
+            Thread.sleep(100);
+        }
+        assertTrue(lan.open.isEmpty());
+    }
+
+    @Test(timeout = 60_000)
+    public void theWholeNetworkSilentTwiceTakesNoLongerThanTheSearch() {
+        TvLimits defaults = new TvLimits();
+        int hosts = AddressRules.searchable(AddressRulesTest.network("10.1.2.3", 16, "10.1.2.1")).size();
+        int asks = hosts * defaults.sweepPasses;
+        long rounds = (asks + defaults.sweepThreads - 1) / defaults.sweepThreads;
+        assertEquals(2, defaults.sweepPasses);
+        assertTrue(rounds * defaults.sweepTimeoutMs <= defaults.searchMs);
     }
 
     @Test(timeout = 60_000)

@@ -39,18 +39,24 @@ public class DialerTest {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             port = server.getLocalPort();
         }
-        assertTrue(failure(InetAddress::isLoopbackAddress, InetAddress.getLoopbackAddress(), port).refused);
+        TvError error = failure(InetAddress::isLoopbackAddress, InetAddress.getLoopbackAddress(), port);
+        assertTrue(error.refused);
+        assertFalse(error.silent);
     }
 
     @Test
     public void anAddressOutsideTheRuleIsNot() {
-        assertFalse(failure(address -> false, InetAddress.getLoopbackAddress(), 1).refused);
+        TvError error = failure(address -> false, InetAddress.getLoopbackAddress(), 1);
+        assertFalse(error.refused);
+        assertFalse(error.silent);
     }
 
     @Test
     public void aDeviceThatDoesNotAnswerIsNot() throws Exception {
         try (FakeLan lan = new FakeLan(address -> FakeLan.Answer.SILENCE)) {
-            assertFalse(failure(address -> true, AddressRulesTest.ip("192.168.40.50"), 6466).refused);
+            TvError error = failure(address -> true, AddressRulesTest.ip("192.168.40.50"), 6466);
+            assertFalse(error.refused);
+            assertTrue(error.silent);
         }
     }
 }

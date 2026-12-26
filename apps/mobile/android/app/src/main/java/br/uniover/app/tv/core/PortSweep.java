@@ -6,16 +6,25 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Asks each address of the phone's /24, once, whether a port answers. */
+/**
+ * Asks each address of the phone's /24 whether a port answers. One that stays silent, as a TV that saves power may, is asked
+ * again after all the others, in the time the search still has.
+ */
 public final class PortSweep {
+
+    /** {@code pass}: which time this address is asked, from 1. */
+    private record Ask(InetAddress host, int pass) {}
 
     private PortSweep() {}
 
     public static void run(Dialer dialer, int port, TvLimits limits, TvSearch search) {
-        Queue<InetAddress> hosts = new ConcurrentLinkedQueue<>(AddressRules.searchable(dialer.network()));
+        Queue<Ask> asks = new ConcurrentLinkedQueue<>();
+        for (InetAddress host : AddressRules.searchable(dialer.network())) {
+            asks.add(new Ask(host, 1));
+        }
         List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < limits.sweepThreads; i++) {
-            Thread thread = new Thread(() -> probe(dialer, port, limits, search, hosts), "tv-sweep");
+            Thread thread = new Thread(() -> probe(dialer, port, limits, search, asks), "tv-sweep");
             thread.setDaemon(true);
             thread.start();
             threads.add(thread);
@@ -30,13 +39,15 @@ public final class PortSweep {
         }
     }
 
-    private static void probe(Dialer dialer, int port, TvLimits limits, TvSearch search, Queue<InetAddress> hosts) {
-        for (InetAddress host = hosts.poll(); host != null && !search.stopped(); host = hosts.poll()) {
+    private static void probe(Dialer dialer, int port, TvLimits limits, TvSearch search, Queue<Ask> asks) {
+        for (Ask ask = asks.poll(); ask != null && !search.stopped(); ask = asks.poll()) {
             try {
-                Dialer.closeQuietly(dialer.open(host, port, limits.sweepTimeoutMs));
-                search.found(null, host);
+                Dialer.closeQuietly(dialer.open(ask.host(), port, limits.sweepTimeoutMs));
+                search.found(null, ask.host());
             } catch (TvError e) {
-                // Nobody there.
+                if (e.silent && ask.pass() < limits.sweepPasses) {
+                    asks.add(new Ask(ask.host(), ask.pass() + 1));
+                }
             }
         }
     }

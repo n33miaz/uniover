@@ -5,6 +5,7 @@ import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.Locale;
 
 /** The only way a family reaches a TV: every connection passes the address rule at the moment it is made. */
@@ -30,7 +31,7 @@ public final class Dialer {
             return socket;
         } catch (IOException | RuntimeException e) {
             closeQuietly(socket);
-            throw new TvError(TvError.UNREACHABLE, isRefusal(e));
+            throw new TvError(TvError.UNREACHABLE, isRefusal(e), e instanceof SocketTimeoutException);
         }
     }
 

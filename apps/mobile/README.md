@@ -398,6 +398,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Search, and rest before the next one | 8 s, 10 s | `searchMs`, `searchGapMs` |
 | Life of the id of a found TV | 5 min | `foundTtlMs` |
 | Search by port: connections at once in each family, wait for each | 32, 500 ms | `sweepThreads`, `sweepTimeoutMs` |
+| Search by port: times an address that stays silent is asked, within the search | 2 | `sweepPasses` |
 | Pairing starts | 5 in 10 min | `pairStarts`, `pairWindowMs` |
 | Wait for the code or for "Allow" | 2 min | `pairWaitMs` |
 | TLS handshake, or pairing messages on each side of the code | 15 s | `exchangeMs` |

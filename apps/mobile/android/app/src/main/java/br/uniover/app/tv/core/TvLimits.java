@@ -8,6 +8,8 @@ public final class TvLimits {
     public long foundTtlMs = 5 * 60_000;
     public int sweepThreads = 32;
     public int sweepTimeoutMs = 500;
+    /** How many times a search by port asks an address that stays silent. */
+    public int sweepPasses = 2;
     public int pairStarts = 5;
     public long pairWindowMs = 10 * 60_000;
     /** How long a pairing waits for the code or for "Allow". */

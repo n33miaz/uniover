@@ -257,7 +257,7 @@ public class TvFindAgainTest {
     @Test
     public void onlyATvThatDoesNotAnswerIsLookedFor() throws Exception {
         for (TvError error : List.of(
-            new TvError(TvError.UNREACHABLE, true),
+            new TvError(TvError.UNREACHABLE, true, false),
             new TvError(TvError.NOT_PAIRED),
             new TvError(TvError.FAILED),
             new TvError(TvError.UNCERTAIN)
