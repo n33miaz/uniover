@@ -27,6 +27,46 @@ describe('rounding', () => {
     expect(roundTo(0, 1)).toBe(0);
   });
 
+  it.each([
+    // whole numbers
+    [0.4999, 0, 0],
+    [0.5, 0, 1],
+    [0.5001, 0, 1],
+    [-0.4999, 0, 0],
+    [-0.5, 0, -1],
+    [-0.5001, 0, -1],
+    [1799.4999, 0, 1799],
+    [-1799.5, 0, -1800],
+    // one decimal place
+    [0.0499, 1, 0],
+    [0.0501, 1, 0.1],
+    [-0.0499, 1, 0],
+    [-0.0501, 1, -0.1],
+    [2.25, 1, 2.3],
+    [-2.25, 1, -2.3],
+    [16.8499, 1, 16.8],
+    [16.8501, 1, 16.9],
+    [-16.8499, 1, -16.8],
+    [-16.85, 1, -16.9],
+    // two decimal places
+    [1.00499, 2, 1],
+    [1.00501, 2, 1.01],
+    [-1.00499, 2, -1],
+    [-1.005, 2, -1.01],
+  ])('rounds %f to %i places as %f', (value, digits, expected) => {
+    // toBe tells 0 from -0.
+    expect(roundTo(value, digits)).toBe(expected);
+  });
+
+  it.each([
+    [2.49999999999, 2],
+    [2.4999999999999, 3],
+    [-2.49999999999, -2],
+    [-2.4999999999999, -3],
+  ])('treats only digits past the twelfth as noise: %s gives %i', (value, expected) => {
+    expect(roundTo(value, 0)).toBe(expected);
+  });
+
   it('passes non-finite numbers through', () => {
     expect(roundTo(Number.NaN, 1)).toBeNaN();
     expect(roundTo(Number.POSITIVE_INFINITY, 1)).toBe(Number.POSITIVE_INFINITY);
