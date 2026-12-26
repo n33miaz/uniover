@@ -1,3 +1,4 @@
+using System.Globalization;
 using AwesomeAssertions;
 using UniOver.Modules.Training.Domain.Foods;
 using UniOver.Modules.Training.Features.Foods;
@@ -22,8 +23,20 @@ public sealed class FoodRulesTests
     [InlineData(10.25, true)]
     [InlineData(-0.01, false)]
     [InlineData(10.251, false)]
+    [InlineData(99999.99, true)]
+    [InlineData(100000, false)]
     public void MacroValues_AreNonNegativeAndHaveAtMostTwoDecimalPlaces(decimal value, bool valid) =>
         FoodRules.IsValidMacro(value).Should().Be(valid);
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("0", false)]
+    [InlineData("0.01", true)]
+    [InlineData("10000", true)]
+    [InlineData("10000.01", false)]
+    [InlineData("1.001", false)]
+    public void PortionGrams_AreOptionalOrPositiveUpToTenThousandWithTwoDecimalPlaces(string? value, bool valid) =>
+        FoodRules.IsValidPortion(value is null ? null : decimal.Parse(value, CultureInfo.InvariantCulture)).Should().Be(valid);
 
     [Theory]
     [InlineData("breakfast", true)]
