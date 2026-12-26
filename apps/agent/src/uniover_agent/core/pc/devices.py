@@ -340,6 +340,12 @@ class DeviceApprovals:
             return None
         return record.name
 
+    def is_denied(self, device_id: str | None) -> bool:
+        """Se a recusa do dono ainda vale para o aparelho; só olha, nunca pergunta."""
+        return (
+            device_id is not None and self._recorded(device_key(device_id)) is DeviceDecision.DENIED
+        )
+
     def _announce(self, device_id: str, key: str, state: str, *, force: bool) -> None:
         """Conta à API o estado do aparelho, no máximo a cada `announce_every_seconds` por aparelho
         (a mudança de decisão sempre vai): é o que deixa a API responder ao movimento do mouse, que
