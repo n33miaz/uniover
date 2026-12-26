@@ -28,6 +28,12 @@ class FolderCase:
         )
 
 
+def write_mark(folder: Path) -> None:
+    """What only the installer leaves in a folder: the commit of the installed version."""
+    (folder / "app").mkdir(parents=True, exist_ok=True)
+    (folder / "app" / ".version").write_text("a" * 40 + "\n", encoding="ascii")
+
+
 FOLDER_CASES = (
     FolderCase("fixed", r"{local}\UniOver", installs=True, deletes=True),
     FolderCase("profile", r"{profile}\Docs\UniOver", installs=True, deletes=True),

@@ -18,7 +18,7 @@ import pytest
 from uniover_agent.adapters import installation
 from uniover_agent.adapters.secret_store_keyring import SERVICE
 
-from .support_install_folders import FOLDER_CASES, FolderCase
+from .support_install_folders import FOLDER_CASES, FolderCase, write_mark
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
@@ -41,6 +41,13 @@ function Stop-ScheduledTask { param($TaskName) Add-Content $log "stop:$TaskName"
 function Unregister-ScheduledTask {
     param($TaskName, $Confirm)
     Add-Content $log "unregister:$TaskName"
+    # Between the check of the folder and its removal: another folder takes its place.
+    $folder = $env:UNIOVER_TEST_SWAP_FOLDER
+    if (-not $folder -or (Test-Path -LiteralPath "$folder.checked")) { return }
+    [System.IO.Directory]::Move($folder, "$folder.checked")
+    if ($env:UNIOVER_TEST_SWAP_KIND -eq 'junction') {
+        New-Item -ItemType Junction -Path $folder -Target $env:UNIOVER_TEST_SWAP | Out-Null
+    } else { [System.IO.Directory]::Move($env:UNIOVER_TEST_SWAP, $folder) }
 }
 function Stop-InstalledProcesses { param($Base) Add-Content $log "processes:$Base" }
 function cmdkey {
@@ -109,6 +116,7 @@ class Pc:
         )
         self.outside = root / "outside"
         self.installed_name = installation.STARTUP_APP_NAME
+        self.extra: dict[str, str] = {}
         for folder in ("runtime", "config", "app/tools"):
             (self.base / folder).mkdir(parents=True)
         (self.base / "config" / "agent.toml").write_text("x", encoding="ascii")
@@ -146,6 +154,7 @@ class Pc:
             "TMP": str(self.temp),
             "UNIOVER_TEST_TRAY": str(self.tray),
             "UNIOVER_TEST_FOREIGN": str(self.outside / "other.vbs"),
+            **self.extra,
         }
         return subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
             [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
@@ -499,6 +508,7 @@ def test_force_with_a_chosen_folder_removes_each_item_only_from_the_folder_that_
     chosen.mkdir(parents=True)
     for name in ("app", "config", "runtime"):
         (pc.base / name).rename(chosen / name)
+    write_mark(chosen)
     (chosen / "run-agent.fallback.ps1").write_text("x", encoding="ascii")
     (pc.base / "location.txt").write_text(str(chosen), encoding="utf-8")
     for name in ("launcher.vbs", "uniover.exe", "uniover.exe.old"):
@@ -583,7 +593,7 @@ def test_only_the_listed_folders_may_have_items_deleted(pc: Pc) -> None:
     ]
     for case, path in zip(FOLDER_CASES, paths, strict=True):
         if case.installs:
-            (Path(path) / "runtime").mkdir(parents=True, exist_ok=True)
+            write_mark(Path(path))
     done = subprocess.run(  # noqa: S603 - system PowerShell reading paths, nothing is deleted
         [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SAFE_BASE_HARNESS],
         capture_output=True,
@@ -805,3 +815,172 @@ def test_a_junction_named_like_an_owned_folder_is_unlinked_without_touching_its_
     assert done.returncode == 0, done.stdout + done.stderr
     assert not (pc.base / "app.staging").exists()
     assert (pc.outside / "keep.txt").read_text(encoding="ascii") == "keep"
+
+
+def project(folder: Path) -> dict[str, bytes]:
+    """A folder of the person with names that the uninstaller also knows."""
+    for name in ("app", "config", "runtime", "web", "logs"):
+        (folder / name).mkdir(parents=True)
+        (folder / name / "mine.txt").write_text("mine", encoding="ascii")
+    (folder / "app" / ".version").write_text("1.4.0", encoding="ascii")
+    (folder / "location.txt").write_text("mine", encoding="ascii")
+    return tree(folder)
+
+
+@pytest.mark.parametrize("given", ["pointer", "parameter"])
+def test_a_project_folder_without_the_mark_of_the_installer_is_kept(pc: Pc, given: str) -> None:
+    folder = pc.profile / "Projects" / "site"
+    before = project(folder)
+    if given == "pointer":
+        (pc.base / "location.txt").write_text(str(folder), encoding="utf-8")
+    done = pc.run(install_dir=folder if given == "parameter" else None, force=True)
+    assert tree(folder) == before
+    assert "sem marca de instalacao do UniOver" in done.stdout
+    if given == "pointer":
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert f"A pasta {folder} ficou no disco" in done.stdout
+    else:
+        assert done.returncode == 2, done.stdout + done.stderr
+        assert "AVISO: Nada foi apagado." in done.stdout
+
+
+@pytest.mark.parametrize("kind", ["junction", "folder"])
+@pytest.mark.parametrize("where", ["fixed", "chosen"])
+def test_a_folder_exchanged_after_the_check_is_not_emptied(pc: Pc, where: str, kind: str) -> None:
+    folder = pc.base
+    if where == "chosen":
+        folder = pc.profile / "Docs" / "UniOver"
+        write_mark(folder)
+        (pc.base / "location.txt").write_text(str(folder), encoding="utf-8")
+    other = pc.profile / "Other"
+    project(other)
+    write_mark(other)
+    before = tree(other)
+    checked = tree(folder)
+    pc.extra = {
+        "UNIOVER_TEST_SWAP_FOLDER": str(folder),
+        "UNIOVER_TEST_SWAP_KIND": kind,
+        "UNIOVER_TEST_SWAP": str(other),
+    }
+    done = pc.run(force=True)
+    assert "unregister:uniover" in pc.calls()
+    assert tree(other if kind == "junction" else folder) == before
+    assert tree(folder.with_name("UniOver.checked")) == checked
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "Nada mais foi apagado" in done.stdout
+
+
+HELD_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+foreach ($fn in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$root = $env:UNIOVER_TEST_BASE
+$held = Open-OwnedFolder "$root\app"
+try { [System.IO.Directory]::Move("$root\app", "$root\moved"); 'moved' } catch { 'held' }
+try { [System.IO.Directory]::Move($root, "$root.moved"); 'moved' } catch { 'held' }
+$held.Dispose()
+[System.IO.Directory]::Move("$root\app", "$root\moved")
+New-Item -ItemType Junction -Path "$root\app" -Target "$root\moved" | Out-Null
+try { [void](Open-OwnedFolder "$root\app"); 'entered' } catch { 'refused' }
+if ($null -eq (Open-OwnedFolder "$root\gone")) { 'absent' }
+"""
+
+
+def test_a_folder_being_emptied_cannot_be_exchanged_and_a_link_is_not_entered(pc: Pc) -> None:
+    done = subprocess.run(  # noqa: S603 - system PowerShell over the folder of the test
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", HELD_HARNESS],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
+            "UNIOVER_TEST_BASE": str(pc.base),
+        },
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["held", "held", "refused", "absent"]
+
+
+# The whole removal with the windows answered: the service, the tasks and the shortcuts are fakes.
+REFUSED_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+foreach ($fn in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$NoDialogs = $false
+$InstallDir = ''
+$ForceRemoveFolder = $false
+$CredentialService = 'uniover-agent'
+$UninstallKeyName = 'UniOver'
+$LogPath = $env:UNIOVER_TEST_LOG
+function Show-Box { return 6 }
+function Get-Service { param($Name, $ErrorAction) [pscustomobject]@{ Name = $Name } }
+function Get-ScheduledTask { param($TaskName, $ErrorAction) [pscustomobject]@{ Name = $TaskName } }
+function Stop-ScheduledTask { param($TaskName, $ErrorAction) Write-Host "stop:$TaskName" }
+function Unregister-ScheduledTask {
+    param($TaskName, $Confirm, $ErrorAction)
+    Write-Host "unregister:$TaskName"
+}
+function Stop-InstalledProcesses { }
+function Remove-FirewallRules { }
+function Remove-OwnedShortcuts($Labels) { foreach ($name in $Labels) { Write-Host "label:$name" } }
+function Remove-AgentCredentials { }
+function Remove-UninstallEntry { }
+exit (Invoke-Uninstall)
+"""
+
+
+@pytest.mark.parametrize("anchored", [False, True], ids=["no-agent", "agent-in-the-fixed-folder"])
+def test_nothing_of_a_refused_folder_runs_or_names_what_leaves(pc: Pc, anchored: bool) -> None:
+    refused = pc.outside / "UniOver"
+    for base in (refused, pc.base) if anchored else (refused,):
+        _fake_venv(base / "runtime" / "venv")
+        (base / "app" / "tools").mkdir(parents=True, exist_ok=True)
+        (base / "app" / "pyproject.toml").write_text("x", encoding="ascii")
+    names = {"scheduled_task_name": "Backup", "startup_app_name": "Editor"}
+    (refused / "app" / "tools" / "windows-startup.json").write_text(
+        json.dumps(names), encoding="utf-8"
+    )
+    (refused / "runtime" / "startup-label.txt").write_text("Notes", encoding="utf-8")
+    (pc.base / "location.txt").write_text(str(refused), encoding="utf-8")
+    mark = pc.root / "mark.txt"
+    done = subprocess.run(  # noqa: S603 - system PowerShell with fakes for what is of the system
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", REFUSED_HARNESS],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "USERPROFILE": str(pc.profile),
+            "LOCALAPPDATA": str(pc.local),
+            "APPDATA": str(pc.roaming),
+            "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
+            "UNIOVER_TEST_LOG": str(pc.log),
+            "UNIOVER_TEST_MARK": str(mark),
+        },
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    if anchored:
+        prefix = mark.read_text(encoding="utf-8").partition("|")[0]
+        assert Path(prefix) == pc.base / "runtime" / "venv"
+        assert "Servico da tela de bloqueio removido." in done.stdout
+    else:
+        assert not mark.exists()
+        assert "Servico da tela de bloqueio mantido: agente nao achado." in done.stdout
+    said = done.stdout.splitlines()
+    assert {"stop:uniover", "unregister:uniover", "label:uniover"} <= set(said)
+    assert not {"stop:Backup", "unregister:Backup", "label:Editor", "label:Notes"} & set(said)
