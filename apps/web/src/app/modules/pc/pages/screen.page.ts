@@ -52,6 +52,7 @@ import { ScreenPageLink } from './screen-page-link';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
+import { ScreenPageOpening } from './screen-page-opening';
 import { ScreenPagePicture } from './screen-page-picture';
 import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
@@ -300,6 +301,25 @@ export class ScreenPage {
     finish: (next, keepView) => this.finish(next, keepView),
     clearView: (next) => this.clearView(next),
   });
+  /** Opens the session on request and closes it for good. */
+  private readonly opening = new ScreenPageOpening({
+    state: this.connectionState,
+    canOpen: this.canOpen,
+    warm: this.warm,
+    factory: this.factory,
+    parentSessionId: this.direct.pcSessionId,
+    probing: this.probeLease.probing,
+    approval: this.approval,
+    lockedRetry: this.lockedRetry,
+    reconnection: this.reconnection,
+    background: this.background,
+    loadingLight: this.loadingLight,
+    session: this.session,
+    linkLife: this.linkLife,
+    retryChannel: () => this.direct.retryNow(),
+    close: () => this.finish('idle'),
+  });
+
   constructor() {
     watchScreenLifecycle({
       doc: this.doc,
@@ -368,26 +388,10 @@ export class ScreenPage {
     this.chrome.toggleFullscreen();
   }
 
-  /**
-   * Whether the manual reconnect is offered: the direct channel is up and no approval is pending. Warm, the page reconnects
-   * by itself, so it is only for a screen that is not open nor about to be.
-   */
-  readonly canReconnect = computed(
-    () =>
-      this.canOpen() &&
-      (!this.warm() ||
-        (!this.reconnecting() && this.phase() !== 'live' && this.phase() !== 'connecting')),
-  );
+  readonly canReconnect = this.opening.canReconnect;
 
-  /**
-   * Closes the screen session and opens a new one on the same monitor, without leaving the tab: the way out of an image
-   * that stopped coming or a session that failed, instead of going to the Mouse and back.
-   */
   reconnect(): void {
-    if (!this.canOpen()) return;
-    const monitor = this.monitorId();
-    this.stop();
-    void this.open(monitor);
+    this.opening.reconnect();
   }
 
   /** Esc: fecha a cobertura em CSS, ou a que ficou só em CSS porque o navegador aceitou o pedido e não entrou. */
@@ -411,41 +415,15 @@ export class ScreenPage {
   }
 
   protected stop(): void {
-    this.background.forgetResume();
-    this.lockedRetry.cancel();
-    this.reconnection.cancel();
-    this.finish('idle');
+    this.opening.stop();
   }
 
-  protected async open(preferredMonitorId: number | null = null): Promise<void> {
-    const parentSessionId = this.direct.pcSessionId();
-    if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
-    if (this.probeLease.probing()) return;
-    // A manual open starts over; an automatic one keeps its count (see `ScreenPageLockedRetry`).
-    if (this.lockedRetry.scheduled) this.lockedRetry.cancel();
-    this.linkLife.stopTrying();
-    await this.session.open(this.factory, parentSessionId, preferredMonitorId);
+  protected open(preferredMonitorId: number | null = null): Promise<void> {
+    return this.opening.open(preferredMonitorId);
   }
 
-  /**
-   * A tap on the area without an image: asks again now, with the waits from the start. While the usual first try is still
-   * within its time there is nothing better to ask for, and it goes on.
-   */
   protected ask(): void {
-    this.loadingLight.tapped();
-    if (this.link && !this.loadingLight.unavailable()) return;
-    const block = this.canOpen() ? this.failure() : this.approval.directBlock();
-    if (block === 'device-pending' || block === 'device-unknown') void this.approval.retry();
-    const monitor = this.monitorId();
-    this.stop();
-    if (this.canOpen()) {
-      void this.open(monitor);
-      return;
-    }
-    // The screen opens by itself when the channel is up.
-    this.failure.set(null);
-    this.phase.set('idle');
-    this.direct.retryNow();
+    this.opening.ask();
   }
 
   protected toggleMode(): void {
