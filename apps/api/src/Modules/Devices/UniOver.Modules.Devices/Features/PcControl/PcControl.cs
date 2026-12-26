@@ -9,6 +9,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcSharing;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
@@ -362,6 +363,7 @@ internal sealed partial class PcControlHandler(
     PcMemberAccessEnder ender,
     PcMemberShutdowns shutdowns,
     IAccessGrants grants,
+    PcUsageLedger usage,
     PcNearbyFinder? nearby = null)
 {
     /// <summary>
@@ -428,7 +430,18 @@ internal sealed partial class PcControlHandler(
         // O movimento leva o aparelho (a aprovação no PC), mas nunca a operação: é alta taxa e não entra no registro.
         var message = PcMessages.WithOrigin(PcMessages.Pointer(dx, dy, scrollX, scrollY), target.Capabilities, origin, withOperation: false);
         var sent = await gateway.SendAsync(target.Slug, NumberedFor(target, message, request.Seq, null), cancellationToken);
-        return sent.IsSuccess ? TypedResults.NoContent() : PcProblems.FromGateway(sent.Error);
+        if (sent.IsFailure)
+        {
+            return PcProblems.FromGateway(sent.Error);
+        }
+
+        // O movimento zero é o sinal que a tela repete sozinha com um botão apertado: não é uso.
+        if ((dx, dy, scrollX, scrollY) != (0, 0, 0, 0))
+        {
+            usage.Command(userId, target.AgentId);
+        }
+
+        return TypedResults.NoContent();
     }
 
     /// <summary>
@@ -562,6 +575,7 @@ internal sealed partial class PcControlHandler(
             client,
             cancellationToken,
             PcMessages.MediaStateCapability,
+            isReading: true,
             onSuccess: (slug, _) => TypedResults.Ok(media.Get(slug) ?? new PcNowPlaying("none", string.Empty, string.Empty, string.Empty, time.GetUtcNow())));
 
     /// <summary>

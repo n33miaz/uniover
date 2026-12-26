@@ -41,7 +41,7 @@ internal sealed partial class PcRtcHandler
         if (await AttachedBlockAsync(userId, sessionFamily, PcRtcScopes.Screen, parentId, cancellationToken) is not null
             || !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
         {
-            return PcProblems.DirectForbidden();
+            return await PcProblems.RefusedByTimeAsync(grants, userId, cancellationToken) ?? PcProblems.DirectForbidden();
         }
 
         if (await resolver.ResolveAsync(userId, cancellationToken) is not { } target)
@@ -112,7 +112,7 @@ internal sealed partial class PcRtcHandler
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            return PcProblems.DirectForbidden();
+            return await PcProblems.RefusedByTimeAsync(grants, userId, cancellationToken) ?? PcProblems.DirectForbidden();
         }
 
         return TypedResults.Ok(new PcRtcExtendResponse(maxLifetime));

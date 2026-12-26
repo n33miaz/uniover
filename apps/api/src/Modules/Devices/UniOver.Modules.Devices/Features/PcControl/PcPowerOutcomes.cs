@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 
@@ -344,7 +346,8 @@ internal sealed class PcPowerOutcomeRecorder(
 /// <summary>
 /// Apaga os recibos de desfecho de energia que passaram de <see cref="PcPowerOutcomeReceipt.Retention"/>. Entra na lista do serviço de
 /// retenção que já existe (<c>AuditPurge</c>, um despertar por dia): sem laço próprio, para o banco gratuito poder dormir. Com a limpeza
-/// diária, um recibo dura entre 25 h e pouco mais de dois dias; são poucas linhas pequenas.
+/// diária, um recibo dura entre 25 h e pouco mais de dois dias; são poucas linhas pequenas. O tempo de uso do PC que ninguém mais lê sai
+/// na mesma vez (<see cref="PcUsageRetention"/>).
 /// </summary>
 internal static class PcPowerOutcomeRetention
 {
@@ -363,8 +366,14 @@ internal static class PcPowerOutcomeRetention
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(new AuditPurgeJob(
             JobName,
-            async (provider, cancellationToken) => await PurgeExpiredAsync(
-                provider.GetRequiredService<DevicesDbContext>(), provider.GetRequiredService<TimeProvider>(), cancellationToken)));
+            async (provider, cancellationToken) =>
+            {
+                var db = provider.GetRequiredService<DevicesDbContext>();
+                var time = provider.GetRequiredService<TimeProvider>();
+                var retention = provider.GetRequiredService<IOptions<DevicesModuleOptions>>().Value.PcUsageTime.Retention;
+                return await PurgeExpiredAsync(db, time, cancellationToken)
+                    + await PcUsageRetention.PurgeExpiredAsync(db, time, retention, cancellationToken);
+            }));
         return services;
     }
 }

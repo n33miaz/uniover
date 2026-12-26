@@ -1,14 +1,16 @@
+using UniOver.Modules.Devices.Features.PcUsageTime;
+
 namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>Guarda o total de uso aceito das sessões. Quem chama segura o trinco de <see cref="PcRtcSessions"/>.</summary>
 internal sealed class PcRtcUsageTracker
 {
     private readonly Dictionary<Guid, int> _usage = [];
-    private readonly Dictionary<Guid, (Guid UserId, string AgentSlug, DateTimeOffset OpenedAt, DateTimeOffset Until)> _closedUsage = [];
+    private readonly Dictionary<Guid, (PcRtcSession Session, DateTimeOffset Until)> _closedUsage = [];
 
     public void Remember(PcRtcSession session, IReadOnlyDictionary<Guid, PcRtcSession> sessions, DateTimeOffset now)
     {
-        _closedUsage[session.Id] = (session.UserId, session.AgentSlug, session.OpenedAt, now + PcRtcSessions.ClosedUsageMemory);
+        _closedUsage[session.Id] = (session, now + PcRtcSessions.ClosedUsageMemory);
         Prune(sessions, now);
         while (_closedUsage.Count > PcRtcSessions.MaxTombstones)
         {
@@ -41,6 +43,20 @@ internal sealed class PcRtcUsageTracker
         return (target.AgentSlug, added);
     }
 
+    /// <summary>
+    /// O que o canal do PC levou até agora, para o tempo de uso; nulo se ele não levou nada, já saiu da memória ou é só da TV (que conta o
+    /// dela). Fechado, vai só até o fechamento.
+    /// </summary>
+    public PcUse? UseOf(Guid sessionId, PcRtcSession? live, DateTimeOffset now)
+    {
+        var closed = _closedUsage.GetValueOrDefault(sessionId);
+        return (live ?? closed.Session) is { } session && session.Scopes.HasFlag(PcRtcScopes.Pc) && _usage.TryGetValue(sessionId, out var seconds)
+            ? new PcUse(
+                session.Id, session.UserId, session.AgentId, session.OpenedAt,
+                live is null ? closed.Until - PcRtcSessions.ClosedUsageMemory : now, seconds, IsChannel: true)
+            : null;
+    }
+
     private void Prune(IReadOnlyDictionary<Guid, PcRtcSession> sessions, DateTimeOffset now)
     {
         foreach (var old in _closedUsage.Where(entry => entry.Value.Until <= now).Select(entry => entry.Key).ToList())
@@ -64,8 +80,8 @@ internal sealed class PcRtcUsageTracker
                 : null;
         }
 
-        return _closedUsage.TryGetValue(sessionId, out var closed) && closed.UserId == userId && closed.Until > now
-            ? (closed.AgentSlug, closed.OpenedAt)
+        return _closedUsage.TryGetValue(sessionId, out var closed) && closed.Session.UserId == userId && closed.Until > now
+            ? (closed.Session.AgentSlug, closed.Session.OpenedAt)
             : null;
     }
 }

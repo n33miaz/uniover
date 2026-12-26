@@ -1,4 +1,5 @@
 using UniOver.Modules.Devices.Features.PcSharing;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 
 namespace UniOver.Modules.Devices;
 
@@ -106,6 +107,8 @@ public sealed class DevicesModuleOptions
 
     public PcSharingOptions PcSharing { get; set; } = new();
 
+    public PcUsageTimeOptions PcUsageTime { get; set; } = new();
+
     /// <summary>Permite solicitar ao agente uma leitura da área de transferência do PC.</summary>
     public bool PcClipboardRead { get; set; }
 
@@ -154,6 +157,7 @@ public sealed class DevicesModuleOptions
     internal static bool IsValid(DevicesModuleOptions o) =>
         UnlockApprovalOptions.IsValid(o.UnlockApproval)
         && PcSharingOptions.IsValid(o.PcSharing)
+        && PcUsageTimeOptions.IsValid(o.PcUsageTime)
         && o.Pairing.ExpiresMinutes is >= 1 and <= 60
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1

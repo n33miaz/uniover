@@ -12,6 +12,7 @@ using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.SharedKernel.Usage;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -524,6 +525,28 @@ internal static class PcProblems
         statusCode: StatusCodes.Status403Forbidden,
         title: "Você não tem acesso ao canal direto deste computador.",
         type: ProblemDetailsExtensions.TypeBase + DirectForbiddenType);
+
+    /// <summary>
+    /// A conta tem o PC, mas os limites de uso (ADR 0051) o fecharam por agora. É só para quem pergunta a permissão por conta própria: nas
+    /// rotas que a pedem na política, a recusa já sai assim, e com a hora em que reabre.
+    /// </summary>
+    public static IResult OutOfTime() => Results.Problem(
+        statusCode: StatusCodes.Status403Forbidden,
+        title: "O tempo de uso do PC acabou ou está fora do horário permitido.",
+        type: ProblemDetailsExtensions.TypeBase + UsageTimeRefusal.ProblemType);
+
+    /// <summary>
+    /// <see cref="OutOfTime"/> se foi o tempo que fechou o PC para a conta: ela ainda tem a permissão, e a conferência a recusa. Nulo se o
+    /// motivo é outro.
+    /// </summary>
+    public static async Task<IResult?> RefusedByTimeAsync(IAccessGrants grants, Guid userId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(grants);
+        return (await grants.GetAsync(userId, cancellationToken)).Contains(AccessPermissions.PcModule, StringComparer.Ordinal)
+            && !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
+                ? OutOfTime()
+                : null;
+    }
 
     public const string DirectExpiredType = "pc-direct-expired";
 

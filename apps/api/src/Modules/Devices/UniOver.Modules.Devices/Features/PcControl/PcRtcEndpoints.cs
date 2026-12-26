@@ -9,6 +9,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.PcSharing;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Security;
 
@@ -290,10 +291,10 @@ internal static class PcRtcEndpoints
     /// <summary>
     /// O app conta os segundos em que mandou tecla ou mouse pelo canal (a API não os vê: o canal é direto) e manda aqui o TOTAL da
     /// sessão a cada minuto e ao fechar. Repetir o total não soma de novo, e o aceito nunca passa do tempo que o canal está aberto. A política só deixa passar a sessão da própria pessoa, viva ou fechada há pouco (a última contagem chega depois do
-    /// fechamento).
+    /// fechamento). É também o que diz ao tempo de uso (ADR 0051) quanto o canal levou, ainda aberto.
     /// </summary>
     private static IResult Usage(
-        Guid sessionId, PcRtcUsageRequest? request, ICurrentUser current, PcRtcSessions sessions, AgentParity parity)
+        Guid sessionId, PcRtcUsageRequest? request, ICurrentUser current, PcRtcSessions sessions, AgentParity parity, PcUsageLedger ledger)
     {
         if (current.UserId is not { } userId)
         {
@@ -315,6 +316,11 @@ internal static class PcRtcEndpoints
         }
 
         parity.OnDirectUse(usage.AgentSlug, usage.Added);
+        if (usage.Added > 0 && sessions.UseOf(sessionId) is { } use)
+        {
+            ledger.Channel(use);
+        }
+
         return TypedResults.NoContent();
     }
 }

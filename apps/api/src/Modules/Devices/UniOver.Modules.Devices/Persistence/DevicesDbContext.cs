@@ -38,6 +38,8 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
     public DbSet<PcMemberShutdown> PcMemberShutdowns => Set<PcMemberShutdown>();
 
+    public DbSet<PcUsage> PcUsage => Set<PcUsage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -243,6 +245,16 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.Property(x => x.DeviceName).HasMaxLength(100);
             e.HasIndex(x => new { x.AgentId, x.UserId });
             e.HasOne<PcMember>().WithMany().HasForeignKey(x => new { x.AgentId, x.UserId }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PcUsage>(e =>
+        {
+            e.ToTable("pc_usage");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+
+            // No foreign key: the lines of all the accounts are written together, and one must not stop the others.
+            e.HasIndex(x => new { x.UserId, x.LastAt });
         });
 
         modelBuilder.Entity<PairingAuditEntry>(e =>

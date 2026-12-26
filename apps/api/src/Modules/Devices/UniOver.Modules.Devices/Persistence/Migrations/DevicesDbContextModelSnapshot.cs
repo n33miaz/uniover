@@ -1008,6 +1008,41 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                     b.ToTable("pc_share_links", "devices");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Actions")
+                        .HasColumnType("integer")
+                        .HasColumnName("actions");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_at");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pc_usage");
+
+                    b.HasIndex("UserId", "LastAt")
+                        .HasDatabaseName("ix_pc_usage_user_id_last_at");
+
+                    b.ToTable("pc_usage", "devices");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.AgentBeacon", b =>
                 {
                     b.HasOne("UniOver.Modules.Devices.Domain.Agent", null)
