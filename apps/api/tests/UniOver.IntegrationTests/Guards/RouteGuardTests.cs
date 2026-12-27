@@ -688,11 +688,14 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
     private static readonly string[] ClimateRoutes =
     [
         "GET /api/v1/climate/units",
+        "POST /api/v1/climate/units/off",
         "POST /api/v1/climate/units/{id:guid}/state",
         "PUT /api/v1/climate/units/{id:guid}/off-timer",
         "DELETE /api/v1/climate/units/{id:guid}/off-timer",
         "PUT /api/v1/climate/connection",
         "DELETE /api/v1/climate/connection",
+        "GET /api/v1/climate/energy",
+        "PUT /api/v1/climate/energy/price",
     ];
 
     [Theory]
