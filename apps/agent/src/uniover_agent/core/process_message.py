@@ -3,18 +3,18 @@
 import asyncio
 import logging
 import time
-from collections import OrderedDict
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
-from uniover_agent.core.command_runner import (
-    CommandRunner,
-    Reply,
-    is_power,
+from uniover_agent.core.command_repeats import (
+    MAX_PENDING_REPEAT_REPLIES,
+    RECENT_COMMAND_CAPACITY,
+    RECENT_COMMAND_SECONDS,
+    CommandRepeats,
 )
-from uniover_agent.core.domain import Command, CommandResult, ResultStatus
+from uniover_agent.core.command_runner import CommandRunner, Reply
+from uniover_agent.core.domain import Command, CommandResult
 from uniover_agent.core.envelope_gate import EnvelopeGate, Rejected
 from uniover_agent.core.envelopes import INVALID_MESSAGE, EnvelopeFactory
 from uniover_agent.core.handle_command import HandleCommand
@@ -26,15 +26,12 @@ from uniover_agent.core.pc.lane import (
     PcLane,
 )
 from uniover_agent.core.power_ids import PowerIds
-from uniover_agent.core.tv.handlers import POWER_IGNORED
 from uniover_agent.core.tv.lane import PATH_CLOUD, TvLane
-from uniover_agent.ports import LaneHost, PowerIdStore, Sender, Transport, TransportError
+from uniover_agent.ports import LaneHost, PowerIdStore, Sender, Transport
 
 _log = logging.getLogger(__name__)
 
 _KEEPALIVE_TYPE = "api.keepalive.v1"
-# O texto do PC: o único `pc.*` cujo `id` repetido é ignorado (ver `_is_repeat`).
-_PC_TEXT_PREFIX = "pc.text."
 # Comandos do PC têm faixa própria: não esperam as teclas da TV nem as seguram.
 _PC_PREFIX = "pc."
 # O canal direto (`pc.rtc.*`) é sinalização, não comando de entrada: a oferta espera a biblioteca
@@ -70,20 +67,6 @@ MAINTENANCE_TYPES: Final = frozenset(
 )
 _TV_KEY_PREFIX = "tv.key."
 _TEXT_TYPE = "tv.text.v1"
-# Os ids que já chegaram, só em memória (~60 KB no máximo): o mesmo id não executa duas vezes.
-RECENT_COMMAND_SECONDS: Final = 120.0
-RECENT_COMMAND_CAPACITY: Final = 512
-# Respostas de comandos repetidos aguardando o envio (fora do leitor): passado o teto, a resposta
-# repetida é descartada (o primeiro envio já foi feito; a API reenvia o pedido se ainda precisar).
-MAX_PENDING_REPEAT_REPLIES: Final = 64
-
-
-@dataclass(slots=True)
-class _RecentCommand:
-    """Quando o id chegou e, depois de terminar, a resposta que ele deu."""
-
-    accepted_at: float
-    result: CommandResult | None = None
 
 
 class ProcessMessage:
@@ -183,10 +166,16 @@ class ProcessMessage:
         # Os comandos aceitos em tarefa que ainda não terminaram (e quem os responde): ao fechar,
         # os que foram cancelados sem resposta recebem `agent_stopping`.
         self._unanswered: dict[asyncio.Task[None], tuple[Command, Reply | None]] = {}
-        self._recent: OrderedDict[str, _RecentCommand] = OrderedDict()
         # `POWER` alterna a TV: os ids dele vão a disco, valem pela hora de parede e sobrevivem a
         # reinício e hibernação (ver `PowerIds`).
         self._power = PowerIds(power_store, wall_clock)
+        self._repeats = CommandRepeats(
+            self._power,
+            lambda c, r: self._runner.reply_result(c, r),  # noqa: PLW0108 - o runner nasce depois
+            self._tasks,
+            self._silent_types,
+            monotonic,
+        )
         # Teto de um comando em tarefa própria: uma tecla presa não pode segurar para sempre o
         # texto e o POWER que esperam por ela. Os tipos longos por natureza ficam de fora.
         self._runner = CommandRunner(
@@ -194,7 +183,7 @@ class ProcessMessage:
             envelopes,
             transport,
             self._power,
-            self._remember_result,
+            self._repeats.remember_result,
             silent_types=silent_types,
             command_timeout_seconds=command_timeout_seconds,
             uncapped_types=uncapped_types,
@@ -208,7 +197,7 @@ class ProcessMessage:
                 envelopes,
                 tv_sender or transport,
                 self._power,
-                self._remember_result,
+                self._repeats.remember_result,
                 silent_types=silent_types,
                 command_timeout_seconds=command_timeout_seconds,
                 uncapped_types=uncapped_types,
@@ -223,9 +212,6 @@ class ProcessMessage:
             tasks=self._tasks if tv_host is None else None,
             unanswered=self._unanswered if tv_host is None else None,
         )
-        # As respostas repetidas saem numa cadeia própria, fora do leitor, na ordem de chegada.
-        self._last_repeat_reply: asyncio.Task[None] | None = None
-        self._pending_repeat_replies = 0
 
     async def __call__(self, raw: str | bytes) -> None:  # noqa: PLR0911 - um desvio por caminho
         outcome = self._gate.check_inbound(raw)
@@ -243,7 +229,7 @@ class ProcessMessage:
         if notice is not None:
             notice(command)
             return
-        if await self._is_repeat(command):
+        if await self._repeats.is_repeat(command):
             return
         # Só o comando novo conta como uso (agendador da limpeza); o repetido não aconteceu de novo.
         if self._on_command is not None:
@@ -276,105 +262,6 @@ class ProcessMessage:
             # Rápidos e sem ordem com as teclas (presença, pedaço de foto do TV Livre, tipo
             # desconhecido): no próprio leitor, sem esperar nada que esteja na TV.
             await self._execute(command)
-
-    async def _is_repeat(self, command: Command) -> bool:
-        """O mesmo id já chegou nos últimos 2 minutos: não executa de novo.
-
-        `POWER` (interruptor) tem lembrança à parte, em disco e pela hora de parede (30 dias, 1000
-        ids), sem disputar vaga com as outras teclas: um reenvio tardio, ou depois de um reinício,
-        nunca alterna a TV de novo.
-
-        Se o primeiro já terminou, o repetido recebe a mesma resposta; em curso, a resposta do
-        primeiro (que leva o mesmo id) serve aos dois. Ficam de fora o fluxo sem resposta (o
-        movimento do mouse, dezenas por segundo, empurraria os outros ids para fora) e os `pc.*`,
-        entrada que a API nunca reenvia e que a faixa do PC (outro laço) responde por conta própria.
-        A exceção é o texto (`pc.text.*`): poucos pedidos, e um trecho colado digitado duas vezes
-        estragaria o campo do PC. O repetido é só ignorado: a resposta do primeiro, que a faixa do
-        PC manda com o mesmo id, serve aos dois.
-        """
-        if command.type in self._silent_types or (
-            command.type.startswith(_PC_PREFIX) and not command.type.startswith(_PC_TEXT_PREFIX)
-        ):
-            return False
-        if is_power(command):
-            return self._is_power_repeat(command)
-        now = self._monotonic()
-        recent = self._recent
-        seconds = RECENT_COMMAND_SECONDS
-        capacity = RECENT_COMMAND_CAPACITY
-        # A ordem é a de chegada: os mais antigos ficam na frente.
-        while recent and now - next(iter(recent.values())).accepted_at > seconds:
-            recent.popitem(last=False)
-        previous = recent.get(command.id)
-        if previous is None:
-            if len(recent) >= capacity:
-                recent.popitem(last=False)
-            recent[command.id] = _RecentCommand(now)
-            return False
-        _log.info("comando %s repetido ignorado (id=%s)", command.type, command.id)
-        if previous.result is not None:
-            self._reply_repeat(command, previous.result)
-        return True
-
-    def _is_power_repeat(self, command: Command) -> bool:
-        """`POWER` já aceito (neste processo ou em outro, até 30 dias atrás): nunca executa de novo.
-
-        O id novo entra na memória na hora; a gravação em disco é feita fora do leitor, logo antes
-        de a tecla executar (`CommandRunner.execute`).
-        """
-        if self._power.admit(command.id):
-            return False
-        _log.info("comando %s repetido ignorado (id=%s)", command.type, command.id)
-        result = self._power.result_of(command.id)
-        if result is None and self._power.was_restored(command.id):
-            # Outro processo o aceitou e não sabemos como terminou: o repetido não executa, e a
-            # API não fica esperando (no fio é `ok`, como um POWER ignorado).
-            result = CommandResult(command.id, ResultStatus.OK, "", POWER_IGNORED)
-        if result is not None:
-            self._reply_repeat(command, result)
-        return True
-
-    def _reply_repeat(self, command: Command, result: CommandResult) -> None:
-        """Manda a resposta de um repetido já concluído sem prender o leitor.
-
-        Um websocket sob pressão faria o `send` esperar, e com ele o leitor: teclas e batimentos
-        ficariam na fila e expirariam. A resposta vai numa cadeia (a ordem de chegada vale), com
-        teto de pendentes.
-        """
-        if self._pending_repeat_replies >= MAX_PENDING_REPEAT_REPLIES:
-            _log.warning(
-                "resposta repetida de %s descartada: envio atrasado (id=%s)",
-                command.type,
-                command.id,
-            )
-            return
-        self._pending_repeat_replies += 1
-        task = asyncio.create_task(self._send_repeat(command, result, self._last_repeat_reply))
-        self._last_repeat_reply = task
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-
-    async def _send_repeat(
-        self, command: Command, result: CommandResult, previous: asyncio.Task[None] | None
-    ) -> None:
-        try:
-            if previous is not None:
-                await asyncio.wait([previous])
-            await self._runner.reply_result(command, result)
-        except TransportError as exc:
-            _log.debug("resposta repetida de %s não enviada (%s)", command.type, exc)
-        except Exception:
-            _log.exception("falha ao responder o repetido %s (id=%s)", command.type, command.id)
-        finally:
-            self._pending_repeat_replies -= 1
-
-    def _remember_result(self, command: Command, result: CommandResult) -> None:
-        if is_power(command):
-            self._power.remember_result(command.id, result)
-            return
-        entry = self._recent.get(command.id)
-        if entry is not None:
-            entry.result = result
 
     def _start_off_reader(self, command: Command) -> bool:
         """Põe o comando numa tarefa (solta, na faixa da TV ou na da manutenção) e diz se pôs. O
@@ -570,6 +457,9 @@ class ProcessMessage:
 __all__ = [
     "LATE_POINTER_WARNING",
     "MAX_PENDING_PC",
+    "MAX_PENDING_REPEAT_REPLIES",
     "MAX_PENDING_RESULTS",
+    "RECENT_COMMAND_CAPACITY",
+    "RECENT_COMMAND_SECONDS",
     "ProcessMessage",
 ]
