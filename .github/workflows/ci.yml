@@ -10,6 +10,7 @@ name: CI
 #   e2e              fumaça: um projeto (iphone-12) e só as telas críticas de .github/scripts/e2e-smoke.json
 #   agent            ruff, tipos (como no Windows), fronteiras do núcleo e o pytest sem cobertura (sem os módulos só do Windows)
 #   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela
+#   contracts-sync   gera de novo o OpenAPI e os tipos C#, Python e TypeScript e compara com os versionados
 #   deploy-gate      casos do gate do Deploy, da publicação do Release e da seleção de partes da API
 #   terms            termos proibidos (lista e exceções no segredo FORBIDDEN_TERMS), com TERMS_CHECK = on
 # Nenhum check daqui é exigência de merge: virar exigência (ci-ok) é decisão do dono, nas regras de branch do GitHub.
@@ -49,6 +50,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       agent: ${{ steps.filter.outputs.agent }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      contracts_sync: ${{ steps.filter.outputs.contracts_sync }}
       tree: ${{ steps.tree.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,6 +101,12 @@ jobs:
             contracts:
               - 'contracts/**'
               - 'apps/agent/src/uniover_agent/contracts/pc_screen_*.py'
+              - '.github/workflows/ci.yml'
+            contracts_sync:
+              - 'contracts/**'
+              - 'apps/api/**'
+              - 'apps/web/src/app/core/api/**'
+              - 'apps/agent/src/uniover_agent/contracts/**'
               - '.github/workflows/ci.yml'
       - name: Selecionar partes de integração da API
         id: api_parts
@@ -449,11 +457,43 @@ jobs:
       - name: Validar esquemas, exemplos e modelos Python do canal de tela
         run: npm run check -- --screen-python
 
+  # Generates the OpenAPI file and the C#, Python and TypeScript types again and fails when a versioned file differs. The
+  # OpenAPI file comes from a build of the API, hence .NET here and not in `contracts`, which answers sooner.
+  contracts-sync:
+    name: contracts-sync
+    needs: changes
+    if: needs.changes.outputs.contracts_sync == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/api/global.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('apps/api/Directory.Packages.props', 'apps/api/global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: npm --prefix contracts ci
+      - name: Generate every contract again and compare
+        run: npm --prefix contracts run check
+
   # Check único para exigir nas regras de branch (decisão do dono): jobs pulados por caminho contam como verdes.
   ci-ok:
     name: ci-ok
     if: always() && github.event.action != 'closed'
-    needs: [changes, commits, terms, deploy-gate, api, api-integration, web, e2e-smoke, agent, contracts]
+    needs: [changes, commits, terms, deploy-gate, api, api-integration, web, e2e-smoke, agent, contracts, contracts-sync]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

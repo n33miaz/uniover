@@ -20,7 +20,7 @@ what would prove it.
    with a red browser test. `nightly-gate.sh` asks for a green run before a release.
 6. `deploy.yml`: image 2.0 min, migrations 2.0 min with the wait for that image, publication 0.8 min (medians). Little left to gain.
 7. `contracts/scripts/generate.mjs` already generates the C#, Python and TypeScript types and the OpenAPI file.
-   `contracts-sync.yml`, which checks all of them, has been switched off in the repository settings since 2026-10-22.
+   The `contracts-sync` job of `ci.yml` checks all of them when a pull request touches the contracts, the API or those types.
 8. Jobs wait for a runner when several branches move: `dependency-review` runs for 0.1 min and waited 7.8 min (median of 10).
 9. Tests: about 17,500 web unit tests in 936 files, 2,527 browser tests in each of two projects, 13,000 agent tests.
 
@@ -59,7 +59,8 @@ Ordered by benefit for the person divided by size. Details of the measurements f
 
 ### Measurements behind the table
 
-**1. Contracts.** `contracts-sync.yml` last ran on 2026-10-22. The `contracts` job of `ci.yml` checks only the Python
+**1. Contracts.** Built as the `contracts-sync` job of `ci.yml`. Before it, a workflow of its own, `contracts-sync.yml`, last ran
+on 2026-10-22. The `contracts` job of `ci.yml` checks only the Python
 models of the screen channel, and an API test checks only the OpenAPI file. `npm --prefix contracts run check` was run
 on `develop`: every generated file matches (144 s here, 1.1 min in its last runs). Most of the time goes to starting the
 Python generator once per schema, so a later change can start several at once.
@@ -135,6 +136,8 @@ TV control exists in about 12,300 lines of Java and 23,200 of Python; only the t
 ## The first three
 
 ### 1. Check every generated contract in CI
+
+Built: the job is `contracts-sync` in `.github/workflows/ci.yml`.
 
 > In `.github/workflows/ci.yml`, add a job `contracts-sync` with the steps of `.github/workflows/contracts-sync.yml`: .NET from
 > `apps/api/global.json`, Node 24, uv with Python 3.14, `npm --prefix contracts ci`, `npm --prefix contracts run check`. Give it its own
