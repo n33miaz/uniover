@@ -6,7 +6,7 @@ import {
   effect,
   untracked,
 } from '@angular/core';
-import { MIN_ZOOM } from '../data/screen-touch';
+import { MIN_ZOOM } from '../data/screen-image-view';
 import type { ScreenInput } from '../input/screen-input';
 import { belowVisibleArea } from '../input/viewport-fit';
 
