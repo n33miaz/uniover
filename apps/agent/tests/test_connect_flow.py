@@ -21,7 +21,7 @@ from uniover_agent.adapters.pairing_page import (
     progress_page_html,
     step_states,
 )
-from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_pair_command
 from uniover_agent.composition.system import EXIT_TV_CODE_ON_PHONE
 from uniover_agent.composition.tv import tv_pair
 from uniover_agent.config import Settings, tv_cert_dir
@@ -163,7 +163,7 @@ async def test_android_tv_without_pairing_is_left_for_the_phone(
     async def never(*args: object) -> None:
         raise AssertionError("não deveria contatar a TV nem pedir código no PC")
 
-    monkeypatch.setattr(tv_module, "pair_tv", never)
+    monkeypatch.setattr(tv_pair_command, "pair_tv", never)
     code = await tv_pair(
         Settings(tv_host="192.168.0.4"), None, None, if_needed=True, code_on_phone=True
     )
@@ -177,7 +177,7 @@ async def test_an_already_paired_android_tv_still_counts_as_paired(
     async def never(*args: object) -> None:
         raise AssertionError("não deveria parear de novo")
 
-    monkeypatch.setattr(tv_module, "pair_tv", never)
+    monkeypatch.setattr(tv_pair_command, "pair_tv", never)
     write_certificate(tv_cert_dir("tv"), "UniOver")
     code = await tv_pair(
         Settings(tv_host="192.168.0.4"), None, None, if_needed=True, code_on_phone=True

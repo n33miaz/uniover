@@ -20,6 +20,7 @@ from uniover_agent.adapters.tv_discovery import (
 from uniover_agent.adapters.tv_nearby import controlled_hosts
 from uniover_agent.adapters.tv_roku import ROKU_PORT, RokuDriver
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_pair_command
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.composition.tv import TvSetup, build_tv, tv_find, tv_pair
 from uniover_agent.config import Settings
@@ -139,7 +140,7 @@ async def test_tv_pair_needs_no_pairing_only_network_access(
     async def fetch(_host: str) -> dict[str, str] | None:
         return info
 
-    monkeypatch.setattr(tv_module, "fetch_roku_info", fetch)
+    monkeypatch.setattr(tv_pair_command, "fetch_roku_info", fetch)
     settings = Settings(tv_kind="roku", tv_host="192.168.18.3")
     assert await tv_pair(settings, None, None, if_needed=True) == code
     captured = capsys.readouterr()

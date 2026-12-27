@@ -11,6 +11,7 @@ from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.log_offload import OffloadHandler
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_pair_command
 from uniover_agent.composition.system import configure_logging
 from uniover_agent.composition.tv import tv_pair
 from uniover_agent.config import Settings, agent_source_dir, tv_cert_dir
@@ -108,7 +109,7 @@ async def test_tv_pair_if_needed_skips_a_paired_android(
     async def never(*args: object) -> None:
         raise AssertionError("não deveria parear de novo")
 
-    monkeypatch.setattr(tv_module, "pair_tv", never)
+    monkeypatch.setattr(tv_pair_command, "pair_tv", never)
     write_certificate(tv_cert_dir("tv"), "UniOver")
     assert await tv_pair(Settings(tv_host="192.168.0.4"), None, None, if_needed=True) == 0
     assert "já está pareada" in capsys.readouterr().out
