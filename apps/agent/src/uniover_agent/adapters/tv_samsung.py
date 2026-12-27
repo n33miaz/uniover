@@ -267,6 +267,8 @@ class SamsungTvDriver:
         self._app_list_timeout_seconds = app_list_timeout_seconds
         self._app_icon_timeout_seconds = SAMSUNG_APP_ICON_TIMEOUT_SECONDS
         self._client: SamsungClient | None = None
+        # Canais perdidos que ainda estão fechando.
+        self._closing: set[asyncio.Task[None]] = set()
         self._connected = False
         # O token que a TV aceitou na última abertura concluída (até uma abertura ser cortada).
         self._proven_token: str | None = None
@@ -857,6 +859,12 @@ class SamsungTvDriver:
         if not self._connected:
             return
         self._connected = False
+        client, self._client = self._client, None
+        if client is not None:
+            # A thread cuja espera acabou pode seguir lendo, e a próxima abertura usa outro cliente.
+            closing = asyncio.get_running_loop().create_task(self._close_quietly(client))
+            self._closing.add(closing)
+            closing.add_done_callback(self._closing.discard)
         for callback in self._available:
             callback(False)
 

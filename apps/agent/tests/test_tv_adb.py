@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters import tv_adb_process as process_module
 from uniover_agent.adapters.fakes import FakeClock, FakeTvRemote
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb, run_process
 from uniover_agent.adapters.tv_adb_parsing import AdbOutput
@@ -865,6 +866,40 @@ async def test_run_process_collects_output_without_a_shell() -> None:
 async def test_run_process_kills_the_process_when_time_runs_out() -> None:
     with pytest.raises(TimeoutError):
         await run_process([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)
+
+
+async def test_run_process_ends_in_time_while_the_process_still_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def never_reads(_process: asyncio.subprocess.Process) -> None:
+        await asyncio.Event().wait()
+
+    # Com o cano cheio na hora em que o tempo acaba.
+    monkeypatch.setattr(process_module, "_read_output", never_reads, raising=False)
+    endless = "import os\nwhile True: os.write(1, b'x' * 65536)"
+    async with asyncio.timeout(10):
+        with pytest.raises(TimeoutError):
+            await run_process([sys.executable, "-c", endless], 0.5)
+
+
+@pytest.mark.parametrize("descriptor", [1, 2])
+async def test_run_process_kills_the_process_that_writes_too_much(
+    descriptor: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(process_module, "PROCESS_OUTPUT_MAX_BYTES", 200_000, raising=False)
+    # Só um pouco além do limite, e depois fica vivo: é o limite que o encerra, não o fim dele.
+    script = f"import os, time; os.write({descriptor}, b'x' * 200_001); time.sleep(30)"
+    with pytest.raises(OSError, match="grande demais"):
+        await run_process([sys.executable, "-c", script], 5.0)
+
+
+async def test_run_process_keeps_an_output_as_large_as_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(process_module, "PROCESS_OUTPUT_MAX_BYTES", 200_000, raising=False)
+    script = "import os; os.write(1, b'x' * 150_000); os.write(2, b'y' * 50_000)"
+    output = await run_process([sys.executable, "-c", script], 10.0)
+    assert (output.text.count("x"), output.text.count("y")) == (150_000, 50_000)
 
 
 async def test_run_process_reports_the_exit_code() -> None:

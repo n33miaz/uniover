@@ -13,6 +13,11 @@ from uniover_agent.adapters.tv_adb_parsing import AdbOutput
 
 _ADB_EXECUTABLE: Final = "adb.exe" if sys.platform == "win32" else "adb"
 
+# As duas saídas de um processo, somadas. A maior é a de `aapt2 dump resources`: 16 MB no APK do
+# próprio Android, que tem mais recursos que os apps de TV.
+PROCESS_OUTPUT_MAX_BYTES: Final = 64 * 1024 * 1024
+_CHUNK_BYTES: Final = 64 * 1024
+
 Runner = Callable[[Sequence[str], float], Awaitable[AdbOutput]]
 
 
@@ -61,8 +66,38 @@ def _installation_base() -> Path | None:
         return None
 
 
+class ProcessOutputTooLarge(OSError):  # noqa: N818
+    """O processo escreveu mais que o limite e foi encerrado."""
+
+
+async def _read_output(process: asyncio.subprocess.Process) -> tuple[bytearray, bytearray]:
+    """`communicate()` com um limite para a soma das duas saídas."""
+    assert process.stdout is not None and process.stderr is not None  # noqa: S101 - são canos
+    left = PROCESS_OUTPUT_MAX_BYTES
+
+    async def read(stream: asyncio.StreamReader) -> bytearray:
+        nonlocal left
+        data = bytearray()
+        while chunk := await stream.read(_CHUNK_BYTES):
+            left -= len(chunk)
+            if left >= 0:
+                data += chunk
+            elif process.returncode is None:
+                # O resto do cano ainda é lido, sem guardar: cheio, ele seguraria o fim do processo.
+                process.kill()
+        return data
+
+    output = await asyncio.gather(read(process.stdout), read(process.stderr))
+    await process.wait()
+    if left < 0:
+        raise ProcessOutputTooLarge("saída grande demais")
+    return output
+
+
 async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
     """Roda o processo sem shell e devolve a saída; tempo estourado mata e levanta `TimeoutError`.
+
+    Saída além de `PROCESS_OUTPUT_MAX_BYTES` também mata, e levanta `ProcessOutputTooLarge`.
 
     O `adb` pode ter de subir o servidor dele na primeira chamada; o tempo vale para tudo isso.
     """
@@ -74,13 +109,14 @@ async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), seconds)
+        stdout, stderr = await asyncio.wait_for(_read_output(process), seconds)
     except BaseException:
         # Tempo estourado ou cancelamento: não deixa o processo (nem o servidor que ele subiu)
         # segurando os canos.
         if process.returncode is None:
             process.kill()
-        await asyncio.shield(process.wait())
+        # `communicate` e não `wait`: o que sobrou no cano, sem ninguém ler, seguraria o fim dele.
+        await asyncio.shield(process.communicate())
         raise
     text = (
         stdout.decode("utf-8", errors="replace") + "\n" + stderr.decode("utf-8", errors="replace")
