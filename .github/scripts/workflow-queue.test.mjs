@@ -60,13 +60,6 @@ const replaces = (queue, newer, older) => queue.of(newer).cancels && queue.of(ne
 const shares = (queue, one, other) => queue.of(one).group === queue.of(other).group;
 
 describe('concurrency groups', () => {
-  test('contracts-sync.yml: a newer develop or main push never cancels nor replaces the older one', () => {
-    for (const branch of ['develop', 'main']) {
-      assert.ok(!concurrency('contracts-sync.yml').of(push(branch)).cancels);
-      assert.ok(!shares(concurrency('contracts-sync.yml'), push(branch), push(branch)));
-    }
-  });
-
   // One run in progress and at most one waiting: the shared group drops the older waiting run.
   for (const file of ['ci.yml', 'codeql.yml', 'scorecard.yml']) {
     test(`${file}: a newer develop push replaces the waiting run and never cancels the one in progress`, () => {
@@ -91,7 +84,7 @@ describe('concurrency groups', () => {
     }
   });
 
-  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml', 'contracts-sync.yml']) {
+  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml']) {
     test(`${file}: a newer commit cancels the run of its own pull request only`, () => {
       const queue = concurrency(file);
       assert.ok(replaces(queue, pull(7), pull(7)));
@@ -168,6 +161,53 @@ describe('closed pull requests', () => {
       }
     });
   }
+});
+
+describe('ci.yml: the generated contracts', () => {
+  const text = read('workflows/ci.yml');
+  const jobs = Object.fromEntries(text.slice(text.indexOf('\njobs:\n') + 6).split(/\n(?= {2}[\w-]+:\n)/).slice(1)
+    .map((body) => [body.match(/^ {2}([\w-]+):/)[1], body]));
+  const job = jobs['contracts-sync'] ?? '';
+
+  /** Whether the paths of the contracts_sync filter select a file; they are folders ending in /** or whole files. */
+  const selects = (file) => {
+    const paths = [...(text.match(/^ {12}contracts_sync:\n((?: {14}- .*\n)+)/m)?.[1] ?? '').matchAll(/- '(.*)'/g)].map((match) => match[1]);
+    return paths.some((path) => (path.endsWith('/**') ? file.startsWith(path.slice(0, -2)) : file === path));
+  };
+
+  test('contracts-sync generates everything again and compares it', () => {
+    assert.match(job, /^ {8}run: npm --prefix contracts run check$/m);
+    assert.doesNotMatch(job, /continue-on-error/);
+  });
+
+  test('contracts-sync takes a runner only when one of its paths changed', () => {
+    assert.match(text, /^ {6}contracts_sync: \$\{\{ steps\.filter\.outputs\.contracts_sync \}\}$/m);
+    const when = job.match(/^ {4}if: (.*)$/m)?.[1] ?? 'missing';
+    const runs = (contracts_sync) => evaluate(when, { needs: { changes: { outputs: { contracts_sync } } } });
+    assert.equal(runs('true'), true);
+    assert.equal(runs('false'), false);
+    for (const file of [
+      'contracts/agent/envelope.schema.json', 'contracts/http/openapi.json', 'apps/api/src/UniOver.Host/Program.cs',
+      'apps/web/src/app/core/api/generated/schema.ts', 'apps/agent/src/uniover_agent/contracts/registry.py', '.github/workflows/ci.yml',
+    ]) assert.ok(selects(file), file);
+    for (const file of ['apps/web/src/app/features/home/home.page.ts', 'apps/agent/src/uniover_agent/main.py', 'docs/deploy.md']) {
+      assert.ok(!selects(file), file);
+    }
+  });
+
+  test('ci-ok waits for every other job', () => {
+    const needs = jobs['ci-ok'].match(/^ {4}needs: \[(.*)\]$/m)[1].split(', ');
+    assert.deepEqual(needs.sort(), Object.keys(jobs).filter((name) => name !== 'ci-ok').sort());
+    assert.ok(needs.includes('contracts-sync'));
+  });
+
+  test('ci-ok is red when a job failed and green when it passed or was skipped', () => {
+    const script = jobs['ci-ok'].match(/- name: Resumir\n(?:.*\n)*? {8}run: \|\n((?: {10}.*\n)+)/)[1].replace(/^ {10}/gm, '');
+    const status = (result) => spawnSync(process.env.WORKFLOW_TEST_BASH || 'bash', ['-e', '-c', script], {
+      encoding: 'utf8', env: { ...process.env, RESULTS: `success ${result} success` },
+    }).status;
+    assert.deepEqual(['success', 'skipped', 'failure', 'cancelled'].map(status), [0, 0, 1, 1]);
+  });
 });
 
 test('nightly.yml: both matrices are limited by the validated NIGHTLY_MAX_PARALLEL', () => {
