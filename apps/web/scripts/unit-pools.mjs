@@ -18,6 +18,7 @@ export const CURRENT_POOL = [
   'app/core/pwa/module-launch-home.spec.ts',
   'app/core/pwa/pwa-update.auto-apply.spec.ts',
   'app/core/pwa/pwa-update.service.spec.ts',
+  'app/core/pwa/pwa-update.writes-in-flight.spec.ts',
   'app/core/pwa/sw-precache.spec.ts',
   'app/modules/videos/instagram-export-zip.spec.ts',
   'app/modules/videos/video-inbox.page.spec.ts',

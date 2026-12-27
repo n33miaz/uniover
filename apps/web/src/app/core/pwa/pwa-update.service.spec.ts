@@ -16,7 +16,6 @@ import {
   UPDATE_FLAG_MAX_AGE_MS,
   UPDATE_INSTALL_TIMEOUT_MS,
   UPDATE_REFRESHING_KEY,
-  UPDATE_WRITES_WAIT_MS,
   UPDATE_WATCHDOG_KEY,
   SHOW_UPDATE_NOTICE,
 } from './pwa-update.service';
@@ -1900,120 +1899,6 @@ describe('PwaUpdateService', () => {
       // Do toque até a troca começar o botão nunca volta a "Atualizar"; o esqueleto só vem com a troca de verdade.
       expect(states.slice(0, 3)).toEqual(['busy/none', 'busy/none', 'busy/none']);
       expect(states[3]).toBe('busy/skeleton');
-    });
-
-    describe('writes in flight', () => {
-      function fakeClock() {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      }
-
-      it('waits for them to finish instead of asking, and shows the update in progress meanwhile', async () => {
-        const { service, waiting } = setupWaiting();
-        await flush();
-        stubReload();
-        fakeClock();
-        const end = TestBed.inject(UnsavedWork).beginRequest();
-
-        const decided = service.applyUpdate();
-        await vi.advanceTimersByTimeAsync(1_000);
-        expect(service.confirmingUpdate()).toBeNull();
-        expect(service.updateDeciding()).toBe(true);
-        expect(service.showSkeleton()).toBe(false);
-        expect(waiting.postMessage).not.toHaveBeenCalled();
-
-        end();
-        await vi.advanceTimersByTimeAsync(200);
-        await decided;
-        expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-      });
-
-      it('does not wait forever: after about 5 s it goes on', async () => {
-        const { service, waiting } = setupWaiting();
-        await flush();
-        stubReload();
-        fakeClock();
-        TestBed.inject(UnsavedWork).beginRequest();
-
-        const decided = service.applyUpdate();
-        await vi.advanceTimersByTimeAsync(UPDATE_WRITES_WAIT_MS - 200);
-        expect(waiting.postMessage).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(400);
-        await decided;
-        expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-      });
-
-      it('asks again if the wait brought unsaved text back (a save that failed)', async () => {
-        const { service, waiting } = setupWaiting(false);
-        await flush();
-        stubReload();
-        fakeClock();
-        const end = TestBed.inject(UnsavedWork).beginRequest();
-
-        const decided = service.applyUpdate();
-        await vi.advanceTimersByTimeAsync(300);
-        // O pedido terminou com erro e o editor voltou a ficar sujo.
-        busy = true;
-        end();
-        await vi.advanceTimersByTimeAsync(200);
-        await decided;
-
-        expect(service.confirmingUpdate()).toBe('mine');
-        expect(service.updateDeciding()).toBe(false);
-        expect(waiting.postMessage).not.toHaveBeenCalled();
-      });
-
-      it('after the person accepted losing one dirty editor, a different editor that turns dirty during the wait asks again', async () => {
-        const { service, waiting } = setupWaiting(true);
-        await flush();
-        stubReload();
-        fakeClock();
-
-        await service.applyUpdate();
-        expect(service.confirmingUpdate()).toBe('mine');
-        const end = TestBed.inject(UnsavedWork).beginRequest();
-        let another = false;
-        TestBed.inject(UnsavedWork).register(() => another, 'form');
-        const confirmed = service.confirmUpdate();
-        await vi.advanceTimersByTimeAsync(300);
-        another = true;
-        end();
-        await vi.advanceTimersByTimeAsync(200);
-        await confirmed;
-
-        expect(service.confirmingUpdate()).toBe('mine');
-        expect(service.updateDeciding()).toBe(false);
-        expect(waiting.postMessage).not.toHaveBeenCalled();
-      });
-
-      it('still asks when there is typed text, and that comes before waiting for writes', async () => {
-        const { service } = setupWaiting(true);
-        await flush();
-        TestBed.inject(UnsavedWork).beginRequest();
-
-        await tap(service);
-        expect(service.confirmingUpdate()).toBe('mine');
-      });
-
-      it('also waits for them after the person confirmed losing the typed text', async () => {
-        const { service, waiting } = setupWaiting(true);
-        await flush();
-        stubReload();
-        fakeClock();
-        const end = TestBed.inject(UnsavedWork).beginRequest();
-
-        await service.applyUpdate();
-        expect(service.confirmingUpdate()).toBe('mine');
-        const confirmed = service.confirmUpdate();
-        await vi.advanceTimersByTimeAsync(1_000);
-        expect(service.confirmingUpdate()).toBeNull();
-        expect(service.updateDeciding()).toBe(true);
-        expect(waiting.postMessage).not.toHaveBeenCalled();
-
-        end();
-        await vi.advanceTimersByTimeAsync(200);
-        await confirmed;
-        expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-      });
     });
 
     describe('when a navigation fails while the reload is deferred', () => {
