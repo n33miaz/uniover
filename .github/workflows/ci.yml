@@ -334,6 +334,13 @@ jobs:
         run: npm run build
       - name: Check that the built site does not name the host of the releases
         run: node scripts/check-download-origins.mjs
+      # They read the plugins, the API calls and the samples of the site: a new one without a stand-in or a sample fails here.
+      - name: Test the comparison of the app with the site
+        working-directory: apps/mobile/parity
+        run: |
+          npm ci
+          bash ../../../.github/scripts/install-playwright-browser.sh chromium
+          npm test
 
 
   # E2E de fumaça: um projeto só e só as telas críticas (.github/scripts/e2e-smoke.json: abertura e esqueletos, shell e

@@ -51,6 +51,7 @@ export const SCREENS = {
   'shopping-market': { path: '/compras/mercado', shows: '.totals' },
   videos: { path: '/videos', shows: '.item-card', open: saveVideo, gone: SAVED_NOTICE },
   pc: { path: '/pc/', shows: ready('pc') },
+  vacuum: { path: '/aspirador', shows: 'app-vacuum-ring' },
   settings: { path: '/ajustes', shows: ready('settings') },
   'settings-profile': { path: '/ajustes/perfil', shows: 'app-profile-page' },
   'settings-appearance': { path: '/ajustes/aparencia', shows: 'app-appearance-page' },

@@ -63,9 +63,10 @@ function markToursAsSeen() {
 
 /**
  * Runs inside the page: the same answers on both sides for the native plugins, which only the app has. This phone has no
- * paired TV, so the TV of the account is controlled as on the site, and it can turn a PC on.
+ * paired TV, so the TV of the account is controlled as on the site, and it can turn a PC on. `robots` are the robot
+ * vacuums it has connected, all in the state that `controls` says.
  */
-export function nativeStandIns() {
+export function nativeStandIns({ robots, controls } = { robots: [], controls: [] }) {
   const refuse = () => Promise.reject(Object.assign(new Error('failed'), { code: 'failed' }));
   const listen = () => ({ remove: () => undefined });
   const Plugins = {
@@ -96,6 +97,17 @@ export function nativeStandIns() {
     UniOverPhone: { share: refuse, keepScreenOn: async () => ({}), readText: refuse },
     UniOverSchedule: { get: async () => ({}), set: refuse, cancel: refuse },
     UniOverRest: { set: refuse, cancel: refuse },
+    UniOverVacuum: {
+      info: async () => ({ version: 1, needsPermission: false }),
+      list: async () => ({ units: robots }),
+      state: async () => ({ controls }),
+      ...Object.fromEntries(
+        ['discover', 'connect', 'connectByProject', 'command', 'forget'].map((method) => [
+          method,
+          refuse,
+        ]),
+      ),
+    },
   };
   // The bridge of the app may start before or after this script: what it writes here is accepted and has no effect.
   const sealed = (target) => new Proxy(target, { set: () => true, defineProperty: () => true });
@@ -164,7 +176,10 @@ export async function prepareSignedIn(page) {
   await context.addInitScript(refuseServiceWorker);
   await context.addInitScript(startClockAt, FIXED_NOW);
   await context.addInitScript(markToursAsSeen);
-  await context.addInitScript(nativeStandIns);
+  await context.addInitScript(nativeStandIns, {
+    robots: [samples.ROOM],
+    controls: samples.robotControls(),
+  });
   await samples.installFakeEventSource(page);
 
   // The last route wins: what gets here has no sample. Only files of the site are read from the network.

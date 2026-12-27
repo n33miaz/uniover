@@ -47,8 +47,8 @@ says, for each one, the commits and that it was read again; the files are in `re
 | Setup | Pages | Color scheme | Width |
 |---|---|---|---|
 | `public` (default) | 7 addresses, signed out | light | 360 CSS px |
-| `signed-in-light` | the 15 signed-in screens | light | 360 CSS px |
-| `signed-in-dark` | the 15 signed-in screens | dark | 360 CSS px |
+| `signed-in-light` | the 16 signed-in screens | light | 360 CSS px |
+| `signed-in-dark` | the 16 signed-in screens | dark | 360 CSS px |
 | `signed-in-small` | the same, without the profile and the appearance | light | 320 CSS px |
 
 `size` is the screen of the emulator in px; at the density of `emulator.sh`, 3 px are 1 CSS px. The run fails when the app
@@ -70,9 +70,9 @@ They use sample data. There is no account, no secret and no write to the live se
   caches are deleted, and none is installed after that. A worker can fetch by itself, and it serves the files of the
   site from its cache, where the interception does not see them. The `public` setup keeps it.
 - **Native plugins.** The app has them and the browser does not. Both sides get the same stand-ins for `UniOverTv`,
-  `UniOverWake`, `UniOverVolume`, `UniOverFiles`, `UniOverPhone` and `UniOverSchedule`, so what is compared is the
-  screen. A test fails, by name, when the site reads a plugin without a stand-in; one that the site does not read yet is
-  accepted.
+  `UniOverWake`, `UniOverVolume`, `UniOverFiles`, `UniOverPhone`, `UniOverSchedule`, `UniOverRest` and `UniOverVacuum`,
+  so what is compared is the screen. The robot vacuum is the one of `apps/web/e2e`, in its base. A test fails, by name,
+  when the site reads a plugin without a stand-in; one that the site does not read yet is accepted.
 - **Time.** Every load starts at the same instant (`FIXED_NOW`), close to the dates of the samples.
 - **Tours** count as already seen.
 
@@ -105,6 +105,8 @@ npx playwright install --only-shell chromium
 npm test                          # comparison rules, setups and sample answers
 APK=path/to/uniover-app.apk npm test   # also checks that the APK carries no web build
 ```
+
+The `web` job of `ci.yml` runs these tests too, so a change of the site that needs a new sample or stand-in fails there.
 
 The emulator runs in CI only. Each attempt uploads both page records, the screenshots and `report.md`.
 

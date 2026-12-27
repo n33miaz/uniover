@@ -18,3 +18,4 @@ export {
   mockTvApi,
   waitForTvStream,
 } from '../../../web/e2e/tv/tv-mock';
+export { ROOM, robotControls } from '../../../web/e2e/vacuum-mock';
