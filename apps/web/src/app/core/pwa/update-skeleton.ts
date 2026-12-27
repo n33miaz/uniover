@@ -10,7 +10,7 @@ import {
   Router,
 } from '@angular/router';
 import { STYLES_READY_EVENT, adoptBootStyles } from './boot-styles';
-import { BootVariant, bootVariantFor, openingVariantFor } from './boot-variant';
+import { BootVariant, openingVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
 import {
   BOOT_LEAVE_MS,
@@ -19,7 +19,7 @@ import {
   ROUTE_WAIT_MS,
   SLOW_BOOT_MS,
 } from './update-skeleton-constants';
-import { tvScreenMarker } from './update-skeleton-marker';
+import { ScreenMarkerGate, screenMarkerFor } from './update-skeleton-screen';
 
 export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, STYLES_READY_EVENT };
 
@@ -771,6 +771,11 @@ export class UpdateSkeleton {
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
   private readonly win = this.doc.defaultView;
+  /** Espera a página de destino publicar o seu marcador antes de tirar o esqueleto da tela. */
+  private readonly screenGate = new ScreenMarkerGate(
+    this.doc,
+    () => this.win?.location.pathname ?? '/',
+  );
   /** A primeira navegação do app passou de `SLOW_BOOT_MS` sem terminar: a abertura está lenta. */
   private readonly slowBoot = signal(false);
   /** Uma navegação já dentro do app passou de `ROUTE_WAIT_MS`: o endereço de destino diz que desenho mostrar. */
@@ -784,7 +789,6 @@ export class UpdateSkeleton {
   private presentationTimer: number | undefined;
   private readonly waitingForPage = signal(false);
   protected readonly pageTimedOut = signal(false);
-  private readyObserver: MutationObserver | undefined;
   /**
    * A folha de estilos principal sai do caminho da primeira pintura (media="print" até o `boot-skeleton.js` ligá-la), então
    * o Angular pode subir antes dela. Enquanto ela não chega, o esqueleto estático do `index.html` (que não depende dela)
@@ -908,7 +912,7 @@ export class UpdateSkeleton {
       this.win?.clearTimeout(this.routeTimer);
       this.win?.clearTimeout(this.pageReadyTimer);
       this.win?.clearTimeout(this.presentationTimer);
-      this.readyObserver?.disconnect();
+      this.screenGate.stop();
       this.doc.removeEventListener('uniover:page-ready', this.contentReady);
       this.doc.documentElement.classList.remove('has-boot-skeleton');
       this.doc.documentElement.classList.remove('boot-first-page');
@@ -969,7 +973,7 @@ export class UpdateSkeleton {
 
   /** O LoadingFrame anuncia a primeira forma; os marcadores da rota cobrem conteúdo síncrono e esqueletos locais. */
   private readonly contentReady = (): void => {
-    if ((this.waitingForPage() || this.pageTimedOut()) && this.hasScreenMarker())
+    if ((this.waitingForPage() || this.pageTimedOut()) && this.screenGate.hasMarker())
       this.finishPageReady();
   };
 
@@ -978,13 +982,13 @@ export class UpdateSkeleton {
     this.pageTimedOut.set(false);
     this.doc.documentElement.removeAttribute('data-screen-timeout');
     this.waitingForPage.set(true);
-    this.watchScreenMarker();
-    if (this.hasScreenMarker()) {
+    this.screenGate.watch(() => this.finishPageReady());
+    if (this.screenGate.hasMarker()) {
       this.finishPageReady();
       return;
     }
     const win = this.win;
-    if (win && this.screenMarker() === 'detail') {
+    if (win && screenMarkerFor(win.location.pathname) === 'detail') {
       // Telas de detalhe não têm marcador próprio: a rota ativada e um quadro desenhado já são o conteúdo.
       win.requestAnimationFrame(() => this.finishPageReady());
       return;
@@ -1004,8 +1008,7 @@ export class UpdateSkeleton {
     this.doc.documentElement.removeAttribute('data-screen-timeout');
     this.win?.clearTimeout(this.pageReadyTimer);
     this.pageReadyTimer = undefined;
-    this.readyObserver?.disconnect();
-    this.readyObserver = undefined;
+    this.screenGate.stop();
     this.pwa.markContentReady();
     this.dismissBootSkeleton();
   }
@@ -1025,50 +1028,6 @@ export class UpdateSkeleton {
         detail: { variant: this.variant(), reason: 'missing-screen-marker' },
       }),
     );
-  }
-
-  private watchScreenMarker(): void {
-    this.readyObserver?.disconnect();
-    this.readyObserver = new MutationObserver(() => {
-      if ((this.waitingForPage() || this.pageTimedOut()) && this.hasScreenMarker())
-        this.finishPageReady();
-    });
-    this.readyObserver.observe(this.doc.body, { attributes: true, childList: true, subtree: true });
-  }
-
-  private hasScreenMarker(): boolean {
-    const marker = this.screenMarker();
-    return !!this.doc.querySelector(
-      `[data-screen-ready="${marker}"], [data-screen-skeleton="${marker}"]`,
-    );
-  }
-
-  /**
-   * O marcador esperado vem do endereço de agora, e não do desenho que cobre a tela: um guarda que redireciona (de /tv
-   * para /entrar) muda a tela que vai aparecer sem trocar o desenho no meio da espera.
-   */
-  private screenMarker(): string {
-    const pathname = this.win?.location.pathname ?? '/';
-    const variant = bootVariantFor(pathname);
-    if (variant === 'tv') return tvScreenMarker(pathname);
-    if (variant.startsWith('pc-')) return 'pc';
-    if (variant.includes('shopping')) return 'shopping';
-    if (variant.startsWith('training-')) return 'training';
-    if (
-      variant === 'settings-system' ||
-      variant === 'settings-people' ||
-      variant === 'settings-audit' ||
-      variant === 'settings-devices'
-    )
-      return 'settings-data';
-    if (
-      variant === 'settings-security' ||
-      variant === 'settings-siri' ||
-      variant === 'settings-about' ||
-      variant === 'settings-credits'
-    )
-      return 'detail';
-    return variant;
   }
 
   protected reload(): void {
