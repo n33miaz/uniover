@@ -2103,10 +2103,10 @@ function Open-PresencePipe([byte[]]$Blob) {
         $security.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($sid, 'FullControl', 'Allow')))
     }
     # No PowerShell 7 a ACL so entra por esta outra classe.
-    # With one instance at most, both classes refuse a name that already exists. Windows PowerShell 5.1 has no
-    # FirstPipeInstance option and rejects its value, so only the PowerShell 7 branch can name it.
+    # With one instance at most, both classes refuse a name that already exists. PipeOptions.FirstPipeInstance only
+    # exists from .NET 8 on, so naming it fails on Windows PowerShell 5.1 and on PowerShell 7.2 and 7.3.
     $server = if ('System.IO.Pipes.NamedPipeServerStreamAcl' -as [type]) {
-        [System.IO.Pipes.NamedPipeServerStreamAcl]::Create($name, 'Out', 1, 'Byte', 'Asynchronous, FirstPipeInstance', 0, $Blob.Length, $security)
+        [System.IO.Pipes.NamedPipeServerStreamAcl]::Create($name, 'Out', 1, 'Byte', 'Asynchronous', 0, $Blob.Length, $security)
     } else {
         New-Object System.IO.Pipes.NamedPipeServerStream($name, 'Out', 1, 'Byte', 'Asynchronous', 0, $Blob.Length, $security)
     }
