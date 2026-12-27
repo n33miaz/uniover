@@ -15,14 +15,14 @@ import type { BodyProfileIssue } from '../domain/body/body-limits';
 import { SlideSwitch } from '../../../shared/ui/slide-switch';
 import { TrainingSheet } from '../shell/training-sheet';
 import { ChoiceRow } from './choice-row';
-import { type Choice, SlideRelease } from './choice-switch';
+import { type Choice } from './choice-switch';
 import { formatFactor, parseDecimal, toFieldText } from './body-text';
 
 let nextProfileId = 0;
 
 @Component({
   selector: 'app-body-profile-sheet',
-  imports: [TrainingSheet, ChoiceRow, SlideRelease, SlideSwitch],
+  imports: [TrainingSheet, ChoiceRow, SlideSwitch],
   template: `
     <app-training-sheet [heading]="heading" [dismissLabel]="cancelLabel" (closed)="closed.emit()">
       <p class="explanation" i18n="@@training.body.profile.explanation">

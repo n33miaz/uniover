@@ -94,9 +94,9 @@
     <fieldset class="ui-field kind">
       <legend i18n="@@training.form.type">Tipo de registro</legend>
       <div
-        class="slide-switch"
-        [style.--slide-count]="recordTypes.length"
-        [style.--slide-index]="recordTypeIndex()"
+        [appSlideSwitch]="recordTypeIndex()"
+        [slideCount]="recordTypes.length"
+        (slidePicked)="setRecordType(recordTypes[$event].id)"
       >
         @for (type of recordTypes; track type.id) {
           <label class="option">

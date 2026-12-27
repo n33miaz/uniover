@@ -179,6 +179,15 @@ test.describe('ficha, formulário e mapa', () => {
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       expect((await boxOf(label)).height).toBeLessThan(24);
     }
+
+    // Arrastar a pílula escolhe o lado em que ela é solta.
+    const box = await boxOf(track);
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.8, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.2, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(kind.getByRole('radio', { name: 'Carga e reps' })).toBeChecked();
   });
 
   test('a pergunta de saída toma o lugar dos botões: uma ação principal só', async ({
@@ -193,6 +202,24 @@ test.describe('ficha, formulário e mapa', () => {
     await expect(page.locator('.primary:visible')).toHaveText(['Continuar Editando']);
     await page.getByRole('button', { name: 'Continuar Editando' }).click();
     await expect(page.locator('.primary:visible')).toHaveText(['Salvar Exercício']);
+  });
+
+  test('o mouse solto fora da pílula não a arrasta ao voltar, e o próximo clique vale', async ({
+    page,
+    context,
+  }) => {
+    await startTraining(context, page);
+    await openMap(page);
+    const faces = page.locator('.faces .slide-switch');
+    const box = await boxOf(faces);
+    await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+    await expect(faces).not.toHaveClass(/dragging/);
+    await page.getByRole('button', { name: 'Costas', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Corpo, de costas' })).toBeVisible();
   });
 
   test('frente e costas são a pílula que desliza, também pelo teclado', async ({

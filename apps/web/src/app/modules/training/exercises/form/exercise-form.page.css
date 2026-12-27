@@ -21,7 +21,7 @@ textarea.ui-input {
   resize: vertical;
 }
 
-/* Tipo de registro: rádios de verdade (teclado e leitor de tela) sobre o desenho da pílula do app (`slide-switch.css`), sem o arrasto. */
+/* Tipo de registro: rádios de verdade (teclado e leitor de tela) sobre a pílula que desliza do app (`shared/ui/slide-switch`). */
 .kind {
   margin: 0;
   padding: 0;

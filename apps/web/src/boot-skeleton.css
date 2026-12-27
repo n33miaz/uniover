@@ -773,8 +773,8 @@ html[data-boot='training-routine-editor'] .bs-route-content,
 }
 html[data-boot='training-food'] .bs-route-content,
 .bs-root[data-boot-variant='training-food'] .bs-route-content {
-  --route-art-height: 150px;
-  --route-row-height: 78px;
+  --route-art-height: 60px;
+  max-width: calc(var(--col-read) + 2 * var(--gutter));
 }
 html[data-boot='training-assessments'] .bs-route-content,
 .bs-root[data-boot-variant='training-assessments'] .bs-route-content {
@@ -852,23 +852,32 @@ html[data-boot='settings-credits'] .bs-route-content,
   display: none;
 }
 
-/* O diário tem data e refeições empilhadas, não quatro cartões iguais. */
+/* O diário: a pílula do dia e o cartão do total com o botão de adicionar; as refeições não têm forma de espera. */
+:is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
+  .bs-route-head {
+  height: 54px;
+  padding-inline: var(--space-5);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  box-sizing: border-box;
+}
 :is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
   .bs-route-hero {
   display: flex;
-  min-height: 72px;
+  border-radius: var(--radius-lg);
 }
 :is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
-  .bs-route-art {
-  display: none;
+  .bs-route-hero
+  > .bs-big {
+  margin-block: var(--space-2);
 }
+:is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
+  .bs-route-hero
+  > .bs-w40,
 :is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
   .bs-route-list {
-  display: flex;
-}
-:is(html[data-boot='training-food'] .bs-boot, .bs-root[data-boot-variant='training-food'])
-  .bs-route-row {
-  height: 58px;
+  display: none;
 }
 
 /* Glossário e avaliações são listas sem abas; Sobre é só as duas versões e a linha de créditos (composições próprias, mais abaixo). */
@@ -1875,44 +1884,85 @@ html[data-pc-switch='off'] .bs-pc-switch {
 .bs-progress-nav {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.bs-body-title {
-  width: 6rem;
-  height: 28px;
-  margin-block: var(--space-2) 0;
+/* O Corpo: as abas, o cartão do peso, o grupo de três linhas e o cartão de baixo (o gráfico ou o mapa), na ordem da tela. */
+.bs-training-body-content {
+  max-width: calc(var(--col-read) + 2 * var(--gutter));
+}
+.bs-root .bs-body-title {
+  display: none;
 }
 .bs-body-tabs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 4px;
+  border-radius: var(--radius-pill);
 }
-/* As medidas do cartão real: o valor, a linha da variação, "Registrar Peso" e o gráfico com a legenda. */
+.bs-body-tabs .bs-segment {
+  height: var(--tap);
+  border-radius: var(--radius-pill);
+}
+/* As linhas do cartão real: o rótulo (24 px com o vão), o número (47), o dia (20) e o botão (60), que é o último. */
 .bs-weight-card {
-  gap: var(--space-3);
-  min-height: 356px;
-  box-sizing: border-box;
+  gap: var(--space-1);
+  border-radius: var(--radius-lg);
 }
 .bs-weight-card .bs-line {
-  height: 40px;
+  height: 41px;
+  margin-block: 27px 3px;
 }
 .bs-weight-card .bs-cta {
-  margin-top: 26px;
+  order: 1;
+  height: 60px;
+  margin-top: var(--space-2);
 }
 .bs-weight-copy {
-  display: block;
-  flex: 1;
-  min-height: 72px;
-  border-radius: var(--radius-sm);
+  width: 45%;
+  height: 14px;
+  margin-block: 3px;
 }
-.bs-body-signals,
 .bs-system-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
 }
+.bs-body-signals {
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface);
+}
+/* O ícone à esquerda e as duas linhas de texto; a terceira linha do grupo é só o ícone. */
 .bs-signal-card {
-  min-height: 104px;
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-3);
+  height: 69px;
+  padding-block: 0;
   box-sizing: border-box;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: none;
+}
+.bs-signal-card .bs-line {
+  width: 45%;
+  height: 12px;
+}
+.bs-signal-card .bs-line:first-child,
+.bs-body-signals::after {
+  grid-row: span 2;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+}
+.bs-body-signals::after {
+  content: '';
+  display: block;
+  margin: 14px var(--space-4);
+  background: var(--a-elev);
 }
 .bs-map-panel {
-  min-height: 360px;
+  min-height: 391px;
+  border-radius: var(--radius-lg);
   box-sizing: border-box;
 }
 .bs-map-head {
@@ -1922,8 +1972,8 @@ html[data-pc-switch='off'] .bs-pc-switch {
   gap: var(--space-3);
 }
 .bs-map-switch {
-  width: 8rem;
-  height: var(--tap);
+  width: 11rem;
+  height: 54px;
   border-radius: var(--radius-pill);
 }
 .bs-map-placeholder {

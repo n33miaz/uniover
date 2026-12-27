@@ -17,7 +17,7 @@ import { navyBodyFat } from '../domain/body/navy-body-fat';
 import { round1 } from '../domain/body/rounding';
 import { SlideSwitch } from '../../../shared/ui/slide-switch';
 import { TrainingSheet } from '../shell/training-sheet';
-import { type Choice, SlideRelease } from './choice-switch';
+import { type Choice } from './choice-switch';
 import { parseDecimal, toFieldText } from './body-text';
 
 let nextMeasuresId = 0;
@@ -69,7 +69,7 @@ interface MeasureGroup {
 
 @Component({
   selector: 'app-body-measurements-sheet',
-  imports: [TrainingSheet, SlideRelease, SlideSwitch],
+  imports: [TrainingSheet, SlideSwitch],
   template: `
     <app-training-sheet [heading]="heading" [dismissLabel]="cancelLabel" (closed)="closed.emit()">
       <div class="ui-field">

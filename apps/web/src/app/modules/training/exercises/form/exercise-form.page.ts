@@ -35,6 +35,7 @@ import {
   sameExerciseName,
   validateExerciseForm,
 } from './exercise-form';
+import { SlideSwitch } from '../../../../shared/ui/slide-switch';
 import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
 
 /**
@@ -44,7 +45,7 @@ import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
  */
 @Component({
   selector: 'app-exercise-form-page',
-  imports: [OptionSheet, TrainingGlyph, TrainingFormSkeleton],
+  imports: [OptionSheet, SlideSwitch, TrainingGlyph, TrainingFormSkeleton],
   templateUrl: './exercise-form.page.html',
   styleUrls: [
     '../../../../shared/ui/slide-switch.css',
