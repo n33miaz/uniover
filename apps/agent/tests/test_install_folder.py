@@ -543,6 +543,37 @@ def test_the_removal_reads_and_changes_only_a_folder_of_this_account(
     assert f"ficaram em {existing}" in done.stdout
 
 
+def linked(link: Path, target: Path) -> str:
+    """The text that makes `link` a junction to `target`, a folder of this account."""
+    link.parent.mkdir(parents=True)
+    target.mkdir()
+    return f"New-Item -ItemType Junction -Path '{link}' -Target '{target}' | Out-Null\n"
+
+
+def keeps_its_access_list(short: Path, folder: Path) -> None:
+    done, out = run(short, ACL_REPORT, path=str(folder))
+    assert done.returncode == 0, done.stderr
+    assert result(out).startswith("False|")
+
+
+def test_a_reinstall_in_a_folder_that_is_a_link_stops_and_changes_nothing(short: Path) -> None:
+    existing, target = short / "Antiga" / "UniOver", short / "alvo"
+    body = linked(existing, target) + "Set-Layout $existingBase\n" + ATTEMPT
+    done, out = run(short, body, existing=existing)
+    assert done.returncode == 0, done.stderr
+    assert result(out) == OTHER_ACCOUNT
+    log = (short / "fixa" / "logs" / "instalacao.log").read_text(encoding="utf-8")
+    assert "Essa pasta e um link" in log
+    keeps_its_access_list(short, target)
+
+
+def test_a_first_install_in_a_folder_that_is_a_link_changes_nothing(short: Path) -> None:
+    chosen, target = short / "Escolhida", short / "alvo"
+    said = refused(short, linked(chosen / "UniOver", target) + ATTEMPT, chosen)
+    assert "Essa pasta e um link" in said
+    keeps_its_access_list(short, target)
+
+
 def test_any_failure_to_protect_the_existing_folder_stops_the_reinstall(short: Path) -> None:
     anchor, existing = short / "UniOver", short / "Antiga" / "UniOver"
     existing.mkdir(parents=True)

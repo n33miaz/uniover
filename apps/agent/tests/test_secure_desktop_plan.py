@@ -45,6 +45,13 @@ class Recorder:
         return ElevationResult("ok", 0)
 
 
+class Guard:
+    """The guard of `%ProgramFiles%` with the answer of the test."""
+
+    def __init__(self, answer: Callable[[Path], str | None]) -> None:
+        self.refusal = answer
+
+
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
     """An agent folder with every file the step pins."""
@@ -67,6 +74,12 @@ def checked(monkeypatch: pytest.MonkeyPatch, folder: Path) -> list[str]:
 
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(presence_elevation, "script_refusal", accept)
+
+    def installed(script: Path) -> str | None:
+        """The answer that the test gives, at the moment, for the scripts of the agent folder."""
+        return presence_elevation.script_refusal(script)
+
+    monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: Guard(installed))
     monkeypatch.setattr(secure_desktop, "_service_state", lambda: "not_installed")
     monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
     monkeypatch.setattr(secure_desktop, "_default_elevator", lambda: pytest.fail("elevated"))
@@ -167,6 +180,48 @@ async def test_uninstall_does_not_ask_for_the_script_it_does_not_load(
 
 
 @pytest.mark.usefixtures("checked")
+async def test_uninstall_runs_the_installed_script(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ProgramW6432", str(tmp_path / "Programs"))
+    recorder = Recorder()
+    assert await secure_desktop.uninstall(elevator=recorder) == EXIT_OK
+    script = tmp_path / "Programs/UniOver/desktop/app/tools/install-desktop.ps1"
+    assert recorder.runs == [(script, ["-Action", "uninstall"])]
+
+
+@pytest.mark.usefixtures("checked")
+async def test_uninstall_opens_the_script_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[Path] = []
+
+    def parameters(script: Path, _arguments: list[str]) -> str:
+        opened.append(script)
+        return ""
+
+    shell_requests(monkeypatch)
+    monkeypatch.setattr(presence_elevation, "build_parameters", parameters)
+    await secure_desktop.uninstall()
+    assert [script.name for script in opened] == ["install-desktop.ps1"]
+
+
+@pytest.mark.usefixtures("checked")
+async def test_uninstall_without_an_installed_copy_elevates_nothing_and_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def absent(_: Path) -> str | None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: Guard(absent))
+    recorder = Recorder()
+    ended = await secure_desktop.uninstall(elevator=recorder)
+    assert (ended, recorder.runs) == (EXIT_FAILURE, [])
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert "`uniover-agent secure-desktop install`" in said.err
+    assert "desinstalador" in said.err
+
+
+@pytest.mark.usefixtures("checked")
 @pytest.mark.parametrize(
     ("command", "open_script"),
     [("install", name) for name in SCRIPTS]
@@ -196,12 +251,11 @@ async def test_a_script_another_account_can_change_is_never_elevated(
 @pytest.mark.usefixtures("checked")
 @pytest.mark.parametrize("open_script", SCRIPTS)
 async def test_the_lock_checks_every_script_of_the_protected_folder(open_script: str) -> None:
-    class Guard:
-        def refusal(self, path: Path) -> str | None:
-            return "aberto a outra conta" if path.name == open_script else None
+    def refuse(script: Path) -> str | None:
+        return "aberto a outra conta" if script.name == open_script else None
 
     recorder = Recorder()
-    ended = await secure_desktop.lock("off", elevator=recorder, guard=Guard())
+    ended = await secure_desktop.lock("off", elevator=recorder, guard=Guard(refuse))
     assert ended == EXIT_FAILURE
     assert recorder.runs == []
 

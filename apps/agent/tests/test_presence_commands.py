@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 from uniover_agent import main as main_module
-from uniover_agent.adapters import elevated_inputs
+from uniover_agent.adapters import elevated_inputs, presence_elevation
 from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.composition import presence as presence_module
+from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
 from uniover_agent.config import Settings
 from uniover_agent.main import main
@@ -38,10 +39,24 @@ class FakeElevator:
     def __init__(self, outcome: str) -> None:
         self.outcome = outcome
         self.arguments: list[str] = []
+        self.script: Path | None = None
 
     def run(self, script: Path, arguments: list[str]) -> ElevationResult:
-        self.arguments = arguments
+        self.script, self.arguments = script, arguments
         return ElevationResult(self.outcome, 0 if self.outcome == "ok" else None)  # type: ignore[arg-type]
+
+
+class InstalledCopies:
+    """The guard of `%ProgramFiles%`: `answers` by the folder of a service; the others are fine."""
+
+    def __init__(self, **answers: str | OSError) -> None:
+        self.answers = answers
+
+    def refusal(self, path: Path) -> str | None:
+        answer = self.answers.get(path.parents[2].name)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
 
 
 class FakeSealer:
@@ -74,6 +89,8 @@ def on_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(presence_module, "is_windows", lambda: True)
     monkeypatch.setattr(presence_module, "agent_source_dir", lambda: folder)
     monkeypatch.setattr(presence_module, "find_uv", lambda: str(folder / "uv.exe"))
+    monkeypatch.setenv("ProgramW6432", str(tmp_path / "Programs"))
+    monkeypatch.setattr(secure_desktop, "ProgramFileGuard", InstalledCopies)
     return folder
 
 
@@ -170,6 +187,66 @@ async def test_uninstall_removes_then_revokes() -> None:
     )
     assert elevator.arguments[:2] == ["-Action", "uninstall"]
     assert api.calls == ["revoke"]
+
+
+MISSING = FileNotFoundError()
+
+
+@pytest.mark.usefixtures("on_windows")
+@pytest.mark.parametrize(
+    ("answers", "service"),
+    [
+        ({}, "presence"),
+        # A service installed before it kept its own script leaves through the other copy.
+        ({"presence": MISSING}, "desktop"),
+        ({"presence": "aberto a outra conta"}, "desktop"),
+    ],
+)
+async def test_uninstall_runs_the_installed_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    answers: dict[str, str | OSError],
+    service: str,
+) -> None:
+    monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: InstalledCopies(**answers))
+    elevator = FakeElevator("ok")
+    assert await presence_module.uninstall(None, None, elevator=elevator) == EXIT_OK
+    tools = tmp_path / "Programs" / "UniOver" / service / "app" / "tools"
+    assert elevator.script == tools / "install-presence.ps1"
+    assert elevator.arguments == ["-Action", "uninstall"]
+
+
+@pytest.mark.usefixtures("on_windows")
+@pytest.mark.parametrize("answer", [MISSING, PermissionError(), "aberto a outra conta"])
+async def test_uninstall_without_a_trusted_copy_elevates_nothing_and_says_what_to_do(
+    answer: str | OSError, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guard = InstalledCopies(presence=answer, desktop=answer)
+    monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: guard)
+    settings, store = paired()
+    api, elevator = FakeApi(), FakeElevator("ok")
+    code = await presence_module.uninstall(settings, lambda: store, api=api, elevator=elevator)
+    assert code == EXIT_FAILURE
+    assert (elevator.script, api.calls) == (None, [])
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert "`uniover-agent presence install`" in said.err
+    assert "desinstalador" in said.err
+    if isinstance(answer, str):
+        assert answer in said.err
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_uninstall_runs_the_script_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[dict[str, bool]] = []
+
+    def elevator(**options: bool) -> FakeElevator:
+        asked.append(options)
+        return FakeElevator("ok")
+
+    monkeypatch.setattr(presence_elevation, "ShellElevator", elevator)
+    assert await presence_module.uninstall(None, None) == EXIT_OK
+    assert asked == [{"in_place": True}]
 
 
 @pytest.mark.usefixtures("on_windows")
@@ -314,7 +391,7 @@ def test_uninstall_with_a_refused_configuration_still_removes_the_service(
 ) -> None:
     monkeypatch.setenv("UNIOVER_TV_KIND", "outro")
     elevator = FakeElevator("ok")
-    monkeypatch.setattr(presence_module, "_default_elevator", lambda: elevator)
+    monkeypatch.setattr(presence_module, "_default_elevator", lambda **_: elevator)
     monkeypatch.setattr(presence_module, "_default_api", forbidden)
     store = FakeSecretStore()
     store.set(AGENT_ID, DEVICE)

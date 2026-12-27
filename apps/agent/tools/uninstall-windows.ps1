@@ -323,17 +323,43 @@ function Get-OwnTask([string[]]$Names, [string]$Anchor) {
     }
 }
 
-function Get-OwnerSid([string]$Path) {
-    return (Get-Item -LiteralPath $Path -Force).GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+# --- install-presence.ps1: start ---
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
+    # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
+    $acl = Get-Acl -LiteralPath $Path
+    # DACL nula = sem lista de acesso, todos podem tudo: conta como aberto, sem depender de regras para iterar.
+    $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+    if ($null -eq $raw.DiscretionaryAcl) { return $true }
+    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if ($Owners -contains $rule.IdentityReference.Value) { continue }
+        # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
+        if ($rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
+        if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
+    }
+    return $false
 }
 
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners))
+}
+# --- install-presence.ps1: end ---
+
 function Test-AdministratorsPath([string]$Path, [string]$Root) {
-    # Nada no caminho e um link e, abaixo de $Root, tudo pertence aos Administradores ou ao SYSTEM. O que falta ou nao pode
-    # ser lido e recusado.
+    # Nada no caminho e um link e, de $Root para baixo, so os Administradores, o SYSTEM e o TrustedInstaller sao donos ou podem
+    # gravar, apagar ou trocar algo. O que falta ou nao pode ser lido e recusado.
+    $WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    $owners = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
     try {
         for ($level = $Path; $level; $level = [System.IO.Path]::GetDirectoryName($level)) {
             if ([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
-            if ((Test-InsideRoot $level $Root) -and @('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-OwnerSid $level)) { return $false }
+            # `x` so da a conferencia uma pasta abaixo: assim $Root tambem entra nela.
+            if ((Test-InsideRoot (Join-Path $level 'x') $Root) -and (Test-OpenToOthers $level $WriteRights $owners)) { return $false }
         }
         return $true
     } catch { return $false }
