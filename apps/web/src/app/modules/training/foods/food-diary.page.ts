@@ -19,9 +19,10 @@ import { CurrentDay } from '../shell/current-day';
 import { TrainingGlyph } from '../shell/training-glyph';
 import { TrainingSheet } from '../shell/training-sheet';
 import { DiaryDay } from './diary-day';
+import { DiaryWrites } from './diary-writes';
 import { EntryEdit } from './entry-edit';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
-import { entryModes, foodError, mealError, mealGroups } from './food-diary-text';
+import { entryModes, mealGroups } from './food-diary-text';
 import { FoodSearch } from './food-search';
 import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
 
@@ -544,9 +545,24 @@ export class FoodDiaryPage {
   protected readonly deleteConfirmLabel = $localize`:@@training.food.delete-confirm:Confirmar a exclusão`;
   protected readonly saveLabel = $localize`:@@training.food.save-entry:Registrar Refeição`;
   protected readonly saveEditLabel = $localize`:@@training.food.save-edit:Salvar Alterações`;
-  protected readonly saving = signal(false);
-  protected readonly savingFood = signal(false);
-  protected readonly deleting = signal(false);
+  private readonly writes = new DiaryWrites(
+    this.meals,
+    this.foodRepository,
+    this.foodSearch,
+    this.form,
+    {
+      day: this.day,
+      editingId: this.editingId,
+      formError: this.formError,
+      savedMessage: this.savedMessage,
+      confirmDelete: this.confirmDelete,
+      leave: (message) => this.leave(message),
+      reload: () => this.loadDay(),
+    },
+  );
+  protected readonly saving = this.writes.saving.asReadonly();
+  protected readonly savingFood = this.writes.savingFood.asReadonly();
+  protected readonly deleting = this.writes.deleting.asReadonly();
 
   constructor() {
     // Lançamento com algo digitado ou escolhido que ainda não foi registrado: a recarga automática de atualização espera.
@@ -588,27 +604,8 @@ export class FoodDiaryPage {
     return this.diaryDay.kcalOf(type);
   }
 
-  protected async saveOwnFood(): Promise<void> {
-    this.formError.set('');
-    this.savingFood.set(true);
-    const request = this.foodSearch.holdForOwnFood();
-    const draft = this.form.ownFoodDraft();
-    try {
-      const result = await this.foodRepository.saveOwn(draft);
-      if (result.status !== 'saved') {
-        this.formError.set(foodError(result.status));
-        return;
-      }
-      this.form.clearOwnFood();
-      if (!this.foodSearch.showOwnFood(request, result.food)) return;
-      this.form.selectFood(result.food);
-      this.savedMessage.set($localize`:@@training.food.food-saved:Alimento salvo neste aparelho.`);
-    } catch {
-      this.formError.set(foodError('unavailable'));
-    } finally {
-      this.foodSearch.releaseOwnFood();
-      this.savingFood.set(false);
-    }
+  protected saveOwnFood(): Promise<void> {
+    return this.writes.saveOwnFood();
   }
 
   protected setMode(mode: 'food' | 'free'): void {
@@ -651,54 +648,12 @@ export class FoodDiaryPage {
     this.sheet()?.close();
   }
 
-  protected async remove(): Promise<void> {
-    const id = this.editingId();
-    if (id === null) return;
-    this.formError.set('');
-    this.deleting.set(true);
-    try {
-      const result = await this.meals.softDelete(id);
-      this.confirmDelete.set(false);
-      if (result.status === 'saved') {
-        this.leave($localize`:@@training.food.deleted:Refeição apagada.`);
-        await this.loadDay();
-      } else this.formError.set(mealError(result.status));
-    } catch {
-      this.formError.set(mealError('unavailable'));
-    } finally {
-      this.deleting.set(false);
-    }
+  protected remove(): Promise<void> {
+    return this.writes.remove();
   }
 
-  protected async saveEntry(): Promise<void> {
-    this.formError.set('');
-    this.savedMessage.set('');
-    const draft = this.form.mealDraft(this.day());
-    if (!draft) {
-      this.formError.set(
-        $localize`:@@training.food.choose-food:Escolha um alimento da lista ou cadastre um alimento próprio.`,
-      );
-      return;
-    }
-    this.saving.set(true);
-    const id = this.editingId();
-    try {
-      const result = id ? await this.meals.editEntry(id, draft) : await this.meals.addEntry(draft);
-      if (result.status !== 'saved') {
-        this.formError.set(mealError(result.status));
-        return;
-      }
-      this.leave(
-        id
-          ? $localize`:@@training.food.entry-updated:Refeição atualizada neste aparelho.`
-          : $localize`:@@training.food.entry-saved:Refeição registrada neste aparelho.`,
-      );
-      await this.loadDay();
-    } catch {
-      this.formError.set(mealError('unavailable'));
-    } finally {
-      this.saving.set(false);
-    }
+  protected saveEntry(): Promise<void> {
+    return this.writes.saveEntry();
   }
 
   protected resetForm(): void {
