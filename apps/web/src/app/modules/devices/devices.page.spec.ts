@@ -14,6 +14,7 @@ import { DeviceAgent, DevicesApi } from './devices-api';
 import { DevicesPage } from './devices.page';
 import { GuestPairSheet } from './guest-pair-sheet';
 import { InstallerOffers, readInstallerOffer } from './installer-offer';
+import { PairSheet } from './pair-sheet';
 import published from '../../../../public/conectar/instalador.json';
 
 const PC: DeviceAgent = {
@@ -637,6 +638,33 @@ describe('DevicesPage', () => {
     expect(el.querySelector('.last-seen')?.textContent).toContain('Sem contato registrado');
   });
 
+  it('writes the last contact of a removed computer in the largest unit that fits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));
+      const seen = [
+        '2026-12-04T09:30:40Z',
+        '2026-12-04T09:18:00Z',
+        '2026-12-04T06:30:00Z',
+        '2026-12-03T09:00:00Z',
+        '2026-12-01T09:00:00Z',
+      ];
+      api.list.mockResolvedValue(
+        seen.map((lastSeenAt, i) => ({ ...PC, id: `a${i}`, revoked: true, lastSeenAt })),
+      );
+      const { el } = await render();
+      expect([...el.querySelectorAll('.last-seen')].map((line) => line.textContent)).toEqual([
+        'Visto agora',
+        'Visto há 12 min',
+        'Visto há 3 h',
+        'Visto há 1 dia',
+        'Visto há 3 dias',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('startup line', () => {
     const OFF: DeviceAgent = { ...PC, connected: false, lastSeenAt: '2026-10-19T09:00:00Z' };
     const NO_REJECTION = { rejectReason: null, rejectedAt: null };
@@ -811,6 +839,15 @@ describe('DevicesPage', () => {
     const { el } = await render();
     expect(el.querySelector('.version')?.textContent).toBe('Versão 0.1.0');
     expect(el.querySelector('.tv')?.textContent).toBe('Samsung · 192.168.0.20');
+  });
+
+  it.each([
+    ['a Roku without an address', 'roku', null, 'Roku'],
+    ['an address without a kind', null, '192.168.0.20', 'TV · 192.168.0.20'],
+  ])('writes %s in plain words', async (_case, tvKind, tvHost, text) => {
+    api.list.mockResolvedValue([{ ...PC, tvKind, tvHost }]);
+    const { el } = await render();
+    expect(el.querySelector('.tv')?.textContent).toBe(text);
   });
 
   describe('update state', () => {
@@ -1052,6 +1089,23 @@ describe('DevicesPage', () => {
     });
   });
 
+  it.each([
+    ['a lost connection', 0, 'Sem conexão. Tente de novo.'],
+    ['too many requests', 429, 'Muitos pedidos seguidos.'],
+    ['any other failure', 500, 'Não foi possível fazer isso agora.'],
+  ])('says what to do after %s', async (_case, status, text) => {
+    api.maintain.mockRejectedValueOnce(new HttpErrorResponse({ status }));
+    const { fixture, el, button } = await render();
+    button('Reiniciar o Programa').click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('.maintenance-confirm')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.message.bad')?.textContent).toContain(text);
+    });
+    expect(el.querySelector('.maintenance-confirm')).toBeNull();
+  });
+
   it('keeps the maintenance buttons off for a disconnected agent and without a network', async () => {
     api.list.mockResolvedValue([{ ...PC, connected: false }]);
     const { fixture, el, button } = await render();
@@ -1103,6 +1157,21 @@ describe('DevicesPage', () => {
     expect(el.querySelector('.message')?.textContent).toContain('Computador PC de casa conectado.');
   });
 
+  it('says nothing was connected, and reads no list, after a refused code', async () => {
+    const { fixture, el, button } = await render();
+    button('Conectar Computador').click();
+    await fixture.whenStable();
+    const sheet = fixture.debugElement.query(By.directive(PairSheet));
+    (sheet.componentInstance as PairSheet).done.emit({ kind: 'denied' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('app-pair-sheet')).toBeNull();
+    expect(el.querySelector('.message')?.textContent).toContain(
+      'Código recusado. Nenhum computador foi conectado.',
+    );
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
   it('confirms inline before revoking and marks the item as revoked', async () => {
     const { fixture, el, button } = await render();
     button('Tirar o Acesso').click();
@@ -1121,15 +1190,18 @@ describe('DevicesPage', () => {
     expect(el.querySelector('.item .actions')).toBeNull();
   });
 
-  it('keeps the item when revoking fails and says so', async () => {
-    api.revoke.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+  it.each([
+    ['fails', 500, 'Não foi possível tirar o acesso agora.'],
+    ['loses the connection', 0, 'Sem conexão. Tente de novo.'],
+  ])('keeps the item when revoking %s and says so', async (_case, status, text) => {
+    api.revoke.mockRejectedValue(new HttpErrorResponse({ status }));
     const { fixture, el, button } = await render();
     button('Tirar o Acesso').click();
     fixture.detectChanges();
     el.querySelector<HTMLButtonElement>('.danger')!.click();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.textContent).toContain('Não foi possível tirar o acesso agora.');
+      expect(el.querySelector('.message.bad')?.textContent).toContain(text);
     });
     expect(el.querySelector('.chip.revoked')).toBeNull();
   });
@@ -1163,6 +1235,28 @@ describe('DevicesPage', () => {
       fixture.detectChanges();
       expect(api.markAlertSeen).toHaveBeenCalledWith('o1');
       expect(el.querySelector('.alert')).toBeNull();
+    });
+
+    it('keeps the alert, ready to try again, when it cannot be dismissed', async () => {
+      api.alerts.mockResolvedValue([
+        {
+          id: 'o1',
+          agentId: 'a1',
+          agentName: 'PC de casa',
+          detectedAt: '2026-10-27T12:00:00Z',
+          recoveredAt: null,
+        },
+      ]);
+      api.markAlertSeen.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+      const { fixture, el, button } = await render();
+      button('Dispensar').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(el.querySelector('.message.bad')?.textContent).toContain(
+        'Não foi possível dispensar o aviso agora.',
+      );
+      expect(el.querySelectorAll('.alert')).toHaveLength(1);
+      expect(button('Dispensar').disabled).toBe(false);
     });
 
     it('keeps the other alert visible when one is dismissed', async () => {
