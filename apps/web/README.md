@@ -14,7 +14,7 @@ Node `^24.15.0 || ^26`. TypeScript fixado em `~6.0`.
 | `npm run stamp:icons`   | grava o hash do conteúdo nas URLs dos ícones e em `public/app-identity.json` (`build:icons` já o faz)             |
 | `npm run lint`          | variáveis CSS, ESLint (Angular, acessibilidade, i18n, fronteiras entre módulos) e tipos do service worker         |
 | `npm test`              | testes unitários (Vitest, sem watch)                                                                              |
-| `npm run test:ci`       | idem, com cada arquivo isolado (`--isolate`)                                                                      |
+| `npm run test:ci`       | idem, com cada arquivo isolado, em dois grupos (`scripts/unit-pools.mjs`)                                         |
 | `npm run test:coverage` | idem, com cobertura                                                                                               |
 | `npm run e2e`           | Playwright (constrói o app e o serve): `iphone-12` (WebKit, 390x664) e `s23-fe` (Chromium, 411x800)               |
 | `npm run catalog`       | catálogo de telas: visita todas as rotas no iPhone 12 e monta um HTML só (`npm run catalog:html` refaz só o HTML) |
