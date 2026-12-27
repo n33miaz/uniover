@@ -17,6 +17,8 @@ export const STALL_CONFIRMATIONS = 2;
 export const STALL_LIMIT_MS = 15_000;
 /** Prazo para o agente firmar a escala de relógio (dois sinais de vida): sem ela, nenhum comando é aceito. */
 export const CLOCK_TIMEOUT_MS = 4_000;
+/** After the phone changes network, how long the channel may bring nothing before it counts as stalled. */
+export const CHECK_MS = 1_500;
 /** Between two pings of the opening when the agent answers nothing (each may be lost: the channel does not send again). */
 export const CLOCK_RETRY_MS = 120;
 
@@ -41,6 +43,8 @@ export class DirectClock {
   private lastPong = 0;
   /** Verificações seguidas do sinal de vida acima de `STALL_MS` (o canal só cai na segunda). */
   private stallStrikes = 0;
+  /** The deadline of {@link check}, while it waits. */
+  private checkTimer: ReturnType<typeof setTimeout> | null = null;
   private pingCount = 0;
   private readonly sentAt = new Map<number, number>();
   private lastRtt: number | null = null;
@@ -121,13 +125,31 @@ export class DirectClock {
   stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.endCheck();
     this.sentAt.clear();
+  }
+
+  /** Pings now, and calls `silent` when the channel brings nothing within {@link CHECK_MS}. `false`: one was already waiting. */
+  check(link: Link, silent: () => void): boolean {
+    if (this.checkTimer !== null) return false;
+    this.checkTimer = setTimeout(() => {
+      this.checkTimer = null;
+      silent();
+    }, CHECK_MS);
+    this.send(link);
+    return true;
+  }
+
+  private endCheck(): void {
+    if (this.checkTimer !== null) clearTimeout(this.checkTimer);
+    this.checkTimer = null;
   }
 
   /** Something else arrived on the channel in use: it is alive. */
   alive(): void {
     this.lastPong = Date.now();
     this.stallStrikes = 0;
+    this.endCheck();
   }
 
   /** How long ago the channel itself last brought something (ms). */
@@ -142,8 +164,7 @@ export class DirectClock {
 
   /** Uma resposta do canal em uso: devolve o RTT (ms), ou `null` se o sinal de vida dela já não é lembrado. */
   answered(n: number): number | null {
-    this.lastPong = Date.now();
-    this.stallStrikes = 0;
+    this.alive();
     const sent = this.sentAt.get(n);
     if (sent === undefined) return null;
     this.sentAt.delete(n);

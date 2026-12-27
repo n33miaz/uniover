@@ -167,10 +167,12 @@ export class ScreenPageSession {
 
   /** The direct channel under it dropped, the PC keeps the session for the next one, and its image still arrives. */
   outlivesChannel(link: ScreenLink): boolean {
+    const heardAt = link.heardAt ?? 0;
     return (
       !link.ended &&
       this.sign.outlives(link.parentSessionId) &&
-      Date.now() - (link.heardAt ?? 0) <= IMAGE_SILENCE_MS
+      heardAt > this.sign.changedAt &&
+      Date.now() - heardAt <= IMAGE_SILENCE_MS
     );
   }
 

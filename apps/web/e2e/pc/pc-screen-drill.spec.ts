@@ -11,8 +11,8 @@ import { leavePcModule } from './real-screen-rtc';
  * with `aiortc` and its screen process (`tests/screen_drill_agent.py`) and the built app in Chromium. Nothing between
  * them is mocked; only the Windows desktop is: the picture is synthetic and carries the time it was taken.
  *
- * The screen opens once and goes through five interruptions, one after the other. After each, a picture counts only when
- * it was taken after the interruption, so a frozen last frame never passes. In four of them it also has to come from a
+ * The screen opens once and goes through six interruptions, one after the other. After each, a picture counts only when
+ * it was taken after the interruption, so a frozen last frame never passes. In five of them it also has to come from a
  * screen session opened after the interruption. The renewal keeps the session it finds: there the pictures are watched
  * until past the time the agent keeps a screen without a channel, and the app must not open the screen again.
  *
@@ -61,6 +61,8 @@ const STEPS = {
   renewal: { name: 'the link is renewed at the end of its life', limitMs: 5_000 },
   background: { name: 'back from the background after the limit', limitMs: 10_000 },
   reopen: { name: 'the person leaves the screen and opens it again', limitMs: 10_000 },
+  /** 3 s are fixed (1.5 s of check, 1.5 s before the next channel); opening both links takes about 1 s more. */
+  network: { name: 'the link drops as the phone changes network', limitMs: 5_000 },
   restart: { name: 'the agent restarts', limitMs: 20_000 },
 } as const satisfies Record<string, Step>;
 
@@ -332,6 +334,14 @@ test.describe('the PC screen on the real link', () => {
       await page.getByRole('link', { name: 'PC: Abrir controle' }).click();
       await page.locator('a[href$="pc/tela"]').click();
       return back;
+    });
+
+    // Over a minute after the first cut: a channel that stalls again sooner waits longer to open.
+    await run(STEPS.network, async () => {
+      writeFileSync(join(folder, 'cut'), '');
+      const from = Date.now();
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      return from;
     });
 
     await run(STEPS.restart, async () => {

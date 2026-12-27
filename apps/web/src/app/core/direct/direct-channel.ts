@@ -227,6 +227,8 @@ export class DirectChannel {
   private cloudRtt = 0;
   private readonly lostListeners = new Set<() => void>();
   private cleanup: (() => void) | null = null;
+  /** Stops listening to the network changes of the open channel. */
+  private unwatchNetwork: (() => void) | null = null;
   private readonly closer = new LinkCloser();
   private account = this.session.accountId();
   /** The close request of the last channel, so a change of PC can wait for it. */
@@ -953,6 +955,7 @@ export class DirectChannel {
       this.resumedAt = null;
     }
     this.clock.start(() => this.ping());
+    this.watchNetwork();
     // A vida do canal é curta (a da sessão que o autorizou): abre outro um pouco antes do fim, sem ninguém notar.
     if (lifeSeconds > 0) {
       const wait = Math.max(5_000, lifeSeconds * 1000 - RENEW_MARGIN_MS);
@@ -1050,13 +1053,33 @@ export class DirectChannel {
       ? 0
       : this.screenSign.lastHeard(link.sessionId);
     if (this.clock.stalled(imageAt)) {
-      if (this.standby !== null) this.endLink('stalled');
-      else this.teardown('stalled', { unexpected: true, event: 'stalled' });
+      this.endStalled();
       return;
     }
     // O canal pediu renovação (vida perto do fim) e nada está segurado: troca agora, de modo transparente.
     if (this.renewPending && !this.inFlight()) this.renew();
     this.clock.send(link);
+  }
+
+  private endStalled(): void {
+    if (this.standby !== null) this.endLink('stalled');
+    else this.teardown('stalled', { unexpected: true, event: 'stalled' });
+  }
+
+  /** A change of network may have cut the path in silence: the open channel is checked at once. Safari only says `online`. */
+  private watchNetwork(): void {
+    const { connection } = navigator as { connection?: EventTarget };
+    const check = () => {
+      const link = this.link;
+      if (link === null || this.linkEnded) return;
+      if (this.clock.check(link, () => this.endStalled())) this.screenSign.networkChanged();
+    };
+    window.addEventListener('online', check);
+    connection?.addEventListener('change', check);
+    this.unwatchNetwork = () => {
+      window.removeEventListener('online', check);
+      connection?.removeEventListener('change', check);
+    };
   }
 
   /** Opens the next channel with the one in use still serving; hidden, there is nothing to renew for. */
@@ -1183,6 +1206,8 @@ export class DirectChannel {
     if (this.renewTimer !== null) clearTimeout(this.renewTimer);
     this.renewTimer = null;
     this.clock.stop();
+    this.unwatchNetwork?.();
+    this.unwatchNetwork = null;
     this.pointer.stop();
     for (const [, waiting] of this.pending) {
       clearTimeout(waiting.timer);

@@ -121,6 +121,30 @@ describe('ScreenPageSession', () => {
     }
   });
 
+  it('after a network change outlives the channel only with bytes that came since', async () => {
+    const { session, open, link, peer } = setup();
+    await open(3);
+    const sign = TestBed.inject(DirectScreenSign);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const bytes = () =>
+      peer.channel.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(8) }));
+    try {
+      sign.outlive('parent-1');
+      bytes();
+      expect(session.outlivesChannel(link())).toBe(true);
+      sign.networkChanged();
+      expect(session.outlivesChannel(link())).toBe(false);
+      expect(sign.lastHeard('parent-1')).toBe(0);
+      clock.mockReturnValue(now + 1);
+      bytes();
+      expect(session.outlivesChannel(link())).toBe(true);
+      expect(sign.lastHeard('parent-1')).toBe(now + 1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
   afterEach(() => vi.useRealTimers());
 

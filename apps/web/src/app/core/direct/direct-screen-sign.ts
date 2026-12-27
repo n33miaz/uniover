@@ -9,6 +9,8 @@ import { Injectable } from '@angular/core';
 export class DirectScreenSign {
   private parentSessionId: string | null = null;
   private heardAt = 0;
+  /** When the phone last changed network (0: never): bytes from before it say nothing about the image now. */
+  changedAt = 0;
   private viewer: object | null = null;
   private droppedSessionId: string | null = null;
   /** The channel that serves and the one before it, with the PC of each (`null`: the server did not say). */
@@ -41,9 +43,15 @@ export class DirectScreenSign {
     if (viewer === this.viewer) this.heardAt = 0;
   }
 
-  /** When the image under the channel `sessionId` last brought bytes (0: never). */
+  /** The phone changed network: only bytes that arrive from now on count. */
+  networkChanged(): void {
+    this.changedAt = Date.now();
+  }
+
+  /** When the image under the channel `sessionId` last brought bytes (0: never, or not since the network changed). */
   lastHeard(sessionId: string | null): number {
-    return sessionId !== null && sessionId === this.parentSessionId ? this.heardAt : 0;
+    const known = sessionId !== null && sessionId === this.parentSessionId;
+    return known && this.heardAt > this.changedAt ? this.heardAt : 0;
   }
 
   /** The channel `sessionId` ended without an order, and the PC keeps the image under it for the next one. */
