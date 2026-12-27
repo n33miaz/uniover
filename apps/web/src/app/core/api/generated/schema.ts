@@ -125,6 +125,105 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/climate/energy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['ClimateEnergyResponse'];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/climate/energy/price': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['ClimateEnergyPriceRequest'];
+        };
+      };
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/climate/units': {
     parameters: {
       query?: never;
@@ -21333,6 +21432,22 @@ export interface components {
       unit?: null | string;
       value: unknown;
     };
+    ClimateEnergyDayResponse: {
+      /** Format: date */
+      day: string;
+      /** Format: double */
+      wh: number | string;
+    };
+    ClimateEnergyPriceRequest: {
+      /** Format: double */
+      price: null | number | string;
+    };
+    ClimateEnergyResponse: {
+      permission: null | string;
+      /** Format: double */
+      price: null | number | string;
+      units: components['schemas']['ClimateUnitEnergyResponse'][];
+    };
     ClimateOffTimerRequest: {
       /** Format: int32 */
       minutes: number | string;
@@ -21353,6 +21468,18 @@ export interface components {
       readAt: string;
       /** Format: double */
       target: null | number | string;
+    };
+    ClimateUnitEnergyResponse: {
+      days: components['schemas']['ClimateEnergyDayResponse'][];
+      id: string;
+      /** Format: double */
+      monthWh: null | number | string;
+      name: string;
+      /** Format: double */
+      previousMonthWh: null | number | string;
+      /** Format: date */
+      readUntil: null | string;
+      supported: null | boolean;
     };
     ClimateUnitResponse: {
       can: components['schemas']['ClimateAbilitiesResponse'];

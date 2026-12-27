@@ -45,6 +45,11 @@ namespace UniOver.Modules.Climate.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<decimal?>("KwhPrice")
+                        .HasPrecision(6, 4)
+                        .HasColumnType("numeric(6,4)")
+                        .HasColumnName("kwh_price");
+
                     b.Property<byte[]>("Token")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -63,6 +68,27 @@ namespace UniOver.Modules.Climate.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Climate.Domain.ClimateEnergyDay", b =>
+                {
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<decimal>("Wh")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("wh");
+
+                    b.HasKey("UnitId", "Day")
+                        .HasName("pk_energy_days");
+
+                    b.ToTable("energy_days", "climate");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Climate.Domain.ClimateUnitId", b =>
                 {
                     b.Property<Guid>("Id")
@@ -73,11 +99,23 @@ namespace UniOver.Modules.Climate.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateOnly?>("EnergyReadUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("energy_read_until");
+
+                    b.Property<bool?>("EnergySupported")
+                        .HasColumnType("boolean")
+                        .HasColumnName("energy_supported");
+
                     b.Property<string>("MakerId")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("maker_id");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
@@ -91,6 +129,16 @@ namespace UniOver.Modules.Climate.Persistence.Migrations
                         .HasDatabaseName("ix_units_user_id_maker_id");
 
                     b.ToTable("units", "climate");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Climate.Domain.ClimateEnergyDay", b =>
+                {
+                    b.HasOne("UniOver.Modules.Climate.Domain.ClimateUnitId", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_energy_days_units_unit_id");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Climate.Domain.ClimateUnitId", b =>

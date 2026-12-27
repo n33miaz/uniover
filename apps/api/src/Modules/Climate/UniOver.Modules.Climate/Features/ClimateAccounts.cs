@@ -34,6 +34,12 @@ internal sealed class ClimateAccountMemory : IDisposable
     /// <summary>Até quando nada é chamado, depois de o fabricante recusar por excesso.</summary>
     public DateTimeOffset BusyUntil { get; private set; }
 
+    /// <summary>Antes disto o consumo não é pedido de novo, depois de uma falha dele.</summary>
+    public DateTimeOffset EnergyAfter { get; set; }
+
+    /// <summary>O token não tem a permissão de consumo.</summary>
+    public bool EnergyDenied { get; set; }
+
     public async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
     {
         await _turn.WaitAsync(cancellationToken);
@@ -56,6 +62,8 @@ internal sealed class ClimateAccountMemory : IDisposable
     {
         Set(ClimateConnections.None, []);
         FreshUntil = default;
+        EnergyAfter = default;
+        EnergyDenied = false;
     }
 
     public void Dispose() => _turn.Dispose();

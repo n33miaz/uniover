@@ -33,6 +33,9 @@ public sealed class ClimateModuleOptions
     /// <summary>Quanto o módulo espera depois de o fabricante recusar por excesso de chamadas.</summary>
     public int BusySeconds { get; set; } = 60;
 
+    /// <summary>Em que fuso um dia de consumo acaba, em minutos de UTC: o servidor não traz a lista de fusos.</summary>
+    public int DayOffsetMinutes { get; set; } = -180;
+
     public static bool IsValid(ClimateModuleOptions options, IHostEnvironment environment)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -42,7 +45,8 @@ public sealed class ClimateModuleOptions
             && options.ApiKey.All(c => c is > ' ' and <= '~')
             && (options.TokenKey.Length == 0 || options.TryTokenKey() is not null)
             && options.CacheSeconds is >= 1 and <= 60
-            && options.BusySeconds is >= 10 and <= 3600;
+            && options.BusySeconds is >= 10 and <= 3600
+            && options.DayOffsetMinutes is >= -14 * 60 and <= 14 * 60;
     }
 
     internal byte[]? TryTokenKey()
