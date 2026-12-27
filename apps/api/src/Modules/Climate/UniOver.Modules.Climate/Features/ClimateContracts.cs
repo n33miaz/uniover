@@ -4,18 +4,28 @@ using UniOver.Modules.Climate.Domain;
 
 namespace UniOver.Modules.Climate.Features;
 
-/// <param name="Connection"><c>none</c>, <c>ok</c>, <c>refused</c> (o token não vale mais) ou <c>busy</c> (o fabricante não atende agora).</param>
+/// <param name="Connection"><c>none</c>, <c>ok</c>, <c>refused</c> (o token não vale mais) ou <c>busy</c> (o fabricante não atende agora).
+/// It is the one of the account; without one, <c>ok</c> or <c>busy</c> for the units received.</param>
 public sealed record ClimateUnitsResponse(string Connection, IReadOnlyList<ClimateUnitResponse> Units);
 
-/// <summary>Um resultado para cada aparelho da conta, na ordem da lista.</summary>
+/// <summary>Um resultado para cada aparelho que a conta usa, na ordem da lista.</summary>
 public sealed record ClimateOffResponse(IReadOnlyList<ClimateUnitOffResponse> Units);
 
 /// <param name="Result"><c>off</c> (desligou agora), <c>already</c> (já estava desligado), <c>offline</c> (sem conexão) ou <c>failed</c>.</param>
 public sealed record ClimateUnitOffResponse(string Id, string Result);
 
 /// <summary><paramref name="State"/> e <paramref name="Can"/> dizem, em campos fixos, o mesmo que <paramref name="Controls"/>.</summary>
+/// <param name="Until">The first instant without the access to a received unit; absent without an end and in one's own.</param>
+/// <param name="SharedBy">The account that shares the unit, the holder of the family in <c>GET /identity/household</c>; absent in one's own.</param>
 public sealed record ClimateUnitResponse(
-    string Id, string Name, bool Online, ClimateStateResponse State, ClimateAbilitiesResponse Can, IReadOnlyList<ClimateControlResponse> Controls);
+    string Id,
+    string Name,
+    bool Online,
+    ClimateStateResponse State,
+    ClimateAbilitiesResponse Can,
+    IReadOnlyList<ClimateControlResponse> Controls,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? Until = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SharedBy = null);
 
 /// <summary>Nulo é "o aparelho não diz".</summary>
 public sealed record ClimateStateResponse(

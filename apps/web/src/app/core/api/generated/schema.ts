@@ -72,6 +72,15 @@ export interface paths {
             'application/problem+json': components['schemas']['ProblemDetails'];
           };
         };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
         /** @description Unprocessable Entity */
         422: {
           headers: {
@@ -117,6 +126,15 @@ export interface paths {
             [name: string]: unknown;
           };
           content?: never;
+        };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
         };
       };
     };
@@ -22097,7 +22115,11 @@ export interface components {
       id: string;
       name: string;
       online: boolean;
+      /** Format: uuid */
+      sharedBy?: null | string;
       state: components['schemas']['ClimateStateResponse'];
+      /** Format: date-time */
+      until?: null | string;
     };
     ClimateUnitsResponse: {
       connection: string;
