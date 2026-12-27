@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using UniOver.IntegrationTests.Infrastructure;
@@ -70,6 +72,35 @@ public partial class SecurityHeadersAndPwaTests
             ? values.Single()
             : null;
         reportOnly.Should().Be(expectedReportOnly);
+    }
+
+    [Fact]
+    public async Task ImportMapOfThePage_IsAllowedByItsHash_AndNothingElseChanges()
+    {
+        var webRoot = Directory.CreateTempSubdirectory("uniover-map-");
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(webRoot.FullName, "index.html"),
+                """<!doctype html><html><head><!--uniover:manifest--></head><body><script type="importmap">{"imports":{"~A":"./chunk-AAAAAAAA.js"}}</script><script src="main-AAAAAAAA.js" type="module" nonce="__CSP_NONCE__"></script></body></html>""",
+                TestContext.Current.CancellationToken);
+            await using var factory = new EdgeFactory("Production", Production, webRoot: webRoot.FullName);
+            using var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/tv/", TestContext.Current.CancellationToken);
+
+            var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            var map = Regex.Match(html, "<script type=\"importmap\">(?<text>.*?)</script>").Groups["text"].Value;
+            map.Should().NotBeEmpty();
+            var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map)));
+            var csp = response.Headers.GetValues("Content-Security-Policy").Single();
+            csp.Replace(CspNonceOf(response), "{nonce}", StringComparison.Ordinal).Should().Be(
+                BaseCsp.Replace("script-src 'self'", $"script-src 'self' 'sha256-{hash}'", StringComparison.Ordinal));
+        }
+        finally
+        {
+            webRoot.Delete(recursive: true);
+        }
     }
 
     [Theory]

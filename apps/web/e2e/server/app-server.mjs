@@ -4,7 +4,7 @@
 // API; o teste contra o contêiner real repete a checagem.
 import { createServer } from 'node:http';
 import { runInNewContext } from 'node:vm';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 
@@ -20,8 +20,16 @@ const CSP_TEMPLATE =
 // `trusted-types=enforce` pede o modo que barra, só para a sessão do teste que o gravou.
 const TRUSTED_TYPES = "require-trusted-types-for 'script'; trusted-types angular uniover#sw";
 
-function policyHeaders(req, nonce) {
-  const policy = CSP_TEMPLATE.replace('{nonce}', nonce);
+// O único script em linha aceito: o mapa de importações do index.html servido, pelo hash do texto (SecurityHeaders.cs).
+function allowImportMap(html) {
+  const map = /<script type="importmap">(.*?)<\/script>/s.exec(html)?.[1];
+  if (!map) return CSP_TEMPLATE;
+  const hash = createHash('sha256').update(map).digest('base64');
+  return CSP_TEMPLATE.replace("script-src 'self'", `script-src 'self' 'sha256-${hash}'`);
+}
+
+function policyHeaders(req, nonce, html) {
+  const policy = allowImportMap(html).replace('{nonce}', nonce);
   return /(?:^|;\s*)trusted-types=enforce(?:;|$)/.test(req.headers.cookie ?? '')
     ? { 'content-security-policy': `${policy}; ${TRUSTED_TYPES}` }
     : {
@@ -96,7 +104,7 @@ async function sendPage(root, pathname, req, res, head) {
     .replace('<!--uniover:manifest-->', links);
   res.writeHead(200, {
     'content-type': TYPES['.html'],
-    ...policyHeaders(req, nonce),
+    ...policyHeaders(req, nonce, html),
     'cache-control': 'no-cache',
   });
   res.end(head ? undefined : html);
