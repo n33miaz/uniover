@@ -72,6 +72,11 @@ from uniover_agent.care_setup import (
 )
 from uniover_agent.composition.connection_capabilities import hello_capabilities
 from uniover_agent.composition.connection_features import bind_api_features
+from uniover_agent.composition.connection_handlers import (
+    _power_outcome_notices,
+    build_handler,
+    lane_detached_types,
+)
 from uniover_agent.composition.connection_handover import (
     HANDOVER_CONFIRM_SECONDS,
     HANDOVER_DEADLINE_ENV,
@@ -110,7 +115,7 @@ from uniover_agent.composition.system import (
 )
 from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.composition.tv_lane import MainLoopTransport, TvLaneHop, build_tv_lane
-from uniover_agent.composition.tv_search import TvSearch, build_search
+from uniover_agent.composition.tv_search import build_search
 from uniover_agent.config import (
     Settings,
     agent_source_dir,
@@ -122,13 +127,10 @@ from uniover_agent.core import (
     LOGS_REQUEST_TYPE,
     MAINTENANCE_TYPE,
     RECONCILE_CAPABILITY,
-    RTC_TYPES,
     TV_RTC_CAPABILITY,
-    Command,
     ConnectionSupervisor,
     EnvelopeFactory,
     EnvelopeGate,
-    HandleCommand,
     Handler,
     ProcessMessage,
     TvKnown,
@@ -170,8 +172,6 @@ from uniover_agent.core.net_wake import (
 )
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import DeviceApprovals
-from uniover_agent.core.pc.power_outcomes import PC_POWER_OUTCOME_ACK_TYPE
-from uniover_agent.core.pc.unlock_exchange import UNLOCK_TYPES
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running
 from uniover_agent.core.tv.arrival import ArrivalOrder
@@ -190,6 +190,9 @@ __all__ = [
     "HANDOVER_DEADLINE_ENV",
     "HANDOVER_PROBE_SECONDS",
     "HANDOVER_TAKEOVER_SECONDS_ENV",
+    "_power_outcome_notices",
+    "build_handler",
+    "lane_detached_types",
     "supervise",
 ]
 
@@ -208,59 +211,10 @@ _KEEPALIVE_TYPE = "api.keepalive.v1"
 SHUTDOWN_STEP_SECONDS = 10.0
 
 
-def _power_outcome_notices(pc: PcSetup | None) -> dict[str, Callable[[Command], None]]:
-    """A confirmação da API de que gravou o desfecho de uma contagem: ele sai da fila (e, num
-    `lost`, a marca em disco). Fora da faixa do PC: não é comando de entrada nem vem de aparelho."""
-    if pc is None or pc.power_outcomes is None:
-        return {}
-    outcomes = pc.power_outcomes
-
-    def acked(command: Command) -> None:
-        outcomes.acked(str(command.body["countdownId"]), str(command.body["outcome"]))
-
-    return {PC_POWER_OUTCOME_ACK_TYPE: acked}
-
-
 def _own_power(pc: PcSetup | None) -> None:
     """A execução da passagem sem queda virou a dona: a contagem que a antiga deixou é dela."""
     if pc is not None and pc.resume_power is not None:
         pc.resume_power()
-
-
-def lane_detached_types(pc: PcSetup | None) -> frozenset[str]:
-    """Os `pc.*` que rodam fora da fila da entrada. A liberação da tela de bloqueio nunca entra
-    nela, nem com a ponte desligada: aí é recusada como tipo desconhecido, sem fechar o canal
-    direto."""
-    if pc is None:
-        return frozenset()
-    return UNLOCK_TYPES if pc.direct is None else UNLOCK_TYPES | RTC_TYPES
-
-
-def build_handler(
-    clock: Clock,
-    tv: TvSetup | TvSearch | None = None,
-    care: dict[str, Handler] | None = None,
-    pc: PcSetup | None = None,
-    tv_hop: TvLaneHop | None = None,
-) -> HandleCommand:
-    """Comandos que este agente sabe executar. Sem aparelhos habilitados, só os da manutenção
-    remota (registro e atualização, que valem sem TV) e os de procurar e escolher uma TV
-    (`TvSearch`): todo outro comando é recusado e registrado (nada finge que apertou uma tecla).
-    Com `tv_hop`, os da TV rodam no laço dela."""
-    tv_handlers = dict(tv.handlers) if tv is not None else {}
-    if isinstance(tv, TvSetup) and tv_hop is not None:
-        tv_handlers = {
-            message_type: tv_hop.handler(handler, silent=message_type in tv.silent_commands)
-            for message_type, handler in tv_handlers.items()
-        }
-    return HandleCommand(
-        {
-            **tv_handlers,
-            **(pc.handlers if pc is not None else {}),
-            **(care or {}),
-        },
-        clock,
-    )
 
 
 def build_device_approvals(settings: Settings, base: Path) -> DeviceApprovals | None:
