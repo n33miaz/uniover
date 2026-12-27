@@ -195,6 +195,40 @@ describe('PhotoStore', () => {
 
       expect(await t.store.list()).toEqual([]);
     });
+
+    it('keeps a photo marked hidden out of the list', async () => {
+      const t = setup();
+      const visible = saved(await t.store.add(original()));
+      await t.trainingDb.photos.update(visible.id, { hidden: true });
+
+      expect((await t.store.list()).map((photo) => photo.id)).toEqual([]);
+    });
+
+    it('still lists a photo whose hidden flag is false', async () => {
+      const t = setup();
+      const visible = saved(await t.store.add(original()));
+      await t.trainingDb.photos.update(visible.id, { hidden: false });
+
+      expect((await t.store.list()).map((photo) => photo.id)).toEqual([visible.id]);
+    });
+
+    it('keeps a legacy hidden photo out of the list', async () => {
+      const t = setup();
+      const visible = saved(await t.store.add(original()));
+      await t.trainingDb.photos.add({
+        id: 'foto-oculta',
+        takenOn: '2025-10-01',
+        data: new ArrayBuffer(0),
+        type: 'image/jpeg',
+        width: 10,
+        height: 10,
+        bytes: 0,
+        addedAt: 0,
+        hidden: true,
+      });
+
+      expect((await t.store.list()).map((photo) => photo.id)).toEqual([visible.id]);
+    });
   });
 
   describe('dataUrl', () => {
