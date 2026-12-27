@@ -3,6 +3,7 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { NavigationEnd, Router } from '@angular/router';
 import { registerServiceWorker } from './register-sw';
 import { askWorkerServesShell } from './ask-worker-shell';
+import { watchNewWorker } from './new-worker-watch';
 import { serverHasNewerPage } from './page-freshness';
 import { holdTabLock, otherTabsMayBeOpen, otherWindowInUse } from './open-tabs';
 import { PageLeaving } from './page-leaving';
@@ -848,33 +849,9 @@ export class PwaUpdateService {
     }
     if (!registration || this.destroyed) return;
     this.registration = registration;
-    const container = win.navigator.serviceWorker;
-
-    // "Versão nova" é um worker que não é o que comanda a página, com outro já no comando. Sem controlador é a primeira
-    // instalação (não há versão anterior a trocar); e o worker que já assumiu a página (`controller === worker`) é a
-    // versão atual, mesmo que o aviso da instalação dele chegue depois de ele ter assumido.
-    const isNewer = (worker: ServiceWorker): boolean => {
-      const controller = container.controller;
-      return controller !== null && controller !== worker;
-    };
-    const checkWaiting = () => {
-      if (registration.waiting && isNewer(registration.waiting)) this.raiseForNewWorker();
-    };
-    const watchInstalling = () => {
-      const incoming = registration.installing;
-      if (!incoming || this.watchedWorkers.has(incoming)) return;
-      this.watchedWorkers.add(incoming);
-      const checkInstalled = () => {
-        if (incoming.state === 'installed' && isNewer(incoming)) this.raiseForNewWorker();
-      };
-      incoming.addEventListener('statechange', checkInstalled);
-      // The installing worker can finish before updatefound listeners are attached.
-      checkInstalled();
-    };
-    registration.addEventListener('updatefound', watchInstalling);
-    // register() may resolve after updatefound, so inspect both states already in progress.
-    watchInstalling();
-    checkWaiting();
+    watchNewWorker(win.navigator.serviceWorker, registration, this.watchedWorkers, () =>
+      this.raiseForNewWorker(),
+    );
     // Busca de versão nova já na entrada: o registro de um worker já ativo não busca nada sozinho (a primeira instalação, sim).
     if (registration.active) {
       this.searchUpdate(win, registration);
