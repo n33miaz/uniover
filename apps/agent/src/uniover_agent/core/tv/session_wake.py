@@ -10,9 +10,11 @@ from uniover_agent.ports import Clock
 # O nome do registro é o da sessão: é por ele que o diagnóstico agrupa as ocorrências.
 _log = logging.getLogger("uniover_agent.core.tv.session")
 
-# Depois do pacote de Wake-on-LAN, quanto esperar a TV atender e de quanto em quanto tempo olhar.
-WAKE_ON_LAN_WAIT_SECONDS: Final = 25.0
-WAKE_ON_LAN_POLL_SECONDS: Final = 2.5
+# Depois do primeiro pacote de Wake-on-LAN, quanto esperar a TV atender. Enquanto ela não atende, o
+# pacote é repetido neste intervalo: um pode se perder, e há TV que só obedece algum tempo depois de
+# desligada.
+WAKE_ON_LAN_WAIT_SECONDS: Final = 40.0
+WAKE_ON_LAN_REPEAT_SECONDS: Final = 1.0
 # Depois do pacote mágico a TV está ligando: nesta janela `POWER` é recusado (ele a desligaria).
 WAKE_ON_LAN_GUARD_SECONDS: Final = 60.0
 # Antes de concluir que a TV está fora da rede, o teste de vida é repetido (rede lenta não conta).
@@ -54,14 +56,21 @@ class NetworkWake:
 
     async def follow(
         self,
+        packet: Callable[[], Awaitable[bool]],
         liveness: Callable[[], Awaitable[bool]],
         open_session: Callable[[], Awaitable[None]],
     ) -> None:
-        """Acompanha a TV acordando: quando ela atende, abre a sessão (sem tecla nenhuma)."""
-        waited = 0.0
-        while waited < WAKE_ON_LAN_WAIT_SECONDS:
-            await self._clock.sleep(WAKE_ON_LAN_POLL_SECONDS)
-            waited += WAKE_ON_LAN_POLL_SECONDS
+        """Repete o pacote até a TV atender; então abre a sessão (sem tecla nenhuma).
+
+        Um pacote que não sai não encerra a espera: o seguinte pode sair.
+        """
+        sent_at = self._clock.monotonic()
+        until = sent_at + WAKE_ON_LAN_WAIT_SECONDS
+        checking = 0.0
+        while sent_at < until:
+            # O teste de vida de uma TV calada demora: o tempo do anterior é descontado da pausa.
+            await self._clock.sleep(max(WAKE_ON_LAN_REPEAT_SECONDS - checking, 0.0))
+            started = self._clock.monotonic()
             if await liveness():
                 try:
                     await open_session()
@@ -69,6 +78,13 @@ class NetworkWake:
                     # A TV ligou; abrir a sessão fica para o próximo comando.
                     _log.debug("a TV ligou, mas a sessão ainda não abriu")
                 return
+            now = self._clock.monotonic()
+            checking = now - started
+            # Um teste mais rápido que o anterior não adianta o pacote: no máximo um por intervalo.
+            await self._clock.sleep(max(sent_at + WAKE_ON_LAN_REPEAT_SECONDS - now, 0.0))
+            sent_at = self._clock.monotonic()
+            if sent_at < until:
+                await packet()
         _log.warning(
             "enviei o Wake-on-LAN, mas a TV não respondeu; "
             "confira se ela aceita ligar pela rede (ligar com celular)"

@@ -236,7 +236,7 @@ async def test_the_power_command_returns_right_after_the_packet_and_does_not_hol
     rig = Rig(wake_on_lan=wol)
     started = rig.clock.monotonic()
     await rig.manager.send_key("POWER")  # a TV nunca responde
-    # Só as repetições do teste de vida (2 s); nada dos 25 s de espera pela TV.
+    # Só as repetições do teste de vida (2 s); nada dos 40 s de espera pela TV.
     assert rig.clock.monotonic() - started < 5
     assert wol.calls == 1
     await rig.manager.settle()
@@ -276,12 +276,13 @@ async def test_power_again_while_the_tv_is_booting_is_refused_for_a_minute() -> 
     wol = Wol()
     rig = Rig(wake_on_lan=wol)
     await rig.manager.send_key("POWER")
-    await rig.manager.settle()  # o WOL não teve resposta em 25 s
+    await rig.manager.settle()  # o WOL não teve resposta em 40 s
+    packets = wol.calls
     rig.probe.alive = True  # a TV acaba de aparecer na rede, ainda ligando
     rig.clock.advance(15)  # passou a janela de repetição de 10 s, mas não a de 60 s
     await rig.manager.send_key("POWER")
     assert rig.remote.sent == []  # a tecla desligaria a TV
-    assert wol.calls == 1
+    assert wol.calls == packets
     rig.clock.advance(60)
     await rig.manager.send_key("POWER")
     assert rig.remote.sent == [("POWER", "SHORT")]  # passada a janela, é um pedido novo
