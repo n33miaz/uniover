@@ -25,6 +25,7 @@ _OPEN_MODE: Final = 0x2 | 0x80000
 _REJECT_REMOTE_CLIENTS: Final = 0x8
 _ERROR_PIPE_CONNECTED: Final = 535
 _JOIN_SECONDS: Final = 5.0
+_CANCEL_SECONDS: Final = 0.1
 
 
 class PipeHandoffStore:
@@ -58,8 +59,20 @@ class PipeHandoffStore:
         with contextlib.suppress(OSError), open(path, "rb"):
             pass
         thread.join(_JOIN_SECONDS)
-        if not thread.is_alive():
-            _winapi.CloseHandle(handle)
+        # Still alive: a reader is connected and takes nothing. Closing a synchronous handle waits
+        # behind that write, so cancel it first, again if the thread had not got there yet.
+        while thread.is_alive():
+            _cancel_io(handle)
+            thread.join(_CANCEL_SECONDS)
+        _winapi.CloseHandle(handle)
+
+
+def _cancel_io(handle: int) -> None:
+    if sys.platform != "win32":
+        return
+    cancel = ctypes.WinDLL("kernel32").CancelIoEx
+    cancel.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    cancel(handle, None)
 
 
 def _serve(handle: int, blob: bytes) -> None:
