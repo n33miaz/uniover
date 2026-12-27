@@ -3491,13 +3491,19 @@ test.describe('ícones dos apps', () => {
         const broken = await brokenWords(row.locator('.name'));
         expect(broken, `palavras partidas no meio no nome ${index + 1}`).toEqual([]);
       }
-      // O de nome longo corta com reticências (nunca estoura a linha).
-      expect(
-        await rows
-          .nth(6)
-          .locator('.name')
-          .evaluate((el) => el.scrollHeight > el.clientHeight),
-      ).toBe(true);
+      // O de nome longo é cortado: sem o limite de linhas ele fica mais alto do que aparece.
+      const longName = await rows
+        .nth(6)
+        .locator('.name')
+        .evaluate((el: HTMLElement) => {
+          const shown = el.getBoundingClientRect().height;
+          const before = el.style.webkitLineClamp;
+          el.style.webkitLineClamp = 'none';
+          const full = el.getBoundingClientRect().height;
+          el.style.webkitLineClamp = before;
+          return { shown, full };
+        });
+      expect(longName.full, 'nome longo cortado').toBeGreaterThan(longName.shown);
 
       // Uma coluna só: no celular em pé cada app tem a sua linha, da primeira à última.
       await dialog.locator('.body').evaluate((el) => (el.scrollTop = 0));
