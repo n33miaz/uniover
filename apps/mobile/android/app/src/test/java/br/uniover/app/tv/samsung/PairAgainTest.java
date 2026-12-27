@@ -1,0 +1,171 @@
+package br.uniover.app.tv.samsung;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import br.uniover.app.tv.core.MemoryVault;
+import br.uniover.app.tv.core.TvError;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class PairAgainTest {
+
+    private static final String TV = "aa11";
+    private static final String OTHER = "bb22";
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private final MemoryVault vault = new MemoryVault();
+    private final SamsungOptions options = new SamsungOptions();
+    private long now = 1_000;
+    private File file;
+
+    @Before
+    public void setUp() {
+        file = new File(folder.getRoot(), "pair-again");
+        options.silentRestMs = new long[] { 10, 100 };
+        options.silentOpenings = 3;
+    }
+
+    private PairAgain open() {
+        return new PairAgain(file, vault, options, () -> now);
+    }
+
+    /** The rest that starts now ends exactly after {@code millis}. */
+    private void assertRests(PairAgain pairAgain, long millis) {
+        long start = now;
+        now = start + millis - 1;
+        assertTrue(pairAgain.rests(TV));
+        now = start + millis;
+        assertFalse(pairAgain.rests(TV));
+    }
+
+    @Test
+    public void nothingIsListedOrRestingAtFirst() throws Exception {
+        PairAgain pairAgain = open();
+        assertFalse(pairAgain.has(TV));
+        assertFalse(pairAgain.rests(TV));
+        assertFalse(file.exists());
+    }
+
+    @Test
+    public void addedCertificatesSurviveARestart() throws Exception {
+        PairAgain pairAgain = open();
+        pairAgain.add(TV);
+        pairAgain.add(OTHER);
+        PairAgain restarted = open();
+        assertTrue(restarted.has(TV));
+        assertTrue(restarted.has(OTHER));
+    }
+
+    @Test
+    public void removingForgetsOnlyThatCertificateAndItsRest() throws Exception {
+        PairAgain pairAgain = open();
+        pairAgain.add(TV);
+        pairAgain.add(OTHER);
+        pairAgain.silent(TV, false);
+        pairAgain.silent(TV, false);
+        pairAgain.remove(TV);
+        assertFalse(pairAgain.has(TV));
+        assertFalse(pairAgain.rests(TV));
+        PairAgain restarted = open();
+        assertFalse(restarted.has(TV));
+        assertTrue(restarted.has(OTHER));
+    }
+
+    @Test
+    public void addingAKnownOrRemovingAnUnknownCertificateWritesNothing() throws Exception {
+        PairAgain pairAgain = open();
+        pairAgain.remove(TV);
+        assertFalse(file.exists());
+        pairAgain.add(TV);
+        byte[] saved = Files.readAllBytes(file.toPath());
+        pairAgain.add(TV);
+        pairAgain.remove(OTHER);
+        // Every write is sealed with a new IV, so the same bytes mean that there was none.
+        assertArrayEquals(saved, Files.readAllBytes(file.toPath()));
+    }
+
+    @Test
+    public void theRestGrowsAndTheLastOneRepeats() throws Exception {
+        PairAgain pairAgain = open();
+        for (long rest : new long[] { 10, 100, 100, 100 }) {
+            assertFalse(pairAgain.silent(TV, false));
+            assertRests(pairAgain, rest);
+        }
+        assertFalse(pairAgain.rests(OTHER));
+        assertFalse("a TV that is off is never given up", pairAgain.has(TV));
+    }
+
+    @Test
+    public void theLastSilentOpeningOfATvThatIsOnListsIt() throws Exception {
+        PairAgain pairAgain = open();
+        assertFalse(pairAgain.silent(TV, true));
+        assertFalse(pairAgain.silent(TV, false));
+        assertFalse(pairAgain.silent(TV, true));
+        assertFalse(pairAgain.silent(OTHER, true));
+        assertFalse(pairAgain.has(TV));
+        assertTrue(pairAgain.silent(TV, true));
+        assertFalse(pairAgain.rests(TV));
+        assertFalse(pairAgain.has(OTHER));
+        assertTrue(open().has(TV));
+    }
+
+    @Test
+    public void anAcceptedOpeningStartsTheCountAgain() throws Exception {
+        PairAgain pairAgain = open();
+        pairAgain.silent(TV, true);
+        pairAgain.silent(TV, true);
+        pairAgain.accepted(TV);
+        assertFalse(pairAgain.rests(TV));
+        assertFalse(pairAgain.silent(TV, true));
+        assertRests(pairAgain, 10);
+        assertFalse(pairAgain.silent(TV, true));
+        assertTrue(pairAgain.silent(TV, true));
+    }
+
+    @Test
+    public void anAcceptedOpeningDoesNotUnlistACertificate() throws Exception {
+        PairAgain pairAgain = open();
+        pairAgain.add(TV);
+        pairAgain.accepted(TV);
+        assertTrue(pairAgain.has(TV));
+    }
+
+    @Test
+    public void aReadThatFailsIsReportedAndTriedAgain() throws Exception {
+        open().add(TV);
+        PairAgain pairAgain = open();
+        vault.failNext(1);
+        assertEquals(TvError.FAILED, assertThrows(TvError.class, () -> pairAgain.has(TV)).code);
+        assertTrue(pairAgain.has(TV));
+    }
+
+    @Test
+    public void aWriteThatFailsStillCountsUntilTheAppRestarts() throws Exception {
+        PairAgain pairAgain = open();
+        assertFalse(pairAgain.has(TV));
+        vault.failNext(1);
+        pairAgain.add(TV);
+        assertTrue(pairAgain.has(TV));
+        assertFalse(open().has(TV));
+    }
+
+    @Test
+    public void aDamagedFileCountsAsEmpty() throws Exception {
+        Files.write(file.toPath(), new byte[] { 1, 2, 3 });
+        PairAgain pairAgain = open();
+        assertFalse(pairAgain.has(TV));
+        pairAgain.add(TV);
+        assertTrue(open().has(TV));
+    }
+}
