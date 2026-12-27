@@ -123,8 +123,11 @@ public class RokuFamilyTest {
     // --- keeping the device ---------------------------------------------------------------------
 
     @Test
-    public void offersKeysTextAndApps() {
-        assertEquals(Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS), family.features());
+    public void offersKeysTextAppsAndTurningOn() {
+        assertEquals(
+            Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS, Feature.WAKE),
+            family.features()
+        );
     }
 
     @Test

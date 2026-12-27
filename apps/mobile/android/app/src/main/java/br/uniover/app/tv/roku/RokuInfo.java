@@ -17,6 +17,10 @@ final class RokuInfo {
     private static final Set<String> BLOCKED_MODES = Set.of("limited", "disabled");
     /** The modes of a Roku that is a TV with the screen off. */
     private static final Set<String> SCREEN_OFF = Set.of("ready", "displayoff", "poweroff");
+    static final String POWER_ON = "poweron";
+    private static final Pattern MAC = Pattern.compile("([0-9a-f]{2}:){5}[0-9a-f]{2}");
+    /** What a card that is not there says. */
+    private static final Set<String> NO_CARD = Set.of("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff");
     private static final Pattern SERIAL = Pattern.compile("[\\x21-\\x7e]{1,64}");
 
     private final Map<String, String> fields;
@@ -67,13 +71,33 @@ final class RokuInfo {
         return !"false".equals(field("is-tv")) || !answers.contains("false") || answers.contains("true");
     }
 
+    /** Of the card in use. {@code null} when it did not say one, or says that it does not wake by the Wi-Fi it is on. */
+    String mac() {
+        boolean cable = "ethernet".equals(field("network-type"));
+        if (!cable && "false".equals(field("supports-wake-on-wlan"))) {
+            return null;
+        }
+        for (String card : cable ? List.of("ethernet-mac", "wifi-mac") : List.of("wifi-mac", "ethernet-mac")) {
+            String mac = field(card).replace('-', ':');
+            if (MAC.matcher(mac).matches() && !NO_CARD.contains(mac)) {
+                return mac;
+            }
+        }
+        return null;
+    }
+
+    /** {@link #POWER_ON} or another one, in lower case; empty when it did not say. */
+    String mode() {
+        return field("power-mode");
+    }
+
     /** Only of a Roku that is a TV: a player goes on when the TV it is connected to is off. */
     TvLook power() {
-        String mode = field("power-mode");
+        String mode = mode();
         if (!"true".equals(field("is-tv"))) {
             return TvLook.ANSWERS;
         }
-        return "poweron".equals(mode) ? TvLook.ON : SCREEN_OFF.contains(mode) ? TvLook.STANDBY : TvLook.ANSWERS;
+        return POWER_ON.equals(mode) ? TvLook.ON : SCREEN_OFF.contains(mode) ? TvLook.STANDBY : TvLook.ANSWERS;
     }
 
     private String field(String name) {

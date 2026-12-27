@@ -78,7 +78,8 @@ public class RokuLinkTest {
         http = new RokuHttp(dialer, InetAddress.getLoopbackAddress(), options);
         PairedTv tv = new PairedTv("tv-1", "roku", "Sala de Teste", "127.0.0.1", null, Map.of());
         RokuText text = new RokuText(60_000, () -> 0);
-        link = new RokuLink(http, tv, true, 64, text, () -> refused++, listener, null);
+        link = new RokuLink(http, tv, RokuInfo.read(http), options, 64, text, () -> refused++, listener, null);
+        roku.requests.clear();
     }
 
     @After
