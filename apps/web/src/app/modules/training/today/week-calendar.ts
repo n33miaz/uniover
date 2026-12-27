@@ -44,37 +44,31 @@ import {
   type CalendarMonth,
   sundayMonth,
   type Workout,
+  dateAt,
   sundayWeek,
   moveMonth,
 } from './week-calendar-model';
+import {
+  dayLabelText,
+  fullDateText,
+  goalCountText,
+  goalNoteText,
+  monthCountText,
+  monthNameText,
+  remainingText,
+  streakText,
+  weekDayLabelText,
+  weekdays,
+} from './week-calendar-text';
 
 interface PeriodRead {
   readonly key: string;
   readonly workouts: readonly Workout[];
 }
 
-/** A semana começa no domingo. */
-const weekdays = [
-  $localize`:@@training.today.calendar.sun:dom`,
-  $localize`:@@training.today.calendar.mon:seg`,
-  $localize`:@@training.today.calendar.tue:ter`,
-  $localize`:@@training.today.calendar.wed:qua`,
-  $localize`:@@training.today.calendar.thu:qui`,
-  $localize`:@@training.today.calendar.fri:sex`,
-  $localize`:@@training.today.calendar.sat:sáb`,
-];
-
-const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'UTC' });
-const monthName = new Intl.DateTimeFormat('pt-BR', {
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
 /** Quantas semanas para trás a sequência olha; mais que isso só pesa a leitura e a meta de meses atrás já mudou. */
 const STREAK_WEEKS = 12;
 
-const dateAt = (day: CalendarDay) => new Date(Date.UTC(day.year, day.month - 1, day.day));
-const sentenceCase = (value: string) => value.charAt(0).toLocaleUpperCase('pt-BR') + value.slice(1);
 /** Visão compacta da semana (domingo a sábado) e calendário do mês, ambos lidos do banco da conta em uso. */
 @Component({
   selector: 'app-week-calendar',
@@ -152,12 +146,9 @@ export class WeekCalendar {
     () => this.monthWorkouts()?.reduce((sum, workout) => sum + workout.sets, 0) ?? 0,
   );
   protected readonly monthSetsText = computed(() => setsText(this.monthSets()));
-  protected readonly monthCountText = computed(() => {
-    const count = this.monthWorkouts()?.length ?? 0;
-    return count === 1
-      ? $localize`:@@training.today.calendar.month-one:1 treino`
-      : $localize`:@@training.today.calendar.month-many:${count}:count: treinos`;
-  });
+  protected readonly monthCountText = computed(() =>
+    monthCountText(this.monthWorkouts()?.length ?? 0),
+  );
   protected readonly monthVolume = computed(() =>
     formatKg(this.monthWorkouts()?.reduce((sum, workout) => sum + workout.volumeKg, 0) ?? 0),
   );
@@ -167,14 +158,8 @@ export class WeekCalendar {
   protected readonly selectedEntry = computed(
     () => this.monthEntries().find((entry) => entry.dayKey === this.selectedKey()) ?? null,
   );
-  protected readonly monthLabel = computed(() =>
-    sentenceCase(
-      monthName.format(new Date(Date.UTC(this.month().year, this.month().month - 1, 1))),
-    ),
-  );
-  protected readonly selectedLabel = computed(() =>
-    sentenceCase(fullDate.format(new Date(`${this.selectedKey()}T00:00:00Z`))),
-  );
+  protected readonly monthLabel = computed(() => monthNameText(this.month()));
+  protected readonly selectedLabel = computed(() => fullDateText(this.selectedKey()));
   protected readonly paid = computed(
     () => this.weekOffset() === 0 && this.hasWorkout(this.todayKey(), this.weekWorkouts()),
   );
@@ -185,40 +170,14 @@ export class WeekCalendar {
     return weekRangeLabel(days[0].key, days[6].key);
   });
   /** "1 de 3": treinos feitos e a meta da semana; vazio sem meta (o rodapé avisa que ela não foi definida). */
-  protected readonly goalCount = computed(() => {
-    const goal = this.effectiveGoal();
-    const count = this.weekCount();
-    return goal === null
-      ? ''
-      : $localize`:@@training.today.calendar.goal-progress:${count}:count: de ${goal}:goal:`;
-  });
+  protected readonly goalCount = computed(() =>
+    goalCountText(this.effectiveGoal(), this.weekCount()),
+  );
   protected readonly statsReady = computed(() => this.weekWorkouts() !== null);
   protected readonly noGoalLine = $localize`:@@training.today.calendar.goal-none:Sem meta semanal`;
-  protected readonly streakLine = computed(() => {
-    const weeks = this.streak();
-    return weeks === 0
-      ? $localize`:@@training.today.calendar.streak-none:Sem sequência de semanas`
-      : weeks === 1
-        ? $localize`:@@training.today.calendar.streak-one:Sequência de 1 semana`
-        : $localize`:@@training.today.calendar.streak:Sequência de ${weeks}:weeks: semanas`;
-  });
-  protected readonly remainingLine = computed(() => {
-    const remaining = this.remaining();
-    if (remaining === null) return '';
-    return remaining === 0
-      ? $localize`:@@training.today.calendar.goal-complete:Meta da semana concluída`
-      : remaining === 1
-        ? $localize`:@@training.today.calendar.goal-remaining-one:Falta 1 nesta semana`
-        : $localize`:@@training.today.calendar.goal-remaining:Faltam ${remaining}:remaining: nesta semana`;
-  });
-  protected readonly goalNote = computed(() => {
-    const goal = this.effectiveGoal();
-    return goal === null
-      ? $localize`:@@training.today.calendar.goal-none:Sem meta semanal`
-      : goal === 1
-        ? $localize`:@@training.today.calendar.goal-note-one:Meta semanal: 1 treino`
-        : $localize`:@@training.today.calendar.goal-note:Meta semanal: ${goal}:goal: treinos`;
-  });
+  protected readonly streakLine = computed(() => streakText(this.streak()));
+  protected readonly remainingLine = computed(() => remainingText(this.remaining()));
+  protected readonly goalNote = computed(() => goalNoteText(this.effectiveGoal()));
 
   constructor() {
     this.scheduleDayChange(this.zone());
@@ -383,10 +342,7 @@ export class WeekCalendar {
   }
 
   protected dayLabel(day: CalendarDay, workouts: readonly Workout[] | null): string {
-    const date = fullDate.format(dateAt(day));
-    return this.hasWorkout(day.key, workouts)
-      ? $localize`:@@training.today.calendar.day-done:${date}:date:, treino feito`
-      : $localize`:@@training.today.calendar.day-empty:${date}:date:, sem treino`;
+    return dayLabelText(day, this.hasWorkout(day.key, workouts));
   }
 
   protected weekDayLabel(
@@ -394,20 +350,8 @@ export class WeekCalendar {
     index: number,
     workouts: readonly Workout[] | null,
   ): string {
-    const visibleDate = `${this.weekdays[index]} ${day.day}`;
     const count = workouts?.filter((workout) => workout.dayKey === day.key).length ?? 0;
-    const state = this.stateOf(day, workouts);
-    if (state === 'absent')
-      return $localize`:@@training.today.calendar.week-day-absent:${visibleDate}:date:, ausência planejada`;
-    if (state === 'planned')
-      return $localize`:@@training.today.calendar.week-day-planned:${visibleDate}:date:, treino planejado`;
-    if (state === 'rest')
-      return $localize`:@@training.today.calendar.week-day-rest:${visibleDate}:date:, descanso`;
-    return count === 0
-      ? $localize`:@@training.today.calendar.week-day-empty:${visibleDate}:date:, sem treino`
-      : count === 1
-        ? $localize`:@@training.today.calendar.week-day-one:${visibleDate}:date:, 1 treino`
-        : $localize`:@@training.today.calendar.week-day-many:${visibleDate}:date:, ${count}:count: treinos`;
+    return weekDayLabelText(day, index, count, this.stateOf(day, workouts));
   }
 
   /** O resumo reutiliza a página que já edita e apaga séries, sempre a partir do banco local. */
