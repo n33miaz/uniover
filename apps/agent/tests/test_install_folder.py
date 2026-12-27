@@ -13,11 +13,12 @@ import subprocess
 import tempfile
 import zipfile
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
-from .support_install_folders import FOLDER_CASES
+from .support_install_folders import FOLDER_CASES, cloud_folder
 
 INSTALLER = Path(__file__).parents[1] / "tools" / "install-windows.ps1"
 SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
@@ -37,6 +38,7 @@ FUNCTIONS = (
     "Test-BroadAccess",
     "Test-OpenToOthers",
     "Get-InputAncestors",
+    "Test-FolderLink",
     "Assert-ClosedPath",
     "Assert-FreeFolder",
     "New-InstallAcl",
@@ -349,18 +351,14 @@ $folder.SetAccessControl($acl)
 """
 
 
-@pytest.mark.parametrize("kind", ["open", "link"])
+@pytest.mark.parametrize("kind", ["open", "junction", "symbolic"])
 def test_a_folder_below_one_that_others_can_exchange_is_refused(short: Path, kind: str) -> None:
-    above = short / "Programas"
-    above.mkdir()
-    prepare = OPEN_FOLDER
-    if kind == "link":
-        (short / "alvo").mkdir()
-        above.rmdir()
-        prepare = (
-            f"New-Item -ItemType Junction -Path '{above}' -Target '{short / 'alvo'}' | Out-Null"
-        )
-    prepare = prepare.replace("$env:UNIOVER_TEST_PATH", f"'{above}'")
+    above = short / "pai" / "Programas"
+    if kind == "open":
+        above.mkdir(parents=True)
+        prepare = OPEN_FOLDER.replace("$env:UNIOVER_TEST_PATH", f"'{above}'")
+    else:
+        prepare = linked(above, short / "alvo", kind)
     said = refused(short, prepare + ATTEMPT, above / "Nova")
     assert "dentro do seu usuario ou direto na raiz de outro disco" in said
     assert list(above.iterdir()) == []
@@ -543,10 +541,13 @@ def test_the_removal_reads_and_changes_only_a_folder_of_this_account(
     assert f"ficaram em {existing}" in done.stdout
 
 
-def linked(link: Path, target: Path) -> str:
-    """The text that makes `link` a junction to `target`, a folder of this account."""
+def linked(link: Path, target: Path, kind: str = "junction") -> str:
+    """The text that makes `link` a link to `target`, a folder of this account."""
     link.parent.mkdir(parents=True)
     target.mkdir()
+    if kind == "symbolic":
+        link.symlink_to(target, target_is_directory=True)
+        return ""
     return f"New-Item -ItemType Junction -Path '{link}' -Target '{target}' | Out-Null\n"
 
 
@@ -556,9 +557,57 @@ def keeps_its_access_list(short: Path, folder: Path) -> None:
     assert result(out).startswith("False|")
 
 
-def test_a_reinstall_in_a_folder_that_is_a_link_stops_and_changes_nothing(short: Path) -> None:
+@pytest.mark.parametrize(
+    ("kind", "attribute", "link"),
+    [
+        ("plain", False, False),
+        ("cloud", True, False),
+        ("junction", True, True),
+        ("symbolic", True, True),
+        ("missing", None, True),
+    ],
+)
+def test_only_what_puts_another_folder_in_its_place_is_a_link(
+    short: Path, kind: str, attribute: bool | None, link: bool
+) -> None:
+    folder = short / "pai" / "pasta"
+    body = """
+$attribute = 'None'
+try { $attribute = [bool]([IO.File]::GetAttributes($env:UNIOVER_TEST_PATH) -band [IO.FileAttributes]::ReparsePoint) } catch { }
+Out-Result ([string]$attribute + '|' + (Test-FolderLink $env:UNIOVER_TEST_PATH))
+"""
+    if kind in ("junction", "symbolic"):
+        body = linked(folder, short / "alvo", kind) + body
+    elif kind == "plain":
+        folder.mkdir(parents=True)
+    with cloud_folder(folder) if kind == "cloud" else nullcontext():
+        done, out = run(short, body, path=str(folder))
+    assert done.returncode == 0, done.stderr
+    assert result(out) == f"{attribute}|{link}"
+
+
+@pytest.mark.parametrize("reinstall", [False, True], ids=["first", "reinstall"])
+@pytest.mark.parametrize("cloud", ["Nuvem", "Nuvem/UniOver"], ids=["above", "itself"])
+def test_a_cloud_folder_is_accepted_and_closed(short: Path, cloud: str, reinstall: bool) -> None:
+    final = short / "Nuvem" / "UniOver"
+    with cloud_folder(short / cloud):
+        if reinstall:
+            final.mkdir(exist_ok=True)
+            done, out = run(short, "Set-Layout $existingBase\n" + ATTEMPT, existing=final)
+        else:
+            done, out = run(short, ATTEMPT, install_dir=str(final.parent))
+        assert done.returncode == 0, done.stderr
+        assert result(out) == "seguiu"
+        protected_only_for_the_owner(short, final)
+    assert not (final / "logs" / "instalacao.log").exists()
+
+
+@pytest.mark.parametrize("kind", ["junction", "symbolic"])
+def test_a_reinstall_in_a_folder_that_is_a_link_stops_and_changes_nothing(
+    short: Path, kind: str
+) -> None:
     existing, target = short / "Antiga" / "UniOver", short / "alvo"
-    body = linked(existing, target) + "Set-Layout $existingBase\n" + ATTEMPT
+    body = linked(existing, target, kind) + "Set-Layout $existingBase\n" + ATTEMPT
     done, out = run(short, body, existing=existing)
     assert done.returncode == 0, done.stderr
     assert result(out) == OTHER_ACCOUNT
@@ -567,16 +616,18 @@ def test_a_reinstall_in_a_folder_that_is_a_link_stops_and_changes_nothing(short:
     keeps_its_access_list(short, target)
 
 
-def test_a_first_install_in_a_folder_that_is_a_link_changes_nothing(short: Path) -> None:
+@pytest.mark.parametrize("kind", ["junction", "symbolic"])
+def test_a_first_install_in_a_folder_that_is_a_link_changes_nothing(short: Path, kind: str) -> None:
     chosen, target = short / "Escolhida", short / "alvo"
-    said = refused(short, linked(chosen / "UniOver", target) + ATTEMPT, chosen)
+    said = refused(short, linked(chosen / "UniOver", target, kind) + ATTEMPT, chosen)
     assert "Essa pasta e um link" in said
     keeps_its_access_list(short, target)
 
 
-def test_a_reinstall_below_a_link_stops_and_changes_nothing(short: Path) -> None:
+@pytest.mark.parametrize("kind", ["junction", "symbolic"])
+def test_a_reinstall_below_a_link_stops_and_changes_nothing(short: Path, kind: str) -> None:
     above, target = short / "links" / "Antiga", short / "alvo"
-    body = linked(above, target) + "Set-Layout $existingBase\n" + ATTEMPT
+    body = linked(above, target, kind) + "Set-Layout $existingBase\n" + ATTEMPT
     (target / "UniOver").mkdir()
     done, out = run(short, body, existing=above / "UniOver")
     assert done.returncode == 0, done.stderr

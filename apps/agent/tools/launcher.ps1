@@ -179,6 +179,27 @@ function Test-OwnFolder([string]$Path) {
     try { return (Get-FolderAccounts) -contains (Get-OwnerSid $Path) } catch { return $false }
 }
 
+function Test-FolderLink([string]$Path) {
+    # Uma juncao, uma pasta montada ou um link simbolico: poe outra pasta no lugar desta. A pasta de um cliente de nuvem tem o
+    # mesmo atributo, mas so a etiqueta de um link traz o bit 0x20000000 (IsReparseTagNameSurrogate, do Windows). O que nao pode
+    # ser lido conta como link.
+    try {
+        if (-not ([System.IO.File]::GetAttributes($Path) -band [System.IO.FileAttributes]::ReparsePoint)) { return $false }
+        if (-not ('UniOverInstall.FolderTag' -as [type])) {
+            Add-Type -Namespace UniOverInstall -Name FolderTag -ErrorAction Stop -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindFirstFile(string path, byte[] data);
+[DllImport("kernel32.dll")] public static extern bool FindClose(IntPtr handle);
+'@
+        }
+        # WIN32_FIND_DATAW: 592 bytes, com a etiqueta (dwReserved0) no byte 36.
+        $data = New-Object byte[] 592
+        $handle = [UniOverInstall.FolderTag]::FindFirstFile($Path.TrimEnd('\'), $data)
+        if ($handle -eq [IntPtr](-1)) { return $true }
+        [void][UniOverInstall.FolderTag]::FindClose($handle)
+        return [bool]([System.BitConverter]::ToUInt32($data, 36) -band 0x20000000)
+    } catch { return $true }
+}
+
 function Assert-ClosedPath([string]$Path) {
     # Nenhuma pasta acima desta pode ser um link nem ser renomeada, apagada ou reaberta por outra conta: ela poria outra pasta
     # no lugar. De cima para baixo: conferida a de cima, a de baixo ja nao troca. O que nao pode ser lido e recusado.
@@ -194,7 +215,7 @@ function Assert-ClosedPath([string]$Path) {
         $rights = if (Split-Path -Parent $folder) { $SwapRights } else { $SwapRights -band (-bnot 0x10000) }
         $open = $true
         try {
-            $open = ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) -or (Test-OpenToOthers $folder $rights $owners)
+            $open = (Test-FolderLink $folder) -or (Test-OpenToOthers $folder $rights $owners)
         } catch { }
         if ($open) { throw 'Outra conta deste computador pode mexer no caminho dessa pasta. Escolha uma pasta dentro do seu usuario ou direto na raiz de outro disco, como D:\UniOver.' }
     }
@@ -215,13 +236,13 @@ function New-InstallAcl {
 
 function Protect-InstallFolder([string]$Path, [switch]$OnlyOpen) {
     # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
-    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino.
-    foreach ($folder in @($Path) + @(Get-InputAncestors $Path)) {
-        if ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
-    }
+    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino. Com -OnlyOpen (o lancador), uma pasta ja
+    # fechada fica como esta, e uma abaixo de um link e so conferida: a DACL nao e gravada atraves dele.
+    $belowLink = @(Get-InputAncestors $Path | Where-Object { Test-FolderLink $_ }).Count -gt 0
+    if ((Test-FolderLink $Path) -or ($belowLink -and -not $OnlyOpen)) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
     if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
     # OWNER RIGHTS (S-1-3-4) so repete o dono, ja conferido.
-    if ($OnlyOpen -and -not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4'))) { return }
+    if ($OnlyOpen -and (-not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4')) -or $belowLink)) { return }
     (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
 # --- install-windows.ps1: end ---
@@ -687,13 +708,14 @@ Remove-Item -LiteralPath 'Env:UNIOVER_STARTED_BY' -ErrorAction SilentlyContinue
 
 function Assert-ChosenFolder {
     # As regras da reinstalacao (Initialize-InstallFolder, do install-windows.ps1): um link, o dono errado ou o que nao pode ser
-    # lido ou fechado levantam erro. Uma pasta aberta de uma versao antiga e fechada; uma aberta acima dela so vai para o registro.
+    # lido ou fechado levantam erro. Uma pasta aberta de uma versao antiga e fechada. Acima dela, uma aberta ou um link (que a
+    # reinstalacao recusa) so vai para o registro.
     $ErrorActionPreference = 'Stop'
     # Pelo caminho: aberto a partir de um PowerShell 7, o PSModulePath herdado traria o modulo dele e o Get-Acl sumiria.
     Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security')
     Protect-InstallFolder $base -OnlyOpen
     try { Assert-ClosedPath $base }
-    catch { Write-LauncherLog 'uma pasta acima da instalacao esta aberta a outras contas deste computador' }
+    catch { Write-LauncherLog 'uma pasta acima da instalacao e um link ou esta aberta a outras contas deste computador' }
 }
 
 if ($base -ne $anchor) {
