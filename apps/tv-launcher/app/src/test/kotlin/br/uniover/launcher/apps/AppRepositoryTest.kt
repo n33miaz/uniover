@@ -39,25 +39,18 @@ class AppRepositoryTest {
             this.flags = flags
             this.icon = icon
         }
-        val activities = screens.map { (category, label) ->
-            ActivityInfo().apply {
+        shadowOf(pm).installPackage(PackageInfo().apply { packageName = pkg; applicationInfo = appInfo })
+        for ((category, label) in screens) {
+            val screen = ActivityInfo().apply {
                 packageName = pkg
                 name = screenOf(pkg, category)
-                applicationInfo = appInfo
                 nonLocalizedLabel = label
                 this.icon = screenIcon
             }
-        }
-        shadowOf(pm).installPackage(
-            PackageInfo().apply {
-                packageName = pkg
-                applicationInfo = appInfo
-                this.activities = activities.toTypedArray()
-            },
-        )
-        for ((category, _) in screens) {
+            // O installPackage não registra as telas do PackageInfo, e sem registro elas não aceitam filtro.
+            shadowOf(pm).addOrUpdateActivity(screen)
             shadowOf(pm).addIntentFilterForActivity(
-                ComponentName(pkg, screenOf(pkg, category)),
+                ComponentName(pkg, screen.name),
                 IntentFilter(Intent.ACTION_MAIN).apply { addCategory(category) },
             )
         }
