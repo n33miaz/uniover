@@ -51,6 +51,16 @@ test('without the app there is no card and the address goes to Início', async (
   await expect(page.locator('article[data-module="vacuum"]')).toHaveCount(0);
 });
 
+test('the card of Início draws the robot of the page', async ({ context, page }) => {
+  await installFakeVacuum(context);
+  await page.goto('/');
+  const card = page.locator('article[data-module="vacuum"] path.line');
+  const drawing = (await card.getAttribute('d'))!;
+  await page.getByRole('link', { name: 'Aspirador: Abrir controle' }).click();
+  const robot = page.locator('app-vacuum-icon path');
+  expect(await robot.getAttribute('d')).toContain(drawing);
+});
+
 test('from the card of Início to a robot that cleans', async ({ context, page }) => {
   await installFakeVacuum(context);
   await page.goto('/');

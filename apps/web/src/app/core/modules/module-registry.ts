@@ -19,7 +19,7 @@ export type ModuleIconName =
   | 'desktop'
   | 'video';
 /** Every icon of the catalogue: the ones Configurações draws too, and the ones only Início draws. */
-export type ModuleIcon = ModuleIconName | 'climate';
+export type ModuleIcon = ModuleIconName | 'climate' | 'vacuum';
 export type WidgetSize = 'small' | 'wide';
 
 export interface ModuleDefinition {
@@ -71,7 +71,7 @@ function vacuumModule(win: Window | null): ModuleDefinition {
     title: $localize`:@@module.vacuum.title:Aspirador`,
     description: $localize`:@@home.module.vacuum-hint:Limpar, voltar à base e bateria`,
     actionLabel: $localize`:@@module.vacuum.action:Abrir controle`,
-    icon: 'launcher',
+    icon: 'vacuum',
     get status() {
       return win && readUniOverVacuum(win) ? 'available' : 'off';
     },

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { brandGearPath } from '../../core/brand/brand-state';
-import { HomeGlyph } from './home-glyph';
+import { HomeGlyph, moduleGlyph } from './home-glyph';
 
 describe('HomeGlyph gear', () => {
   function paths(): { cls: string | null; d: string | null }[] {
@@ -26,4 +26,14 @@ describe('HomeGlyph gear', () => {
     expect(fill.match(/M/g)?.length).toBe(2);
     expect(fill.trim().endsWith('Z')).toBe(true);
   });
+});
+
+it('draws the robot vacuum in the three layers, the soft one under its own outline', () => {
+  const fixture = TestBed.createComponent(HomeGlyph);
+  fixture.componentRef.setInput('name', moduleGlyph('vacuum'));
+  fixture.detectChanges();
+  const paths = [...(fixture.nativeElement as HTMLElement).querySelectorAll('path')];
+  expect(paths.map((path) => path.getAttribute('class'))).toEqual(['fill', 'line', 'solid']);
+  const [body, line] = paths.map((path) => path.getAttribute('d')!);
+  expect(line.startsWith(`${body} `)).toBe(true);
 });
