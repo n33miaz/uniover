@@ -28,8 +28,6 @@ describe('ClimateDial', () => {
   function render(unit: ClimateUnit) {
     fixture = TestBed.createComponent(ClimateDial);
     fixture.componentRef.setInput('unit', unit);
-    fixture.componentRef.setInput('value', unit.state.target);
-    fixture.componentRef.setInput('fraction', 0.5);
     changed = [];
     previewed = [];
     nudged = [];
@@ -71,7 +69,7 @@ describe('ClimateDial', () => {
 
   it('follows the finger and sends only when it lets go', () => {
     render(makeUnit('sala'));
-    const svg = el.querySelector('svg.ring')!;
+    const svg = el.querySelector('.ring')!;
     svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 200 }) as DOMRect;
     const hit = el.querySelector('.hit')!;
     hit.setPointerCapture = vi.fn();
@@ -93,7 +91,7 @@ describe('ClimateDial', () => {
   it('puts a fan in place of the number in fan mode, with nothing to turn', () => {
     render(makeUnit('sala', { state: { mode: 'fan' } }));
     expect(el.querySelector('.number')).toBeNull();
-    expect(el.querySelector('.blades')).not.toBeNull();
+    expect(el.querySelector('.fan')).not.toBeNull();
     expect(slider()).toBeNull();
     expect(el.querySelector('.hit')).toBeNull();
   });
@@ -106,8 +104,8 @@ describe('ClimateDial', () => {
       expect(number.textContent?.trim()).toBe('24°');
       expect(number.hasAttribute('tabindex')).toBe(false);
       expect(slider()).toBeNull();
-      for (const part of ['.knob', '.hit', '.marks']) expect(el.querySelector(part)).toBeNull();
-      expect(el.querySelector('.blades') !== null).toBe(mode === 'fan');
+      for (const part of ['.knob', '.hit']) expect(el.querySelector(part)).toBeNull();
+      expect(el.querySelector('.fan') !== null).toBe(mode === 'fan');
     },
   );
 
@@ -134,15 +132,47 @@ describe('ClimateDial', () => {
     press('End');
     expect([...changed, ...nudged]).toEqual([]);
     expect(el.querySelector('.hit')).toBeNull();
-    expect(el.querySelector('.air')).toBeNull();
+    expect(el.querySelector('.ring.off')).not.toBeNull();
   });
 
-  it('moves the light with the mode and the wind', () => {
-    render(makeUnit('sala', { state: { mode: 'heat', fan: 'high' } }));
-    const air = el.querySelector('.air')!;
-    expect([air.getAttribute('data-mode'), air.getAttribute('data-wind')]).toEqual([
-      'heat',
-      'high',
-    ]);
+  const turn = () => el.style.getPropertyValue('--turn');
+  it.each([
+    [{ target: 16 }, {}, '0'],
+    [{ target: 23 }, {}, '0.5'],
+    [{ target: 30 }, {}, '1'],
+    [{ target: 40 }, {}, '1'],
+    [{ target: null }, {}, '0'],
+    [{ target: 23, mode: 'fan' as const }, {}, '0'],
+    [{ target: 23 }, NO_LIMITS, '0'],
+    [{ target: 23 }, { min: 23, max: 23 }, '0'],
+  ])('fills the arc up to the degrees, %o %o', (state, can, expected) => {
+    render(makeUnit('sala', { state, can }));
+    expect(turn()).toBe(expected);
+  });
+
+  it('brings a new number in from the side it comes from', () => {
+    render(makeUnit('sala'));
+    const move = () => el.querySelector('.number span')!.getAttribute('data-move');
+    expect(move()).toBeNull();
+    for (const [target, side] of [
+      [24, 'up'],
+      [20, 'down'],
+    ] as const) {
+      fixture.componentRef.setInput('unit', makeUnit('sala', { state: { target } }));
+      fixture.detectChanges();
+      expect(move()).toBe(side);
+    }
+  });
+
+  it('sends the light around the ring again only for another unit', () => {
+    render(makeUnit('sala'));
+    const light = () => el.querySelector('.ui-sweep.sweep');
+    const first = light();
+    fixture.componentRef.setInput('unit', makeUnit('sala', { state: { target: 20 } }));
+    fixture.detectChanges();
+    expect(light()).toBe(first);
+    fixture.componentRef.setInput('unit', makeUnit('quarto'));
+    fixture.detectChanges();
+    expect(light()).not.toBe(first);
   });
 });

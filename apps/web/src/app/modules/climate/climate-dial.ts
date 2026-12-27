@@ -8,6 +8,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { ClimateIcon } from './climate-icon';
 import { degrees, stateLabel } from './climate-labels';
 import {
   baseTarget,
@@ -17,21 +18,11 @@ import {
   type ClimateUnit,
 } from './climate-types';
 
-/** The arc starts at the bottom left (degrees, clockwise from the right) and leaves a quarter open below. */
+/** The arc starts at the bottom left (degrees, clockwise from the right) and leaves a quarter open below; the CSS repeats it. */
 const START = 135;
 const SWEEP = 270;
 const CENTER = 100;
 const RADIUS = 84;
-/** More marks than this would touch each other. */
-const MAX_MARKS = 60;
-
-const onArc = (fraction: number, radius: number) => {
-  const angle = ((START + SWEEP * fraction) * Math.PI) / 180;
-  return [CENTER + radius * Math.cos(angle), CENTER + radius * Math.sin(angle)].map((n) =>
-    n.toFixed(2),
-  );
-};
-
 /** The degrees a finger at `x`,`y` from the center points at; in the gap below, the nearer end. */
 export function valueAt(x: number, y: number, limits: ClimateLimits): number {
   const turned = ((Math.atan2(y, x) * 180) / Math.PI - START + 720) % 360;
@@ -40,97 +31,94 @@ export function valueAt(x: number, y: number, limits: ClimateLimits): number {
   return fitTarget(limits.min + fraction * (limits.max - limits.min), limits);
 }
 
+/** How full the arc of a unit is, from 0 to 1; empty without degrees to show. */
+function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): number {
+  if (state.target === null || (state.power && state.mode === 'fan')) return 0;
+  if (!limits || limits.max <= limits.min) return 0;
+  return Math.min(1, Math.max(0, (state.target - limits.min) / (limits.max - limits.min)));
+}
+
 /**
- * The round dial of a unit: an arc with marks and the degrees inside, turned with the finger or the arrow keys. In fan mode a
- * fan takes the place of the number and there is nothing to turn. A mode without limits shows the number, which nobody can
- * turn, below the fan when it is the fan mode. `value` and `fraction` are what it draws, which between two
- * units is neither one's; the color comes from `--tone`.
+ * The ring of a unit, the twin of the directional ring of the TV: the same border, disc and light on entry. Inside it an arc
+ * and the degrees, turned with the finger or the arrow keys. In fan mode a fan takes the place of the number and there is
+ * nothing to turn. A mode without limits shows the number, which nobody can turn, below the fan when it is the fan mode.
+ * `--turn` is how full the arc is: the two halves of the arc and the knob only rotate by it (`climate-dial.css`).
  */
 @Component({
   selector: 'app-climate-dial',
+  imports: [ClimateIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[style.--turn]': 'fraction()', '[class.held]': 'held() !== null' },
   template: `
-    @if (unit().state.power) {
-      <span
-        class="air"
-        aria-hidden="true"
-        [attr.data-mode]="unit().state.mode"
-        [attr.data-wind]="unit().state.fan"
-        ><i></i
-      ></span>
-    }
-    <svg #ring class="ring" viewBox="0 0 200 200" aria-hidden="true">
-      @if (marks(); as marks) {
-        <path class="marks" [attr.d]="marks" />
+    <div #ring class="ring" [class.off]="!unit().state.power">
+      <!-- Another unit is another light: it goes round once. -->
+      @for (id of [unit().id]; track id) {
+        <span class="rim ui-sweep sweep" aria-hidden="true"></span>
       }
-      <circle class="track" cx="100" cy="100" [attr.r]="radius" pathLength="360" />
-      <circle
-        class="arc"
-        cx="100"
-        cy="100"
-        [attr.r]="radius"
-        pathLength="360"
-        [attr.stroke-dasharray]="dash()"
-        [class.empty]="fraction() === 0"
-      />
-      @if (limits() && !fan()) {
-        <circle class="knob" [attr.cx]="knob()[0]" [attr.cy]="knob()[1]" r="8" />
-      }
-      @if (turns()) {
-        <circle
-          class="hit"
-          cx="100"
-          cy="100"
-          [attr.r]="radius"
-          (pointerdown)="grab($event)"
-          (pointermove)="turn($event)"
-          (pointerup)="release()"
-          (pointercancel)="release()"
-        />
-      }
-    </svg>
-    <div class="inside">
-      @if (fan()) {
-        <svg
-          class="blades"
-          [class.small]="!limits()"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          [attr.data-wind]="unit().state.fan"
-        >
-          <path [attr.d]="blades" />
+      <span class="plate"></span>
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="track" cx="100" cy="100" [attr.r]="radius" pathLength="360" />
+      </svg>
+      @for (half of ['first', 'second']; track half) {
+        <svg class="half" [class]="half" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="arc" cx="100" cy="100" [attr.r]="radius" pathLength="360" />
         </svg>
       }
-      @if (!limits()) {
-        <div class="number">{{ shown() }}</div>
-      } @else if (!fan()) {
-        <div
-          class="number"
-          role="slider"
-          tabindex="0"
-          aria-label="Temperatura"
-          i18n-aria-label="@@climate.dial.label"
-          [attr.aria-valuemin]="unit().can.min"
-          [attr.aria-valuemax]="unit().can.max"
-          [attr.aria-valuenow]="base()"
-          [attr.aria-valuetext]="valueText()"
-          [attr.aria-disabled]="turns() ? null : 'true'"
-          (keydown)="key($event)"
-        >
-          {{ shown() }}
-        </div>
-      }
-      <p class="mode">{{ label() }}</p>
-      <ng-content />
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        @if (limits() && !fan()) {
+          <circle class="start" [attr.cx]="center + radius" cy="100" r="4" />
+          <circle class="knob" [attr.cx]="center + radius" cy="100" r="8" />
+        }
+        @if (turns()) {
+          <circle
+            class="hit"
+            cx="100"
+            cy="100"
+            [attr.r]="radius"
+            (pointerdown)="grab($event)"
+            (pointermove)="turn($event)"
+            (pointerup)="release()"
+            (pointercancel)="release()"
+          />
+        }
+      </svg>
+      <div class="inside">
+        @if (fan()) {
+          <app-climate-icon class="fan" [class.small]="!limits()" [mode]="'fan'" />
+        }
+        @if (!limits()) {
+          <div class="number">
+            @for (text of [shown()]; track text) {
+              <span [attr.data-move]="move()">{{ text }}</span>
+            }
+          </div>
+        } @else if (!fan()) {
+          <div
+            class="number"
+            role="slider"
+            tabindex="0"
+            aria-label="Temperatura"
+            i18n-aria-label="@@climate.dial.label"
+            [attr.aria-valuemin]="unit().can.min"
+            [attr.aria-valuemax]="unit().can.max"
+            [attr.aria-valuenow]="base()"
+            [attr.aria-valuetext]="valueText()"
+            [attr.aria-disabled]="turns() ? null : 'true'"
+            (keydown)="key($event)"
+          >
+            @for (text of [shown()]; track text) {
+              <span [attr.data-move]="move()">{{ text }}</span>
+            }
+          </div>
+        }
+        <p class="mode">{{ label() }}</p>
+      </div>
     </div>
   `,
   styleUrl: './climate-dial.css',
 })
 export class ClimateDial {
   readonly unit = input.required<ClimateUnit>();
-  readonly value = input.required<number | null>();
-  /** How much of the arc is filled, from 0 to 1. */
-  readonly fraction = input.required<number>();
   /** The degrees under a finger that is still turning. */
   readonly previewed = output<number>();
   /** The degrees that were chosen. */
@@ -138,12 +126,25 @@ export class ClimateDial {
   /** An arrow key asks for one degree more or less than what is chosen now. */
   readonly nudged = output<1 | -1>();
 
-  private readonly ring = viewChild.required<ElementRef<SVGElement>>('ring');
+  private readonly ring = viewChild.required<ElementRef<HTMLElement>>('ring');
   protected readonly radius = RADIUS;
-  protected readonly blades =
-    'M12 10.4c-1.6-2.4-1.8-6.9 1-7.4 3-.5 4.3 3.8.8 7.5 M13.6 12c2.4-1.6 6.9-1.8 7.4 1 .5 3-3.8 4.3-7.5.8 M12 13.6c1.6 2.4 1.8 6.9-1 7.4-3 .5-4.3-3.8-.8-7.5 M10.4 12c-2.4 1.6-6.9 1.8-7.4-1-.5-3 3.8-4.3 7.5-.8 M12 10.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z';
+  protected readonly center = CENTER;
   protected readonly label = computed(() => stateLabel(this.unit()));
   protected readonly limits = computed(() => limitsOf(this.unit()));
+  protected readonly fraction = computed(() => fractionOf(this.unit(), this.limits()));
+  /** The number of the ring; a unit that does not tell its target, nor takes one, shows the air of its room. */
+  private readonly value = computed(() => {
+    const { target, current } = this.unit().state;
+    return target ?? (this.limits() ? null : current);
+  });
+  /** The side a new number comes in from: below when it grows, above when it falls. */
+  protected readonly move = linkedSignal<number | null, 'up' | 'down' | null>({
+    source: this.value,
+    computation: (now, before) => {
+      if (now === null || before === undefined || before.source === null) return null;
+      return now > before.source ? 'up' : 'down';
+    },
+  });
   protected readonly shown = computed(() => {
     const value = this.value();
     return value === null ? '--' : `${degrees(value)}°`;
@@ -155,7 +156,7 @@ export class ClimateDial {
     () => this.unit().state.power && !this.fan() && !!this.limits(),
   );
   /** The degrees under the finger, while it holds the dial; none when the dial can no longer turn. */
-  private readonly held = linkedSignal<boolean, number | null>({
+  protected readonly held = linkedSignal<boolean, number | null>({
     source: this.turns,
     computation: () => null,
   });
@@ -169,18 +170,6 @@ export class ClimateDial {
       ? $localize`:@@climate.dial.unknown:Não informada`
       : $localize`:@@climate.dial.value:${degrees(target)}:degrees: graus`;
   });
-  protected readonly dash = computed(() => `${(SWEEP * this.fraction()).toFixed(2)} 360`);
-  protected readonly knob = computed(() => onArc(this.fraction(), RADIUS));
-  protected readonly marks = computed(() => {
-    const limits = this.limits();
-    if (!limits) return '';
-    const count = Math.min(MAX_MARKS, Math.max(1, Math.round(limits.max - limits.min)));
-    return Array.from(
-      { length: count + 1 },
-      (_, i) => `M${onArc(i / count, 66).join(' ')}L${onArc(i / count, 71).join(' ')}`,
-    ).join('');
-  });
-
   protected key(event: KeyboardEvent): void {
     const limits = this.limits();
     if (!limits || !this.turns()) return;

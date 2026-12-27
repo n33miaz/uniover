@@ -1,178 +1,233 @@
-/* One color per mode, only of this screen. The choice of theme follows the palette of styles.css. */
+/*
+ * The box of the TV remote (`tv-page.css`): the height the shell leaves, down to a minimum from which the page scrolls, and
+ * the same gap between the blocks.
+ */
 :host {
-  --climate-cool: #2f6f9f;
-  --climate-heat: #b4532a;
-  --climate-dry: #8a6a12;
-  --climate-fan: #2f7f6b;
-  --climate-auto: var(--a-accent);
+  --ar-min: 500px;
+  display: block;
 }
-@media (prefers-color-scheme: dark) {
-  :host-context(:root:not([data-theme='light'])) {
-    --climate-cool: #7fc0ee;
-    --climate-heat: #f09a70;
-    --climate-dry: #e0bd5c;
-    --climate-fan: #7fd0b8;
-  }
-}
-:host-context(:root[data-theme='dark']) {
-  --climate-cool: #7fc0ee;
-  --climate-heat: #f09a70;
-  --climate-dry: #e0bd5c;
-  --climate-fan: #7fd0b8;
-}
-
 .climate {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 6px;
   width: 100%;
   max-width: var(--col-control);
+  height: max(var(--ar-min), 100dvh - var(--gutter) - var(--module-top) - var(--safe-bottom));
   margin-inline: auto;
+}
+/* The steps to connect are read from the top, and as long as they need. */
+.climate.free {
+  gap: var(--space-4);
+  height: auto;
 }
 p {
   margin: 0;
 }
 
-.left {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
+/* The arrow by the name belongs to the button, which grows to the right only: the name stays in the middle. */
+.title.switcher {
+  --arrow: 0.95rem;
+  width: calc(100% + var(--arrow));
+  min-width: calc(var(--tap) + var(--arrow));
+  margin-right: calc(-1 * var(--arrow));
+  padding-right: calc(var(--arrow) + 2px);
 }
-
-.keys {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
-}
-.round {
+/* The dot in the box of the state button of the TV, with the same nudge towards the power button. */
+.status {
   display: grid;
   place-items: center;
-  width: var(--key);
-  height: var(--key);
-  padding: 0;
-  border: 1px solid var(--a-line);
-  border-radius: 50%;
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font-size: 1.4rem;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.round.power {
-  width: var(--key-lg);
-  height: var(--key-lg);
-  border-color: var(--a-bad);
-  background: var(--a-bad);
-  color: var(--a-on-accent);
+  width: var(--tap);
+  height: var(--tap);
+  padding-left: calc(max(0px, 28px - 2 * var(--head-gap, 11px)) + 2 * var(--head-dot-shift, 0px));
+  box-sizing: border-box;
 }
 
-.modes,
-.winds {
-  display: flex;
-  gap: var(--space-2);
-}
-.choice {
-  --mode-tone: var(--tone);
+.remote {
+  --ring-max: min(100vw - var(--module-left) - var(--module-right) - 4px, 480px);
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+app-loading-frame {
+  position: relative;
+  flex: 1 1 0;
+}
+.wait {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * The TV has one more row of small keys under its ring. Its room stays, while there is some to spare, so the ring is at the
+ * same height in both.
+ */
+.remote:not(.blank)::after {
+  content: '';
+  flex: 0 1000 44px;
+  order: 1;
+}
+.bottom {
+  order: 2;
+}
+/* An open sheet is on the top layer: it takes no gap of the column. */
+app-climate-switch-sheet,
+app-climate-off-sheet {
+  position: absolute;
+}
+/* The room between the header and the ring. What is left over in height goes to the three gaps around the ring, as in the TV. */
+.strip {
+  display: grid;
+  flex: 1 0 48px;
+  align-content: center;
+  justify-items: center;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.blank .strip {
+  flex-grow: 0;
+}
+.notice {
+  --level: var(--a-bad);
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: var(--tap);
-  min-height: var(--tap);
-  padding: var(--space-1);
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--a-line);
+  border-left: 4px solid var(--level);
   border-radius: var(--radius);
   background: var(--a-surface);
   color: var(--a-ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 650;
-  cursor: pointer;
-  touch-action: manipulation;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  text-wrap: balance;
 }
-.modes .choice {
-  min-height: 60px;
+.notice.warn {
+  --level: var(--a-warn);
 }
-.choice[data-mode='cool'] {
-  --mode-tone: var(--climate-cool);
-}
-.choice[data-mode='heat'] {
-  --mode-tone: var(--climate-heat);
-}
-.choice[data-mode='dry'] {
-  --mode-tone: var(--climate-dry);
-}
-.choice[data-mode='fan'] {
-  --mode-tone: var(--climate-fan);
-}
-.choice[data-mode='auto'] {
-  --mode-tone: var(--climate-auto);
-}
-.choice app-climate-icon {
-  color: var(--mode-tone);
-}
-.choice[aria-pressed='true'] {
-  border-color: var(--mode-tone);
-  background: color-mix(in srgb, var(--mode-tone) 14%, var(--a-surface));
-  color: color-mix(in srgb, var(--mode-tone) 60%, var(--a-ink));
-}
-.round:disabled,
-.choice:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.round:focus-visible,
-.choice:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
-@media (hover: hover) {
-  .round:not(.power, :disabled):hover,
-  .choice:not(:disabled):hover {
-    border-color: var(--a-accent);
-  }
+.notice app-tv-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--level);
 }
 
-/* The line keeps its height, so nothing moves when it speaks. */
-.note {
-  min-height: 1.5rem;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  text-align: center;
+.stage {
+  display: grid;
+  flex: 2 1 var(--ring-max);
+  place-items: center;
+  min-height: 176px;
+  container-type: size;
+  /* The rule of the TV: the largest circle that fits, up to a ceiling. */
+  --ring: min(100cqi - 4px, 100cqb, 480px);
 }
-.note .ui-notice {
-  justify-content: center;
+@media (min-width: 640px) {
+  .remote {
+    --ring-max: 360px;
+  }
+  .stage {
+    --ring: min(100cqi - 4px, 100cqb, 360px);
+  }
 }
 
 .empty {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--space-3);
-  padding: var(--space-8) 0;
+  padding: 0 var(--space-6);
   text-align: center;
-  text-wrap: pretty;
+  text-wrap: balance;
+}
+.empty app-climate-icon {
+  --glyph-size: 3.5rem;
+}
+.empty :is(app-climate-icon, p) {
+  color: var(--a-ink2);
+}
+.empty h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 5.4vw, 1.5rem);
+  white-space: nowrap;
 }
 
-.wait {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
-}
-.wait-card {
-  width: 100%;
-  height: 76px;
-}
-.wait-dial {
-  width: min(100%, 272px);
-  aspect-ratio: 1;
+.wait-ring {
+  width: var(--ring);
+  height: var(--ring);
   border-radius: 50%;
 }
-.wait-keys {
-  width: 100%;
-  height: 60px;
+.wait-power {
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 50%;
+}
+.wait-pill {
+  border-radius: 30px;
+}
+.wait-key {
+  width: min(100%, var(--key));
+  height: var(--key);
+  margin: 0 auto 1.1rem;
+  border-radius: 50%;
+}
+.wait-switch {
+  height: 54px;
+  border-radius: var(--radius-pill);
+}
+
+/* Lying down: the ring on the left and the rest on the right, as in the TV. */
+@media (min-aspect-ratio: 6/5) {
+  :host {
+    --ar-min: 420px;
+  }
+  .climate {
+    max-width: 60rem;
+  }
+  .remote:not(.blank) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr auto 1fr;
+    column-gap: var(--space-4);
+  }
+  .remote:not(.blank)::after {
+    content: none;
+  }
+  .remote:not(.blank) .strip {
+    grid-area: 1 / 2;
+    align-content: end;
+    padding-bottom: var(--space-2);
+  }
+  .stage {
+    grid-area: 1 / 1 / 4;
+  }
+  .bottom {
+    grid-area: 2 / 2;
+  }
+}
+@media (min-aspect-ratio: 6/5) and (max-height: 500px) {
+  :host {
+    --ar-min: 300px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice,
+  .left {
+    animation: notice-in var(--dur-base) var(--ease-out);
+  }
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
 }

@@ -24,7 +24,6 @@ const LONGEST = 1440;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-power-window [label]="title" [error]="error()" [busy]="busy()" (closed)="closed.emit()">
-      <h2>{{ title }}</h2>
       <app-power-row
         name="now"
         [fx]="'power'"
@@ -47,13 +46,6 @@ const LONGEST = 1440;
         />
       }
     </app-power-window>
-  `,
-  styles: `
-    h2 {
-      margin: var(--space-1) 0;
-      font-size: var(--fs-title);
-      text-align: center;
-    }
   `,
 })
 export class ClimateOffSheet {

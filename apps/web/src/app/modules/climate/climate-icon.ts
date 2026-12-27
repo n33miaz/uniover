@@ -21,8 +21,8 @@ const PATHS: Record<ClimateMode | 'unit', string> = {
     :host {
       display: inline-flex;
       flex: none;
-      width: 24px;
-      height: 24px;
+      width: var(--glyph-size, 24px);
+      height: var(--glyph-size, 24px);
     }
     svg {
       width: 100%;

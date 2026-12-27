@@ -1,151 +1,226 @@
 <!-- This address opens under the skeleton of Início, which leaves when it finds the mark of Início. -->
-<section class="climate" [style.--tone]="tone()" [attr.data-screen-ready]="'home'">
-  @if (store.connection() === null) {
-    @if (failure(); as text) {
-      <div class="empty">
-        <p class="ui-notice bad" role="alert">{{ text }}</p>
-        <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
-          Tentar de Novo
-        </button>
-      </div>
-    } @else {
-      <app-loading-frame [label]="loading" [reload]="false" (retried)="store.refresh()">
-        <div class="wait">
-          <span appSkeleton class="wait-card"></span>
-          <span appSkeleton class="wait-dial"></span>
-          <span appSkeleton class="wait-keys"></span>
-        </div>
-      </app-loading-frame>
-    }
-  } @else if (connecting()) {
-    <app-climate-connect />
-  } @else {
-    @if (store.connection() === 'busy' && !failure()) {
-      <p class="ui-notice warn" role="alert" i18n="@@climate.busy">
-        A marca recebeu pedidos demais. Espere alguns minutos e tente de novo.
-      </p>
-    }
-    @if (unit(); as unit) {
-      <app-climate-cards [units]="store.units()" [now]="now()" [(position)]="position" />
-      @if (unit.online) {
-        <app-climate-dial
-          [unit]="unit"
-          [value]="blend().value"
-          [fraction]="blend().fraction"
-          (previewed)="store.preview(unit.id, $event)"
-          (changed)="store.setTarget(unit.id, $event)"
-          (nudged)="nudge($event)"
-        >
-          @if (timeLeft(); as left) {
-            <p class="left">{{ left }}</p>
-          }
-        </app-climate-dial>
-        <div class="keys">
-          @if (hasDegrees()) {
-            <button
-              type="button"
-              class="round"
-              aria-label="Menos um grau"
-              i18n-aria-label="@@climate.less"
-              [disabled]="!unit.state.power"
-              (click)="nudge(-1)"
-            >
-              <app-tv-icon name="minus" />
-            </button>
-          }
+<section class="climate" [class.free]="connecting()" [attr.data-screen-ready]="'home'">
+  <header class="head">
+    <div class="lead">
+      <a
+        routerLink="/"
+        class="circle back"
+        appPressFx="back"
+        aria-label="Voltar ao Início"
+        i18n-aria-label="@@climate.header.back"
+      >
+        <app-tv-icon name="arrow-back" />
+      </a>
+    </div>
+    <div class="name" [attr.data-size]="nameSize()">
+      <h1>
+        <!-- With more than one unit the name is the switch; the arrow does not count in its width. -->
+        @if (several()) {
           <button
             type="button"
-            class="round power"
-            [attr.aria-label]="powerLabel()"
-            (click)="power(unit)"
+            class="title switcher"
+            [attr.aria-haspopup]="'dialog'"
+            [attr.aria-label]="switchLabel()"
+            (click)="switching.set(true)"
           >
-            <app-tv-icon name="power" />
+            <span class="label">
+              <span class="title-text">{{ name() }}</span>
+              <app-tv-icon class="chevron" name="down" />
+            </span>
           </button>
-          @if (hasDegrees()) {
-            <button
-              type="button"
-              class="round"
-              aria-label="Mais um grau"
-              i18n-aria-label="@@climate.more"
-              [disabled]="!unit.state.power"
-              (click)="nudge(1)"
-            >
-              <app-tv-icon name="plus" />
-            </button>
+        } @else {
+          <span class="title plain"
+            ><span class="label"
+              ><span class="title-text">{{ name() }}</span></span
+            ></span
+          >
+        }
+      </h1>
+    </div>
+    @if (shown(); as unit) {
+      <div class="actions">
+        <span class="status">
+          <app-status-dot [phase]="phaseOf(unit)" />
+          <span class="ui-visually-hidden">{{ stateLabel(unit) }}</span>
+        </span>
+        <button
+          type="button"
+          class="circle power"
+          appPressFx="power"
+          [attr.aria-label]="powerLabel()"
+          [disabled]="!unit.online"
+          (click)="power(unit)"
+        >
+          <app-tv-icon name="power" />
+          @if (timeLeft()) {
+            <span class="scheduled" aria-hidden="true"><app-tv-icon name="clock" /></span>
+          }
+        </button>
+      </div>
+    } @else if (waiting()) {
+      <div class="actions">
+        <span class="status"><app-status-dot [phase]="'connecting'" /></span>
+        <span appSkeleton class="wait-power"></span>
+      </div>
+    }
+  </header>
+
+  @if (connecting()) {
+    <app-climate-connect />
+  } @else if (waiting()) {
+    <app-loading-frame [label]="loading" [reload]="false" (retried)="store.refresh()">
+      <div class="remote wait">
+        <div class="strip"></div>
+        <div class="stage"><span appSkeleton class="wait-ring"></span></div>
+        <div class="bottom">
+          <span appSkeleton class="wait-pill"></span>
+          <div class="choices">
+            <div class="modes">
+              @for (key of [1, 2, 3, 4, 5]; track key) {
+                <span appSkeleton class="wait-key"></span>
+              }
+            </div>
+            <span appSkeleton class="wait-switch"></span>
+          </div>
+        </div>
+      </div>
+    </app-loading-frame>
+  } @else {
+    <div class="remote" [class.blank]="blank() !== null">
+      @if (unit()) {
+        <!-- The place of the notices, and of the lines that say what the unit does: nothing moves when they come or go. -->
+        <div class="strip">
+          @if (notice(); as notice) {
+            <p class="notice" [class.warn]="notice.warn" role="alert">
+              <app-tv-icon name="info" />
+              <span>{{ notice.text }}</span>
+            </p>
+          }
+          <p role="status" [class.ui-visually-hidden]="notice()">{{ progress() }}</p>
+          @if (timeLeft(); as left) {
+            <p class="left" [class.ui-visually-hidden]="notice()">{{ left }}</p>
           }
         </div>
-        @if (modes().length > 0) {
-          <div class="modes" role="group" aria-label="Modo" i18n-aria-label="@@climate.modes">
-            @for (mode of modes(); track mode.id) {
-              <button
-                type="button"
-                class="choice"
-                [attr.data-mode]="mode.id"
-                [attr.aria-pressed]="unit.state.mode === mode.id"
-                [disabled]="!unit.state.power"
-                (click)="store.change(unit.id, { mode: mode.id })"
-              >
-                <app-climate-icon [mode]="mode.id" />
-                {{ mode.label }}
-              </button>
-            }
-          </div>
-        }
-        @if (winds().length > 0) {
-          <div class="winds" role="group" aria-label="Vento" i18n-aria-label="@@climate.winds">
-            @for (wind of winds(); track wind.id) {
-              <button
-                type="button"
-                class="choice"
-                [attr.aria-label]="wind.name"
-                [attr.aria-pressed]="unit.state.fan === wind.id"
-                [disabled]="!unit.state.power"
-                (click)="store.change(unit.id, { fan: wind.id })"
-              >
-                {{ wind.label }}
-              </button>
-            }
-          </div>
-        }
-      } @else {
-        <div class="empty offline">
-          <p i18n="@@climate.offline">
-            Este ar está sem conexão. Veja se ele está na tomada e se o Wi-Fi da casa funciona.
-          </p>
-          <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
+      }
+      @if (blank(); as blank) {
+        <div class="empty ui-rise">
+          <app-climate-icon [mode]="null" />
+          <h2>{{ blank.title }}</h2>
+          <p [attr.role]="blank.alert ? 'alert' : null">{{ blank.text }}</p>
+          <button
+            type="button"
+            class="ui-btn primary"
+            (click)="store.refresh()"
+            i18n="@@climate.retry"
+          >
             Tentar de Novo
           </button>
+          @if (store.connection() === 'ok' && !unit()) {
+            <button
+              type="button"
+              class="ui-btn"
+              (click)="otherToken.set(true)"
+              i18n="@@climate.other-token"
+            >
+              Usar Outro Token
+            </button>
+          }
+        </div>
+      } @else if (unit(); as unit) {
+        <div class="stage">
+          <app-climate-dial
+            [unit]="unit"
+            (previewed)="store.preview(unit.id, $event)"
+            (changed)="store.setTarget(unit.id, $event)"
+            (nudged)="nudge($event)"
+          />
+        </div>
+        <div class="bottom">
+          @if (hasDegrees()) {
+            <div
+              class="pill"
+              role="group"
+              aria-label="Temperatura"
+              i18n-aria-label="@@climate.pill"
+            >
+              @for (key of steps; track key.icon) {
+                <button
+                  type="button"
+                  class="pill-btn"
+                  [class]="key.icon"
+                  [appPressFx]="key.icon"
+                  [pressHoldMs]="60"
+                  [pressFadeMs]="180"
+                  [attr.aria-label]="key.label"
+                  [disabled]="!unit.state.power"
+                  (appHoldKey)="nudge(key.by)"
+                >
+                  <app-tv-icon [name]="key.icon" />
+                </button>
+              }
+              <span class="scale" aria-hidden="true">{{ '°C' }}</span>
+            </div>
+          }
+          <div class="choices">
+            @if (modes().length > 0) {
+              <div class="modes" role="group" aria-label="Modo" i18n-aria-label="@@climate.modes">
+                @for (mode of modes(); track mode.id) {
+                  <button
+                    type="button"
+                    class="key"
+                    appPressFx
+                    [attr.aria-pressed]="unit.state.mode === mode.id"
+                    [disabled]="!unit.state.power"
+                    (click)="store.change(unit.id, { mode: mode.id })"
+                  >
+                    <span class="disc">
+                      <app-climate-icon [mode]="mode.id" />
+                      <span class="fill"><app-climate-icon [mode]="mode.id" /></span>
+                    </span>
+                    {{ mode.label }}
+                  </button>
+                }
+              </div>
+            }
+            @if (winds().length > 0) {
+              <div
+                class="winds"
+                role="group"
+                aria-label="Vento"
+                i18n-aria-label="@@climate.winds"
+                [class.off]="!unit.state.power"
+                [class.unknown]="wind() < 0"
+                [appSlideSwitch]="wind()"
+                [slideCount]="winds().length"
+                (slidePicked)="store.change(unit.id, { fan: winds()[$event].id })"
+              >
+                @for (wind of winds(); track wind.id) {
+                  <button
+                    type="button"
+                    class="wind"
+                    [attr.aria-label]="wind.name"
+                    [attr.aria-pressed]="unit.state.fan === wind.id"
+                    [disabled]="!unit.state.power"
+                    (click)="store.change(unit.id, { fan: wind.id })"
+                  >
+                    {{ wind.label }}
+                  </button>
+                }
+              </div>
+            }
+          </div>
         </div>
       }
-    } @else {
-      <div class="empty">
-        @if (store.connection() === 'ok') {
-          <p i18n="@@climate.none">
-            Nenhum ar encontrado nessa conta. Só aparece o ar que tem Wi-Fi e já está no aplicativo
-            da marca.
-          </p>
-        }
-        <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
-          Tentar de Novo
-        </button>
-        @if (store.connection() === 'ok') {
-          <button
-            type="button"
-            class="ui-btn"
-            (click)="otherToken.set(true)"
-            i18n="@@climate.other-token"
-          >
-            Usar Outro Token
-          </button>
-        }
-      </div>
-    }
-    <div class="note">
-      <p role="status">{{ progress() }}</p>
-      @if (failure(); as text) {
-        <p class="ui-notice bad" role="alert">{{ text }}</p>
-      }
     </div>
+  }
+  @if (switching() && unit(); as unit) {
+    <app-climate-switch-sheet
+      [units]="store.units()"
+      [current]="unit.id"
+      [now]="now()"
+      (picked)="chosen.set($event)"
+      (closed)="switching.set(false)"
+    />
   }
   @if (turningOff(); as unit) {
     <app-climate-off-sheet [unit]="unit" [now]="now()" (closed)="offSheet.set(null)" />
