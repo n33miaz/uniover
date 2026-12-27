@@ -917,7 +917,7 @@ class PcDirectService:
 
     def _adopt_screen(self, session: _Session) -> None:
         """O canal seguinte autenticou: a tela que esperava passa a ser filha dele, se é do mesmo
-        aparelho e o dono ainda o aprova."""
+        aparelho, assinado pela mesma chave da tela, e o dono ainda o aprova."""
         # O vigia só olha os prazos de tempos em tempos: o que venceu desde então não segue.
         now = self._monotonic()
         self._end_expired_screen(now)
@@ -927,7 +927,13 @@ class PcDirectService:
         if now >= kept.deadline:
             self._end_kept(REASON_DISCONNECTED)
             return
-        if lease is None or SCOPE_PC not in session.scopes or session.device_id != kept.device_id:
+        if (
+            lease is None
+            or SCOPE_PC not in session.scopes
+            or session.device_id != kept.device_id
+            # The offer states the `device_id`; only the proven key says who sent it.
+            or proven_peer(session.offer) != lease.peer_key
+        ):
             self._end_kept(REASON_REPLACED)
             return
         try:
@@ -1020,6 +1026,24 @@ class PcDirectService:
             _log.info("conexão com a API voltou; o canal direto seguiu aberto")
         if reconcile:
             self._begin_reconcile()
+        self._reconcile_screen()
+
+    def _reconcile_screen(self) -> None:
+        """A restarted API may not know the open screen: the owner's approval is checked again,
+        and without an extension within `screen_reconfirm_seconds` the screen ends."""
+        screen, lease, parent = self._screen, self._screen_lease, self._current
+        if screen is None or lease is None or lease.known or parent is None:
+            return
+        try:
+            self._require_approval(
+                parent.device_id, parent.device_name, ApprovalScope.SCREEN, lease.peer_key
+            )
+        except DirectRefused:
+            self._stop_screen(screen[0])
+            self._spawn(self._notify_screen_closed(screen[0], REASON_REVOKED))
+            return
+        limit = self._monotonic() + self._settings.screen_reconfirm_seconds
+        lease.deadline = min(lease.deadline, limit)
 
     def confirm_reconciled(self, session_id: str) -> None:
         """A API reconheceu o canal e o conferiu de novo: ele segue, sem prazo extra."""

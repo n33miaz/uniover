@@ -262,3 +262,35 @@ async def test_the_screen_process_lives_as_long_as_the_control_channel_may(room:
     """O prazo de cada período é do agente; o do processo é só o teto do canal que o segura."""
     lifetime = room.screens[0].offers[0][3]
     assert SCREEN_MAX_LIFETIME_SECONDS < lifetime <= DirectSettings().max_lifetime_seconds
+
+
+async def test_after_the_api_came_back_an_unconfirmed_screen_ends_early(room: Room) -> None:
+    room.lab.service.api_disconnected()
+    room.lab.service.api_reconnected()
+    await room.pass_time(59)
+    assert room.open
+    await room.pass_time(2)
+    await settle()
+
+    assert not room.open
+    assert room.lab.closed == [(_SCREEN, "lifetime")]
+    assert room.lab.service.authenticated
+
+
+async def test_an_extension_after_the_api_came_back_confirms_the_screen(room: Room) -> None:
+    room.lab.service.api_disconnected()
+    room.lab.service.api_reconnected()
+    await room.pass_time(45)
+    assert await room.extend() is None
+    await room.pass_time(80)
+    assert room.open
+
+
+async def test_an_approval_withdrawn_while_the_api_was_away_ends_the_screen(room: Room) -> None:
+    room.lab.service.api_disconnected()
+    room.approvals.decision = DeviceDecision.DENIED
+    room.lab.service.api_reconnected()
+    await settle()
+
+    assert not room.open
+    assert room.lab.closed == [(_SCREEN, "revoked")]

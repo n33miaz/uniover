@@ -52,6 +52,9 @@ class DirectSettings:
     # Depois de reconectar, quanto a API tem para reconhecer o canal que o agente declarou
     # (`pc.rtc.reconcile.v1`); sem a confirmação o canal fecha.
     reconcile_seconds: float = 10.0
+    # How long an open screen lasts after a reconnect without an extension from the API. The app
+    # asks for one every 45 s; a shorter limit would end a healthy screen.
+    screen_reconfirm_seconds: float = 60.0
     # Quanto depois do fim de uma sessão de tela a seguinte, do mesmo canal e aparelho, ainda é a
     # renovação da mesma visualização (e herda o pedido de parar feito no ícone da bandeja). Cobre
     # a troca que o app faz sozinho (a coleta de candidatos e a ida e volta pela API). Depois do
