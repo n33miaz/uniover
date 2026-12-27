@@ -11,11 +11,18 @@ public final class TvStatus {
      * waits for the person). {@code null} when the family has nothing to ask.
      */
     public final String adb;
+    /** How a TV whose power is {@code off} is: {@code standby} or {@code off}; {@code null} for any other. */
+    public final String mode;
 
     TvStatus(boolean reachable, boolean needsPairing, TvState state, String adb) {
+        this(reachable, needsPairing, state, adb, null);
+    }
+
+    TvStatus(boolean reachable, boolean needsPairing, TvState state, String adb, String mode) {
         this.reachable = reachable;
         this.needsPairing = needsPairing;
         this.state = state;
         this.adb = adb;
+        this.mode = mode;
     }
 }

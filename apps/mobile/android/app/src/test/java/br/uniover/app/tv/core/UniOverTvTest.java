@@ -189,6 +189,21 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void tellsAPageHowATvThatIsOffIs() throws Exception {
+        FakeCall states = listen(UniOverTv.STATE_EVENT);
+        TvState off = new TvState("off", null, null);
+        plugin.state("tv", new TvStatus(false, false, off, null, "standby"));
+        plugin.state("tv", new TvStatus(false, false, off, null, "off"));
+        plugin.state("tv", new TvStatus(true, false, new TvState("on", null, null), null, null));
+        idle();
+        for (String mode : new String[] { "standby", "off", null }) {
+            JSObject state = states.answers.poll(5, TimeUnit.SECONDS);
+            assertEquals(mode == null ? "on" : "off", state.getString("power"));
+            assertEquals(mode, state.getString("mode"));
+        }
+    }
+
+    @Test
     public void aListThatCannotBeReadIsAnErrorAndTheNextTryWorks() throws Exception {
         new PairedTvs(new File(folder.getRoot(), "tvs"), vault).put(
             new PairedTv("a", "android", "Sala", "192.168.40.50", null, Map.of())

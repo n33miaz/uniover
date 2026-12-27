@@ -18,6 +18,7 @@ import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvLook;
 import br.uniover.app.tv.core.TvPairing;
 import br.uniover.app.tv.core.TvQuestion;
 import br.uniover.app.tv.core.TvState;
@@ -654,5 +655,52 @@ public class AndroidTvFamilyTest {
     private static List<String> about(String commonName) throws Exception {
         TvCertificate about = TvCertificate.of(FakeAndroidTv.newIdentity(commonName).certificate());
         return List.of(about.name() == null ? "" : about.name(), about.mac() == null ? "" : about.mac());
+    }
+
+    // --- the power, asked beside the session --------------------------------------------------------
+
+    @Test
+    public void aShortSessionTellsThePowerAndPressesNothing() throws Exception {
+        PairedTv paired = pair(family);
+        assertFalse("an open session tells it", family.asksPower());
+        assertEquals(TvLook.ON, family.look(paired));
+        tv.on = false;
+        assertEquals(TvLook.STANDBY, family.look(paired));
+        assertTrue(received().startsWith("pair:"));
+        for (int look = 0; look < 2; look++) {
+            assertTrue(received().startsWith("configure:"));
+            assertTrue(received().startsWith("active:"));
+        }
+        assertTrue(tv.received.isEmpty());
+    }
+
+    @Test
+    public void aTvThatTakesTheConnectionAndDoesNotTellOnlyAnswers() throws Exception {
+        PairedTv paired = pair(family);
+        limits.connectMs = 200;
+        tv.silent = true;
+        assertEquals(TvLook.ANSWERS, family.look(paired));
+    }
+
+    @Test
+    public void aStoppedServiceAnswersAndIsNotStartedByAQuestion() throws Exception {
+        PairedTv paired = pair(family);
+        tv.stopService();
+        limits.restartMs = 0;
+        assertEquals(TvLook.ANSWERS, family.look(paired));
+    }
+
+    @Test
+    public void aTvThatRefusesThePhoneAnswersAndAnotherTvSaysNothing() throws Exception {
+        assertEquals("not paired", TvLook.ANSWERS, family.look(tv.as("x")));
+        PairedTv paired = pair(family);
+        assertEquals(TvLook.NOTHING, family.look(paired.with(PairedTv.CERTIFICATE, "another")));
+        assertEquals(TvLook.NOTHING, family.look(paired.without(PairedTv.CERTIFICATE)));
+    }
+
+    @Test
+    public void nobodyAtTheAddressIsSilence() throws Exception {
+        // The rule of these tests refuses it, so a connection to it ends as one that nobody answered.
+        assertEquals(TvLook.SILENT, family.look(pair(family).withAddress("192.0.2.9")));
     }
 }
