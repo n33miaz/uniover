@@ -14,7 +14,7 @@ import grapheme  # type: ignore[import-untyped]
 
 from uniover_agent.core.net_status import NetProblem
 from uniover_agent.core.pc.devices import clean_name
-from uniover_agent.core.update_report import UPDATING_STALE_AFTER
+from uniover_agent.core.update_report import UPDATING_STALE_AFTER, FailureKind, failure_kind
 
 ConnectionState = Literal["connected", "reconnecting", "error", "updating"]
 TrayState = ConnectionState | Literal["viewing"]
@@ -89,6 +89,15 @@ _PROBLEM_HINT: Final[dict[NetProblem, str]] = {
         "Este PC não está em nenhuma rede. Confira o Wi-Fi ou o cabo e se o roteador está ligado."
     ),
 }
+# A falha da atualização no item "Status": o que houve e o que fazer.
+_UPDATE_FAILURE: Final[dict[FailureKind, str]] = {
+    "no_internet": "a internet deste PC falhou. Confira a conexão.",
+    "disk_full": "falta espaço no disco. Libere pelo menos 1 GB.",
+    "file_blocked": "o Windows ou o antivírus segurou um arquivo. Reinicie o PC.",
+    "server_busy": "o servidor de downloads não atendeu. Não precisa fazer nada.",
+    "unknown": 'falhou; veja o registro em "Ver Registro". Motivo desconhecido.',
+}
+_UPDATE_RUNNING: Final = "A versão atual segue funcionando; nova tentativa automática."
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +112,8 @@ class TrayInputs:
     tv_name: str = "TV"
     update_outcome: str = "not_checked"
     update_checked_at: datetime | None = None
+    # O motivo técnico da última falha: só escolhe a frase, nunca aparece.
+    update_reason: str | None = None
     # Há quanto tempo o agente deu sinal de vida; nulo quando não há como saber.
     heartbeat_age: timedelta | None = None
     # Por que o agente não alcança a API, segundo ele mesmo (nulo quando não se sabe).
@@ -289,8 +300,12 @@ def status_summary(view: TrayView, inputs: TrayInputs, version: str | None) -> s
         lines.append("Tela: um aparelho está vendo")
     if view.hint:
         lines.append(view.hint)
-    if view.attention:
+    if view.attention and view.hint:
+        # O conselho da queda já ocupa o balão, que o Windows corta em 255 caracteres.
         lines.append("Atualização: falhou; veja o registro")
+    elif view.attention:
+        cause = _UPDATE_FAILURE[failure_kind(inputs.update_reason)]
+        lines.append(f"Atualização: {cause} {_UPDATE_RUNNING}")
     elif inputs.update_outcome == "updating":
         lines.append("Atualização: em andamento")
     if version:
