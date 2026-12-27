@@ -19,6 +19,7 @@ import {
   ROUTE_WAIT_MS,
   SLOW_BOOT_MS,
 } from './update-skeleton-constants';
+import { drawingFor } from './update-skeleton-drawing';
 import { ScreenMarkerGate, screenMarkerFor } from './update-skeleton-screen';
 
 export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, STYLES_READY_EVENT };
@@ -827,25 +828,7 @@ export class UpdateSkeleton {
     return openingVariantFor(target ?? this.win?.location.pathname ?? '/');
   });
   /** Variações da mesma casca usam o desenho de base correspondente; o atributo conserva a rota exata para CSS e testes. */
-  protected readonly drawing = computed(() => {
-    const variant = this.variant();
-    if (variant.startsWith('training-')) return 'training';
-    if (
-      variant.startsWith('settings-') ||
-      variant.startsWith('pc-') ||
-      variant.startsWith('shopping') ||
-      variant === 'videos'
-    ) {
-      return 'detail';
-    }
-    if (
-      variant.startsWith('auth-') ||
-      variant === 'invite-shopping' ||
-      variant === 'devices-connect'
-    )
-      return 'plain';
-    return variant;
-  });
+  protected readonly drawing = computed(() => drawingFor(this.variant()));
   protected readonly modules = [1, 2, 3, 4, 5, 6, 7, 8];
   protected readonly cards = [1, 2, 3, 4];
   protected readonly rows = [1, 2, 3, 4];
