@@ -56,7 +56,10 @@ public class MainActivityDeviceTest {
         long end = SystemClock.elapsedRealtime() + PAGE_MS;
         while (!TITLE.equals(title) && SystemClock.elapsedRealtime() < end) {
             SystemClock.sleep(250);
-            title = ask("document.querySelector('h1') ? document.querySelector('h1').textContent : ''");
+            // The heading is there before the script of the page has run.
+            title = ask(
+                "document.readyState === 'complete' && document.querySelector('h1') ? document.querySelector('h1').textContent : ''"
+            );
         }
         assertEquals(TITLE, title);
         // The style and the scripts of the page come from the app too.
