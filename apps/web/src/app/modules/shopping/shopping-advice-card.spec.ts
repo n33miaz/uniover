@@ -166,4 +166,36 @@ describe('ShoppingAdviceCard', () => {
   it('writes the best day the short Brazilian way', () => {
     expect(formatBestDay('2026-11-16')).toBe('segunda, 16/11');
   });
+
+  it.each([
+    ['sem nada', { free: null }],
+    ['em zero', { free: { ...READY.free, freeCents: 0 } }],
+  ])('does not offer the budget when free is %s', async (_label, patch) => {
+    render();
+    await flush({ ...READY, ...patch } as object);
+    expect(text()).not.toContain('Usar como Teto');
+    (fixture.componentInstance as unknown as { use: () => void }).use();
+    expect(used).toEqual([]);
+  });
+
+  it('does not publish an answer that arrives after the card is destroyed', async () => {
+    render();
+    const request = http.expectOne(ADVICE);
+    fixture.destroy();
+    request.flush(READY);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectNone(ADVICE);
+  });
+
+  it('waits while hidden and consults again when shown', async () => {
+    render();
+    await flush({ ...READY, available: false, reason: 'waking', free: null });
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await vi.advanceTimersByTimeAsync(ADVICE_RETRY_MS[0]);
+    http.expectNone(ADVICE);
+    hidden.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flush(READY);
+    expect(text()).toContain('Livre até o salário');
+  });
 });
