@@ -19,8 +19,11 @@ import pytest
 TOOLS = Path(__file__).parents[1] / "tools"
 RULES = TOOLS / "install-rules.ps1"
 CARRIERS = ("install-windows.ps1", "launcher.ps1", "run-agent.ps1", "uninstall-windows.ps1")
+# The scripts of the user that remove a whole folder.
+REMOVERS = ("install-windows.ps1", "run-agent.ps1")
 START = "# --- install-rules.ps1: start ---"
 END = "# --- install-rules.ps1: end ---"
+REMOVAL = tuple(mark.replace(".ps1:", ".ps1 (removal):") for mark in (START, END))
 MAIN = "(script)"
 # The installer runs alone, so it carries the access functions of the elevated step.
 JUDGES = ("install-windows.ps1", "install-presence.ps1")
@@ -241,6 +244,13 @@ def test_every_script_carries_the_same_rules(name: str) -> None:
     assert shared_text(TOOLS / name) == shared_text(RULES), f"copy the rules of {RULES.name}"
 
 
+@pytest.mark.parametrize("name", [*REMOVERS, "uninstall-windows.ps1"])
+def test_every_script_that_removes_a_folder_carries_the_same_removal(name: str) -> None:
+    copy = shared_text(TOOLS / name, *REMOVAL)
+    assert copy == shared_text(RULES, *REMOVAL), f"copy the removal of {RULES.name}"
+    assert not re.search(r"\bRemove-Item\b.*-Recurse\b", (TOOLS / name).read_text("ascii"))
+
+
 def test_the_launcher_checks_a_folder_with_the_text_of_the_installer() -> None:
     marks = [mark.replace(RULES.name, "install-windows.ps1") for mark in (START, END)]
     copies = [shared_text(TOOLS / name, *marks) for name in ("install-windows.ps1", "launcher.ps1")]
@@ -325,11 +335,17 @@ def test_a_task_is_only_changed_after_the_one_search_and_in_the_root_folder(scri
 
 def test_no_script_writes_a_rule_of_its_own() -> None:
     rules = {body.name for body in bodies(RULES.name, RULES.read_text(encoding="ascii"))} - {MAIN}
-    assert {"Test-OwnProcess", "Assert-InsideRoot", "Resolve-InsideRoot"} <= rules
+    removal = {body.name for body in bodies(RULES.name, shared_text(RULES, *REMOVAL))} - {MAIN}
+    assert {"Test-OwnProcess", "Assert-InsideRoot", "Resolve-InsideRoot"} <= rules - removal
+    assert "Remove-OwnedTree" in removal
     for path in TOOLS.glob("*.ps1"):
         names = [body.name for body in bodies(path.name, path.read_text(encoding="utf-8-sig"))]
-        expected = int(path.name in CARRIERS or path == RULES)
-        assert {name: names.count(name) for name in rules} == dict.fromkeys(rules, expected), path
+        carried = rules if path.name in CARRIERS or path == RULES else set()
+        if path.name == "launcher.ps1":
+            carried = rules - removal
+        assert {name: names.count(name) for name in rules} == {
+            name: int(name in carried) for name in rules
+        }, path
 
 
 def test_a_process_is_only_stopped_by_the_rule() -> None:
@@ -460,6 +476,87 @@ Remove-InstallFolder (Join-Path $root 'app\old')
     assert (outside / "venv" / "keep.txt").is_file()
     assert (root / "app").is_dir()
     assert not (root / "app" / "old").exists()
+
+
+@windows_only
+@pytest.mark.parametrize("compiler", ["", "function Add-Type { throw 'blocked' }"])
+@pytest.mark.parametrize("place", ["venv", r"venv\Lib\linked"])
+@pytest.mark.parametrize("name", REMOVERS)
+def test_a_link_leaves_and_what_is_behind_it_stays(
+    tmp_path: Path, name: str, place: str, compiler: str
+) -> None:
+    root, outside = tmp_path / "UniOver", tmp_path / "outside"
+    (outside / "sub").mkdir(parents=True)
+    for kept in (outside / "keep.txt", outside / "sub" / "keep.txt"):
+        kept.write_text("x", encoding="ascii")
+    link = root / "runtime" / place
+    link.parent.mkdir(parents=True)
+    (link.parent / "old.txt").write_text("x", encoding="ascii")
+    body = rf"""
+function Write-InstallLog {{ }}
+function Write-SupLog {{ }}
+{compiler}
+New-Item -ItemType Junction -Path '{link}' -Target '{outside}' | Out-Null
+Remove-InstallFolder (Join-Path $root 'runtime\venv')
+"""
+    assert answers(tmp_path, TOOLS / name, body) == []
+    assert not os.path.lexists(root / "runtime" / "venv")
+    assert (outside / "keep.txt").is_file()
+    assert (outside / "sub" / "keep.txt").is_file()
+
+
+@windows_only
+def test_a_required_removal_that_leaves_something_is_an_error(tmp_path: Path) -> None:
+    app = tmp_path / "UniOver" / "app"
+    app.mkdir(parents=True)
+    for file in ("open.txt", "other.txt"):
+        (app / file).write_text("x", encoding="ascii")
+    body = r"""
+function Write-InstallLog { }
+$open = [System.IO.File]::Open("$root\app\open.txt", 'Open', 'Read', 'None')
+Remove-InstallFolder "$root\app"
+'optional'
+try { Remove-InstallFolder "$root\app" -Required } catch { 'required' }
+$open.Dispose()
+Remove-InstallFolder "$root\app" -Required
+"""
+    assert answers(tmp_path, TOOLS / "install-windows.ps1", body) == ["optional", "required"]
+    assert not app.exists()
+
+
+# Right after the first check of the path, the folder above it becomes a link to another place.
+EXCHANGE = r"""
+function Write-InstallLog { }
+function Write-SupLog { }
+$check = ${function:Assert-InsideRoot}
+$script:exchanged = $false
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    $full = & $check $Path $Root
+    if (-not $script:exchanged) {
+        $script:exchanged = $true
+        try {
+            [System.IO.Directory]::Move("$base\runtime", "$base\moved")
+            New-Item -ItemType Junction -Path "$base\runtime" -Target "$base\..\outside" | Out-Null
+        } catch { }
+    }
+    return $full
+}
+Remove-InstallFolder (Join-Path $base 'runtime\venv')
+$script:exchanged
+"""
+
+
+@windows_only
+@pytest.mark.parametrize("name", REMOVERS)
+def test_a_folder_exchanged_for_a_link_after_the_check_is_not_followed(
+    tmp_path: Path, name: str
+) -> None:
+    outside = tmp_path / "outside" / "venv"
+    for folder in (tmp_path / "UniOver" / "runtime" / "venv", outside / "Lib"):
+        folder.mkdir(parents=True)
+        (folder / "keep.txt").write_text("x", encoding="ascii")
+    assert answers(tmp_path, TOOLS / name, EXCHANGE) == ["True"]
+    assert (outside / "Lib" / "keep.txt").is_file()
 
 
 @windows_only
