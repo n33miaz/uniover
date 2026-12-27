@@ -62,6 +62,11 @@ export const CHUNK_RECOVERY_KEY = 'uniover.update.chunk-recovery';
  */
 export const LAST_RELOAD_KEY = 'uniover.update.last-reload';
 /**
+ * The module scripts of the page that reloaded itself on entry. A page that comes back with the same ones got the stored copy
+ * again (slow network), so that reload does not hold the waiting worker.
+ */
+export const ENTRY_RELOAD_PAGE_KEY = 'uniover.update.entry-reload-page';
+/**
  * Por aba de propósito (não `localStorage`): a troca de uma janela não segura a das outras. Fechar o navegador apaga a marca,
  * mas não abre laço: sem nenhuma janela aberta o worker esperando ativa sozinho, e a abertura a frio já nasce na versão nova.
  */
