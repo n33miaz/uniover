@@ -44,7 +44,7 @@ import { TvHelp } from './ui/tv-help';
 import { TvMenu, TvMenuChoice } from './ui/tv-menu';
 import { TvAddFlow, TvGetApp } from './ui/tv-add-flow';
 import { TvSwitcher } from './ui/tv-switcher';
-import { PowerSheet, showsSleep } from './ui/power-sheet';
+import { PowerSheet } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
 import { TvPickRequest, TvSuggestionRequest } from './ui/shortcut-row';
 import { AppsModal } from './ui/apps-modal';
@@ -59,16 +59,9 @@ import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { TvPanel } from './ui/tv-panel';
 import { TvPageClaims } from './tv-page-claims';
+import { TvPageHeader } from './tv-page-header';
 import { TvPageVolumeKeys } from './tv-page-volume-keys';
 import { TvNoticeLine } from './tv-page.notice';
-
-/**
- * Até quantas letras o nome cabe numa linha no tamanho inteiro (curto) e no médio. A coluna do meio do cabeçalho é a
- * tela menos duas colunas iguais (a da volta e dos três pontos, e a do ponto de estado e do desligar), então o nome vai encolhendo
- * e, se preciso, passa a usar até duas linhas. Os limites só dependem do número de letras, sem medir a tela.
- */
-const TITLE_SHORT_MAX = 6;
-const TITLE_MEDIUM_MAX = 12;
 
 /** The controls whose first tap continues in the installed app; the menu stays out, since the choice to not do it is there. */
 const HANDOVER_CONTROLS =
@@ -232,57 +225,6 @@ export class TvPage {
   protected readonly appOnly = appOnlyText();
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
-  /** Há um desligamento agendado (esperando ou já disparando): o botão de energia ganha o relógio miúdo. */
-  protected readonly scheduled = computed(() => {
-    const active = this.store.powerSchedule();
-    return active !== null && (active.status === 'pending' || active.status === 'dispatching');
-  });
-  /**
-   * Quem só controla a TV (sem a permissão de desligar) também vê o botão de energia, para chegar ao "Apagar a Tela", em
-   * toda TV que tem o Modo Dormir (não a Samsung): sem isso o botão abriria uma folha vazia.
-   */
-  protected readonly sleepOnly = computed(
-    () =>
-      this.access.control() && !this.access.power() && showsSleep(this.store.selectedTv()?.kind),
-  );
-  protected readonly powerLabel = computed(() =>
-    !this.access.power()
-      ? $localize`:@@tv.power.label-sleep:Apagar a tela da TV`
-      : this.scheduled()
-        ? $localize`:@@tv.power.label-scheduled:Desligar a TV, há desligamento agendado`
-        : $localize`:@@tv.power.label:Desligar a TV`,
-  );
-  /**
-   * Quantos botões tem o lado mais cheio do cabeçalho (a volta e os três pontos à esquerda; o ponto de estado e o desligar à
-   * direita): as duas colunas dos lados têm a largura dele, e o nome fica no centro da tela.
-   */
-  protected readonly sideCount = computed(() =>
-    Math.max(
-      1 + (this.hasMenu() ? 1 : 0),
-      (this.access.view() ? 1 : 0) + (this.access.power() ? 1 : 0),
-    ),
-  );
-
-  /** Tamanho do nome no cabeçalho: o CSS escolhe a letra e as linhas por esta classe. */
-  protected readonly titleSize = computed<'short' | 'medium' | 'long'>(() => {
-    const letters = this.prefs.title().length;
-    if (letters <= TITLE_SHORT_MAX) return 'short';
-    return letters <= TITLE_MEDIUM_MAX ? 'medium' : 'long';
-  });
-
-  /** O nome do título falado pelo leitor de tela: o apelido e o que o toque faz. */
-  protected readonly titleLabel = computed(() => {
-    const name = this.prefs.title();
-    return this.store.multiple()
-      ? $localize`:@@tv.header.switch:${name}:name:, trocar de TV`
-      : $localize`:@@tv.header.customize:${name}:name:, personalizar`;
-  });
-  /** Com várias TVs o nome é o seletor (qualquer conta que veja a TV); com uma só, é o atalho para Personalizar (de quem controla). */
-  protected readonly titleAction = computed<'switch' | 'customize' | null>(() => {
-    if (this.store.multiple()) return 'switch';
-    return this.access.control() && !this.noPcEver() ? 'customize' : null;
-  });
-
   /**
    * Com um painel aberto o resultado das ações é dele: é o painel que o fala e que o pede à linha de aviso. O Teclado não
    * cobre o controle, então a tecla que falha com ele aberto segue avisando aqui.
@@ -329,6 +271,20 @@ export class TvPage {
     defaultValue: false,
   });
   protected readonly noPcEver = this.pairedPcMissing.value;
+  private readonly header = new TvPageHeader({
+    store: this.store,
+    prefs: this.prefs,
+    access: this.access,
+    hasMenu: this.hasMenu,
+    noPcEver: this.noPcEver,
+  });
+  protected readonly scheduled = this.header.scheduled;
+  protected readonly sleepOnly = this.header.sleepOnly;
+  protected readonly powerLabel = this.header.powerLabel;
+  protected readonly sideCount = this.header.sideCount;
+  protected readonly titleSize = this.header.titleSize;
+  protected readonly titleLabel = this.header.titleLabel;
+  protected readonly titleAction = this.header.titleAction;
   /** The phone stays on while the controls are in front of the person: not on empty states, guides or the add flow. */
   private readonly wakeLock = new ScreenWakeLock(inject(DOCUMENT));
   private readonly remoteShows = computed(
