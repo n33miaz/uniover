@@ -182,6 +182,26 @@ public sealed class EconomizeClientTests
         (await Client(handler).GetAdviceAsync(null, Ct)).Status.Should().Be(EconomizeFetchStatus.Unavailable);
     }
 
+    [Fact]
+    public async Task Client_timeout_becomes_unavailable_never_an_exception()
+    {
+        using var http = new HttpClient(new TimedOutHandler());
+        var client = new HttpEconomizeClient(
+            http,
+            Microsoft.Extensions.Options.Options.Create(new ShoppingModuleOptions { Economize = Options() }),
+            new EconomizeThrottle(TimeProvider.System));
+
+        var status = (await client.GetTripsAsync(null, 200, Ct)).Status;
+
+        status.Should().Be(EconomizeFetchStatus.Unavailable);
+    }
+
+    private sealed class TimedOutHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(new TaskCanceledException());
+    }
+
     [Theory]
     [InlineData(false, "https://economize.test", Key)]
     [InlineData(true, "https://economize.test", "")]
