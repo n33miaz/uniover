@@ -1138,6 +1138,57 @@ def test_the_elevated_step_reads_what_the_installer_hands_over(
     assert run.calls == ["token:sealed", "requester:True"]
 
 
+def test_the_installer_pipe_names_only_options_that_net_6_has() -> None:
+    """PowerShell 7.2 runs on .NET 6, where naming `FirstPipeInstance` fails the conversion."""
+    source = SCRIPT.with_name("install-windows.ps1").read_text(encoding="utf-8-sig")
+    body = source.partition("function Open-PresencePipe(")[2].partition("\n}\n")[0]
+    calls = [line for line in body.splitlines() if "'Out'" in line]
+    assert len(calls) == 2
+    for call in calls:
+        # One instance at most: both runtimes then ask Windows for the first instance by themselves.
+        assert "'Out', 1, 'Byte', 'Asynchronous', " in call
+
+
+# The installer's pipe, on a name that another server already holds with room for more instances.
+TAKEN_NAME = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
+$kind = [Management.Automation.Language.FunctionDefinitionAst]
+$names = 'Open-PresencePipe', 'Get-FolderAccounts'
+$taken = 'uniover-presence-test-' + [Guid]::NewGuid().ToString('N')
+foreach ($found in $ast.FindAll({ param($n) $n -is $kind -and $names -contains $n.Name }, $true)) {
+    $guid = "'uniover-presence-' + [Guid]::NewGuid().ToString('N')"
+    $text = $found.Extent.Text.Replace($guid, '$taken')
+    . ([scriptblock]::Create($text))
+}
+$other = New-Object System.IO.Pipes.NamedPipeServerStream($taken, 'Out', -1, 'Byte', 'Asynchronous')
+try { [void](Open-PresencePipe (New-Object byte[] 6)); 'created' }
+catch { $_.Exception.GetBaseException().GetType().Name }
+finally { $other.Dispose() }
+"""
+
+
+@pytest.mark.parametrize("version", ["5.1", "7"])
+def test_the_installer_refuses_a_pipe_name_already_taken(tmp_path: Path, version: str) -> None:
+    shell = powershell() if version == "5.1" else shutil.which("pwsh")
+    if shell is None:
+        pytest.skip("PowerShell 7 is not installed")
+    script = tmp_path / "taken-name.ps1"
+    write(script, TAKEN_NAME)
+    environment = {key: value for key, value in os.environ.items() if key != "PSMODULEPATH"}
+    environment["UNIOVER_TEST_INSTALLER"] = str(SCRIPT.with_name("install-windows.ps1"))
+    result = subprocess.run(  # noqa: S603 - a PowerShell of this PC with the text of the test
+        [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=60,
+        check=True,
+    )
+    assert result.stdout.strip() == "UnauthorizedAccessException"
+
+
 @pytest.mark.parametrize("prefix", ["", "\\\\?\\", "\\\\.\\"], ids=["plain", "long", "device"])
 def test_a_file_named_as_the_handoff_survives_and_is_not_read(tmp_path: Path, prefix: str) -> None:
     """The elevated step reaches files that the caller does not: a path never says what to open."""
