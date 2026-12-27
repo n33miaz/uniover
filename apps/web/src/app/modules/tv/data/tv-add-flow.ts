@@ -16,6 +16,7 @@ import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import { TvAddLease } from './tv-add-lease';
+import { PcClaims, PcState, bestPc, pcChoosable, pcState } from './tv-add-pc-choice';
 import {
   ADD_CODE_MS,
   ADD_KIND_ACCEPT,
@@ -197,23 +198,12 @@ export class TvAddFlowState implements OnDestroy {
       void this.store.refreshTvs();
   }
 
-  pcState(pc: AddPc): 'ready' | 'off' | 'taken' | 'no-tv' {
-    const refused = this.refused().has(pc.slug);
-    if (pc.shared) return pc.inUse || refused ? 'taken' : pc.online ? 'ready' : 'off';
-    if (pc.tvId === null) return 'no-tv';
-    const taken = this.taken().has(pc.slug) || refused;
-    if (taken && this.created?.slug !== pc.slug) return 'taken';
-    return pc.online ? 'ready' : 'off';
+  pcState(pc: AddPc): PcState {
+    return pcState(pc, this.pcClaims());
   }
 
-  /**
-   * Todo PC ligado da própria conta pode ser escolhido: o que já tem TV reconecta a TV dele, sem criar outra nem pedir
-   * aceite. Só fica de fora o que a API recusou com uma TV que esta lista não mostra (escolhê-lo de novo daria o mesmo
-   * erro). Um PC compartilhado só serve enquanto não controla TV nenhuma.
-   */
   pcChoosable(pc: AddPc): boolean {
-    if (!pc.online || this.refused().has(pc.slug)) return false;
-    return pc.shared ? !pc.inUse : pc.tvId !== null;
+    return pcChoosable(pc, this.refused());
   }
 
   /** The list was read and nothing in it can connect a TV now: the screen says what works on this device. */
@@ -225,16 +215,12 @@ export class TvAddFlowState implements OnDestroy {
   /** The best way besides the one in use, to offer when that one fails. */
   readonly otherWay = computed(() => this.bestWay(this.pc()));
 
-  /**
-   * This phone, when the app can do it; then an own PC that is on, first one without a TV (it leaves none behind); a PC
-   * shared with the account comes last.
-   */
   private bestWay(except: AddPc | null = null): AddPc | null {
-    const usable = (this.pcs() ?? []).filter(
-      (pc) => pc.slug !== except?.slug && this.pcChoosable(pc),
-    );
-    const own = usable.filter((pc) => !pc.shared);
-    return own.find((pc) => this.pcState(pc) === 'ready') ?? own[0] ?? usable[0] ?? null;
+    return bestPc(this.pcs() ?? [], this.pcClaims(), except);
+  }
+
+  private pcClaims(): PcClaims {
+    return { taken: this.taken(), refused: this.refused(), created: this.created?.slug };
   }
 
   /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
