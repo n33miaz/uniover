@@ -232,4 +232,47 @@ describe('ShoppingPeople', () => {
     await click('Tentar de Novo');
     expect(names('members')).toEqual(['Neemias', 'Raphael']);
   });
+
+  it('shows who has no name instead of a blank space', async () => {
+    api.people.push({ userId: 'sem-nome', name: '', isOwner: false, isMember: true });
+    await render();
+
+    expect(el.textContent).toContain('Pessoa sem nome');
+  });
+
+  it('ignores another tap on the same person while the previous answer has not arrived', async () => {
+    await render();
+    let release!: () => void;
+    const send = api.setMember.bind(api);
+    api.setMember = async (userId: string, member: boolean, id: string) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return send(userId, member, id);
+    };
+    const button = Array.from(el.querySelectorAll('button')).find((candidate) =>
+      candidate.textContent!.replace(/\s+/g, ' ').trim().startsWith('Adicionar: Carla'),
+    );
+    expect(button).toBeDefined();
+    button!.click();
+    button!.click();
+    expect(api.calls).toEqual([]);
+
+    release();
+    await settle();
+
+    expect(api.calls).toHaveLength(1);
+    expect(api.calls[0]!.split(':').slice(0, 2).join(':')).toBe('add:carla');
+    expect(names('members')).toEqual(['Neemias', 'Raphael', 'Carla']);
+  });
+
+  it('says plainly that it failed when the error is neither a refusal nor a network drop', async () => {
+    await render();
+    api.failWith = new Error('algo que não vem da API');
+
+    await click('Adicionar: Carla');
+
+    expect(alert()).toBe('Não deu certo. Tente de novo.');
+    expect(names('members')).toEqual(['Neemias', 'Raphael']);
+  });
 });
