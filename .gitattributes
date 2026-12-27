@@ -11,3 +11,18 @@
 *.ico binary
 *.woff2 binary
 *.pdf binary
+
+# The archive of a commit is what every update downloads: only apps/agent, the tray icon and the license go in.
+# A folder left out hides everything below it, so each level is opened; the last matching line wins.
+/* export-ignore
+/LICENSE -export-ignore
+/apps -export-ignore
+/apps/* export-ignore
+/apps/agent -export-ignore
+/apps/web -export-ignore
+/apps/web/* export-ignore
+/apps/web/public -export-ignore
+/apps/web/public/* export-ignore
+/apps/web/public/icons -export-ignore
+/apps/web/public/icons/* export-ignore
+/apps/web/public/icons/icon-192.png -export-ignore
