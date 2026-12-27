@@ -183,4 +183,195 @@ describe('PhysicalAssessmentEditorPage', () => {
     await harness.fixture.whenStable();
     expect(document.activeElement?.id).toBe('type-0');
   });
+
+  // The route provides its own repository instance, so spies go on the prototype.
+  const repository = PhysicalAssessmentRepository.prototype;
+  afterEach(() => vi.restoreAllMocks());
+
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const image = () => new File([png], 'relatorio.png', { type: 'image/png' });
+
+  function choose(el: HTMLElement, files: File[]) {
+    const input = el.querySelector<HTMLInputElement>('#documents')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: files });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function openNew() {
+    const { harness, el } = await open('/treino/corpo/avaliacoes/nova');
+    const view = { detectChanges: () => harness.detectChanges() };
+    await eventually(view, () => expect(saveButton(el)).toBeDefined());
+    return { el, view };
+  }
+
+  const button = (el: HTMLElement, label: string) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+      (node) => node.textContent?.trim() === label,
+    )!;
+
+  it('removes the chosen measure and leaves the other one', async () => {
+    const { el, view } = await openNew();
+    button(el, 'Adicionar Medida').click();
+    button(el, 'Adicionar Medida').click();
+    view.detectChanges();
+    await eventually(view, () => expect(el.querySelector('#type-1')).not.toBeNull());
+    type(el, '#type-0', 'Peso');
+    type(el, '#type-1', 'Pescoço');
+    view.detectChanges();
+
+    el.querySelector<HTMLButtonElement>('[aria-label="Remover medida 1"]')!.click();
+
+    await eventually(view, () => {
+      expect(el.querySelectorAll('.measure-row')).toHaveLength(1);
+      expect(el.querySelector<HTMLInputElement>('#type-0')?.value).toBe('Pescoço');
+    });
+  });
+
+  it('saves every field of a measure and sums up the filled details on the fold', async () => {
+    const { el, view } = await openNew();
+    const save = vi.spyOn(repository, 'save');
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    button(el, 'Adicionar Medida').click();
+    view.detectChanges();
+    await eventually(view, () => expect(el.querySelector('#type-0')).not.toBeNull());
+    const summary = () => el.querySelector('summary')?.textContent?.trim();
+    expect(summary()).toBe('Mais Detalhes');
+    const select = (selector: string, value: string) => {
+      const node = el.querySelector<HTMLSelectElement>(selector)!;
+      node.value = value;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    type(el, '#type-0', 'Panturrilha');
+    type(el, '#value-0', '39');
+    type(el, '[aria-label="Unidade"]', 'cm');
+    select('#side-0', 'left');
+    select('#kind-0', 'calculated');
+    type(el, '#method-0', 'Fita');
+    type(el, '#source-0', 'Página 2');
+    await eventually(view, () => expect(summary()).toMatch(/.+ · Fita · Página 2$/));
+    saveButton(el).click();
+
+    await eventually(view, () =>
+      expect(el.textContent).toContain('Registro salvo somente neste aparelho.'),
+    );
+    expect(save.mock.calls[0][0].measurements).toEqual([
+      {
+        type: 'calf',
+        reportedValue: '39',
+        unit: 'cm',
+        side: 'left',
+        kind: 'calculated',
+        method: 'Fita',
+        source: 'Página 2',
+      },
+    ]);
+  });
+
+  it('asks for the date and saves nothing when the form is submitted without it', async () => {
+    const { el, view } = await openNew();
+    const save = vi.spyOn(repository, 'save');
+    type(el, '#assessedOn', '');
+
+    el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    await eventually(view, () => expect(el.textContent).toContain('Informe a data da avaliação.'));
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('says the save failed and allows trying again', async () => {
+    const { el, view } = await openNew();
+    vi.spyOn(repository, 'save').mockRejectedValue(new Error('synthetic'));
+    type(el, '#origin', 'Clínica sintética');
+    view.detectChanges();
+
+    saveButton(el).click();
+
+    await eventually(view, () => {
+      expect(el.textContent).toContain('Não foi possível salvar a avaliação neste aparelho.');
+      expect(saveButton(el).disabled).toBe(false);
+    });
+  });
+
+  it('points to the list when the saved record cannot be opened', async () => {
+    const { el, view } = await openNew();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(false);
+    type(el, '#origin', 'Clínica sintética');
+    view.detectChanges();
+
+    saveButton(el).click();
+
+    await eventually(view, () =>
+      expect(el.textContent).toContain('Registro salvo. Abra-o pela lista de avaliações.'),
+    );
+  });
+
+  it('keeps a refused image pending and retries it on the same record', async () => {
+    const { el, view } = await openNew();
+    const save = vi.spyOn(repository, 'save');
+    const add = vi
+      .spyOn(repository, 'addDocument')
+      .mockResolvedValueOnce({ status: 'storage-full' });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    choose(el, [image()]);
+    await eventually(view, () => expect(el.textContent).toContain('Imagens selecionadas.'));
+
+    saveButton(el).click();
+    await eventually(view, () => {
+      expect(el.textContent).toContain('O navegador não tem espaço suficiente');
+      expect(saveButton(el).disabled).toBe(false);
+    });
+    expect(el.textContent).toContain('1 arquivo(s) selecionado(s)');
+    expect(navigate).not.toHaveBeenCalled();
+
+    saveButton(el).click();
+    await eventually(view, () => expect(navigate).toHaveBeenCalledOnce());
+    const { id } = await save.mock.results[0].value;
+    expect(save.mock.calls[1][1]).toBe(id);
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(await TestBed.inject(PhysicalAssessmentRepository).documents(id)).toHaveLength(1);
+  });
+
+  it.each([
+    ['one file over its limit', [13]],
+    ['files over the total limit', [11, 11, 11]],
+  ])('stages nothing for %s', async (_case, megabytes) => {
+    const { el, view } = await openNew();
+    const files = megabytes.map((size) =>
+      Object.defineProperty(image(), 'size', { value: size * 1024 * 1024 }),
+    );
+
+    choose(el, files);
+
+    await eventually(view, () =>
+      expect(el.textContent).toContain('passa do limite de armazenamento'),
+    );
+    expect(el.textContent).not.toContain('arquivo(s) selecionado(s)');
+    expect(saveButton(el).disabled).toBe(true);
+  });
+
+  it('says so when a chosen image cannot be read', async () => {
+    const { el, view } = await openNew();
+    const broken = Object.defineProperty(image(), 'slice', {
+      value: () => {
+        throw new Error('synthetic');
+      },
+    });
+
+    choose(el, [broken]);
+
+    await eventually(view, () =>
+      expect(el.textContent).toContain('Não foi possível salvar este arquivo.'),
+    );
+    expect(saveButton(el).disabled).toBe(true);
+  });
+
+  it('says an assessment that no longer exists was not found', async () => {
+    const { harness, el } = await open('/treino/corpo/avaliacoes/inexistente/editar');
+
+    await eventually({ detectChanges: () => harness.detectChanges() }, () =>
+      expect(el.textContent).toContain('Avaliação Não Encontrada.'),
+    );
+    expect(saveButton(el).disabled).toBe(true);
+  });
 });
