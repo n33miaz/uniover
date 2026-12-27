@@ -1292,7 +1292,7 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
 }
 
 # --- install-presence.ps1: start ---
-function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
     # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
     # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
     $acl = Get-Acl -LiteralPath $Path
@@ -1305,16 +1305,17 @@ function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
         if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
         if ($Owners -contains $rule.IdentityReference.Value) { continue }
         # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
-        if ($rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
+        # Contam com -Capabilities, para as pastas em que so administradores gravam.
+        if (-not $Capabilities -and $rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
         if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
     }
     return $false
 }
 
-function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
     # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners))
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners -Capabilities:$Capabilities))
 }
 
 function Get-InputAncestors([string]$Path) {
@@ -1344,14 +1345,20 @@ function Test-OwnFolder([string]$Path) {
 
 function Test-AdministratorsPath([string]$Path, [string]$Root) {
     # Nada no caminho e um link e, de $Root para baixo, so os Administradores, o SYSTEM e o TrustedInstaller sao donos ou podem
-    # gravar, apagar ou trocar algo. O que falta ou nao pode ser lido e recusado.
+    # gravar, apagar ou trocar algo. Acima dela contam os direitos de Assert-ClosedPath, do install-windows.ps1: criar algo ao
+    # lado (0x2, 0x4, 0x10) nao troca a pasta, e a raiz do disco nao pode ser apagada (0x10000). O que falta ou nao pode ser
+    # lido e recusado.
     $WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
     $owners = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
     try {
         for ($level = $Path; $level; $level = [System.IO.Path]::GetDirectoryName($level)) {
             if ([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+            $rights = $WriteRights
             # `x` so da a conferencia uma pasta abaixo: assim $Root tambem entra nela.
-            if ((Test-InsideRoot (Join-Path $level 'x') $Root) -and (Test-OpenToOthers $level $WriteRights $owners)) { return $false }
+            if (-not (Test-InsideRoot (Join-Path $level 'x') $Root)) {
+                $rights = $WriteRights -band (-bnot $(if ([System.IO.Path]::GetDirectoryName($level)) { 0x16 } else { 0x10016 }))
+            }
+            if (Test-OpenToOthers $level $rights $owners -Capabilities) { return $false }
         }
         return $true
     } catch { return $false }
@@ -1968,8 +1975,10 @@ function New-InstallAcl {
 
 function Protect-InstallFolder([string]$Path) {
     # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
-    # Num link, o dono lido e a DACL gravada seriam os do destino.
-    if ([System.IO.File]::GetAttributes($Path) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link. Escolha outra.' }
+    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino.
+    foreach ($folder in @($Path) + @(Get-InputAncestors $Path)) {
+        if ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
+    }
     if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
     (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
