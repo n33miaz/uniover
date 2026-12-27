@@ -49,6 +49,7 @@ export class MarketServer implements ShoppingTransport {
     if (this.fail) throw new Error('sem rede');
     this.batches.push(operations.map((operation) => `${operation.kind}:${operation.entityId}`));
     return operations.map((operation) => {
+      if (operation.groupId !== this.groupId) return { operationId: operation.id, status: 409 };
       const known = this.applied.get(operation.id);
       if (known) return known;
       const result = { operationId: operation.id, ...this.apply(operation) };

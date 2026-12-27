@@ -79,6 +79,8 @@ describe('ShoppingStore: a batch the server does not take', () => {
       indexedDB: new FakeIDBFactory(),
       IDBKeyRange: FakeIDBKeyRange,
     });
+    // A device that already knows its group: the first write of all asks for it before leaving.
+    await db.meta.put({ key: 'groupId', value: 'group-1' });
     const store = new ShoppingStore(db, server, {
       online: () => online,
       canSend: () => canSend,

@@ -244,6 +244,7 @@ export const API_ROUTES: readonly string[] = [
   'shopping/group/leave',
   'shopping/group/members',
   'shopping/group/members/:id',
+  'shopping/group/open',
   'shopping/group/people',
   'shopping/import/economize',
   'shopping/import/economize/file',

@@ -4,10 +4,14 @@ using UniOver.Modules.Shopping.Domain;
 namespace UniOver.Modules.Shopping.Features;
 
 // Toda escrita leva `operationId`: o UUID que o aparelho deu àquela mutação. Reenviar a mesma operação não a aplica de novo.
+// Each one also takes `groupId`, the group it was made for: it is refused if another list is open. Only who receives no list may leave it out.
 
-internal sealed record MemberRequest(Guid OperationId, bool Deleted = false);
+internal sealed record MemberRequest(Guid OperationId, bool Deleted = false, Guid? GroupId = null);
 
-internal sealed record ProductRequest(Guid OperationId, string? Name, string? Section, string? Unit, string? Size, bool Deleted = false);
+/// <param name="HolderId">Whose list to open, among the ones the account receives; null opens its own.</param>
+internal sealed record OpenListRequest(Guid? HolderId);
+
+internal sealed record ProductRequest(Guid OperationId, string? Name, string? Section, string? Unit, string? Size, bool Deleted = false, Guid? GroupId = null);
 
 /// <param name="Only">
 /// O que a pessoa mudou num item que já existe: <see cref="ChangedFields.Needed"/> mexe só no "precisa" e
@@ -15,13 +19,13 @@ internal sealed record ProductRequest(Guid OperationId, string? Name, string? Se
 /// Sem ele, o item inteiro é gravado.
 /// </param>
 internal sealed record ListItemRequest(
-    Guid OperationId, Guid ProductId, decimal Quantity, string? Note, bool Needed, bool Deleted = false, string? Only = null);
+    Guid OperationId, Guid ProductId, decimal Quantity, string? Note, bool Needed, bool Deleted = false, string? Only = null, Guid? GroupId = null);
 
 /// <param name="FromList">
 /// Falso: a compra começa do zero (nada da lista vira linha nem aparece no mercado). Ausente vale verdadeiro, como antes da
 /// opção existir: uma abertura guardada no aparelho por uma versão anterior segue igual.
 /// </param>
-internal sealed record OpenPurchaseRequest(Guid OperationId, decimal? Budget, bool? FromList = null);
+internal sealed record OpenPurchaseRequest(Guid OperationId, decimal? Budget, bool? FromList = null, Guid? GroupId = null);
 
 /// <param name="Only">
 /// O que a pessoa mudou na linha: <see cref="ChangedFields.Picked"/> (o toque em "peguei"),
@@ -44,7 +48,8 @@ internal sealed record PurchaseItemRequest(
     DateTimeOffset? At = null,
     DateTimeOffset? SentAt = null,
     decimal? RegularPrice = null,
-    string? PromoNote = null);
+    string? PromoNote = null,
+    Guid? GroupId = null);
 
 internal static class ChangedFields
 {
@@ -54,16 +59,18 @@ internal static class ChangedFields
     public const string Quantity = "quantity";
 }
 
-internal sealed record BudgetRequest(Guid OperationId, decimal? Budget);
+internal sealed record BudgetRequest(Guid OperationId, decimal? Budget, Guid? GroupId = null);
 
-internal sealed record ClosePurchaseRequest(Guid OperationId, decimal TotalPaid, string? Store, string? ReceiptKey);
+internal sealed record ClosePurchaseRequest(Guid OperationId, decimal TotalPaid, string? Store, string? ReceiptKey, Guid? GroupId = null);
 
 /// <summary>Uma escrita guardada no aparelho, na forma da rota correspondente: <paramref name="Kind"/> diz qual.</summary>
 /// <param name="Id">O registro que a rota levaria no caminho (o produto, o item, a compra, a pessoa).</param>
 /// <param name="PurchaseId">Só para <see cref="OperationKinds.PurchaseItem"/>: a compra da linha.</param>
 /// <param name="Body">O corpo da rota, sem o <c>operationId</c> (o que vale é o do envelope).</param>
 /// <param name="At">Quando a pessoa fez a mudança, no relógio do aparelho (ver <see cref="PurchaseItemRequest"/>).</param>
-internal sealed record ShoppingOperationRequest(Guid OperationId, string? Kind, Guid Id, Guid? PurchaseId, JsonElement? Body, DateTimeOffset? At = null);
+/// <param name="GroupId">The group the operation was made for, also when it waited without a network.</param>
+internal sealed record ShoppingOperationRequest(
+    Guid OperationId, string? Kind, Guid Id, Guid? PurchaseId, JsonElement? Body, DateTimeOffset? At = null, Guid? GroupId = null);
 
 /// <param name="SentAt">Quando o aparelho enviou o lote, no relógio dele (ver <see cref="PurchaseItemRequest"/>).</param>
 internal sealed record ShoppingOperationsRequest(IReadOnlyList<ShoppingOperationRequest>? Operations, DateTimeOffset? SentAt = null);
@@ -154,6 +161,8 @@ internal static class ChangeTypes
 
 internal static class ShoppingMapping
 {
+    public static GroupResponse ToResponse(this OpenList value) => new(value.GroupId, value.OwnerUserId, value.IsOwner);
+
     public static MemberResponse ToResponse(this ShoppingMember value) =>
         new(value.UserId, value.IsOwner, value.DeletedAt is not null, value.CreatedAt);
 

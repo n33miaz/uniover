@@ -90,6 +90,7 @@ export class ShoppingStore {
   ) {
     this.delivery = new ShoppingDelivery(db, transport, ports, {
       guard: () => this.guard(),
+      nameGroup: () => this.nameGroup(),
       hasNewLines: (batch) => this.hasNewLines(batch),
       pull: () => this.pull(),
       settle: (sending, results) => this.settle(sending, results),
@@ -146,6 +147,7 @@ export class ShoppingStore {
       entityId,
       body,
       createdAt: this.ports.now(),
+      ...(this.groupId ? { groupId: this.groupId } : {}),
       ...(purchaseId ? { purchaseId } : {}),
     };
     // Entra na memória já, e na tela só depois de gravada: um envio em curso que acerte as linhas da fila neste meio
@@ -271,6 +273,21 @@ export class ShoppingStore {
       if (online && (retry?.failed(error) || retry?.silent)) return;
       this.state.set(online ? 'attention' : 'offline');
     }
+  }
+
+  /**
+   * Writes with no group (made before the first read of the feed, or by a version that did not say it) are for the list this
+   * device has: they get its group before the feed can bring another one. A device that has none yet asks which one is open.
+   */
+  private async nameGroup(): Promise<void> {
+    if (this.groupId === null) await this.pull();
+    const groupId = this.groupId!;
+    const named = (operation: PendingOperation): PendingOperation =>
+      operation.groupId ? operation : { ...operation, groupId };
+    await this.db.operations.toCollection().modify((operation, stored) => {
+      stored.value = named(operation);
+    });
+    this.pending = this.pending.map(named);
   }
 
   /** Acerta a fila com a resposta do servidor. Devolve quantas operações ficaram para a próxima tentativa. */
@@ -473,10 +490,14 @@ export class ShoppingStore {
   }
 
   private publish(): void {
-    this.snapshot.set(project(this.server, this.pending));
+    // What waits for another list is not of this one: it stays in the queue until the server answers, out of the screen.
+    const here = this.pending.filter(
+      ({ groupId }) => !groupId || !this.groupId || groupId === this.groupId,
+    );
+    this.snapshot.set(project(this.server, here));
     this.pendingCount.set(this.pending.length);
     this.unconfirmedPurchase.set(
-      this.pending.find((operation) => operation.kind === 'openPurchase')?.entityId ?? null,
+      here.find((operation) => operation.kind === 'openPurchase')?.entityId ?? null,
     );
   }
 }

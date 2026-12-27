@@ -70,7 +70,7 @@ internal static partial class ShoppingPurchaseWrites
 
         var promo = new ShoppingRules.Promo(request.RegularPrice, ShoppingRules.Clean(request.PromoNote));
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, ReplayAsync, cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {

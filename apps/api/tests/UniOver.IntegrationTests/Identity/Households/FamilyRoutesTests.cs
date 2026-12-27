@@ -45,7 +45,8 @@ public sealed class FamilyRoutesTests(PostgresFixture postgres)
             services.AddScoped<IShareableThings>(_ => new FakeThings(Pc));
         },
         database: null,
-        settings);
+        // The list is the example here of a module that offers nothing, so its family switch is off.
+        [("Modules:Shopping:Family", "false"), .. settings]);
 
     private static async Task<(Person Ana, Person Bia)> FamilyAsync(HouseholdKit kit, object? invite = null)
     {

@@ -32,7 +32,7 @@ internal static partial class ShoppingPurchaseWrites
             return ShoppingProblems.Invalid("budget", "O teto não é um valor válido.");
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {
@@ -112,7 +112,7 @@ internal static partial class ShoppingPurchaseWrites
             return ShoppingProblems.Invalid("budget", "O teto não é um valor válido.");
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {
@@ -165,7 +165,7 @@ internal static partial class ShoppingPurchaseWrites
             return ShoppingProblems.Invalid("receiptKey", $"A chave da nota aceita no máximo {ShoppingLimits.ReceiptKey} caracteres.");
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, (groupId, ct) => ReplayPurchaseAsync(db, id, groupId, ct), cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {

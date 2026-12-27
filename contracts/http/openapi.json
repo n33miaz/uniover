@@ -1761,6 +1761,13 @@
               "string"
             ]
           },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "operationId": {
             "format": "uuid",
             "type": "string"
@@ -3148,6 +3155,13 @@
       },
       "ClosePurchaseRequest": {
         "properties": {
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "operationId": {
             "format": "uuid",
             "type": "string"
@@ -5151,6 +5165,13 @@
             "default": false,
             "type": "boolean"
           },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "needed": {
             "type": "boolean"
           },
@@ -5659,6 +5680,13 @@
             "default": false,
             "type": "boolean"
           },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "operationId": {
             "format": "uuid",
             "type": "string"
@@ -5938,6 +5966,21 @@
         ],
         "type": "object"
       },
+      "OpenListRequest": {
+        "properties": {
+          "holderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "holderId"
+        ],
+        "type": "object"
+      },
       "OpenPurchaseRequest": {
         "properties": {
           "budget": {
@@ -5953,6 +5996,13 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "operationId": {
@@ -8193,6 +8243,13 @@
             "default": false,
             "type": "boolean"
           },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -8503,6 +8560,13 @@
           "deleted": {
             "default": false,
             "type": "boolean"
+          },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "only": {
             "type": [
@@ -9871,6 +9935,13 @@
               {
                 "$ref": "#/components/schemas/JsonElement"
               }
+            ]
+          },
+          "groupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "id": {
@@ -26019,6 +26090,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "ShoppingWrites"
+        ]
+      }
+    },
+    "/api/v1/shopping/group/open": {
+      "put": {
+        "parameters": [
+          {
+            "description": "UUID opcional para repetir uma escrita sem repetir seu efeito.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenListRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
                 }
               }
             },

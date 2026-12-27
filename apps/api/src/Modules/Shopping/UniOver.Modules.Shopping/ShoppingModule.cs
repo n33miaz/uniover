@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Shopping.Audit;
 using UniOver.Modules.Shopping.Features;
 using UniOver.Modules.Shopping.Infrastructure;
@@ -33,6 +34,12 @@ public static class ShoppingModule
         services.AddScoped<IIdempotencyGateway<ShoppingDbContext>, ShoppingIdempotencyGateway>();
         services.AddScoped<ShoppingGroupService>();
         services.AddScoped<ShoppingWriter>();
+
+        // A module that does not offer its things receives nothing: with the switch off, not even the permission comes from a family.
+        if (configuration.GetValue($"{ShoppingModuleOptions.SectionName}:{nameof(ShoppingModuleOptions.Family)}", true))
+        {
+            services.AddScoped<IShareableThings, ShoppingThings>();
+        }
 
         // Economize: desligado por padrão, e o cliente confere de novo antes de cada pedido (sem chave, nada sai). Nada
         // roda sozinho: a leitura do conselho e a importação só nascem de um pedido de quem usa o app.

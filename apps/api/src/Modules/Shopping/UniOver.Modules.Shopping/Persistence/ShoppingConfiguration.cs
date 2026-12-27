@@ -7,6 +7,7 @@ namespace UniOver.Modules.Shopping.Persistence;
 internal sealed class ShoppingConfiguration :
     IEntityTypeConfiguration<ShoppingGroup>,
     IEntityTypeConfiguration<ShoppingMember>,
+    IEntityTypeConfiguration<ShoppingOpenList>,
     IEntityTypeConfiguration<Product>,
     IEntityTypeConfiguration<ShoppingListItem>,
     IEntityTypeConfiguration<ShoppingPurchase>,
@@ -35,6 +36,13 @@ internal sealed class ShoppingConfiguration :
 
         // Uma participação ativa por pessoa: é o que faz "o grupo de quem chama" ter uma resposta só.
         builder.HasIndex(x => x.UserId).IsUnique().HasFilter(Alive);
+    }
+
+    public void Configure(EntityTypeBuilder<ShoppingOpenList> builder)
+    {
+        builder.ToTable("open_lists");
+        builder.HasKey(x => x.UserId);
+        builder.Property(x => x.UserId).ValueGeneratedNever();
     }
 
     public void Configure(EntityTypeBuilder<Product> builder)

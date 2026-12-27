@@ -34,11 +34,10 @@ internal static partial class ShoppingWrites
         // tomaria por operação de outro grupo. Por isso a operação já aplicada por esta conta é respondida aqui.
         if (await db.Operations.AsNoTracking().AnyAsync(x => x.Id == request.OperationId && x.ActorUserId == actor, cancellationToken))
         {
-            var now = await groups.GetForUserAsync(actor, cancellationToken);
-            return TypedResults.Ok(new GroupResponse(now.GroupId, now.Group!.OwnerUserId, now.IsOwner));
+            return await groups.GetForUserAsync(actor, cancellationToken) is { } now ? TypedResults.Ok(now.ToResponse()) : ShoppingProblems.NotFound();
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, ReplayAsync, cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken, aboutPeople: true);
 
         Task<IResult> ReplayAsync(Guid groupId, CancellationToken _) =>
             Task.FromResult<IResult>(TypedResults.Ok(new GroupResponse(groupId, actor, true)));
@@ -50,7 +49,13 @@ internal static partial class ShoppingWrites
                 return Reject(ShoppingProblems.Invalid("group", "Quem criou o grupo não pode sair dele."));
             }
 
-            var member = await db.Members.SingleAsync(x => x.GroupId == scope.GroupId && x.UserId == actor && x.DeletedAt == null, ct);
+            var member = await db.Members.SingleOrDefaultAsync(x => x.GroupId == scope.GroupId && x.UserId == actor && x.DeletedAt == null, ct);
+            if (member is null)
+            {
+                // The list of a family is used without being in the group: it is left in the family.
+                return Reject(ShoppingProblems.NotFound());
+            }
+
             var own = await MoveToOwnGroupAsync(db, scope, member, ct);
             return WriteStep.Done(TypedResults.Ok(new GroupResponse(own.Id, actor, true)));
         }
@@ -121,7 +126,7 @@ internal static partial class ShoppingWrites
                 .Select(x => (Guid?)x.GroupId)
                 .SingleOrDefaultAsync(cancellationToken);
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, ReplayAsync, cancellationToken, guestGroup);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken, guestGroup, aboutPeople: true);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {
@@ -156,7 +161,7 @@ internal static partial class ShoppingWrites
                 return WriteStep.Done(TypedResults.Ok(member.ToResponse()));
             }
 
-            if (!await grants.HasAsync(userId, AccessPermissions.ShoppingModule, ct))
+            if (!await grants.HasOwnAsync(userId, AccessPermissions.ShoppingModule, ct))
             {
                 return Reject(ShoppingProblems.Invalid("userId", "A conta não existe ou não tem a permissão do módulo Compras."));
             }

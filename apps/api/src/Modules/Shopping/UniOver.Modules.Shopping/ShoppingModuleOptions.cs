@@ -7,6 +7,12 @@ public sealed class ShoppingModuleOptions
 {
     public const string SectionName = "Modules:Shopping";
 
+    /// <summary>
+    /// The list of a person reaches their family and guests (<c>Modules:Shopping:Family</c>, on by default). Off, the module neither asks
+    /// the family nor offers the list to it, and only <c>shopping.members</c> says who uses which list.
+    /// </summary>
+    public bool Family { get; set; } = true;
+
     public EconomizeOptions Economize { get; set; } = new();
 
     /// <summary>Desligada, a integração não precisa de nada; ligada, endereço e chave têm de estar no formato certo.</summary>
