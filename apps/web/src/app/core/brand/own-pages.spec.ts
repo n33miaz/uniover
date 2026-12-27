@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 const ALLOWED = [
   'src/app/modules/training/credits/credits.data.ts',
   'src/app/modules/training/illustrations/illustration-map.ts',
+  'src/app/modules/training/illustrations/open-art-illustrations.ts',
   'public/conectar/instalador.json',
   'public/conectar/conectar-uniover.cmd',
   'public/instalar/app.json',
