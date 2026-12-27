@@ -11,7 +11,7 @@ public record LocalNetwork(InetAddress address, int prefix, List<InetAddress> ga
         return prefix <= 0 ? 0 : -1 << (32 - Math.min(prefix, 32));
     }
 
-    InetAddress broadcast() {
+    public InetAddress broadcast() {
         return toAddress((toInt(address) & mask()) | ~mask());
     }
 

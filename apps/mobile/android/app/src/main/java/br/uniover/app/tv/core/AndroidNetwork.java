@@ -21,7 +21,7 @@ import java.util.Objects;
  * The Wi-Fi or cable network the phone is on, even when Android uses mobile data for the internet because that network has
  * none. When there are two, the default one of Android comes first.
  */
-final class AndroidNetwork implements NetworkAccess {
+public final class AndroidNetwork implements NetworkAccess {
 
     /** With a VPN over the app there is no local network, even when the VPN would let it through. */
     static final boolean UNDER_VPN = false;
@@ -32,7 +32,7 @@ final class AndroidNetwork implements NetworkAccess {
     /** The network of Android and what the app needs to know about it, read together. */
     private record Home(Network network, LocalNetwork local) {}
 
-    AndroidNetwork(Context context) {
+    public AndroidNetwork(Context context) {
         this(context, UNDER_VPN);
     }
 
@@ -87,6 +87,12 @@ final class AndroidNetwork implements NetworkAccess {
         ) {
             return null;
         }
+        LocalNetwork local = localOf(link);
+        return local == null ? null : new Home(network, local);
+    }
+
+    /** {@code null} without an IPv4 address. */
+    public static LocalNetwork localOf(LinkProperties link) {
         List<InetAddress> gateways = new ArrayList<>();
         for (RouteInfo route : link.getRoutes()) {
             if (route.getGateway() instanceof Inet4Address gateway && !gateway.isAnyLocalAddress()) {
@@ -95,7 +101,7 @@ final class AndroidNetwork implements NetworkAccess {
         }
         for (LinkAddress own : link.getLinkAddresses()) {
             if (own.getAddress() instanceof Inet4Address) {
-                return new Home(network, new LocalNetwork(own.getAddress(), own.getPrefixLength(), gateways));
+                return new LocalNetwork(own.getAddress(), own.getPrefixLength(), gateways);
             }
         }
         return null;

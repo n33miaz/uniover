@@ -229,6 +229,82 @@ it has in `list` when it proved to be a TV this phone paired. Keys, link schemes
 | `tvPairing` | How a pairing without a code ended: `id`, `phase` (`done` or `failed`), `tv`, `error` |
 | `tvFound` | A TV of the `discover` still running, as soon as it is known which one it is: `id`, `family` and `name`, with the `id` of the answer. It comes again, with the same `id`, when the name is only known later. `pairStart` with that `id` ends the search |
 
+## Air conditioner without a PC
+
+`UniOverClimate` (package `climate`) lets the site find, connect and control an air conditioner of the current network from the
+phone, with no app and no account of the maker. No screen of the site uses it yet.
+
+`ClimateFamily` is the interface of one protocol: search, connect, prove, identity, read, apply, forget. There is one family,
+`gree`: JSON messages over UDP 7000, encrypted with a key that the unit gives to who asks for it.
+
+- **Which devices.** The same rule as the TV remote: another device of the private network, never the gateway. An answer from
+  another address is ignored.
+- **Search.** One broadcast. A unit this phone connected comes with its id of `list` when it answers with its key.
+- **Encryption.** AES-ECB, and AES-GCM in newer units. Connecting tries both and keeps the one that the unit answers.
+- **A command goes once.** `apply` reads the unit, sends the whole state and reads it back. Without an answer it is `uncertain`,
+  and nothing sends it again. A unit that does not answer the first reading gets no command; it is searched for once, because
+  its address may have changed.
+- **On the device.** The units and their keys are in an encrypted file, as the paired TVs.
+
+### A unit that is not on the Wi-Fi yet
+
+The person puts the unit in connection mode. `sendWifi` asks Android for the network that the unit makes, Android asks the
+person, and the app sends the unit the name and the password of the Wi-Fi of the home, once. Then the network is given back, in
+every ending, and a search finds the unit.
+
+- **The gateway.** In that network the unit is the gateway. `GreeSetup` allows only that address and only in the network joined
+  for this; `AddressRules` is the same.
+- **The password** goes to the unit and nowhere else: not to an answer, a server, a file or a log. The
+  protocol takes this message as plain JSON, inside the Wi-Fi of the unit.
+- **Android 8 and 9** cannot ask for a network this way. `sendWifi` answers `join_by_hand` and sends nothing: the person joins the
+  network of the unit in the settings. The app does not deliver the Wi-Fi of the home there.
+
+### Methods and codes
+
+| Method | What it does |
+|---|---|
+| `info` | `version`, `families`, `needsPermission` and `joins` (this Android can ask for the network of a unit) |
+| `list` | The connected `units`: `id`, `family`, `name` |
+| `discover` | Searches: `units` with the same fields. It asks for the local network permission, which the page explains first |
+| `connect` | Connects a unit of the search by its `id` and answers the `unit` |
+| `sendWifi` | Gives `name` and `password` of the Wi-Fi of the home to a unit in connection mode |
+| `state` | Reads a unit: `state` and `can` |
+| `apply` | Sends `power`, `mode`, `target` and `fan`, all of them; answers as `state`, with what the unit says after it |
+| `accountHash` | The `hash` of a unit in an `account`, as for a TV |
+| `forget` | Removes the unit from this phone |
+
+`state` has `power`, `mode` (`cool`, `heat`, `dry`, `fan`, `auto`), `target` and `current` in degrees Celsius, and `fan` (`auto`,
+`low`, `medium`, `high`); `null` is what the unit does not tell. `can` has `modes`, `fan`, `min`, `max`, `step` and `offTimer`
+(always `false`). A setting that the unit does not have is an empty list, and `apply` takes no value for it.
+
+Every refusal is a code of `TvError` or `ClimateCodes`, and nothing is logged:
+
+| Code | When |
+|---|---|
+| `cloud_only` | The unit answers the search and gives no key or no state: its firmware takes commands only from the cloud |
+| `not_paired` | The unit is there and its key is another one, as after a reset: connect again |
+| `unreachable` | No answer, and no command was sent |
+| `uncertain` | A command, or the Wi-Fi of the home, was sent and the unit did not confirm it |
+| `join_by_hand`, `join_refused` | Android 8 or 9; the person refused the network of the unit, or none was there in 60 s |
+| `unknown_unit`, `not_found` | An id that is not of `list`; an id that is not of the last searches |
+| `busy`, `rate_limited` | The same thing is still being done; too many searches or attempts |
+| `unsupported`, `invalid`, `failed` | A setting the unit does not have; a value outside the lists; the unit refused |
+| `origin`, `permission`, `no_network`, `hidden`, `cancelled` | As in the TV remote |
+
+The limits are in `ClimateLimits`: 3 s for a search and for the rest before the next, 5 min for the id of a found unit, 2.5 s for
+an answer, 60 s for the network of a unit, and 10 connections or deliveries of the Wi-Fi in 10 min.
+
+### Not proven with a real unit
+
+Everything was tested with a fake unit made from public descriptions of the protocol. A real one has to confirm:
+
+- which models and firmwares answer on the local network; many cloud-only ones do not even answer the search, and then nothing is
+  found;
+- both encryptions, the offset of 40 of the temperature sensor and the units that work in Fahrenheit;
+- the network in connection mode: a name of 8 or 9 letters and digits, the password of the manual, the unit as the gateway, and an
+  answer to the name and the password before it changes to the other network;
+- what a unit that only cools does with `heat`: the protocol does not tell which modes a unit has, so `can` lists all of them.
+
 ## Turning the TV off at a time
 
 `UniOverSchedule` (package `schedule`) turns off a TV this phone paired, at the time chosen in the power sheet of the site,

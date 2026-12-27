@@ -41,7 +41,7 @@ public final class TvRules {
     }
 
     /** As the site checks the id of an account. */
-    static boolean isAccount(String account) {
+    public static boolean isAccount(String account) {
         return account != null && ACCOUNT.matcher(account).matches();
     }
 

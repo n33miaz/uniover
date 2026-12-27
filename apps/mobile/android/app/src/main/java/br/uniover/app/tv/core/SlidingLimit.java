@@ -4,20 +4,20 @@ import java.util.ArrayDeque;
 import java.util.function.LongSupplier;
 
 /** At most {@code max} uses in any window of {@code windowMs}. */
-final class SlidingLimit {
+public final class SlidingLimit {
 
     private final int max;
     private final long windowMs;
     private final LongSupplier clock;
     private final ArrayDeque<Long> uses = new ArrayDeque<>();
 
-    SlidingLimit(int max, long windowMs, LongSupplier clock) {
+    public SlidingLimit(int max, long windowMs, LongSupplier clock) {
         this.max = max;
         this.windowMs = windowMs;
         this.clock = clock;
     }
 
-    synchronized boolean tryUse() {
+    public synchronized boolean tryUse() {
         long now = clock.getAsLong();
         while (!uses.isEmpty() && now - uses.peek() >= windowMs) {
             uses.poll();
