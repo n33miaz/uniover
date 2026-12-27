@@ -656,3 +656,24 @@ def test_one_opaque_id_from_two_kinds_at_one_address_is_a_single_tv(
 ) -> None:
     monkeypatch.setattr("uniover_agent.adapters.tv_nearby._ID_LENGTH", 0)
     assert ambiguous_ids([BARE, DiscoveredTv(BARE.host, "samsung", ("duid-x",))]) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("hosts", "controlled"),
+    [
+        # Another device repeats the identifier of the TV at the configured address.
+        ((CURRENT.host, "192.168.0.66"), [True, False]),
+        # Both answer elsewhere: which one is ours is a guess.
+        (("192.168.0.65", "192.168.0.66"), [False, False]),
+    ],
+)
+async def test_only_one_of_two_tvs_with_the_same_identifier_can_be_the_controlled_one(
+    hosts: tuple[str, str], controlled: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scan() -> list[DiscoveredTv]:
+        return [DiscoveredTv(host, "samsung", ("duid-sala",), "Sala") for host in hosts]
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+    found = await build_finder(CURRENT.host, TvKnown("duid-sala", None), networks=list)()
+
+    assert [tv.controlled for tv in found] == controlled

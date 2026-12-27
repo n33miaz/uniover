@@ -58,6 +58,8 @@ class _SamsungTvWs(SamsungChannel):
             SamsungSocket,
             sslopt=sslopt,
             connection="Connection: Upgrade",
+            # Rede local: o proxy das variáveis do ambiente não chega à TV.
+            http_no_proxy=[self.host],
             **checked,
         )
         if self._abandoned:

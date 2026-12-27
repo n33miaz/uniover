@@ -1,7 +1,6 @@
 """Reencontro da TV na rede quando o IP dela muda (o roteador reparte os endereços de novo).
 
-A procura anda do mais barato para o mais caro e, quando já conhece a identidade, para na primeira
-TV confirmada:
+A procura anda do mais barato para o mais caro e para na primeira etapa que confirma uma TV:
 
 1. **Tabela ARP**: o MAC da TV (que o agente guardou) mapeia direto para o IP atual. Não manda
    nada à rede: só lê o que o Windows já sabe.
@@ -29,6 +28,9 @@ protocolo e o que se guardou é o da placa que o ARP viu (a do cabo); no Wi-Fi e
 TV com o certificado já pareado completa a sessão, então nenhum aparelho qualquer é adotado, e o
 MAC novo passa a ser o guardado. O núcleo não sabe fazer rede: tudo vem por injeção, e os testes
 andam o tempo à mão.
+
+Cada etapa confere todos os seus candidatos antes de adotar um. Se mais de um endereço passa por
+nossa TV, a sessão com o certificado desempata; sem desempate, nenhum é adotado.
 """
 
 import asyncio
@@ -132,6 +134,15 @@ class TvKnown:
 
 
 @dataclass(frozen=True, slots=True)
+class _Match:
+    """Um candidato que passou por nossa TV; `certified`: quem o confirmou foi o certificado."""
+
+    host: str
+    identity: TvIdentity | None
+    certified: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Located:
     host: str
     mac: str | None
@@ -211,6 +222,8 @@ class TvLocator:
         self._empty_sweeps: dict[frozenset[str], tuple[int, float]] = {}
         # A tabela ARP ainda mostra a TV no endereço de sempre (a última procura concluiu isso).
         self._at_same_place = False
+        # Mais de um endereço passou por nossa TV: nenhuma etapa seguinte decide nesta procura.
+        self._unclear = False
         # A última `find` rodou alguma etapa cara (SSDP, mDNS ou varredura)?
         self.searched = False
 
@@ -237,6 +250,7 @@ class TvLocator:
         procura lenta, ou a TV dormindo no mesmo lugar).
         """
         self._schedule.ran_expensive_stage = False
+        self._unclear = False
         found = await self._find(current_host)
         self.searched = self._schedule.ran_expensive_stage
         return found
@@ -249,6 +263,8 @@ class TvLocator:
         if found is not None or self._at_same_place:
             self._schedule.empty_searches = 0
             return found
+        if self._unclear:
+            return None
         if self._searching_slowly():
             # Só a escuta do mDNS, que não toca a TV: a TV que voltou numa rede onde o PC já estava
             # não espera a meia hora da procura lenta.
@@ -257,11 +273,10 @@ class TvLocator:
                 self._schedule.empty_searches = 0
             return found
         self._schedule.ran_expensive_stage = False
-        found = await self._by_ssdp(current_host)
-        if found is None:
-            found = await self._by_mdns(current_host)
-        if found is None:
-            found = await self._by_sweep(current_host)
+        for stage in (self._by_ssdp, self._by_mdns, self._by_sweep):
+            found = await stage(current_host)
+            if found is not None or self._unclear:
+                break
         self._note_search(found is not None)
         return found
 
@@ -302,6 +317,7 @@ class TvLocator:
             # velha do ARP, com a porta muda, não prova nada: a busca segue.
             self._at_same_place = True
             return None
+        matches: list[_Match] = []
         unconfirmed: list[str] = []
         for host in dict.fromkeys(addresses):
             if host == current_host:
@@ -312,9 +328,11 @@ class TvLocator:
                 continue
             identity = await self._identify(host)
             if identity is not None and self.known.matches(identity):
-                return self._found(host, identity, "arp")
-            if identity is None:
+                matches.append(_Match(host, identity))
+            elif identity is None:
                 unconfirmed.append(host)
+        if matches:
+            return await self._choose(matches, "arp")
         if len(unconfirmed) == 1:
             # O MAC é único no mundo e a porta da TV atende; só o REST não respondeu. Aceita.
             _log.info("TV achada pelo MAC na tabela ARP, sem confirmar pelo REST")
@@ -353,13 +371,7 @@ class TvLocator:
             candidates = await self._ssdp()
         except OSError:
             return None
-        for host in list(dict.fromkeys(candidates))[:MAX_SSDP_CANDIDATES]:
-            if host == current_host:
-                continue
-            located = await self._confirm(host, await self._identify(host), "ssdp")
-            if located is not None:
-                return located
-        return None
+        return await self._among(candidates, current_host, "ssdp")
 
     # --- 3. mDNS -----------------------------------------------------------------------------
 
@@ -376,13 +388,17 @@ class TvLocator:
             candidates = await self._mdns()
         except OSError:
             return None
+        return await self._among(candidates, current_host, "mdns")
+
+    async def _among(self, candidates: list[str], current_host: str, via: str) -> Located | None:
+        matches: list[_Match] = []
         for host in list(dict.fromkeys(candidates))[:MAX_SSDP_CANDIDATES]:
             if host == current_host:
                 continue
-            located = await self._confirm(host, await self._identify(host), "mdns")
-            if located is not None:
-                return located
-        return None
+            match = await self._match(host, await self._identify(host))
+            if match is not None:
+                matches.append(match)
+        return await self._choose(matches, via)
 
     # --- 4. varredura limitada -----------------------------------------------------------------
 
@@ -401,26 +417,22 @@ class TvLocator:
         self._schedule.sweeps += 1
         # Listar as placas do PC é leitura do sistema: fora do laço de eventos.
         listed = await asyncio.to_thread(self._hosts)
-        hosts = [host for host in listed if host != current_host]
+        hosts = [host for host in dict.fromkeys(listed) if host != current_host]
         queue: asyncio.Queue[str] = asyncio.Queue()
         for host in hosts:
             queue.put_nowait(host)
-        result: list[Located] = []
-        stop = asyncio.Event()
+        result: list[_Match] = []
         needs_unique = not self.known.can_identify
 
         async def worker() -> None:
-            while not stop.is_set():
+            while True:
                 try:
                     host = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     return
-                located = await self._inspect(host)
-                if located is not None:
-                    result.append(located)
-                    if not needs_unique:
-                        stop.set()
-                        return
+                match = await self._inspect(host)
+                if match is not None:
+                    result.append(match)
                 # Pausa entre os endereços: cada trabalhador só chega ao próximo depois dela.
                 await self._clock.sleep(self._spacing)
 
@@ -435,16 +447,14 @@ class TvLocator:
                 task.cancel()
             outcomes = await asyncio.gather(*workers, return_exceptions=True)
             failed = any(isinstance(outcome, BaseException) for outcome in outcomes)
-        if needs_unique and len(result) > 1:
-            _log.warning("mais de uma TV respondeu à confirmação; continuo procurando")
-            return None
-        # Prazo estourado deixa endereços sem conferir: um único sucesso ainda seria ambíguo.
-        if needs_unique and (pending or failed):
+        # Sem identidade, prazo estourado deixa endereços sem conferir: um único sucesso ainda seria
+        # ambíguo.
+        if needs_unique and len(result) <= 1 and (pending or failed):
             return None
         _log.info("varredura limitada da rede terminou: %s", "achou" if result else "não achou")
         if not result and key is not None:
             self._count_empty_sweep(key, now)
-        return result[0] if result else None
+        return await self._choose(result, "varredura")
 
     async def _current_network(self) -> frozenset[str] | None:
         """A assinatura da rede do PC agora; `None` sem leitor ou se a leitura falhou."""
@@ -473,42 +483,64 @@ class TvLocator:
         if count + 1 == self._sweep_limit:
             _log.info("%d varreduras vazias nesta rede; paro de varrê-la até ela mudar", count + 1)
 
-    async def _inspect(self, host: str) -> Located | None:
+    async def _inspect(self, host: str) -> _Match | None:
         try:
             if not await self._probe(host):
                 return None
             if not self.known.can_identify:
                 if self._authenticate is not None and await self._authenticate(host):
-                    return Located(host, None, "varredura")
+                    return _Match(host, None, certified=True)
                 return None
             identity = await self._identify(host)
-            return await self._confirm(host, identity, "varredura", probed=True)
+            return await self._match(host, identity, probed=True)
         except OSError:
             return None
 
-    async def _confirm(
-        self, host: str, identity: TvIdentity | None, via: str, *, probed: bool = False
-    ) -> Located | None:
+    async def _match(
+        self, host: str, identity: TvIdentity | None, *, probed: bool = False
+    ) -> _Match | None:
         """O candidato é a nossa TV? Pelos identificadores guardados ou, na Android TV (que tem um
         MAC por placa de rede), pela sessão com o certificado já pareado.
 
-        A sessão só é tentada com a porta do controle atendendo (`probed`: já se conferiu). Uma TV
-        que a confirma num MAC novo (o do Wi-Fi, com o guardado sendo o do cabo) ensina o MAC novo,
-        para a tabela ARP achá-la direto da próxima vez.
+        A sessão só é tentada com a porta do controle atendendo (`probed`: já se conferiu).
         """
         if identity is not None and self.known.matches(identity):
-            return self._found(host, identity, via)
+            return _Match(host, identity)
         if self._authenticate is None:
             return None
         if not probed and not await self._probe(host):
             return None
         if not await self._authenticate(host):
             return None
+        return _Match(host, identity, certified=True)
+
+    async def _choose(self, matches: list[_Match], via: str) -> Located | None:
+        """Adota o único candidato; entre vários, só o que o certificado confirma sozinho."""
+        if len(matches) > 1 and self._authenticate is not None:
+            matches = [
+                match
+                for match in matches
+                if match.certified or await self._authenticate(match.host)
+            ]
+        if len(matches) > 1:
+            _log.warning("mais de uma TV respondeu à confirmação; não escolho nenhuma")
+            self._unclear = True
+        return self._adopt(matches[0], via) if len(matches) == 1 else None
+
+    def _adopt(self, match: _Match, via: str) -> Located:
+        """Guarda o que a TV escolhida ensina.
+
+        Uma TV que o certificado confirma num MAC novo (o do Wi-Fi, com o guardado sendo o do cabo)
+        ensina o MAC novo, para a tabela ARP achá-la direto da próxima vez.
+        """
+        identity = match.identity
+        if identity is not None and not match.certified:
+            return self._found(match.host, identity, via)
         mac = normalize_mac(identity.mac) if identity is not None and identity.mac else None
         if mac is not None and mac != self.known.mac:
             _log.info("a TV confirmou o certificado em outra placa de rede; guardo o MAC novo")
             self.known.mac = mac
-        return Located(host, mac or self.known.mac, via)
+        return Located(match.host, mac or self.known.mac, via)
 
     def _found(self, host: str, identity: TvIdentity, via: str) -> Located:
         self.known.learn(identity)

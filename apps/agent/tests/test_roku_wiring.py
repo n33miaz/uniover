@@ -17,7 +17,7 @@ from uniover_agent.adapters.tv_discovery import (
     same_tv,
     scan_hosts,
 )
-from uniover_agent.adapters.tv_nearby import is_controlled
+from uniover_agent.adapters.tv_nearby import controlled_hosts
 from uniover_agent.adapters.tv_roku import ROKU_PORT, RokuDriver
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -80,7 +80,7 @@ async def test_scan_lists_a_roku_that_refuses_the_network_and_skips_silent_ports
 def test_the_same_roku_is_recognised_by_serial_after_the_address_changes() -> None:
     moved = DiscoveredTv("192.168.18.77", "roku", ROKU.ids, ROKU.name)
     assert same_tv(moved, "X00400FY4JAY")
-    assert is_controlled(moved, "192.168.18.3", TvKnown("X00400FY4JAY", None))
+    assert controlled_hosts([moved], "192.168.18.3", TvKnown("X00400FY4JAY", None))
     assert not same_tv(moved, "OTHER-SERIAL")
 
 

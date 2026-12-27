@@ -341,7 +341,9 @@ async def get_json_bounded(
         async with asyncio.timeout(total_seconds):
             async with (
                 httpx.AsyncClient(
-                    timeout=step_seconds, verify=await ssl_contexts.verified()
+                    timeout=step_seconds,
+                    verify=await ssl_contexts.verified(),
+                    trust_env=False,  # rede local: o proxy do PC não chega à TV
                 ) as client,
                 # Sem compressão: `aiter_bytes` descomprime cada pedaço inteiro antes de entregá-lo,
                 # então o limite de `max_bytes` só valeria depois de a memória ser gasta.

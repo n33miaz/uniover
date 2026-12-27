@@ -136,7 +136,10 @@ async def _fetch(
     verify: ssl.SSLContext | bool,
 ) -> tuple[int, bytes]:
     async with (
-        httpx.AsyncClient(transport=transport, timeout=limits, verify=verify) as client,
+        # Rede local: um proxy configurado no PC não chega à TV.
+        httpx.AsyncClient(
+            transport=transport, timeout=limits, verify=verify, trust_env=False
+        ) as client,
         client.stream(method, url, headers={"Accept-Encoding": "identity"}) as response,
     ):
         if response.headers.get("Content-Encoding", "identity").casefold() != "identity":
