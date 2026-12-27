@@ -73,7 +73,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from typing import Final, Protocol
+from typing import Final
 
 from uniover_agent.core.tv.session import TV_UNREACHABLE, TvSessionError
 from uniover_agent.core.tv.text_edit_plan import (
@@ -86,6 +86,7 @@ from uniover_agent.core.tv.text_edit_plan import (
     plan_edit,
     typing_keys,
 )
+from uniover_agent.core.tv.text_edit_ports import AdbTyping, TextControl
 from uniover_agent.core.tv.text_edit_records import (
     _BufferedIme,
     _ErasePlan,
@@ -107,6 +108,8 @@ __all__ = [
     "CHANNEL_KEYS",
     "CHANNEL_REMOTE",
     "TYPING_KEYS",
+    "AdbTyping",
+    "TextControl",
     "TextEdit",
     "plan_edit",
     "typing_keys",
@@ -126,34 +129,6 @@ ADB_GROUP_CHARS: Final = 80
 SETTLE_KEY_RUN: Final = 8
 RESYNC_INCOMPLETE: Final = "text_resync_incomplete"
 RESYNC_ABANDONED: Final = "text_resync_abandoned"
-
-
-class TextControl(Protocol):
-    """O que a digitação pede à sessão da TV (o `TvSessionManager` implementa)."""
-
-    async def send_edit_key(
-        self,
-        key: str,
-        *,
-        validate: Callable[[], None],
-        retry_uncertain: bool = True,
-    ) -> None: ...
-
-    async def send_text(self, text: str, *, validate: Callable[[], None] | None = None) -> None: ...
-
-    async def wake(self) -> None: ...
-
-
-class AdbTyping(Protocol):
-    """O pedaço do canal ADB que digita (o adaptador implementa `TvAdb`).
-
-    Se o adaptador também expõe `last_input_wait_seconds` (quanto o último `input_text` esperou a
-    trava do ADB, que os comandos de apps compartilham), o valor entra no resumo do log.
-    """
-
-    async def input_text(
-        self, text: str, *, before_send: Callable[[], None] | None = None
-    ) -> None: ...
 
 
 class TextReconciler:
