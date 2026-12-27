@@ -28,7 +28,6 @@ import {
   RECONNECT_LIMIT_MS,
   ScreenConnectionState,
   type ScreenLink,
-  type ScreenPhase,
 } from '../data/screen-connection-state';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
@@ -59,6 +58,7 @@ import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
 import { watchScreenTypingSpot } from './screen-page-typing-spot';
+import { ScreenPageClosing } from './screen.page.closing';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -240,7 +240,7 @@ export class ScreenPage {
     graceMs: this.hiddenGraceMs,
     lockedRetry: this.lockedRetry,
     cancelReconnect: () => this.reconnection.cancel(),
-    close: (next, keepView) => this.finish(next, keepView),
+    close: (next, keepView) => this.closing.finish(next, keepView),
     reopen: (monitorId) => void this.open(monitorId),
     reconnect: (): boolean => this.access.allowed() && this.reconnection.schedule('direct-lost'),
   });
@@ -285,7 +285,7 @@ export class ScreenPage {
     lost: (link, cause) => this.linkLife.lost(link, cause),
     fail: (link, cause, transport) => this.linkLife.fail(link, cause, transport),
     accepted: (link) => this.linkLife.confirmed(link),
-    stopped: () => this.finish('stopped'),
+    stopped: () => this.closing.finish('stopped'),
   });
   /** Renews the open session, follows the direct channel under it and decides what each drop means. */
   private readonly linkLife: ScreenPageLink = new ScreenPageLink({
@@ -302,8 +302,18 @@ export class ScreenPage {
     canOpen: this.canOpen,
     allowed: this.access.allowed,
     touching: () => this.screenInput.touching,
-    finish: (next, keepView) => this.finish(next, keepView),
-    clearView: (next) => this.clearView(next),
+    finish: (next, keepView) => this.closing.finish(next, keepView),
+    clearView: (next) => this.closing.clearView(next),
+  });
+  /** Closes the session and decides what stays on screen after it. */
+  private readonly closing: ScreenPageClosing = new ScreenPageClosing({
+    state: this.connectionState,
+    session: this.session,
+    lockedRetry: this.lockedRetry,
+    reconnection: this.reconnection,
+    linkLife: this.linkLife,
+    screenInput: this.screenInput,
+    picture: this.picture,
   });
   /** Opens the session on request and closes it for good. */
   private readonly opening = new ScreenPageOpening({
@@ -321,7 +331,7 @@ export class ScreenPage {
     session: this.session,
     linkLife: this.linkLife,
     retryChannel: () => this.direct.retryNow(),
-    close: () => this.finish('idle'),
+    close: () => this.closing.finish('idle'),
   });
 
   constructor() {
@@ -353,7 +363,7 @@ export class ScreenPage {
       retryChannel: () => this.direct.retryNow(),
       open: () => void this.open(),
       stop: () => this.stop(),
-      close: () => this.finish('idle'),
+      close: () => this.closing.finish('idle'),
       hideLayer: () => this.resetHiddenLayer(),
     });
     watchScreenTypingSpot({
@@ -488,36 +498,5 @@ export class ScreenPage {
     this.linkLife.stopTrying();
     this.session.closeRetired();
     link.loop.answered(!this.active());
-  }
-
-  /**
-   * Closes the screen session and moves to `next`. With `keepView` the last frame, the monitor list and the zoom stay on
-   * screen for the session that replaces it (renewal, reconnect, back from the background).
-   */
-  private finish(next: ScreenPhase, keepView = false): void {
-    const preferredMonitorId = this.monitorId();
-    if (next !== 'locked' && next !== 'connecting') this.lockedRetry.cancel();
-    if (next !== 'connecting' && next !== 'paused') this.reconnection.cancel();
-    this.linkLife.stopTrying();
-    // A session that dropped by itself moves to another phase, and keeps the time of its image.
-    if (next === 'idle' || next === 'stopped') this.session.forgetImage();
-    const link = this.link;
-    if (!link) {
-      if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');
-      return;
-    }
-    this.session.close(link);
-    if (keepView) this.phase.set(next);
-    else this.clearView(next);
-    if (next === 'locked') this.lockedRetry.start(preferredMonitorId);
-  }
-
-  /** Takes the last frame, the monitor list, the zoom and any pending touch off the screen and moves to `next`. */
-  private clearView(next: ScreenPhase): void {
-    this.settleTouch();
-    this.resetZoom();
-    this.touchNotice.set(null);
-    this.picture.clear();
-    this.phase.set(next);
   }
 }
