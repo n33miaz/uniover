@@ -11,8 +11,8 @@ using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Climate.Features;
 
-/// <param name="Price">O preço do kWh que a pessoa informou; nulo sem ele. A conta em dinheiro é da tela.</param>
-/// <param name="Permission"><c>missing</c> quando o token não tem a permissão de consumo; senão nulo.</param>
+/// <param name="Price">O preço do kWh que a pessoa informou; nulo sem ele e para o que ela só recebe. A conta em dinheiro é da tela.</param>
+/// <param name="Permission"><c>missing</c> quando o token da própria pessoa não tem a permissão de consumo; senão nulo.</param>
 public sealed record ClimateEnergyResponse(decimal? Price, string? Permission, IReadOnlyList<ClimateUnitEnergyResponse> Units);
 
 /// <param name="Supported">Se o aparelho conta o consumo; nulo enquanto o fabricante não respondeu isso.</param>
@@ -41,6 +41,7 @@ internal sealed class ClimateEnergy(
     ClimateDbContext db,
     IClimateEnergyProvider provider,
     ClimateService climate,
+    ClimateFamily family,
     ClimateAccounts accounts,
     ClimateTokenProtector protector,
     IOptions<ClimateModuleOptions> options,
@@ -48,23 +49,37 @@ internal sealed class ClimateEnergy(
 {
     private const int MonthsKept = 13;
 
+    /// <summary>The units the account uses, its own and the received ones. The price and the permission are of its own connection.</summary>
     public async Task<ClimateEnergyResponse> ReadAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var memory = accounts.Of(userId);
+        var answer = new ClimateEnergyResponse(null, null, []);
+        foreach (var reach in await family.OfAsync(userId, cancellationToken))
+        {
+            var read = await ReadAsync(reach, cancellationToken);
+            answer = (reach.IsOwn ? read : answer) with { Units = [.. answer.Units, .. read.Units] };
+        }
+
+        return answer;
+    }
+
+    private async Task<ClimateEnergyResponse> ReadAsync(ClimateReach reach, CancellationToken cancellationToken)
+    {
+        var holderId = reach.HolderId;
+        var memory = accounts.Of(holderId);
         if (memory.Connection == ClimateConnections.None
-            && !await db.Units.AnyAsync(u => u.UserId == userId && u.Name != null, cancellationToken))
+            && !await db.Units.AnyAsync(u => u.UserId == holderId && u.Name != null, cancellationToken))
         {
             // Ninguém abriu os aparelhos desta conta ainda: a leitura comum os encontra.
-            await climate.ReadAsync(userId, cancellationToken);
+            await climate.ReadHolderAsync(holderId, cancellationToken);
         }
 
         using var turn = await memory.EnterAsync(cancellationToken);
-        if (await db.Connections.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == userId, cancellationToken) is not { } connection)
+        if (await db.Connections.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == holderId, cancellationToken) is not { } connection)
         {
             return new(null, null, []);
         }
 
-        var units = await db.Units.Where(u => u.UserId == userId).OrderBy(u => u.Id).ToListAsync(cancellationToken);
+        var units = await db.Units.Where(u => u.UserId == holderId).OrderBy(u => u.Id).ToListAsync(cancellationToken);
         KeepNames(memory, units);
         units.RemoveAll(u => u.Name is null);
 
@@ -72,12 +87,14 @@ internal sealed class ClimateEnergy(
         var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromMinutes(options.Value.DayOffsetMinutes)).DateTime);
         var pending = units.Where(u => u.EnergySupported != false && (u.EnergyReadUntil is not { } until || until < today.AddDays(-1))).ToList();
         if (pending.Count > 0 && now >= memory.BusyUntil && now >= memory.EnergyAfter
-            && protector.Unprotect(userId, connection.Token) is { } token)
+            && protector.Unprotect(holderId, connection.Token) is { } token)
         {
-            await AskAsync(memory, userId, new ClimateAccount(token, connection.Country, connection.ClientId), pending, today, cancellationToken);
+            await AskAsync(memory, holderId, new ClimateAccount(token, connection.Country, connection.ClientId), pending, today, cancellationToken);
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        var end = time.GetUtcNow();
+        units.RemoveAll(u => !reach.Covers(u.Id, end));
         return new(connection.KwhPrice, memory.EnergyDenied ? "missing" : null, await SumAsync(units, today, cancellationToken));
     }
 
@@ -90,7 +107,7 @@ internal sealed class ClimateEnergy(
     }
 
     /// <summary>O nome fica gravado para o consumo aparecer sem outra leitura; quem saiu da conta do fabricante fica sem nome.</summary>
-    private static void KeepNames(ClimateAccountMemory memory, List<ClimateUnitId> units)
+    internal static void KeepNames(ClimateAccountMemory memory, List<ClimateUnitId> units)
     {
         if (memory.Connection == ClimateConnections.Ok || memory.Units.Count > 0)
         {
@@ -237,6 +254,7 @@ internal static class ClimateEnergyEndpoints
         group.MapPut("/energy/price", SetPriceAsync)
             .RequireAuthorization(ClimateAccess.Policy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
+            .AddEndpointFilter<ClimateHolderFilter>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -263,6 +281,6 @@ internal static class ClimateEnergyEndpoints
 
         return await energy.SetPriceAsync(userId, request.Price, cancellationToken)
             ? TypedResults.NoContent()
-            : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nenhuma conta do fabricante conectada.");
+            : ClimateProblems.NoConnection();
     }
 }

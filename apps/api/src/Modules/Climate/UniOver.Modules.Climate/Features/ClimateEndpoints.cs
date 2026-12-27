@@ -14,7 +14,7 @@ internal static class ClimateEndpoints
 {
     private const int MaxTokenLength = 1024;
 
-    /// <summary>Toda rota exige <c>module:climate</c>; a conta de quem chama delimita o que ela alcança.</summary>
+    /// <summary>Toda rota exige <c>module:climate</c>; a conta de quem chama, com o que ela recebe da família, delimita o que ela alcança.</summary>
     public static void MapClimate(this IEndpointRouteBuilder group)
     {
         group.MapGet("/units", ReadAsync)
@@ -36,15 +36,19 @@ internal static class ClimateEndpoints
         group.MapPut("/connection", ConnectAsync)
             .RequireAuthorization(ClimateAccess.Policy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
+            .AddEndpointFilter<ClimateHolderFilter>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status502BadGateway);
         group.MapDelete("/connection", DisconnectAsync)
             .RequireAuthorization(ClimateAccess.Policy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
-            .Produces(StatusCodes.Status204NoContent);
+            .AddEndpointFilter<ClimateHolderFilter>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapClimateEnergy();
     }
 
@@ -169,6 +173,9 @@ internal static class ClimateProblems
 {
     public static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");
+
+    public static IResult NoConnection() =>
+        Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Nenhuma conta do fabricante conectada.");
 
     public static IResult Invalid(string field, string message) =>
         ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });

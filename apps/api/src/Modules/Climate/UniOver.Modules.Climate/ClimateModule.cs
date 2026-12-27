@@ -15,8 +15,9 @@ using UniOver.Modules.Identity.Contracts;
 namespace UniOver.Modules.Climate;
 
 /// <summary>
-/// Clima: os aparelhos de ar-condicionado da própria pessoa, pela nuvem oficial do fabricante e com o token dela. Sem serviço
-/// de fundo nem consulta periódica: uma chamada só sai quando alguém abre a tela ou manda um comando. Desligado por padrão.
+/// Clima: os aparelhos de ar-condicionado da própria pessoa e os que ela recebe da família, pela nuvem oficial do fabricante e com o
+/// token de quem os conectou. Sem serviço de fundo nem consulta periódica: uma chamada só sai quando alguém abre a tela ou manda um
+/// comando. Desligado por padrão.
 /// </summary>
 public static class ClimateModule
 {
@@ -49,6 +50,7 @@ public static class ClimateModule
                 : sp.GetRequiredService<ThinqClimateProvider>());
         services.AddSingleton<ClimateTokenProtector>();
         services.AddSingleton<ClimateAccounts>();
+        services.AddScoped<ClimateFamily>();
         services.AddScoped<ClimateService>();
         services.AddScoped<IClimateEnergyProvider>(sp =>
             sp.GetRequiredService<IOptions<ClimateModuleOptions>>().Value.Provider == ClimateProviderKind.Simulated
@@ -56,6 +58,12 @@ public static class ClimateModule
                 : sp.GetRequiredService<ThinqClimateProvider>());
         services.AddScoped<ClimateEnergy>();
         services.AddScoped<IUserAccessListener, ClimateAccountListener>();
+        if (configuration.GetSection(ClimateModuleOptions.SectionName).GetValue<bool>(nameof(ClimateModuleOptions.Enabled)))
+        {
+            // With the module off there is nothing to give. Without this line nobody receives a unit.
+            services.AddScoped<IShareableThings, ClimateThings>();
+        }
+
         return services;
     }
 
