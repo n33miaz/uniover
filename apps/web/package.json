@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "0.89.3",
+  "version": "0.90.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
