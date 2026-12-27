@@ -9,13 +9,14 @@ import {
   untracked,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { InstallHintService } from '../../../core/pwa/install-hint.service';
 import { PageTopBar } from '../../../shared/ui/page-top-bar';
 import { SessionRepository } from '../data/sessions/session-repository';
 import { TrainingSync } from '../data/sync/training-sync';
 import { BackNavigation, injectTrainingBackLabel, trainingParent } from './back-navigation';
+import { type SectionLink, SectionSwitch } from './section-switch';
 import { SyncIssuesSheet } from './sync-issues-sheet';
 import { TrainingSyncIndicator } from './training-sync-indicator';
 import { TrainingSyncLine } from './training-sync-line';
@@ -45,8 +46,8 @@ function isWithin(path: string, section: string): boolean {
   host: { '[attr.data-screen-ready]': "routeMounted() ? 'training' : null" },
   imports: [
     PageTopBar,
-    RouterLink,
     RouterOutlet,
+    SectionSwitch,
     SyncIssuesSheet,
     TrainingGlyph,
     TrainingSheet,
@@ -69,7 +70,7 @@ function isWithin(path: string, section: string): boolean {
           @if (menuActions().length > 0) {
             <button
               type="button"
-              class="more"
+              class="circle more"
               [attr.aria-haspopup]="'dialog'"
               aria-label="Mais opções"
               i18n-aria-label="@@training.shell.more-options"
@@ -84,24 +85,12 @@ function isWithin(path: string, section: string): boolean {
     <div class="content">
       <app-training-sync-line [live]="live()" />
       @if (progressArea() && !bodyArea()) {
-        <nav
+        <app-section-switch
           class="progress-nav"
-          aria-label="Seções de progresso"
-          i18n-aria-label="@@training.shell.progress-sections"
-        >
-          <a
-            routerLink="/treino/progresso"
-            [attr.aria-current]="!bodyArea() ? 'page' : null"
-            i18n="@@training.shell.training-progress"
-            >Treinos</a
-          >
-          <a
-            routerLink="/treino/corpo"
-            [attr.aria-current]="bodyArea() ? 'page' : null"
-            i18n="@@training.shell.body-progress"
-            >Corpo</a
-          >
-        </nav>
+          [links]="progressLinks"
+          [current]="bodyArea() ? 1 : 0"
+          [label]="progressLabel"
+        />
       }
       <router-outlet (activate)="routeMounted.set(true); animateRoute()" />
     </div>
@@ -134,6 +123,7 @@ function isWithin(path: string, section: string): boolean {
       </app-training-sheet>
     }
   `,
+  styleUrl: '../../../shared/ui/remote-header.css',
   styles: `
     :host {
       display: flex;
@@ -146,24 +136,12 @@ function isWithin(path: string, section: string): boolean {
       /* O mesmo fundo da tela (sem faixa nem borda): opaco só para o conteúdo que rola não passar por baixo do título. */
       background: var(--a-bg);
     }
-    /* Os três pontos em pé são um ícone solto no topo (só o "voltar" tem círculo), com o alvo de toque de 44 px. */
-    .more {
-      display: grid;
-      place-items: center;
-      width: var(--tap);
-      height: var(--tap);
-      padding: 0;
-      border: 0;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--a-ink);
-      --glyph-size: 22px;
-      cursor: pointer;
-      touch-action: manipulation;
+    /* O ponto de sincronização e o círculo do menu têm entre si a folga do ponto de estado e do desligar da TV e do PC. */
+    .pair {
+      gap: 2px;
     }
-    .more:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: -3px;
+    .more {
+      --glyph-size: 22px;
     }
     .ui-dot {
       color: var(--a-accent);
@@ -183,26 +161,6 @@ function isWithin(path: string, section: string): boolean {
     }
     .progress-nav {
       margin-top: var(--space-3);
-      display: flex;
-      gap: var(--space-1);
-      padding: 3px;
-      border-radius: var(--radius-sm);
-      background: var(--a-elev);
-    }
-    .progress-nav a {
-      flex: 1;
-      min-height: var(--tap);
-      display: grid;
-      place-items: center;
-      border-radius: var(--radius-sm);
-      color: var(--a-ink2);
-      font-weight: 700;
-      text-decoration: none;
-    }
-    .progress-nav a[aria-current] {
-      background: var(--a-surface);
-      color: var(--a-accent-ink);
-      box-shadow: var(--shadow-1);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -221,6 +179,14 @@ export class TrainingPage {
   protected readonly issuesOpen = signal(false);
   protected readonly menuOpen = signal(false);
   protected readonly title = $localize`:@@training.shell.title:Treino`;
+  protected readonly progressLabel = $localize`:@@training.shell.progress-sections:Seções de progresso`;
+  protected readonly progressLinks: readonly SectionLink[] = [
+    {
+      link: '/treino/progresso',
+      label: $localize`:@@training.shell.training-progress:Treinos`,
+    },
+    { link: '/treino/corpo', label: $localize`:@@training.shell.body-progress:Corpo` },
+  ];
   protected readonly menuHeading = $localize`:@@training.shell.more-heading:Opções`;
   /**
    * A seta existe em toda tela, com uma exceção: quem só tem o Treino e o abriu pelo app instalado não tem para onde ir
@@ -311,7 +277,8 @@ export class TrainingPage {
         { opacity: 0.65, transform: `translateX(${backwards ? -18 : 18}px)` },
         { opacity: 1, transform: 'translateX(0)' },
       ],
-      { duration: 200, easing: 'ease-out' },
+      // Os valores de `--dur-base` e `--ease-out`.
+      { duration: 200, easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)' },
     );
   }
 

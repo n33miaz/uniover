@@ -1,38 +1,33 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { type SectionLink, SectionSwitch } from './section-switch';
 
 /**
  * Seletor "Catálogo | Rotinas" do topo da aba Exercícios. São duas telas (rotas), então é navegação: dois links, com
- * `aria-current` no que está aberto. O visual é o de controle segmentado.
+ * `aria-current` no que está aberto.
  */
 @Component({
   selector: 'app-exercises-switch',
-  imports: [RouterLink],
+  imports: [SectionSwitch],
   template: `
-    <nav
-      class="seg"
-      [class.catalog-active]="current() === 'catalog'"
-      [class.routines-active]="current() === 'routines'"
-      aria-label="Catálogo ou rotinas"
-      i18n-aria-label="@@training.switch.label"
-    >
-      <a
-        routerLink="/treino/exercicios"
-        [attr.aria-current]="current() === 'catalog' ? 'page' : null"
-        i18n="@@training.switch.catalog"
-        >Catálogo</a
-      >
-      <a
-        routerLink="/treino/rotinas"
-        [attr.aria-current]="current() === 'routines' ? 'page' : null"
-        i18n="@@training.switch.routines"
-        >Rotinas</a
-      >
-    </nav>
+    <app-section-switch
+      [links]="links"
+      [current]="current() === 'routines' ? 1 : 0"
+      [label]="label"
+    />
   `,
-  styleUrl: './exercises-switch.css',
+  styles: `
+    :host {
+      display: block;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExercisesSwitch {
   readonly current = input.required<'catalog' | 'routines'>();
+
+  protected readonly label = $localize`:@@training.switch.label:Catálogo ou rotinas`;
+  protected readonly links: readonly SectionLink[] = [
+    { link: '/treino/exercicios', label: $localize`:@@training.switch.catalog:Catálogo` },
+    { link: '/treino/rotinas', label: $localize`:@@training.switch.routines:Rotinas` },
+  ];
 }
