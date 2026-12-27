@@ -63,6 +63,18 @@ public final class TvLimits {
     public long wakeRetryMs = 1_000;
     /** Between two searches for a paired TV that left its address, so a TV that is off is not searched for on each tap. */
     public long findAgainGapMs = 30_000;
+    /** Between two questions about the power of a TV, only while its remote is on the screen. */
+    public long lookMs = 10_000;
+    /** The same, while a TV that spoke stays silent. */
+    public long lookAgainMs = 2_000;
+    /** How long a TV may take to accept the connection of that question: in standby its Wi-Fi sleeps between two beacons. */
+    public int lookConnectMs = 1_500;
+    /** This many questions in a row without an answer, and the time below, make a TV off. */
+    public int offSilences = 3;
+    /** The silence of a TV that had said that it was going off. */
+    public long offAfterStandbyMs = 5_000;
+    /** The silence of a TV that was on: longer, because a Wi-Fi that drops may come back. */
+    public long offAfterOnMs = 15_000;
     /** After this a cleanup starts no other step. The values of the cleanup are the ones of the agent. */
     public long cleanupBudgetMs = 15_000;
     /** The pause for the app in front to go back, and for the system to give the memory back. */

@@ -9,6 +9,7 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvLook;
 import br.uniover.app.tv.core.TvPairing;
 import br.uniover.app.tv.core.TvSearch;
 import java.net.InetAddress;
@@ -155,6 +156,26 @@ public final class RokuFamily implements TvFamily {
     @Override
     public boolean mayHaveMoved(PairedTv tv) {
         return TvFamily.isGone(dialer, tv, options.port(), limits);
+    }
+
+    /** There is no lasting connection to tell anything. */
+    @Override
+    public boolean asksPower() {
+        return true;
+    }
+
+    @Override
+    public TvLook look(PairedTv tv) {
+        RokuInfo info;
+        try {
+            info = RokuInfo.read(http(InetAddress.getByName(tv.address())));
+        } catch (TvError e) {
+            return TvFamily.knock(dialer, tv, options.port(), limits);
+        } catch (UnknownHostException e) {
+            return TvLook.NOTHING;
+        }
+        boolean another = info.serial() != null && !info.serial().equals(tv.data().get(SERIAL));
+        return another ? TvLook.NOTHING : info.power();
     }
 
     @Override

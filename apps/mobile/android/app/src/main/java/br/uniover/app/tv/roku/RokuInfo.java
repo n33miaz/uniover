@@ -1,6 +1,7 @@
 package br.uniover.app.tv.roku;
 
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLook;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,6 +15,8 @@ final class RokuInfo {
 
     private static final String MODE = "ecp-setting-mode";
     private static final Set<String> BLOCKED_MODES = Set.of("limited", "disabled");
+    /** The modes of a Roku that is a TV with the screen off. */
+    private static final Set<String> SCREEN_OFF = Set.of("ready", "displayoff", "poweroff");
     private static final Pattern SERIAL = Pattern.compile("[\\x21-\\x7e]{1,64}");
 
     private final Map<String, String> fields;
@@ -62,6 +65,15 @@ final class RokuInfo {
         answers.add(field("supports-cec-audio-volume-control"));
         answers.add(field("supports-audio-volume-control"));
         return !"false".equals(field("is-tv")) || !answers.contains("false") || answers.contains("true");
+    }
+
+    /** Only of a Roku that is a TV: a player goes on when the TV it is connected to is off. */
+    TvLook power() {
+        String mode = field("power-mode");
+        if (!"true".equals(field("is-tv"))) {
+            return TvLook.ANSWERS;
+        }
+        return "poweron".equals(mode) ? TvLook.ON : SCREEN_OFF.contains(mode) ? TvLook.STANDBY : TvLook.ANSWERS;
     }
 
     private String field(String name) {

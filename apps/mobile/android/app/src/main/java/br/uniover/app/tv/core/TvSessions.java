@@ -796,6 +796,7 @@ public final class TvSessions implements AutoCloseable {
             lane.empty();
             lane.endQuestion();
             lane.endWait();
+            lane.stopLooking();
         }
         hiding = timer.schedule(
             () -> {
@@ -842,6 +843,7 @@ public final class TvSessions implements AutoCloseable {
         for (Lane lane : lanes.values()) {
             lane.empty();
             closings.add(lane.letGo());
+            lane.forgetNetwork();
         }
         pool.execute(() -> closings.forEach(Runnable::run));
     }
@@ -934,6 +936,11 @@ public final class TvSessions implements AutoCloseable {
         private int mine;
         /** When this TV was last searched for at another address. */
         private volatile Long soughtAt;
+        private final TvPower power = new TvPower(limits);
+        /** Somebody asks about the power, or will soon. */
+        private boolean looking;
+        /** Goes up when the next question is decided again, so the one decided before asks nothing and decides nothing. */
+        private int lookRound;
 
         Lane(String id, TvFamily family) {
             this.id = id;
@@ -1191,6 +1198,7 @@ public final class TvSessions implements AutoCloseable {
             int started;
             synchronized (this) {
                 if (isOpen()) {
+                    keepLooking();
                     return watcher.link;
                 }
                 started = round;
@@ -1210,6 +1218,9 @@ public final class TvSessions implements AutoCloseable {
             } catch (TvError e) {
                 synchronized (this) {
                     needsPairing = TvError.NOT_PAIRED.equals(e.code);
+                    if (TvError.UNREACHABLE.equals(e.code)) {
+                        keepLooking();
+                    }
                 }
                 publish();
                 throw e;
@@ -1224,6 +1235,10 @@ public final class TvSessions implements AutoCloseable {
                 next.link = link;
                 watcher = next;
                 needsPairing = false;
+                power.opened();
+                hears(next);
+                cancelLook();
+                keepLooking();
             }
             if (!link.tv().equals(tv)) {
                 tvs.put(link.tv());
@@ -1239,9 +1254,10 @@ public final class TvSessions implements AutoCloseable {
         }
 
         synchronized TvStatus status() {
-            return isOpen()
-                ? new TvStatus(true, false, watcher.state, adb())
-                : new TvStatus(false, needsPairing, TvState.UNKNOWN, adb());
+            boolean open = isOpen();
+            TvState told = open ? watcher.state : TvState.UNKNOWN;
+            TvState now = new TvState(power.power(), told.app(), told.volume());
+            return new TvStatus(open, !open && needsPairing, now, adb(), power.mode());
         }
 
         private String adb() {
@@ -1266,6 +1282,7 @@ public final class TvSessions implements AutoCloseable {
                 round++;
                 link = watcher == null ? null : watcher.link;
                 watcher = null;
+                power.leave();
             }
             endQuestion();
             return () -> {
@@ -1280,6 +1297,7 @@ public final class TvSessions implements AutoCloseable {
             synchronized (this) {
                 if (watcher != null && watcher.link == link) {
                     watcher = null;
+                    power.lost();
                 }
             }
             link.close();
@@ -1290,6 +1308,19 @@ public final class TvSessions implements AutoCloseable {
             return one.link != null && watcher == one;
         }
 
+        /** Takes what this connection says of the power. {@code false} when it is not the one in use. */
+        synchronized boolean hears(LinkWatcher one) {
+            if (!uses(one)) {
+                return false;
+            }
+            String now = one.state.power();
+            if (!now.equals(one.power)) {
+                one.power = now;
+                power.told(now);
+            }
+            return true;
+        }
+
         /** The TV ended this connection. {@code false} when it was not the one in use, so nothing changed. */
         synchronized boolean lost(LinkWatcher one, TvError why) {
             if (!uses(one)) {
@@ -1297,7 +1328,98 @@ public final class TvSessions implements AutoCloseable {
             }
             watcher = null;
             needsPairing = why != null && TvError.NOT_PAIRED.equals(why.code);
+            power.lost();
+            if (!needsPairing) {
+                lookIn(0);
+            }
             return true;
+        }
+
+        // --- the power, asked beside the commands -------------------------------------------------
+
+        /** Starts asking, unless somebody already does or the session in use tells everything by itself. */
+        private synchronized void keepLooking() {
+            if (!looking && (!isOpen() || family.asksPower())) {
+                lookIn(0);
+            }
+        }
+
+        private synchronized void lookIn(long ms) {
+            cancelLook();
+            int next = lookRound;
+            if (!visible || ended) {
+                return;
+            }
+            try {
+                timer.schedule(() -> pool.execute(() -> look(next)), ms, TimeUnit.MILLISECONDS);
+                looking = true;
+            } catch (RejectedExecutionException e) {
+                // The app is closing.
+            }
+        }
+
+        /** The question that waits is not asked, and the one that runs asks no other. */
+        private void cancelLook() {
+            lookRound++;
+            looking = false;
+        }
+
+        /** The app is hidden: what is known grows old, and only a session that is still open goes on telling. */
+        void stopLooking() {
+            synchronized (this) {
+                cancelLook();
+                if (!isOpen()) {
+                    power.leave();
+                }
+            }
+            publish();
+        }
+
+        synchronized void forgetNetwork() {
+            power.networkChanged();
+        }
+
+        /**
+         * One question, and the next one after it while the remote is on the screen. A silence counts only when the phone was
+         * on the same network from before the question until after it.
+         */
+        private void look(int mine) {
+            int question;
+            synchronized (this) {
+                if (mine != lookRound) {
+                    return;
+                }
+                question = power.ask();
+            }
+            LocalNetwork before = network.current();
+            TvLook seen = TvLook.NOTHING;
+            try {
+                PairedTv tv = clock.getAsLong() - usedAt > limits.frontUsedMs ? null : tvs.get(id);
+                seen = tv == null || before == null ? TvLook.NOTHING : family.look(tv);
+            } catch (TvError | RuntimeException e) {
+                // The list of TVs could not be read: nothing was learned.
+            }
+            if (seen == TvLook.SILENT && !before.equals(network.current())) {
+                seen = TvLook.NOTHING;
+            }
+            TvLink dead = null;
+            synchronized (this) {
+                power.answered(question, seen, clock.getAsLong());
+                if (power.state() == TvPower.State.OFF && isOpen()) {
+                    dead = watcher.link;
+                    watcher = null;
+                }
+                if (mine == lookRound) {
+                    looking = false;
+                    if (seen != TvLook.NOTHING && (!isOpen() || family.asksPower())) {
+                        lookIn(power.silent() ? limits.lookAgainMs : limits.lookMs);
+                    }
+                }
+            }
+            if (dead != null) {
+                dead.close();
+            }
+            publish();
         }
 
         void end() {
@@ -1319,6 +1441,7 @@ public final class TvSessions implements AutoCloseable {
                     published.reachable == now.reachable &&
                     published.needsPairing == now.needsPairing &&
                     Objects.equals(published.adb, now.adb) &&
+                    Objects.equals(published.mode, now.mode) &&
                     published.state.equals(now.state)
                 ) {
                     return;

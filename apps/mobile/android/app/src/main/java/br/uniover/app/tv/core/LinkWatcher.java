@@ -7,6 +7,8 @@ final class LinkWatcher implements TvLink.Listener {
     /** Missing while the connection is still opening. */
     volatile TvLink link;
     volatile TvState state = TvState.UNKNOWN;
+    /** The last power of {@link #state} that counted: a state that only changes the volume repeats an old one. */
+    String power;
 
     LinkWatcher(TvSessions.Lane lane) {
         this.lane = lane;
@@ -15,7 +17,7 @@ final class LinkWatcher implements TvLink.Listener {
     @Override
     public void onState(TvState now) {
         state = now;
-        if (lane.uses(this)) {
+        if (lane.hears(this)) {
             lane.publish();
         }
     }

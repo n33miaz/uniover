@@ -11,6 +11,7 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvLook;
 import br.uniover.app.tv.core.TvPairing;
 import br.uniover.app.tv.core.TvSearch;
 import br.uniover.app.tv.core.Vault;
@@ -248,6 +249,34 @@ public final class SamsungFamily implements TvFamily {
     public boolean mayHaveMoved(PairedTv tv) {
         boolean rests = pairAgain.rests(tv.data().get(PairedTv.CERTIFICATE));
         return !rests && TvFamily.isGone(dialer, tv, options.remotePort, limits);
+    }
+
+    /** The channel says nothing when the TV goes to standby. */
+    @Override
+    public boolean asksPower() {
+        return true;
+    }
+
+    /** By plain HTTP: opening the channel may turn some models on. */
+    @Override
+    public TvLook look(PairedTv tv) {
+        SamsungInfo info;
+        try {
+            info = info(InetAddress.getByName(tv.address()));
+        } catch (UnknownHostException e) {
+            return TvLook.NOTHING;
+        }
+        if (info == null) {
+            return TvFamily.knock(dialer, tv, options.restPort, limits);
+        }
+        if (identity(tv) != null && info.device() != null && !identity(tv).equals(info.device())) {
+            return TvLook.NOTHING;
+        }
+        return switch (info.power()) {
+            case "on" -> TvLook.ON;
+            case SamsungInfo.OFF -> TvLook.STANDBY;
+            default -> TvLook.ANSWERS;
+        };
     }
 
     /** The id only leaves out the other TVs. The certificate is the proof, and no channel opens, so the TV does not ask. */

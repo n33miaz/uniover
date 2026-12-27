@@ -59,6 +59,31 @@ public interface TvFamily {
         }
     }
 
+    /** An open session does not tell every change of the power, so {@link #look} is asked beside it. */
+    default boolean asksPower() {
+        return false;
+    }
+
+    /**
+     * Asks the power of this TV beside its session, which may be closed. It never turns the TV on, never shows anything on its
+     * screen and never repairs anything.
+     */
+    default TvLook look(PairedTv tv) {
+        return TvLook.NOTHING;
+    }
+
+    /** What the port alone tells: a refusal is an answer too. */
+    static TvLook knock(Dialer dialer, PairedTv tv, int port, TvLimits limits) {
+        try {
+            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.lookConnectMs));
+            return TvLook.ANSWERS;
+        } catch (TvError e) {
+            return e.refused ? TvLook.ANSWERS : TvLook.SILENT;
+        } catch (UnknownHostException e) {
+            return TvLook.NOTHING;
+        }
+    }
+
     /** {@code granted} or {@code missing}, as in {@link TvStatus#adb}; {@code null} when there is nothing to ask. */
     default String adb(PairedTv tv) {
         return null;

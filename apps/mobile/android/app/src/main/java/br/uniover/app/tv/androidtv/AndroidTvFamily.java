@@ -11,8 +11,10 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvLook;
 import br.uniover.app.tv.core.TvPairing;
 import br.uniover.app.tv.core.TvSearch;
+import br.uniover.app.tv.core.TvState;
 import br.uniover.app.tv.core.Vault;
 import java.io.File;
 import java.net.InetAddress;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLSocket;
 
@@ -181,6 +184,42 @@ public final class AndroidTvFamily implements TvFamily {
     @Override
     public boolean mayHaveMoved(PairedTv tv) {
         return TvFamily.isGone(dialer, tv, ports.remote(), limits);
+    }
+
+    /**
+     * The remote service tells the power as soon as a session starts, also in standby: a short session of its own reads it. It
+     * leaves alone what the app remembers of this TV, and a stopped service is not started again.
+     */
+    @Override
+    public TvLook look(PairedTv tv) {
+        String certificate = tv.data().get(PairedTv.CERTIFICATE);
+        Socket plain;
+        try {
+            if (certificate == null) {
+                return TvLook.NOTHING;
+            }
+            plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), limits.lookConnectMs);
+        } catch (TvError e) {
+            return e.refused ? TvLook.ANSWERS : TvLook.SILENT;
+        } catch (UnknownHostException e) {
+            return TvLook.NOTHING;
+        }
+        AtomicReference<String> power = new AtomicReference<>();
+        TvLink.Listener reader = new TvLink.Listener() {
+            @Override
+            public void onState(TvState state) {
+                power.set(state.power());
+            }
+
+            @Override
+            public void onClosed(TvError why) {}
+        };
+        TvMemory apart = new TvMemory(limits.textIdleMs, clock);
+        try (TvLink link = new RemoteLink(PinnedTls.over(plain, identity, certificate, limits), tv, limits, apart, reader, adb)) {
+            return "on".equals(power.get()) ? TvLook.ON : TvLook.STANDBY;
+        } catch (TvError e) {
+            return TvError.NOT_PAIRED.equals(e.code) ? TvLook.NOTHING : TvLook.ANSWERS;
+        }
     }
 
     @Override
