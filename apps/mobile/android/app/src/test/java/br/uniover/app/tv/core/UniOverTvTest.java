@@ -189,6 +189,16 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void tellsATvOfTheSearchByItsIdFamilyAndName() throws Exception {
+        FakeCall told = listen(UniOverTv.FOUND_EVENT);
+        FakeCall search = call(plugin::discover, "discover").done();
+        idle();
+        JSObject tv = told.answers.poll(5, TimeUnit.SECONDS);
+        assertEquals(search.value.getJSONArray("tvs").getJSONObject(0).toString(), tv.toString());
+        assertEquals(3, tv.length());
+    }
+
+    @Test
     public void tellsAPageHowATvThatIsOffIs() throws Exception {
         FakeCall states = listen(UniOverTv.STATE_EVENT);
         TvState off = new TvState("off", null, null);

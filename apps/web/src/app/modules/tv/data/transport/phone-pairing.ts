@@ -9,6 +9,13 @@ export const SEARCH_RETRY_MS = 2_000;
 
 export type PhonePairMethod = 'code' | 'allow' | 'none';
 
+declare module '../../../../core/native/native-plugins' {
+  interface UniOverTvPlugin {
+    /** Each TV of a search still running. An older app never sends it. */
+    addListener(eventName: 'tvFound', listener: (tv: UniOverTvRef) => void): unknown;
+  }
+}
+
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** Finds TVs with the phone and pairs the phone with one of them. Fails with the errors the pairing screens explain. */
@@ -17,6 +24,7 @@ export class PhonePairing {
   private readonly phones = inject(PhoneTvs);
   private readonly ended = new Map<string, UniOverTvPairing>();
   private waiting: { id: string; done: (event: UniOverTvPairing) => void } | null = null;
+  private near: ((tv: UniOverTvRef) => void) | null = null;
   private listening = false;
 
   async search(): Promise<readonly UniOverTvRef[]> {
@@ -32,6 +40,19 @@ export class PhonePairing {
       }
       await pause(SEARCH_RETRY_MS);
     }
+  }
+
+  /**
+   * Hands over each TV of the search as soon as the app finds it, and again when its name comes later. Ends with what this
+   * returns.
+   */
+  follow(near: (tv: UniOverTvRef) => void): () => void {
+    // Without the app it is the search that fails, and says why.
+    if (this.phones.plugin()) this.listen();
+    this.near = near;
+    return () => {
+      if (this.near === near) this.near = null;
+    };
   }
 
   /** The TV shows its code or its question. `foundId` is the one of the search. */
@@ -76,7 +97,9 @@ export class PhonePairing {
   private listen(): void {
     if (this.listening) return;
     this.listening = true;
-    this.plugin().addListener('tvPairing', (event) => {
+    const plugin = this.plugin();
+    plugin.addListener('tvFound', (tv) => this.near?.(tv));
+    plugin.addListener('tvPairing', (event) => {
       this.ended.set(event.id, event);
       if (this.waiting?.id !== event.id) return;
       this.waiting.done(event);

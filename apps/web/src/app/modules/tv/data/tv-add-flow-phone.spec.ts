@@ -118,6 +118,115 @@ describe('TvAddFlowState in the app', () => {
     expect(lease).not.toHaveBeenCalled();
   });
 
+  describe('while the phone still searches', () => {
+    const sala = { id: 'f1', family: 'android', name: 'Sala' };
+    const quarto = { id: 'f2', family: 'samsung', name: 'Quarto' };
+    const ids = () => flow.found().map((tv) => tv.id);
+    /** The app tells a TV before it answers the search. */
+    const tell = (tv: object) => {
+      for (const [name, listener] of plugin.addListener.mock.calls) {
+        if (name === 'tvFound') listener(tv as never);
+      }
+    };
+    let answer!: (found: { tvs: object[] }) => void;
+    let refuse!: (error: Error) => void;
+    const searching = async () => {
+      await mount();
+      plugin.discover.mockReturnValue(
+        new Promise((done, no) => {
+          answer = done as typeof answer;
+          refuse = no;
+        }),
+      );
+      void flow.scan();
+      await settle();
+    };
+
+    it('shows the first TV at once and the next ones after it', async () => {
+      await searching();
+      expect(flow.step()).toBe('scan');
+      tell(sala);
+      expect(flow.step()).toBe('found');
+      expect(ids()).toEqual(['f1']);
+      tell(quarto);
+      expect(ids()).toEqual(['f1', 'f2']);
+      answer({ tvs: [sala, quarto, { ...sala, id: 'f3' }] });
+      await settle();
+      expect(ids()).toEqual(['f1', 'f2', 'f3']);
+      expect(flow.scanStatus()).toBe('ok');
+    });
+
+    it('gives a TV its name in its place when it comes later', async () => {
+      await searching();
+      tell({ ...sala, name: null });
+      tell(quarto);
+      tell(sala);
+      expect(flow.found().map((tv) => tv.name)).toEqual(['Sala', 'Quarto']);
+    });
+
+    it('does not show a TV this phone already paired, nor a family it does not know', async () => {
+      await searching();
+      plugin.has('n1');
+      await phones.keep({ ...sala, id: 'n1' }, null);
+      tell({ ...sala, id: 'n1' });
+      tell({ ...sala, family: 'other' });
+      expect(flow.step()).toBe('scan');
+      answer({ tvs: [{ ...sala, id: 'n1' }] });
+      await settle();
+      expect(flow.allConnected()).toBe(true);
+    });
+
+    it('says that there is none only at the end', async () => {
+      await searching();
+      expect(flow.step()).toBe('scan');
+      answer({ tvs: [] });
+      await settle();
+      expect(flow.step()).toBe('found');
+      expect(ids()).toEqual([]);
+    });
+
+    it('pairs with a TV chosen before the end, and the answer changes nothing', async () => {
+      await searching();
+      tell(sala);
+      await flow.choose(flow.found()[0]);
+      expect(plugin.pairStart).toHaveBeenCalledExactlyOnceWith({ id: 'f1' });
+      expect(flow.phase()).toBe('code');
+      tell(quarto);
+      answer({ tvs: [sala, quarto] });
+      await settle();
+      expect(flow.phase()).toBe('code');
+      expect(ids()).toEqual(['f1']);
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      expect(flow.step()).toBe('done');
+    });
+
+    it('keeps the TVs on the screen when the search fails after them', async () => {
+      await searching();
+      tell(sala);
+      refuse(nativeError('cancelled'));
+      await settle();
+      expect(flow.step()).toBe('found');
+      expect(ids()).toEqual(['f1']);
+    });
+
+    it('does not ask for another search while this one runs', async () => {
+      await searching();
+      tell(sala);
+      await flow.use(flow.pc()!);
+      expect(plugin.discover).toHaveBeenCalledTimes(1);
+      expect(ids()).toEqual(['f1']);
+    });
+
+    it('shows nothing more after the page is left', async () => {
+      await searching();
+      flow.ngOnDestroy();
+      tell(sala);
+      expect(ids()).toEqual([]);
+      expect(flow.step()).toBe('scan');
+    });
+  });
+
   describe('a TV this phone already paired', () => {
     const near = { id: 'f1', family: 'android', name: 'Sala' };
     const paired = async (tvId: string | null) => {
