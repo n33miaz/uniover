@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { ClimateDial, valueAt } from './climate-dial';
-import { makeUnit } from './climate-test-kit';
+import { NO_LIMITS, makeUnit } from './climate-test-kit';
 import type { ClimateUnit } from './climate-types';
 
 describe('valueAt', () => {
-  const can = makeUnit('sala').can;
+  const can = { ...makeUnit('sala').can, min: 16, max: 30, step: 1 };
   it.each([
     [-1, 1, 16], // the start of the arc, bottom left
     [0, -1, 23], // the top
@@ -96,6 +96,35 @@ describe('ClimateDial', () => {
     expect(el.querySelector('.blades')).not.toBeNull();
     expect(slider()).toBeNull();
     expect(el.querySelector('.hit')).toBeNull();
+  });
+
+  it.each(['dry', 'fan'] as const)(
+    'shows a number that nobody can turn without limits, %s',
+    (mode) => {
+      render(makeUnit('sala', { state: { mode, target: 24 }, can: NO_LIMITS }));
+      const number = el.querySelector('.number')!;
+      expect(number.textContent?.trim()).toBe('24°');
+      expect(number.hasAttribute('tabindex')).toBe(false);
+      expect(slider()).toBeNull();
+      for (const part of ['.knob', '.hit', '.marks']) expect(el.querySelector(part)).toBeNull();
+      expect(el.querySelector('.blades') !== null).toBe(mode === 'fan');
+    },
+  );
+
+  it('forgets the finger when the limits go away under it', () => {
+    render(makeUnit('sala'));
+    const hit = () => el.querySelector('.hit')!;
+    hit().setPointerCapture = vi.fn();
+    hit().dispatchEvent(new MouseEvent('pointerdown', { clientY: -90, button: 0 }));
+    expect(previewed).toHaveLength(1);
+    for (const can of [NO_LIMITS, {}]) {
+      fixture.componentRef.setInput('unit', makeUnit('sala', { can }));
+      fixture.detectChanges();
+    }
+    hit().dispatchEvent(new MouseEvent('pointermove', { clientX: 90 }));
+    hit().dispatchEvent(new MouseEvent('pointerup', { clientX: 90 }));
+    expect(previewed).toHaveLength(1);
+    expect(changed).toEqual([]);
   });
 
   it('cannot be turned while the unit is off', () => {

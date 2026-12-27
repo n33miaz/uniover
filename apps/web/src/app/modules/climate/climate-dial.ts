@@ -4,11 +4,18 @@ import {
   ElementRef,
   computed,
   input,
+  linkedSignal,
   output,
   viewChild,
 } from '@angular/core';
 import { degrees, stateLabel } from './climate-labels';
-import { baseTarget, fitTarget, type ClimateAbilities, type ClimateUnit } from './climate-types';
+import {
+  baseTarget,
+  fitTarget,
+  limitsOf,
+  type ClimateLimits,
+  type ClimateUnit,
+} from './climate-types';
 
 /** The arc starts at the bottom left (degrees, clockwise from the right) and leaves a quarter open below. */
 const START = 135;
@@ -26,16 +33,17 @@ const onArc = (fraction: number, radius: number) => {
 };
 
 /** The degrees a finger at `x`,`y` from the center points at; in the gap below, the nearer end. */
-export function valueAt(x: number, y: number, can: ClimateAbilities): number {
+export function valueAt(x: number, y: number, limits: ClimateLimits): number {
   const turned = ((Math.atan2(y, x) * 180) / Math.PI - START + 720) % 360;
   const end = turned > SWEEP + (360 - SWEEP) / 2 ? 0 : 1;
   const fraction = turned > SWEEP ? end : turned / SWEEP;
-  return fitTarget(can.min + fraction * (can.max - can.min), can);
+  return fitTarget(limits.min + fraction * (limits.max - limits.min), limits);
 }
 
 /**
  * The round dial of a unit: an arc with marks and the degrees inside, turned with the finger or the arrow keys. In fan mode a
- * fan takes the place of the number and there is nothing to turn. `value` and `fraction` are what it draws, which between two
+ * fan takes the place of the number and there is nothing to turn. A mode without limits shows the number, which nobody can
+ * turn, below the fan when it is the fan mode. `value` and `fraction` are what it draws, which between two
  * units is neither one's; the color comes from `--tone`.
  */
 @Component({
@@ -52,7 +60,9 @@ export function valueAt(x: number, y: number, can: ClimateAbilities): number {
       ></span>
     }
     <svg #ring class="ring" viewBox="0 0 200 200" aria-hidden="true">
-      <path class="marks" [attr.d]="marks()" />
+      @if (marks(); as marks) {
+        <path class="marks" [attr.d]="marks" />
+      }
       <circle class="track" cx="100" cy="100" [attr.r]="radius" pathLength="360" />
       <circle
         class="arc"
@@ -63,7 +73,7 @@ export function valueAt(x: number, y: number, can: ClimateAbilities): number {
         [attr.stroke-dasharray]="dash()"
         [class.empty]="fraction() === 0"
       />
-      @if (!windOnly()) {
+      @if (limits() && !fan()) {
         <circle class="knob" [attr.cx]="knob()[0]" [attr.cy]="knob()[1]" r="8" />
       }
       @if (turns()) {
@@ -80,16 +90,20 @@ export function valueAt(x: number, y: number, can: ClimateAbilities): number {
       }
     </svg>
     <div class="inside">
-      @if (windOnly()) {
+      @if (fan()) {
         <svg
           class="blades"
+          [class.small]="!limits()"
           viewBox="0 0 24 24"
           aria-hidden="true"
           [attr.data-wind]="unit().state.fan"
         >
           <path [attr.d]="blades" />
         </svg>
-      } @else {
+      }
+      @if (!limits()) {
+        <div class="number">{{ shown() }}</div>
+      } @else if (!fan()) {
         <div
           class="number"
           role="slider"
@@ -103,7 +117,7 @@ export function valueAt(x: number, y: number, can: ClimateAbilities): number {
           [attr.aria-disabled]="turns() ? null : 'true'"
           (keydown)="key($event)"
         >
-          {{ value() === null ? '--' : degrees(value()!) + '°' }}
+          {{ shown() }}
         </div>
       }
       <p class="mode">{{ label() }}</p>
@@ -125,29 +139,42 @@ export class ClimateDial {
   readonly nudged = output<1 | -1>();
 
   private readonly ring = viewChild.required<ElementRef<SVGElement>>('ring');
-  /** The degrees under the finger, while it holds the dial. */
-  private held: number | null = null;
-
   protected readonly radius = RADIUS;
-  protected readonly degrees = degrees;
   protected readonly blades =
     'M12 10.4c-1.6-2.4-1.8-6.9 1-7.4 3-.5 4.3 3.8.8 7.5 M13.6 12c2.4-1.6 6.9-1.8 7.4 1 .5 3-3.8 4.3-7.5.8 M12 13.6c1.6 2.4 1.8 6.9-1 7.4-3 .5-4.3-3.8-.8-7.5 M10.4 12c-2.4 1.6-6.9 1.8-7.4-1-.5-3 3.8-4.3 7.5-.8 M12 10.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z';
   protected readonly label = computed(() => stateLabel(this.unit()));
-  protected readonly windOnly = computed(
+  protected readonly limits = computed(() => limitsOf(this.unit()));
+  protected readonly shown = computed(() => {
+    const value = this.value();
+    return value === null ? '--' : `${degrees(value)}°`;
+  });
+  protected readonly fan = computed(
     () => this.unit().state.power && this.unit().state.mode === 'fan',
   );
-  protected readonly turns = computed(() => this.unit().state.power && !this.windOnly());
-  protected readonly base = computed(() => baseTarget(this.unit()));
-  protected readonly valueText = computed(() =>
-    this.unit().state.target === null
-      ? $localize`:@@climate.dial.unknown:Não informada`
-      : $localize`:@@climate.dial.value:${degrees(this.base())}:degrees: graus`,
+  protected readonly turns = computed(
+    () => this.unit().state.power && !this.fan() && !!this.limits(),
   );
+  /** The degrees under the finger, while it holds the dial; none when the dial can no longer turn. */
+  private readonly held = linkedSignal<boolean, number | null>({
+    source: this.turns,
+    computation: () => null,
+  });
+  protected readonly base = computed(() => {
+    const limits = this.limits();
+    return limits && baseTarget(this.unit(), limits);
+  });
+  protected readonly valueText = computed(() => {
+    const { target } = this.unit().state;
+    return target === null
+      ? $localize`:@@climate.dial.unknown:Não informada`
+      : $localize`:@@climate.dial.value:${degrees(target)}:degrees: graus`;
+  });
   protected readonly dash = computed(() => `${(SWEEP * this.fraction()).toFixed(2)} 360`);
   protected readonly knob = computed(() => onArc(this.fraction(), RADIUS));
   protected readonly marks = computed(() => {
-    const { min, max } = this.unit().can;
-    const count = Math.min(MAX_MARKS, Math.max(1, Math.round(max - min)));
+    const limits = this.limits();
+    if (!limits) return '';
+    const count = Math.min(MAX_MARKS, Math.max(1, Math.round(limits.max - limits.min)));
     return Array.from(
       { length: count + 1 },
       (_, i) => `M${onArc(i / count, 66).join(' ')}L${onArc(i / count, 71).join(' ')}`,
@@ -155,8 +182,8 @@ export class ClimateDial {
   });
 
   protected key(event: KeyboardEvent): void {
-    if (!this.turns()) return;
-    const { min, max } = this.unit().can;
+    const limits = this.limits();
+    if (!limits || !this.turns()) return;
     switch (event.key) {
       case 'ArrowUp':
       case 'ArrowRight':
@@ -167,10 +194,10 @@ export class ClimateDial {
         this.nudged.emit(-1);
         break;
       case 'Home':
-        this.changed.emit(min);
+        this.changed.emit(limits.min);
         break;
       case 'End':
-        this.changed.emit(max);
+        this.changed.emit(limits.max);
         break;
       default:
         return;
@@ -179,30 +206,34 @@ export class ClimateDial {
   }
 
   protected grab(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    const limits = this.limits();
+    if (!limits || event.button !== 0) return;
     (event.target as Element).setPointerCapture?.(event.pointerId);
-    this.held = this.under(event);
-    this.previewed.emit(this.held);
+    const value = this.under(event, limits);
+    this.held.set(value);
+    this.previewed.emit(value);
   }
 
   protected turn(event: PointerEvent): void {
-    if (this.held === null) return;
-    const next = this.under(event);
-    const { min, max } = this.unit().can;
+    const limits = this.limits();
+    const held = this.held();
+    if (!limits || held === null) return;
+    const next = this.under(event, limits);
     // Through the gap below, the other end is one step away on the screen but not in the room.
-    if (next === this.held || Math.abs(next - this.held) > (max - min) / 2) return;
-    this.held = next;
+    if (next === held || Math.abs(next - held) > (limits.max - limits.min) / 2) return;
+    this.held.set(next);
     this.previewed.emit(next);
   }
 
   protected release(): void {
-    if (this.held === null) return;
-    this.changed.emit(this.held);
-    this.held = null;
+    const held = this.held();
+    if (held === null) return;
+    this.changed.emit(held);
+    this.held.set(null);
   }
 
-  private under({ clientX, clientY }: PointerEvent): number {
+  private under({ clientX, clientY }: PointerEvent, limits: ClimateLimits): number {
     const { left, top, width, height } = this.ring().nativeElement.getBoundingClientRect();
-    return valueAt(clientX - left - width / 2, clientY - top - height / 2, this.unit().can);
+    return valueAt(clientX - left - width / 2, clientY - top - height / 2, limits);
   }
 }

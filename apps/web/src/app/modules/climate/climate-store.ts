@@ -4,7 +4,14 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { problemOf } from '../../core/auth/api-problem';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { failureText } from './climate-labels';
-import type { ClimateChange, ClimateConnection, ClimateUnit, ClimateUnits } from './climate-types';
+import {
+  fitTarget,
+  limitsOf,
+  type ClimateChange,
+  type ClimateConnection,
+  type ClimateUnit,
+  type ClimateUnits,
+} from './climate-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/climate`;
 
@@ -67,6 +74,7 @@ export class ClimateStore {
 
   /** Shows the degrees under the finger, without sending; what waited to be sent waits for the finger too. */
   preview(id: string, target: number): void {
+    if (!this.takesDegrees(id)) return;
     const line = this.line(id);
     clearTimeout(line.timer);
     line.timer = undefined;
@@ -75,6 +83,7 @@ export class ClimateStore {
 
   /** Sends the degrees after a rest. */
   setTarget(id: string, target: number): void {
+    if (!this.takesDegrees(id)) return;
     this.preview(id, target);
     const line = this.line(id);
     line.pending = { ...line.pending, target };
@@ -132,11 +141,15 @@ export class ClimateStore {
   private async run(id: string, line: Line): Promise<string | null> {
     // Degrees still at rest (`timer`) wait for their own turn.
     while (!isEmpty(line.pending) && !line.timer) {
-      const change = line.pending;
-      line.pending = {};
+      const { target, ...rest } = line.pending;
+      // The limits of a new mode only come with its answer: the degrees wait for it.
+      const waits = rest.mode !== undefined && target !== undefined;
+      const change = waits ? rest : line.pending;
+      line.pending = waits ? { target } : {};
       const failure = await this.command(
         id,
         this.http.post<ClimateUnit>(`${this.url(id)}/state`, change),
+        change,
       );
       if (failure !== null) {
         clearTimeout(line.timer);
@@ -145,24 +158,22 @@ export class ClimateStore {
         this.chosen.update((all) => ({ ...all, [id]: {} }));
         return failure;
       }
-      // What was chosen meanwhile stays on top of the answer.
-      this.chosen.update((all) => {
-        const later = Object.entries(all[id] ?? {}).filter(
-          ([key, value]) => change[key as keyof ClimateChange] !== value,
-        );
-        return { ...all, [id]: { ...Object.fromEntries(later), ...line.pending } };
-      });
     }
     if (!line.timer) this.note.set({ kind: 'confirmed', unit: id });
     return null;
   }
 
-  /** The answer of every command is the unit read again. */
-  private async command(id: string, request: Observable<ClimateUnit>): Promise<string | null> {
+  /** The answer of every command is the unit read again; `sent` is what it no longer has to show as chosen. */
+  private async command(
+    id: string,
+    request: Observable<ClimateUnit>,
+    sent: ClimateChange = {},
+  ): Promise<string | null> {
     this.turn++;
     try {
       const unit = await firstValueFrom(request);
       this.replace(id, () => unit);
+      this.keepLater(id, unit, sent);
       return null;
     } catch (error) {
       const text = failureText(error);
@@ -173,6 +184,29 @@ export class ClimateStore {
     } finally {
       this.turn++;
     }
+  }
+
+  /** What was chosen meanwhile stays on top of the answer, with the degrees inside the limits it brought or without them. */
+  private keepLater(id: string, unit: ClimateUnit, sent: ClimateChange): void {
+    const limits = limitsOf(unit);
+    const inside = ({ target, ...rest }: ClimateChange): ClimateChange =>
+      target === undefined || !limits ? rest : { ...rest, target: fitTarget(target, limits) };
+    const line = this.line(id);
+    line.pending = inside(line.pending);
+    if (isEmpty(line.pending)) {
+      clearTimeout(line.timer);
+      line.timer = undefined;
+    }
+    this.chosen.update((all) => {
+      const later = Object.entries(all[id] ?? {}).filter(
+        ([key, value]) => sent[key as keyof ClimateChange] !== value,
+      );
+      return { ...all, [id]: { ...inside(Object.fromEntries(later)), ...line.pending } };
+    });
+  }
+
+  private takesDegrees(id: string): boolean {
+    return this.read().some((unit) => unit.id === id && limitsOf(unit) !== null);
   }
 
   private replace(id: string, next: (unit: ClimateUnit) => ClimateUnit): void {

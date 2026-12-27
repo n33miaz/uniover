@@ -6,7 +6,7 @@ import {
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ClimateStore, TARGET_DELAY_MS } from './climate-store';
-import { makeUnit } from './climate-test-kit';
+import { NO_LIMITS, makeUnit } from './climate-test-kit';
 import type { ClimateUnit } from './climate-types';
 
 const UNITS = '/api/v1/climate/units';
@@ -110,6 +110,58 @@ describe('ClimateStore', () => {
     void store.change('sala', { mode: 'dry' });
     store.setTarget('sala', 20);
     await fail(http.expectOne(STATE), 502, 'climate-maker-failed');
+    await vi.advanceTimersByTimeAsync(TARGET_DELAY_MS);
+    http.expectNone(STATE);
+    expect(target()).toBe(23);
+  });
+
+  it('sends no degrees to a unit without limits', async () => {
+    await read([makeUnit('sala', { state: { mode: 'dry' }, can: NO_LIMITS })]);
+    store.preview('sala', 20);
+    store.setTarget('sala', 20);
+    await vi.advanceTimersByTimeAsync(TARGET_DELAY_MS);
+    http.expectNone(STATE);
+    expect(target()).toBe(23);
+    expect(store.note()).toBeNull();
+  });
+
+  it.each(['before', 'after'])(
+    'drops the degrees chosen %s a change to a mode without limits',
+    async (when) => {
+      if (when === 'before') store.setTarget('sala', 20);
+      void store.change('sala', { mode: 'dry' });
+      if (when === 'after') store.setTarget('sala', 20);
+      const request = http.expectOne(STATE);
+      expect(request.request.body).toEqual({ mode: 'dry' });
+      request.flush(makeUnit('sala', { state: { mode: 'dry' }, can: NO_LIMITS }));
+      await vi.advanceTimersByTimeAsync(TARGET_DELAY_MS);
+      http.expectNone(STATE);
+      expect(target()).toBe(23);
+      expect(store.note()).toEqual({ kind: 'confirmed', unit: 'sala' });
+    },
+  );
+
+  it('sends the degrees that waited after the mode, inside its limits', async () => {
+    store.setTarget('sala', 17);
+    void store.change('sala', { mode: 'heat' });
+    const mode = http.expectOne(STATE);
+    expect(mode.request.body).toEqual({ mode: 'heat' });
+    mode.flush(makeUnit('sala', { state: { mode: 'heat' }, can: { min: 20 } }));
+    await settle();
+    expect(target()).toBe(20);
+    const degrees = http.expectOne(STATE);
+    expect(degrees.request.body).toEqual({ target: 20 });
+    degrees.flush(makeUnit('sala', { state: { mode: 'heat', target: 20 }, can: { min: 20 } }));
+    await settle();
+    expect(store.note()?.kind).toBe('confirmed');
+  });
+
+  it('drops the degrees that wait when the answer about the timer has no limits', async () => {
+    store.setTarget('sala', 20);
+    void store.schedule('sala', 30);
+    http
+      .expectOne(`${UNITS}/sala/off-timer`)
+      .flush(makeUnit('sala', { state: { mode: 'dry', offInMinutes: 30 }, can: NO_LIMITS }));
     await vi.advanceTimersByTimeAsync(TARGET_DELAY_MS);
     http.expectNone(STATE);
     expect(target()).toBe(23);

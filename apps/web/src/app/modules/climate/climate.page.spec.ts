@@ -5,7 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { SessionState } from '../../core/session/session-state';
 import { TARGET_DELAY_MS } from './climate-store';
-import { makeUnit } from './climate-test-kit';
+import { NO_LIMITS, makeUnit } from './climate-test-kit';
 import { ClimatePage } from './climate.page';
 import type { ClimateUnit } from './climate-types';
 
@@ -155,6 +155,42 @@ describe('ClimatePage', () => {
     slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     await tick(TARGET_DELAY_MS);
     expect(text('.number')).toBe('30°');
+  });
+
+  it.each(['dry', 'fan'] as const)(
+    'shows the degrees without any way to change them in a mode without limits, %s',
+    async (mode) => {
+      await open([makeUnit('Sala', { state: { mode, target: 24.5 }, can: NO_LIMITS })]);
+      expect(text('.number')).toBe('24,5°');
+      expect(el.querySelector('[role=slider]')).toBeNull();
+      expect(button('Menos um grau')).toBeUndefined();
+      expect(button('Mais um grau')).toBeUndefined();
+      expect(button('Desligar Sala')).toBeDefined();
+      expect(all('.modes button')).toHaveLength(5);
+      fixture.destroy();
+      await open([makeUnit('Sala', { state: { mode, target: null }, can: NO_LIMITS })]);
+      expect(text('.number')).toBe('27°');
+      fixture.destroy();
+      await open([
+        makeUnit('Sala', { state: { mode, target: null, current: null }, can: NO_LIMITS }),
+      ]);
+      expect(text('.number')).toBe('--');
+    },
+  );
+
+  it('brings the dial back when a mode has limits again', async () => {
+    await open([makeUnit('Sala', { state: { mode: 'dry', target: null }, can: NO_LIMITS })]);
+    expect(el.querySelector('[role=slider]')).toBeNull();
+    button('Frio')!.click();
+    await tick();
+    expect(el.querySelector('[role=slider]')).toBeNull();
+    http.expectOne(`${UNITS}/Sala/state`).flush(makeUnit('Sala', { can: { min: 18 } }));
+    await tick();
+    expect(el.querySelector('[role=slider]')!.getAttribute('aria-valuemin')).toBe('18');
+    expect(el.querySelector('.knob')).not.toBeNull();
+    button('Mais um grau')!.click();
+    await tick(TARGET_DELAY_MS);
+    expect(http.expectOne(`${UNITS}/Sala/state`).request.body).toEqual({ target: 24 });
   });
 
   it('puts the screen back when the command fails and says why', async () => {

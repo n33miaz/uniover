@@ -108,7 +108,8 @@
   position: absolute;
   inset: 0;
   background: var(--tone);
-  mask: radial-gradient(closest-side, rgb(0 0 0 / 0.3), transparent);
+  /* Any stronger, the fan drawn over it goes below 3:1 in the light theme. */
+  mask: radial-gradient(closest-side, rgb(0 0 0 / 0.25), transparent);
   animation: fall var(--pace) ease-in-out infinite alternate;
 }
 .air[data-mode='heat'] i {
@@ -129,6 +130,11 @@
   stroke-width: 1.2;
   stroke-linejoin: round;
   animation: spin var(--pace) linear infinite;
+}
+
+.blades.small {
+  width: 56px;
+  height: 56px;
 }
 
 @keyframes fall {

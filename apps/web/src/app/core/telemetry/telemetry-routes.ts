@@ -66,6 +66,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/compras/historico',
   '/compras/detalhes',
   '/compras/convite',
+  '/ar',
   '/videos',
   '/videos/compartilhar',
   '/ajustes',

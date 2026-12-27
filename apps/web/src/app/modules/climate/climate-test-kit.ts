@@ -1,5 +1,8 @@
 import type { ClimateUnit } from './climate-types';
 
+/** What a unit answers in a mode that accepts no temperature. */
+export const NO_LIMITS = { min: null, max: null, step: null };
+
 /** A made-up unit; `state` and `can` take only what differs. */
 export function makeUnit(
   id: string,

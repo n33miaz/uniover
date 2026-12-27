@@ -150,6 +150,117 @@ test('the arrow keys turn the dial, and a failure puts it back with the reason',
   await expect(dial(page)).toHaveAttribute('aria-valuenow', '22');
 });
 
+test('a mode without temperature keeps only the number, and the next one brings the dial back', async ({
+  page,
+}) => {
+  await open(page);
+  const mode = (name: string) => page.locator('.modes').getByRole('button', { name });
+  const keys = page.getByRole('button', { name: /^(Mais|Menos) um grau$/ });
+  for (const name of ['Seco', 'Vento']) {
+    // Degrees that still rest when the mode changes do not reach a mode without temperature.
+    await page.getByRole('button', { name: 'Mais um grau' }).click();
+    await mode(name).click();
+    await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+    await expect(dial(page)).toHaveCount(0);
+    await expect(keys).toHaveCount(0);
+    await expect(page.locator('.knob')).toHaveCount(0);
+    await expect(page.locator('.number')).toHaveText('22°');
+    await expect(page.locator('.modes button')).toHaveCount(5);
+    await expectNoA11yViolations(page);
+    await mode('Frio').click();
+    await expect(dial(page)).toHaveAttribute('aria-valuenow', '22');
+    await expect(keys).toHaveCount(2);
+  }
+  expect(commands().map(({ body }) => body)).toEqual([
+    { mode: 'dry' },
+    { mode: 'cool' },
+    { mode: 'fan' },
+    { mode: 'cool' },
+  ]);
+});
+
+const TONES = {
+  light: { Frio: '#2f6f9f', Quente: '#b4532a', Seco: '#8a6a12', Vento: '#2f7f6b' },
+  dark: { Frio: '#7fc0ee', Quente: '#f09a70', Seco: '#e0bd5c', Vento: '#7fd0b8' },
+} as const;
+
+/** The color of the arc and the contrast of all that is painted with the mode in use, as the browser resolves them. */
+const paintOf = (page: Page) =>
+  page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d', {
+      willReadFrequently: true,
+    })!;
+    const rgb = (color: string) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const luminance = (color: number[]) => {
+      const [r, g, b] = color.map((raw) => {
+        const v = raw / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: number[], b: number[]) => {
+      const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+      return (light + 0.05) / (dark + 0.05);
+    };
+    const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+    const pressed = '.modes [aria-pressed="true"]';
+    const card = '.cards [aria-current="true"]';
+    const tone = rgb(style('.arc').stroke);
+    const page = rgb(getComputedStyle(document.body).backgroundColor);
+    const back = rgb(style(pressed).backgroundColor);
+    // The drawing of the fan is over the light, at its strongest in the middle.
+    const light = Number(/rgba\(0, 0, 0, ([\d.]+)\)/.exec(style('.air i').maskImage)![1]);
+    const lit = page.map((base, i) => base + (tone[i] - base) * light);
+    return {
+      tone: '#' + tone.map((part) => part.toString(16).padStart(2, '0')).join(''),
+      text: contrast(rgb(style(pressed).color), back),
+      icons: {
+        chosen: contrast(rgb(style(`${pressed} app-climate-icon`).color), back),
+        card: contrast(
+          rgb(style(`${card} app-climate-icon`).color),
+          rgb(style(card).backgroundColor),
+        ),
+        arc: contrast(tone, page),
+        blades: contrast(tone, lit),
+      },
+    };
+  });
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const chosenIn of ['system', 'app'] as const) {
+    test(`the modes are painted for the ${theme} theme of the ${chosenIn}, with contrast`, async ({
+      page,
+    }) => {
+      const other = theme === 'light' ? 'dark' : 'light';
+      await page.emulateMedia({
+        reducedMotion: 'reduce',
+        colorScheme: chosenIn === 'system' ? theme : other,
+      });
+      await open(page);
+      if (chosenIn === 'app')
+        await page.evaluate(
+          (name) => document.documentElement.setAttribute('data-theme', name),
+          theme,
+        );
+      for (const [name, tone] of Object.entries(TONES[theme])) {
+        const choice = page.locator('.modes').getByRole('button', { name });
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await settle(page);
+        const paint = await paintOf(page);
+        expect(paint.tone, name).toBe(tone);
+        expect(paint.text, `${name}, text`).toBeGreaterThanOrEqual(4.5);
+        for (const [icon, ratio] of Object.entries(paint.icons))
+          expect(ratio, `${name}, ${icon}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`each mode has its own color and nothing is out of place, ${colorScheme}`, async ({
     page,

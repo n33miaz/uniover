@@ -17,10 +17,17 @@ export interface ClimateState {
 export interface ClimateAbilities {
   readonly modes: readonly ClimateMode[];
   readonly fan: readonly ClimateFan[];
+  /** The three limits are `null` when the unit accepts no temperature in the present mode. */
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly step: number | null;
+  readonly offTimer: boolean;
+}
+
+export interface ClimateLimits {
   readonly min: number;
   readonly max: number;
   readonly step: number;
-  readonly offTimer: boolean;
 }
 
 export interface ClimateUnit {
@@ -52,18 +59,23 @@ export function offAt({ state }: ClimateUnit, now: number): Date | null {
   return at > now ? new Date(at) : null;
 }
 
+/** The limits of the degrees in the present mode, or `null` when it accepts no temperature. */
+export function limitsOf({ can: { min, max, step } }: ClimateUnit): ClimateLimits | null {
+  return min === null || max === null || step === null ? null : { min, max, step };
+}
+
 /** Nearest value the unit accepts: inside its limits and on its step. */
-export function fitTarget(value: number, { min, max, step }: ClimateAbilities): number {
+export function fitTarget(value: number, { min, max, step }: ClimateLimits): number {
   const steps = step > 0 ? Math.round((value - min) / step) * step : value - min;
   return Math.min(max, Math.max(min, Math.round((min + steps) * 100) / 100));
 }
 
 /** Where a change of the degrees starts from; a unit that does not tell its target starts from the air of the room. */
-export function baseTarget({ state, can }: ClimateUnit): number {
-  return state.target ?? fitTarget(state.current ?? can.min, can);
+export function baseTarget({ state }: ClimateUnit, limits: ClimateLimits): number {
+  return state.target ?? fitTarget(state.current ?? limits.min, limits);
 }
 
 /** One degree up or down, on the step of the unit. */
-export function nudgedTarget(unit: ClimateUnit, direction: 1 | -1): number {
-  return fitTarget(baseTarget(unit) + direction * Math.max(1, unit.can.step), unit.can);
+export function nudgedTarget(unit: ClimateUnit, limits: ClimateLimits, direction: 1 | -1): number {
+  return fitTarget(baseTarget(unit, limits) + direction * Math.max(1, limits.step), limits);
 }

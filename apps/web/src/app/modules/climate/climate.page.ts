@@ -22,7 +22,7 @@ import { ClimateIcon } from './climate-icon';
 import { MODES, WINDS } from './climate-labels';
 import { ClimateOffSheet } from './climate-off-sheet';
 import { ClimateStore } from './climate-store';
-import { fitTarget, nudgedTarget, offAt, type ClimateUnit } from './climate-types';
+import { fitTarget, limitsOf, nudgedTarget, offAt, type ClimateUnit } from './climate-types';
 
 const isOn = ({ online, state }: ClimateUnit) => online && state.power;
 
@@ -30,10 +30,12 @@ const toneOf = (unit: ClimateUnit) =>
   isOn(unit) && unit.state.mode ? `var(--climate-${unit.state.mode})` : 'var(--a-ink3)';
 
 /** How full the arc of a unit is; empty without degrees to show. */
-function fractionOf({ state, can }: ClimateUnit): number {
-  if (state.target === null || (state.power && state.mode === 'fan') || can.max <= can.min)
-    return 0;
-  return Math.min(1, Math.max(0, (state.target - can.min) / (can.max - can.min)));
+function fractionOf(unit: ClimateUnit): number {
+  const { state } = unit;
+  const limits = limitsOf(unit);
+  if (state.target === null || (state.power && state.mode === 'fan')) return 0;
+  if (!limits || limits.max <= limits.min) return 0;
+  return Math.min(1, Math.max(0, (state.target - limits.min) / (limits.max - limits.min)));
 }
 
 /**
@@ -86,9 +88,10 @@ export class ClimatePage {
     this.store.units().find(({ id }) => id === this.offSheet()),
   );
 
-  protected readonly windOnly = computed(() => {
+  /** The present mode has degrees to change. */
+  protected readonly hasDegrees = computed(() => {
     const unit = this.unit();
-    return unit !== undefined && isOn(unit) && unit.state.mode === 'fan';
+    return !!unit && limitsOf(unit) !== null && !(isOn(unit) && unit.state.mode === 'fan');
   });
   protected readonly modes = computed(() =>
     MODES.filter(({ id }) => this.unit()?.can.modes.includes(id)),
@@ -114,8 +117,11 @@ export class ClimatePage {
     const mix = (from: number, to: number) => from + (to - from) * part;
     const [from, to] = [a.state.target, b.state.target];
     const near = part < 0.5 ? a : b;
+    const limits = limitsOf(near);
+    // Without limits there is no scale to blend on: the number is the one of the unit, or the air of its room.
+    const own = near.state.target ?? (limits ? null : near.state.current);
     return {
-      value: from === null || to === null ? near.state.target : fitTarget(mix(from, to), near.can),
+      value: !limits || from === null || to === null ? own : fitTarget(mix(from, to), limits),
       fraction: mix(fractionOf(a), fractionOf(b)),
     };
   });
@@ -176,8 +182,9 @@ export class ClimatePage {
   /** Reads the unit again: a second quick touch may come before the screen is drawn. */
   protected nudge(direction: 1 | -1): void {
     const unit = this.unit();
-    if (!unit) return;
-    const next = nudgedTarget(unit, direction);
+    const limits = unit && limitsOf(unit);
+    if (!limits) return;
+    const next = nudgedTarget(unit, limits, direction);
     if (next !== unit.state.target) this.store.setTarget(unit.id, next);
   }
 
