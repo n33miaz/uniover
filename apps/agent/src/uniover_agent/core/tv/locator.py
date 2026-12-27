@@ -35,13 +35,41 @@ nossa TV, a sessão com o certificado desempata; sem desempate, nenhum é adotad
 
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
+from uniover_agent.core.tv.identity import TvIdentity, TvKnown, normalize_id, normalize_mac
 from uniover_agent.ports import Clock
 
 _log = logging.getLogger(__name__)
+
+__all__ = [
+    "DEFAULT_CONCURRENCY",
+    "DEFAULT_EMPTY_SEARCHES_LIMIT",
+    "DEFAULT_MDNS_SECONDS",
+    "DEFAULT_SLOW_SEARCH_SECONDS",
+    "DEFAULT_SPACING_SECONDS",
+    "DEFAULT_SSDP_SECONDS",
+    "DEFAULT_SWEEP_DEADLINE_SECONDS",
+    "DEFAULT_SWEEP_LIMIT_PER_NETWORK",
+    "DEFAULT_SWEEP_SECONDS",
+    "MAX_SSDP_CANDIDATES",
+    "SWEEP_LIMIT_WINDOW_SECONDS",
+    "SWEEP_NETWORK_HOSTS",
+    "ArpTable",
+    "Authenticate",
+    "Hosts",
+    "Identify",
+    "Located",
+    "NetworkKey",
+    "Probe",
+    "SsdpSearch",
+    "TvIdentity",
+    "TvKnown",
+    "TvLocator",
+    "normalize_id",
+    "normalize_mac",
+]
 
 DEFAULT_SSDP_SECONDS = 120.0
 DEFAULT_SWEEP_SECONDS = 600.0
@@ -60,77 +88,6 @@ SWEEP_NETWORK_HOSTS = 253
 # registro das varreduras de uma rede expira em um dia.
 DEFAULT_SWEEP_LIMIT_PER_NETWORK = 6
 SWEEP_LIMIT_WINDOW_SECONDS = 86400.0
-
-_MAC = re.compile(r"(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}")
-
-
-def normalize_mac(raw: str) -> str:
-    return raw.strip().upper().replace("-", ":")
-
-
-def normalize_id(raw: str) -> str:
-    """Forma comparável de um identificador (`duid` sem o prefixo `uuid:`, MAC com dois-pontos)."""
-    cleaned = raw.strip().removeprefix("uuid:").removeprefix("UUID:")
-    return normalize_mac(cleaned) if _MAC.fullmatch(cleaned) else cleaned.upper()
-
-
-@dataclass(frozen=True, slots=True)
-class TvIdentity:
-    """O que uma TV diz de si mesma: identificadores estáveis e o MAC (quando o entrega)."""
-
-    ids: tuple[str, ...] = ()
-    mac: str | None = None
-
-
-@dataclass(slots=True)
-class TvKnown:
-    """O que o agente já sabe da TV dele: a dica de identificador e o MAC (gravados no arquivo).
-
-    Aprende o que faltar na primeira vez que a TV se identifica (a instalação antiga só tem a
-    dica; o MAC vem do REST na primeira conexão).
-    """
-
-    hint: str | None = None
-    mac: str | None = None
-
-    @property
-    def macs(self) -> tuple[str, ...]:
-        """Os MACs conhecidos: o gravado e a dica, quando a dica é um MAC (Android)."""
-        found: list[str] = []
-        for value in (self.mac, self.hint):
-            if value and _MAC.fullmatch(value.strip()):
-                mac = normalize_mac(value)
-                if mac not in found:
-                    found.append(mac)
-        return tuple(found)
-
-    @property
-    def can_identify(self) -> bool:
-        return bool(self.hint or self.mac)
-
-    def matches(self, identity: TvIdentity) -> bool:
-        wanted = {normalize_id(value) for value in (self.hint, self.mac) if value}
-        offered = {normalize_id(value) for value in identity.ids}
-        if identity.mac:
-            offered.add(normalize_id(identity.mac))
-        return bool(wanted & offered)
-
-    def conflicts(self, identity: TvIdentity) -> bool:
-        """A TV disse quem é, e não é a nossa (o endereço virou de outro aparelho)."""
-        return (
-            self.can_identify and bool(identity.ids or identity.mac) and not self.matches(identity)
-        )
-
-    def learn(self, identity: TvIdentity) -> bool:
-        """Completa o que faltava; devolve se aprendeu algo (para gravar no arquivo)."""
-        changed = False
-        if self.mac is None and identity.mac:
-            self.mac = normalize_mac(identity.mac)
-            changed = True
-        if self.hint is None and identity.ids:
-            self.hint = identity.ids[0]
-            changed = True
-        return changed
 
 
 @dataclass(frozen=True, slots=True)
