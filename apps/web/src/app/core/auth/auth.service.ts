@@ -12,8 +12,9 @@ import {
   networkProblem,
   problemOf,
 } from './api-problem';
-import { AuthApi, MeResponse, TokenResponse } from './auth-api';
+import { AuthApi, TokenResponse } from './auth-api';
 import { AUTH_CONFIG } from './auth-config';
+import { AccountReads, UserRefreshTrigger } from './auth.service-account-reads';
 import { RenewalTimers } from './auth.service-renewal-timers';
 import { DEVICE_KEYS } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
@@ -26,6 +27,7 @@ import type { StepUpService } from './step-up/step-up.service';
 
 export { AUTH_CONFIG };
 export type { AuthConfig } from './auth-config';
+export type { UserRefreshTrigger };
 
 /**
  * Canal entre as abas do mesmo navegador: quem entra avisa as outras, que dividem o cookie de refresh e o conferem; quem
@@ -56,9 +58,6 @@ async function within<T>(run: Promise<T>, limitMs: number): Promise<T | typeof L
 
 /** `renewed`: token novo · `unauthenticated`: o servidor recusou o cookie (sessão acabou) · `unavailable`: sem resposta útil. */
 export type RenewOutcome = 'renewed' | 'unauthenticated' | 'unavailable';
-
-/** O que levou a reler a conta: uma renovação de token, a volta da aba para o primeiro plano ou um 403 de acesso. */
-export type UserRefreshTrigger = 'renewal' | 'foreground' | 'forbidden';
 
 /** Opções de `authorized`: confirmar com a passkey e reler a conta quando a API recusa por falta de acesso (ambos ligados por padrão). */
 interface AuthorizedOptions {
@@ -105,16 +104,22 @@ export class AuthService {
     this.config,
     () => void this.sharedRenewal(),
   );
+  private readonly account = new AccountReads(
+    this.session,
+    this.api,
+    this.config,
+    () =>
+      this.authorized((token) => this.api.me(token), {
+        stepUp: false,
+        rereadOnForbidden: false,
+      }),
+    () => this.sessionEpoch,
+  );
   private initPromise: Promise<void> | null = null;
   private renewing: Promise<RenewOutcome> | null = null;
   /** A saída pendente sendo terminada no servidor (todo gatilho a divide) e quando a última tentativa começou. */
   private finishing: Promise<boolean> | null = null;
   private lastFinishAt = Number.NEGATIVE_INFINITY;
-  /** A leitura de `/me` em voo (todo gatilho a divide) e o instante em que a última começou (falha também conta). */
-  private userRead: Promise<void> | null = null;
-  private lastUserReadAt = Number.NEGATIVE_INFINITY;
-  /** Intervalo mínimo para o próximo gatilho de 403: curto até uma leitura provocada por 403 voltar sem mudança. */
-  private forbiddenGapMs = this.config.userMinGapMs;
   /** Muda ao encerrar a sessão: uma leitura que volta depois disso não pode devolver a conta que acabou de sair. */
   private sessionEpoch = 0;
   private readonly channel: BroadcastChannel | null;
@@ -205,7 +210,7 @@ export class AuthService {
     this.channel?.postMessage(SIGNED_IN);
     // A conta que entrou volta a usar os dados dela: o que ela tinha por apagar deixa de valer.
     if (this.session.accountId() !== null) void this.deviceData.resume();
-    await this.loadUser(tokens.accessToken);
+    await this.account.load(tokens.accessToken);
   }
 
   /**
@@ -326,45 +331,9 @@ export class AuthService {
     }
   }
 
-  /**
-   * Relê a conta (`GET /me`) para o nome, o papel e as permissões da tela acompanharem o servidor, que reavalia as
-   * permissões a cada 30 s. É o único caminho dos três gatilhos: todos dividem a mesma leitura em voo e o mesmo teto de
-   * idade, então nunca há tempestade de leituras nem polling de intervalo curto.
-   * - `renewal`: sempre lê (renovar é raro e já trocou o token); entra na leitura que já estiver em voo.
-   * - `foreground`: só se a última tentativa tem mais de `userMaxAgeMs`.
-   * - `forbidden`: só depois do piso `userMinGapMs`. Se a leitura anterior provocada por um 403 voltou sem mudança, o 403
-   *   não era permissão desatualizada (rota de administrador para um convidado, por exemplo): o teto volta a ser o
-   *   inteiro até uma leitura trazer mudança. O administrador tem tudo, então nunca relê por 403.
-   *
-   * Mudou o conjunto de permissões (comparado pelo conteúdo)? O sinal troca uma vez; igual, não avisa ninguém. Falhar
-   * (rede, 5xx) mantém o último valor, não derruba a sessão e deixa o próximo gatilho tentar de novo. Um 401 segue o
-   * caminho de sempre da sessão vencida (renova; se o refresh também recusar, volta ao login). `freshToken` é o token
-   * recém-emitido da renovação: lê com ele, sem passar pela validação que poderia renovar de novo. Nunca rejeita.
-   */
+  /** Relê a conta (`GET /me`); os gatilhos e os tetos estão em `AccountReads.refresh`. Nunca rejeita. */
   refreshUser(trigger: UserRefreshTrigger, freshToken?: string): Promise<void> {
-    if (this.userRead) return this.userRead;
-    if (this.session.status() !== 'authenticated') return Promise.resolve();
-    if (trigger === 'forbidden' && this.session.role() === 'owner') return Promise.resolve();
-    const gap =
-      trigger === 'renewal'
-        ? 0
-        : trigger === 'foreground'
-          ? this.config.userMaxAgeMs
-          : this.forbiddenGapMs;
-    if (Date.now() - this.lastUserReadAt < gap) return Promise.resolve();
-
-    const read: Promise<void> = this.fetchUser(trigger, () =>
-      freshToken
-        ? this.api.me(freshToken)
-        : this.authorized((token) => this.api.me(token), {
-            stepUp: false,
-            rereadOnForbidden: false,
-          }),
-    ).finally(() => {
-      if (this.userRead === read) this.userRead = null;
-    });
-    this.userRead = read;
-    return read;
+    return this.account.refresh(trigger, freshToken);
   }
 
   /** Token válido agora (renovando se preciso) ou `null`: para quem prefere seguir sem ele a falhar. */
@@ -404,25 +373,9 @@ export class AuthService {
     this.session.setUser(me);
   }
 
-  /**
-   * Garante que o usuário da sessão esteja carregado quando há sessão confirmada: se a leitura logo depois do login
-   * falhou (o servidor oscilou), tenta de novo uma vez. Falhar de novo não é erro: sem usuário, o guarda deixa a pessoa
-   * seguir (rede ruim nunca a prende) e a pergunta do nome vem na próxima vez.
-   *
-   * A espera tem teto (metade do prazo da primeira confirmação): a primeira tela depende deste guarda, e uma leitura
-   * de `/me` lenta (o banco acordando, o servidor dormindo) deixava a navegação parada, sem nenhum conteúdo, por tanto
-   * tempo quanto a API levasse. Passado o teto o guarda libera a tela; a leitura segue em voo (é a mesma, sem pedido
-   * a mais) e o nome entra na saudação quando chegar.
-   */
-  async ensureUser(): Promise<void> {
-    if (this.session.user() || this.session.status() !== 'authenticated') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const patience = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, Math.round(this.config.initTimeoutMs / 2));
-    });
-    // Falhar de novo não é erro (`fetchUser` engole): sem usuário a sessão vale do mesmo jeito (ver acima).
-    await Promise.race([this.refreshUser('renewal'), patience]);
-    clearTimeout(timer);
+  /** Espera, com teto, o usuário de uma sessão confirmada (ver `AccountReads.ensure`). */
+  ensureUser(): Promise<void> {
+    return this.account.ensure();
   }
 
   /**
@@ -583,7 +536,7 @@ export class AuthService {
       this.timers.stopPendingRetry();
       // Toda renovação relê a conta. Sem usuário carregado a leitura é aqui mesmo (os guardas dependem dele); com
       // usuário ela segue em segundo plano, para a renovação, que roda sob o bloqueio entre abas, não esperar por ela.
-      if (!this.session.user()) await this.loadUser(tokens.accessToken);
+      if (!this.session.user()) await this.account.load(tokens.accessToken);
       else void this.refreshUser('renewal', tokens.accessToken);
       return 'renewed';
     } catch (error) {
@@ -605,42 +558,6 @@ export class AuthService {
       this.timers.scheduleRetry(lost ? this.config.lostResponseRetryMs : undefined, true);
       return 'unavailable';
     }
-  }
-
-  /** Primeira leitura da conta com o token recém-emitido (login, convite, primeira renovação). */
-  private loadUser(token: string): Promise<void> {
-    // Fica registrada como a leitura em voo: quem pedir a conta enquanto ela não volta (o guarda de boas-vindas) entra
-    // nela em vez de abrir uma segunda leitura.
-    const read: Promise<void> = this.fetchUser(null, () => this.api.me(token)).finally(() => {
-      if (this.userRead === read) this.userRead = null;
-    });
-    this.userRead = read;
-    return read;
-  }
-
-  /**
-   * Faz a leitura de `/me` e aplica o resultado; é onde toda leitura passa. Marca o início da tentativa (falha também
-   * conta para o teto) e engole qualquer erro: o nome e as permissões são conforto, sem a leitura fica o último valor e
-   * a sessão vale do mesmo jeito. Descarta a resposta de uma sessão que já foi encerrada.
-   */
-  private async fetchUser(
-    trigger: UserRefreshTrigger | null,
-    read: () => Promise<MeResponse>,
-  ): Promise<void> {
-    this.lastUserReadAt = Date.now();
-    const epoch = this.sessionEpoch;
-    let me: MeResponse;
-    try {
-      me = await read();
-    } catch {
-      // Sem resposta útil a leitura de um 403 também não trouxe mudança: o próximo 403 espera o teto inteiro.
-      if (trigger === 'forbidden') this.forbiddenGapMs = this.config.userMaxAgeMs;
-      return;
-    }
-    if (epoch !== this.sessionEpoch) return;
-    const changed = this.session.setUser(me);
-    if (changed) this.forbiddenGapMs = this.config.userMinGapMs;
-    else if (trigger === 'forbidden') this.forbiddenGapMs = this.config.userMaxAgeMs;
   }
 
   /** O pedaço do diálogo de confirmação (separado só para os testes simularem a falha do carregamento). */
