@@ -5,6 +5,7 @@ import { tvTitle } from './tv-name';
 import { TvSelection } from './tv-selection';
 import { TvSummary } from './tv-types';
 import { TvApi } from './tv-api';
+import { TvLayoutLocal, tvLayoutCacheKey, tvLayoutPendingKey } from './tv-layout-local';
 import { KEY_SCALE } from './tv-prefs-types';
 import {
   LAYOUT_KEYS,
@@ -31,6 +32,7 @@ export type { TvButtonSize, TvPadSpeed, TvPillLayout, TvStartPage } from './tv-p
 
 export { TV_NAME_MAX, TV_PERSONAL_KEYS, TV_PREFS_DEFAULTS } from './tv-prefs-value';
 export type { TvLayoutValue, TvPrefsValue } from './tv-prefs-value';
+export { tvLayoutCacheKey } from './tv-layout-local';
 
 export const TV_PREFS_KEY = 'uniover.tv.prefs.v2';
 /**
@@ -48,16 +50,8 @@ export function tvPrefsStorageKey(accountId: string, tvId: string | null = null)
   return tvId ? `${base}.tv.${encodeURIComponent(tvId)}` : base;
 }
 
-export function tvLayoutCacheKey(tvId: string): string {
-  return `uniover.tv.layout.v1.${encodeURIComponent(tvId)}`;
-}
-
 function tvLayoutLastKey(accountId: string): string {
   return `uniover.tv.layout.last.${encodeURIComponent(accountId)}`;
-}
-
-function tvLayoutPendingKey(tvId: string): string {
-  return `uniover.tv.layout.pending.${encodeURIComponent(tvId)}`;
 }
 
 /**
@@ -76,6 +70,9 @@ export class TvPrefs {
   private readonly selection = inject(TvSelection);
   private readonly api = inject(TvApi);
   private readonly storage = this.openStorage();
+  private readonly layouts = new TvLayoutLocal(this.storage, () =>
+    this.storedVersion.update((version) => version + 1),
+  );
   /** A conta e a TV (nula = a padrão) de quem são as escolhas de agora; trocar de TV troca todas elas. */
   private readonly owner = computed(
     () => {
@@ -115,7 +112,7 @@ export class TvPrefs {
     TvLayoutValue | null
   >({
     source: () => this.owner(),
-    computation: ({ serverId, role }) => this.readBase(serverId, role),
+    computation: ({ serverId, role }) => this.layouts.readBase(serverId, role),
   });
   private readonly value = computed(() => {
     const { accountId, serverId, role } = this.owner();
@@ -139,8 +136,6 @@ export class TvPrefs {
    * voltou) uma mudança espera, porque a cópia local ou os padrões substituiriam o que os outros guardaram.
    */
   private readonly confirmed = new Map<string, TvLayoutValue>();
-  /** Os campos que o dono mudou e o servidor ainda não confirmou, por TV (também guardados no aparelho). */
-  private readonly edits = new Map<string, Partial<TvLayoutValue>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Muda a cada escrita no aparelho: `nameOf` lê de novo os apelidos das outras TVs. */
   private readonly storedVersion = signal(0);
@@ -208,7 +203,7 @@ export class TvPrefs {
       const personal = this.readPersonal(accountId, tv.isDefault ? null : tv.id);
       if (personal.name !== undefined) return personal.name.trim();
     }
-    return this.readBase(tv.id, role)?.name.trim() ?? '';
+    return this.layouts.readBase(tv.id, role)?.name.trim() ?? '';
   }
 
   /** Manda já as mudanças que esperavam a digitação parar (o campo do apelido fechou). */
@@ -251,12 +246,12 @@ export class TvPrefs {
     const waiting = this.timers.get(from);
     if (waiting !== undefined) clearTimeout(waiting);
     this.timers.delete(from);
-    const base = fresh ? this.readBase(from, role) : null;
+    const base = fresh ? this.layouts.readBase(from, role) : null;
     if (base) {
-      this.writeBase(to, base);
-      if (role === 'owner') this.writeEdits(to, base);
+      this.layouts.writeBase(to, base);
+      if (role === 'owner') this.layouts.writeEdits(to, base);
     }
-    this.edits.delete(from);
+    this.layouts.forgetEdits(from);
     try {
       const old = tvPrefsStorageKey(accountId, from);
       const personal = this.storage?.getItem(old);
@@ -299,8 +294,8 @@ export class TvPrefs {
     const touched = pickLayout(layoutOf(next), fields);
     const shown = layoutOf(parsePrefs({ ...layoutOf(current), ...touched }));
     this.base.set(shown);
-    this.writeBase(serverId, shown);
-    this.writeEdits(serverId, { ...this.readEdits(serverId), ...touched });
+    this.layouts.writeBase(serverId, shown);
+    this.layouts.writeEdits(serverId, { ...this.layouts.readEdits(serverId), ...touched });
     this.schedule(
       serverId,
       fields.every((key) => key === 'name') ? TV_LAYOUT_TEXT_SAVE_DELAY_MS : 0,
@@ -329,20 +324,20 @@ export class TvPrefs {
    */
   private async send(serverId: string): Promise<void> {
     const confirmed = this.confirmed.get(serverId);
-    if (!confirmed || !this.readEdits(serverId)) return;
+    if (!confirmed || !this.layouts.readEdits(serverId)) return;
     const latest = await this.api.layout(serverId);
-    const edit = this.readEdits(serverId);
+    const edit = this.layouts.readEdits(serverId);
     if (!edit) return;
     // Grava mesmo quando os valores já batem: o documento guardado pode faltar campos (de antes de existirem).
     const body = layoutOf(parsePrefs({ ...(latest ?? confirmed), ...edit }));
     await this.api.saveLayout(serverId, body);
     this.revisions.set(serverId, (this.revisions.get(serverId) ?? 0) + 1);
     this.confirmed.set(serverId, body);
-    this.clearEdits(serverId, edit);
+    this.layouts.clearEdits(serverId, edit);
     // A tela e a cópia local passam a mostrar o que veio do outro aparelho, sem perder o que mudou durante o envio.
-    const shown = layoutOf(parsePrefs({ ...body, ...this.readEdits(serverId) }));
+    const shown = layoutOf(parsePrefs({ ...body, ...this.layouts.readEdits(serverId) }));
     if (this.owner().serverId === serverId && this.owner().role === 'owner') this.base.set(shown);
-    this.writeBase(serverId, shown);
+    this.layouts.writeBase(serverId, shown);
   }
 
   private openStorage(): Storage | null {
@@ -397,19 +392,6 @@ export class TvPrefs {
     this.storedVersion.update((version) => version + 1);
   }
 
-  /** A última disposição vista desta TV; para o dono, com as mudanças dele que o servidor ainda não confirmou. */
-  private readBase(serverId: string | null, role: string | null): TvLayoutValue | null {
-    if (!serverId) return null;
-    try {
-      const raw = this.storage?.getItem(tvLayoutCacheKey(serverId));
-      if (!raw) return null;
-      const edit = role === 'owner' ? this.readEdits(serverId) : null;
-      return layoutOf(parsePrefs({ ...JSON.parse(raw), ...edit }));
-    } catch {
-      return null;
-    }
-  }
-
   private readLast(accountId: string | null): { id: string; isDefault: boolean } | null {
     if (!accountId) return null;
     try {
@@ -431,56 +413,6 @@ export class TvPrefs {
       this.storage?.setItem(tvLayoutLastKey(accountId), JSON.stringify({ id, isDefault }));
     } catch {
       // Sem armazenamento, a TV selecionada continua conhecida nesta sessão.
-    }
-  }
-
-  private writeBase(serverId: string, value: TvLayoutValue | null): void {
-    try {
-      const key = tvLayoutCacheKey(serverId);
-      if (value === null) this.storage?.removeItem(key);
-      else this.storage?.setItem(key, JSON.stringify(value));
-    } catch {
-      // A base recebida segue em memória enquanto o armazenamento estiver bloqueado.
-    }
-    this.storedVersion.update((version) => version + 1);
-  }
-
-  /**
-   * As mudanças do dono ainda sem confirmação, só os campos mudados. Uma gravação pendente de antes (o documento todo)
-   * é lida como mudança de todos os campos, que é o que ela já era.
-   */
-  private readEdits(serverId: string): Partial<TvLayoutValue> | null {
-    const inMemory = this.edits.get(serverId);
-    if (inMemory) return inMemory;
-    try {
-      const raw = this.storage?.getItem(tvLayoutPendingKey(serverId));
-      const parsed: unknown = raw ? JSON.parse(raw) : null;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-      const fields = LAYOUT_KEYS.filter((key) => Object.hasOwn(parsed, key));
-      return fields.length > 0 ? pickLayout(layoutOf(parsePrefs(parsed)), fields) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeEdits(serverId: string, edit: Partial<TvLayoutValue>): void {
-    this.edits.set(serverId, edit);
-    try {
-      this.storage?.setItem(tvLayoutPendingKey(serverId), JSON.stringify(edit));
-    } catch {
-      // Sem armazenamento, a mudança ainda é enviada nesta sessão.
-    }
-    this.storedVersion.update((version) => version + 1);
-  }
-
-  /** Esquece as mudanças enviadas, se nada mudou depois do envio (o que mudou segue na fila). */
-  private clearEdits(serverId: string, sent: Partial<TvLayoutValue>): void {
-    if (JSON.stringify(this.readEdits(serverId)) !== JSON.stringify(sent)) return;
-    this.edits.delete(serverId);
-    try {
-      this.storage?.removeItem(tvLayoutPendingKey(serverId));
-    } catch {
-      // A resposta do servidor já confirmou a mudança.
     }
   }
 
@@ -518,10 +450,10 @@ export class TvPrefs {
       const owner = role === 'owner';
       if (owner && parsed) this.confirmed.set(serverId, parsed);
       // O que o dono mudou enquanto a leitura não voltava fica por cima e vai ao servidor agora.
-      const edit = owner ? this.readEdits(serverId) : null;
+      const edit = owner ? this.layouts.readEdits(serverId) : null;
       const shown = parsed && edit ? layoutOf(parsePrefs({ ...parsed, ...edit })) : parsed;
       this.base.set(shown);
-      this.writeBase(serverId, shown);
+      this.layouts.writeBase(serverId, shown);
       // Um apelido ainda sendo digitado espera o fim da digitação, como em `set`.
       if (owner && edit) {
         const nameOnly = Object.keys(edit).every((key) => key === 'name');
