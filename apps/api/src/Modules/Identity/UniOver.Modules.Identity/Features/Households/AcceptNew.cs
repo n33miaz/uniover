@@ -10,6 +10,7 @@ using UniOver.Modules.Identity.Features.AcceptGuestInvite;
 using UniOver.Modules.Identity.Features.Login;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Identity.Features.Households;
 
@@ -25,12 +26,12 @@ internal sealed class AcceptNewHandler(
     public async Task<(HouseholdStatus Status, NewSession? Session)> HandleAsync(
         HouseholdNewAccountRequest request, ClientInfo client, CancellationToken ct)
     {
-        var (settings, now) = (options.Value, time.GetUtcNow());
+        var (settings, asked) = (options.Value, time.GetUtcNow());
 
         // Looked at before the hash of the password, which is expensive: who guesses secrets does not spend the server.
         var hash = SecretTokens.Hash(request.Token);
         if (hash is null || !await db.HouseholdInvites.AnyAsync(
-            i => i.TokenHash == hash && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now, ct))
+            i => i.TokenHash == hash && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > asked, ct))
         {
             return (HouseholdStatus.InviteInvalid, null);
         }
@@ -40,20 +41,20 @@ internal sealed class AcceptNewHandler(
             return (HouseholdStatus.NotAllowed, null);
         }
 
-        var user = User.CreateGuest(request.Email!, request.Name!, passwords.Hash(request.Password!), now);
-        user.SetDisplayName(request.Name!, now);
+        // Before the transaction, so the household is not held meanwhile.
+        var (userId, passwordHash) = (IdGenerator.NewId(), passwords.Hash(request.Password!));
 
         // Leaving early undoes it all, so a refused person does not spend the invite.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (status, household) = await households.JoinAsync(user.Id, hash, client, ct, createdAt: now);
-        if (status != HouseholdStatus.Done)
+        var (status, joined) = await households.JoinAsync(userId, hash, client, ct);
+        if (joined is not var (household, now))
         {
             return (status, null);
         }
 
         // Counted under the lock of the household, the only one the holder has: two links at the same time cannot pass the limit. An
         // account created by a link has the instant in which the link was used: one reading of the clock is given to both.
-        var holder = await db.Users.AsNoTracking().SingleAsync(u => u.Id == household!.OwnerUserId, ct);
+        var holder = await db.Users.AsNoTracking().SingleAsync(u => u.Id == household.OwnerUserId, ct);
         if (holder.IsBlocked)
         {
             return (HouseholdStatus.InviteInvalid, null);
@@ -66,6 +67,8 @@ internal sealed class AcceptNewHandler(
             return (HouseholdStatus.TooManyNewAccounts, null);
         }
 
+        var user = User.CreateGuest(userId, request.Email!, request.Name!, passwordHash, now);
+        user.SetDisplayName(request.Name!, now);
         var email = user.Email;
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
         {

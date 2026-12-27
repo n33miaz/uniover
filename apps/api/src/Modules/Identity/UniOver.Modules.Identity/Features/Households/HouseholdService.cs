@@ -308,7 +308,7 @@ internal sealed class HouseholdService(
             return (HouseholdStatus.NotAllowed, default);
         }
 
-        var (status, household) = await JoinAsync(userId, SecretTokens.Hash(token), client, ct);
+        var (status, joined) = await JoinAsync(userId, SecretTokens.Hash(token), client, ct);
         if (status != HouseholdStatus.Done)
         {
             return (status, default);
@@ -318,16 +318,15 @@ internal sealed class HouseholdService(
         await transaction.CommitAsync(ct);
         _changed.Add(userId);
         await TellAsync();
-        return (status, household!.Id);
+        return (status, joined!.Household.Id);
     }
 
     /// <summary>
     /// Spends the invite and puts the account in the household, with what the invite says. Runs inside the caller's transaction, which
     /// already holds the account row, or creates it, and is saved by it.
     /// </summary>
-    /// <param name="createdAt">The instant of an account that the invite creates, which is also the one of its use; null = it existed.</param>
-    public async Task<(HouseholdStatus Status, Household? Household)> JoinAsync(
-        Guid userId, byte[]? tokenHash, ClientInfo client, CancellationToken ct, DateTimeOffset? createdAt = null)
+    public async Task<(HouseholdStatus Status, HouseholdJoined? Joined)> JoinAsync(
+        Guid userId, byte[]? tokenHash, ClientInfo client, CancellationToken ct)
     {
         if (tokenHash is null
             || await db.HouseholdInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == tokenHash, ct) is not { } invite
@@ -337,8 +336,8 @@ internal sealed class HouseholdService(
         }
 
         // Read under the household lock: a membership that ended after this invite was created needs a newer one.
-        // The invite stays valid for anybody else.
-        var now = createdAt ?? time.GetUtcNow();
+        // The invite stays valid for anybody else. So is the clock: the wait for the lock may outlast the invite.
+        var now = time.GetUtcNow();
         var member = await db.HouseholdMembers.SingleOrDefaultAsync(m => m.HouseholdId == household.Id && m.UserId == userId, ct);
         var endedAt = member?.RemovedAt ?? (member?.HasEnded(now) == true ? member.Until : null);
         if (endedAt >= invite.CreatedAt)
@@ -387,7 +386,7 @@ internal sealed class HouseholdService(
         }
 
         audit.Add(userId, AuditEvents.HouseholdInviteAccepted, client, $"{Detail(invite.Id, household.Id)}|{UntilText(member.Until)}");
-        return (HouseholdStatus.Done, household);
+        return (HouseholdStatus.Done, new HouseholdJoined(household, now));
     }
 
     /// <summary>Changes who the person is, for how long or what they have. More than before needs the confirmation; less does not.</summary>

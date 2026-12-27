@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -143,6 +144,80 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
         await db.Users.Where(u => u.Id == bia.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.PausedAt, kit.App.Time.GetUtcNow()), Ct);
 
         (await NewAsync(kit, token)).Status.Should().Be(410);
+    }
+
+    [Fact]
+    public async Task ALinkThatExpiresWhileTheHouseholdIsLocked_CreatesNoAccount()
+    {
+        await using var kit = await HouseholdKit.StartAsync(postgres);
+        var ana = await kit.PersonAsync("Ana");
+        await kit.CreateAsync(ana);
+        var (id, token) = await kit.InviteAsync(ana);
+        await using var db = kit.App.Db();
+        var expiresAt = await db.HouseholdInvites.Where(i => i.Id == id).Select(i => i.ExpiresAt).SingleAsync(Ct);
+        var email = $"{Guid.NewGuid():N}@uniover.test";
+
+        var (status, _) = await NewWhileLockedAsync(kit, ana, token, email, expiresAt - kit.App.Time.GetUtcNow());
+
+        status.Should().Be(410);
+        (await db.Users.AnyAsync(u => u.Email == email, Ct)).Should().BeFalse();
+        (await db.HouseholdInvites.Where(i => i.Id == id).Select(i => i.UsedAt).SingleAsync(Ct)).Should().BeNull();
+        (await db.HouseholdMembers.AnyAsync(m => m.UserId != ana.UserId, Ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnAccountThatWaitedForTheHousehold_IsBornWhenTheLinkIsUsed()
+    {
+        await using var kit = await HouseholdKit.StartAsync(postgres);
+        var ana = await kit.PersonAsync("Ana");
+        await kit.CreateAsync(ana);
+        var (id, token) = await kit.InviteAsync(ana);
+        var email = $"{Guid.NewGuid():N}@uniover.test";
+
+        (await NewWhileLockedAsync(kit, ana, token, email, TimeSpan.FromMinutes(1))).Status.Should().Be(200);
+
+        await using var db = kit.App.Db();
+        var invite = await db.HouseholdInvites.SingleAsync(i => i.Id == id, Ct);
+        var account = await db.Users.SingleAsync(u => u.Email == email, Ct);
+        invite.UsedAt.Should().Be(kit.App.Time.GetUtcNow(), "the clock is read after the wait");
+        invite.UsedBy.Should().Be(account.Id);
+        account.CreatedAt.Should().Be(invite.UsedAt!.Value, "the limit of new accounts counts on it");
+    }
+
+    /// <summary>Accepts the link while another transaction holds the household for <paramref name="held"/>.</summary>
+    private static async Task<(int Status, JsonElement Body)> NewWhileLockedAsync(
+        HouseholdKit kit, Person owner, string token, string email, TimeSpan held)
+    {
+        await using var other = kit.App.Db();
+        await using var transaction = await other.Database.BeginTransactionAsync(Ct);
+        await other.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.households WHERE owner_user_id = {owner.UserId} FOR UPDATE", Ct);
+        var accepting = NewAsync(kit, token, email);
+        await WaitForTheLockAsync(kit, accepting);
+        kit.App.Time.Jump(held);
+        await transaction.CommitAsync(Ct);
+        return await accepting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+    }
+
+    private static async Task WaitForTheLockAsync(HouseholdKit kit, Task request)
+    {
+        await using var watch = kit.App.Db();
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            request.IsCompleted.Should().BeFalse("the request has to wait for the household");
+            if (await watch.Database.SqlQuery<int>(
+                $"""
+                SELECT count(*)::int AS "Value" FROM pg_stat_activity
+                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+                """).SingleAsync(Ct) > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(20, Ct);
+        }
+
+        throw new TimeoutException("The request never waited for the household.");
     }
 
     /// <summary>The clock of the test, a millisecond later at each reading, as no two readings of a real one are the same.</summary>
