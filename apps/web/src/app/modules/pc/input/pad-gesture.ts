@@ -1,4 +1,5 @@
 import { clampClickGap } from '../data/pc-types';
+import { ScrollTrack } from './pad-gesture-scroll';
 import { PinchTracker, classifyTwoFingers, type TwoFingerIntent } from './pinch';
 
 export type PadButton = 'LEFT' | 'RIGHT' | 'MIDDLE';
@@ -130,18 +131,9 @@ export const DEFAULT_PAD_GESTURE: PadGestureConfig = {
   threeFingerSwipePx: THREE_FINGER_SWIPE_PX,
 };
 
-/** Se o último passo da rolagem foi há mais que isto (ms) quando os dedos saem, eles pararam antes: nada de inércia. */
-const FLING_FRESH_MS = 60;
-
 interface Point {
   x: number;
   y: number;
-}
-
-interface ScrollSample {
-  readonly at: number;
-  readonly dx: number;
-  readonly dy: number;
 }
 
 /**
@@ -179,9 +171,7 @@ export class PadGesture {
   /** Este toque continua a cadeia (pousou perto e logo depois do anterior). */
   private chained = false;
   private chainSince = 0;
-  /** O eixo em que a rolagem de dois dedos travou; `null` até o primeiro passo. */
-  private axis: 'x' | 'y' | null = null;
-  private samples: ScrollSample[] = [];
+  private readonly scrollTrack = new ScrollTrack();
   /** O que os dois dedos fazem neste gesto (decidido uma vez; ver `classifyTwoFingers`). Só conta com `pinchZoom` ligado. */
   private intent: TwoFingerIntent = 'undecided';
   /** A distância entre os dois dedos quando pousaram (a referência da decisão pinça ou rolagem). */
@@ -230,8 +220,7 @@ export class PadGesture {
       this.lastStepAt = timeMs;
       this.peak = 0;
       this.displaced = false;
-      this.axis = null;
-      this.samples = [];
+      this.scrollTrack.reset();
       this.intent = 'undecided';
       this.swiped = false;
       this.doubleArmed = this.isSecondTap(x, y, timeMs);
@@ -346,7 +335,7 @@ export class PadGesture {
     this.lastTap = null;
     this.chain = null;
     this.doubleArmed = false;
-    this.samples = [];
+    this.scrollTrack.reset();
     this.intent = 'undecided';
     this.swiped = false;
     this.clearPress();
@@ -479,26 +468,14 @@ export class PadGesture {
       this.handlers.move(dx, dy, elapsed);
       return;
     }
-    // O eixo que dominou o começo da rolagem vale até os dedos saírem: o outro eixo não se mexe (sem deriva na diagonal).
-    if (this.config.lockScrollAxis) {
-      this.axis ??= Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
-      if (this.axis === 'y') dx = 0;
-      else dy = 0;
-    }
-    this.samples.push({ at: timeMs, dx, dy });
-    this.handlers.scroll(dx, dy, elapsed);
+    const step = this.scrollTrack.step(dx, dy, timeMs, this.config.lockScrollAxis);
+    this.handlers.scroll(step.dx, step.dy, elapsed);
   }
 
   /** Os dedos saíram depois de rolar: se ainda iam rápidos, diz a velocidade para quem quiser continuar a rolagem. */
   private endScroll(timeMs: number): void {
-    const span = this.config.velocityWindowMs;
-    const recent = this.samples.filter((sample) => sample.at >= timeMs - span);
-    this.samples = [];
-    const newest = recent.at(-1);
-    if (!newest || timeMs - newest.at > FLING_FRESH_MS) return;
-    const vx = recent.reduce((sum, sample) => sum + sample.dx, 0) / span;
-    const vy = recent.reduce((sum, sample) => sum + sample.dy, 0) / span;
-    this.handlers.scrollEnd?.(vx, vy);
+    const velocity = this.scrollTrack.end(timeMs, this.config.velocityWindowMs);
+    if (velocity) this.handlers.scrollEnd?.(velocity.vx, velocity.vy);
   }
 
   private center(): Point | null {
