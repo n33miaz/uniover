@@ -302,6 +302,13 @@ def knock(port: int, name: str | None) -> None:
         assert link.recv(1) == b""
 
 
+def signing_request(key: rsa.RSAPrivateKey | None = None) -> str:
+    key = key or rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "body-marker")])
+    request = x509.CertificateSigningRequestBuilder().subject_name(subject)
+    return request.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
+
+
 def run_listen(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -329,9 +336,7 @@ def test_listen_answers_the_setup_and_prints_names_and_paths_but_no_body(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "body-marker")])
-    request = x509.CertificateSigningRequestBuilder().subject_name(subject)
-    csr = request.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
+    csr = signing_request(key)
 
     def visit(https: int, mqtt: int) -> None:
         status, route = ask(https, SERVER, "GET", "/route")
@@ -390,6 +395,16 @@ def test_listen_refuses_other_questions_and_survives_a_bad_body(
 def test_a_visitor_that_refuses_the_certificate_is_still_shown(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    shown = threading.Event()
+    say = tool.Journal.said
+
+    def said(journal: Any, visit: Any, text: str) -> None:
+        say(journal, visit, text)
+        if "TLS did not complete" in text:
+            shown.set()
+
+    monkeypatch.setattr(tool.Journal, "said", said)
+
     def visit(https: int, mqtt: int) -> None:
         distrustful = ssl.create_default_context()
         distrustful.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -398,16 +413,131 @@ def test_a_visitor_that_refuses_the_certificate_is_still_shown(
             pytest.raises(ssl.SSLCertVerificationError),
         ):
             distrustful.wrap_socket(raw, server_hostname=SERVER)
-        knock(mqtt, SERVER)
+        assert shown.wait(10)
 
     output = run_listen(monkeypatch, capsys, visit)
-    assert len([line for line in output.splitlines() if "connected to" in line]) == 2
-    assert "TLS did not complete" in output
-    assert f"the unit reached {SERVER}:" in output.splitlines()[-1]
+    assert len([line for line in output.splitlines() if "connected to" in line]) == 1
+    assert "(TLS did not complete: refused or abandoned)" in output
+    verdict = output.splitlines()[-1]
+    assert "the unit reached nothing here" in verdict
+    assert f"TLS was refused or abandoned at {SERVER}:" in verdict
 
 
-def visit_of(port: int, name: str, *paths: str, address: str = "192.0.2.1") -> Any:
-    return tool.Visit(number=1, port=port, address=address, name=name, paths=list(paths))
+def test_a_unit_that_gives_no_name_is_counted_on_both_ports(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def visit(https: int, mqtt: int) -> None:
+        assert ask(https, None, "GET", "/route")[0] == 200  # its Host is the address
+        knock(mqtt, None)
+
+    verdict = run_listen(monkeypatch, capsys, visit).splitlines()[-1]
+    assert re.search(r"reached \(no name\):\d+, \(no name\):\d+; ", verdict)
+    assert "the lead is proven" in verdict
+
+
+@pytest.mark.parametrize(
+    ("value", "name"),
+    [
+        ("192.0.2.1", ""),
+        ("192.0.2.1:443", ""),
+        ("[2001:db8::1]:443", ""),
+        ("Probe.Example.COM.:443", "probe.example.com"),
+    ],
+)
+def test_an_address_is_not_a_name(value: str, name: str) -> None:
+    assert tool.clean_name(value) == name
+
+
+@pytest.mark.parametrize("silent_at", ["handshake", "request", "body"])
+def test_a_silent_visitor_is_let_go(
+    silent_at: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(tool.Handler, "timeout", 1.0)
+    context = visitor_context()
+
+    def visit(https: int, mqtt: int) -> None:
+        with socket.create_connection(("127.0.0.1", https), timeout=10) as raw:
+            if silent_at == "handshake":
+                assert raw.recv(1) == b""
+                return
+            with context.wrap_socket(raw, server_hostname=SERVER) as link:
+                if silent_at == "body":
+                    head = "POST /device/u/certificate HTTP/1.1\r\nContent-Length: 9\r\n\r\n"
+                    link.sendall(head.encode())
+                    assert link.recv(12) == b"HTTP/1.1 400"
+                while link.recv(4096):
+                    pass
+
+    output = run_listen(monkeypatch, capsys, visit)
+    assert ("TLS did not complete" in output) == (silent_at == "handshake")
+    assert "Traceback" not in output
+
+
+def test_the_visits_are_changed_and_read_under_the_lock(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journals: list[Any] = []
+    touched: list[tuple[str, bool]] = []
+
+    class WatchedJournal(tool.Journal):  # type: ignore[misc, name-defined]
+        def __init__(self) -> None:
+            super().__init__()
+            journals.append(self)
+
+    class WatchedVisit(tool.Visit):  # type: ignore[misc, name-defined]
+        def __getattribute__(self, field: str) -> Any:
+            if field in ("name", "paths", "tls_completed"):
+                touched.append((field, journals[0]._lock.locked()))
+            return super().__getattribute__(field)
+
+        def __setattr__(self, field: str, value: Any) -> None:
+            touched.append((field, journals[0]._lock.locked()))
+            super().__setattr__(field, value)
+
+    monkeypatch.setattr(tool, "Journal", WatchedJournal)
+    monkeypatch.setattr(tool, "Visit", WatchedVisit)
+    run_listen(monkeypatch, capsys, lambda https, mqtt: ask(https, None, "GET", "/route") and None)
+    assert {"name", "paths"} <= {field for field, _ in touched}
+    assert [field for field, locked in touched if not locked] == []
+
+
+def test_the_path_and_the_query_are_read_as_a_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def visit(https: int, mqtt: int) -> None:
+        certificate = "/route/certificate"
+        assert ask(https, SERVER, "GET", f"{certificate}?name=aws%2Diot")[0] == 200
+        assert ask(https, SERVER, "GET", f"{certificate}?v=1&name=aws-iot")[0] == 200
+        assert ask(https, SERVER, "GET", f"{certificate}?aws-iot")[0] == 404
+        assert ask(https, SERVER, "POST", "/device/u/certificate?v=1", signing_request())[0] == 200
+        assert ask(https, SERVER, "GET", "x://[")[0] == 400
+
+    assert "Traceback" not in run_listen(monkeypatch, capsys, visit)
+
+
+def test_a_request_with_an_unknown_algorithm_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = signing_request().splitlines()
+    der = base64.b64decode("".join(lines[1:-1]))
+    # The identifier of RSA keys becomes one that no library knows.
+    rsa_key = bytes.fromhex("2a864886f70d010101")
+    assert der.count(rsa_key) == 1
+    body = base64.encodebytes(der.replace(rsa_key, bytes.fromhex("2a864886f70d01017f"))).decode()
+    unknown = f"{lines[0]}\n{body}{lines[-1]}\n"
+
+    def visit(https: int, mqtt: int) -> None:
+        assert ask(https, SERVER, "POST", "/device/u/certificate", unknown)[0] == 400
+
+    assert "Traceback" not in run_listen(monkeypatch, capsys, visit)
+
+
+def visit_of(
+    port: int, name: str, *paths: str, address: str = "192.0.2.1", tls_completed: bool = True
+) -> Any:
+    visit = tool.Visit(number=1, port=port, address=address, name=name, paths=list(paths))
+    visit.tls_completed = tls_completed
+    return visit
 
 
 @pytest.mark.parametrize(
@@ -425,6 +555,13 @@ def visit_of(port: int, name: str, *paths: str, address: str = "192.0.2.1") -> A
             "reached nothing",
             "is proven",
         ),
+        # A unit that refuses the certificate cannot use this server.
+        (
+            [visit_of(443, SERVER), visit_of(8883, SERVER, tls_completed=False)],
+            "not proven",
+            "is proven",
+        ),
+        ([visit_of(443, MAKER, tls_completed=False)], "redirect", "is proven"),
         # The name of the maker leads here: something redirects it, so the run proves nothing.
         (
             [visit_of(443, MAKER, "/route"), visit_of(443, SERVER), visit_of(8883, SERVER)],
@@ -443,6 +580,14 @@ def test_the_verdict(visits: list[Any], said: str, unsaid: str) -> None:
 def test_connections_left_out_of_the_verdict_are_counted() -> None:
     verdict = tool.listen_verdict([visit_of(8883, "")], SERVER, 443, 8883)
     assert "1 connection" in verdict
+
+
+def test_a_refused_visit_of_the_unit_is_not_of_another_address() -> None:
+    visits = [visit_of(443, SERVER), visit_of(8883, "", tls_completed=False)]
+    verdict = tool.listen_verdict(visits, SERVER, 443, 8883)
+    assert "TLS was refused or abandoned at (no name):8883" in verdict
+    assert "8883 had no completed visit" in verdict
+    assert "other addresses" not in verdict
 
 
 def test_listen_stops_when_the_name_has_no_answer(
