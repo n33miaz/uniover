@@ -71,3 +71,4 @@ que o código é como é, sem precisar adivinhar.
 | [0053](0053-prova-antes-de-encerrar-a-sessao.md) | Pedir a prova do aparelho antes de encerrar a sessão | Aceito |
 | [0054](0054-prova-do-aparelho-sem-o-cookie.md) | O aparelho mantém a sessão pela chave, sem depender do cookie | Aceito |
 | [0055](0055-icone-novo-no-iphone-pela-entrada-por-qr.md) | No iPhone, o ícone novo entra na conta por um código que o app antigo confirma | Aceito |
+| [0056](0056-como-saber-que-a-tv-esta-desligada.md) | Como saber que a TV está desligada | Proposto |
