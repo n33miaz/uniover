@@ -290,3 +290,31 @@ async def test_the_locator_keeps_only_announced_addresses_of_the_networks_of_thi
 
     assert locator._mdns is not None
     assert await locator._mdns() == ["192.168.1.30", "10.0.5.8"]
+
+
+async def test_the_locator_keeps_only_ssdp_senders_of_the_networks_of_this_pc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def replies(kind: str, interface: str, wait: float = 0.0) -> list[str]:
+        return ["203.0.113.7", "10.9.9.20", "127.0.0.1", "192.168.0.5", "192.168.1.30"]
+
+    asked: list[str] = []
+
+    async def identify(kind: str, host: str) -> TvIdentity:
+        asked.append(host)
+        return TvIdentity(("abc",), None)
+
+    async def no_arp() -> dict[str, list[str]]:
+        return {}
+
+    monkeypatch.setattr(tv_locate, "ssdp_search", replies)
+    monkeypatch.setattr(tv_locate, "identify_tv", identify)
+    monkeypatch.setattr(tv_locate, "arp_table", no_arp)
+    monkeypatch.setattr(tv_locate, "local_address_for", lambda host: "192.168.0.5")
+    monkeypatch.setattr(tv_locate, "local_interfaces", lambda: [LocalInterface("192.168.0.5", 23)])
+    locator = build_locator("samsung", "192.168.0.50", TvKnown("abc"), FakeClock())
+
+    found = await locator.find("192.168.0.50")
+    assert asked == ["192.168.1.30"]
+    assert found is not None
+    assert (found.host, found.via) == ("192.168.1.30", "ssdp")

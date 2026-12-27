@@ -31,6 +31,9 @@ andam o tempo à mão.
 
 Cada etapa confere todos os seus candidatos antes de adotar um. Se mais de um endereço passa por
 nossa TV, a sessão com o certificado desempata; sem desempate, nenhum é adotado.
+
+An address that came from the network (SSDP, mDNS) is contacted only if `local_only` keeps it: the
+announcement can carry any address, and the TV is always on a network of this PC.
 """
 
 import asyncio
@@ -60,6 +63,7 @@ __all__ = [
     "Authenticate",
     "Hosts",
     "Identify",
+    "LocalOnly",
     "Located",
     "NetworkKey",
     "Probe",
@@ -113,6 +117,8 @@ Identify = Callable[[str], Awaitable[TvIdentity | None]]
 Probe = Callable[[str], Awaitable[bool]]
 Authenticate = Callable[[str], Awaitable[bool]]
 Hosts = Callable[[], list[str]]
+# Keeps, in order, only the addresses on the networks this PC searches.
+LocalOnly = Callable[[list[str]], Awaitable[list[str]]]
 NetworkKey = Callable[[], Awaitable[Collection[str]]]
 
 
@@ -139,6 +145,7 @@ class TvLocator:
         hosts: Hosts,
         probe: Probe,
         identify: Identify,
+        local_only: LocalOnly,
         authenticate: Authenticate | None = None,
         mdns: SsdpSearch | None = None,
         answers: Probe | None = None,
@@ -160,6 +167,7 @@ class TvLocator:
         self._hosts = hosts
         self._probe = probe
         self._identify = identify
+        self._local_only = local_only
         self._authenticate = authenticate
         self._mdns = mdns
         # Algo responde na porta da TV (atende ou recusa)? Sem isto, só o atender conta.
@@ -349,7 +357,9 @@ class TvLocator:
 
     async def _among(self, candidates: list[str], current_host: str, via: str) -> Located | None:
         matches: list[_Match] = []
-        for host in list(dict.fromkeys(candidates))[:MAX_SSDP_CANDIDATES]:
+        # Before the limit: outside addresses must not push the TV out of the list.
+        local = await self._local_only(list(dict.fromkeys(candidates)))
+        for host in local[:MAX_SSDP_CANDIDATES]:
             if host == current_host:
                 continue
             match = await self._match(host, await self._identify(host))

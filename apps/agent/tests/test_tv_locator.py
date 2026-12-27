@@ -8,6 +8,7 @@ import pytest
 
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.core import TvIdentity, TvKnown, TvLocator
+from uniover_agent.core.tv.locator import MAX_SSDP_CANDIDATES
 
 MAC = "74:6D:FA:5D:52:08"
 DUID = "12ce8c0c-730b-4300-84e7-3ae19e12e536"
@@ -48,6 +49,9 @@ class World:
         self.calls.append("mdns")
         return self.mdns
 
+    async def local_only(self, found: list[str]) -> list[str]:
+        return [host for host in found if host.startswith("192.168.")]
+
     async def identify(self, host: str) -> TvIdentity | None:
         self.calls.append(f"identify:{host}")
         return self.identities.get(host)
@@ -76,6 +80,7 @@ class World:
             hosts=lambda: self.hosts,
             probe=self.probe,
             identify=self.identify,
+            local_only=self.local_only,
             authenticate=authenticate,
             mdns=self.mdns_search,
             answers=self.answers if self.refusing else None,
@@ -132,6 +137,35 @@ async def test_the_found_tv_teaches_the_record_what_it_was_missing() -> None:
     assert known.mac == MAC
     assert found is not None
     assert found.mac == MAC
+
+
+@pytest.mark.parametrize("source", ["ssdp", "mdns"])
+async def test_an_announced_address_outside_the_local_networks_is_never_contacted(
+    source: str,
+) -> None:
+    lan = world()
+    lan.hosts = []
+    outside = [f"203.0.113.{number}" for number in range(1, MAX_SSDP_CANDIDATES + 1)]
+    lan.identities = dict.fromkeys(outside, ME)
+    sessions: list[str] = []
+
+    async def authenticate(host: str) -> bool:
+        sessions.append(host)
+        return True
+
+    setattr(lan, source, outside)
+    known = TvKnown(DUID, MAC)
+    assert await lan.locator(known, authenticate=authenticate).find("192.168.0.11") is None
+    assert (lan.probed, sessions) == ([], [])
+    assert "identify" not in lan.stages()
+
+    # The outside addresses do not use up the limit of candidates either.
+    setattr(lan, source, [*outside, "192.168.0.14"])
+    lan.identities["192.168.0.14"] = ME
+    found = await lan.locator(known, authenticate=authenticate).find("192.168.0.11")
+    assert found is not None
+    assert (found.host, found.via) == ("192.168.0.14", source)
+    assert "identify:203.0.113.1" not in lan.calls
 
 
 # --- confirmar a TV certa --------------------------------------------------------------------
