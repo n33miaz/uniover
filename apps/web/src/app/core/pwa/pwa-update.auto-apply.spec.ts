@@ -967,22 +967,29 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await vi.advanceTimersByTimeAsync(0);
     }
 
-    it('does not reload again for the new worker when a slow network brought the old page back', async () => {
+    it('lets the new worker in at once when a slow network brought the old page back', async () => {
       await open('main-OLD12345.js', 'main-NEW12345.js', false);
       expect(reload).toHaveBeenCalledTimes(1);
 
       // The reload got the stored page again, and the new worker is ready by now.
       const made = await open('main-OLD12345.js', 'main-NEW12345.js', true);
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2);
-      expect(made.waiting.skips).not.toHaveBeenCalled();
-      expect(reload).toHaveBeenCalledTimes(1);
-      expect(made.service.noticeVisible()).toBe(false);
-
-      // Later, with the app in use, the version comes in by itself at a safe moment.
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2 + AUTO_APPLY_RETRY_MS * 2);
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
       await handOver(made, made.waiting);
       expect(reload).toHaveBeenCalledTimes(2);
+
+      // The swap moved on, so its own guard holds again.
+      const next = await open('main-NEW12345.js', 'main-NEXT1234.js', true);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2);
+      expect(next.waiting.skips).not.toHaveBeenCalled();
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not reload the old page on entry again while the guard lasts', async () => {
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2);
+      expect(reload).toHaveBeenCalledTimes(1);
     });
 
     it('lets the new worker in at once, without a reload, when the page it reloaded to is already its version', async () => {
@@ -1135,6 +1142,48 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await handOver(made, made.waiting);
       expect(reload).toHaveBeenCalledTimes(1);
       expect(assign).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a quick return to a held page', () => {
+    /** The app goes to the background and comes back, with no time passing for any timer. */
+    async function leaveAndReturn(meanwhile: () => void) {
+      const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      meanwhile();
+      state.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+    }
+
+    async function heldByWork() {
+      const made = setup({ waiting: false, active: true });
+      const release = made.unsaved.register(() => true);
+      await settle();
+      made.registration.waiting = made.waiting;
+      return { ...made, release };
+    }
+
+    it('swaps the waiting worker on return, once nothing holds it', async () => {
+      const made = await heldByWork();
+      await leaveAndReturn(made.release);
+      expect(made.waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    });
+
+    it('keeps holding the waiting worker on return while the work goes on', async () => {
+      const made = await heldByWork();
+      await leaveAndReturn(() => undefined);
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+    });
+
+    it('searches again on return, inside the minimum interval', async () => {
+      const made = setup({ waiting: false, active: true });
+      made.unsaved.register(() => true);
+      await settle();
+      made.registration.update.mockClear();
+      await leaveAndReturn(() => undefined);
+      expect(made.registration.update).toHaveBeenCalledTimes(1);
     });
   });
 

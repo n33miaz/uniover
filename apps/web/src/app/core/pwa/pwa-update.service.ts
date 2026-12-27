@@ -21,6 +21,7 @@ import {
   AUTO_APPLY_RETRY_MS,
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
+  ENTRY_RELOAD_PAGE_KEY,
   FIRST_CONTENT_WATCHDOG_MS,
   LAST_RELOAD_KEY,
   PWA_ENABLED,
@@ -243,9 +244,15 @@ export class PwaUpdateService {
     // Uma primeira tentativa offline não impede a próxima: a conexão e a volta à aba são novas oportunidades.
     win.addEventListener('online', run);
     const onVisibility = () => {
-      if (win.document.visibilityState === 'visible') enter();
       // A aba saindo de cena é o melhor momento para trocar a casca: ninguém vê a recarga.
-      else void this.applyWorker(false);
+      if (win.document.visibilityState !== 'visible') {
+        void this.applyWorker(false);
+        return;
+      }
+      this.searchIfEntryHeld(win);
+      enter();
+      // A return is a pause: the waiting worker does not sit out a timer that the background may have frozen.
+      void this.applyWorker(true);
     };
     win.document.addEventListener('visibilitychange', onVisibility);
     // Uma aba que fica aberta o dia todo também acha a versão nova (a volta à aba e a conexão não bastam).
@@ -291,9 +298,12 @@ export class PwaUpdateService {
         this.confirmingUpdate() !== null,
       opening: this.bootRefreshing(),
       // Uma janela que acabou de recarregar só recebe na hora o worker da versão que ela já mostra (não pede outra recarga).
+      // A reload on entry that brought the same page back did not move it: it does not hold the worker.
       guardMs: Math.max(
         guard(GUARDS[cause]),
-        cause === 'worker' && seen.sameVersion === false ? guard(GUARDS.entry) : 0,
+        cause === 'worker' && seen.sameVersion === false && !this.entryReloadFailed()
+          ? guard(GUARDS.entry)
+          : 0,
       ),
       working: this.unsaved.hasUnsaved(),
       atPause,
@@ -358,7 +368,23 @@ export class PwaUpdateService {
     if (this.look('entry', true).act !== 'apply') return;
     const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
     if (!(await serverHasNewerPage(win, paths, OLD_PAGE_CHECK_TIMEOUT_MS))) return;
-    if (this.look('entry', true).act === 'apply') this.reload();
+    if (this.look('entry', true).act === 'apply') this.reload(true);
+  }
+
+  /** A held page cannot reload on return, so it searches for the new worker at once, inside the minimum interval too. */
+  private searchIfEntryHeld(win: Window): void {
+    const entry = this.look('entry', true);
+    if (entry.act !== 'never' || entry.reason !== 'next-entry') return;
+    if (this.registration) this.searchUpdate(win, this.registration);
+  }
+
+  /** The last reload was on entry and this page has the same scripts as the one that asked for it. */
+  private entryReloadFailed(): boolean {
+    try {
+      return this.win?.sessionStorage.getItem(ENTRY_RELOAD_PAGE_KEY) === this.bootScripts.join(' ');
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -891,7 +917,7 @@ export class PwaUpdateService {
    * Um único caminho de recarregamento. A marca no `sessionStorage` faz a página nova nascer já com o esqueleto, para o
    * fundo vazio nunca aparecer entre o fim da casca velha e o primeiro conteúdo da nova.
    */
-  private reload(): void {
+  private reload(onEntry = false): void {
     if (this.reloading || this.destroyed) return;
     this.reloading = true;
     const win = this.win;
@@ -900,6 +926,7 @@ export class PwaUpdateService {
       if (!win || !location) throw new Error('Janela indisponível para recarregar.');
       writeStamp(win, UPDATE_REFRESHING_KEY);
       writeStamp(win, LAST_RELOAD_KEY);
+      this.markEntryReload(win, onEntry);
       const current = `${location.pathname}${location.search}${location.hash}`;
       const plan = planReload(current, this.held, Date.now());
       if (plan.how === 'assign') location.assign(plan.url);
@@ -918,6 +945,15 @@ export class PwaUpdateService {
       this.updateError.set(true);
       // A recarga falhou depois de o registro ter sido desfeito: sem worker o app não abre offline, então registra de novo.
       if (this.win && this.enabled && !this.registration) void this.register(this.win);
+    }
+  }
+
+  private markEntryReload(win: Window, onEntry: boolean): void {
+    if (!onEntry) return removeKey(win, ENTRY_RELOAD_PAGE_KEY);
+    try {
+      win.sessionStorage.setItem(ENTRY_RELOAD_PAGE_KEY, this.bootScripts.join(' '));
+    } catch {
+      // Without storage there is no guard to lift either.
     }
   }
 }
