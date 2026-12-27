@@ -22,13 +22,13 @@ import {
   DIRECT_BACKOFF_MS,
   DIRECT_HIDDEN_GRACE_MS,
   DIRECT_TV_MAX_RTT_MS,
-  MAX_CLOUD_IDLE_MS,
   RENEW_MARGIN_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   STABLE_MS,
   STALLED_FIRST_RETRY_MS,
 } from './direct-channel-timing';
+import { DirectCloudTraffic } from './direct-cloud-traffic';
 import { describeDrop, type DirectDrop, type DirectDropEvent } from './direct-drop';
 import { LinkCloser, OPEN_TIMEOUT_MS, createLink, opened, sendBye, type Link } from './direct-link';
 import {
@@ -70,6 +70,7 @@ export {
   STABLE_MS,
   STALLED_FIRST_RETRY_MS,
 } from './direct-channel-timing';
+export { newCloudEpoch } from './direct-cloud-traffic';
 export { DirectNotSent, directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
 export { BYE_FLUSH_MS, OPEN_TIMEOUT_MS } from './direct-link';
@@ -107,13 +108,6 @@ interface Pending {
    * comando de entrada pela nuvem fecharia o canal.
    */
   readonly retryByCloud: boolean;
-}
-
-/** A época de uma página: 64 bits aleatórios em 16 hexadecimais (o agente e a API validam esse formato). */
-export function newCloudEpoch(): string {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /**
@@ -210,21 +204,8 @@ export class DirectChannel {
   private readyWaiter: (() => void) | null = null;
   private readonly pending = new Map<string, Pending>();
   private commandCount = 0;
-  private cloudInFlight = 0;
-  /**
-   * O último número (`seq`) dado a um pedido de clique, tecla, texto ou mídia pela nuvem (crescente na vida da página). Vai ao
-   * agente como marcador (`cs`) no `auth` e em cada comando do canal: o que a nuvem entregar com número até ele é anterior à
-   * troca de caminho (chegou tarde) e não fecha o canal; um número maior é pedido novo da nuvem e fecha.
-   */
-  private cloudSeq = 0;
-  /**
-   * A época desta página (sorteada quando ela abre): o contador acima recomeça do zero numa página reaberta, então o `seq`
-   * sozinho não diz de qual página vem. Vai junto com o `seq` nos pedidos da nuvem e com o marcador (`ce`) no canal.
-   */
-  readonly cloudEpoch = newCloudEpoch();
-  /** Quando o último pedido da nuvem terminou, e quanto ele levou (a "ida e volta" da nuvem, com teto). */
-  private lastCloudDoneAt = 0;
-  private cloudRtt = 0;
+  private readonly cloud = new DirectCloudTraffic();
+  readonly cloudEpoch = this.cloud.epoch;
   private readonly lostListeners = new Set<() => void>();
   private cleanup: (() => void) | null = null;
   /** Stops listening to the network changes of the open channel. */
@@ -339,7 +320,7 @@ export class DirectChannel {
     if (!this.open() || this.swapping() || !this.grantedScopes().includes('pc') || this.pcMoved()) {
       return false;
     }
-    if (!this.adopted && this.cloudInFlight === 0 && this.cloudQuiet()) this.adopted = true;
+    if (!this.adopted && this.cloud.quiet()) this.adopted = true;
     return this.adopted;
   }
 
@@ -403,14 +384,9 @@ export class DirectChannel {
     this.tvTarget.set(target);
   }
 
-  /** A nuvem está em silêncio há pelo menos uma ida e volta dela (nunca usada: já está). */
-  private cloudQuiet(): boolean {
-    return Date.now() - this.lastCloudDoneAt >= this.cloudRtt;
-  }
-
   /** O número do próximo pedido de clique, tecla, texto ou mídia pela nuvem (um contador só, crescente). */
   nextCloudSeq(): number {
-    return ++this.cloudSeq;
+    return this.cloud.nextSeq();
   }
 
   /**
@@ -426,16 +402,7 @@ export class DirectChannel {
    * antes pela nuvem termina antes do que sai depois pelo canal.
    */
   trackCloud<T>(call: Promise<T>): Promise<T> {
-    this.cloudInFlight++;
-    const started = Date.now();
-    const done = () => {
-      this.cloudInFlight--;
-      const now = Date.now();
-      this.lastCloudDoneAt = now;
-      this.cloudRtt = Math.min(MAX_CLOUD_IDLE_MS, Math.max(0, now - started));
-    };
-    call.then(done, done);
-    return call;
+    return this.cloud.track(call);
   }
 
   /** Avisa quando o canal cai sem a tela ter pedido (a tela solta o que o PC segurava e segue pela nuvem). */
@@ -594,7 +561,7 @@ export class DirectChannel {
       t: type,
       b: body,
       ts: Date.now(),
-      cs: this.cloudSeq,
+      cs: this.cloud.lastSeq,
       ce: this.cloudEpoch,
     };
     // O toque na imagem leva o maior número de posição absoluta já enviado: as que ainda estiverem a caminho não o ultrapassam.
@@ -620,8 +587,7 @@ export class DirectChannel {
         // A nuvem também deixa de estar "quieta" a partir de agora: entre esta recusa e o pedido dela entrar em voo há passos
         // assíncronos, e um comando já à espera readotaria o canal nesse meio. A folga máxima vale até a nuvem terminar.
         this.adopted = false;
-        this.lastCloudDoneAt = Date.now();
-        this.cloudRtt = MAX_CLOUD_IDLE_MS;
+        this.cloud.expectRequest();
         reject(new DirectNotSent());
       }
     });
@@ -764,7 +730,12 @@ export class DirectChannel {
       link.authSent = true;
       stage = 'auth-send';
       link.input.send(
-        JSON.stringify({ k: 'auth', tok: answer.token, cs: this.cloudSeq, ce: this.cloudEpoch }),
+        JSON.stringify({
+          k: 'auth',
+          tok: answer.token,
+          cs: this.cloud.lastSeq,
+          ce: this.cloudEpoch,
+        }),
       );
       this.clock.begin(link);
       stage = 'ready';
