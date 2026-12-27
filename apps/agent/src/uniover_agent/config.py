@@ -3,11 +3,8 @@
 Nenhum segredo passa por aqui: o token de dispositivo vive só no cofre do sistema.
 """
 
-import ipaddress
-import logging
 import re
 from typing import Annotated, Any, Literal, Self
-from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import (
@@ -18,8 +15,16 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
-from uniover_agent.adapters.tv_adb_parsing import is_valid_package
 from uniover_agent.adapters.update_basics import CHANNELS, DEFAULT_CHANNEL
+from uniover_agent.config_checks import (
+    EXTRA_RANGE_REFUSED,
+    ConfigError,
+    is_loopback_host,
+    require_api_url,
+    require_cleanup_keep,
+    require_pc_direct_extra_ranges,
+    require_tv_host,
+)
 from uniover_agent.config_paths import (
     APP_DIR_ENV,
     CONFIG_FILE_ENV,
@@ -30,7 +35,7 @@ from uniover_agent.config_paths import (
     default_config_path,
     tv_cert_dir,
 )
-from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
+from uniover_agent.core.pc.lan import parse_extra_range
 
 __all__ = [
     "APP_DIR_ENV",
@@ -53,16 +58,6 @@ __all__ = [
 
 # Quantos IDs Tizen extras a lista `tv_samsung_apps` aceita.
 MAX_SAMSUNG_EXTRA_APPS = 32
-_EXTRA_RANGE_REFUSED = (
-    "pc_direct_extra_ranges aceita só CIDR estrito de casa ou CGNAT (IPv4, até /10) ou ULA "
-    "(IPv6); uma das faixas não é"
-)
-
-_log = logging.getLogger(__name__)
-
-
-class ConfigError(Exception):
-    """Configuração ausente ou insegura; a mensagem já é para o usuário."""
 
 
 class Settings(BaseSettings):
@@ -351,7 +346,7 @@ class Settings(BaseSettings):
     def _validate_pc_direct_extra_ranges(cls, value: list[str]) -> list[str]:
         # A mensagem não leva o valor: a faixa recusada não aparece no erro nem no registro.
         if any(parse_extra_range(text) is None for text in value):
-            raise ValueError(_EXTRA_RANGE_REFUSED)
+            raise ValueError(EXTRA_RANGE_REFUSED)
         return value
 
     @field_validator("update_channel")
@@ -399,85 +394,3 @@ class Settings(BaseSettings):
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         # Ordem de precedência: argumentos > variáveis de ambiente > arquivo local do usuário.
         return (init_settings, env_settings, TomlConfigSettingsSource(settings_cls, config_path()))
-
-
-_HOSTNAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
-
-
-def require_tv_host(host: str | None) -> str:
-    """Endereço da TV (IP ou nome), sem esquema, porta ou espaços."""
-    if not host:
-        raise ConfigError("defina UNIOVER_TV_HOST (endereço IP da TV)")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        if not _HOSTNAME_PATTERN.fullmatch(host):
-            raise ConfigError(
-                "UNIOVER_TV_HOST precisa ser só o IP ou o nome da TV, sem http:// nem porta"
-            ) from None
-    return host
-
-
-def require_cleanup_keep(settings: Settings) -> frozenset[str]:
-    """Pacotes que o dono pediu para a limpeza da TV nunca fechar, já validados."""
-    for package in settings.tv_cleanup_keep:
-        if not is_valid_package(package):
-            raise ConfigError(
-                "UNIOVER_TV_CLEANUP_KEEP precisa ser uma lista de nomes de pacote do Android "
-                "separados por vírgula (por exemplo com.exemplo.app); um dos itens não é"
-            )
-    return frozenset(settings.tv_cleanup_keep)
-
-
-def require_pc_direct_extra_ranges(settings: Settings) -> ExtraRanges:
-    """As faixas extras do canal direto do PC, já validadas.
-
-    Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT (IPv4) ou ULA (IPv6), nunca mais ampla
-    que o /10 do CGNAT. Uma faixa recusada impede a montagem (`ConfigError`, sem o valor); a
-    leitura de `Settings` já recusa o mesmo antes, na inicialização. Sem nenhuma faixa configurada,
-    o resultado é vazio (nada muda).
-    """
-    ranges: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    for text in settings.pc_direct_extra_ranges:
-        network = parse_extra_range(text)
-        if network is None:
-            raise ConfigError(_EXTRA_RANGE_REFUSED)
-        ranges.append(network)
-    return tuple(ranges)
-
-
-def is_loopback_host(host: str | None) -> bool:
-    """`localhost` ou um endereço de loopback (127.0.0.0/8, ::1): a API neste mesmo PC."""
-    if not host:
-        return False
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def require_api_url(settings: Settings) -> str:
-    """Devolve a URL base: `https://` sempre; `http://` só com `UNIOVER_ALLOW_INSECURE=1` e com a
-    API neste PC (o token de dispositivo nunca sai em texto claro pela rede)."""
-    url = settings.api_url
-    if not url:
-        raise ConfigError("defina UNIOVER_API_URL (endereço https da API)")
-    parts = urlsplit(url)
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ConfigError("UNIOVER_API_URL precisa ser um endereço http(s) completo")
-    if parts.scheme == "http":
-        if not settings.allow_insecure:
-            raise ConfigError(
-                "UNIOVER_API_URL precisa ser https (http só em desenvolvimento, "
-                "com UNIOVER_ALLOW_INSECURE=1)"
-            )
-        if not is_loopback_host(parts.hostname):
-            raise ConfigError(
-                "UNIOVER_API_URL com http só vale para a API local (localhost, 127.x ou ::1)"
-            )
-        _log.warning(
-            "conexão sem criptografia liberada por UNIOVER_ALLOW_INSECURE; só para desenvolvimento"
-        )
-    return url.rstrip("/")
