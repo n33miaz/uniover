@@ -1,6 +1,7 @@
 """Onde está o `adb` do PC e como rodá-lo: um processo por comando, sem shell e sem janela."""
 
 import asyncio
+import contextlib
 import os
 import shutil
 import sys
@@ -17,6 +18,10 @@ _ADB_EXECUTABLE: Final = "adb.exe" if sys.platform == "win32" else "adb"
 # próprio Android, que tem mais recursos que os apps de TV.
 PROCESS_OUTPUT_MAX_BYTES: Final = 64 * 1024 * 1024
 _CHUNK_BYTES: Final = 64 * 1024
+
+# Quanto se espera pelo fim dos canos de um processo morto: outro que ele iniciou, como o servidor
+# do `adb`, pode segurá-los enquanto viver.
+PROCESS_PIPES_SECONDS: Final = 1.0
 
 Runner = Callable[[Sequence[str], float], Awaitable[AdbOutput]]
 
@@ -80,18 +85,37 @@ async def _read_output(process: asyncio.subprocess.Process) -> tuple[bytearray, 
         data = bytearray()
         while chunk := await stream.read(_CHUNK_BYTES):
             left -= len(chunk)
-            if left >= 0:
-                data += chunk
-            elif process.returncode is None:
-                # O resto do cano ainda é lido, sem guardar: cheio, ele seguraria o fim do processo.
-                process.kill()
+            if left < 0:
+                raise ProcessOutputTooLarge("saída grande demais")
+            data += chunk
         return data
 
-    output = await asyncio.gather(read(process.stdout), read(process.stderr))
+    try:
+        # Grupo e não `gather`: o erro de uma leitura encerra a outra, e os canos ficam livres.
+        async with asyncio.TaskGroup() as group:
+            stdout = group.create_task(read(process.stdout))
+            stderr = group.create_task(read(process.stderr))
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None
     await process.wait()
-    if left < 0:
-        raise ProcessOutputTooLarge("saída grande demais")
-    return output
+    return stdout.result(), stderr.result()
+
+
+async def _kill(process: asyncio.subprocess.Process) -> None:
+    """Mata o processo e esvazia os canos, sem guardar, por até `PROCESS_PIPES_SECONDS`."""
+    assert process.stdout is not None and process.stderr is not None  # noqa: S101 - são canos
+    if process.returncode is None:
+        process.kill()
+
+    async def discard(stream: asyncio.StreamReader) -> None:
+        while await stream.read(_CHUNK_BYTES):
+            pass
+
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(PROCESS_PIPES_SECONDS):
+            await asyncio.gather(discard(process.stdout), discard(process.stderr))
+            # Só com os canos no fim: `wait` também pode esperar por eles.
+            await process.wait()
 
 
 async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
@@ -99,7 +123,8 @@ async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
 
     Saída além de `PROCESS_OUTPUT_MAX_BYTES` também mata, e levanta `ProcessOutputTooLarge`.
 
-    O `adb` pode ter de subir o servidor dele na primeira chamada; o tempo vale para tudo isso.
+    O `adb` pode ter de subir o servidor dele na primeira chamada; o tempo vale para tudo isso, e
+    o erro sai no máximo `PROCESS_PIPES_SECONDS` depois, seja quem for que ainda segure os canos.
     """
     # Sem janela: o `adb` não pode piscar um console a cada comando.
     process = await exec_hidden(
@@ -111,12 +136,8 @@ async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
     try:
         stdout, stderr = await asyncio.wait_for(_read_output(process), seconds)
     except BaseException:
-        # Tempo estourado ou cancelamento: não deixa o processo (nem o servidor que ele subiu)
-        # segurando os canos.
-        if process.returncode is None:
-            process.kill()
-        # `communicate` e não `wait`: o que sobrou no cano, sem ninguém ler, seguraria o fim dele.
-        await asyncio.shield(process.communicate())
+        # Tempo estourado, saída demais ou cancelamento: o processo não fica vivo.
+        await asyncio.shield(_kill(process))
         raise
     text = (
         stdout.decode("utf-8", errors="replace") + "\n" + stderr.decode("utf-8", errors="replace")

@@ -5,6 +5,8 @@ de processos, que roda o próprio Python para provar tempo esgotado e saída sem
 """
 
 import asyncio
+import os
+import signal
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -14,6 +16,7 @@ import pytest
 
 from uniover_agent.adapters import tv_adb_process as process_module
 from uniover_agent.adapters.fakes import FakeClock, FakeTvRemote
+from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb, run_process
 from uniover_agent.adapters.tv_adb_parsing import AdbOutput
 from uniover_agent.core import TextReconciler, TvSessionError, TvSessionManager
@@ -880,6 +883,46 @@ async def test_run_process_ends_in_time_while_the_process_still_writes(
     async with asyncio.timeout(10):
         with pytest.raises(TimeoutError):
             await run_process([sys.executable, "-c", endless], 0.5)
+
+
+@pytest.mark.parametrize(
+    ("written", "seconds", "error"),
+    [(0, 0.5, TimeoutError), (200_001, 5.0, process_module.ProcessOutputTooLarge)],
+    ids=["time", "output"],
+)
+async def test_run_process_ends_in_time_while_another_process_holds_the_pipes(
+    written: int,
+    seconds: float,
+    error: type[OSError],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    holder = tmp_path / "holder"
+    script = f"""
+import os, pathlib, subprocess, sys, time
+held = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(30)"], stdout=sys.stdout, stderr=sys.stderr
+)
+pathlib.Path(sys.argv[1]).write_text(str(held.pid))
+os.write(1, b"x" * {written})
+time.sleep(30)
+"""
+
+    async def start_with_holder(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        # O tempo só começa a contar com o outro processo já segurando os canos.
+        process = await exec_hidden(*args, **kwargs)
+        while not (holder.exists() and holder.read_text()):  # noqa: ASYNC110 - outro processo escreve
+            await asyncio.sleep(0.01)
+        return process
+
+    monkeypatch.setattr(process_module, "exec_hidden", start_with_holder)
+    monkeypatch.setattr(process_module, "PROCESS_OUTPUT_MAX_BYTES", 200_000)
+    try:
+        async with asyncio.timeout(15):
+            with pytest.raises(error):
+                await run_process([sys.executable, "-c", script, str(holder)], seconds)
+    finally:
+        os.kill(int(holder.read_text()), signal.SIGTERM)
 
 
 @pytest.mark.parametrize("descriptor", [1, 2])
