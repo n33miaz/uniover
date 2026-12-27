@@ -42,6 +42,7 @@ function setup(options: { touch?: boolean; config?: ScreenTipsConfig; warm?: boo
           allowed: signal(true),
           accountCanView: signal(true),
           touch: signal(options.touch ?? true),
+          blocks: signal(false),
         },
       },
       { provide: SCREEN_TIPS_CONFIG, useValue: options.config ?? DEFAULT_SCREEN_TIPS },

@@ -331,6 +331,106 @@ describe('ScreenViewerFrameAssembler', () => {
   });
 });
 
+/** A JPEG of `width` x `height` as far as its header goes. */
+function jpegOf(width: number, height: number): number[] {
+  const jpeg = JPEG.slice();
+  jpeg.splice(13, 4, height >> 8, height & 255, width >> 8, width & 255);
+  return jpeg;
+}
+
+interface Rectangle {
+  readonly at: readonly [x: number, y: number, width: number, height: number];
+  readonly jpeg?: number[];
+  readonly size?: number;
+}
+
+/** The body of version 2: base, count, the table of rectangles and one JPEG for each. */
+function blocksBytes(
+  rectangles: readonly Rectangle[],
+  { base = 4, count = rectangles.length, header = {}, tail = [] as number[] } = {},
+): ArrayBuffer {
+  const jpegs = rectangles.map(({ at, jpeg }) => jpeg ?? jpegOf(at[2], at[3]));
+  const table = new DataView(new ArrayBuffer(4 + 12 * rectangles.length));
+  table.setUint16(0, base);
+  table.setUint16(2, count);
+  rectangles.forEach(({ at, size }, index) => {
+    at.forEach((value, field) => table.setUint16(4 + 12 * index + 2 * field, value));
+    table.setUint32(12 + 12 * index, size ?? jpegs[index]!.length);
+  });
+  return frameBytes(5, [...new Uint8Array(table.buffer), ...jpegs.flat(), ...tail], {
+    version: 2,
+    ...header,
+  });
+}
+
+describe('ScreenViewerFrameAssembler with the blocks that changed', () => {
+  const push = (packet: ArrayBuffer, base: number | undefined = 4) =>
+    new ScreenViewerFrameAssembler().push(packet, VIEW.width, base);
+
+  it('reads each rectangle with its own JPEG, also split across messages', () => {
+    const packet = blocksBytes([{ at: [128, 0, 256, 128] }, { at: [512, 256, 128, 104] }]);
+    const assembler = new ScreenViewerFrameAssembler();
+    expect(assembler.push(packet.slice(0, 30), VIEW.width, 4)).toBeNull();
+    const frame = assembler.push(packet.slice(30), VIEW.width, 4);
+
+    expect(frame).toMatchObject({
+      sequence: 5,
+      width: 640,
+      height: 360,
+      wireBytes: packet.byteLength,
+    });
+    expect(frame?.parts).toMatchObject([
+      { x: 128, y: 0, width: 256, height: 128 },
+      { x: 512, y: 256, width: 128, height: 104 },
+    ]);
+    expect(frame?.parts?.map(({ chunks }) => [...new Uint8Array(chunks[0]!)])).toEqual([
+      jpegOf(256, 128),
+      jpegOf(128, 104),
+    ]);
+  });
+
+  it('refuses blocks nobody asked for, or over another base', () => {
+    const packet = blocksBytes([{ at: [0, 0, 128, 128] }]);
+    expect(() => new ScreenViewerFrameAssembler().push(packet, VIEW.width)).toThrow('cabeçalho');
+    expect(() => push(packet, 3)).toThrow('base');
+  });
+
+  it('still takes a whole image when it named a base', () => {
+    const frame = push(frameBytes(6, JPEG));
+    expect(frame).toMatchObject({ sequence: 6 });
+    expect(frame?.parts).toBeUndefined();
+  });
+
+  it.each<[string, Rectangle]>([
+    ['past the right edge', { at: [513, 0, 128, 128] }],
+    ['past the bottom edge', { at: [0, 256, 128, 105] }],
+    ['with no width', { at: [0, 0, 0, 128] }],
+    ['with no height', { at: [0, 0, 128, 0] }],
+    ['with no bytes', { at: [0, 0, 128, 128], jpeg: [] }],
+    ['with more bytes than came', { at: [0, 0, 128, 128], size: 24 }],
+    ['with a JPEG of another size', { at: [0, 0, 128, 128], jpeg: jpegOf(4096, 4096) }],
+  ])('refuses a rectangle %s', (_, rectangle) => {
+    expect(() => push(blocksBytes([rectangle]))).toThrow();
+  });
+
+  it('refuses a wrong count, a cut table and bytes left over', () => {
+    const one: Rectangle[] = [{ at: [0, 0, 128, 128] }];
+    expect(() => push(blocksBytes([]))).toThrow();
+    expect(() => push(blocksBytes(one, { count: 256 }))).toThrow();
+    expect(() => push(blocksBytes(one, { tail: [0] }))).toThrow();
+    expect(() => push(frameBytes(5, [0, 4, 0], { version: 2 }))).toThrow();
+    expect(() => push(frameBytes(5, [0, 4, 0, 1, 0, 0], { version: 2 }))).toThrow();
+  });
+
+  it('keeps the limits of bytes and pixels for the sum of the rectangles', () => {
+    const whole: Rectangle = { at: [0, 0, 640, 360] };
+    expect(push(blocksBytes([whole]))?.parts).toHaveLength(1);
+    expect(() => push(blocksBytes([whole, { at: [0, 0, 1, 1] }]))).toThrow();
+    const header = { size: 8 * 1024 ** 2 + 1 };
+    expect(() => push(blocksBytes([whole], { header }))).toThrow('cabeçalho');
+  });
+});
+
 describe('ScreenFrameLoop', () => {
   let sent: Record<string, unknown>[];
   let timeouts: number;
@@ -369,6 +469,24 @@ describe('ScreenFrameLoop', () => {
       reset: false,
     });
     loop.stop();
+  });
+
+  it('names the image on show as the base, but not while it starts over', () => {
+    const asked: boolean[] = [];
+    const loop = new ScreenFrameLoop({
+      send: (text) => sent.push(JSON.parse(text)),
+      view: (reset) => {
+        asked.push(reset);
+        return { ...VIEW, base: reset ? undefined : 9 };
+      },
+      onTimeout: () => timeouts++,
+    });
+    loop.start();
+    loop.answered();
+    vi.advanceTimersByTime(1_000);
+    expect(asked).toEqual([true, false]);
+    expect(sent[0]).not.toHaveProperty('base');
+    expect(sent[1]).toMatchObject({ reset: false, base: 9 });
   });
 
   it('asks for one frame at a time and the next only after the answer', () => {

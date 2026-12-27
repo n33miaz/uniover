@@ -68,27 +68,44 @@ export class ScreenPagePicture {
     return left === null || top === null ? null : { left, top };
   });
 
-  /** Draws `frame`, unless its session was replaced while the image was decoded. Rejects when the image is not usable. */
+  /**
+   * Draws `frame`, unless its session was replaced while the image was decoded. Rejects when the image is not usable.
+   * The blocks that changed are drawn together or not at all: when one is not usable, a whole image is asked instead.
+   */
   async paint(link: ScreenLink, frame: ScreenViewerFrame, view: ScreenFrameView): Promise<void> {
     const { state } = this.sources;
-    const bitmap = await createImageBitmap(new Blob(frame.chunks, { type: 'image/jpeg' }));
+    const { width, height } = frame;
+    const parts = frame.parts ?? [{ x: 0, y: 0, width, height, chunks: frame.chunks }];
+    const decoded = await Promise.allSettled(
+      parts.map(({ chunks }) => createImageBitmap(new Blob(chunks, { type: 'image/jpeg' }))),
+    );
+    const bitmaps = decoded.map((image) => (image.status === 'fulfilled' ? image.value : null));
     try {
       const canvas = this.sources.canvas();
       if (state.link !== link || !canvas) return;
       // The size the decoder gave back is checked too.
-      if (bitmap.width !== frame.width || bitmap.height !== frame.height) {
-        throw new Error('imagem diverge do cabeçalho');
+      const usable = parts.every(
+        (part, index) =>
+          bitmaps[index]?.width === part.width && bitmaps[index].height === part.height,
+      );
+      if (frame.parts && (!usable || canvas.width !== width || canvas.height !== height)) {
+        link.painting = false;
+        link.loop.restart();
+        link.loop.answered();
+        return;
       }
-      if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-      if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+      if (!usable) throw new Error('imagem diverge do cabeçalho');
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
       const context = canvas.getContext('2d');
       if (!context) throw new Error('canvas indisponível');
-      context.drawImage(bitmap, 0, 0);
-      this.ratio.set(bitmap.width / bitmap.height);
+      parts.forEach(({ x, y }, index) => context.drawImage(bitmaps[index]!, x, y));
+      link.shown = frame.sequence;
+      this.ratio.set(width / height);
       state.painted.set(view);
       state.hasFrame.set(true);
     } finally {
-      bitmap.close();
+      for (const bitmap of bitmaps) bitmap?.close();
     }
     if (state.link !== link) return;
     link.painting = false;

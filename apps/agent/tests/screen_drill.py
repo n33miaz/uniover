@@ -5,20 +5,25 @@ whether it is new. The link is the real `aiortc` one, on the loopback; `cut` mak
 at that moment go silent for good, in both processes, as when the path under a connection vanishes.
 """
 
+import os
 import time
+from dataclasses import dataclass, replace
 from pathlib import Path
+from statistics import median
 from typing import Any, Final
 
 from PIL import Image, ImageDraw
 
 from uniover_agent.adapters import pc_direct_aiortc
+from uniover_agent.adapters.pc_screen_frame import FrameRequest, changed_areas, encode_frame
 from uniover_agent.core.pc import lan
 
 # The drill's folder, shared by the spec, the agent and the worker.
 FOLDER_ENV: Final = "UNIOVER_SCREEN_DRILL_DIR"
 CUT_FILE: Final = "cut"
 
-WIDTH, HEIGHT = 640, 360
+# At this size the digits of the last second are half of the blocks: most pictures go as blocks.
+WIDTH, HEIGHT = 1280, 720
 COLUMNS, ROWS = 8, 6
 TIME_BITS: Final = 42
 CHECK_BITS: Final = COLUMNS * ROWS - TIME_BITS
@@ -39,6 +44,60 @@ def picture(taken_ms: int) -> Image.Image:
             x, y = cell % COLUMNS * wide, cell // COLUMNS * high
             draw.rectangle((x, y, x + wide - 1, y + high - 1), fill=(255, 255, 255))
     return image
+
+
+@dataclass(frozen=True)
+class TypingCost:
+    images: int
+    whole_bytes: int
+    median_bytes: int
+    most_bytes: int
+    compare_ms: float
+
+
+def typing_cost() -> TypingCost:
+    """Types a line on a synthetic 2560x1440 desktop and asks for a 1280 px image after each key."""
+    text = "def total(values: list[int]) -> int: ..."
+    screen = Image.new("RGB", (2560, 1440), "#1e1e1e")
+    draw = ImageDraw.Draw(screen)
+    for row in range(0, 1440, 28):
+        draw.text(
+            (40, row), f"{row:04} " + "the quick brown fox jumps " * 3, "#d4d4d4", font_size=20
+        )
+    draw.rectangle((40, 700, 2520, 740), fill="#1e1e1e")
+    asked = FrameRequest(1280, 10, 0, False)
+    whole = shown = encode_frame(screen, asked)
+    sizes, times = [], []
+    for end in range(1, len(text) + 1):
+        draw.text((40, 705), text[:end], "#d4d4d4", font_size=20)
+        before = shown.image
+        shown = encode_frame(screen, replace(asked, base=0, shown=before), shown.crc)
+        assert before is not None and shown.image is not None and shown.jpeg is not None
+        sizes.append(len(shown.jpeg))
+        started = time.perf_counter()
+        changed_areas(before, shown.image)
+        times.append(1000 * (time.perf_counter() - started))
+    return TypingCost(
+        len(sizes), len(whole.jpeg or b""), int(median(sizes)), max(sizes), median(times)
+    )
+
+
+def report_typing(folder: Path) -> None:
+    """Writes the cost of typing once, in the drill's folder and in the summary of the run."""
+    kept = folder / "typing.md"
+    if kept.exists():
+        return
+    cost = typing_cost()
+    table = (
+        "| Typing at 1280 px | Whole image (bytes) | Median (bytes) | Largest (bytes) "
+        "| Comparing, median (ms) |\n|---|---|---|---|---|\n"
+        f"| {cost.images} images | {cost.whole_bytes} | {cost.median_bytes} | {cost.most_bytes} "
+        f"| {cost.compare_ms:.1f} |\n\n"
+    )
+    kept.write_text(table, encoding="utf-8")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as output:
+            output.write(table)
 
 
 def last_cut_ns(folder: Path) -> int:

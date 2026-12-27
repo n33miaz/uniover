@@ -17,6 +17,8 @@ SCOPE_PC: Final = "pc"
 SCOPE_TV: Final = "tv"
 SCOPE_SCREEN: Final = "screen"
 PC_SCREEN_CAPABILITY: Final = "pc.screen.v1"
+# The screen also answers with only the blocks that changed (`base` of `s.get`).
+PC_SCREEN_BLOCKS_CAPABILITY: Final = "pc.screen.blocks.v1"
 KNOWN_SCOPES: Final = frozenset({SCOPE_PC, SCOPE_TV})
 OFFER_TYPE: Final = "pc.rtc.offer.v1"
 CANDIDATE_TYPE: Final = "pc.rtc.candidate.v1"

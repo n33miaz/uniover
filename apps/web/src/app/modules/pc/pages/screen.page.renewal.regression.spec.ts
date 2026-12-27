@@ -206,7 +206,12 @@ async function setup(pc = new FakePc()) {
       { provide: AccountScope, useValue: { id: signal('account') } },
       {
         provide: PcScreenAccess,
-        useValue: { allowed, accountCanView: signal(true), touch: signal(true) },
+        useValue: {
+          allowed,
+          accountCanView: signal(true),
+          touch: signal(true),
+          blocks: signal(false),
+        },
       },
     ],
   });

@@ -204,7 +204,12 @@ async function setup(keeps: boolean, firstPc: string | null = 'pc-1') {
       { provide: AccountScope, useValue: { id: signal('account') } },
       {
         provide: PcScreenAccess,
-        useValue: { allowed: signal(true), accountCanView: signal(true), touch: signal(true) },
+        useValue: {
+          allowed: signal(true),
+          accountCanView: signal(true),
+          touch: signal(true),
+          blocks: signal(false),
+        },
       },
     ],
   });

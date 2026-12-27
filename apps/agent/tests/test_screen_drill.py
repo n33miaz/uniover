@@ -38,3 +38,15 @@ def test_a_cut_is_later_than_what_was_open_and_earlier_than_what_opens_next(tmp_
     os.utime(tmp_path / drill.CUT_FILE)
 
     assert opened < drill.last_cut_ns(tmp_path) < time.time_ns() + 1_000_000_000
+
+
+def test_the_cost_of_typing_is_reported_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+
+    drill.report_typing(tmp_path)
+    drill.report_typing(tmp_path)
+
+    assert summary.read_text(encoding="utf-8").count("Comparing, median (ms)") == 1

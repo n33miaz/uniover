@@ -174,18 +174,36 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
   }
 }
 
-/** Um quadro completo: a sequência do PC, o tamanho da imagem e os pedaços do JPEG. */
+/** A rectangle of the image that changed, with its own JPEG. */
+export interface ScreenFramePart {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly chunks: ArrayBuffer[];
+}
+
+/**
+ * Um quadro completo: a sequência do PC, o tamanho da imagem e os pedaços do JPEG. With `parts`, only those rectangles
+ * changed since the image named in the request.
+ */
 export interface ScreenViewerFrame {
   readonly sequence: number;
   readonly width: number;
   readonly height: number;
   readonly wireBytes: number;
   readonly chunks: ArrayBuffer[];
+  readonly parts?: readonly ScreenFramePart[];
 }
 
 const HEADER_BYTES = 16;
 const MAGIC = 0x554f5346; // "UOSF"
 const VERSION = 1;
+/** Only the rectangles that changed: base and count, then x, y, width, height and size of each, then the JPEGs. */
+const BLOCKS_VERSION = 2;
+const PARTS_HEADER_BYTES = 4;
+const PART_HEADER_BYTES = 12;
+const MAX_PARTS = 255;
 const MAX_JPEG_BYTES = 8 * 1024 ** 2;
 const CHUNK_BYTES = 16 * 1024;
 const MAX_CHUNKS = Math.ceil((HEADER_BYTES + MAX_JPEG_BYTES) / CHUNK_BYTES);
@@ -246,19 +264,79 @@ function jpegDimensions(chunks: ArrayBuffer[], size: number): { width: number; h
 }
 
 /**
+ * Reads the rectangles of a frame over `base`. Throws unless each one fits the image, their pixels together are no more
+ * than those of the image (within the limit already), and their JPEGs have their sizes and take every byte that came.
+ */
+function readParts(
+  { chunks, bytes, width, height }: AssembledFrame,
+  base: number,
+): ScreenFramePart[] {
+  const body = new Uint8Array(bytes);
+  let filled = 0;
+  for (const chunk of chunks) {
+    body.set(new Uint8Array(chunk), filled);
+    filled += chunk.byteLength;
+  }
+  const view = new DataView(body.buffer);
+  if (view.getUint16(0) !== base) throw new Error('base do quadro inválida');
+  const count = view.getUint16(2);
+  let offset = PARTS_HEADER_BYTES + count * PART_HEADER_BYTES;
+  if (count < 1 || count > MAX_PARTS || offset > bytes) throw new Error('retângulos inválidos');
+  let pixels = 0;
+  const parts: ScreenFramePart[] = [];
+  for (let index = 0; index < count; index++) {
+    const at = PARTS_HEADER_BYTES + index * PART_HEADER_BYTES;
+    const [x, y, w, h] = [0, 2, 4, 6].map((field) => view.getUint16(at + field));
+    const size = view.getUint32(at + 8);
+    pixels += w * h;
+    if (
+      w < 1 ||
+      h < 1 ||
+      x + w > width ||
+      y + h > height ||
+      pixels > width * height ||
+      offset + size > bytes
+    ) {
+      throw new Error('retângulo inválido');
+    }
+    const jpeg = body.buffer.slice(offset, offset + size);
+    const real = jpegDimensions([jpeg], size);
+    if (real.width !== w || real.height !== h) throw new Error('JPEG diverge do retângulo');
+    parts.push({ x, y, width: w, height: h, chunks: [jpeg] });
+    offset += size;
+  }
+  if (offset !== bytes) throw new Error('sobra no quadro');
+  return parts;
+}
+
+interface AssembledFrame extends ScreenViewerFrame {
+  readonly version: number;
+  readonly bytes: number;
+  received: number;
+}
+
+/**
  * Monta o quadro binário: 16 bytes de cabeçalho (marca `UOSF`, versão, reservado, largura, altura, sequência, tamanho
  * do JPEG; tudo em big-endian) seguidos do JPEG, partido em mensagens de até 16 KiB. O cabeçalho vem sempre no começo da
  * primeira mensagem; um JPEG puro, sem ele, é recusado.
  */
 export class ScreenViewerFrameAssembler {
-  private frame: (ScreenViewerFrame & { bytes: number; received: number }) | null = null;
+  private frame: AssembledFrame | null = null;
 
-  /** Devolve o quadro quando o último pedaço chega; lança se os bytes não seguem o protocolo. */
-  push(data: ArrayBuffer, limits: ScreenFrameLimits | number): ScreenViewerFrame | null {
+  /**
+   * Devolve o quadro quando o último pedaço chega; lança se os bytes não seguem o protocolo. Only a request that named a
+   * `base` may be answered with the blocks that changed.
+   */
+  push(
+    data: ArrayBuffer,
+    limits: ScreenFrameLimits | number,
+    base?: number,
+  ): ScreenViewerFrame | null {
     let body = data;
     if (this.frame === null) {
       if (data.byteLength <= HEADER_BYTES) throw new Error('quadro sem imagem');
       const view = new DataView(data);
+      const version = view.getUint8(4);
       const bytes = view.getUint32(12);
       const width = view.getUint16(6);
       const height = view.getUint16(8);
@@ -266,7 +344,7 @@ export class ScreenViewerFrameAssembler {
       const maxHeight = typeof limits === 'number' ? MAX_SIDE : limits.height;
       if (
         view.getUint32(0) !== MAGIC ||
-        view.getUint8(4) !== VERSION ||
+        (version !== VERSION && (version !== BLOCKS_VERSION || base === undefined)) ||
         bytes < 1 ||
         bytes > MAX_JPEG_BYTES ||
         width < 1 ||
@@ -285,6 +363,7 @@ export class ScreenViewerFrameAssembler {
         height,
         wireBytes: bytes + HEADER_BYTES,
         chunks: [],
+        version,
         bytes,
         received: 0,
       };
@@ -303,17 +382,15 @@ export class ScreenViewerFrameAssembler {
     frame.received += body.byteLength;
     if (frame.received < frame.bytes) return null;
     this.frame = null;
-    const jpeg = jpegDimensions(frame.chunks, frame.bytes);
-    if (jpeg.width !== frame.width || jpeg.height !== frame.height) {
+    const { sequence, width, height, wireBytes, chunks } = frame;
+    if (frame.version === BLOCKS_VERSION && base !== undefined) {
+      return { sequence, width, height, wireBytes, chunks, parts: readParts(frame, base) };
+    }
+    const jpeg = jpegDimensions(chunks, frame.bytes);
+    if (jpeg.width !== width || jpeg.height !== height) {
       throw new Error('JPEG diverge do cabeçalho');
     }
-    return {
-      sequence: frame.sequence,
-      width: frame.width,
-      height: frame.height,
-      wireBytes: frame.wireBytes,
-      chunks: frame.chunks,
-    };
+    return { sequence, width, height, wireBytes, chunks };
   }
 }
 
@@ -321,13 +398,15 @@ export class ScreenViewerFrameAssembler {
 export interface ScreenViewRequest {
   readonly monitor: number;
   readonly width: number;
+  /** The image on show, for a PC that sends only what changed since it. */
+  readonly base?: number;
 }
 
 export interface ScreenFrameLoopOptions {
   /** Manda o texto ao canal. */
   readonly send: (text: string) => void;
-  /** O pedido de agora, ou `null` enquanto o PC não disse o tamanho do monitor. */
-  readonly view: () => ScreenViewRequest | null;
+  /** O pedido de agora, ou `null` enquanto o PC não disse o tamanho do monitor. `reset`: the image starts over, with no base. */
+  readonly view: (reset: boolean) => ScreenViewRequest | null;
   /** O PC não respondeu a tempo: quem chama encerra a sessão. */
   readonly onTimeout: () => void;
   /** Quadros por segundo no máximo (1 a 10). */
@@ -465,9 +544,9 @@ export class ScreenFrameLoop {
 
   private request(): void {
     if (!this.running || this.pending) return;
-    const view = this.options.view();
-    if (view === null) return;
     const reset = this.reset;
+    const view = this.options.view(reset);
+    if (view === null) return;
     this.reset = false;
     this.pending = true;
     this.lastAt = performance.now();
@@ -482,6 +561,7 @@ export class ScreenFrameLoop {
           fps: this.pace,
           marker: 0,
           reset,
+          base: view.base,
         }),
       );
     } catch {

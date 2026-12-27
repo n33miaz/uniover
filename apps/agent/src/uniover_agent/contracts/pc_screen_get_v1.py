@@ -29,3 +29,4 @@ class PcScreenGetV1Message(BaseModel):
     fps: Annotated[_ScreenInt, Field(ge=1, le=10)] = 5
     marker: Annotated[_ScreenInt, Field(ge=0, le=65535)] = 0
     reset: StrictBool = False
+    base: Annotated[_ScreenInt | MISSING, Field(ge=0, le=65535)] = MISSING

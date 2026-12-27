@@ -38,6 +38,7 @@ from uniover_agent.core.net_wake import (
 )
 from uniover_agent.core.pc.absolute import PC_ABS_CAPABILITY
 from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
+from uniover_agent.core.pc.direct_messages import PC_SCREEN_BLOCKS_CAPABILITY
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.handlers import (
@@ -95,6 +96,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_VOLUME_CAPABILITY,
         PC_RTC_CAPABILITY,
         PC_SCREEN_CAPABILITY,
+        PC_SCREEN_BLOCKS_CAPABILITY,
         PC_ABS_CAPABILITY,
         TV_RTC_CAPABILITY,
         RECONCILE_CAPABILITY,

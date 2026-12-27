@@ -16,13 +16,20 @@ from uniover_agent.core import (
     EnvelopeFactory,
     EnvelopeGate,
 )
+from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct_types import ReconcileClaim
 
 from .support import AGENT_ID, FakeAudio
 from .test_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities
 
 
-def build(settings: Settings, *, available: bool = True, gate: bool = True) -> PcSetup | None:
+def build(
+    settings: Settings,
+    *,
+    available: bool = True,
+    gate: bool = True,
+    devices: DeviceApprovals | None = None,
+) -> PcSetup | None:
     envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), FakeClock())
     return build_pc(
         settings,
@@ -36,6 +43,7 @@ def build(settings: Settings, *, available: bool = True, gate: bool = True) -> P
         gate=EnvelopeGate(AGENT_ID) if gate else None,
         agent_id=AGENT_ID,
         direct_available=lambda: available,
+        devices=devices,
     )
 
 

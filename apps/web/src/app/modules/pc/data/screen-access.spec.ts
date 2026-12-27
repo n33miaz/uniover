@@ -38,6 +38,15 @@ describe('PcScreenAccess', () => {
     expect(setup({ capabilities: ['pc.screen.v1'] }).allowed()).toBe(true);
   });
 
+  it('takes the blocks that changed only from a PC that declares them, with its screen allowed', () => {
+    const blocks = ['pc.screen.v1', 'pc.screen.blocks.v1'];
+    expect(setup({ capabilities: ['pc.screen.v1'] }).blocks()).toBe(false);
+    TestBed.resetTestingModule();
+    expect(setup({ capabilities: blocks }).blocks()).toBe(true);
+    TestBed.resetTestingModule();
+    expect(setup({ capabilities: blocks, sharedWith: ['control'] }).blocks()).toBe(false);
+  });
+
   it('is hidden on the PC of somebody who did not share its screen', () => {
     const capabilities = ['pc.screen.v1', 'pc.abs.v1'];
     const access = setup({ capabilities, sharedWith: ['control', 'power'] });
