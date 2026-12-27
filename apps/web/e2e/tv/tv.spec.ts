@@ -1402,7 +1402,7 @@ test.describe('desligar', () => {
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
     await expect(
-      page.getByText('A TV deve desligar. Só o controle original a liga.'),
+      page.getByText('A TV deve desligar. Se o app não a ligar, use o controle original.'),
     ).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
     expect(tv.keysSent()).not.toContain('POWER');
@@ -1467,7 +1467,9 @@ test.describe('desligar com leitura', () => {
     await expectNoSeriousViolations(page);
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(page.getByText('TV desligada. Só o controle original liga a TV.')).toBeVisible();
+    await expect(
+      page.getByText('TV desligada. Se o app não a ligar, use o controle original.'),
+    ).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
     expect(tv.keysSent()).not.toContain('POWER');
   });
@@ -1506,7 +1508,7 @@ test.describe('desligar com leitura', () => {
     await expect(sheetOf(page)).not.toContainText('O app só desliga se a TV estiver ligada');
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(
-      page.getByText('A TV deve desligar. Só o controle original a liga.'),
+      page.getByText('A TV deve desligar. Se o app não a ligar, use o controle original.'),
     ).toBeVisible();
     expect(tv.powerOffModes()).toEqual([null]);
   });

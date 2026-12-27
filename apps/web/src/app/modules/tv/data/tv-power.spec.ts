@@ -2,7 +2,9 @@ import { powerOffNotice } from './tv-power';
 
 describe('powerOffNotice', () => {
   it('says the TV is off only when the agent confirmed it', () => {
-    expect(powerOffNotice('off')).toBe('TV desligada. Só o controle original liga a TV.');
+    expect(powerOffNotice('off')).toBe(
+      'TV desligada. Se o app não a ligar, use o controle original.',
+    );
   });
 
   it('says nothing was sent when the TV was already off', () => {
@@ -10,7 +12,9 @@ describe('powerOffNotice', () => {
   });
 
   it('keeps the wording of before for an agent that does not confirm', () => {
-    expect(powerOffNotice('sent')).toBe('A TV deve desligar. Só o controle original a liga.');
+    expect(powerOffNotice('sent')).toBe(
+      'A TV deve desligar. Se o app não a ligar, use o controle original.',
+    );
   });
 
   it('never carries a name, a code or a number', () => {

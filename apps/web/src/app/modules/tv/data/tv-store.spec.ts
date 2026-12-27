@@ -64,6 +64,7 @@ describe('TvStore', () => {
     state: vi.fn(),
     shortcuts: vi.fn(),
     wake: vi.fn(),
+    powerOn: vi.fn(),
     presence: vi.fn(),
     sendKey: vi.fn(),
     sendText: vi.fn(),
@@ -139,6 +140,7 @@ describe('TvStore', () => {
     });
     api.shortcuts.mockResolvedValue([shortcut(1), shortcut(2)]);
     api.wake.mockResolvedValue(undefined);
+    api.powerOn.mockResolvedValue('on');
     api.presence.mockResolvedValue(undefined);
     api.sendKey.mockResolvedValue(undefined);
     api.sendText.mockResolvedValue(undefined);
@@ -1499,6 +1501,161 @@ describe('TvStore', () => {
     });
   });
 
+  describe('turning the TV on', () => {
+    const off = { ...hot, power: 'off', link: { version: 1, state: 'tv_off' } };
+    /** An answer still open, and what closes it. */
+    const deferred = () => {
+      let resolve!: (outcome: string) => void;
+      const promise = new Promise<string>((done) => (resolve = done));
+      return { promise, resolve };
+    };
+
+    /** The screen open on a TV that is off, with nothing counted yet. */
+    const startedOff = async () => {
+      api.state.mockResolvedValue(parseState(off));
+      await started();
+      expect(store.status()).toBe('tv-off');
+      api.wake.mockClear();
+      api.state.mockClear();
+    };
+
+    it('a touch sends one request to turn it on and none to warm the session', async () => {
+      await startedOff();
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      expect(api.wake).not.toHaveBeenCalled();
+    });
+
+    it('no call of the screen itself turns it on: opening, the round, the return and the network', async () => {
+      await startedOff();
+      const wakesAfter = async (happens: () => unknown) => {
+        api.wake.mockClear();
+        await happens();
+        await flush();
+        expect(api.wake).toHaveBeenCalled();
+      };
+      await wakesAfter(() => vi.advanceTimersByTimeAsync(120_000));
+      await wakesAfter(() => {
+        setVisibility('hidden');
+        setVisibility('visible');
+      });
+      await wakesAfter(() => window.dispatchEvent(new Event('online')));
+      await wakesAfter(() => {
+        store.stop();
+        store.start();
+      });
+      emit('tv.state', { ...off, connection: 'disconnected' });
+      emit('tv.state', off);
+      emit('error');
+      emit('open');
+      await flush();
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it.each(['on', 'already_on'])('"%s" reads the state again', async (outcome) => {
+      await startedOff();
+      api.powerOn.mockResolvedValue(outcome);
+      api.state.mockResolvedValue(hot);
+      await store.wake();
+      await flush();
+      expect(api.state).toHaveBeenCalledTimes(1);
+      expect(store.status()).toBe('hot');
+      expect(store.notice()).toBeNull();
+    });
+
+    it('"waking" shows the TV turning on until it answers or the wait ends', async () => {
+      await startedOff();
+      api.powerOn.mockResolvedValue('waking');
+      await store.wake();
+      await flush();
+      expect(store.status()).toBe('tv-waking');
+      expect(api.state).not.toHaveBeenCalled();
+      expect(store.notice()).toBeNull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(store.status()).toBe('unresponsive');
+    });
+
+    it('"waking" does not undo a newer state that came by the stream', async () => {
+      await startedOff();
+      const gate = deferred();
+      api.powerOn.mockReturnValue(gate.promise);
+      const asked = store.wake();
+      emit('tv.state', hot);
+      gate.resolve('waking');
+      await asked;
+      expect(store.status()).toBe('hot');
+    });
+
+    it('"uncertain" says that the TV did not answer, without blaming the PC', async () => {
+      await startedOff();
+      api.powerOn.mockResolvedValue('uncertain');
+      await store.wake();
+      expect(store.notice()).toEqual({
+        kind: 'error',
+        text: 'A TV não respondeu se está ligada.',
+      });
+      expect(store.status()).toBe('tv-off');
+      expect(help()).toBeNull();
+    });
+
+    it('a 202 changes nothing on the screen', async () => {
+      await startedOff();
+      api.powerOn.mockResolvedValue(null);
+      await store.wake();
+      await flush();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      expect(api.wake).not.toHaveBeenCalled();
+      expect(api.state).not.toHaveBeenCalled();
+      expect(store.status()).toBe('tv-off');
+      expect(store.notice()).toBeNull();
+      expect(help()).toBeNull();
+    });
+
+    it('two touches in a row send one request, and a later one sends another', async () => {
+      await startedOff();
+      const gate = deferred();
+      api.powerOn.mockReturnValueOnce(gate.promise);
+      const touches = [store.wake(), store.wake()];
+      await flush();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      gate.resolve('on');
+      await Promise.all(touches);
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failure is shown when a person asked and stays silent when the screen did', async () => {
+      await startedOff();
+      api.wake.mockRejectedValue(problem(504, 'agent-timeout'));
+      await store.wake(false);
+      expect(help()).toBeNull();
+      api.powerOn.mockRejectedValue(problem(504, 'agent-timeout'));
+      await store.wake();
+      expect(help()?.help.message).toBe('A TV não respondeu a tempo.');
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+    });
+
+    it('an answer for the TV of before changes nothing, and the new one can be turned on', async () => {
+      const tv = { isDefault: false, agentSlug: null, kind: 'android', online: true };
+      api.tvs.mockResolvedValue([
+        { ...tv, id: 'sala', name: 'Sala', isDefault: true, capabilities: [] },
+        { ...tv, id: 'quarto', name: 'Quarto', capabilities: [] },
+      ]);
+      await startedOff();
+      const gate = deferred();
+      api.powerOn.mockReturnValueOnce(gate.promise);
+      const first = store.wake();
+      store.selectTv('quarto');
+      await flush();
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(2);
+      gate.resolve('uncertain');
+      await first;
+      expect(store.notice()).toBeNull();
+    });
+  });
+
   describe('presence only after a touch', () => {
     const touch = (type: 'pointerdown' | 'keydown' = 'pointerdown') =>
       document.dispatchEvent(new Event(type));
@@ -1921,7 +2078,7 @@ describe('TvStore', () => {
       await started();
       await expect(store.powerOff()).resolves.toBeNull();
       expect(api.powerOff).toHaveBeenCalledTimes(1);
-      expect(store.notice()?.text).toContain('Só o controle original a liga');
+      expect(store.notice()?.text).toContain('Se o app não a ligar');
     });
 
     it('returns the failure so the sheet can show it, and never repeats the request', async () => {
@@ -2066,7 +2223,9 @@ describe('TvStore', () => {
         expect(store.safePowerOff()).toBe(true);
         await expect(store.powerOff()).resolves.toBeNull();
         expect(api.powerOff).toHaveBeenCalledWith(true);
-        expect(store.notice()?.text).toBe('TV desligada. Só o controle original liga a TV.');
+        expect(store.notice()?.text).toBe(
+          'TV desligada. Se o app não a ligar, use o controle original.',
+        );
       });
 
       it('tells the TV was already off instead of calling it an error', async () => {
@@ -3376,7 +3535,7 @@ describe('TvStore', () => {
     it('does not say on the new TV that the previous one was turned off', async () => {
       api.tvs.mockResolvedValue([CASA, AMIGO]);
       await started();
-      const held = deferred<string>();
+      const held = deferred();
       api.powerOff.mockReturnValueOnce(held.promise);
       const pending = store.powerOff();
       store.selectTv('amigo');

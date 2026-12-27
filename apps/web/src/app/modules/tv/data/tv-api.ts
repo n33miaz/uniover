@@ -211,6 +211,22 @@ export class TvApi {
     await firstValueFrom(this.http.post(`${BASE}/wake`, null, this.target()));
   }
 
+  /**
+   * Liga a TV pelo computador dela, só por toque da pessoa. Devolve o desfecho (`on`, `already_on`, `waking` ou
+   * `uncertain`), ou `null` no 202 de um agente que ainda não sabe ligar: ele fez só o que {@link wake} faz.
+   */
+  async powerOn(): Promise<string | null> {
+    if (this.onlyPhone) return null;
+    const answer = await firstValueFrom(
+      this.http.post<components['schemas']['TvPowerOnOk'] | null>(
+        `${BASE}/power/on`,
+        null,
+        this.target(),
+      ),
+    );
+    return answer?.outcome ?? null;
+  }
+
   /** Avisa que há alguém na tela da TV (visível agora); a API responde 202 sem esperar o agente e repassa no máximo um a cada 10 s. */
   async presence(): Promise<void> {
     if (this.onlyPhone) return;
