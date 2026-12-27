@@ -12,6 +12,7 @@ from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports.pc_direct import INPUT_CHANNEL, SCREEN_PROCESS_MAX_SECONDS
 
 from .test_pc_direct import SESSION, TOKEN, FakePeer, settle
+from .test_pc_direct_peer import Phone
 from .test_pc_screen_extend import _DEVICE, _SCREEN, Room
 from .test_pc_screen_renewal_stop import viewing_of
 
@@ -480,3 +481,33 @@ async def test_dropping_and_coming_back_leaves_no_task_behind(room: Room) -> Non
         await come_back(room, session)
     await asyncio.sleep(0.3)  # o aviso do fim do canal anterior sai e as tarefas dele acabam
     assert len(asyncio.all_tasks()) <= before
+
+
+async def signed_return(room: Room, screen_phone: Phone, next_phone: Phone) -> None:
+    """The open screen was offered by `screen_phone`; the next channel by `next_phone`."""
+    signed = "0192f9aa-7b3a-7c2e-9d11-5a4b6c7d8e44"
+    await room.lab.service.open(
+        signed,
+        screen_phone.offer(),
+        "TOKEN-SCREEN",
+        15,
+        90,
+        scopes=["screen"],
+        parent_session_id=SESSION,
+        device_id=_DEVICE,
+    )
+    await drop(room)
+    await room.lab.service.open(_NEXT, next_phone.offer(), TOKEN, 15, device_id=_DEVICE)
+    room.lab.peer.phone(INPUT_CHANNEL, {"k": "auth", "tok": TOKEN})
+    await settle()
+
+
+async def test_a_channel_signed_by_another_key_does_not_get_the_image(room: Room) -> None:
+    await signed_return(room, Phone(), Phone())
+    assert not room.open
+
+
+async def test_a_channel_signed_by_the_same_key_gets_the_image(room: Room) -> None:
+    phone = Phone()
+    await signed_return(room, phone, phone)
+    assert room.open
