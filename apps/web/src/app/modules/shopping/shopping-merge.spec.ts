@@ -2,13 +2,8 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ShoppingActions } from './shopping-actions';
 import { parseEntry } from './shopping-entry';
-import {
-  listSections,
-  marketRows,
-  openPurchase,
-  settleQueue,
-  type PendingOperation,
-} from './shopping-model';
+import { listSections, marketRows, openPurchase, type PendingOperation } from './shopping-model';
+import { settleQueue } from './shopping-reconcile';
 import {
   LIVE_FAST_FOR_MS,
   LIVE_IDLE_AFTER_MS,

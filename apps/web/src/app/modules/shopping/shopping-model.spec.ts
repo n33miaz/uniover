@@ -1,9 +1,6 @@
 import {
-  adoptPurchase,
-  alignLines,
   applyChanges,
   budgetState,
-  classifyResult,
   closedPurchases,
   emptySnapshot,
   findProduct,
@@ -21,6 +18,7 @@ import {
   type PendingOperation,
   type Snapshot,
 } from './shopping-model';
+import { adoptPurchase, alignLines, classifyResult } from './shopping-reconcile';
 
 let sequence = 0;
 function change(entityType: string, entityId: string, payload: object): Change {

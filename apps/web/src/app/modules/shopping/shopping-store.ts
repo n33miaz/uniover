@@ -12,22 +12,24 @@ import type { LockResult } from '../../core/offline-queue/queue-ports';
 import type { ShoppingDb, StoredEntity } from './shopping-db';
 import { LastPrices } from './shopping-last-prices';
 import {
-  PURCHASE_ALREADY_OPEN,
-  alignLines,
   applyChanges,
   applyOperation,
-  classifyResult,
   emptySnapshot,
   isEntityType,
   project,
-  settleQueue,
   withEntity,
-  withIds,
   type Change,
   type OperationKind,
   type PendingOperation,
   type Snapshot,
 } from './shopping-model';
+import {
+  PURCHASE_ALREADY_OPEN,
+  alignLines,
+  classifyResult,
+  settleQueue,
+  withIds,
+} from './shopping-reconcile';
 
 /** Uma pessoa do grupo, como vem no feed. */
 interface MemberRow {
