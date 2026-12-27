@@ -20,12 +20,15 @@ from uniover_agent.adapters.pc_dialog import Dialog
 from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits, PcFilesStore, system_places
 from uniover_agent.adapters.pc_files_worker import OwnRoots
 from uniover_agent.composition import pc as pc_module
+from uniover_agent.composition import pc_files_approval
 from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.composition.pc import (
-    FilesApprovalPrompt,
-    FilesReady,
     PcSetup,
     build_pc,
+)
+from uniover_agent.composition.pc_files_approval import (
+    FilesApprovalPrompt,
+    FilesReady,
     files_dialog,
 )
 from uniover_agent.composition.system import EXIT_OK
@@ -130,7 +133,7 @@ async def test_the_question_is_always_asked_and_is_about_files(
         shown.append(dialog)
         return 6
 
-    monkeypatch.setattr(pc_module, "show_dialog", show)
+    monkeypatch.setattr(pc_files_approval, "show_dialog", show)
     monkeypatch.setattr("sys.platform", "win32")
     prompt = FilesApprovalPrompt()
     assert await prompt.ask("Celular", code="ABC123") is True
@@ -143,7 +146,7 @@ def test_the_window_keeps_the_buttons_of_the_other_permissions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for portuguese, word in ((True, "Downloads"), (False, "Downloads")):
-        monkeypatch.setattr(pc_module, "uses_portuguese", lambda value=portuguese: value)
+        monkeypatch.setattr(pc_files_approval, "uses_portuguese", lambda value=portuguese: value)
         monkeypatch.setattr(pc_approval_prompt, "uses_portuguese", lambda value=portuguese: value)
         dialog = files_dialog("Celular", "ABC123")
         assert [button for button, _ in dialog.buttons] == [6, 7]
@@ -472,7 +475,7 @@ async def test_the_two_questions_end_with_the_agent(desk: Desk) -> None:
 def test_the_second_window_says_what_the_manager_does(
     monkeypatch: pytest.MonkeyPatch, portuguese: bool
 ) -> None:
-    monkeypatch.setattr(pc_module, "uses_portuguese", lambda: portuguese)
+    monkeypatch.setattr(pc_files_approval, "uses_portuguese", lambda: portuguese)
     monkeypatch.setattr(pc_approval_prompt, "uses_portuguese", lambda: portuguese)
     first, second = (files_dialog("A", "ABC123", manager=manager) for manager in (False, True))
     assert first.heading != second.heading
@@ -501,7 +504,7 @@ class Windows:
         self._answers: dict[str, int] = {}
         self._changed = threading.Condition()
         monkeypatch.setattr("sys.platform", "win32")
-        monkeypatch.setattr(pc_module, "show_dialog", self._show)
+        monkeypatch.setattr(pc_files_approval, "show_dialog", self._show)
         monkeypatch.setattr(pc_approval_prompt, "close_dialog", self.click)
 
     def _show(self, dialog: Dialog, key: str) -> int:
@@ -530,7 +533,7 @@ async def test_ending_one_question_never_answers_the_other(
     monkeypatch: pytest.MonkeyPatch, ends: str, ending: bool
 ) -> None:
     # The windows are told apart by their words: the language of the machine does not count.
-    monkeypatch.setattr(pc_module, "uses_portuguese", lambda: True)
+    monkeypatch.setattr(pc_files_approval, "uses_portuguese", lambda: True)
     monkeypatch.setattr(pc_approval_prompt, "uses_portuguese", lambda: True)
     windows = Windows(monkeypatch)
     words = {False: "veja e troque", True: "organize"}
