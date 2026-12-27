@@ -4,17 +4,16 @@ import { APP_CONFIG } from '../config/app-config';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import type { components } from '../api/generated/schema';
 import { CLIENT_ENV_HEADER, currentClientEnvHeader } from '../pwa/client-env';
-import { networkProblem, problemFrom, problemOf } from './api-problem';
+import { networkProblem, problemFrom } from './api-problem';
 import {
   DEVICE_KEYS,
   DEVICE_KEY_HEADER,
   DEVICE_PROOF_HEADER,
   DeviceProof,
-  PendingDeviceKey,
   RECOVERY_CHALLENGE_HEADER,
   RECOVERY_PROOF_HEADER,
 } from './device-keys';
-import { underSessionLock } from './session-lock';
+import { SessionOpening } from './session-opening';
 import { SignOutMark } from './sign-out-mark';
 
 /** `fetch` injetável: os testes trocam por um falso. */
@@ -98,9 +97,7 @@ export class AuthApi {
   private readonly connectivity = inject(ConnectivityService);
   private readonly idempotency = inject(IdempotencyKeys);
   private readonly deviceKeys = inject(DEVICE_KEYS);
-  private readonly signOutMark = inject(SignOutMark);
-  /** Par gerado para a entrada em andamento; sobrevive a tentativas que falham e some quando uma delas dá certo. */
-  private opening: Promise<PendingDeviceKey | null> | null = null;
+  private readonly sessionOpening = new SessionOpening(this.deviceKeys, inject(SignOutMark));
 
   login(email: string, password: string, factor?: string): Promise<TokenResponse> {
     const body: Schemas['LoginRequest'] = {
@@ -434,38 +431,8 @@ export class AuthApi {
     return this.send('DELETE', `/passkeys/${encodeURIComponent(id)}`, { token });
   }
 
-  /**
-   * Entrada que abre uma sessão nova (senha, convite, QR): manda a chave pública de um par recém-gerado e, se a entrada
-   * deu certo (veio token de acesso), guarda o par no aparelho no lugar do anterior. A chave é por sessão: a API a amarra
-   * à família do refresh que nasce aqui.
-   */
-  private async openSession<T extends object>(path: string, body: unknown): Promise<T> {
-    this.opening ??= this.deviceKeys.create();
-    const key = await this.opening;
-    const headers = key ? { [DEVICE_KEY_HEADER]: key.publicKey } : undefined;
-    // Sob o mesmo bloqueio entre abas da renovação: a resposta desta entrada não se cruza com a de outra aba, e o cookie
-    // que fica no navegador é sempre o da última a terminar (as outras abas o seguem pelo aviso de entrada).
-    const [result, stored] = await underSessionLock(globalThis.navigator?.locks, async () => {
-      const answer = await this.send<T>('POST', path, { body, headers }).catch((error: unknown) => {
-        // A sessão pode ter nascido com este par sem a resposta chegar: a próxima entrada, talvez de outra conta, leva outro.
-        const status = problemOf(error)?.status ?? 0;
-        if (status === 0 || status >= 500) this.opening = null;
-        throw error;
-      });
-      const signedIn =
-        typeof (answer as { accessToken?: unknown } | null)?.accessToken === 'string';
-      // Ainda sob o bloqueio: outra aba que espera por ele para terminar uma saída antiga já não encontra a marca e não
-      // encerra a sessão que acabou de nascer.
-      if (!signedIn) return [answer, null] as const;
-      this.signOutMark.clear();
-      this.opening = null;
-      // O par da sessão anterior deixa de valer aqui, sob o bloqueio. Sem onde guardar o novo, a sessão vale do mesmo jeito:
-      // só não terá recuperação.
-      const commit = (key ? key.commit() : this.deviceKeys.discard()).catch(() => undefined);
-      return [answer, { commit }] as const;
-    });
-    await stored?.commit;
-    return result;
+  private openSession<T extends object>(path: string, body: unknown): Promise<T> {
+    return this.sessionOpening.open((headers) => this.send<T>('POST', path, { body, headers }));
   }
 
   private async send<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
