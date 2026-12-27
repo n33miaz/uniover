@@ -915,7 +915,7 @@ TV (mesmo `duid`/MAC) em outro endereço, grava o `tv_host` novo no `agent.toml`
 (`run` devolve o código 4 e o `main` recomeça). TV desligada não aparece na varredura e nada muda. O log não traz
 endereço nem identificador.
 
-**Auto-atualização com retorno.** A cada início e depois a cada 6 h (com até 45 min de variação), o wrapper
+**Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com no máximo uma troca automática por dia (`update_min_interval_seconds`; `0` desliga), o wrapper
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.
 Se a versão recém-instalada cair três vezes antes de completar 10 min, o wrapper restaura a anterior e anota o SHA

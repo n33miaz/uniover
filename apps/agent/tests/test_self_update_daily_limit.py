@@ -1,0 +1,218 @@
+"""At most one automatic swap per `update_min_interval_seconds`, and the cases that never wait."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from uniover_agent.adapters import current_pointer as pointer
+from uniover_agent.adapters import self_update as module
+from uniover_agent.adapters.self_update import SelfUpdateError, apply_prepared
+from uniover_agent.adapters.update_basics import DRILL_ENV, UpdateResult
+from uniover_agent.adapters.update_status import FileUpdateStatus, record_result
+
+from .test_self_update import patch_http
+from .test_self_update_staged import NEW, NEXT, OLD, Pc
+
+NOW = 1_800_000_000.0
+DAY = 86_400.0
+
+
+@pytest.fixture
+def pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pc:
+    monkeypatch.setattr(module, "urgent_commit", lambda: None)
+    return Pc(tmp_path / "UniOver")
+
+
+def check(pc: Pc, latest: str, at: float, **kwargs: Any) -> UpdateResult:
+    """One automatic check of the version in use, `at` seconds after the first swap."""
+    pc.source = pointer.current_app(pc.base)
+    return pc.prepare(latest, wall=lambda: NOW + at, **kwargs)
+
+
+def swap(pc: Pc, sha: str, at: float = 0.0, **kwargs: Any) -> None:
+    assert check(pc, sha, at, **kwargs).outcome == "prepared"
+    assert apply_prepared(pc.source, wall=lambda: NOW + at).updated
+    # The supervisor removes the mark once the new version proved itself.
+    module.trial_marker(pc.source).unlink()
+    pc.source = pointer.current_app(pc.base)
+    assert pc.installed() == sha
+
+
+def broken(_source: Path) -> None:
+    raise SelfUpdateError("o auto-diagnóstico da versão nova falhou")
+
+
+def test_the_first_check_after_the_installation_does_not_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    assert pc.downloads == [NEW]
+
+
+def test_a_second_version_within_a_day_is_not_downloaded(pc: Pc) -> None:
+    swap(pc, NEW)
+    for at in (0.0, 600.0, DAY - 1):
+        result = check(pc, NEXT, at)
+        assert (result.updated, result.latest) == (False, NEXT)
+        assert "espera" in result.message
+    assert pc.downloads == [NEW]
+    assert pointer.read_prepared(pc.base) is None
+
+
+def test_after_a_day_the_next_version_enters(pc: Pc) -> None:
+    swap(pc, NEW)
+    swap(pc, NEXT, DAY)
+    assert pc.downloads == [NEW, NEXT]
+
+
+def test_the_day_counts_from_the_swap_and_not_from_the_preparation(pc: Pc) -> None:
+    check(pc, NEW, 0)
+    assert apply_prepared(pc.source, wall=lambda: NOW + 3600).updated
+    check(pc, NEXT, DAY)
+    assert pc.downloads == [NEW]
+    check(pc, NEXT, DAY + 3600)
+    assert pc.downloads == [NEW, NEXT]
+
+
+def test_a_swap_made_by_the_supervisor_counts_too(pc: Pc) -> None:
+    # The handover writes the pointer itself, without `apply_prepared`.
+    check(pc, NEW, 0)
+    slot = pointer.read_prepared(pc.base)
+    assert slot is not None
+    pointer.switch_to(pc.base, slot)
+    pointer.clear_prepared(pc.base)
+    check(pc, NEXT, 600)
+    assert pc.downloads == [NEW]
+
+
+def test_the_waiting_version_is_shown_as_pending_and_not_as_a_failure(pc: Pc) -> None:
+    swap(pc, NEW)
+    path = pc.base / "runtime" / "update-status.json"
+    record_result(path, check(pc, NEXT, 600), datetime.fromtimestamp(NOW, UTC))
+    status = FileUpdateStatus(path, pc.source).read()
+    # The site calls it pending because the newest version is not the installed one.
+    assert (status.outcome, status.installed_sha, status.latest_sha) == ("up_to_date", NEW, NEXT)
+
+
+def test_a_person_who_asks_does_not_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    swap(pc, NEXT, 60, ignore_deferral=True)
+    assert pc.downloads == [NEW, NEXT]
+
+
+def test_after_a_failed_update_the_next_check_does_not_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    failed = check(pc, NEXT, 60, ignore_deferral=True, run_check=broken)
+    assert failed.outcome == "failed"
+    swap(pc, NEXT, 120)
+
+
+def test_a_failed_lookup_does_not_release_the_wait(pc: Pc) -> None:
+    def offline() -> str:
+        raise SelfUpdateError("sem rede")
+
+    swap(pc, NEW)
+    assert check(pc, NEXT, 60, fetch_latest=offline).outcome == "failed"
+    check(pc, NEXT, 120)
+    assert pc.downloads == [NEW]
+
+
+def test_after_a_return_to_the_previous_version_the_next_check_does_not_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    pointer.write(pc.base, pointer.Pointer(pointer.legacy_slot(pc.base), None))
+    assert pc.installed() == OLD
+    swap(pc, NEXT, 60)
+
+
+def test_the_commit_marked_as_urgent_does_not_wait(pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    swap(pc, NEW)
+    monkeypatch.setattr(module, "urgent_commit", lambda: OLD)
+    check(pc, NEXT, 60)
+    assert pc.downloads == [NEW]
+    monkeypatch.setattr(module, "urgent_commit", lambda: NEXT)
+    swap(pc, NEXT, 60)
+
+
+def test_interval_zero_turns_the_wait_off(pc: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIOVER_UPDATE_MIN_INTERVAL_SECONDS", "0")
+    swap(pc, NEW)
+    swap(pc, NEXT, 1)
+
+
+def test_a_refused_configuration_keeps_the_default_interval(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNIOVER_UPDATE_MIN_INTERVAL_SECONDS", "-1")
+    swap(pc, NEW)
+    check(pc, NEXT, DAY - 1)
+    assert pc.downloads == [NEW]
+
+
+def test_a_clock_that_went_back_does_not_wait(pc: Pc) -> None:
+    swap(pc, NEW)
+    swap(pc, NEXT, -1)
+
+
+@pytest.mark.parametrize("text", ["", "x", f"{NEW}|", f"{NEW}|nan", "\udcff"])
+def test_an_unreadable_record_does_not_wait(pc: Pc, text: str) -> None:
+    swap(pc, NEW)
+    record = pc.base / "runtime" / module.LAST_ATTEMPT_FILE
+    record.write_bytes(text.encode("utf-8", "surrogateescape"))
+    swap(pc, NEXT, 60)
+
+
+def test_a_record_that_cannot_be_written_does_not_stop_the_update(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = pointer.replace_text
+
+    def full(path: Path, text: str, **kwargs: Any) -> None:
+        if path.name == module.LAST_ATTEMPT_FILE:
+            raise OSError("disk full")
+        real(path, text, **kwargs)
+
+    monkeypatch.setattr(pointer, "replace_text", full)
+    swap(pc, NEW)
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ({"production_ref": "main", "update_now": NEW}, NEW),
+        ({"production_ref": "main"}, None),
+        ({"production_ref": "main", "update_now": None}, None),
+        ({"production_ref": "main", "update_now": "main"}, None),
+        ({"production_ref": "main", "update_now": 7}, None),
+        ([], None),
+    ],
+)
+def test_the_urgent_commit_is_an_optional_key_of_the_published_channel(
+    monkeypatch: pytest.MonkeyPatch, document: object, expected: str | None
+) -> None:
+    requests = patch_http(monkeypatch, lambda _: httpx.Response(200, json=document))
+    assert module.urgent_commit() == expected
+    assert [str(request.url) for request in requests] == [module.PRODUCTION_REF_URL]
+    assert module.active_production_ref() == ("main" if document else module.PRODUCTION_REF)
+
+
+def test_without_an_answer_there_is_no_urgent_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_http(monkeypatch, lambda _: httpx.Response(503))
+    assert module.urgent_commit() is None
+
+
+def test_the_drill_never_asks_the_internet_for_an_urgent_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests = patch_http(monkeypatch, lambda _: httpx.Response(200, json={"update_now": NEW}))
+    monkeypatch.setenv(DRILL_ENV, "1")
+    monkeypatch.setenv(module.DRILL_SOURCE_ENV, "http://127.0.0.1:50123")
+    assert module.urgent_commit() is None
+    assert requests == []
+
+
+def test_the_installed_channel_file_has_no_urgent_commit() -> None:
+    path = Path(__file__).parents[1] / "tools" / "update-channel.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document == {"production_ref": module.PRODUCTION_REF, "update_now": None}
