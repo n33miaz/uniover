@@ -87,7 +87,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
 
     private readonly object _gate = new();
     private readonly Dictionary<Guid, PcRtcSession> _sessions = [];
-    private readonly Dictionary<Guid, DateTimeOffset> _tombstones = [];
+    private readonly PcRtcTombstones _tombstones = new();
     private readonly ClosedTvTotals _tvTotals = new();
     private readonly PcRtcUsageTracker _usage = new();
 
@@ -213,7 +213,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
             }
 
             if (!_sessions[parentId].Restored
-                || _tombstones.TryGetValue(sessionId, out var until) && until > now
+                || _tombstones.Contains(sessionId, now)
                 || Visible.Any(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId))
             {
                 return null;
@@ -310,7 +310,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private void Drop(PcRtcSession session)
     {
         _sessions.Remove(session.Id);
-        Remember(session.Id);
+        _tombstones.Remember(session.Id, time.GetUtcNow());
         if (!PcRtcOfferScopes.IsAttached(session.Scopes))
         {
             _usage.Remember(session, _sessions, time.GetUtcNow());
@@ -353,21 +353,6 @@ internal sealed class PcRtcSessions(TimeProvider time)
         }
     }
 
-    private void Remember(Guid sessionId)
-    {
-        var now = time.GetUtcNow();
-        foreach (var old in _tombstones.Where(t => t.Value <= now).Select(t => t.Key).ToList())
-        {
-            _tombstones.Remove(old);
-        }
-
-        _tombstones[sessionId] = now + TombstoneMemory;
-        while (_tombstones.Count > MaxTombstones)
-        {
-            _tombstones.Remove(_tombstones.MinBy(t => t.Value).Key);
-        }
-    }
-
     /// <summary>
     /// Reconstrói a sessão de um canal que o agente diz ter aberto (a API reiniciou e perdeu o registro, ou só a conexão caiu): mantém o id,
     /// sob o mesmo trinco das demais operações. Nada é reconstruído de uma sessão que a API já fechou (lápide), que está marcada para
@@ -381,7 +366,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
         var now = time.GetUtcNow();
         lock (_gate)
         {
-            if (_tombstones.TryGetValue(claimed.Id, out var until) && until > now)
+            if (_tombstones.Contains(claimed.Id, now))
             {
                 return new PcRtcRestore(PcRtcRestoreOutcome.Closed, null);
             }
