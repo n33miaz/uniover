@@ -245,6 +245,44 @@ function Protect-InstallFolder([string]$Path, [switch]$OnlyOpen) {
     if ($OnlyOpen -and (-not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4')) -or $belowLink)) { return }
     (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
+
+function Test-SyncedFolder([string]$Path) {
+    # Uma pasta que um cliente de nuvem sincroniza, ou dentro de uma: quem pode gravar nela por outro aparelho troca os arquivos
+    # daqui, e a ACL deste computador nao impede. Nada do UniOver roda de la. O Windows responde pela pasta de verdade (tambem
+    # atras de um link) quando o cliente a registrou; sem registro, vale o atributo que o cliente deixa, sem ser um link.
+    $levels = @(@($Path) + @(Get-InputAncestors $Path) | Where-Object { Test-Path -LiteralPath $_ })
+    if ($levels.Count -eq 0) { return $false }
+    try {
+        if (-not ('UniOverInstall.SyncRoot' -as [type])) {
+            Add-Type -Namespace UniOverInstall -Name SyncRoot -ErrorAction Stop -MemberDefinition @'
+[DllImport("cldapi.dll", CharSet = CharSet.Unicode)] public static extern int CfGetSyncRootInfoByPath(string path, int kind, byte[] data, int size, out int used);
+'@
+        }
+        # CF_SYNC_ROOT_INFO_BASIC (0): 8 bytes. Fora de uma pasta sincronizada a resposta e um erro (0x80070186).
+        $used = 0
+        if ([UniOverInstall.SyncRoot]::CfGetSyncRootInfoByPath($levels[0], 0, (New-Object byte[] 8), 8, [ref]$used) -eq 0) { return $true }
+    } catch { }
+    foreach ($level in $levels) {
+        try { $marked = [System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint } catch { continue }
+        if ($marked -and -not (Test-FolderLink $level)) { return $true }
+    }
+    return $false
+}
+
+function Remove-FolderShortcuts([string]$Root) {
+    # Os atalhos do menu Iniciar e da inicializacao que abrem, pelo wscript.exe, o tray-open.vbs de dentro desta pasta.
+    try {
+        $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($file in @(Get-ChildItem -Path "$programs\*.lnk", "$programs\Startup\*.lnk" -File -ErrorAction SilentlyContinue)) {
+            try {
+                $link = $shell.CreateShortcut($file.FullName)
+                if ([System.IO.Path]::GetFileName([string]$link.TargetPath) -ine 'wscript.exe' -or $link.Arguments -notmatch '^"([^"]+\\tray-open\.vbs)"$') { continue }
+                if (Test-InsideRoot $Matches[1] $Root) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+            } catch { }
+        }
+    } catch { }
+}
 # --- install-windows.ps1: end ---
 
 function Stop-Leftovers {
@@ -707,12 +745,17 @@ if ($env:UNIOVER_STARTED_BY -match '^(click|startup_entry)$') { $script:startTri
 Remove-Item -LiteralPath 'Env:UNIOVER_STARTED_BY' -ErrorAction SilentlyContinue
 
 function Assert-ChosenFolder {
-    # As regras da reinstalacao (Initialize-InstallFolder, do install-windows.ps1): um link, o dono errado ou o que nao pode ser
-    # lido ou fechado levantam erro. Uma pasta aberta de uma versao antiga e fechada. Acima dela, uma aberta ou um link (que a
-    # reinstalacao recusa) so vai para o registro.
+    # As regras da reinstalacao (Initialize-InstallFolder, do install-windows.ps1): um link, uma pasta sincronizada, o dono
+    # errado ou o que nao pode ser lido ou fechado levantam erro. Uma pasta aberta de uma versao antiga e fechada. Acima
+    # dela, uma aberta ou um link (que a reinstalacao recusa) so vai para o registro.
     $ErrorActionPreference = 'Stop'
     # Pelo caminho: aberto a partir de um PowerShell 7, o PSModulePath herdado traria o modulo dele e o Get-Acl sumiria.
     Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security')
+    if (Test-SyncedFolder $base) {
+        # O atalho da inicializacao abre um arquivo da propria pasta, sem passar por este lancador: ele sai junto.
+        Remove-FolderShortcuts $base
+        throw 'Essa pasta esta sincronizada com a nuvem. Abra o instalador do UniOver de novo.'
+    }
     Protect-InstallFolder $base -OnlyOpen
     try { Assert-ClosedPath $base }
     catch { Write-LauncherLog 'uma pasta acima da instalacao e um link ou esta aberta a outras contas deste computador' }
@@ -725,7 +768,7 @@ if ($base -ne $anchor) {
         $base = $anchor
         $runtimeDir = Join-Path $base 'runtime'
         Write-LauncherLog ('a pasta escolhida foi recusada e nada foi iniciado: ' + $_.Exception.Message) 'ERROR'
-        Add-LauncherDiagnostic 'installation.refused' 'error' 'a pasta de instalacao foi recusada (link, dono ou permissoes) e o agente nao foi iniciado'
+        Add-LauncherDiagnostic 'installation.refused' 'error' 'a pasta de instalacao foi recusada (link, nuvem, dono ou permissoes) e o agente nao foi iniciado'
         $null = Send-Beacon 'bootstrap' 'folder_refused'
         exit 1
     }

@@ -197,6 +197,12 @@ pasta que já tem arquivos ou é de outra conta, e uma que fique abaixo de um li
 renomear, apagar ou reabrir. Nesse caso, escolha uma pasta dentro do seu usuário ou direto na raiz de outro disco (como
 `D:\UniOver`). A reinstalação não recusa por causa das pastas de cima: ela segue e anota isso em `logs\instalacao.log`.
 
+O UniOver não funciona numa pasta sincronizada com a nuvem, porque os arquivos dela podem ser trocados por outro aparelho.
+Se `-InstallDir` apontar para uma, a instalação usa a pasta padrão e avisa. Uma instalação que já esteja numa pasta assim
+não inicia mais: abra o instalador de novo, que ele passa para a pasta padrão, deixa a antiga como está e pede para ligar
+o PC à conta e a TV outra vez. A conferência vale para os clientes que registram a pasta no Windows ou a marcam (como o
+OneDrive); não escolha a pasta de um cliente que só copia os arquivos.
+
 A desinstalação só apaga arquivos em `%LOCALAPPDATA%\UniOver` ou numa pasta dentro do seu usuário. Se a pasta escolhida
 fica em outro lugar (outro disco, por exemplo), o UniOver para, deixa de iniciar com o Windows e sai de Aplicativos
 instalados; a pasta fica no disco e o aviso final diz onde ela está, para você apagar se quiser.

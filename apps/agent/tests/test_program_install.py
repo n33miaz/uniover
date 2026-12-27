@@ -633,6 +633,13 @@ def test_a_program_that_only_mentions_the_folder_is_spared(
     assert stopped_one(tmp_path, script, base, image, line) == set()
 
 
+def test_a_reinstall_that_changes_folder_stops_what_runs_in_the_old_one(tmp_path: Path) -> None:
+    old = r"D:\data\UniOver"
+    body = process(r"C:\Python\python.exe", rf'"{old}\runtime\venv\Scripts\python.exe" -m x')
+    body += f"$existingBase = '{old}'\n" + stop_call(INSTALLER, r"C:\z\UniOver")
+    assert stopped(tmp_path, INSTALLER, body) == {"900001"}
+
+
 @pytest.mark.parametrize("script", [UNINSTALL, INSTALLER], ids=lambda path: path.stem)
 @pytest.mark.parametrize("base", BASES)
 @pytest.mark.parametrize(("image", "line"), RUNS_FROM_INSTALL)
