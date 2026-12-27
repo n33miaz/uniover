@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Identity.Passkeys;
@@ -42,8 +41,6 @@ public sealed class FamilyRoutesTests(PostgresFixture postgres)
         postgres,
         services =>
         {
-            // Only the false modules offer something here.
-            services.RemoveAll<IShareableThings>();
             services.AddScoped<IShareableThings>(_ => new Rooms(_withoutRoom));
             services.AddScoped<IShareableThings>(_ => new FakeThings(Pc));
         },

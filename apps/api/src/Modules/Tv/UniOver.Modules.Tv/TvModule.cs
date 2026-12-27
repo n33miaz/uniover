@@ -132,6 +132,13 @@ public static class TvModule
 
         // The TVs chosen in an invite arrive through the Identity outbox once the account exists (ADR 0043, step c).
         services.AddScoped<ITvOwnership, TvOwnership>();
+
+        // Without it the Identity neither offers the TVs nor reads what was shared of them.
+        if (configuration.GetValue($"{TvModuleOptions.SectionName}:{nameof(TvModuleOptions.Family)}", defaultValue: true))
+        {
+            services.AddScoped<IShareableThings, TvShareableThings>();
+        }
+
         services.AddScoped<IIntegrationEventHandler<GuestInviteTvsShared>, GuestInviteTvsSharedHandler>();
 
         // Auditoria: os comandos da TV são uma fonte da trilha do administrador. A retenção (30 dias) roda no banco; a aplicação só chama a função.

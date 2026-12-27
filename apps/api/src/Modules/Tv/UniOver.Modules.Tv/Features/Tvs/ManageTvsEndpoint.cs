@@ -13,7 +13,7 @@ internal static class ManageTvsEndpoint
 {
     public static void MapTvs(this IEndpointRouteBuilder group)
     {
-        group.MapGet("/tvs", ListAsync).RequireAuthorization(TvAuth.Module).Produces<TvListResponse>();
+        group.MapGet("/tvs", ListAsync).RequireAuthorization(TvAuth.Module).ServeWhoOnlyReceives().Produces<TvListResponse>();
         group.MapPost("/tvs", CreateAsync).RequireAuthorization(TvAuth.Module)
             .RequireRateLimiting(RateLimitPolicies.Commands).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
@@ -35,7 +35,7 @@ internal static class ManageTvsEndpoint
     private static async Task<IResult> ListAsync(ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
-        return TypedResults.Ok(handler.Describe(await selection.ListAsync(userId, ct)));
+        return TypedResults.Ok(await handler.DescribeAsync(await selection.ListAsync(userId, ct), ct));
     }
 
     /// <summary>

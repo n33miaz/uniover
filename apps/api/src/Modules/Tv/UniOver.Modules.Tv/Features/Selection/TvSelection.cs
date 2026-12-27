@@ -1,26 +1,42 @@
+using System.Linq.Expressions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.Modules.Tv.Features.Selection;
 
 /// <summary>TV escolhida para a requisição. O id vazio é a "ainda sem TV salva": a rota responde 503 em vez de 404.</summary>
-internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsDefault)
+internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsDefault, ReceivedTv? Received = null)
 {
+    /// <summary>The account sees the TV only because a family shares it: it uses the TV and changes nothing of the holder.</summary>
+    public bool IsOnlyReceived => Received is { IsOnly: true };
+
     public bool IsPersisted => Id != Guid.Empty;
 
     /// <summary>A saved TV without a PC: nothing here reaches it, only the app does, from the network of the TV.</summary>
     public bool IsAppOnly => IsPersisted && string.IsNullOrEmpty(AgentSlug);
 }
 
+/// <summary>What the family of the holder lets the account do with one TV (ADR 0058).</summary>
+/// <param name="Scopes">What may be done with it (<see cref="ShareScopes"/>).</param>
+/// <param name="Until">The first instant without the access; null = no end.</param>
+/// <param name="IsOnly">The account neither owns the TV nor is a member of it.</param>
+internal sealed record ReceivedTv(Guid HolderId, IReadOnlyList<string> Scopes, DateTimeOffset? Until, bool IsOnly);
+
 /// <summary>A TV as the list of the account shows it: whether the account owns it, and whether it is the one it opens on.</summary>
-internal sealed record ListedTv(ConfiguredTv Tv, bool IsOwner, bool IsAccountDefault);
+internal sealed record ListedTv(ConfiguredTv Tv, bool IsOwner, bool IsAccountDefault, ReceivedTv? Received);
 
 internal interface ITvCurrentSelection
 {
@@ -48,14 +64,74 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 
 /// <summary>
 /// The only rule of visibility, so that a new route cannot reach the TV of another account by oversight: an account sees the TVs
-/// it owns (the ones whose PC it paired, removed PCs included, and the ones it registered without a PC) and the ones it is a member of. No role adds anything, and
+/// it owns (the ones whose PC it paired, removed PCs included, and the ones it registered without a PC), the ones it is a member of and the
+/// ones a family shares with it, while they still belong to who shares them. No role adds anything, and
 /// neither does the default TV. It refuses to answer while <see cref="ImplicitAccessGate"/> is closed.
+/// <para>
+/// What is received brings its permission to the whole account, so <see cref="CheckAsync"/> says what the account may do with one TV:
+/// what was received serves only the TV received, and any other needs the permission stored in the account.
+/// </para>
 /// </summary>
-internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate)
+internal sealed class TvSelectionService(
+    TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options)
 {
-    public async Task<IReadOnlyList<TvTarget>> ListVisibleAsync(Guid userId, CancellationToken cancellationToken) =>
-        await (await VisibleToAsync(userId, cancellationToken))
-            .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).Select(ToTarget).ToListAsync(cancellationToken);
+    private static readonly Dictionary<string, string> ScopeOf = new(StringComparer.Ordinal)
+    {
+        [AccessPermissions.TvControl] = ShareScopes.Control,
+        [AccessPermissions.TvPower] = ShareScopes.Power,
+        [AccessPermissions.TvLaunch] = ShareScopes.Launch,
+    };
+
+    /// <summary>What decides which TVs an account sees, read once for each question.</summary>
+    /// <param name="Uses">The account has the module stored: without it only what is received is seen.</param>
+    private sealed record Reach(
+        Guid UserId, bool Uses, IReadOnlyList<ReceivedAccess> Received, IReadOnlyDictionary<Guid, IReadOnlyList<string>> Slugs)
+    {
+        public IReadOnlyList<string> SlugsOf(Guid userId) => Slugs.GetValueOrDefault(userId) ?? [];
+
+        public bool Owns(Guid userId, string? slug, Guid? ownerId) => slug is null ? ownerId == userId : SlugsOf(userId).Contains(slug, StringComparer.Ordinal);
+
+        public ReceivedTv? Receives(Guid tvId, string? slug, Guid? ownerId, bool isMember)
+        {
+            // A TV has one holder, and a person has one end in the family of each holder.
+            var shares = Received.Where(r => (r.ItemId is null || r.ItemId == tvId) && Owns(r.HolderId, slug, ownerId)).ToList();
+            return shares.Count == 0
+                ? null
+                : new ReceivedTv(
+                    shares[0].HolderId, [.. shares.SelectMany(s => s.Scopes).Distinct(StringComparer.Ordinal)], shares[0].Until,
+                    IsOnly: !Uses || !(isMember || Owns(UserId, slug, ownerId)));
+        }
+    }
+
+    private sealed record Row(Guid Id, string? AgentSlug, Guid? OwnerId, string Name, bool IsDefault, bool IsMember);
+
+    public async Task<IReadOnlyList<TvTarget>> ListVisibleAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var reach = await ReachAsync(userId, cancellationToken);
+        var rows = await Rows(VisibleTo(reach).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name), userId).ToListAsync(cancellationToken);
+        return [.. rows.Select(r => ToTarget(r, reach))];
+    }
+
+    /// <summary>
+    /// Whether the account may do what <paramref name="permission"/> says with this TV, and until when. Costs no query: the answers come
+    /// from the memory of the permissions, against the clock of the server.
+    /// </summary>
+    public async Task<(bool IsAllowed, DateTimeOffset? Until)> CheckAsync(
+        Guid userId, TvTarget tv, string permission, CancellationToken cancellationToken)
+    {
+        if (!tv.IsOnlyReceived && (!options.Value.Family || await grants.HasOwnAsync(userId, permission, cancellationToken)))
+        {
+            return (true, null);
+        }
+
+        return tv.Received is { } received && ScopeOf.TryGetValue(permission, out var scope) && received.Scopes.Contains(scope, StringComparer.Ordinal)
+            ? (true, received.Until)
+            : (false, null);
+    }
+
+    /// <summary>Connecting a TV, accepting a link and all that is not using a TV need the module stored in the account.</summary>
+    public async Task<bool> HasOwnModuleAsync(Guid userId, CancellationToken cancellationToken) =>
+        !options.Value.Family || await grants.HasOwnAsync(userId, AccessPermissions.TvModule, cancellationToken);
 
     /// <summary>
     /// The whole rows of the TVs the account sees, in the order of <see cref="ListVisibleAsync"/>. The one it opens on is the
@@ -63,16 +139,22 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
     /// </summary>
     public async Task<IReadOnlyList<ListedTv>> ListAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var ownSlugs = await OwnSlugsAsync(userId, cancellationToken);
-        var rows = await VisibleTo(userId, ownSlugs)
+        var reach = await ReachAsync(userId, cancellationToken);
+        var rows = await VisibleTo(reach)
             .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id)
-            .Select(t => new { Tv = t, Chosen = db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id) })
+            .Select(t => new
+            {
+                Tv = t,
+                Chosen = db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id),
+                IsMember = db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
+            })
             .ToListAsync(cancellationToken);
         var opensOn = (rows.Find(r => r.Chosen) ?? rows.FirstOrDefault())?.Tv.Id;
         return [.. rows.Select(r => new ListedTv(
             r.Tv,
-            r.Tv.AgentSlug is { } slug ? ownSlugs.Contains(slug) : r.Tv.OwnerId == userId,
-            r.Tv.Id == opensOn))];
+            reach.Owns(userId, r.Tv.AgentSlug, r.Tv.OwnerId),
+            r.Tv.Id == opensOn,
+            reach.Receives(r.Tv.Id, r.Tv.AgentSlug, r.Tv.OwnerId, r.IsMember)))];
     }
 
     /// <summary>
@@ -81,19 +163,23 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
     /// </summary>
     public async Task<TvTarget?> ResolveAsync(Guid userId, Guid? requestedId, CancellationToken cancellationToken)
     {
-        var visible = await VisibleToAsync(userId, cancellationToken);
+        var reach = await ReachAsync(userId, cancellationToken);
+        var visible = VisibleTo(reach);
         if (requestedId is { } id)
         {
-            return await visible.Where(t => t.Id == id).Select(ToTarget).SingleOrDefaultAsync(cancellationToken);
+            return await Rows(visible.Where(t => t.Id == id), userId).SingleOrDefaultAsync(cancellationToken) is { } asked
+                ? ToTarget(asked, reach)
+                : null;
         }
 
-        var first = await visible
-            .OrderByDescending(t => db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id))
-            .ThenByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id)
-            .Select(ToTarget).FirstOrDefaultAsync(cancellationToken);
+        var first = await Rows(
+            visible
+                .OrderByDescending(t => db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id))
+                .ThenByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id),
+            userId).FirstOrDefaultAsync(cancellationToken);
         if (first is not null || await db.Tvs.AnyAsync(cancellationToken))
         {
-            return first;
+            return first is null ? null : ToTarget(first, reach);
         }
 
         // Only an installation with no TV at all: the route stays reachable and answers 503. No PC is named here, because the
@@ -103,34 +189,76 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
 
     /// <summary>The TVs the account sees, for a read that filters or projects them in the same command.</summary>
     public async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken) =>
-        VisibleTo(userId, await OwnSlugsAsync(userId, cancellationToken));
+        VisibleTo(await ReachAsync(userId, cancellationToken));
 
-    private Task<IReadOnlyList<string>> OwnSlugsAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<Reach> ReachAsync(Guid userId, CancellationToken cancellationToken)
     {
         gate.EnsureOpen();
-        return agents.ListSlugsPairedByAsync(userId, cancellationToken);
+        var received = options.Value.Family ? await family.ReceivedAsync(userId, AccessPermissions.TvModule, cancellationToken) : [];
+        // One query, whatever the number of holders.
+        var slugs = await agents.ListSlugsPairedByAsync([userId, .. received.Select(r => r.HolderId).Distinct()], cancellationToken);
+        return new Reach(userId, received.Count == 0 || await HasOwnModuleAsync(userId, cancellationToken), received, slugs);
     }
 
-    private IQueryable<ConfiguredTv> VisibleTo(Guid userId, IReadOnlyList<string> ownSlugs) =>
-        db.Tvs.AsNoTracking()
-            .Where(t => ownSlugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId)
-                || db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId));
+    private IQueryable<ConfiguredTv> VisibleTo(Reach reach)
+    {
+        var userId = reach.UserId;
+        Expression<Func<ConfiguredTv, bool>> visible = t => false;
+        if (reach.Uses)
+        {
+            visible = Or(TvOwnership.OwnedBy(userId, reach.SlugsOf(userId)), t => db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId));
+        }
 
-    private static readonly System.Linq.Expressions.Expression<Func<ConfiguredTv, TvTarget>> ToTarget =
-        tv => new TvTarget(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault);
+        foreach (var holder in reach.Received.GroupBy(r => r.HolderId))
+        {
+            var ofHolder = db.Tvs.Where(TvOwnership.OwnedBy(holder.Key, reach.SlugsOf(holder.Key)));
+            if (holder.All(r => r.ItemId is not null))
+            {
+                Guid[] items = [.. holder.Select(r => r.ItemId!.Value)];
+                ofHolder = ofHolder.Where(t => items.Contains(t.Id));
+            }
+
+            visible = Or(visible, t => ofHolder.Any(h => h.Id == t.Id));
+        }
+
+        return db.Tvs.AsNoTracking().Where(visible);
+    }
+
+    private static Expression<Func<ConfiguredTv, bool>> Or(Expression<Func<ConfiguredTv, bool>> one, Expression<Func<ConfiguredTv, bool>> other) =>
+        one.Update(
+            Expression.OrElse(one.Body, ReplacingExpressionVisitor.Replace(other.Parameters[0], one.Parameters[0], other.Body)), one.Parameters);
+
+    private IQueryable<Row> Rows(IQueryable<ConfiguredTv> tvs, Guid userId) =>
+        tvs.Select(t => new Row(
+            t.Id, t.AgentSlug, t.OwnerId, t.Name, t.IsDefault, db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId)));
+
+    private static TvTarget ToTarget(Row tv, Reach reach) =>
+        new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember));
 }
 
 /// <summary>Marks a route that changes only what the server keeps, and so also serves a TV without a PC.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class ServesTvWithoutPcAttribute : Attribute;
 
+/// <summary>
+/// Marks a route that chooses no TV before it runs and also serves an account that only receives TVs from a family. Without the mark such
+/// a route needs the module stored in the account.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class ServesWhoOnlyReceivesAttribute : Attribute;
+
 internal static class TvSelectionEndpointFilter
 {
     public static RouteHandlerBuilder ServeTvWithoutPc(this RouteHandlerBuilder route) => route.WithMetadata(new ServesTvWithoutPcAttribute());
 
+    public static RouteHandlerBuilder ServeWhoOnlyReceives(this RouteHandlerBuilder route) => route.WithMetadata(new ServesWhoOnlyReceivesAttribute());
+
     public static async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var path = context.HttpContext.Request.Path.Value;
+        var endpoint = context.HttpContext.GetEndpoint();
+        var user = context.HttpContext.RequestServices.GetRequiredService<ICurrentUser>();
+        var selections = context.HttpContext.RequestServices.GetRequiredService<TvSelectionService>();
         // Before any exception below: those routes also answer by what the account sees.
         if (path?.EndsWith("/info", StringComparison.Ordinal) != true
             && !context.HttpContext.RequestServices.GetRequiredService<ImplicitAccessGate>().IsOpen)
@@ -148,11 +276,16 @@ internal static class TvSelectionEndpointFilter
             || path.StartsWith("/api/v1/tv/share-links", StringComparison.Ordinal)
             || path.StartsWith("/api/v1/tv/siri", StringComparison.Ordinal)))
         {
-            return await next(context);
+            // The role of the administrator has every permission stored; /info asks for no account.
+            return user.UserId is not { } account
+                || endpoint?.Metadata.GetMetadata<ServesWhoOnlyReceivesAttribute>() is not null
+                || TvLinkedAgents.IsAdministrator(context.HttpContext.User)
+                || await selections.HasOwnModuleAsync(account, context.HttpContext.RequestAborted)
+                    ? await next(context)
+                    : Results.Forbid();
         }
 
         var current = context.HttpContext.RequestServices.GetRequiredService<ITvCurrentSelection>();
-        var user = context.HttpContext.RequestServices.GetRequiredService<ICurrentUser>();
         if (user.UserId is not { } userId)
         {
             return TvProblems.Unauthenticated();
@@ -169,16 +302,20 @@ internal static class TvSelectionEndpointFilter
             requestedId = parsed;
         }
 
-        var selected = await context.HttpContext.RequestServices.GetRequiredService<TvSelectionService>()
-            .ResolveAsync(userId, requestedId, context.HttpContext.RequestAborted);
+        var selected = await selections.ResolveAsync(userId, requestedId, context.HttpContext.RequestAborted);
         if (selected is null)
         {
             return Results.NotFound();
         }
 
+        if (await RefusalAsync(context.HttpContext, endpoint, selections, userId, selected) is { } refusal)
+        {
+            return refusal;
+        }
+
         // Decided once, for every route: reading is free, and what changes something goes to the PC unless the route says otherwise.
         if (selected.IsAppOnly && !HttpMethods.IsGet(context.HttpContext.Request.Method)
-            && context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
+            && endpoint?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
         {
             return TvProblems.AppOnly();
         }
@@ -186,4 +323,55 @@ internal static class TvSelectionEndpointFilter
         current.Set(selected);
         return await next(context);
     }
+
+    /// <summary>
+    /// The authorization of the route asked whether the account has the permission for some TV; here it is asked for the chosen one. The
+    /// permissions are read from the policies of the route, so a route added later is covered. To what is not using it, a TV only received
+    /// answers as one that does not exist.
+    /// </summary>
+    private static async Task<IResult?> RefusalAsync(
+        HttpContext http, Endpoint? endpoint, TvSelectionService selections, Guid userId, TvTarget tv)
+    {
+        // The role of the administrator has every permission stored, so only what is received is left to ask.
+        if (!tv.IsPersisted || (!tv.IsOnlyReceived && TvLinkedAgents.IsAdministrator(http.User)))
+        {
+            return null;
+        }
+
+        foreach (var policy in endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy) ?? [])
+        {
+            if (PermissionsOf(policy) is not { } permissions)
+            {
+                // The module only lets who receives the TV read it; every other policy is about managing one.
+                if (tv.IsOnlyReceived && !(IsOfModule(policy) && HttpMethods.IsGet(http.Request.Method)))
+                {
+                    return Results.NotFound();
+                }
+
+                continue;
+            }
+
+            var allowed = false;
+            foreach (var permission in permissions)
+            {
+                allowed = allowed || (await selections.CheckAsync(userId, tv, permission, http.RequestAborted)).IsAllowed;
+            }
+
+            if (!allowed)
+            {
+                return Results.Forbid();
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsOfModule(string? policy) => policy == TvAuth.Module || policy == TvAuth.StreamPolicy;
+
+    /// <summary>The permissions of which any one opens the route; null when the policy is not about what is done with a TV.</summary>
+    private static string[]? PermissionsOf(string? policy) =>
+        policy == TvAuth.PermissionLease ? [AccessPermissions.TvControl, AccessPermissions.TvLaunch]
+        : !IsOfModule(policy) && policy?.StartsWith(AccessPermissions.PolicyPrefix, StringComparison.Ordinal) == true
+            ? [policy[AccessPermissions.PolicyPrefix.Length..]]
+            : null;
 }

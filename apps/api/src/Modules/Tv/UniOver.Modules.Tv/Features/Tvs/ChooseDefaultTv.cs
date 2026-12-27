@@ -43,7 +43,7 @@ internal static class ChooseDefaultTvEndpoint
 {
     /// <summary>Any account with the TV module, for a TV it owns or was given. A preference of its own: no confirmation.</summary>
     public static void MapChooseDefaultTv(this IEndpointRouteBuilder group) =>
-        group.MapPut("/tvs/{id:guid}/default", HandleAsync).RequireAuthorization(TvAuth.Module)
+        group.MapPut("/tvs/{id:guid}/default", HandleAsync).RequireAuthorization(TvAuth.Module).ServeWhoOnlyReceives()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status401Unauthorized)

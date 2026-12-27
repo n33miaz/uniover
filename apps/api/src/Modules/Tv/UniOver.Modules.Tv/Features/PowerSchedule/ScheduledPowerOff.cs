@@ -112,7 +112,8 @@ internal sealed class ScheduledPowerOffDispatcher(
         }
         else if (!await grants.HasAsync(schedule.RequestedBy, AccessPermissions.TvPower, ct)
             // RequestedAsOwner gives nothing: it is written only for the version before this rule.
-            || await selection.ResolveAsync(schedule.RequestedBy, schedule.TvId, ct) is null)
+            || await selection.ResolveAsync(schedule.RequestedBy, schedule.TvId, ct) is not { } target
+            || !(await selection.CheckAsync(schedule.RequestedBy, target, AccessPermissions.TvPower, ct)).IsAllowed)
         {
             reason = "permission_removed";
             result = "cancelled";
