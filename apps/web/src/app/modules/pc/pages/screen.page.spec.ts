@@ -14,6 +14,7 @@ import { AccountScope } from '../../../core/session/account-scope';
 import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
+import { PcInput } from '../data/pc-input';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import {
@@ -720,6 +721,77 @@ describe('Tela do PC (página)', () => {
     vi.advanceTimersByTime(250);
     expect(requests()).toHaveLength(2);
     expect(requests()[1]['reset']).toBe(false);
+  });
+
+  describe('asks for images faster right after a touch or key', () => {
+    /** The first image is on show and the next request waits for its time. */
+    async function waiting() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const harness = setup();
+      harness.touchOn.set(true);
+      await harness.open();
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+      vi.advanceTimersByTime(110);
+      expect(harness.requests()).toHaveLength(1);
+      const asked = () => {
+        vi.advanceTimersByTime(0);
+        return harness.requests().slice(1);
+      };
+      return { ...harness, asked };
+    }
+
+    it('after a touch on the image', async () => {
+      const { fixture, root, store, asked } = await waiting();
+      fixture.componentInstance['toggleMode']();
+      const frame = root.querySelector<HTMLElement>('.frame')!;
+      frame.setPointerCapture = vi.fn();
+      frame.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+      frame.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      expect(store.click).toHaveBeenCalledOnce();
+      expect(asked()).toEqual([expect.objectContaining({ fps: 10, reset: false })]);
+    });
+
+    it('after text typed on the phone, before the PC answers', async () => {
+      const { root, store, asked } = await waiting();
+      store.sendText.mockReturnValue(new Promise(() => undefined));
+      const field = root.querySelector<HTMLTextAreaElement>('textarea.field')!;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(asked()).toHaveLength(0);
+      field.value = SENTINEL + 'a';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(store.sendText).toHaveBeenCalledOnce();
+      expect(asked()).toEqual([expect.objectContaining({ fps: 10 })]);
+    });
+
+    it('after a key from any part of the app, until the page goes away', async () => {
+      const { fixture, asked } = await waiting();
+      TestBed.inject(PcInput).sendKey('ENTER');
+      await flush();
+      expect(asked()).toEqual([expect.objectContaining({ fps: 10 })]);
+      fixture.destroy();
+      TestBed.inject(PcInput).sendKey('ENTER');
+      await flush();
+      expect(asked()).toHaveLength(1);
+    });
+
+    it('not while another area is on show', async () => {
+      const { fixture, asked } = await waiting();
+      fixture.componentRef.setInput('active', false);
+      TestBed.inject(PcInput).sendKey('ENTER');
+      await flush();
+      expect(asked()).toHaveLength(0);
+    });
+
+    it('not while the page is hidden', async () => {
+      const { asked } = await waiting();
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      TestBed.inject(PcInput).sendKey('ENTER');
+      await flush();
+      expect(asked()).toHaveLength(0);
+    });
   });
 
   it('does not ask again while the frame is still being decoded, and asks after drawing it', async () => {

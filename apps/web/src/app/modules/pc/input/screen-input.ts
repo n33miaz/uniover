@@ -25,6 +25,8 @@ interface ScreenInputOptions {
   readonly watchRenewal: () => () => Promise<boolean>;
   /** Hears what the fingers do on the touchpad; direct touch tells it nothing. */
   readonly switchAway: PcSwitchAway;
+  /** Something that may change the image is on its way to the PC. */
+  readonly sent: () => void;
 }
 
 type TouchMode = 'direct' | 'pad';
@@ -63,16 +65,35 @@ export class ScreenInput {
       },
       emptyDouble: () => this.resetZoom(),
       pan: (dx, dy) => this.panView(dx, dy),
-      scroll: (dx, dy) => this.options.store.scrollPointer(dx, dy),
+      scroll: (dx, dy) => {
+        this.options.store.scrollPointer(dx, dy);
+        this.options.sent();
+      },
     },
     DEFAULT_SCREEN_TOUCH,
   );
   private readonly pad = new PadGesture({
-    move: (dx, dy, elapsedMs) => this.options.store.movePointer(dx, dy, elapsedMs),
-    scroll: (dx, dy, elapsedMs) => this.options.store.scrollPointer(dx, dy, elapsedMs),
-    tap: (button) => void this.options.store.click(button),
-    dragStart: () => void this.options.store.startDrag(),
-    dragEnd: () => void this.options.store.release({ persistent: true }),
+    move: (dx, dy, elapsedMs) => {
+      this.options.store.movePointer(dx, dy, elapsedMs);
+      // The pointer alone is drawn apart from the image; what it drags is part of it.
+      if (this.options.store.dragging()) this.options.sent();
+    },
+    scroll: (dx, dy, elapsedMs) => {
+      this.options.store.scrollPointer(dx, dy, elapsedMs);
+      this.options.sent();
+    },
+    tap: (button) => {
+      void this.options.store.click(button);
+      this.options.sent();
+    },
+    dragStart: () => {
+      void this.options.store.startDrag();
+      this.options.sent();
+    },
+    dragEnd: () => {
+      void this.options.store.release({ persistent: true });
+      this.options.sent();
+    },
     moveStart: () => this.options.switchAway.moved(),
   });
 
@@ -209,7 +230,11 @@ export class ScreenInput {
     }
     const { direct } = this.options;
     const control = direct.pcSessionId();
-    const send = () => direct.command('pc.tap.v1', { ...target, button, action });
+    const send = () => {
+      const answer = direct.command('pc.tap.v1', { ...target, button, action });
+      this.options.sent();
+      return answer;
+    };
     const renewed = this.options.watchRenewal();
     const whole = action === 'CLICK' || action === 'DOUBLE';
     const sent = send().catch(async (error: unknown) => {
@@ -240,6 +265,7 @@ export class ScreenInput {
     if (!target) return;
     try {
       this.options.direct.sendAbsolute(target);
+      this.options.sent();
     } catch (error) {
       this.notice.set(this.refusal(error));
     }

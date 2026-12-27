@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   LOCALE_ID,
@@ -29,6 +30,7 @@ import {
   ScreenConnectionState,
   type ScreenLink,
 } from '../data/screen-connection-state';
+import { PcInput } from '../data/pc-input';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
@@ -73,6 +75,7 @@ import { ScreenPageClosing } from './screen.page.closing';
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
   host: {
     '(document:keydown.escape)': 'exitFullscreenOverlay()',
+    '(input)': 'typed()',
     '[attr.data-typing]': 'typing() ? "" : null',
   },
   templateUrl: './screen.page.html',
@@ -91,6 +94,7 @@ export class ScreenPage {
   private readonly injector = inject(Injector);
   private readonly prefs = inject(PcPrefs);
   protected readonly store = inject(PcStore);
+  private readonly keys = inject(PcInput);
   private readonly connectionState = new ScreenConnectionState();
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
@@ -146,6 +150,7 @@ export class ScreenPage {
       return () => this.linkLife.renewedSince(before);
     },
     switchAway: inject(PcSwitchAway),
+    sent: () => this.hurry(),
   });
   protected readonly mode = this.screenInput.mode;
   /** The touchpad is on over an image: the whole frame shows its colour. */
@@ -336,6 +341,8 @@ export class ScreenPage {
 
   constructor() {
     this.notices.watchTouch();
+    // The keys come from any part of the module, by one line for all: it empties when the PC has run them.
+    inject(DestroyRef).onDestroy(this.keys.onIdle(() => this.hurry()));
     watchScreenLifecycle({
       doc: this.doc,
       state: this.connectionState,
@@ -453,6 +460,16 @@ export class ScreenPage {
 
   private resetZoom(): void {
     this.screenInput.resetZoom();
+  }
+
+  /** Text typed on the phone: with the PC slow to answer, the line takes long to empty. */
+  protected typed(): void {
+    if (this.keys.pending > 0) this.hurry();
+  }
+
+  /** What went to the PC may change the image: with the screen on show, the next ones are asked for sooner. */
+  private hurry(): void {
+    if (this.active()) this.link?.loop.hurry();
   }
 
   protected onDown(event: PointerEvent): void {

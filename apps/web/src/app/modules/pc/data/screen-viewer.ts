@@ -345,6 +345,9 @@ const SCREEN_SLOW_MS = 1_000;
 /** A round trip this long or more slows the requests; only one this short or less brings the normal pace back. */
 export const SCREEN_HIGH_RTT_MS = 300;
 export const SCREEN_NORMAL_RTT_MS = 250;
+/** Right after a touch or key: the most the contract takes (`fps` of `pc.screen.get.v1`), for this long after the last one. */
+const SCREEN_HURRY_FPS = 10;
+const SCREEN_HURRY_MS = 1_500;
 
 /**
  * O laço da foto ao vivo: um `s.get` por vez. O próximo só sai depois que o anterior foi respondido (e desenhado),
@@ -360,6 +363,9 @@ export class ScreenFrameLoop {
   private reset = true;
   private highRtt = false;
   private lastAt = Number.NEGATIVE_INFINITY;
+  /** When the request that waits is due. */
+  private dueAt = Number.NEGATIVE_INFINITY;
+  private hurryUntil = Number.NEGATIVE_INFINITY;
   private running = false;
   private wait: ReturnType<typeof setTimeout> | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -384,6 +390,7 @@ export class ScreenFrameLoop {
   stop(): void {
     this.running = false;
     this.pending = false;
+    this.hurryUntil = Number.NEGATIVE_INFINITY;
     this.refresh = false;
     clearTimeout(this.wait);
     clearTimeout(this.watchdog);
@@ -422,12 +429,38 @@ export class ScreenFrameLoop {
     const rtt = this.options.rttMs?.() ?? null;
     if (rtt !== null && rtt >= SCREEN_HIGH_RTT_MS) this.highRtt = true;
     else if (rtt === null || rtt <= SCREEN_NORMAL_RTT_MS) this.highRtt = false;
-    const gap = this.refresh ? 0 : slow || this.highRtt ? this.slowMs : 1000 / this.fps;
+    const slowed = slow || (this.highRtt && !this.hurried);
+    const gap = this.refresh ? 0 : slowed ? this.slowMs : 1000 / this.pace;
     this.refresh = false;
-    const delay = Math.max(0, this.lastAt + gap - performance.now());
-    clearTimeout(this.wait);
-    this.wait = setTimeout(() => this.request(), delay);
+    this.schedule(this.lastAt + gap);
     return true;
+  }
+
+  /**
+   * Something that may change the image went to the PC: for a moment the requests go at the fastest pace, also on a slow
+   * path, and the one that only waits for its time is moved forward. The one in progress, if any, goes on as it is.
+   */
+  hurry(): void {
+    if (!this.running) return;
+    this.hurryUntil = performance.now() + SCREEN_HURRY_MS;
+    if (!this.pending && this.hurried) {
+      this.schedule(Math.min(this.dueAt, this.lastAt + 1000 / this.pace));
+    }
+  }
+
+  private get hurried(): boolean {
+    return performance.now() < this.hurryUntil;
+  }
+
+  /** Requests per second now. */
+  private get pace(): number {
+    return this.hurried ? SCREEN_HURRY_FPS : this.fps;
+  }
+
+  private schedule(at: number): void {
+    this.dueAt = at;
+    clearTimeout(this.wait);
+    this.wait = setTimeout(() => this.request(), Math.max(0, at - performance.now()));
   }
 
   private request(): void {
@@ -446,7 +479,7 @@ export class ScreenFrameLoop {
           k: 's.get',
           monitor: view.monitor,
           width: view.width,
-          fps: this.fps,
+          fps: this.pace,
           marker: 0,
           reset,
         }),
