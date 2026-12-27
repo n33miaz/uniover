@@ -9,9 +9,9 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
   template: `
     @let transfer = flow();
     <section class="transfer ui-card ui-rise" aria-labelledby="transfer-title">
-      <h2 id="transfer-title" i18n="@@training.assessments.transfer.title">
+      <h3 id="transfer-title" i18n="@@training.assessments.transfer.title">
         Escolher Medidas para o Corpo
-      </h2>
+      </h3>
       <p class="muted" i18n="@@training.assessments.transfer.copy">
         Só os campos selecionados serão registrados com a data desta avaliação. Eles poderão
         sincronizar como os outros dados do Corpo. As imagens do relatório ficam neste aparelho e
@@ -123,7 +123,11 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
     .transfer {
       display: grid;
       gap: var(--space-3);
-      padding: var(--space-3);
+      padding: var(--space-4);
+    }
+    fieldset {
+      padding: 0;
+      border: 0;
     }
     legend {
       font-size: var(--fs-small);

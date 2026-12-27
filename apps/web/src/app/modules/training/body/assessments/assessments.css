@@ -1,4 +1,4 @@
-/* O que as quatro telas de avaliação dividem: a página, os blocos do formulário e a linha de escolha. */
+/* O que as quatro telas de avaliação dividem: a página, os cartões do formulário e a linha de escolha. */
 :host {
   display: block;
 }
@@ -15,34 +15,39 @@ header {
   display: grid;
   gap: var(--space-1);
 }
-h1,
 h2,
+h3,
 p {
   margin: 0;
 }
-h1 {
-  font-size: var(--fs-title);
-}
-h2 {
+h3:not(.ui-section-label) {
   font-size: var(--fs-body);
 }
 .muted {
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
+.go {
+  min-height: 60px;
+  font-size: 1.125rem;
+}
+.failed {
+  flex-direction: column;
+}
 fieldset {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  padding: var(--space-4);
 }
+/* Solta a legenda da borda: ela é o título dentro do cartão. */
 legend {
-  padding: 0 var(--space-1);
-  font-size: clamp(0.875rem, 4vw, 1rem);
-  font-weight: 700;
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: clamp(0.875rem, 4.2vw, 1.0625rem);
+  font-weight: 750;
 }
 label {
   font-size: var(--fs-small);
@@ -62,6 +67,9 @@ textarea.ui-input {
   position: relative;
   font-size: inherit;
 }
+.file.go {
+  font-size: 1.125rem;
+}
 .file input {
   position: absolute;
   inset: -1px;
@@ -77,11 +85,14 @@ textarea.ui-input {
 .option {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-height: var(--tap);
   padding: var(--space-2) 0;
   font-size: inherit;
   font-weight: inherit;
+}
+.option + .option {
+  border-top: 1px solid var(--a-line);
 }
 .option input {
   flex: none;

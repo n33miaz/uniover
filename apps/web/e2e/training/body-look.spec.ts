@@ -7,7 +7,7 @@ import type { TrainingServer } from './support/training-server';
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
 
-/** O Corpo com as peças do resto do app: seletor que desliza, folhas, linhas e uma ação sob o polegar. */
+/** O Corpo e as avaliações com as peças do resto do app: seletor que desliza, folhas, linhas e uma ação sob o polegar. */
 
 const today = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(Date.now());
@@ -47,7 +47,10 @@ for (const [width, height] of [
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const server = await startTraining(context, page);
     seedDay(server);
-    for (const [open, name] of [[openBody, 'Registrar Peso']] as const) {
+    for (const [open, name] of [
+      [openBody, 'Registrar Peso'],
+      [(target: Page) => openTraining(target, '/treino/corpo/avaliacoes'), 'Nova Avaliação'],
+    ] as const) {
       await open(page);
       await settle(page);
       const main = page.locator('app-training-page .ui-btn.primary:visible');
@@ -184,6 +187,31 @@ test('a forma de espera do Corpo tem a ordem e as alturas da tela', async ({ pag
     expect(Math.abs(y - waiting[index][0])).toBeLessThanOrEqual(2);
     expect(Math.abs(height - waiting[index][1])).toBeLessThanOrEqual(2);
   }
+});
+
+test('exportar e excluir a avaliação ficam nos três pontos do cabeçalho', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/corpo/avaliacoes/nova');
+  await page.getByLabel('Origem / clínica / sistema').fill('Clínica de teste');
+  await page.getByRole('button', { name: 'Salvar Avaliação' }).click();
+  await expect(page.getByRole('link', { name: 'Editar Avaliação' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Excluir Avaliação' })).toHaveCount(0);
+
+  const menu = page.getByRole('dialog', { name: 'Opções' });
+  const more = page.locator('app-page-top-bar').getByRole('button', { name: 'Mais opções' });
+  await more.click();
+  const download = page.waitForEvent('download');
+  await menu.getByRole('button', { name: 'Exportar Avaliação' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^avaliacao-fisica-.*\.json$/);
+
+  await more.click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await menu.getByRole('button', { name: 'Excluir Avaliação' }).click();
+  await expect(page).toHaveURL(/\/treino\/corpo\/avaliacoes$/);
+  await expect(more).toHaveCount(0);
 });
 
 for (const scheme of ['light', 'dark'] as const) {

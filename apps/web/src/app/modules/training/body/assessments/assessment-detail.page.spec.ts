@@ -9,6 +9,7 @@ import {
   PhysicalAssessmentRepository,
 } from '../../data/physical-assessments/physical-assessment-repository';
 import { eventually, setupScreen } from '../../shell/screen-test-kit';
+import { TrainingHeaderActions } from '../../shell/training-header-actions';
 import { TRAINING_ROUTES } from '../../training.routes';
 import { PhysicalAssessmentDetailPage } from './assessment-detail.page';
 
@@ -39,8 +40,14 @@ describe('PhysicalAssessmentDetailPage', () => {
     });
     const button = (text: string) =>
       Array.from(el.querySelectorAll('button')).find((item) => item.textContent?.trim() === text)!;
+    /** Uma ação dos três pontos do cabeçalho. */
+    const act = (label: string) =>
+      TestBed.inject(TrainingHeaderActions)
+        .actions()
+        .find((action) => action.label === label)!
+        .run();
     const text = () => el.textContent!.replace(/\s+/g, ' ');
-    return { kit, repository, row, harness, view, el, button, text };
+    return { kit, repository, row, harness, view, el, button, act, text };
   }
 
   it('shows the empty state of a record without optional data', async () => {
@@ -101,11 +108,11 @@ describe('PhysicalAssessmentDetailPage', () => {
     expect(measures).toHaveLength(3);
     expect(measures[0].textContent).toContain('Esquerdo');
     expect(measures[1].textContent).toContain('Direito');
-    expect(measures[1].querySelector('.ui-chip')?.classList).toContain('accent');
-    expect(measures[0].querySelector('.ui-chip')?.classList).not.toContain('accent');
-    expect(measures[2].querySelector('strong')?.textContent).toBe('medida-livre');
+    expect(measures[1].textContent).toContain('Calculado pela origem');
+    expect(measures[0].textContent).toContain('Medido');
+    expect(measures[2].querySelector('.ui-row-title')?.textContent).toBe('medida-livre');
     expect(measures[2].querySelector('.value')?.textContent).toBe('00');
-    expect(measures[2].querySelector('.metadata span')).toBeNull();
+    expect(measures[2].querySelectorAll('.metadata span')).toHaveLength(1);
     expect(text()).not.toContain('Método');
     expect(text()).not.toContain('Procedência');
   });
@@ -204,11 +211,11 @@ describe('PhysicalAssessmentDetailPage', () => {
   );
 
   it('keeps the file when the removal is not confirmed', async () => {
-    const { el, button, repository, row } = await open(undefined, ['relatorio.jpg']);
+    const { el, repository, row } = await open(undefined, ['relatorio.jpg']);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const remove = vi.spyOn(PhysicalAssessmentRepository.prototype, 'removeDocument');
 
-    button('Remover').click();
+    el.querySelector<HTMLButtonElement>('[aria-label="Remover relatorio.jpg"]')!.click();
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(remove).not.toHaveBeenCalled();
@@ -228,12 +235,12 @@ describe('PhysicalAssessmentDetailPage', () => {
   });
 
   it('downloads the export named after the assessment date', async () => {
-    const { view, button, text, row } = await open();
+    const { view, act, text, row } = await open();
     const save = vi
       .spyOn(TestBed.inject(BrowserFileDownload), 'save')
       .mockImplementation(() => undefined);
 
-    button('Exportar Avaliação').click();
+    act('Exportar Avaliação');
 
     await eventually(view, () => expect(text()).toContain('foram exportados'));
     const [blob, filename] = save.mock.calls[0];
@@ -243,13 +250,13 @@ describe('PhysicalAssessmentDetailPage', () => {
   });
 
   it('downloads nothing and claims nothing when there is nothing to export', async () => {
-    const { view, button, text } = await open();
+    const { view, act, text } = await open();
     const build = vi
       .spyOn(PhysicalAssessmentExport.prototype, 'build')
       .mockResolvedValue(null as never);
     const save = vi.spyOn(TestBed.inject(BrowserFileDownload), 'save');
 
-    button('Exportar Avaliação').click();
+    act('Exportar Avaliação');
     await eventually(view, () => expect(build).toHaveBeenCalledTimes(1));
     await Promise.resolve();
     view.detectChanges();
@@ -260,30 +267,30 @@ describe('PhysicalAssessmentDetailPage', () => {
   });
 
   it('reports a failed export and clears the alert when the next one works', async () => {
-    const { el, view, button, text } = await open();
+    const { el, view, act, text } = await open();
     vi.spyOn(PhysicalAssessmentExport.prototype, 'build').mockRejectedValueOnce(
       new Error('database unavailable'),
     );
     vi.spyOn(TestBed.inject(BrowserFileDownload), 'save').mockImplementation(() => undefined);
 
-    button('Exportar Avaliação').click();
+    act('Exportar Avaliação');
     await eventually(view, () =>
       expect(el.querySelector('[role="alert"]')?.textContent).toContain(
         'Não foi possível salvar o arquivo',
       ),
     );
-    button('Exportar Avaliação').click();
+    act('Exportar Avaliação');
 
     await eventually(view, () => expect(text()).toContain('foram exportados'));
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('keeps the assessment when the deletion is not confirmed', async () => {
-    const { button, repository, row } = await open();
+    const { act, repository, row } = await open();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const remove = vi.spyOn(PhysicalAssessmentRepository.prototype, 'delete');
 
-    button('Excluir Avaliação').click();
+    act('Excluir Avaliação');
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(remove).not.toHaveBeenCalled();
@@ -291,11 +298,11 @@ describe('PhysicalAssessmentDetailPage', () => {
   });
 
   it('deletes the confirmed assessment with its files and returns to the list', async () => {
-    const { button, repository, row, view } = await open(undefined, ['relatorio.jpg']);
+    const { act, repository, row, view } = await open(undefined, ['relatorio.jpg']);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const router = TestBed.inject(Router);
 
-    button('Excluir Avaliação').click();
+    act('Excluir Avaliação');
 
     await eventually(view, () => expect(router.url).toBe('/treino/corpo/avaliacoes'));
     expect(await repository.get(row.id)).toBeUndefined();
@@ -310,7 +317,7 @@ describe('PhysicalAssessmentDetailPage', () => {
 
     button('Levar Medidas ao Corpo…').click();
     await eventually(view, () => expect(el.querySelector('.transfer-option input')).not.toBeNull());
-    expect(text()).not.toContain('Exportar Avaliação');
+    expect(TestBed.inject(TrainingHeaderActions).actions()).toEqual([]);
     el.querySelector<HTMLInputElement>('.transfer-option input')!.click();
     await eventually(view, () =>
       expect(el.querySelector('.transfer-actions .primary')).not.toBeNull(),

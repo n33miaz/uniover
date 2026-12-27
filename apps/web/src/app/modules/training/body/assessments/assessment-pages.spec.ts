@@ -7,6 +7,7 @@ import { PhysicalAssessmentExport } from '../../data/physical-assessments/physic
 import { BodyRepository } from '../../data/body/body-repository';
 import { TRAINING_DB } from '../../data/training-db';
 import { eventually, setupScreen } from '../../shell/screen-test-kit';
+import { TrainingHeaderActions } from '../../shell/training-header-actions';
 import { TRAINING_ROUTES } from '../../training.routes';
 import { PhysicalAssessmentsPage } from './assessments.page';
 
@@ -214,13 +215,13 @@ describe('physical assessment screens', () => {
     await harness.navigateByUrl(`/treino/corpo/avaliacoes/${row.id}`);
     const detail = harness.routeNativeElement as HTMLElement;
     const view = { detectChanges: () => harness.detectChanges() };
-    const button = () =>
-      Array.from(detail.querySelectorAll('button')).find((item) =>
-        item.textContent?.includes('Exportar Avaliação'),
-      );
-    await eventually(view, () => expect(button()).toBeDefined());
+    const action = () =>
+      TestBed.inject(TrainingHeaderActions)
+        .actions()
+        .find((item) => item.label === 'Exportar Avaliação');
+    await eventually(view, () => expect(action()).toBeDefined());
 
-    button()!.click();
+    action()!.run();
 
     await eventually(view, () => {
       expect(detail.querySelector('[role="alert"]')?.textContent).toContain(

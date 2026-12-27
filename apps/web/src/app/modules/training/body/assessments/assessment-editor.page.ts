@@ -27,7 +27,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
   imports: [FormsModule, AssessmentFormSkeleton, TrainingGlyph],
   template: `
     <div class="page" aria-labelledby="title">
-      <h1 id="title">{{ editing() ? editTitle : newTitle }}</h1>
+      <h2 id="title" class="title">{{ editing() ? editTitle : newTitle }}</h2>
       @if (recordLoading()) {
         <app-assessment-form-skeleton />
       } @else if (failed()) {
@@ -46,7 +46,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
         </section>
       } @else {
         <form class="ui-has-action-bar" (ngSubmit)="save()" (input)="touch()" (change)="touch()">
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.identification">Identificação do Registro</legend>
             <label for="assessedOn" i18n="@@training.assessments.date">Data da avaliação</label>
             <input
@@ -77,7 +77,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
               [(ngModel)]="draft.professional"
             />
           </fieldset>
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.report-context">
               Contexto Informado no Relatório
             </legend>
@@ -115,7 +115,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
               [(ngModel)]="draft.plannedFrequencyPerWeek"
             />
           </fieldset>
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.measurements-title">Medidas e Resultados</legend>
             <p class="muted" i18n="@@training.assessments.measure-help">
               Mantenha o valor como aparece no documento. Campos vazios não serão registrados.
@@ -164,10 +164,9 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
                   <option value="left" i18n="@@training.assessments.left">Esquerdo</option>
                   <option value="right" i18n="@@training.assessments.right">Direito</option>
                 </select>
-                <details class="fold">
+                <details class="training-fold">
                   <summary>
                     <span>{{ detailsText(measure) || moreDetails }}</span>
-                    <app-training-glyph name="down" />
                   </summary>
                   <div class="details">
                     <label [for]="'kind-' + $index" i18n="@@training.assessments.result-kind"
@@ -214,7 +213,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
                 </details>
                 <button
                   type="button"
-                  class="remove"
+                  class="remove destructive ui-btn"
                   (click)="removeMeasure($index)"
                   [attr.aria-label]="removeMeasureLabel($index)"
                   i18n="@@training.assessments.remove-measure"
@@ -228,16 +227,12 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
                 <option [value]="label(type)"></option>
               }
             </datalist>
-            <button
-              type="button"
-              class="secondary ui-btn"
-              (click)="addMeasure()"
-              i18n="@@training.assessments.add-measure"
-            >
-              Adicionar Medida
+            <button type="button" class="secondary ui-btn" (click)="addMeasure()">
+              <app-training-glyph name="plus" />
+              <span i18n="@@training.assessments.add-measure">Adicionar Medida</span>
             </button>
           </fieldset>
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.attach-title">Fotos do Relatório</legend>
             <p class="muted" i18n="@@training.assessments.attach-local">
               Os arquivos selecionados ficam somente neste aparelho e não são enviados.
@@ -259,7 +254,7 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
               </p>
             }
           </fieldset>
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.notes-title">Observações</legend>
             <label for="notes" i18n="@@training.assessments.notes-label"
               >Observações do registro</label
@@ -292,11 +287,8 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
       }
     </div>
   `,
-  styleUrls: ['./assessments.css', '../fold.css'],
+  styleUrls: ['../../shell/form-parts.css', '../../shell/training-fold.css', './assessments.css'],
   styles: `
-    .failed {
-      flex-direction: column;
-    }
     .measure-row {
       display: grid;
       gap: var(--space-2);
@@ -304,19 +296,15 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
       border-top: 1px solid var(--a-line);
       animation: ui-rise var(--dur-base) var(--ease-out);
     }
+    .training-fold > summary {
+      font-weight: 650;
+    }
     .details {
       display: grid;
       gap: var(--space-2);
     }
     .remove {
       justify-self: start;
-      min-height: var(--tap);
-      padding: 0;
-      border: 0;
-      color: var(--a-bad-ink);
-      background: none;
-      font: inherit;
-      font-weight: 650;
     }
     @media (prefers-reduced-motion: reduce) {
       .measure-row {
