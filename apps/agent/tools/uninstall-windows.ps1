@@ -421,7 +421,7 @@ function Read-PowerRecord([string]$Anchor) {
             }
         }
         foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
-            if ($adapter.Name -match '\A\{[0-9a-fA-F-]{36}\}\z' -and [string]$adapter.Value -match '\A[0-9]{0,9}\z') { $record.adapters[$adapter.Name] = $adapter.Value }
+            if ($adapter.Name -match '\A\{[0-9a-fA-F-]{36}\}\z' -and $adapter.Value -isnot [array] -and [string]$adapter.Value -match '\A[0-9]{0,9}\z') { $record.adapters[$adapter.Name] = $adapter.Value }
         }
     } catch { }
     return $record
