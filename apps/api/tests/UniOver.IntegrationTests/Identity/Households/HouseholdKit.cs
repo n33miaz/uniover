@@ -23,9 +23,15 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
 
     public PasskeyApp App { get; } = app;
 
-    public static async Task<HouseholdKit> StartAsync(PostgresFixture postgres, params (string Name, string Value)[] settings) =>
+    public static Task<HouseholdKit> StartAsync(PostgresFixture postgres, params (string Name, string Value)[] settings) =>
+        StartAsync(postgres, configure: null, database: null, settings);
+
+    public static async Task<HouseholdKit> StartAsync(
+        PostgresFixture postgres, Action<IServiceCollection>? configure, TestDatabase? database, params (string Name, string Value)[] settings) =>
         new(await PasskeyApp.StartAsync(postgres, new PasskeyAppOptions
         {
+            ConfigureServices = configure,
+            Database = database,
             Extra = settings.ToDictionary(s => s.Name, s => (string?)s.Value),
         }));
 

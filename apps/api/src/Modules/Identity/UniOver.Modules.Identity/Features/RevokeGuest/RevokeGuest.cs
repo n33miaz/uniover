@@ -50,6 +50,7 @@ internal sealed class RevokeGuestHandler(
         // também deixam de valer (o cache de permissões é esquecido; a leitura seguinte vê a conta revogada).
         status.MarkRevoked(guestId);
         grants.Invalidate(guestId);
+        await households.TellAsync();
         if (access is not null)
         {
             await access.NotifyAsync(new UserAccessChange(guestId, UserAccessChangeKind.AccountDisabled));

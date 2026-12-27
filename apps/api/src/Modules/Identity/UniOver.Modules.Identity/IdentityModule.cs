@@ -194,9 +194,10 @@ public static class IdentityModule
         services.AddSingleton<GuestAccountStatus>();
         services.AddSingleton<IAccountStatus>(sp => sp.GetRequiredService<GuestAccountStatus>());
 
-        // O que cada conta pode fazer: lido do banco (nunca do JWT), com cache de 30 s e invalidação ao mudar ou revogar.
+        // O que cada conta pode fazer, e o que recebe de uma família: lido do banco (nunca do JWT), com cache de 30 s e invalidação ao mudar ou revogar.
         services.AddSingleton<AccessGrantsService>();
         services.AddSingleton<IAccessGrants>(sp => sp.GetRequiredService<AccessGrantsService>());
+        services.AddSingleton<UniOver.Modules.Identity.Contracts.IFamilyAccess>(sp => sp.GetRequiredService<AccessGrantsService>());
         services.AddScoped(sp => new GetModuleInfoHandler(version, sp.GetRequiredService<ITvModule>()));
 
         // Sair, "quem sou" e o bilhete de stream valem para o dono e para o convidado; o resto do módulo é só do dono.

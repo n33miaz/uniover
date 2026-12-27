@@ -120,6 +120,13 @@ public interface IAccessGrants
     /// <summary>Verdadeiro se a conta existe, está ativa e tem <paramref name="permission"/> (o dono tem todas).</summary>
     Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// <see cref="HasAsync"/> without what the account only receives from a family: connecting something of one's own, and giving it,
+    /// needs the permission stored in the account. Where nothing is received the two answer the same.
+    /// </summary>
+    Task<bool> HasOwnAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+        HasAsync(userId, permission, cancellationToken);
+
     /// <summary>As permissões em vigor da conta (vazio se ela não existe ou foi revogada), na ordem do catálogo.</summary>
     Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default);
 }

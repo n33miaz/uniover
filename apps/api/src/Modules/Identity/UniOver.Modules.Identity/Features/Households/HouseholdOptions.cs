@@ -16,6 +16,12 @@ public sealed class HouseholdOptions
     /// <summary>Whether an active guest account may create a household, join one and receive its ownership.</summary>
     public bool AllowGuests { get; set; } = true;
 
+    /// <summary>
+    /// Whether what a family shares is received (<c>Modules__Identity__Households__Shares</c>, on by default). Off, nobody receives
+    /// anything and the permissions are only the ones stored in each account; the rows stay for when it is on again.
+    /// </summary>
+    public bool Shares { get; set; } = true;
+
     public TimeSpan InviteLifetime => TimeSpan.FromHours(InviteHours);
 
     internal bool IsValid() =>

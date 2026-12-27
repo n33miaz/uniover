@@ -229,6 +229,14 @@ permissions, as `ReadRouteCommandsTests` counts.
 Risk: high, since every permission passes here. Undo: `Modules__Identity__Households__Shares=false` gives nothing by the family; the
 migration only adds columns and loosens one index, and nobody is in two families before request 6.
 
+It enters in two parts. **On `develop` with the first:** the tables, `IFamilyAccess`, `IShareableThings`, `HasOwnAsync`, `ThingsChanged`,
+the reading inside the query of the permissions, the option `Households:Shares` (on by default) and `IAgentDirectory` for several accounts.
+A stored share is worth something only while its module registers an `IShareableThings`; none does yet, and no route writes one, so nothing
+is received. **Left for the second:** the routes, the choices of length and their arithmetic, the limits of the rules (20 people, 10
+families, 200 shares, links of 48 hours), the new accounts, the cleaning of ended guests, the confirmation with the password and the end of
+`POST /owner`, which until then drops what was shared. The second part also needs `PublicRoutes.cs` of the integration tests, for the
+anonymous `accept-new`, and `audit-labels.ts` of the web, whose test asks for a label for each new code of the trail.
+
 **2. The TV.** Medium.
 Files: `Tv/Features/Selection/`, `Adapters/TvOwnership.cs`, `Adapters/TvDirectChannels.cs`, `Features/Events/`,
 `Features/PowerSchedule/`. No table. `GET /tv/tvs` gains `until` and `sharedBy`. In the web, only `tv/data/transport/phone-tvs.ts`,

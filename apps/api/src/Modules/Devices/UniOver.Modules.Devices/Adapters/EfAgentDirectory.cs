@@ -66,4 +66,20 @@ internal sealed class EfAgentDirectory(DevicesDbContext db, IAccessGrants grants
             .Where(a => a.PairedBy == userId)
             .Select(a => a.Slug)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> ListSlugsPairedByAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyList<string>>();
+        }
+
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => userIds.Contains(a.PairedBy))
+            .Select(a => new { a.PairedBy, a.Slug })
+            .ToListAsync(cancellationToken);
+        return agents.GroupBy(a => a.PairedBy).ToDictionary(g => g.Key, IReadOnlyList<string> (g) => [.. g.Select(a => a.Slug)]);
+    }
 }
