@@ -73,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(br.uniover.app.tv.core.UniOverTv.class);
         registerPlugin(br.uniover.app.wake.UniOverWake.class);
         registerPlugin(br.uniover.app.climate.UniOverClimate.class);
+        registerPlugin(br.uniover.app.vacuum.UniOverVacuum.class);
         UniOverPhone.use(new PhoneChecks());
         registerPlugin(UniOverPhone.class);
         registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);

@@ -308,6 +308,64 @@ Everything was tested with a fake unit made from public descriptions of the prot
   answer to the name and the password before it changes to the other network;
 - what a unit that only cools does with `heat`: the protocol does not tell which modes a unit has, so `can` lists all of them.
 
+## Robot vacuum without a PC
+
+`UniOverVacuum` (package `vacuum`) lets the site find, connect and control a robot vacuum of the current network from the phone,
+with every computer off. No screen of the site uses it yet, and the person has to have the key of the robot already.
+
+`VacuumFamily` is the interface of one protocol: search, connect, prove, identity, read, command, forget. There is one family,
+`tuya`. What it has in common with the air conditioner is in `HomeUnits` (ids, limits, one thing at a time, the encrypted list) and
+`UnitsPlugin` (the bridge), in `tv/core`.
+
+- **Which devices.** The same rule as the TV remote: another device of the private network, never the gateway.
+- **Search.** The app listens for 20 s to what the devices announce (UDP 6666, 6667 and 7000) and asks once on 7000. No key is
+  needed for it. Lamps and plugs of the platform appear too. A port that another app holds is left out.
+- **What is controlled.** Only version 3.3 of the protocol (TCP 6668), and only a product with a profile in `TuyaProfile`: today,
+  the 2023 edition of the Smart 700. Any other device is shown with its version and `known: false`, and no connection is opened
+  to it. The same number starts one product and pauses another, so there is no profile by default.
+- **The key.** `connect` takes the 16 characters of the local key, reads the robot once with it, and only then keeps it. A key that
+  the robot refused is not used again by itself while the app is open, because a robot may stop answering after many wrong ones.
+- **A command goes once.** The robot is read, the command is sent and the robot is read again. Without an answer it is
+  `uncertain`, and nothing sends it again. A robot that does not answer the reading, or that has another key, gets no
+  command; its announcement is looked for once, because its address may have changed.
+- **On the device.** The robots and their keys are in an encrypted file, as the paired TVs.
+
+| Method | What it does |
+|---|---|
+| `info` | `version`, `families` and `needsPermission` |
+| `list` | The connected `units`: `id`, `family`, `name` |
+| `discover` | Searches: `units` with the same fields, `version` (of the protocol) and `known`. It asks for the local network permission, which the page explains first |
+| `connect` | Connects a robot of the search by its `id` and its `key`, and answers the `unit` |
+| `state` | Reads a robot: `controls` |
+| `command` | Sends one `control` with its `value`; answers as `state`, with what the robot says after it |
+| `accountHash` | The `hash` of a robot in an `account`, as for a TV |
+| `forget` | Removes the robot and its key from this phone |
+
+`controls` is the list that the API gives for an air conditioner: `id`, `kind`, `place`, `label`, `value`, and `options` or `unit`
+when there are any. A `null` value is what the robot does not tell. The kind `action` is new: it has no value, and `command` takes
+none for it. An `info` whose value is a word has `options` too, with the label of each word.
+
+| Control | Kind | Values |
+|---|---|---|
+| `cleaning` | `switch` | `true` starts, `false` pauses |
+| `dock`, `locate` | `action` | |
+| `state` | `info` | `standby`, `cleaning`, `rooms`, `edges`, `paused`, `returning`, `charging`, `charged`, `sleeping`, `going`, `arrived`, `lost`, `manual` |
+| `battery` | `info` | % |
+| `suction`, `water` | `choice` | `off`, `low`, `medium`, `high` |
+| `error` | `info` | `none`, or the first one that the robot tells; `other` when the profile has no word for it |
+| `minutes`, `area` | `info` | min and m² |
+
+The codes are the ones of the air conditioner, except the ones of its Wi-Fi and `cloud_only`, with these differences:
+
+| Code | When |
+|---|---|
+| `not_known` | The version or the product is not one that the app controls. Nothing was sent |
+| `not_paired` | The key is not the one of the robot: it was mistyped, or the robot was paired again, which changes it |
+| `unreachable` | No answer that can be read, and no command was sent |
+
+Still to see with a real robot: everything above was tested with a fake one, made from public descriptions of the protocol. How a
+robot answers a wrong key matters most: one that closes the connection without a word is `unreachable`, not `not_paired`.
+
 ## Turning the TV off at a time
 
 `UniOverSchedule` (package `schedule`) turns off a TV this phone paired, at the time chosen in the power sheet of the site,

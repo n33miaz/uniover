@@ -1,0 +1,11 @@
+tuya-local (somente os números e os valores de um perfil)
+
+Origem:     https://github.com/make-all/tuya-local
+Autor:      Nik Rolls, Jason Rumney e colaboradores
+Licença:    MIT; veja o arquivo LICENSE desta pasta, copiado do LICENSE.md da origem
+Versão:     2026.12.0 (commit c7c6c4a325b553390f1c20672b99c6d0833eee1d)
+Obtido em:  27/12/2026
+
+Nenhum arquivo de código da origem está nesta pasta nem é instalado. O app Android traz, em
+br.uniover.app.vacuum.tuya.TuyaProfile, os números e os valores dos pontos de dados do produto kljjvealoaepeysi, com o
+mesmo aviso no próprio arquivo.
