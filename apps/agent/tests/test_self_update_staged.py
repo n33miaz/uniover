@@ -290,9 +290,10 @@ def test_a_second_update_keeps_the_first_as_the_one_to_go_back_to(pc: Pc) -> Non
     pc.prepare(NEW)
     apply_prepared(pc.source)
     # A primeira se confirmou (sem prova): a segunda entra e a anterior passa a ser a primeira.
+    # Asked by a person: an automatic check would wait the interval after the first swap.
     (pc.base / "runtime" / "update-trial.txt").unlink()
     pc.source = pointer.current_app(pc.base)
-    pc.prepare(NEXT)
+    assert pc.prepare(NEXT, ignore_deferral=True).outcome == "prepared"
     assert apply_prepared(pc.source).updated is True
     resolved = pointer.read(pc.base)
     assert resolved is not None
