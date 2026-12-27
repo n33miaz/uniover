@@ -1,6 +1,8 @@
-import { vi } from 'vitest';
-import { TestBed } from '@angular/core/testing';
+import { type MockInstance, vi } from 'vitest';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { GoalRepository } from '../../data/goals/goal-repository';
+import { ProgressRepository } from '../../data/progress/progress-repository';
+import { SessionRepository } from '../../data/sessions/session-repository';
 import { eventually, seedHistory } from '../../shell/screen-test-kit';
 import { setupProgress } from '../progress-test-kit';
 import { ProgressFrequency, WEEKDAYS, constancyLine, monthWorkouts } from './frequency-section';
@@ -170,5 +172,57 @@ describe('ProgressFrequency', () => {
         'Constância: 1 treino por semana nas duas últimas semanas (meta: 1). 3 semanas seguidas com a meta',
       );
     });
+  });
+
+  /** Dá à seção dez chances de começar outra leitura, cada uma depois de a anterior terminar. */
+  async function settle(
+    fixture: ComponentFixture<ProgressFrequency>,
+    reads: MockInstance<ProgressRepository['monthCalendar']>,
+  ) {
+    for (let round = 0; round < 10; round++) {
+      fixture.detectChanges();
+      await Promise.all(reads.mock.results.map((result) => result.value));
+    }
+  }
+
+  it('reads the calendar once when it opens and once for each change of month', async () => {
+    const { fixture, el } = await open();
+    const reads = vi.spyOn(TestBed.inject(ProgressRepository), 'monthCalendar');
+    await settle(fixture, reads);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    toggle(el).click();
+    await settle(fixture, reads);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    el.querySelector<HTMLButtonElement>('button[aria-label="Mês anterior"]')!.click();
+    await settle(fixture, reads);
+    expect(reads).toHaveBeenCalledTimes(2);
+
+    el.querySelector<HTMLButtonElement>('button[aria-label="Próximo mês"]')!.click();
+    await settle(fixture, reads);
+    expect(reads).toHaveBeenCalledTimes(3);
+
+    // Fechar volta para o mês de hoje, que já é o que se vê.
+    toggle(el).click();
+    await settle(fixture, reads);
+    expect(reads).toHaveBeenCalledTimes(3);
+  });
+
+  it('moves to the new month when the last day of the month ends', async () => {
+    const { runtime, trainingDb, fixture, el } = await open();
+    runtime.time = new Date(2025, 9, 31, 23, 59).getTime();
+    await eventually(fixture, () =>
+      expect(text(el.querySelector('.ui-row-sub'))).toBe('Outubro · 3 treinos'),
+    );
+
+    runtime.time = new Date(2025, 10, 1, 0, 1).getTime();
+    // A virada aparece na leitura seguinte, aqui a de um treino que chega do servidor.
+    await TestBed.inject(SessionRepository).applyRemoteSessions(
+      await trainingDb.sessions.toArray(),
+    );
+    await eventually(fixture, () =>
+      expect(text(el.querySelector('.ui-row-sub'))).toBe('Novembro · nenhum treino'),
+    );
   });
 });

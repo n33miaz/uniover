@@ -1,5 +1,5 @@
 import { at } from '../domain/progress/progress-test-kit';
-import { monthGrid, shiftMonth, weekAt } from './calendar-nav';
+import { monthGrid, sameMonth, shiftMonth, weekAt } from './calendar-nav';
 
 const SAO_PAULO = 'America/Sao_Paulo';
 const NEW_YORK = 'America/New_York';
@@ -36,6 +36,14 @@ describe('weekAt', () => {
     const week = weekAt(now, 0, NEW_YORK);
     expect(week.startKey).toBe('2026-03-08');
     expect((week.end - week.start) / 3_600_000).toBe(167);
+  });
+});
+
+describe('sameMonth', () => {
+  it('compares the year and the month', () => {
+    expect(sameMonth({ year: 2026, month: 10 }, { year: 2026, month: 10 })).toBe(true);
+    expect(sameMonth({ year: 2026, month: 10 }, { year: 2026, month: 11 })).toBe(false);
+    expect(sameMonth({ year: 2026, month: 10 }, { year: 2025, month: 10 })).toBe(false);
   });
 });
 

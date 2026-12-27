@@ -24,6 +24,10 @@ export interface YearMonth {
   readonly month: number;
 }
 
+export function sameMonth(one: YearMonth, other: YearMonth): boolean {
+  return one.year === other.year && one.month === other.month;
+}
+
 /** O mês `delta` meses depois (positivo) ou antes (negativo), com a virada de ano. */
 export function shiftMonth(base: YearMonth, delta: number): YearMonth {
   const index = base.year * 12 + (base.month - 1) + delta;

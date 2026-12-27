@@ -13,7 +13,7 @@ import { type MonthCalendar, ProgressRepository } from '../../data/progress/prog
 import { SessionRepository } from '../../data/sessions/session-repository';
 import { civilDateOf, deviceTimeZone } from '../../domain/progress/calendar';
 import { weeklyConstancy } from '../../domain/progress/week-stats';
-import { type YearMonth, monthGrid, shiftMonth } from '../calendar-nav';
+import { type YearMonth, monthGrid, sameMonth, shiftMonth } from '../calendar-nav';
 import { ProgressHistory } from '../history';
 import { ProgressGlyph } from '../progress-glyph';
 import { ProgressSection } from '../progress-section';
@@ -116,12 +116,9 @@ export class ProgressFrequency {
   protected readonly goal = signal<number | null>(null);
   private ticket = 0;
 
-  protected readonly month = computed(() => this.viewing() ?? this.today());
-  protected readonly isCurrent = computed(() => {
-    const month = this.month();
-    const now = this.today();
-    return month.year === now.year && month.month === now.month;
-  });
+  /** Comparado por valor: uma leitura que termina no mesmo mês não começa outra. */
+  protected readonly month = computed(() => this.viewing() ?? this.today(), { equal: sameMonth });
+  protected readonly isCurrent = computed(() => sameMonth(this.month(), this.today()));
 
   protected readonly viewed = computed(() => {
     const read = this.read();
