@@ -5,9 +5,7 @@ Nenhum segredo passa por aqui: o token de dispositivo vive só no cofre do siste
 
 import ipaddress
 import logging
-import os
 import re
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 
@@ -20,16 +18,39 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
-from uniover_agent.adapters import current_pointer
-from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.tv_adb_parsing import is_valid_package
 from uniover_agent.adapters.update_basics import CHANNELS, DEFAULT_CHANNEL
+from uniover_agent.config_paths import (
+    APP_DIR_ENV,
+    CONFIG_FILE_ENV,
+    adb_key_backup_dir,
+    agent_source_dir,
+    config_path,
+    connection_page_path,
+    default_config_path,
+    tv_cert_dir,
+)
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 
-CONFIG_FILE_ENV = "UNIOVER_CONFIG_FILE"
-# A pasta do código que o supervisor pôs para rodar: vale mais que o ponteiro, que só muda depois
-# de uma passagem sem queda (a versão nova já roda e o ponteiro ainda aponta para a antiga).
-APP_DIR_ENV = "UNIOVER_APP_DIR"
+__all__ = [
+    "APP_DIR_ENV",
+    "CONFIG_FILE_ENV",
+    "MAX_SAMSUNG_EXTRA_APPS",
+    "ConfigError",
+    "Settings",
+    "adb_key_backup_dir",
+    "agent_source_dir",
+    "config_path",
+    "connection_page_path",
+    "default_config_path",
+    "is_loopback_host",
+    "require_api_url",
+    "require_cleanup_keep",
+    "require_pc_direct_extra_ranges",
+    "require_tv_host",
+    "tv_cert_dir",
+]
+
 # Quantos IDs Tizen extras a lista `tv_samsung_apps` aceita.
 MAX_SAMSUNG_EXTRA_APPS = 32
 _EXTRA_RANGE_REFUSED = (
@@ -42,49 +63,6 @@ _log = logging.getLogger(__name__)
 
 class ConfigError(Exception):
     """Configuração ausente ou insegura; a mensagem já é para o usuário."""
-
-
-def default_config_path() -> Path:
-    """Arquivo de configuração na pasta organizada da instalação."""
-    return installation_base() / "config" / "agent.toml"
-
-
-def connection_page_path() -> Path:
-    """Página local do QR do pareamento: ao lado do arquivo de configuração em uso."""
-    config = config_path()
-    if config.parent.name == "config":
-        return config.parent.parent / "web" / "conectar.html"
-    # Overrides de desenvolvimento e wrappers antigos continuam tendo a página ao lado do TOML.
-    return config.parent / "conectar.html"
-
-
-def tv_cert_dir(tv_name: str) -> Path:
-    """Pasta do par certificado/chave da TV: fora do repositório, por usuário e por TV."""
-    safe = re.sub(r"[^A-Za-z0-9._-]", "-", tv_name).strip(".-")[:40] or "tv"
-    return installation_base() / "tv" / safe
-
-
-def adb_key_backup_dir() -> Path:
-    """Cópia da chave do `adb` do usuário: fica na pasta de instalação, que atualização não toca.
-
-    O nome começa com ponto, que `tv_cert_dir` nunca produz (ele tira os pontos das pontas): não
-    colide com a pasta de nenhuma TV.
-    """
-    return installation_base() / "tv" / ".adb-key"
-
-
-def agent_source_dir() -> Path:
-    r"""A pasta do código do agente em uso: a que o supervisor passou, a do ponteiro
-    (`runtime\current.json`) ou, sem nenhum dos dois, a `app` do instalador."""
-    chosen = os.environ.get(APP_DIR_ENV)
-    if chosen and Path(chosen).is_absolute():
-        return Path(chosen)
-    return current_pointer.current_app(installation_base())
-
-
-def config_path() -> Path:
-    override = os.environ.get(CONFIG_FILE_ENV)
-    return Path(override) if override else default_config_path()
 
 
 class Settings(BaseSettings):
