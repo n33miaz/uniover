@@ -191,10 +191,10 @@ def test_the_automatic_installer_reads_the_tv_pairing_outcome_by_exit_code() -> 
 
 
 def test_the_tv_code_window_is_no_longer_used_by_the_automatic_installer() -> None:
-    main = (Path(__file__).parents[1] / "src" / "uniover_agent" / "main.py").read_text(
+    parser = (Path(__file__).parents[1] / "src" / "uniover_agent" / "cli.py").read_text(
         encoding="utf-8"
     )
-    tree = ast.parse(main)
+    tree = ast.parse(parser)
     flags = {
         node.args[0].value
         for node in ast.walk(tree)
