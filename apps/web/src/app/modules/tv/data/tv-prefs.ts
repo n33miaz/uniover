@@ -6,6 +6,7 @@ import { TvSelection } from './tv-selection';
 import { TvSummary } from './tv-types';
 import { TvApi } from './tv-api';
 import { TvLayoutLocal, tvLayoutCacheKey, tvLayoutPendingKey } from './tv-layout-local';
+import { TvPersonalLocal, tvPrefsStorageKey } from './tv-personal-local';
 import { KEY_SCALE } from './tv-prefs-types';
 import {
   LAYOUT_KEYS,
@@ -33,26 +34,13 @@ export type { TvButtonSize, TvPadSpeed, TvPillLayout, TvStartPage } from './tv-p
 export { TV_NAME_MAX, TV_PERSONAL_KEYS, TV_PREFS_DEFAULTS } from './tv-prefs-value';
 export type { TvLayoutValue, TvPrefsValue } from './tv-prefs-value';
 export { tvLayoutCacheKey } from './tv-layout-local';
+export { TV_PREFS_KEY, tvPrefsStorageKey } from './tv-personal-local';
 
-export const TV_PREFS_KEY = 'uniover.tv.prefs.v2';
 /**
  * Quanto a gravação do apelido espera a digitação parar: uma tecla por vez não vira uma gravação por letra, mesmo com o
  * servidor respondendo entre elas. As outras escolhas (toques) gravam na hora; fechar o campo (`flush`) também.
  */
 export const TV_LAYOUT_TEXT_SAVE_DELAY_MS = 600;
-
-/**
- * Chave das escolhas de uma conta numa TV. A TV padrão (`tvId` nulo) segue na chave de sempre, para nada do que já estava
- * guardado se perder; cada outra TV tem a sua, dentro da conta (as preferências são por conta **e** por TV).
- */
-export function tvPrefsStorageKey(accountId: string, tvId: string | null = null): string {
-  const base = `${TV_PREFS_KEY}.${encodeURIComponent(accountId)}`;
-  return tvId ? `${base}.tv.${encodeURIComponent(tvId)}` : base;
-}
-
-function tvLayoutLastKey(accountId: string): string {
-  return `uniover.tv.layout.last.${encodeURIComponent(accountId)}`;
-}
 
 /**
  * Preferências do controle da TV: o dono define uma base no servidor, com cópia local para abrir sem rede. A convidada
@@ -73,6 +61,9 @@ export class TvPrefs {
   private readonly layouts = new TvLayoutLocal(this.storage, () =>
     this.storedVersion.update((version) => version + 1),
   );
+  private readonly choices = new TvPersonalLocal(this.storage, () =>
+    this.storedVersion.update((version) => version + 1),
+  );
   /** A conta e a TV (nula = a padrão) de quem são as escolhas de agora; trocar de TV troca todas elas. */
   private readonly owner = computed(
     () => {
@@ -81,7 +72,7 @@ export class TvPrefs {
       const offline = !selected && this.selection.tvs() === null;
       // Sem a lista: vale a TV escolhida guardada pela seleção; quem nunca escolheu (uma TV só) usa a última vista.
       const stored = offline ? this.selection.tvId() : null;
-      const last = offline && !stored ? this.readLast(accountId) : null;
+      const last = offline && !stored ? this.choices.readLast(accountId) : null;
       return {
         accountId,
         // Chave local das escolhas pessoais: nula na TV padrão, que mantém a chave de antes de haver várias.
@@ -105,7 +96,7 @@ export class TvPrefs {
     Partial<TvPrefsValue>
   >({
     source: () => this.owner(),
-    computation: ({ accountId, tvId }) => this.readPersonal(accountId, tvId),
+    computation: ({ accountId, tvId }) => this.choices.read(accountId, tvId),
   });
   private readonly base = linkedSignal<
     { accountId: string | null; tvId: string | null; serverId: string | null; role: string | null },
@@ -144,7 +135,7 @@ export class TvPrefs {
     effect(() => {
       const selected = this.selection.selected();
       const accountId = this.session.accountId();
-      if (selected && accountId) this.writeLast(accountId, selected.id, selected.isDefault);
+      if (selected && accountId) this.choices.writeLast(accountId, selected.id, selected.isDefault);
     });
     effect(() => {
       const { accountId, serverId } = this.owner();
@@ -200,7 +191,7 @@ export class TvPrefs {
     if (tv.id === serverId) return this.name();
     this.storedVersion();
     if (role === 'guest') {
-      const personal = this.readPersonal(accountId, tv.isDefault ? null : tv.id);
+      const personal = this.choices.read(accountId, tv.isDefault ? null : tv.id);
       if (personal.name !== undefined) return personal.name.trim();
     }
     return this.layouts.readBase(tv.id, role)?.name.trim() ?? '';
@@ -222,14 +213,14 @@ export class TvPrefs {
    */
   reset(): void {
     if (this.owner().role === 'guest' && this.owner().serverId) {
+      const { accountId, tvId } = this.owner();
       const { name } = this.personal();
       if (name === undefined) {
         this.personal.set({});
-        this.removePersonal();
+        this.choices.remove(accountId, tvId);
       } else {
-        const { accountId, tvId } = this.owner();
         this.personal.set({ name });
-        this.writePersonal(accountId, tvId, { name });
+        this.choices.write(accountId, tvId, { name });
       }
     } else {
       this.apply({ ...TV_VISUAL_DEFAULTS, name: this.value().name }, TV_VISUAL_DEFAULTS);
@@ -270,7 +261,7 @@ export class TvPrefs {
     const { accountId, tvId, serverId, role } = this.owner();
     if (!serverId || !accountId || !role) {
       this.personal.set(next);
-      this.writePersonal(accountId, tvId, next);
+      this.choices.write(accountId, tvId, next);
       return;
     }
     if (role === 'guest') {
@@ -279,14 +270,14 @@ export class TvPrefs {
       ) as Partial<TvPrefsValue>;
       const personal = { ...this.personal(), ...sanitizedPatch };
       this.personal.set(personal);
-      this.writePersonal(accountId, tvId, personal);
+      this.choices.write(accountId, tvId, personal);
       return;
     }
     const current = this.value();
     if (TV_PERSONAL_KEYS.some((key) => next[key] !== current[key])) {
       const personal = { ...this.personal(), ...personalOnly(next) };
       this.personal.set(personal);
-      this.writePersonal(accountId, tvId, personal);
+      this.choices.write(accountId, tvId, personal);
     }
     // Só os campos pedidos viram mudança: o resto continua o que o servidor tem, mesmo antes de a leitura voltar.
     const fields = LAYOUT_KEYS.filter((key) => Object.hasOwn(patch, key));
@@ -345,74 +336,6 @@ export class TvPrefs {
       return inject(DOCUMENT).defaultView?.localStorage ?? null;
     } catch {
       return null; // armazenamento bloqueado (modo privado, política do navegador)
-    }
-  }
-
-  private readPersonal(accountId: string | null, tvId: string | null): Partial<TvPrefsValue> {
-    if (!accountId) return {};
-    try {
-      const raw = this.storage?.getItem(tvPrefsStorageKey(accountId, tvId));
-      if (!raw) return {};
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-      const value = parsed as Record<string, unknown>;
-      const sanitized = parsePrefs(value);
-      return Object.fromEntries(
-        Object.keys(TV_PREFS_DEFAULTS)
-          .filter((key) => Object.hasOwn(value, key))
-          .map((key) => [key, sanitized[key as keyof TvPrefsValue]]),
-      ) as Partial<TvPrefsValue>;
-    } catch {
-      return {}; // JSON corrompido: volta ao padrão sem quebrar o controle
-    }
-  }
-
-  private writePersonal(
-    accountId: string | null,
-    tvId: string | null,
-    value: Partial<TvPrefsValue>,
-  ): void {
-    if (!accountId) return;
-    try {
-      this.storage?.setItem(tvPrefsStorageKey(accountId, tvId), JSON.stringify(value));
-    } catch {
-      // sem espaço ou bloqueado: a escolha vale só até recarregar
-    }
-    this.storedVersion.update((version) => version + 1);
-  }
-
-  private removePersonal(): void {
-    const { accountId, tvId } = this.owner();
-    if (!accountId) return;
-    try {
-      this.storage?.removeItem(tvPrefsStorageKey(accountId, tvId));
-    } catch {
-      // Sem armazenamento, a mudança ainda vale nesta sessão.
-    }
-    this.storedVersion.update((version) => version + 1);
-  }
-
-  private readLast(accountId: string | null): { id: string; isDefault: boolean } | null {
-    if (!accountId) return null;
-    try {
-      const raw = this.storage?.getItem(tvLayoutLastKey(accountId));
-      if (!raw) return null;
-      const value: unknown = JSON.parse(raw);
-      if (!value || typeof value !== 'object') return null;
-      const stored = value as Record<string, unknown>;
-      return typeof stored['id'] === 'string' && typeof stored['isDefault'] === 'boolean'
-        ? { id: stored['id'], isDefault: stored['isDefault'] }
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeLast(accountId: string, id: string, isDefault: boolean): void {
-    try {
-      this.storage?.setItem(tvLayoutLastKey(accountId), JSON.stringify({ id, isDefault }));
-    } catch {
-      // Sem armazenamento, a TV selecionada continua conhecida nesta sessão.
     }
   }
 
