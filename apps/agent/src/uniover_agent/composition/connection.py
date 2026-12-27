@@ -92,6 +92,7 @@ from uniover_agent.composition.connection_handover import (
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.connection_jobs import background_jobs
 from uniover_agent.composition.connection_shared_state import SharedStateOpener
+from uniover_agent.composition.connection_supervise import supervise
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pairing import StoreFactory
 from uniover_agent.composition.pc import PcSetup, build_pc
@@ -172,7 +173,7 @@ from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.power_outcomes import PC_POWER_OUTCOME_ACK_TYPE
 from uniover_agent.core.pc.unlock_exchange import UNLOCK_TYPES
 from uniover_agent.core.self_care import SelfCare
-from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
+from uniover_agent.core.supervision import TaskHealth, keep_running
 from uniover_agent.core.tv.arrival import ArrivalOrder
 from uniover_agent.core.tv.presence import TvProbeResult
 from uniover_agent.core.tv.relocator import (
@@ -189,6 +190,7 @@ __all__ = [
     "HANDOVER_DEADLINE_ENV",
     "HANDOVER_PROBE_SECONDS",
     "HANDOVER_TAKEOVER_SECONDS_ENV",
+    "supervise",
 ]
 
 _log = logging.getLogger("uniover_agent")
@@ -465,66 +467,6 @@ def build_relocator(  # noqa: PLR0913, PLR0915, PLR0917
         start=start,
         session_epoch=session_epoch,
     )
-
-
-async def supervise(  # noqa: PLR0913 - o vigia, o relógio e os ganchos da passagem, todos nomeados
-    supervisor: ConnectionSupervisor,
-    relocator: TvRelocator | None,
-    *,
-    clock: Clock | None = None,
-    kit: DiagnosticsKit | None = None,
-    ready: asyncio.Event | None = None,
-    takeover: asyncio.Task[None] | None = None,
-) -> bool:
-    """Mantém a conexão com a API até ela acabar; devolve `True` se a TV mudou de endereço.
-
-    Mudou de endereço: o novo já está gravado no arquivo, e a conexão com a API cai para `main`
-    recomeçar com ele. Sem derrubá-la, o canal antigo, aberto, faria a API recusar o novo por
-    "substituído" e custaria um minuto de espera.
-
-    Na passagem sem queda, `ready` abre quando esta execução já é a dona da instalação e a TV está
-    preparada (o vigia do endereço da TV só começa aí) e `takeover` é a tarefa que espera a anterior
-    sair: se ela falhar (`HandoverTimeout`), a falha sobe daqui.
-    """
-    connection = asyncio.create_task(supervisor.run())
-
-    async def locate() -> None:
-        if ready is not None:
-            await ready.wait()
-        assert relocator is not None  # noqa: S101 - só é agendada quando há vigia
-        await relocator.run()
-
-    # Um erro do vigia do endereço não pode passar por "a TV mudou": ele é registrado e recomeça.
-    watch = (
-        asyncio.create_task(
-            run_supervised(
-                "tv.endereco",
-                locate,
-                clock=clock or SystemClock(),
-                recorder=kit.recorder if kit is not None else None,
-            )
-        )
-        if relocator is not None
-        else None
-    )
-    tasks = [task for task in (connection, watch, takeover) if task is not None]
-    try:
-        waiting: set[asyncio.Task[Any]] = set(tasks)
-        while True:
-            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
-            if takeover is not None and takeover in done:
-                takeover.result()  # a espera falhou: sobe `HandoverTimeout`
-                if connection not in done and watch not in done:
-                    continue  # a passagem terminou bem: a conexão e o vigia seguem
-            break
-        if connection.done():
-            connection.result()
-            return False
-        return True
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def _acquire_all(agent_id: str) -> bool:
