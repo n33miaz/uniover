@@ -71,9 +71,6 @@ internal sealed class TvLivreHandler(
     /// </summary>
     public static readonly TimeSpan StateGrace = CleanupHandler.ReportGrace;
 
-    /// <summary>De quanto em quanto tempo a espera olha o banco dentro da folga.</summary>
-    private static readonly TimeSpan StatePollInterval = TimeSpan.FromMilliseconds(100);
-
     private Guid TvId => selection.Current.Id;
 
     public async Task<TvLivreView> ViewAsync(CancellationToken cancellationToken)
@@ -256,7 +253,7 @@ internal sealed class TvLivreHandler(
                 return await SleepCheckFailedAsync(origin, status);
             }
 
-            if (!await LauncherConfirmedAsync(ticket.RequestId, cancellationToken))
+            if (!await TvLivreStateWait.LauncherConfirmedAsync(db, time, TvId, ticket.RequestId, cancellationToken))
             {
                 return LivreStep.OwnerRequired;
             }
@@ -333,7 +330,7 @@ internal sealed class TvLivreHandler(
             return LivreStep.Failed(outcome);
         }
 
-        await WaitForStateAsync(ticket.RequestId, cancellationToken);
+        await TvLivreStateWait.WaitForStateAsync(db, time, TvId, ticket.RequestId, cancellationToken);
         return LivreStep.Done;
     }
 
@@ -431,62 +428,10 @@ internal sealed class TvLivreHandler(
 
         if (waitForState)
         {
-            await WaitForStateAsync(ticket.RequestId, cancellationToken);
+            await TvLivreStateWait.WaitForStateAsync(db, time, TvId, ticket.RequestId, cancellationToken);
         }
 
         return LivreStep.Succeeded(notice);
-    }
-
-    /// <summary>
-    /// Espera o estado do pedido aparecer no banco. O agente o manda antes do resultado do comando, mas pode estar ligado a
-    /// OUTRA instância da API, que é quem o recebe e o grava: por isso a espera olha o banco (<c>StateRequestId</c>) em vez de
-    /// esperar um sinal em memória. Normalmente já está lá na primeira olhada; a folga só cobre uma ordem trocada. Sem estado
-    /// dentro da folga a resposta segue com o que está guardado (<c>stateAt</c> mostra a idade).
-    /// </summary>
-    private async Task WaitForStateAsync(Guid requestId, CancellationToken cancellationToken)
-    {
-        var tvId = TvId;
-        var until = time.GetUtcNow() + StateGrace;
-        while (true)
-        {
-            if (await db.TvLivre.AsNoTracking().AnyAsync(e => e.TvId == tvId && e.StateRequestId == requestId, cancellationToken))
-            {
-                return;
-            }
-
-            if (time.GetUtcNow() >= until)
-            {
-                return;
-            }
-
-            await Task.Delay(StatePollInterval, time, cancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// O estado deste pedido chegou dentro da folga e diz que o launcher está na TV. Sem o estado do pedido a resposta é
-    /// não: o estado mais antigo não prova que o launcher ainda está lá.
-    /// </summary>
-    private async Task<bool> LauncherConfirmedAsync(Guid requestId, CancellationToken cancellationToken)
-    {
-        var tvId = TvId;
-        var until = time.GetUtcNow() + StateGrace;
-        while (true)
-        {
-            var entry = await db.TvLivre.AsNoTracking()
-                .SingleOrDefaultAsync(e => e.TvId == tvId && e.StateRequestId == requestId, cancellationToken);
-            if (entry is not null)
-            {
-                return TvLivreView.From(entry, available: true).Installed;
-            }
-
-            if (time.GetUtcNow() >= until)
-            {
-                return false;
-            }
-
-            await Task.Delay(StatePollInterval, time, cancellationToken);
-        }
     }
 
     /// <summary>
