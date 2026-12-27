@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcReturn } from '../../../core/direct/pc-return';
@@ -9,8 +9,8 @@ import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure } from './pc-failure';
 import type { PcPowerSchedule } from './pc-power-schedule';
-import { PcStoreButton } from './pc-store-button';
 import { PcStoreCapabilities } from './pc-store-capabilities';
+import { PcStoreDrag, UP_DRAIN_MS } from './pc-store-drag';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { PcStoreHeartbeat } from './pc-store-heartbeat';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
@@ -38,6 +38,7 @@ import {
 } from './pc-types';
 
 export { DOWN_TIMEOUT_MS } from './pc-store-button';
+export { UP_DRAIN_MS } from './pc-store-drag';
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
 export { HOLD_HEARTBEAT_MS } from './pc-store-heartbeat';
 export { INPUT_TIMEOUT_MS } from './pc-store-input';
@@ -47,9 +48,6 @@ export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
 export const PC_POLL_MS = 15_000;
-
-/** O `UP` normal espera os movimentos em voo por até isto; passou, solta mesmo assim (botão preso é pior que um passo curto). */
-export const UP_DRAIN_MS = 1_500;
 
 /**
  * - `loading`: ainda não se sabe (primeira leitura em andamento);
@@ -109,29 +107,18 @@ export class PcStore extends PcStoreCapabilities {
     pointer: this.pointer,
     notices: this.notices,
   });
-  /**
-   * Os pedidos do botão (`DOWN` e `UP`) saem em fila: um `UP` só parte depois que o `DOWN` anterior terminou (resposta,
-   * erro ou tempo esgotado). São pedidos HTTP independentes, e um `UP` que passasse na frente do `DOWN` o deixaria apertado.
-   */
-  private buttonTail: Promise<unknown> = Promise.resolve();
-  /** The `DOWN` and `UP` requests of the left button. */
-  private readonly button = new PcStoreButton({
-    queue: (task) => this.queueButton(task),
+  /** The left button held on the PC: the press, the release and what is known about it meanwhile. */
+  private readonly drag: PcStoreDrag = new PcStoreDrag({
+    canSend: () => this.canSend(),
+    account: () => this.account,
+    syncAccount: () => this.syncAccount(),
     assertAccount: (owner) => this.assertAccount(owner),
     lateRelease: (up) => this.lateRelease(up),
+    changed: () => this.heartbeat.sync(),
+    pointer: this.pointer,
+    input: this.input,
+    notices: this.notices,
   });
-  /** Cada aperto tem o seu número: um `DOWN` atrasado só pede mais um `UP` se ainda é o último. */
-  private downEpoch = 0;
-  /** Um `DOWN` foi pedido e o `UP` ainda não foi confirmado: o botão pode estar apertado no PC. */
-  private maybeHeld = false;
-  /** Há um `DOWN` ou um `UP` a caminho (barra o segundo toque do "Arrastar"). */
-  private dragBusy = false;
-  /** O `DOWN` ainda está saindo (do início da espera pelo movimento até a resposta). */
-  private starting = false;
-  /** Pediram para soltar enquanto o `DOWN` saía: assim que ele termina, o `UP` segue. */
-  private releaseWanted = false;
-  /** A página foi escondida nesse meio tempo: o `UP` que segue o `DOWN` leva `keepalive`. */
-  private releaseKeepalive = false;
 
   /** When the zero movement that keeps what is held on the PC goes out. */
   private readonly heartbeat = new PcStoreHeartbeat({
@@ -142,7 +129,7 @@ export class PcStore extends PcStoreCapabilities {
   /** A última falha de um comando ou movimento (ver `PcStoreNotices.notice`). */
   readonly notice = this.notices.notice;
   /** O botão esquerdo está apertado (arrastar). */
-  readonly dragging = signal(false);
+  readonly dragging = this.drag.dragging;
   /** The press of the modifiers, their release and its retries. */
   private readonly keys = new PcStoreHeldKeys({
     canSend: () => this.canSend(),
@@ -204,7 +191,7 @@ export class PcStore extends PcStoreCapabilities {
 
   /** Há um `DOWN` ou um `UP` a caminho: quem quer apertar o botão por outro caminho (a pressão longa) espera. */
   get buttonBusy(): boolean {
-    return this.dragBusy;
+    return this.drag.busy;
   }
 
   /**
@@ -212,7 +199,7 @@ export class PcStore extends PcStoreCapabilities {
    * ele mesmo começou, e não um mais novo que veio de outro caminho (o botão "Arrastar").
    */
   get pressEpoch(): number {
-    return this.downEpoch;
+    return this.drag.pressEpoch;
   }
 
   /**
@@ -345,10 +332,8 @@ export class PcStore extends PcStoreCapabilities {
   }
 
   /** Aperta o botão esquerdo e o mantém (arrastar); chamar de novo solta. Um segundo toque com o pedido a caminho é ignorado. */
-  async toggleDrag(): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (this.dragBusy) return null;
-    return this.dragging() ? this.release() : this.startDrag();
+  toggleDrag(): Promise<PcFailure | null> {
+    return this.drag.toggle();
   }
 
   /**
@@ -357,65 +342,7 @@ export class PcStore extends PcStoreCapabilities {
    * manda o `UP` logo depois que o `DOWN` terminou (soltar nunca faz mal).
    */
   startDrag(): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (this.dragging() || this.dragBusy) return Promise.resolve(null);
-    if (!this.canSend()) return Promise.resolve(this.notices.blocked());
-    this.dragBusy = true;
-    this.starting = true;
-    return this.runStart(this.account);
-  }
-
-  private async runStart(asked: string | null): Promise<PcFailure | null> {
-    const epoch = ++this.downEpoch;
-    try {
-      // O aperto espera o movimento já enviado terminar (o dedo ficou parado até a pressão longa, então quase sempre já
-      // terminou): o botão nunca é apertado antes de o ponteiro chegar onde o dedo parou. Se o movimento não termina no
-      // prazo, o aperto é abandonado com um aviso (nada foi apertado).
-      // O movimento feito depois fica retido já daqui (e até o aperto confirmar): o ponteiro só anda com o botão apertado.
-      this.pointer.hold();
-      if (!(await this.pointer.settle())) return this.notices.abandoned();
-      // Os cliques que já saíram terminam antes do aperto (por até o mesmo prazo): o botão nunca é apertado por trás deles.
-      if (!(await this.input.settleClicks())) {
-        return this.notices.abandoned(
-          $localize`:@@pc.error.click-stuck:O PC não respondeu ao clique; o arrasto não foi enviado.`,
-        );
-      }
-      // A conta trocou enquanto o movimento saía: o aperto era de outra pessoa e não vai ao PC desta.
-      if (this.choice.scope() !== asked) return CANCELLED;
-      // Pediram para soltar enquanto o movimento saía: apertar agora só para soltar é desperdício, e arriscado.
-      if (this.releaseWanted) return null;
-      this.maybeHeld = true;
-      const failure = await this.notices.run(async () => {
-        const timedOut = await this.button.down(
-          asked,
-          () => epoch === this.downEpoch && !this.dragging() && !this.starting,
-        );
-        if (timedOut) throw new HttpErrorResponse({ status: 504 });
-      });
-      if (this.choice.scope() !== asked) return failure;
-      const wanted = this.releaseWanted;
-      let released = false;
-      if (failure !== null || wanted) {
-        // Pediram para soltar: insiste um pouco (a pessoa já saiu; ninguém mais vai tentar de novo).
-        released =
-          (await this.button.upWithRetry(
-            asked,
-            wanted ? UP_RETRY_BACKOFF_MS.length + 1 : 1,
-            this.releaseKeepalive,
-          )) === null;
-      }
-      if (released) this.maybeHeld = false;
-      // Apertou e ninguém pediu para soltar: a tela mostra o botão apertado. Se pediram e o `UP` não passou, ele NÃO volta a
-      // ser mostrado como apertado (nem ganha sinal de vida): o agente solta o que ficar sem comandos.
-      if (failure === null && !wanted) this.setDragging(true);
-      return failure;
-    } finally {
-      this.releaseWanted = false;
-      this.releaseKeepalive = false;
-      this.starting = false;
-      this.dragBusy = false;
-      this.pointer.resume();
-    }
+    return this.drag.start();
   }
 
   /**
@@ -423,31 +350,8 @@ export class PcStore extends PcStoreCapabilities {
    * marcado como desconectado (um `UP` a mais é inofensivo). Se o `DOWN` ainda está saindo, o `UP` vai quando ele
    * termina. Com `persistent` (ninguém mais vai tentar: saiu da tela, o dedo saiu) o `UP` é repetido se falhar.
    */
-  async release(options: { readonly persistent?: boolean } = {}): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (this.starting) {
-      this.releaseWanted = true;
-      return null;
-    }
-    if (this.dragBusy || (!this.maybeHeld && !this.dragging())) return null;
-    const asked = this.account;
-    this.dragBusy = true;
-    try {
-      // O `UP` só sai depois de o último movimento chegar: o botão é solto onde o dedo terminou, não onde o ponteiro estava
-      // quando o `UP` partiu. A espera tem teto para um pedido de movimento preso nunca deixar o botão apertado.
-      await this.pointer.settle(UP_DRAIN_MS);
-      if (this.choice.scope() !== asked) return CANCELLED;
-      const failure = options.persistent
-        ? await this.button.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
-        : await this.notices.run(() => this.button.up(asked));
-      if (!failure && this.choice.scope() === asked) {
-        this.maybeHeld = false;
-        this.setDragging(false);
-      }
-      return failure;
-    } finally {
-      this.dragBusy = false;
-    }
+  release(options: { readonly persistent?: boolean } = {}): Promise<PcFailure | null> {
+    return this.drag.release(options);
   }
 
   /**
@@ -635,14 +539,11 @@ export class PcStore extends PcStoreCapabilities {
   private syncAccount(): void {
     const current = this.choice.scope();
     if (current === this.account) return;
-    this.maybeHeld = false;
-    this.releaseWanted = false;
-    this.releaseKeepalive = false;
     this.input.discard();
     this.account = current;
     this.volumeControl.discard();
     this.pointer.discard();
-    this.setDragging(false);
+    this.drag.discard();
     this.keys.discard();
     this.notices.discard();
   }
@@ -658,9 +559,9 @@ export class PcStore extends PcStoreCapabilities {
     const releases = this.heldKeys().map((key) =>
       this.input.tail.then(() => this.releaseLeft(() => this.api.keyRelease(key, options))),
     );
-    if (this.maybeHeld || this.starting || this.dragging()) {
+    if (this.drag.mayBeHeld) {
       releases.push(
-        this.buttonTail.then(() => this.releaseLeft(() => this.api.click('LEFT', 'UP', options))),
+        this.drag.tail.then(() => this.releaseLeft(() => this.api.click('LEFT', 'UP', options))),
       );
     }
     return releases.length > 0 ? Promise.all(releases) : undefined;
@@ -693,12 +594,6 @@ export class PcStore extends PcStoreCapabilities {
     };
   }
 
-  /** Marca o botão como apertado (ou solto) na tela e liga (ou desliga) o sinal de vida que o mantém. */
-  private setDragging(value: boolean): void {
-    this.dragging.set(value);
-    this.heartbeat.sync();
-  }
-
   /** O botão do mouse apertado ou um modificador segurado: o que o sinal de vida mantém. */
   private holding(): boolean {
     return this.dragging() || this.heldKeys().length > 0;
@@ -716,44 +611,16 @@ export class PcStore extends PcStoreCapabilities {
     }
   }
 
-  /** Põe um pedido do botão na fila: ele só parte quando o anterior terminou, de um jeito ou de outro. */
-  private queueButton<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.buttonTail.then(task, task);
-    this.buttonTail = run.then(ignore, ignore);
-    return run;
-  }
-
   /** Quando um pedido do botão chega a sua vez, a conta pode ter mudado: o pedido era dela, e desiste. */
   private assertAccount(owner: string | null): void {
     if (this.choice.scope() !== owner) throw new AccountChanged();
   }
 
-  /**
-   * A página vai sumir (`pagehide`) ou foi para o segundo plano: solta o botão agora, com `keepalive` para o navegador
-   * terminar o pedido mesmo se a página morrer. Síncrono de propósito: não há tempo de esperar o movimento pendente. Com o
-   * `DOWN` ainda em voo o `UP` espera a vez dele na fila (e, se a página morre de vez, sai também um imediato).
-   */
+  /** A página vai sumir (`pagehide`) ou foi para o segundo plano: solta agora o que está apertado no PC. */
   private releaseOnHide(dying: boolean): void {
     this.syncAccount();
     this.heartbeat.suspend();
     this.keys.releaseOnHide();
-    if (this.starting) {
-      // O `DOWN` ainda está saindo: um `UP` agora poderia passar na frente dele. O `UP` (com `keepalive`) é o próximo da
-      // fila, assim que o `DOWN` terminar.
-      this.releaseWanted = true;
-      this.releaseKeepalive = true;
-      // A página morre agora: o `UP` da fila pode nunca sair. Um `UP` imediato com `keepalive` vai também, sabendo que
-      // ele pode passar na frente do `DOWN` (são pedidos independentes). O pior caso é um `DOWN` que chega depois do `UP`
-      // e deixa o botão apertado; ele é limitado pela soltura automática do agente (30 s sem comandos) e, se a rede
-      // demorar mais de 5 s, o agente rejeita o `DOWN` velho. Só no `pagehide` definitivo.
-      if (dying && this.maybeHeld) void this.button.upNow();
-      return;
-    }
-    if (!this.maybeHeld && !this.dragging()) return;
-    void this.button.upNow().then((ok) => {
-      if (!ok || this.starting) return;
-      this.maybeHeld = false;
-      this.setDragging(false);
-    });
+    this.drag.releaseOnHide(dying);
   }
 }
