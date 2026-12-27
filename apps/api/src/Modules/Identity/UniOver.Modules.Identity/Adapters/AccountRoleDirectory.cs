@@ -21,7 +21,7 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
     public async Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default) =>
         AccessPermissions.IsKnown(modulePermission)
         && await db.Users.AsNoTracking()
-            .Where(u => u.Id == userId && u.DisabledAt == null)
+            .Where(u => u.Id == userId && u.DisabledAt == null && u.PausedAt == null)
             .AnyAsync(
                 u => u.Role == AccountRoles.Owner
                     || (u.Role == AccountRoles.Guest && db.UserGrants.Any(g => g.UserId == u.Id && g.Permission == modulePermission)),
