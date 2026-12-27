@@ -86,6 +86,7 @@ from uniover_agent.composition.connection_handover import (
     handover_budget,
     handover_features,
     handover_takeover_budget,
+    wait_for_lock,
 )
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.connection_jobs import background_jobs
@@ -1492,42 +1493,16 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     handover_tasks: list[asyncio.Task[None]] = []
 
     async def take_over() -> None:
-        """Passagem sem queda: espera a execução antiga largar a trava e só então abre o dela.
-
-        Sem a confirmação da API da candidatura de agora, a antiga não foi mandada sair: passado o
-        prazo (contado do começo desta execução, `HANDOVER_CONFIRM_SECONDS`, e recomeçado se a
-        candidatura voltou) ela desiste (nada mudou para ninguém) e a trava nem é tentada. Com a
-        confirmação, ela espera o prazo de tomada da trava (a antiga sai ao receber o 4410, ou o
-        supervisor a derruba)."""
-        logged = clock.monotonic()
-        accepted_at: float | None = None
-        takeover_budget = _handover_takeover_budget()
-        while True:
-            now = clock.monotonic()
-            if accepted.is_set():
-                if accepted_at is None:
-                    accepted_at = now
-                if await asyncio.to_thread(_acquire_all, agent_id):
-                    break
-                if now >= accepted_at + takeover_budget:
-                    _log.error(
-                        "a API me promoveu, mas a execução anterior não largou a trava em %.0f s",
-                        takeover_budget,
-                    )
-                    raise HandoverTimeout
-                if now - logged >= HANDOVER_WAIT_LOG_SECONDS:
-                    logged = now
-                    _log.warning(
-                        "a API me promoveu, mas a execução anterior ainda não largou a trava"
-                    )
-            else:
-                # Sem a confirmação de agora (ou ela foi desfeita por um 4409): o prazo da trava
-                # só começa a contar da confirmação seguinte.
-                accepted_at = None
-                if now >= confirm_until[0]:
-                    _log.error("a API não confirmou a passagem a tempo")
-                    raise HandoverTimeout
-            await clock.sleep(HANDOVER_POLL_SECONDS)
+        """Passagem sem queda: espera a execução antiga largar a trava e só então abre o dela."""
+        await wait_for_lock(
+            partial(_acquire_all, agent_id),
+            clock,
+            accepted,
+            confirm_until=lambda: confirm_until[0],
+            takeover_seconds=_handover_takeover_budget(),
+            log_seconds=HANDOVER_WAIT_LOG_SECONDS,
+            poll_seconds=HANDOVER_POLL_SECONDS,
+        )
         # Sob a trava, antes de virar dona: a antiga ainda gravou POWER depois que esta nascer.
         await process.refresh_power_ids()
         previous = shared_state.begin()
