@@ -117,6 +117,16 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.household-member-left:Pessoa saiu da família`;
     case 'household_owner_transferred':
       return $localize`:@@settings.audit.action.household-owner-transferred:Responsável pela família trocado`;
+    case 'household_shares_changed':
+      return $localize`:@@settings.audit.action.household-shares-changed:O que a família usa alterado`;
+    case 'household_member_changed':
+      return $localize`:@@settings.audit.action.household-member-changed:Acesso de uma pessoa da família alterado`;
+    case 'household_member_extended':
+      return $localize`:@@settings.audit.action.household-member-extended:Prazo de uma pessoa da família aumentado`;
+    case 'household_member_paused':
+      return $localize`:@@settings.audit.action.household-member-paused:Pessoa da família pausada`;
+    case 'household_member_resumed':
+      return $localize`:@@settings.audit.action.household-member-resumed:Pessoa da família retomada`;
     // Dispositivos
     case 'pairing_started':
       return $localize`:@@settings.audit.action.pairing-started:Conexão do computador iniciada`;

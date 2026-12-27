@@ -51,6 +51,25 @@ internal static class FamilyRules
             .Where(g => offered.Contains(g.Key))
             .SelectMany(g => InModule(m, g.Key, [.. g])))];
 
+    /// <summary>The scopes of a module that an account with these permissions can give; none when it does not have the module.</summary>
+    public static IReadOnlyList<string> ScopesToGive(string module, IReadOnlyList<string> held) =>
+        Scopes.TryGetValue(module, out var known) && held.Contains(module, StringComparer.Ordinal)
+            ? [.. known.Where(s => s.Value is null || held.Contains(s.Value, StringComparer.Ordinal)).Select(s => s.Key)]
+            : [];
+
+    /// <summary>Whether a person of this kind receives, with the rows of <paramref name="after"/>, something they did not with the others.</summary>
+    public static bool GivesMore(
+        string kindBefore, IEnumerable<StoredShare> before, string kindAfter, IEnumerable<StoredShare> after)
+    {
+        var had = All(kindBefore, before);
+        return All(kindAfter, after).Any(a => !had.Any(h =>
+            h.Module == a.Module && (h.Access.ItemId is null || h.Access.ItemId == a.Access.ItemId)
+            && a.Access.Scopes.All(s => h.Access.Scopes.Contains(s, StringComparer.Ordinal))));
+
+        static IReadOnlyList<Received> All(string kind, IEnumerable<StoredShare> shares) =>
+            ReceivedFrom([new StoredMembership(Guid.Empty, kind, null, Held: null, [.. shares])], Scopes.Keys.ToHashSet(StringComparer.Ordinal));
+    }
+
     private static IEnumerable<Received> InModule(StoredMembership membership, string module, IReadOnlyList<StoredShare> shares)
     {
         // Nobody gives what is not stored in their own account, so what was received is never given again.

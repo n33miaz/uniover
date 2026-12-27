@@ -62,6 +62,9 @@ internal static class PublicRoutes
         // uso único, validade curta, só o hash no banco), no corpo e nunca na URL; o limite por IP é próprio (balde separado do login).
         new("POST", "/api/v1/identity/guest-invites/accept", "convidado aceita o convite do dono e define a própria senha: ainda não existe sessão"),
 
+        // O mesmo para o link de uma família, com o limite por IP dos convites da família: a conta nasce sem permissão própria.
+        new("POST", "/api/v1/identity/household/invites/accept-new", "quem recebeu o link de uma família cria a própria conta: ainda não existe sessão"),
+
         // Entrada pelo QR: o computador que mostra o QR ainda não tem sessão. `start` só cria um pedido (limite por IP baixo, teto de
         // pedidos abertos); `poll` se autentica pelo segredo de consulta (32 bytes aleatórios, só o hash no banco, no corpo), que só
         // o navegador que pediu conhece. O poll só mostra a conta aprovada; a sessão sai uma única vez, em `confirm`, depois que o celular

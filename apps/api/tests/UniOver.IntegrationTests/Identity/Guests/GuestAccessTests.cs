@@ -173,18 +173,28 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";
 
     /// <summary>
-    /// The household calls open to a guest: no named permission, only an active account, and each one checks membership in the
-    /// database. The actions that need a confirmation of the owner stay out, method by method.
+    /// The household calls: no named permission, only an active account, because each account holds a family of its own. Each one checks
+    /// in the database who holds it and who is in it, and the ones that give something also ask for the confirmation.
     /// </summary>
     private static readonly (string Method, string Pattern)[] GuestHouseholdRoutes =
     [
         ("GET", "/api/v1/identity/household/"),
         ("POST", "/api/v1/identity/household/"),
+        ("PUT", "/api/v1/identity/household/"),
+        ("DELETE", "/api/v1/identity/household/"),
+        ("GET", "/api/v1/identity/household/things"),
+        ("PUT", "/api/v1/identity/household/shares"),
         ("GET", "/api/v1/identity/household/invites"),
+        ("POST", "/api/v1/identity/household/invites"),
         ("POST", "/api/v1/identity/household/invites/{id:guid}/revoke"),
         ("POST", "/api/v1/identity/household/invites/preview"),
         ("POST", "/api/v1/identity/household/invites/accept"),
-        ("POST", "/api/v1/identity/household/leave"),
+        ("PUT", "/api/v1/identity/household/members/{userId:guid}"),
+        ("POST", "/api/v1/identity/household/members/{userId:guid}/extend"),
+        ("POST", "/api/v1/identity/household/members/{userId:guid}/pause"),
+        ("POST", "/api/v1/identity/household/members/{userId:guid}/resume"),
+        ("POST", "/api/v1/identity/household/members/{userId:guid}/remove"),
+        ("POST", "/api/v1/identity/household/{id:guid}/leave"),
     ];
 
     /// <summary>

@@ -24,7 +24,7 @@ internal sealed class StepUpPolicyProvider(IOptions<AuthorizationOptions> option
         {
             // Só o dono, salvo a lista fechada do que o convidado ativo confirma na própria conta.
             var policy = new AuthorizationPolicyBuilder();
-            if (GuestPasskeyActions.IsAllowed(action))
+            if (GuestPasskeyActions.IsAllowed(action) || StepUpActions.IsForHolder(action))
             {
                 policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest).RequireActiveAccount();
             }

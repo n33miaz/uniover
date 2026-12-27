@@ -115,8 +115,6 @@ public sealed class StepUpRulesTests
     [InlineData("devices.pc-files", true)]
     [InlineData("identity.passkey-remove", true)]
     [InlineData("identity.qr-login-approve", true)]
-    [InlineData("identity.household-invite", false)]
-    [InlineData("identity.household-manage", false)]
     [InlineData("identity.people-manager-change", false)]
     [InlineData("identity.system-settings-change", false)]
     [InlineData("identity.password-change", false)]
@@ -140,6 +138,23 @@ public sealed class StepUpRulesTests
         string[] roles = guestAllowed ? [AccountRoles.Owner, AccountRoles.Guest] : [AccountRoles.Owner];
         policy!.Requirements.OfType<AccountRoleRequirement>().Should().ContainSingle().Which.Roles.Should().BeEquivalentTo(roles);
         policy.Requirements.OfType<ActiveAccountRequirement>().Should().HaveCount(guestAllowed ? 1 : 0);
+        policy.Requirements.OfType<StepUpRequirement>().Should().ContainSingle().Which.Action.Should().Be(action);
+    }
+
+    [Theory]
+    [InlineData("identity.household-invite")]
+    [InlineData("identity.household-manage")]
+    public async Task TheActionsOfAFamily_AreConfirmedByAnyHolder_AGuestAccountOnlyWithThePassword(string action)
+    {
+        GuestStepUpActions.IsAllowed(action).Should().BeTrue();
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, action).Should().BeFalse();
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Owner, action).Should().BeTrue();
+
+        var policy = await new StepUpPolicyProvider(Options.Create(new AuthorizationOptions())).GetPolicyAsync(StepUp.Policy(action));
+
+        policy!.Requirements.OfType<AccountRoleRequirement>().Should().ContainSingle().Which.Roles.Should().BeEquivalentTo(
+            [AccountRoles.Owner, AccountRoles.Guest]);
+        policy.Requirements.OfType<ActiveAccountRequirement>().Should().ContainSingle();
         policy.Requirements.OfType<StepUpRequirement>().Should().ContainSingle().Which.Action.Should().Be(action);
     }
 

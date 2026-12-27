@@ -32,6 +32,7 @@ internal static class IdentityAuditNormalizer
     /// </summary>
     public static IReadOnlyList<string> TargetAccountEvents { get; } =
         [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred,
+            AuditEvents.HouseholdMemberChanged, AuditEvents.HouseholdMemberExtended, AuditEvents.HouseholdMemberPaused, AuditEvents.HouseholdMemberResumed,
             AuditEvents.PeopleManagerGranted, AuditEvents.PeopleManagerRemoved, AuditEvents.UsageLimitsChanged, AuditEvents.UsageExtraGiven,
             AuditEvents.PasswordRecoveryRequested, AuditEvents.PasswordRecoveryFailed];
 
@@ -54,6 +55,7 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.HouseholdInviteCreated:
             case AuditEvents.HouseholdInviteRevoked:
             case AuditEvents.HouseholdInviteAccepted:
+            case AuditEvents.HouseholdSharesChanged:
             case AuditEvents.UsageTimeClosed:
                 // id|perm1,perm2: o id do convite é o alvo; a lista de permissões (ou o id da família), o detalhe.
                 (target, detail) = SplitFirst(entry.Detail);
@@ -108,12 +110,16 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.SessionRevoked:
             case AuditEvents.HouseholdMemberRemoved:
             case AuditEvents.HouseholdOwnerTransferred:
+            case AuditEvents.HouseholdMemberChanged:
+            case AuditEvents.HouseholdMemberExtended:
+            case AuditEvents.HouseholdMemberPaused:
+            case AuditEvents.HouseholdMemberResumed:
+                // id|session, or id|household and, in the last ones, what changed.
                 var (sessionAccount, sessionId) = SplitFirst(entry.Detail);
                 if (TryAccount(sessionAccount, out var sessionUser))
                 {
                     targetUser = sessionUser;
-                    target = sessionId;
-                    detail = null;
+                    (target, detail) = SplitFirst(sessionId);
                 }
 
                 break;

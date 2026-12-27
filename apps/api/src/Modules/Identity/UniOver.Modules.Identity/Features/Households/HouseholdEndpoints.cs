@@ -1,30 +1,14 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Features.Households;
-
-internal sealed record HouseholdNameRequest(string? Name);
-
-internal sealed record HouseholdTokenRequest(string? Token);
-
-internal sealed record HouseholdOwnerRequest(Guid UserId);
-
-/// <param name="Role"><c>owner</c> or <c>member</c>: the role of who asks.</param>
-internal sealed record HouseholdResponse(Guid Id, string Name, string Role, IReadOnlyList<HouseholdMemberResponse> Members);
-
-internal sealed record HouseholdMemberResponse(Guid UserId, string DisplayName, bool IsOwner, DateTimeOffset JoinedAt);
-
-/// <param name="Token">The secret of the link: only here, once.</param>
-internal sealed record HouseholdInviteCreatedResponse(Guid Id, string Token, DateTimeOffset ExpiresAt);
-
-internal sealed record HouseholdInviteResponse(Guid Id, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
-
-internal sealed record HouseholdInvitePreviewResponse(string Name, DateTimeOffset ExpiresAt);
 
 internal static class HouseholdEndpoints
 {
@@ -33,10 +17,13 @@ internal static class HouseholdEndpoints
         var group = identity.MapGroup("/household");
 
         group.MapGet("", async (ICurrentUser current, HouseholdService households, CancellationToken ct) =>
-                current.UserId is not { } userId ? IdentityProblems.Unauthenticated()
-                : await households.GetAsync(userId, ct) is { } household ? TypedResults.Ok(household)
-                : TypedResults.NoContent())
-            .ForAccounts().Produces<HouseholdResponse>().Produces(StatusCodes.Status204NoContent);
+                current.UserId is { } userId ? TypedResults.Ok(await households.GetAsync(userId, ct)) : IdentityProblems.Unauthenticated())
+            .ForAccounts().Produces<HouseholdsResponse>();
+
+        // What the account can give, by what each module says is theirs.
+        group.MapGet("/things", async (ICurrentUser current, HouseholdThings things, CancellationToken ct) =>
+                current.UserId is { } userId ? TypedResults.Ok(await things.ListAsync(userId, ct)) : IdentityProblems.Unauthenticated())
+            .ForAccounts().Produces<IReadOnlyList<HouseholdModuleResponse>>();
 
         group.MapPost("", async (
                 HouseholdNameRequest? request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
@@ -44,7 +31,13 @@ internal static class HouseholdEndpoints
                     ? await BodyAsync(current, households, id => households.CreateAsync(id, name, ClientInfo.From(http), ct), ct)
                     : HouseholdProblems.InvalidName())
             .ForAccounts().RequireIdempotency<IdentityDbContext>()
-            .Produces<HouseholdResponse>().ProducesProblem(StatusCodes.Status400BadRequest);
+            .Produces<HouseholdResponse>().ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status409Conflict);
+
+        // This one and the one of a person ask for the confirmation only when they give more than before, so the service asks for it.
+        group.MapPut("/shares", (
+                HouseholdSharesRequest? request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+                BodyAsync(current, households, id => households.SetSharesAsync(id, request?.Shares, Confirmed(http), ClientInfo.From(http), ct), ct))
+            .ForAccounts().Changes();
 
         group.MapPut("", async (
                 HouseholdNameRequest? request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
@@ -58,7 +51,8 @@ internal static class HouseholdEndpoints
             .Confirmed(StepUpActions.HouseholdManage).Writes();
 
         // No idempotency record: the answer carries the secret of the invite.
-        group.MapPost("/invites", async (HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+        group.MapPost("/invites", async (
+                HouseholdInviteRequest? request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
             {
                 if (current.UserId is not { } userId)
                 {
@@ -66,11 +60,12 @@ internal static class HouseholdEndpoints
                 }
 
                 http.Response.Headers.CacheControl = "no-store";
-                var (status, invite) = await households.InviteAsync(userId, ClientInfo.From(http), ct);
+                var (status, invite) = await households.InviteAsync(
+                    userId, request ?? new HouseholdInviteRequest(null, null), ClientInfo.From(http), ct);
                 return status == HouseholdStatus.Done ? TypedResults.Ok(invite) : HouseholdProblems.For(status);
             })
             .Confirmed(StepUpActions.HouseholdInvite)
-            .Produces<HouseholdInviteCreatedResponse>()
+            .Produces<HouseholdInviteCreatedResponse>().ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict);
 
         group.MapGet("/invites", async (ICurrentUser current, HouseholdService households, CancellationToken ct) =>
@@ -106,25 +101,60 @@ internal static class HouseholdEndpoints
             .ForAccounts(RateLimitPolicies.HouseholdInvite)
             .Produces<HouseholdInvitePreviewResponse>().ProducesProblem(StatusCodes.Status410Gone);
 
-        group.MapPost("/invites/accept", (
+        group.MapPost("/invites/accept", async (
                 HouseholdTokenRequest? request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
-                BodyAsync(current, households, id => households.AcceptAsync(id, request?.Token, ClientInfo.From(http), ct), ct))
+            {
+                if (current.UserId is not { } userId)
+                {
+                    return IdentityProblems.Unauthenticated();
+                }
+
+                var (status, joined) = await households.AcceptAsync(userId, request?.Token, ClientInfo.From(http), ct);
+                return status == HouseholdStatus.Done
+                    ? TypedResults.Ok((await households.GetAsync(userId, ct)).Others.SingleOrDefault(h => h.Id == joined))
+                    : HouseholdProblems.For(status);
+            })
             .ForAccounts(RateLimitPolicies.HouseholdInvite).RequireIdempotency<IdentityDbContext>()
-            .Produces<HouseholdResponse>().ProducesProblem(StatusCodes.Status410Gone);
+            .Produces<HouseholdResponse>().ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status410Gone);
+
+        group.MapAcceptNew();
+
+        group.MapPut("/members/{userId:guid}", (
+                Guid userId, HouseholdMemberRequest? request, HttpContext http, ICurrentUser current, HouseholdService households,
+                CancellationToken ct) =>
+                BodyAsync(
+                    current, households,
+                    id => households.ChangeMemberAsync(
+                        id, userId, request ?? new HouseholdMemberRequest(), Confirmed(http), ClientInfo.From(http), ct),
+                    ct))
+            .ForAccounts().Changes();
+
+        // One touch, with no confirmation while the person is still in.
+        group.MapPost("/members/{userId:guid}/extend", (
+                Guid userId, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+                BodyAsync(current, households, id => households.ExtendAsync(id, userId, Confirmed(http), ClientInfo.From(http), ct), ct))
+            .ForAccounts().Changes();
+
+        // Taking away asks for nothing: pausing, removing and leaving. Giving back does.
+        group.MapPost("/members/{userId:guid}/pause", (
+                Guid userId, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+                EmptyAsync(current, id => households.PauseAsync(id, userId, paused: true, ClientInfo.From(http), ct)))
+            .ForAccounts().Writes().ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/members/{userId:guid}/resume", (
+                Guid userId, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+                EmptyAsync(current, id => households.PauseAsync(id, userId, paused: false, ClientInfo.From(http), ct)))
+            .Confirmed(StepUpActions.HouseholdManage).Writes().ProducesProblem(StatusCodes.Status409Conflict);
 
         group.MapPost("/members/{userId:guid}/remove", (
                 Guid userId, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
                 EmptyAsync(current, id => households.RemoveMemberAsync(id, userId, ClientInfo.From(http), ct)))
-            .Confirmed(StepUpActions.HouseholdManage).Writes();
+            .ForAccounts().Writes().ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapPost("/leave", (HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
-                EmptyAsync(current, id => households.LeaveAsync(id, ClientInfo.From(http), ct)))
-            .ForAccounts().Writes();
-
-        group.MapPost("/owner", (
-                HouseholdOwnerRequest request, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
-                EmptyAsync(current, id => households.TransferAsync(id, request.UserId, ClientInfo.From(http), ct)))
-            .Confirmed(StepUpActions.HouseholdManage).Writes().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapPost("/{id:guid}/leave", (
+                Guid id, HttpContext http, ICurrentUser current, HouseholdService households, CancellationToken ct) =>
+                EmptyAsync(current, userId => households.LeaveAsync(userId, id, ClientInfo.From(http), ct)))
+            .ForAccounts().Writes().ProducesProblem(StatusCodes.Status409Conflict);
     }
 
     /// <summary>Any active account; each action checks membership and ownership in the database.</summary>
@@ -144,6 +174,19 @@ internal static class HouseholdEndpoints
         route.RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+    /// <summary>Answers with the household of the holder as it is after the change.</summary>
+    private static void Changes(this RouteHandlerBuilder route) =>
+        route.RequireIdempotency<IdentityDbContext>()
+            .Produces<HouseholdResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+    /// <summary>The same check of the routes that always ask for the confirmation, for the ones that depend on the change.</summary>
+    private static Func<Task<bool>> Confirmed(HttpContext http) => async () =>
+        (await http.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(http.User, StepUp.Policy(StepUpActions.HouseholdManage))).Succeeded;
 
     private static async Task<IResult> EmptyAsync(ICurrentUser current, Func<Guid, Task<HouseholdStatus>> change)
     {
@@ -166,7 +209,7 @@ internal static class HouseholdEndpoints
 
         var status = await change(userId);
         return status == HouseholdStatus.Done
-            ? TypedResults.Ok(await households.GetAsync(userId, ct))
+            ? TypedResults.Ok((await households.GetAsync(userId, ct)).Own)
             : HouseholdProblems.For(status);
     }
 }

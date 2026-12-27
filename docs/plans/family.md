@@ -229,13 +229,28 @@ permissions, as `ReadRouteCommandsTests` counts.
 Risk: high, since every permission passes here. Undo: `Modules__Identity__Households__Shares=false` gives nothing by the family; the
 migration only adds columns and loosens one index, and nobody is in two families before request 6.
 
-It enters in two parts. **On `develop` with the first:** the tables, `IFamilyAccess`, `IShareableThings`, `HasOwnAsync`, `ThingsChanged`,
-the reading inside the query of the permissions, the option `Households:Shares` (on by default) and `IAgentDirectory` for several accounts.
-A stored share is worth something only while its module registers an `IShareableThings`; none does yet, and no route writes one, so nothing
-is received. **Left for the second:** the routes, the choices of length and their arithmetic, the limits of the rules (20 people, 10
-families, 200 shares, links of 48 hours), the new accounts, the cleaning of ended guests, the confirmation with the password and the end of
-`POST /owner`, which until then drops what was shared. The second part also needs `PublicRoutes.cs` of the integration tests, for the
-anonymous `accept-new`, and `audit-labels.ts` of the web, whose test asks for a label for each new code of the trail.
+It entered in two parts, both on `develop`. **The first:** the tables, `IFamilyAccess`, `IShareableThings`, `HasOwnAsync`,
+`ThingsChanged`, the reading inside the query of the permissions, the option `Households:Shares` (on by default) and `IAgentDirectory` for
+several accounts. **The second:** the routes above, the limits, the new accounts, the cleaning and the confirmation with the password. A
+share is accepted and received only while its module registers an `IShareableThings`; none does yet, so `GET /things` is empty until
+requests 2 to 5.
+
+What the routes settle, where the rules left a choice:
+
+- The choice is one text, the same that is stored: `hours:3`, `day`, `weekend`, `week`, `month`, `date:2027-01-31` or `forever`. Any other
+  field in the body, as `until`, is a 400.
+- `PUT /shares` and `PUT /members/{userId}` ask for the confirmation (`step-up-required`) only when they give more than before: another
+  thing, the family in place of the guest, or an end later than what "extend" already reached. Resuming asks for it always; removing,
+  pausing and leaving never do.
+- "Extend" answers 409 when the end is already two lengths from now. A chosen day counts as a length of one day, so it is extended only
+  near its end.
+- `Households:MaxNewAccounts` is both the limit of 5 and the option that turns new accounts off (0). A holder whose account is paused goes
+  on giving, but their links create no account.
+- Who ended keeps no place in the family and needs one to be brought back; it counts among the 10 families of the person until they leave
+  or the cleaning. Who is paused keeps both.
+- The cleaning also deletes a person of the family whose end passed 30 days ago, not only a guest: `Households:ReturnDays`.
+- A guest, and who is paused or ended, sees the holder and themselves; the people of the family see the names, and only the holder sees
+  the kind, the end and the shares of the others.
 
 **2. The TV.** Medium.
 Files: `Tv/Features/Selection/`, `Adapters/TvOwnership.cs`, `Adapters/TvDirectChannels.cs`, `Features/Events/`,

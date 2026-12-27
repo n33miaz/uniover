@@ -42,8 +42,6 @@ public sealed class Household
 
     public void Rename(string name) => Name = name;
 
-    public void TransferTo(Guid userId) => OwnerUserId = userId;
-
     public void Delete(DateTimeOffset now) => DeletedAt ??= now;
 }
 
@@ -55,6 +53,8 @@ public static class HouseholdKinds
 
     /// <summary>Receives only what was chosen for them.</summary>
     public const string Guest = "guest";
+
+    public static bool IsKnown(string? kind) => kind is Family or Guest;
 }
 
 /// <summary>An account in a household. The row stays when the person leaves and is used again if they come back.</summary>
@@ -97,10 +97,21 @@ public sealed class HouseholdMember
         (Kind, Until, Length, PausedAt) = (HouseholdKinds.Family, null, null, null);
     }
 
+    /// <param name="kind">One of <see cref="HouseholdKinds"/>.</param>
+    /// <param name="length">The choice, as <see cref="FamilyLengths"/> stores it.</param>
+    /// <param name="until">The end the server computed from it.</param>
+    public void Set(string kind, string? length, DateTimeOffset? until) => (Kind, Length, Until) = (kind, length, until);
+
+    public bool HasEnded(DateTimeOffset now) => Until <= now;
+
+    public void Pause(DateTimeOffset now) => PausedAt ??= now;
+
+    public void Resume() => PausedAt = null;
+
     public void Remove(DateTimeOffset now) => RemovedAt ??= now;
 }
 
-/// <summary>An invite for an account that already exists. Single use, with a deadline; only the hash of the secret is stored.</summary>
+/// <summary>An invite for one person, who has an account or creates one with it. Single use, with a deadline; only the hash of the secret is stored.</summary>
 public sealed class HouseholdInvite
 {
     // For EF Core.
@@ -132,13 +143,15 @@ public sealed class HouseholdInvite
     /// <summary>The <see cref="HouseholdMember.Length"/> of who accepts, counted from the acceptance.</summary>
     public string? Length { get; private set; }
 
-    /// <summary>Only for a fixed day: the end is already known when the invite is created.</summary>
+    /// <summary>Only for a weekend or a chosen day: the end is already known when the invite is created, which expires with it.</summary>
     public DateTimeOffset? Until { get; private set; }
 
     /// <summary>What is chosen for the person who accepts (JSON); null = nothing of their own.</summary>
     public string? SharesJson { get; private set; }
 
-    public static HouseholdInvite Create(Guid householdId, byte[] tokenHash, Guid createdBy, DateTimeOffset now, TimeSpan validFor) =>
+    public static HouseholdInvite Create(
+        Guid householdId, byte[] tokenHash, Guid createdBy, DateTimeOffset now, TimeSpan validFor,
+        string kind = HouseholdKinds.Family, string? length = null, DateTimeOffset? until = null, string? sharesJson = null) =>
         new()
         {
             Id = IdGenerator.NewId(),
@@ -146,7 +159,11 @@ public sealed class HouseholdInvite
             TokenHash = tokenHash,
             CreatedBy = createdBy,
             CreatedAt = now,
-            ExpiresAt = now + validFor,
+            ExpiresAt = until < now + validFor ? until.Value : now + validFor,
+            Kind = kind,
+            Length = length,
+            Until = until,
+            SharesJson = sharesJson,
         };
 }
 

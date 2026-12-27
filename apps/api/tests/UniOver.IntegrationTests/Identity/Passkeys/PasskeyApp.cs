@@ -56,8 +56,6 @@ internal sealed class PasskeyApp : IAsyncDisposable
     [
         "identity.guest-invite",
         "identity.permissions-change",
-        "identity.household-invite",
-        "identity.household-manage",
         "identity.system-settings-change",
         "identity.password-change",
         "identity.factor-manage",
