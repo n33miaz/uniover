@@ -1,0 +1,54 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Encerrar o exercício ou o treino é secundário: dois botões lado a lado, sem peso. */
+.finish {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: var(--space-2);
+}
+
+.ghost {
+  padding: 0 var(--space-2);
+  background: transparent;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.references {
+  width: 100%;
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+
+/* Recorde, última carga e próxima série: cada linha vai até a outra ponta; um item sozinho ocupa a linha toda. */
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.details p {
+  flex: 1 1 calc(50% - var(--space-2));
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--a-elev);
+  color: var(--a-ink2);
+}
+
+.details .wide {
+  flex-basis: 100%;
+  white-space: pre-line;
+}
+
+.details span {
+  display: block;
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
