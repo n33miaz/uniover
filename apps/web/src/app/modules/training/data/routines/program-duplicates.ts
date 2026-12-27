@@ -27,9 +27,10 @@ export function repeatedCopies(
   const repeated: { kept: LocalRoutine; copy: LocalRoutine }[] = [];
   for (const row of [...rows].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (!row.programId) continue;
-    const kept = keptByDay.get(dayKey(row));
-    if (kept === undefined) keptByDay.set(dayKey(row), row);
-    else if (kept.active === row.active) repeated.push({ kept, copy: row });
+    const key = JSON.stringify([dayKey(row), row.active]);
+    const kept = keptByDay.get(key);
+    if (kept === undefined) keptByDay.set(key, row);
+    else repeated.push({ kept, copy: row });
   }
   return repeated;
 }
