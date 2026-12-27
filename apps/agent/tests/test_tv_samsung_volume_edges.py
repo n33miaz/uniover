@@ -9,9 +9,10 @@ from collections.abc import Callable
 import httpx
 import pytest
 
+from uniover_agent.adapters import tv_samsung_ssdp as ssdp_module
 from uniover_agent.adapters import tv_samsung_volume as volume_module
+from uniover_agent.adapters.tv_samsung_ssdp import ssdp_locations as real_ssdp_locations
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume, rendering_control_url
-from uniover_agent.adapters.tv_samsung_volume import ssdp_locations as real_ssdp_locations
 
 HOST = "192.168.0.11"
 SERVICE = "urn:schemas-upnp-org:service:RenderingControl:1"
@@ -511,8 +512,8 @@ class ScriptedSocket:
 
 
 def use_socket(monkeypatch: pytest.MonkeyPatch, sock: ScriptedSocket) -> None:
-    monkeypatch.setattr(volume_module, "_udp_socket", lambda: sock)
-    monkeypatch.setattr(volume_module, "SSDP_LISTEN_SECONDS", 0.02)
+    monkeypatch.setattr(ssdp_module, "_udp_socket", lambda: sock)
+    monkeypatch.setattr(ssdp_module, "SSDP_LISTEN_SECONDS", 0.02)
 
 
 def test_ssdp_returns_nothing_after_asking_the_tv_and_the_multicast_group(
@@ -522,8 +523,8 @@ def test_ssdp_returns_nothing_after_asking_the_tv_and_the_multicast_group(
     use_socket(monkeypatch, sock)
     assert real_ssdp_locations(HOST) == []
     destinations = [address for _, address in sock.sent]
-    targets = len(volume_module.SSDP_TARGETS)
-    assert destinations == [(HOST, 1900)] * targets + [volume_module.SSDP_ADDRESS] * targets
+    targets = len(ssdp_module.SSDP_TARGETS)
+    assert destinations == [(HOST, 1900)] * targets + [ssdp_module.SSDP_ADDRESS] * targets
 
 
 def test_ssdp_asks_the_group_by_the_network_card_that_reaches_the_tv(
@@ -537,7 +538,7 @@ def test_ssdp_asks_the_group_by_the_network_card_that_reaches_the_tv(
         asked.append(host)
         return "192.168.0.7"
 
-    monkeypatch.setattr(volume_module, "local_address_for", card_of, raising=False)
+    monkeypatch.setattr(ssdp_module, "local_address_for", card_of, raising=False)
     assert real_ssdp_locations(HOST) == []
     card = socket.inet_aton("192.168.0.7")
     assert asked == [HOST]
@@ -550,8 +551,8 @@ def test_ssdp_sends_one_search_per_target_with_the_discover_headers(
     sock = ScriptedSocket([])
     use_socket(monkeypatch, sock)
     real_ssdp_locations(HOST)
-    texts = [data.decode() for data, _ in sock.sent[: len(volume_module.SSDP_TARGETS)]]
-    for text, target in zip(texts, volume_module.SSDP_TARGETS, strict=True):
+    texts = [data.decode() for data, _ in sock.sent[: len(ssdp_module.SSDP_TARGETS)]]
+    for text, target in zip(texts, ssdp_module.SSDP_TARGETS, strict=True):
         lines = text.split("\r\n")
         assert lines[0] == "M-SEARCH * HTTP/1.1"
         assert 'MAN:"ssdp:discover"' in lines
@@ -598,7 +599,7 @@ def test_ssdp_gives_back_what_it_found_when_the_network_fails_midway(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reply = b"HTTP/1.1 200 OK\r\nLOCATION: http://192.168.0.11:9080/d\r\n\r\n"
-    sock = ScriptedSocket([(reply, (HOST, 1900))], fail_send_at=len(volume_module.SSDP_TARGETS))
+    sock = ScriptedSocket([(reply, (HOST, 1900))], fail_send_at=len(ssdp_module.SSDP_TARGETS))
     use_socket(monkeypatch, sock)
     # A TV respondeu à pergunta direta, então o grupo multicast (que falharia) nem é usado.
     assert real_ssdp_locations(HOST) == ["http://192.168.0.11:9080/d"]
@@ -608,9 +609,9 @@ def test_ssdp_fails_quietly_when_the_multicast_send_fails_after_a_silent_tv(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sock = ScriptedSocket([], fail_send_at=len(volume_module.SSDP_TARGETS))
+    sock = ScriptedSocket([], fail_send_at=len(ssdp_module.SSDP_TARGETS))
     use_socket(monkeypatch, sock)
-    with caplog.at_level("INFO", logger=volume_module.__name__):
+    with caplog.at_level("INFO", logger=ssdp_module.__name__):
         assert real_ssdp_locations(HOST) == []
     assert any("SSDP indisponível" in record.getMessage() for record in caplog.records)
     assert all(HOST not in record.getMessage() for record in caplog.records)
@@ -633,10 +634,10 @@ async def test_the_default_discovery_is_the_module_function_resolved_at_call_tim
 
 def test_the_header_lookup_is_case_insensitive_and_keeps_colons_in_the_value() -> None:
     text = "HTTP/1.1 200 OK\r\nLocation: http://h:1/x\r\nUSN: uuid:abc::upnp:rootdevice\r\n"
-    assert volume_module._header(text, "location") == "http://h:1/x"
-    assert volume_module._header(text, "usn") == "uuid:abc::upnp:rootdevice"
-    assert volume_module._header(text, "st") is None
-    assert volume_module._header("", "location") is None
+    assert ssdp_module._header(text, "location") == "http://h:1/x"
+    assert ssdp_module._header(text, "usn") == "uuid:abc::upnp:rootdevice"
+    assert ssdp_module._header(text, "st") is None
+    assert ssdp_module._header("", "location") is None
 
 
 def test_the_helpers_are_typed_for_the_callers() -> None:

@@ -25,9 +25,7 @@ atrapalhar o controle remoto.
 """
 
 import asyncio
-import contextlib
 import logging
-import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -37,15 +35,12 @@ from xml.etree import ElementTree
 import httpx
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
-from uniover_agent.adapters.tv_discovery import local_address_for
 from uniover_agent.adapters.tv_roku import ROKU_MAX_BYTES, parse_untrusted_xml
 from uniover_agent.adapters.tv_samsung_http import request_bounded
+from uniover_agent.adapters.tv_samsung_ssdp import ssdp_locations
 
 _log = logging.getLogger(__name__)
 
-SSDP_ADDRESS = ("239.255.255.250", 1900)
-SSDP_LISTEN_SECONDS = 1.5
-CRLF = "\r\n"
 UPNP_TIMEOUT_SECONDS = 3.0
 # Prazo do pedido inteiro: o do cliente vale por passo e não para uma resposta que chega aos poucos.
 UPNP_TOTAL_SECONDS = 4.0
@@ -72,82 +67,9 @@ METHOD_DESCRIPTION = "descricao"
 METHOD_DIRECT = "controle-fixo"
 METHOD_SSDP = "ssdp"
 RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:1"
-SSDP_TARGETS = ("upnp:rootdevice", "urn:schemas-upnp-org:device:MediaRenderer:1")
 
 # Descobre os endereços de descrição que a TV anuncia (bloqueante; roda fora do laço de eventos).
 Discover = Callable[[str], list[str]]
-
-
-def _udp_socket() -> socket.socket:
-    return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
-
-def ssdp_locations(host: str) -> list[str]:
-    """Todos os `LOCATION` que o `host` anuncia por SSDP, sem repetição e na ordem de chegada.
-
-    Pergunta primeiro direto à TV (um pacote, sem incomodar a rede); só sem resposta tenta o
-    grupo multicast. Uma TV anuncia vários dispositivos (DIAL, IPControl, renderizador...): ficar
-    com o primeiro que responde, como o resto do SSDP costuma fazer, erra o serviço de volume.
-    """
-    found: list[str] = []
-    try:
-        with _udp_socket() as client:
-            client.settimeout(0.25)
-            for destination in ((host, SSDP_ADDRESS[1]), SSDP_ADDRESS):
-                if destination == SSDP_ADDRESS:
-                    _multicast_towards(client, host)
-                for target in SSDP_TARGETS:
-                    client.sendto(_msearch(target).encode(), destination)
-                _collect(client, host, found)
-                if found:
-                    break
-    except OSError:
-        _log.info("SSDP indisponível neste PC; o volume da TV Samsung fica desconhecido")
-    return found
-
-
-def _multicast_towards(client: socket.socket, host: str) -> None:
-    """Com várias placas de rede (cabo, Wi-Fi, VPN), o grupo é perguntado pela que chega à TV."""
-    local = local_address_for(host)
-    if local is not None:
-        with contextlib.suppress(OSError):
-            client.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local))
-
-
-def _msearch(target: str) -> str:
-    return CRLF.join(
-        (
-            "M-SEARCH * HTTP/1.1",
-            "HOST:239.255.255.250:1900",
-            'MAN:"ssdp:discover"',
-            "MX:1",
-            f"ST:{target}",
-            "",
-            "",
-        )
-    )
-
-
-def _collect(client: socket.socket, host: str, found: list[str]) -> None:
-    deadline = time.monotonic() + SSDP_LISTEN_SECONDS
-    while time.monotonic() < deadline:
-        try:
-            response, address = client.recvfrom(8_192)
-        except TimeoutError:
-            continue
-        if address[0] != host:
-            continue
-        location = _header(response.decode("iso-8859-1", errors="replace"), "location")
-        if location and location not in found:
-            found.append(location)
-
-
-def _header(text: str, name: str) -> str | None:
-    for line in text.splitlines():
-        key, separator, value = line.partition(":")
-        if separator and key.strip().casefold() == name:
-            return value.strip() or None
-    return None
 
 
 def _local_name(tag: str) -> str:

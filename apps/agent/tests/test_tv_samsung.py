@@ -12,6 +12,7 @@ import pytest
 from samsungtvws import SamsungTVWS
 
 from uniover_agent.adapters import tv_samsung_pairing as samsung_pairing
+from uniover_agent.adapters import tv_samsung_ssdp as ssdp_module
 from uniover_agent.adapters import tv_samsung_volume as volume_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_samsung import (
@@ -26,8 +27,8 @@ from uniover_agent.adapters.tv_samsung_pairing import (
     _pairing_factory,
     pair_samsung_tv,
 )
+from uniover_agent.adapters.tv_samsung_ssdp import ssdp_locations as real_ssdp_locations
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume, rendering_control_url
-from uniover_agent.adapters.tv_samsung_volume import ssdp_locations as real_ssdp_locations
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import build_tv, tv_pair
@@ -545,15 +546,15 @@ def test_ssdp_locations_collects_every_announcement_of_the_tv(
             data, host = replies.pop(0)
             return data, (host, 1900)
 
-    monkeypatch.setattr(volume_module, "_udp_socket", FakeSocket)
-    monkeypatch.setattr(volume_module, "SSDP_LISTEN_SECONDS", 0.05)
+    monkeypatch.setattr(ssdp_module, "_udp_socket", FakeSocket)
+    monkeypatch.setattr(ssdp_module, "SSDP_LISTEN_SECONDS", 0.05)
     assert real_ssdp_locations("192.168.0.11") == [
         "http://192.168.0.11:9110/ip_control",
         "http://192.168.0.11:9080",
     ]
     # Perguntou direto à TV e, como ela respondeu, nem chegou a falar com o grupo multicast.
     assert all(address == ("192.168.0.11", 1900) for _, address in sent)
-    assert len(sent) == len(volume_module.SSDP_TARGETS)
+    assert len(sent) == len(ssdp_module.SSDP_TARGETS)
 
 
 def test_ssdp_locations_falls_back_to_multicast_when_the_tv_ignores_the_direct_question(
@@ -588,8 +589,8 @@ def test_ssdp_locations_falls_back_to_multicast_when_the_tv_ignores_the_direct_q
                 raise TimeoutError
             return replies.pop(0)
 
-    monkeypatch.setattr(volume_module, "_udp_socket", FakeSocket)
-    monkeypatch.setattr(volume_module, "SSDP_LISTEN_SECONDS", 0.02)
+    monkeypatch.setattr(ssdp_module, "_udp_socket", FakeSocket)
+    monkeypatch.setattr(ssdp_module, "SSDP_LISTEN_SECONDS", 0.02)
     assert real_ssdp_locations("192.168.0.11") == ["http://192.168.0.11:9080/desc"]
     assert sent[0] == ("192.168.0.11", 1900)
     assert ("239.255.255.250", 1900) in sent
@@ -601,7 +602,7 @@ def test_ssdp_locations_gives_up_quietly_without_a_network(
     def broken(*args: object) -> None:
         raise OSError("sem rede")
 
-    monkeypatch.setattr(volume_module, "_udp_socket", broken)
+    monkeypatch.setattr(ssdp_module, "_udp_socket", broken)
     assert real_ssdp_locations("192.168.0.11") == []
 
 
