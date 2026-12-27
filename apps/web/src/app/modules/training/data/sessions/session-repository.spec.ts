@@ -949,6 +949,119 @@ describe('SessionRepository', () => {
     });
   });
 
+  describe('refusals and leftovers', () => {
+    it('does not edit or delete a set that is already deleted', async () => {
+      const t = setupSessions();
+      await started(t);
+      const set = savedSet(
+        await t.repository.addSet({ exerciseId: 'supino', weightKg: 80, reps: 8 }),
+      );
+      await t.repository.deleteSet(set.id);
+      const before = await t.outbox();
+
+      expect(await t.repository.editSet(set.id, { reps: 12 })).toEqual({ status: 'not-found' });
+      expect(await t.repository.deleteSet(set.id)).toEqual({ status: 'not-found' });
+      expect(await t.outbox()).toEqual(before);
+    });
+
+    it('has nothing to discard without an open session', async () => {
+      const t = setupSessions();
+
+      expect(await t.repository.discard()).toEqual({ status: 'no-active-session' });
+      expect(await t.outbox()).toEqual([]);
+    });
+
+    it('discard keeps the tombstone a deleted set already had', async () => {
+      const t = setupSessions();
+      await started(t);
+      const set = savedSet(
+        await t.repository.addSet({ exerciseId: 'supino', weightKg: 80, reps: 8 }),
+      );
+      await t.repository.deleteSet(set.id);
+      const deleted = await t.trainingDb.sets.get(set.id);
+      t.runtime.advance(1000);
+
+      await t.repository.discard();
+
+      expect(await t.trainingDb.sets.get(set.id)).toEqual(deleted);
+    });
+
+    it('closeElsewhere refuses a session of another device that is finished or deleted', async () => {
+      const t = setupSessions();
+      await t.trainingDb.sessions.bulkPut([
+        toLocalSession(
+          sessionDto('encerrada', { deviceId: 'tablet', finishedAt: '2026-10-01T11:00:00Z' }),
+        ),
+        toLocalSession(sessionDto('apagada', { deviceId: 'tablet', deleted: true })),
+      ]);
+
+      expect(await t.repository.closeElsewhere('encerrada')).toEqual({ status: 'not-found' });
+      expect(await t.repository.closeElsewhere('apagada')).toEqual({ status: 'not-found' });
+      expect(await t.outbox()).toEqual([]);
+    });
+
+    it('passes on a queue error that is not about space and takes back what it queued', async () => {
+      const t = setupSessions();
+      const session = await started(t);
+      await t.repository.addSet({ exerciseId: 'supino', weightKg: 80, reps: 8 });
+      const before = await t.outbox();
+      const original = t.db.outbox.add.bind(t.db.outbox) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      let calls = 0;
+      vi.spyOn(t.db.outbox, 'add').mockImplementation(((...args: unknown[]) => {
+        calls++;
+        return calls === 2 ? Promise.reject(new Error('corrompido')) : original(...args);
+      }) as never);
+
+      await expect(t.repository.resendSession(session.id)).rejects.toThrow('corrompido');
+
+      expect((await t.outbox()).map((item) => item.id)).toEqual(before.map((item) => item.id));
+    });
+
+    it('does not undo a set that changed after the write the queue refused', async () => {
+      const t = setupSessions();
+      await started(t);
+      const set = savedSet(
+        await t.repository.addSet({ exerciseId: 'supino', weightKg: 80, reps: 8 }),
+      );
+      vi.spyOn(t.db.outbox, 'add').mockImplementation((async () => {
+        await t.trainingDb.sets.update(set.id, {
+          reps: 20,
+          clientUpdatedAt: set.clientUpdatedAt + 60_000,
+        });
+        throw quota();
+      }) as never);
+
+      expect(await t.repository.editSet(set.id, { reps: 12 })).toEqual({ status: 'storage-full' });
+
+      expect((await t.trainingDb.sets.get(set.id))?.reps).toBe(20);
+    });
+
+    it('limits and dispositions only apply to the open session', async () => {
+      const t = setupSessions();
+      const session = await started(t);
+
+      expect(await t.repository.setSessionLimitMinutes('outro', 30)).toBe(false);
+      expect(await t.repository.setSessionLimitMinutes(session.id, 30)).toBe(true);
+      expect(await t.repository.sessionLimitMinutes(session.id)).toBe(30);
+      expect(await t.repository.sessionLimitMinutes('outro')).toBeNull();
+      expect(await t.repository.setSessionLimitMinutes(session.id, null)).toBe(true);
+      expect(await t.repository.sessionLimitMinutes(session.id)).toBeNull();
+      expect(
+        await t.repository.setExerciseDisposition('supino', 'skipped', 'outro', 'item-1'),
+      ).toBe(false);
+      expect(await t.repository.exerciseDispositions(session.id)).toEqual({
+        skipped: [],
+        finished: [],
+      });
+
+      await t.repository.finish();
+
+      expect(await t.repository.setExerciseDisposition('supino', 'skipped')).toBe(false);
+    });
+  });
+
   describe('401 and logout', () => {
     it('never remove anything from the queue or from the local database', async () => {
       const t = setupSessions();
