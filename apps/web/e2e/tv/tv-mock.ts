@@ -37,7 +37,9 @@ function requiredPermission(method: string, path: string): string | null {
   if (method === 'GET' && path === '/cleanup/latest') return 'tv:control';
   if (
     method === 'POST' &&
-    ['/wake', '/presence', '/keys', '/text', '/cleanup', '/settings/open'].includes(path)
+    ['/wake', '/power/on', '/presence', '/keys', '/text', '/cleanup', '/settings/open'].includes(
+      path,
+    )
   )
     return 'tv:control';
   if (method === 'POST' && path === '/power/off') return 'tv:power';
@@ -138,6 +140,8 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
     },
     cleanupGate: null,
     powerOffOutcome: 'off',
+    powerOnOutcome: 'on',
+    powerOnGate: null,
     ownPcs: [],
     nearby: {},
     nearbyGate: null,
@@ -396,6 +400,11 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
         latencyMs: 40,
         outcome: body?.['mode'] === 'safe' ? mock.powerOffOutcome : 'sent',
       });
+    }
+    if (method === 'POST' && path === '/power/on') {
+      if (mock.powerOnGate) await mock.powerOnGate;
+      if (mock.powerOnOutcome === null) return route.fulfill({ status: 202 });
+      return json(route, 200, { ok: true, latencyMs: 40, outcome: mock.powerOnOutcome });
     }
     if (method === 'POST' && path === '/settings/open') {
       // Como a API: só as duas telas da lista fechada; um agente que não as abre é 409.

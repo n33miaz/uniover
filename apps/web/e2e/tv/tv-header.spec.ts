@@ -1443,7 +1443,7 @@ test.describe('folha de desligar', () => {
     await powerDialog(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(powerDialog(page)).toHaveCount(0);
     await expect(
-      page.getByText('A TV deve desligar. Só o controle original a liga.'),
+      page.getByText('A TV deve desligar. Se o app não a ligar, use o controle original.'),
     ).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
   });

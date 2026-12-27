@@ -20,7 +20,7 @@ import { TvAdbPermission } from './tv-adb-permission';
 import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
-import { powerOffNotice } from './tv-power';
+import { powerOffNotice, powerOnUncertainText } from './tv-power';
 import { TvSelection } from './tv-selection';
 import { TvStoreFailures } from './tv-store-failures';
 import { TvStorePersistence } from './tv-store-persistence';
@@ -359,6 +359,8 @@ export class TvStore {
   /** Se já se tinha o controle quando o aquecimento rodou pela última vez: ganhar o controle depois aquece na hora. */
   private hadControl = false;
   private streamSub: Subscription | null = null;
+  /** O pedido de ligar a TV em uso que ainda está aberto: outro toque espera por ele, em vez de pedir de novo. */
+  private turningOn: Promise<void> | null = null;
   private wakeTimer: ReturnType<typeof setInterval> | undefined;
   private readonly drop = new DropWatch();
   /** The state is asked again with growing pauses while a drop lasts, without waiting for the stream or the next round. */
@@ -707,8 +709,8 @@ export class TvStore {
   }
 
   /**
-   * Pede ao agente que aqueça a sessão com a TV. Só com a tela visível, com rede e com permissão de controlar (a API
-   * recusa o pedido de quem não tem `tv:control`); falha não vira aviso.
+   * Pede ao agente que aqueça a sessão com a TV ou, com `power`, que ligue a TV. Só com a tela visível, com rede e com
+   * permissão de controlar (a API recusa o pedido de quem não tem `tv:control`); só a falha do pedido da pessoa vira aviso.
    *
    * No app, o celular tenta primeiro: se ele alcança a TV, o agente não é chamado, e os dois não disputam a sessão.
    * `power` é o pedido da pessoa ("Tentar de Novo"), que também pode ligar a TV; as chamadas da própria tela não ligam nada.
@@ -718,6 +720,16 @@ export class TvStore {
     if (!this.visible() || !this.access.control() || this.account === null || this.listFirst()) {
       return;
     }
+    if (!power) return this.reach(epoch, false);
+    if (this.turningOn) return this.turningOn;
+    const request = this.reach(epoch, true).finally(() => {
+      if (this.turningOn === request) this.turningOn = null;
+    });
+    this.turningOn = request;
+    return request;
+  }
+
+  private async reach(epoch: number, power: boolean): Promise<void> {
     if (power && this.wakingWatch.timedOut()) this.wakingWatch.begin();
     if (this.phone.present) {
       const handled = await this.phone.open(power, () => this.live(epoch));
@@ -727,6 +739,7 @@ export class TvStore {
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
     if (this._state()?.agentOnline === false) return;
+    if (power) return this.turnOn(epoch);
     const asked = this.ticket();
     try {
       await this.api.wake();
@@ -734,6 +747,36 @@ export class TvStore {
     } catch (error) {
       if (this.live(epoch)) this.absorb(describeFailure(error), asked);
     }
+  }
+
+  private async turnOn(epoch: number): Promise<void> {
+    // Ligar espera a TV confirmar, como desligar: o aviso de demora vem com o prazo longo.
+    const done = this.slow.begin('tv', 'long');
+    const asked = this.ticket();
+    try {
+      const outcome = await this.api.powerOn();
+      if (!this.live(epoch)) return;
+      this._notConfigured.set(false);
+      if (outcome === 'on' || outcome === 'already_on') void this.readState(epoch);
+      else if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
+      else if (outcome === 'waking') this.showWaking(asked);
+    } catch (error) {
+      if (this.live(epoch)) {
+        this.failures.fail(error, asked, undefined, () => void this.wake());
+      }
+    } finally {
+      done();
+    }
+  }
+
+  /** O sinal de ligar saiu: a tela mostra a TV ligando, salvo se um estado mais novo que o pedido `asked` já chegou. */
+  private showWaking(asked: number): void {
+    const state = this._state();
+    if (!state || asked <= this.stateStamp) return;
+    this.applyState(
+      { ...state, connection: 'waking', power: 'unknown', link: null },
+      this.ticket(),
+    );
   }
 
   /**
@@ -1199,6 +1242,7 @@ export class TvStore {
     this._lastCleanup.set(null);
     this.schedule.forget();
     this._inFlightKeys.set(0);
+    this.turningOn = null;
     this.clearNotice();
     // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
     this.help.close();

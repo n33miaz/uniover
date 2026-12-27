@@ -140,7 +140,7 @@ export interface TvMock {
   layouts: Record<string, Record<string, unknown>>;
   /** Enquanto houver uma promessa aqui, `GET /shortcuts` espera por ela (para ver a TV nova ainda sem atalhos). */
   shortcutsGate: Promise<void> | null;
-  /** Falha de `/keys`, `/text`, `/power/off`, `/launch`, `/refresh` e `/cleanup` (não de `/wake`). */
+  /** Falha de `/keys`, `/text`, `/power/off`, `/power/on`, `/launch`, `/refresh` e `/cleanup` (não de `/wake`). */
   commandFailure: MockFailure | null;
   /** Falha de `/wake`. */
   wakeFailure: MockFailure | null;
@@ -159,6 +159,10 @@ export interface TvMock {
    * confirmado ou a TV que já estava desligada. O pedido sem corpo, de antes, responde `sent`.
    */
   powerOffOutcome: 'off' | 'already_off';
+  /** O que `POST /power/on` responde; `null` é o 202 de um agente que ainda não sabe ligar a TV. */
+  powerOnOutcome: 'on' | 'already_on' | 'waking' | 'uncertain' | null;
+  /** Enquanto houver uma promessa aqui, `POST /power/on` espera por ela (para ver a TV sendo ligada). */
+  powerOnGate: Promise<void> | null;
   /** Os PCs que a conta convidada da sessão pareou (`GET /config/agent`); a TV de cada um sai de `tvs`, se ela a vê. */
   ownPcs: { slug: string; name: string; online: boolean }[];
   /** As TVs que cada computador achou na rede dele, como `GET /tvs/nearby?agent=` devolve (sem entrada: lista vazia). */

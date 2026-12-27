@@ -45,6 +45,7 @@ describe('TvStore with a TV the phone carries', () => {
     state: vi.fn(),
     shortcuts: vi.fn(),
     wake: vi.fn(),
+    powerOn: vi.fn(),
     presence: vi.fn(),
     sendKey: vi.fn(),
     launch: vi.fn(),
@@ -148,6 +149,7 @@ describe('TvStore with a TV the phone carries', () => {
     await store.wake();
     await settle();
     expect(api.wake).not.toHaveBeenCalled();
+    expect(api.powerOn).not.toHaveBeenCalled();
     expect(api.presence).not.toHaveBeenCalled();
     expect(plugin.wake).toHaveBeenLastCalledWith({ id: 'n1', power: true });
   });
@@ -159,6 +161,17 @@ describe('TvStore with a TV the phone carries', () => {
     document.dispatchEvent(new Event('pointerdown'));
     await settle();
     expect(api.presence).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the PC to turn the TV on once when the phone does not reach it, for two touches', async () => {
+    plugin.wake.mockRejectedValue(nativeError('unreachable'));
+    await start('casa', AGENT_HOT);
+    api.wake.mockClear();
+    plugin.wake.mockClear();
+    await Promise.all([store.wake(), store.wake()]);
+    expect(plugin.wake).toHaveBeenCalledTimes(1);
+    expect(api.powerOn).toHaveBeenCalledTimes(1);
+    expect(api.wake).not.toHaveBeenCalled();
   });
 
   it('opens an app by the phone without waking the PC, and tells the phone which app it is', async () => {

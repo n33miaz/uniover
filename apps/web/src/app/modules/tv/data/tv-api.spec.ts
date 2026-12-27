@@ -136,6 +136,24 @@ describe('TvApi', () => {
     await done;
   });
 
+  it.each(['on', 'already_on', 'waking', 'uncertain'])(
+    'turns the TV on with a POST and no body, and tells "%s"',
+    async (outcome) => {
+      const done = api.powerOn();
+      const request = http.expectOne('/api/v1/tv/power/on');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBeNull();
+      request.flush({ ok: true, latencyMs: 30, outcome });
+      expect(await done).toBe(outcome);
+    },
+  );
+
+  it('tells no outcome when the computer only warmed the session (202)', async () => {
+    const done = api.powerOn();
+    http.expectOne('/api/v1/tv/power/on').flush(null, { status: 202, statusText: 'Accepted' });
+    expect(await done).toBeNull();
+  });
+
   it('signals presence with a POST and no body', async () => {
     const done = api.presence();
     const request = http.expectOne('/api/v1/tv/presence');
@@ -439,6 +457,7 @@ describe('TvApi with a TV only of this phone', () => {
     expect(await api.latestCleanup()).toBeNull();
     expect(await api.layout('phone:n1')).toBeNull();
     await api.wake();
+    expect(await api.powerOn()).toBeNull();
     await api.presence();
     await api.refreshShortcuts();
     await api.sendKey('OK');
