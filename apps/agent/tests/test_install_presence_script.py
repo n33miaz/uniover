@@ -7,17 +7,19 @@ mover, guardar, devolver e apagar rodam como no PC.
 
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
-import tempfile
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from uniover_agent.adapters.elevated_inputs import EXIT_CHANGED, inputs_digest
+from uniover_agent.adapters.presence_pipe import PIPE_PREFIX, PipeHandoffStore
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
@@ -167,15 +169,13 @@ Write-Output 'RESULT ok'
 # (sem a herança e sem o OWNER RIGHTS que o Python põe nas pastas temporárias do pytest);
 # `UNIOVER_TEST_OPEN` abre outro a "Usuários autenticados: modificar", como uma pasta escolhida na
 # raiz de um disco herda; `UNIOVER_TEST_READ` deixa "Usuários autenticados" lerem outro.
-# `UNIOVER_TEST_HANDOFF` troca a passagem por uma gravada pelo agente.
+# `UNIOVER_TEST_HANDOFF` é a passagem que o agente entrega.
 ARGS_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
-$handoff = $env:UNIOVER_TEST_HANDOFF
-if (-not $handoff) { $handoff = Join-Path $root 'handoff.bin' }
 $arguments = @{
     Action = 'install'; Source = (Join-Path $root 'source'); Uv = (Join-Path $root 'uv\uv.exe')
-    Handoff = $handoff; AgentId = 'sala-pc'; ApiUrl = $env:UNIOVER_TEST_API
+    Handoff = $env:UNIOVER_TEST_HANDOFF; AgentId = 'sala-pc'; ApiUrl = $env:UNIOVER_TEST_API
     AllowInsecure = $true
 }
 . $env:UNIOVER_TEST_SCRIPT @arguments
@@ -768,18 +768,30 @@ def test_an_entry_planted_where_the_log_goes_is_replaced_not_followed(tmp_path: 
 
 @pytest.fixture
 def inputs(tmp_path: Path) -> Layout:
-    """Fonte do agente, `uv` e passagem, como o processo do usuário os entrega ao passo elevado."""
+    """Fonte do agente e `uv`, como o processo do usuário os entrega ao passo elevado."""
     write(tmp_path / "source" / "src" / "uniover_agent" / "main.py", "# agente\n")
     write(tmp_path / "source" / "pyproject.toml", "")
     write(tmp_path / "source" / "uv.lock", "")
     write(tmp_path / "uv" / "uv.exe", "")
-    write(tmp_path / "handoff.bin", "sealed")
     return Layout(tmp_path)
+
+
+@contextmanager
+def handed_over(blob: bytes) -> Iterator[Path]:
+    store = PipeHandoffStore()
+    path = store.write(blob)
+    try:
+        yield path
+    finally:
+        store.discard(path)
 
 
 def check_arguments(lay: Layout, api: str = "https://api.exemplo.com", **extra: str) -> str:
     env = {"UNIOVER_TEST_API": api, "UNIOVER_TEST_PROTECT": str(lay.root), **extra}
-    return run_harness(lay, ARGS_HARNESS, extra=env).result
+    with handed_over(b"sealed") as pipe:
+        return run_harness(
+            lay, ARGS_HARNESS, extra={"UNIOVER_TEST_HANDOFF": str(pipe), **env}
+        ).result
 
 
 def test_inputs_only_the_user_and_administrators_can_change_are_accepted(inputs: Layout) -> None:
@@ -802,7 +814,7 @@ def test_insecure_http_is_refused_for_a_host_outside_this_pc(inputs: Layout, api
 
 @pytest.mark.parametrize(
     "opened",
-    ["source/src/uniover_agent/main.py", "source/src/uniover_agent", "uv/uv.exe", "handoff.bin"],
+    ["source/src/uniover_agent/main.py", "source/src/uniover_agent", "uv/uv.exe"],
 )
 def test_the_elevated_step_refuses_inputs_other_users_can_change(
     inputs: Layout, opened: str
@@ -828,31 +840,9 @@ def test_the_folder_holding_uv_refuses_others_creating_files_in_it(inputs: Layou
     assert result == f"failed: '{path}' pode ser alterada por outros usuarios deste PC"
 
 
-def test_a_handoff_other_users_can_read_is_refused(inputs: Layout) -> None:
-    # O blob é DPAPI de máquina: quem consegue lê-lo, decifra o token de presença.
-    path = inputs.root / "handoff.bin"
-    result = check_arguments(inputs, UNIOVER_TEST_READ=str(path))
-    assert result == f"failed: '{path}' pode ser lida por outros usuarios deste PC"
-
-
 def test_agent_code_other_users_can_read_is_still_accepted(inputs: Layout) -> None:
     path = inputs.root / "source" / "src" / "uniover_agent" / "main.py"
     assert check_arguments(inputs, UNIOVER_TEST_READ=str(path)) == "ok"
-
-
-def test_a_handoff_written_by_the_agent_passes_the_elevated_check(
-    inputs: Layout, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from uniover_agent.adapters.presence_files import TempHandoffStore  # noqa: PLC0415
-
-    monkeypatch.setattr(tempfile, "tempdir", str(inputs.root))
-    store = TempHandoffStore()
-    handoff = store.write(b"sealed")
-    try:
-        result = check_arguments(inputs, UNIOVER_TEST_HANDOFF=str(handoff))
-    finally:
-        store.discard(handoff)
-    assert result == "ok"
 
 
 def test_a_link_inside_the_agent_code_is_refused(inputs: Layout) -> None:
@@ -1051,12 +1041,11 @@ def test_a_null_dacl_counts_as_open_to_everyone(tmp_path: Path) -> None:
     assert run.calls == ["null-dacl:True", "open:True"]
 
 
-# `Install-Data` de verdade, com as ACLs só anotadas, para ver o que sobra da passagem.
+# A leitura da passagem e o `Install-Data` de verdade, com as ACLs só anotadas.
 HANDOFF_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
-$handoff = Join-Path $root 'handoff.bin'
-. $env:UNIOVER_TEST_SCRIPT -Action install -Handoff $handoff -AgentId sala-pc `
+. $env:UNIOVER_TEST_SCRIPT -Action install -Handoff $env:UNIOVER_TEST_HANDOFF -AgentId sala-pc `
     -ApiUrl https://api.exemplo.com
 $DataParent = Join-Path $root 'pd\UniOver'
 $DataRoot = Join-Path $DataParent 'presence'
@@ -1070,23 +1059,103 @@ function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
     New-Item -ItemType Directory -Path $Path | Out-Null
 }
 function Write-Log([string]$Message) { }
+$HandoffWaitSeconds = 1
 try {
+    if (Get-Command Read-Handoff -ErrorAction SilentlyContinue) { Read-Handoff }
     Install-Data
     $result = 'ok'
 } catch {
     $result = 'failed: ' + $_.Exception.Message
 }
-Write-Output ('CALL token:' + [IO.File]::ReadAllText((Join-Path $DataRoot 'token.bin')))
-Write-Output ('CALL handoff-left:' + (Test-Path -LiteralPath $Handoff))
+$written = Join-Path $DataRoot 'token.bin'
+if (Test-Path -LiteralPath $written) {
+    Write-Output ('CALL token:' + [IO.File]::ReadAllText($written))
+}
+$seen = Get-Variable Requester -ValueOnly -ErrorAction SilentlyContinue
+Write-Output ('CALL requester:' + ($seen -eq $TrustedOwners[-1]))
 Write-Output "RESULT $result"
 """
 
 
-def test_the_handoff_is_removed_by_the_script_after_it_is_read(tmp_path: Path) -> None:
-    write(tmp_path / "handoff.bin", "sealed")
-    run = run_harness(Layout(tmp_path), HANDOFF_HARNESS)
+def read_handoff(root: Path, handoff: str) -> Run:
+    return run_harness(Layout(root), HANDOFF_HARNESS, extra={"UNIOVER_TEST_HANDOFF": handoff})
+
+
+def test_the_elevated_step_reads_what_the_agent_hands_over(tmp_path: Path) -> None:
+    with handed_over(b"sealed") as pipe:
+        run = read_handoff(tmp_path, str(pipe))
     assert run.result == "ok"
-    assert run.calls == ["token:sealed", "handoff-left:False"]
+    assert run.calls == ["token:sealed", "requester:True"]
+
+
+# The side of the installer, in a process of its own: serves until the other one has read.
+INSTALLER_SIDE = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
+$kind = [Management.Automation.Language.FunctionDefinitionAst]
+$names = 'Open-PresencePipe', 'Send-PresenceHandoff', 'Get-FolderAccounts'
+foreach ($found in $ast.FindAll({ param($n) $n -is $kind -and $names -contains $n.Name }, $true)) {
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+function Write-InstallLog([string]$Message) { [Console]::Error.WriteLine($Message) }
+[Console]::Out.WriteLine((Open-PresencePipe ([Text.Encoding]::ASCII.GetBytes('sealed'))))
+while (-not (Send-PresenceHandoff)) { Start-Sleep -Milliseconds 50 }
+[void][Console]::In.ReadLine()
+"""
+
+
+@pytest.mark.parametrize("version", ["5.1", "7"])
+def test_the_elevated_step_reads_what_the_installer_hands_over(
+    tmp_path: Path, version: str
+) -> None:
+    shell = powershell() if version == "5.1" else shutil.which("pwsh")
+    if shell is None:
+        pytest.skip("PowerShell 7 is not installed")
+    script = tmp_path / "installer-side.ps1"
+    write(script, INSTALLER_SIDE)
+    environment = {key: value for key, value in os.environ.items() if key != "PSMODULEPATH"}
+    environment["UNIOVER_TEST_INSTALLER"] = str(SCRIPT.with_name("install-windows.ps1"))
+    with subprocess.Popen(  # noqa: S603 - a PowerShell of this PC with the text of the test
+        [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=environment,
+    ) as installer:
+        assert installer.stdin is not None
+        assert installer.stdout is not None
+        try:
+            run = read_handoff(tmp_path, installer.stdout.readline().strip())
+            installer.stdin.write("\n")
+            installer.stdin.close()
+            assert installer.wait(20) == 0
+        finally:
+            installer.kill()
+    assert run.result == "ok"
+    assert run.calls == ["token:sealed", "requester:True"]
+
+
+@pytest.mark.parametrize("prefix", ["", "\\\\?\\", "\\\\.\\"], ids=["plain", "long", "device"])
+def test_a_file_named_as_the_handoff_survives_and_is_not_read(tmp_path: Path, prefix: str) -> None:
+    """The elevated step reaches files that the caller does not: a path never says what to open."""
+    protected = tmp_path / "protected.bin"
+    write(protected, "of an administrator")
+    run = read_handoff(tmp_path, prefix + str(protected))
+    assert protected.read_text(encoding="ascii") == "of an administrator"
+    assert run.result == "failed: passagem do token fora do formato"
+    assert not [call for call in run.calls if call.startswith("token:")]
+
+
+def test_a_handoff_larger_than_a_token_is_refused(tmp_path: Path) -> None:
+    with handed_over(b"x" * 4097) as pipe:
+        run = read_handoff(tmp_path, str(pipe))
+    assert run.result == "failed: passagem do token fora do tamanho esperado"
+
+
+def test_a_handoff_nobody_serves_fails_instead_of_waiting(tmp_path: Path) -> None:
+    run = read_handoff(tmp_path, PIPE_PREFIX + "0" * 32)
+    assert run.result.startswith("failed: ")
 
 
 # Um `Get-Acl` que não inventa a regra "Todos" para a DACL nula (o .NET do Windows PowerShell

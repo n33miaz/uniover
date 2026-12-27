@@ -9,11 +9,13 @@ Em `%ProgramData%\UniOver\presence`, pasta que o passo com elevação cria com A
   texto claro numa cópia de disco ou num backup;
 - `logs\presence.log`: o registro do serviço (o serviço só escreve aqui).
 
-O arquivo de passagem (do processo do usuário para o passo com elevação) leva o mesmo blob cifrado,
-numa pasta nova, só do usuário, dos administradores e do SYSTEM, apagada logo depois.
+O arquivo de passagem (do agente para o instalador) leva o mesmo blob cifrado, numa pasta nova, só
+do usuário, dos administradores e do SYSTEM, apagada logo depois. Ao passo com elevação o blob chega
+por um pipe (`presence_pipe.py`).
 """
 
 import asyncio
+import contextlib
 import ctypes
 import json
 import logging
@@ -23,6 +25,7 @@ import secrets
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -267,13 +270,11 @@ def _current_user_sid(advapi: Any, kernel: Any) -> str:
         kernel.LocalFree(text)
 
 
-def _private_folder() -> Path:
-    """Pasta nova já nascida com ACL protegida: o usuário atual, administradores e SYSTEM.
+@contextlib.contextmanager
+def private_attributes() -> Iterator[_SecurityAttributes]:
+    """A ACL protegida do usuário atual, dos administradores e do SYSTEM, para algo já nascer assim.
 
-    A ACL vai na criação (não depois): sem herdar o que o `%TEMP%` dá a outros SIDs nem por um
-    instante, e com o SID do usuário em vez de OWNER RIGHTS, que o passo elevado não aceita."""
-    if sys.platform != "win32":
-        return Path(tempfile.mkdtemp(prefix=_HANDOFF_PREFIX))
+    Vai na criação (não depois): sem herdar o que o `%TEMP%` dá a outros SIDs nem por instantes."""
     advapi, kernel = _security_api()
     user = _current_user_sid(advapi, kernel)
     sddl = f"D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
@@ -283,13 +284,21 @@ def _private_folder() -> Path:
     ):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
-        folder = Path(tempfile.gettempdir()) / (_HANDOFF_PREFIX + secrets.token_hex(16))
-        if not kernel.CreateDirectoryW(str(folder), ctypes.byref(attributes)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        return folder
+        yield _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
     finally:
         kernel.LocalFree(descriptor)
+
+
+def _private_folder() -> Path:
+    """Pasta nova já nascida com a ACL protegida (`private_attributes`)."""
+    if sys.platform != "win32":
+        return Path(tempfile.mkdtemp(prefix=_HANDOFF_PREFIX))
+    _, kernel = _security_api()
+    folder = Path(tempfile.gettempdir()) / (_HANDOFF_PREFIX + secrets.token_hex(16))
+    with private_attributes() as attributes:
+        if not kernel.CreateDirectoryW(str(folder), ctypes.byref(attributes)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    return folder
 
 
 def _in_event_loop() -> bool:
@@ -303,7 +312,7 @@ def _in_event_loop() -> bool:
 @dataclass(frozen=True, slots=True)
 class TempHandoffStore:
     """Implementa `HandoffStore`: uma pasta nova em `%TEMP%` (só do usuário, dos administradores e
-    do SYSTEM) com um arquivo só, apagados um a um depois do passo elevado."""
+    do SYSTEM) com um arquivo só, para o instalador ler e apagar. O passo elevado nunca o vê."""
 
     unlink_attempts: int = 10
     unlink_pause_seconds: float = 0.05

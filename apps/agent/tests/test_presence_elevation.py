@@ -338,7 +338,8 @@ def agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(presence, "_default_elevator", lambda **_: pytest.fail("elevated"))
     monkeypatch.setattr(presence, "_default_api", lambda *_: Api())
     monkeypatch.setattr(presence, "DpapiSealer", Sealer)
-    monkeypatch.setattr(presence, "TempHandoffStore", lambda: Handoff(tmp_path / "handoff.bin"))
+    for store in ("TempHandoffStore", "PipeHandoffStore"):
+        monkeypatch.setattr(presence, store, lambda: Handoff(tmp_path / "handoff.bin"))
     monkeypatch.setattr(presence_elevation, "script_refusal", lambda _script: None)
     return folder
 
