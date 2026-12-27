@@ -14,7 +14,12 @@ import websocket
 from samsungtvws import helper as samsung_helper
 
 from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission, SamsungChannel
-from uniover_agent.adapters.tv_samsung_messages import PASSING_EVENTS_MAX
+from uniover_agent.adapters.tv_samsung_messages import (
+    PASSING_EVENTS_MAX,
+    SAMSUNG_NOTICES_SECONDS,
+    SamsungSocket,
+    receive,
+)
 
 # Antes de enviar só se lê o que a TV já mandou: esperar por notícia aqui atrasaria todo texto. O
 # mínimo que ainda é uma leitura com tempo (zero faria a biblioteca ler sem esperar o quadro).
@@ -48,7 +53,12 @@ class _SamsungTvWs(SamsungChannel):
         url = self._format_websocket_url(self.endpoint)
         sslopt = {"cert_reqs": ssl.CERT_NONE} if self._is_ssl_connection() else {}
         connection = websocket.create_connection(
-            url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade", **checked
+            url,
+            self.timeout,
+            SamsungSocket,
+            sslopt=sslopt,
+            connection="Connection: Upgrade",
+            **checked,
         )
         if self._abandoned:
             # Quem abria desistiu antes do aperto de mão: a conexão não pode ficar com a TV.
@@ -109,10 +119,11 @@ class _SamsungTvWs(SamsungChannel):
 
     def _take_notices(self, connection: websocket.WebSocket) -> None:
         """O que a TV já disse do teclado dela, sem esperar por mais."""
+        deadline = time.monotonic() + SAMSUNG_NOTICES_SECONDS
         connection.settimeout(SAMSUNG_TEXT_LOOK_SECONDS)
         try:
             for _ in range(PASSING_EVENTS_MAX):
-                data = connection.recv()
+                data = receive(connection, deadline)
                 self._note_event(samsung_helper.process_api_response(data))
         except websocket.WebSocketTimeoutException:
             pass

@@ -22,7 +22,7 @@ from samsungtvws.event import (
     MS_CHANNEL_UNAUTHORIZED,
 )
 
-from uniover_agent.adapters.tv_samsung_messages import SamsungMessages
+from uniover_agent.adapters.tv_samsung_messages import SamsungMessages, receive
 from uniover_agent.adapters.tv_samsung_pin import (
     SamsungCertificateMismatch,
     SamsungPin,
@@ -75,13 +75,15 @@ class SamsungChannel(SamsungMessages):
 
     def resume(self, seconds: float) -> None:
         """Segue esperando o aceite na conexão do aviso; volta com ela aberta ou levanta."""
-        connection, self._pending = self._pending, None
+        # `close()` acorda por `_opening` quem lê aqui.
+        self._opening, self._pending = self._pending, None
+        connection = self._opening
         if connection is None:
             raise SamsungAwaitingPermission
         deadline = time.monotonic() + seconds
         try:
             while True:
-                # Fatias curtas: `close()` vem de outra thread e não interrompe um `recv`.
+                # Fatias curtas: `close()` pode chegar entre um `recv` e outro.
                 remaining = deadline - time.monotonic()
                 if self._abandoned or remaining <= 0:
                     raise SamsungAwaitingPermission
@@ -93,6 +95,8 @@ class SamsungChannel(SamsungMessages):
         except BaseException:
             connection.close()
             raise
+        finally:
+            self._opening = None
         # A sessão segue nesta conexão: o tempo dela volta a ser o do controle, não o da fatia.
         connection.settimeout(self.timeout)
         self.connection = connection
@@ -120,7 +124,7 @@ class SamsungChannel(SamsungMessages):
                     raise SamsungAwaitingPermission
                 connection.settimeout(remaining)
             try:
-                data = connection.recv()
+                data = receive(connection, deadline)
             except websocket.WebSocketTimeoutException:
                 raise SamsungAwaitingPermission from None
             response = samsung_helper.process_api_response(data)

@@ -4,10 +4,14 @@ The TV mixes the answer to a request with notices nobody asked for (somebody els
 keyboard opened). `SamsungMessages` reads both from the same synchronous socket: it returns the
 answer and remembers what the notices said about the keyboard. The steps of opening the channel are
 in `tv_samsung_channel`; typing stays in `tv_samsung_ws`.
+
+Every channel of the TV reads through `SamsungSocket` and `receive`: a message has a most of bytes
+and must be whole before a deadline.
 """
 
+import socket
 import time
-from typing import Any
+from typing import Any, cast
 
 import websocket
 from samsungtvws import SamsungTVWS
@@ -39,6 +43,84 @@ PASSING_EVENTS = frozenset(
 )
 PASSING_EVENTS_MAX = 20
 SAMSUNG_TEXT_SLICE_SECONDS = 0.05
+# What the TV already said is on its way: reading all of it never takes longer than this.
+SAMSUNG_NOTICES_SECONDS = 1.0
+# The largest answers are an app icon in base64 and the app list, both well under 1 MiB.
+SAMSUNG_MESSAGE_MAX_BYTES = 4 * 1024 * 1024
+
+
+class _LimitedSocket:
+    """The socket of a `SamsungSocket`, which gives no byte past the limits of its owner."""
+
+    def __init__(self, sock: socket.socket, owner: SamsungSocket) -> None:
+        self._sock, self._owner = sock, owner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
+
+    def recv(self, size: int) -> bytes:
+        remaining = self._owner.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        if self._owner.bytes_left <= 0:
+            # The library closes the socket on this error: the rest of the message is never read.
+            raise websocket.WebSocketConnectionClosedException("mensagem grande demais")
+        step = self._sock.gettimeout()
+        self._sock.settimeout(remaining if step is None else min(step, remaining))
+        try:
+            data = self._sock.recv(min(size, self._owner.bytes_left))
+        finally:
+            self._sock.settimeout(step)
+        self._owner.bytes_left -= len(data)
+        return data
+
+
+class SamsungSocket(websocket.WebSocket):
+    """The library's WebSocket with limits, from the handshake to the goodbye.
+
+    Its own timeout starts again at every byte that arrives and it takes a message of any size.
+    """
+
+    # When the reading under way ends, however much has arrived; `receive` sets it.
+    deadline = 0.0
+    # Counted across readings: a message may take more than one to arrive whole.
+    bytes_left = SAMSUNG_MESSAGE_MAX_BYTES
+    _limited: _LimitedSocket | None = None
+
+    # The library assigns `sock` before the handshake, which therefore has the limits too.
+    @property
+    def sock(self) -> Any:
+        return self._limited
+
+    @sock.setter
+    def sock(self, sock: socket.socket | None) -> None:
+        self._limited = None if sock is None else _LimitedSocket(sock, self)
+        if sock is not None:
+            self.deadline = time.monotonic() + (sock.gettimeout() or 0)
+
+    def recv(self) -> str | bytes:
+        data = super().recv()
+        self.bytes_left = SAMSUNG_MESSAGE_MAX_BYTES
+        return data
+
+    def close(
+        self,
+        status: int = websocket.STATUS_NORMAL,
+        reason: str | bytes = b"",
+        timeout: float | None = 3,
+    ) -> None:
+        if self.readlock.locked():
+            # Another thread still reads: it is woken up, and there is no goodbye to wait for.
+            self.abort()  # type: ignore[no-untyped-call]
+        self.deadline = time.monotonic() + (timeout or 0)
+        super().close(status, reason, timeout)
+
+
+def receive(connection: websocket.WebSocket, deadline: float) -> str | bytes:
+    """The next message; `WebSocketTimeoutException` if it is not whole by `deadline`."""
+    # `open` makes every connection of the TV one of these.
+    cast(SamsungSocket, connection).deadline = deadline
+    return connection.recv()
 
 
 class SamsungMessages(SamsungTVWS):
@@ -88,8 +170,9 @@ class SamsungMessages(SamsungTVWS):
         """A próxima mensagem da TV que não é só um aviso de passagem."""
         assert self.connection is not None  # noqa: S101 - quem chama acabou de enviar por ela
         response: dict[str, Any] = {}
+        deadline = time.monotonic() + float(self.timeout or 0)
         for _ in range(PASSING_EVENTS_MAX):
-            response = samsung_helper.process_api_response(self.connection.recv())
+            response = samsung_helper.process_api_response(receive(self.connection, deadline))
             self._note_event(response)
             if response.get("event") not in PASSING_EVENTS:
                 break
@@ -104,7 +187,7 @@ class SamsungMessages(SamsungTVWS):
         try:
             for _ in range(PASSING_EVENTS_MAX + int(seconds / SAMSUNG_TEXT_SLICE_SECONDS)):
                 try:
-                    data = connection.recv()
+                    data = receive(connection, deadline + SAMSUNG_NOTICES_SECONDS)
                 except websocket.WebSocketTimeoutException:
                     if time.monotonic() >= deadline:
                         return

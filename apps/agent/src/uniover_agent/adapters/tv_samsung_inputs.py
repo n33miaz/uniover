@@ -32,6 +32,7 @@ from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_TIMEOUT_SECONDS,
     is_permission_failure,
 )
+from uniover_agent.adapters.tv_samsung_messages import receive
 from uniover_agent.adapters.tv_samsung_pin import SamsungCertificateMismatch, SamsungPin
 from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
 from uniover_agent.core.domain import TvState
@@ -144,7 +145,7 @@ class _InputsWs(_SamsungTvWs):
         while (remaining := deadline - time.monotonic()) > 0:
             connection.settimeout(remaining)
             try:
-                received = connection.recv()
+                received = receive(connection, deadline)
             except websocket.WebSocketTimeoutException:
                 return None
             if not received:
