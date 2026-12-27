@@ -16,7 +16,6 @@ import asyncio
 import contextlib
 import importlib
 import ipaddress
-import json
 import logging
 import re
 import socket
@@ -25,12 +24,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
-import httpx
-
 from uniover_agent.adapters import local_networks
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, LocalInterface, local_ipv4
-from uniover_agent.adapters.ssl_contexts import ssl_contexts
+from uniover_agent.adapters.tv_bounded_json import MAX_JSON_BYTES, get_json_bounded
 from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
 
@@ -38,17 +35,15 @@ if TYPE_CHECKING:
     from zeroconf import ServiceStateChange, Zeroconf
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
+# Imported from here by other modules.
+__all__ = ["MAX_JSON_BYTES", "get_json_bounded"]
+
 _log = logging.getLogger(__name__)
 
 SAMSUNG_REST_PORT = 8001
 ANDROID_REMOTE_PORT = 6466
 # Por endereço: o bastante numa rede doméstica e curto para a varredura caber em poucos segundos.
 CONNECT_TIMEOUT_SECONDS = 1.0
-HTTP_TIMEOUT_SECONDS = 2.0
-# O timeout do httpx vale por etapa: um aparelho que goteja bytes passaria dele. O prazo total e o
-# tamanho do corpo põem o teto da resposta de um endereço que pode ser de qualquer aparelho.
-HTTP_TOTAL_SECONDS = 4.0
-MAX_JSON_BYTES = 64 * 1024
 SCAN_DEADLINE_SECONDS = 8.0
 CONCURRENCY = 128
 MDNS_SERVICE_TYPE = "_androidtvremote2._tcp.local."
@@ -323,48 +318,6 @@ async def tcp_probe(host: str, port: int, wait: float = CONNECT_TIMEOUT_SECONDS)
 async def tcp_open(host: str, port: int, wait: float = CONNECT_TIMEOUT_SECONDS) -> bool:
     """Há alguém ouvindo nesta porta? Abre e fecha na hora."""
     return await tcp_probe(host, port, wait) is PortState.OPEN
-
-
-async def get_json_bounded(
-    url: str,
-    *,
-    step_seconds: float = HTTP_TIMEOUT_SECONDS,
-    total_seconds: float = HTTP_TOTAL_SECONDS,
-    max_bytes: int = MAX_JSON_BYTES,
-    require_ok: bool = False,
-) -> dict[str, Any] | None:
-    """GET que devolve um objeto JSON, com prazo total e corpo limitado; qualquer falha é `None`.
-
-    O corpo é lido aos poucos e a leitura para ao passar de `max_bytes`: um aparelho que não é a TV
-    não pode fazer o agente guardar uma resposta enorme nem ficar esperando por ela."""
-    try:
-        async with asyncio.timeout(total_seconds):
-            async with (
-                httpx.AsyncClient(
-                    timeout=step_seconds,
-                    verify=await ssl_contexts.verified(),
-                    trust_env=False,  # rede local: o proxy do PC não chega à TV
-                ) as client,
-                # Sem compressão: `aiter_bytes` descomprime cada pedaço inteiro antes de entregá-lo,
-                # então o limite de `max_bytes` só valeria depois de a memória ser gasta.
-                client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response,
-            ):
-                if require_ok:
-                    response.raise_for_status()
-                if response.headers.get("Content-Encoding", "identity").strip().lower() not in {
-                    "",
-                    "identity",
-                }:
-                    return None
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body += chunk
-                    if len(body) > max_bytes:
-                        return None
-            data = json.loads(bytes(body))
-    except httpx.HTTPError, ValueError, TypeError, TimeoutError:
-        return None
-    return data if isinstance(data, dict) else None
 
 
 async def http_json(url: str) -> dict[str, Any] | None:
