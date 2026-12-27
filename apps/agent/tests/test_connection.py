@@ -22,15 +22,14 @@ from uniover_agent.core import (
 from uniover_agent.core.connection import (
     APPLICATION_KEEPALIVE_SECONDS,
     DUPLICATE_WINDOW_SECONDS,
-    LONG_OUTAGE_SECONDS,
     NETWORK_WAKE_MIN_SECONDS,
-    OUTAGE_SUMMARY_SECONDS,
     RECANDIDACY_LIMIT,
     RECENT_CONNECTION_SECONDS,
     STOP_CREDENTIAL_REJECTED,
     STOP_DUPLICATE,
     STOP_HANDOVER,
 )
+from uniover_agent.core.connection_outage import LONG_OUTAGE_SECONDS, OUTAGE_SUMMARY_SECONDS
 from uniover_agent.core.diagnostics import DiagnosticsRecorder
 from uniover_agent.ports import (
     ConnectionReplaced,

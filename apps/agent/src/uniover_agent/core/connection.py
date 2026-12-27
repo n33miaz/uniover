@@ -5,9 +5,10 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Final
 
+from uniover_agent.core.connection_outage import OutageLog
 from uniover_agent.core.diagnostics import DiagnosticsRecorder, describe_exception
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.link_swap import (
@@ -84,28 +85,10 @@ STOP_HANDOVER_UNSUPPORTED: Final = "handover_unsupported"
 # vaga): volta a valer a espera de sempre.
 RECANDIDACY_LIMIT: Final = 5
 RECANDIDACY_WINDOW_SECONDS: Final = 60.0
-# Numa queda, a primeira falha vai ao registro; as repetidas viram um resumo de tempos em tempos,
-# para não empurrar para fora do arquivo rotativo o histórico que explica a falha.
-OUTAGE_SUMMARY_SECONDS: Final = 5 * 60.0
-# A partir desta duração, a volta da conexão também gera uma ocorrência de diagnóstico.
-LONG_OUTAGE_SECONDS: Final = 5 * 60.0
 
 
 class NetworkMoved(TransportError):  # noqa: N818 - lê-se como fato, não como erro genérico
     """A rede do PC mudou e o canal (aberto ou abrindo) ficou na rota velha: reconecta logo."""
-
-
-@dataclass(slots=True)
-class _Outage:
-    """Uma queda em curso: da primeira falha até o próximo `hello` enviado."""
-
-    started: float
-    reported_at: float
-    last_status: str
-    # Tentativas de conectar sem sucesso (a perda de uma conexão que estava de pé não conta).
-    attempts: int
-    # Falhas inesperadas cuja pilha já foi ao registro nesta queda.
-    traced: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +199,7 @@ class ConnectionSupervisor:
         rota é a do sistema.
 
         `recorder` recebe uma ocorrência quando a conexão volta de uma queda longa (ver
-        `LONG_OUTAGE_SECONDS`), com a duração e o último status."""
+        `connection_outage.LONG_OUTAGE_SECONDS`), com a duração e o último status."""
         self._transport = transport
         self._process = process_message
         self._envelopes = envelopes
@@ -290,8 +273,7 @@ class ConnectionSupervisor:
         self._network_watcher: NetworkChangeWatcher | None = None
         self._liveness = liveness
         self._last_network_abort: float | None = None
-        self._recorder = recorder
-        self._outage: _Outage | None = None
+        self._outage = OutageLog(clock, recorder)
         # A sessão atual (ou a última) chegou a enviar o `hello`.
         self._established = False
         # A última sessão durou o bastante para a primeira volta não esperar.
@@ -640,7 +622,7 @@ class ConnectionSupervisor:
                 # Só o tipo e o lugar: a mensagem de uma falha imprevista não vai ao diagnóstico.
                 status = describe_exception(exc)
                 level = self._note_loss(status)
-                if self._first_trace(status):
+                if self._outage.first_trace(status):
                     _log.exception("falha inesperada na conexão; reconectando")
                 else:
                     _log.debug("falha inesperada repetida: %s", status)
@@ -708,51 +690,7 @@ class ConnectionSupervisor:
         return RECENT_CONNECTION_CAP_SECONDS
 
     def _note_loss(self, status: str) -> int:
-        """Conta a falha na queda em curso (ou abre uma) e devolve o nível do registro dela:
-        `INFO` na primeira; `DEBUG` nas repetidas, que aparecem no resumo periódico."""
-        now = self._clock.monotonic()
-        outage = self._outage
-        if outage is None:
-            self._outage = _Outage(now, now, status, attempts=0 if self._established else 1)
-            return logging.INFO
-        outage.attempts += 1
-        outage.last_status = status
-        if now - outage.reported_at >= OUTAGE_SUMMARY_SECONDS:
-            outage.reported_at = now
-            _log.info(
-                "ainda sem conexão há %.0f s (tentativas sem sucesso: %d; último status: %s)",
-                now - outage.started,
-                outage.attempts,
-                status,
-            )
-        return logging.DEBUG
-
-    def _first_trace(self, status: str) -> bool:
-        """A pilha de cada falha inesperada diferente vai ao registro uma vez por queda."""
-        outage = self._outage
-        if outage is None:
-            return True
-        if status in outage.traced:
-            return False
-        outage.traced.add(status)
-        return True
-
-    def _note_recovery(self) -> None:
-        """Fecha a queda em curso, se houver: registra a duração e, se foi longa, o diagnóstico."""
-        outage = self._outage
-        if outage is None:
-            return
-        self._outage = None
-        seconds = self._clock.monotonic() - outage.started
-        summary = (
-            f"conexão restabelecida após {seconds:.0f} s de queda (tentativas sem sucesso: "
-            f"{outage.attempts}; último status: {outage.last_status})"
-        )
-        _log.info("%s", summary)
-        if seconds >= LONG_OUTAGE_SECONDS and self._recorder is not None:
-            self._recorder.record(
-                "connection.outage_recovered", "warn", summary, component="connection"
-            )
+        return self._outage.note_loss(status, established=self._established)
 
     async def _note_failure(self, exc: BaseException, *, unexpected: bool) -> None:
         if self._hello_done or self._on_startup_failure is None:
@@ -845,8 +783,8 @@ class ConnectionSupervisor:
         """O começo de uma sessão com o canal aberto. `announce`: o `hello` ainda não foi enviado
         (numa troca de conexão, a candidata já o enviou)."""
         if announce:
-            # Numa queda, quem avisa a volta é `_note_recovery`, depois do `hello`.
-            _log.log(logging.INFO if self._outage is None else logging.DEBUG, "conectado")
+            # Numa queda, quem avisa a volta é `OutageLog.note_recovery`, depois do `hello`.
+            _log.log(logging.DEBUG if self._outage.active else logging.INFO, "conectado")
             # Antes do envio: o que mudar enquanto ele não devolve já não cabe neste `hello`, e
             # `hello_now` precisa mandar outro, atrás dele. Se o envio falha, `_session` a fecha.
             self._in_session = True
@@ -857,7 +795,7 @@ class ConnectionSupervisor:
         self._hello_done = True
         self._in_session = True
         self._established = True
-        self._note_recovery()
+        self._outage.note_recovery()
         if self._on_connected is not None:
             await self._bounded(
                 self._on_connected(),
