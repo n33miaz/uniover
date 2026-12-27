@@ -77,6 +77,13 @@ describe('VideoInboxPage', () => {
     return { harness, el };
   }
 
+  function submitLink(el: HTMLElement, value: string): void {
+    const input = el.querySelector<HTMLInputElement>('.add-input')!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('.add-form')!.requestSubmit();
+  }
+
   function press(harness: RouterTestingHarness, el: HTMLElement, selector: string): void {
     el.querySelector<HTMLButtonElement>(selector)!.click();
     harness.detectChanges();
@@ -547,6 +554,77 @@ describe('VideoInboxPage', () => {
     );
   });
 
+  it('keeps the typed link and allows another try when it cannot be saved', async () => {
+    const { harness, el } = await open();
+    vi.spyOn(inboxService, 'add').mockRejectedValueOnce(new Error('disk full'));
+    submitLink(el, 'https://youtu.be/a');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice.bad')?.textContent).toContain(
+        'Não foi possível salvar o link',
+      );
+      expect(el.querySelector<HTMLInputElement>('.add-input')!.disabled).toBe(false);
+    });
+    expect(el.querySelector<HTMLInputElement>('.add-input')!.value).toBe('https://youtu.be/a');
+    expect(await inboxService.list()).toEqual([]);
+  });
+
+  it('keeps the links on the screen and says so when reading them again fails', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    vi.spyOn(inboxService, 'list').mockRejectedValueOnce(new Error('blocked'));
+    submitLink(el, 'https://youtu.be/b');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice.bad')?.textContent).toContain(
+        'Não foi possível carregar os links salvos',
+      );
+    });
+    expect(el.querySelector('.load-failed')).toBeNull();
+    expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+  });
+
+  it.each(['saved', 'failed'])(
+    'shows nothing to the next account when a link of the previous one is %s late',
+    async (outcome) => {
+      const { harness, el } = await open();
+      let settle!: () => void;
+      const capture = vi.spyOn(inboxService, 'captureShare').mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === 'saved'
+                ? resolve({ triage: 'pending' } as TriagedVideoInboxItem)
+                : reject(new Error('disk full'));
+          }),
+      );
+      submitLink(el, 'https://youtu.be/previous');
+      await vi.waitFor(() => expect(capture).toHaveBeenCalled());
+
+      session.setUser({ ...user, id: 'next-account' });
+      harness.detectChanges();
+      const input = el.querySelector<HTMLInputElement>('.add-input')!;
+      input.value = 'https://youtu.be/next';
+      input.dispatchEvent(new Event('input'));
+      settle();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+
+      expect(el.querySelector('.notice')).toBeNull();
+      expect(input.value).toBe('https://youtu.be/next');
+    },
+  );
+
+  it('reads nothing and accepts no link from an account without access', async () => {
+    session.setUser({ ...user, role: 'guest' });
+    const list = vi.spyOn(inboxService, 'list');
+    const { el } = await open('/videos?url=https://youtu.be/a');
+    expect(list).not.toHaveBeenCalled();
+    expect(saveButton(el)).toBeNull();
+    expect(el.querySelector<HTMLInputElement>('.add-input')!.disabled).toBe(true);
+    expect(el.querySelector<HTMLInputElement>('.import-btn input')!.disabled).toBe(true);
+  });
+
   it('retains a tombstone after discarding an item', async () => {
     await inboxService.add({
       id: 'item-del',
@@ -670,6 +748,24 @@ describe('VideoInboxPage', () => {
     expect(cards()[0].dataset['id']).toBe('a');
   });
 
+  it('keeps the focus on the first card and ignores a repeated decision key', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { el } = await open();
+    const update = vi.spyOn(inboxService, 'updateTriage');
+    const card = el.querySelector<HTMLElement>('.item-card')!;
+    card.focus();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+    expect(document.activeElement).toBe(card);
+    const held = new KeyboardEvent('keydown', {
+      key: 'l',
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    expect(card.dispatchEvent(held)).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('shows the stored decision again when saving it fails', async () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     const { harness, el } = await open();
@@ -719,6 +815,22 @@ describe('VideoInboxPage', () => {
       expect(clips.value).toBe(stored);
       expect(clips.value).not.toBe('1-5');
     });
+  });
+
+  it('refuses clips that are not ranges and keeps the stored ones', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    await inboxService.updateTriage('a', () => ({ clips: [{ start: 2, end: 8 }] }));
+    const { harness, el } = await open();
+    press(harness, el, '.btn-more');
+    const update = vi.spyOn(inboxService, 'updateTriage');
+    const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
+    clips.value = '8-2';
+    clips.dispatchEvent(new Event('change'));
+    expect(clips.validationMessage).toContain('Informe intervalos em segundos');
+    expect(clips.value).toBe('8-2');
+    expect(update).not.toHaveBeenCalled();
+    clips.dispatchEvent(new Event('input'));
+    expect(clips.validity.valid).toBe(true);
   });
 
   it('previews an Instagram link with the embed badge and stores a marked clip', async () => {
@@ -792,6 +904,56 @@ describe('VideoInboxPage', () => {
     await vi.waitFor(() => {
       harness.detectChanges();
       expect(el.querySelector('.notice')).not.toBeNull();
+    });
+  });
+
+  describe('restore of the decisions', () => {
+    async function restore(text: string) {
+      await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+      const page = await open();
+      press(page.harness, page.el, '.btn-filters');
+      page.el.querySelector<HTMLTextAreaElement>('.backup textarea')!.value = text;
+      [...page.el.querySelectorAll<HTMLButtonElement>('.backup button')]
+        .find((button) => button.textContent?.includes('Restaurar Decisões'))!
+        .click();
+      return page;
+    }
+
+    it('applies a copied text to the list and counts the unknown codes', async () => {
+      const { harness, el } = await restore(
+        'TRANSCREVER (2): https://www.youtube.com/watch?v=a, unknown',
+      );
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.ok')?.textContent).toContain(
+          '1 decisões restauradas. 1 códigos sem correspondência.',
+        );
+        expect(
+          el.querySelector<HTMLSelectElement>('select[aria-label^="Decisão do item"]')!.value,
+        ).toBe('transcribe');
+      });
+    });
+
+    it('refuses a text that is not a copy of the decisions', async () => {
+      const { harness, el } = await restore('lista de compras');
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.bad')?.textContent).toContain(
+          'Cole um texto de decisões copiado antes.',
+        );
+      });
+      expect(await inboxService.list()).toMatchObject([{ id: 'a', triage: 'pending' }]);
+    });
+
+    it('says the decisions could not be restored when the device refuses the write', async () => {
+      vi.spyOn(inboxService, 'restoreTriage').mockRejectedValueOnce(new Error('disk full'));
+      const { harness, el } = await restore('TRANSCREVER (1): https://www.youtube.com/watch?v=a');
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.bad')?.textContent).toContain(
+          'Não foi possível restaurar as decisões.',
+        );
+      });
     });
   });
 
@@ -1045,6 +1207,40 @@ describe('VideoInboxPage', () => {
         expect(el.querySelector('.notice')?.textContent).toContain(message);
       });
       expect(await inboxService.list()).toHaveLength(0);
+    });
+
+    it('explains when the only ZIP has no messages', async () => {
+      const { harness, el } = await open();
+      const mediaOnly = await buildZip([{ name: 'media/photo.jpg', content: 'x' }]);
+      chooseFile(el, new File([mediaOnly], 'instagram-export.zip'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.bad')?.textContent).toContain('O ZIP não tem mensagens.');
+      });
+    });
+
+    it('allows another import after the links could not be saved', async () => {
+      const { harness, el } = await open();
+      vi.spyOn(inboxService, 'importLinks').mockRejectedValueOnce(new Error('disk full'));
+      chooseFile(el, new File([instagramLinksFixture([REEL_A])], 'links.json'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.bad')?.textContent).toContain(
+          'Não foi possível importar os links.',
+        );
+        expect(el.querySelector('.import-btn--busy')).toBeNull();
+      });
+    });
+
+    it('counts the refused links of an import apart from the saved ones', async () => {
+      const { harness, el } = await open();
+      const refused = { ...POST_B, url: 'javascript:void(0)' };
+      chooseFile(el, new File([instagramLinksFixture([REEL_A, refused])], 'links.json'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice.ok')?.textContent).toContain('1 links recusados.');
+        expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+      });
     });
 
     it('explains when the file is not an export links list', async () => {
