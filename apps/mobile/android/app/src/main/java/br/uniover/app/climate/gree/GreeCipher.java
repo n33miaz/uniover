@@ -12,7 +12,10 @@ import org.json.JSONObject;
 
 /**
  * The two encryptions of the protocol. Both start with a key that every unit shares, and then use the one the unit gives. The
- * unit chooses the algorithm and the fixed nonce: they are its protocol, and nothing else in the app uses them.
+ * unit chooses the algorithm. The nonce of GCM is a constant of its firmware: a message does not carry it, so a unit does not
+ * open one made with another nonce. Nothing else in the app uses them.
+ *
+ * @see <a href="https://github.com/cmroche/greeclimate/blob/master/greeclimate/cipher.py">A public source of the protocol</a>
  */
 enum GreeCipher {
     ECB("AES/ECB/PKCS5Padding", "a3K8Bx%2r8Y7#xDh"),
@@ -46,14 +49,17 @@ enum GreeCipher {
         return message.has("tag") ? GCM : ECB;
     }
 
-    /** {@code null} when the message does not open with this key. */
-    static JSONObject open(JSONObject message, String key) {
+    /** {@code null} when the message does not open with this encryption and this key. */
+    JSONObject open(JSONObject message, String key) {
+        if (of(message) != this) {
+            return null;
+        }
         try {
             byte[] pack = Base64.getDecoder().decode(message.getString("pack"));
             byte[] tag = Base64.getDecoder().decode(message.optString("tag"));
             byte[] sealed = Arrays.copyOf(pack, pack.length + tag.length);
             System.arraycopy(tag, 0, sealed, pack.length, tag.length);
-            return new JSONObject(new String(of(message).run(Cipher.DECRYPT_MODE, key, sealed), StandardCharsets.UTF_8));
+            return new JSONObject(new String(run(Cipher.DECRYPT_MODE, key, sealed), StandardCharsets.UTF_8));
         } catch (JSONException | GeneralSecurityException | IllegalArgumentException e) {
             return null;
         }

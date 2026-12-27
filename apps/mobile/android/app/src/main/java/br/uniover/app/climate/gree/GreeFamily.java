@@ -14,12 +14,12 @@ import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -60,11 +60,14 @@ public final class GreeFamily implements ClimateFamily {
     }
 
     private final NetworkAccess network;
+    private final Predicate<InetAddress> home;
     private final AddressRules.Check rule;
     private final ClimateLimits limits;
 
-    public GreeFamily(NetworkAccess network, AddressRules.Check rule, ClimateLimits limits) {
+    /** {@code home} decides on which networks, by the address of the phone there, a search may be sent. */
+    public GreeFamily(NetworkAccess network, Predicate<InetAddress> home, AddressRules.Check rule, ClimateLimits limits) {
         this.network = network;
+        this.home = home;
         this.rule = rule;
         this.limits = limits;
     }
@@ -79,7 +82,7 @@ public final class GreeFamily implements ClimateFamily {
     @Override
     public void search(Search search) throws TvError {
         LocalNetwork now = network.current();
-        if (now == null) {
+        if (now == null || !home.test(now.address())) {
             throw new TvError(TvError.NO_NETWORK);
         }
         UdpQuestion.ask(network, now.broadcast(), limits.greePort, SCAN, limits.searchMs, (from, text) -> {
@@ -91,7 +94,8 @@ public final class GreeFamily implements ClimateFamily {
 
     /** What a unit says of itself; {@code null} when the message is another one. */
     private static JSONObject device(JSONObject message) {
-        JSONObject device = GreeCipher.open(message, GreeCipher.of(message).shared);
+        GreeCipher cipher = GreeCipher.of(message);
+        JSONObject device = cipher.open(message, cipher.shared);
         return device != null && "dev".equals(device.optString("t")) && MAC.matcher(device.optString("mac")).matches()
             ? device
             : null;
@@ -140,9 +144,9 @@ public final class GreeFamily implements ClimateFamily {
     private String key(InetAddress address, String mac, GreeCipher cipher) throws TvError {
         JSONObject question = json("t", "bind", "mac", mac, "uid", 0);
         return ask(address, message(cipher, cipher.shared, mac, 1, question), message -> {
-            JSONObject answer = answer(message, cipher.shared, "bindok", mac);
+            JSONObject answer = answer(message, cipher, cipher.shared, "bindok", mac);
             String key = answer == null ? "" : answer.optString("key");
-            return key.getBytes(StandardCharsets.UTF_8).length == KEY_BYTES ? key : null;
+            return key.length() == KEY_BYTES && key.chars().allMatch(c -> c < 128) ? key : null;
         });
     }
 
@@ -281,9 +285,10 @@ public final class GreeFamily implements ClimateFamily {
     /** With the key of the unit, in both directions. */
     private <T> T ask(PairedTv unit, InetAddress address, JSONObject question, String kind, Reader<T> reader) throws TvError {
         String key = unit.data().get(KEY);
-        String text = message(GreeCipher.valueOf(unit.data().get(CIPHER)), key, unit.mac(), 0, question);
+        GreeCipher cipher = GreeCipher.valueOf(unit.data().get(CIPHER));
+        String text = message(cipher, key, unit.mac(), 0, question);
         return ask(address, text, message -> {
-            JSONObject answer = answer(message, key, kind, unit.mac());
+            JSONObject answer = answer(message, cipher, key, kind, unit.mac());
             return answer == null ? null : reader.read(answer);
         });
     }
@@ -304,8 +309,8 @@ public final class GreeFamily implements ClimateFamily {
     }
 
     /** The content of an answer of this kind, from this unit; {@code null} for any other message. */
-    private static JSONObject answer(JSONObject message, String key, String kind, String mac) {
-        JSONObject answer = GreeCipher.open(message, key);
+    private static JSONObject answer(JSONObject message, GreeCipher cipher, String key, String kind, String mac) {
+        JSONObject answer = cipher.open(message, key);
         return answer != null && kind.equals(answer.optString("t")) && mac.equalsIgnoreCase(answer.optString("mac", mac))
             ? answer
             : null;

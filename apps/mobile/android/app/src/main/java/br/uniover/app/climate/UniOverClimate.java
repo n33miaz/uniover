@@ -63,7 +63,7 @@ public class UniOverClimate extends Plugin {
             ClimateLimits limits = new ClimateLimits();
             AndroidNetwork network = new AndroidNetwork(context);
             return new ClimateUnits(
-                new GreeFamily(network, address -> AddressRules.allows(address, network.current()), limits),
+                new GreeFamily(network, GreeSetup.PRIVATE, address -> AddressRules.allows(address, network.current()), limits),
                 new GreeSetup(new AndroidUnitNetwork(context), GreeSetup.PRIVATE, limits),
                 new PairedTvs(new File(context.getNoBackupFilesDir(), "climate"), new KeystoreVault()),
                 network,
@@ -197,16 +197,25 @@ public class UniOverClimate extends Plugin {
         Boolean power = call.getBoolean("power");
         String mode = call.getString("mode");
         String fan = call.getString("fan");
+        Integer target = call.getInt("target");
         if (
             power == null ||
+            isOfAnotherType(call, "mode", mode) ||
+            isOfAnotherType(call, "target", target) ||
+            isOfAnotherType(call, "fan", fan) ||
             (mode != null && !ClimateState.MODES.contains(mode)) ||
             (fan != null && !ClimateState.FANS.contains(fan))
         ) {
             reject(call, TvError.INVALID);
             return;
         }
-        ClimateState wanted = new ClimateState(power, mode, call.getInt("target"), null, fan);
+        ClimateState wanted = new ClimateState(power, mode, target, null, fan);
         answer(call, units.apply(call.getString("id"), wanted), UniOverClimate::shape);
+    }
+
+    /** Capacitor reads a value of another type as {@code null}, the same as one that did not come. */
+    private static boolean isOfAnotherType(PluginCall call, String name, Object read) {
+        return read == null && !call.getData().isNull(name);
     }
 
     /** Only the hash of what tells this unit from the others in {@code account}: the same on every phone of the account. */

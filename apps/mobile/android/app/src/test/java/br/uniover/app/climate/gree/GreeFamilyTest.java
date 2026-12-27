@@ -11,6 +11,7 @@ import br.uniover.app.climate.ClimateLimits;
 import br.uniover.app.climate.ClimateState;
 import br.uniover.app.climate.ClimateState.Reading;
 import br.uniover.app.climate.FakeAccess;
+import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
 import java.net.InetAddress;
@@ -54,7 +55,7 @@ public class GreeFamilyTest {
         }
         gree = next;
         limits.greePort = gree.port();
-        family = new GreeFamily(network, InetAddress::isLoopbackAddress, limits);
+        family = new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits);
     }
 
     private List<String> search() throws TvError {
@@ -77,9 +78,18 @@ public class GreeFamilyTest {
 
     @Test
     public void aSearchIgnoresAnAddressOutsideTheRule() throws Exception {
-        family = new GreeFamily(network, address -> !address.equals(loopback), limits);
+        family = new GreeFamily(network, InetAddress::isLoopbackAddress, address -> !address.equals(loopback), limits);
         assertTrue(search().isEmpty());
         network.network = null;
+        refuses(TvError.NO_NETWORK, this::search);
+    }
+
+    @Test
+    public void aSearchOutsideAPrivateNetworkSendsNothing() throws Exception {
+        family = new GreeFamily(network, GreeSetup.PRIVATE, InetAddress::isLoopbackAddress, limits);
+        refuses(TvError.NO_NETWORK, this::search);
+        assertTrue(gree.asked.isEmpty());
+        network.network = new LocalNetwork(InetAddress.getByName("100.64.0.2"), 24, List.of());
         refuses(TvError.NO_NETWORK, this::search);
     }
 
@@ -113,6 +123,14 @@ public class GreeFamilyTest {
         refuses(ClimateCodes.CLOUD_ONLY, () -> family.connect(loopback));
         gree.silent.add("scan");
         refuses(TvError.UNREACHABLE, () -> family.connect(loopback));
+    }
+
+    @Test
+    public void aKeyThatIsNotSixteenAsciiCharactersIsNoKey() {
+        for (String key : new String[] { "12345678901234é", "123456789012345é", "123456789012345" }) {
+            gree.key = key;
+            refuses(ClimateCodes.CLOUD_ONLY, () -> family.connect(loopback));
+        }
     }
 
     @Test
@@ -247,7 +265,7 @@ public class GreeFamilyTest {
     public void asksNothingOfAnAddressOutsideTheRule() throws Exception {
         PairedTv unit = family.connect(loopback);
         gree.asked.clear();
-        family = new GreeFamily(network, address -> false, limits);
+        family = new GreeFamily(network, InetAddress::isLoopbackAddress, address -> false, limits);
         refuses(TvError.UNREACHABLE, () -> family.connect(loopback));
         refuses(TvError.UNREACHABLE, () -> family.read(unit));
         refuses(TvError.UNREACHABLE, () -> family.apply(unit, WANTED));

@@ -72,6 +72,7 @@ test('the manifest asks for the network, the vibration, the TV timer and the res
       'INTERNET',
       'ACCESS_LOCAL_NETWORK',
       'ACCESS_NETWORK_STATE',
+      'CHANGE_NETWORK_STATE',
       'CHANGE_WIFI_MULTICAST_STATE',
       'VIBRATE',
       'SCHEDULE_EXACT_ALARM',

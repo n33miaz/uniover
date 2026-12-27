@@ -89,7 +89,7 @@ public class UniOverClimateTest {
             @Override
             public ClimateUnits units(Context context) {
                 return new ClimateUnits(
-                    new GreeFamily(network, InetAddress::isLoopbackAddress, limits),
+                    new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits),
                     new GreeSetup(network, InetAddress::isLoopbackAddress, limits),
                     new PairedTvs(new File(folder.getRoot(), "climate"), new MemoryVault()),
                     network,
@@ -184,6 +184,21 @@ public class UniOverClimateTest {
         JSObject hash = call(plugin::accountHash, "accountHash", "id", id, "account", "u-1").done();
         assertEquals(1, hash.length());
         assertEquals("ok", call(plugin::forget, "forget", "id", id).outcome());
+    }
+
+    @Test
+    public void refusesASettingOfAnotherTypeBeforeAskingTheUnit() throws Exception {
+        String id = connected();
+        for (String column : new String[] { "Mod", "SetTem", "WdSpd" }) {
+            gree.columns.remove(column);
+        }
+        gree.asked.clear();
+        assertEquals(TvError.INVALID, apply(id, true, 1, null, null).outcome());
+        assertEquals(TvError.INVALID, apply(id, true, null, "22", null).outcome());
+        assertEquals(TvError.INVALID, apply(id, true, null, 22.5, null).outcome());
+        assertEquals(TvError.INVALID, apply(id, true, null, null, 123).outcome());
+        assertTrue(gree.asked.isEmpty());
+        assertEquals("null is a setting the unit does not have", "ok", apply(id, true, null, JSONObject.NULL, null).outcome());
     }
 
     @Test
