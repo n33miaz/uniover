@@ -10,6 +10,7 @@ import { withOrder } from './tv-order';
 import { ReadWatch } from './tv-read-watch';
 import { TvSelection } from './tv-selection';
 import type { TvStoreFailures } from './tv-store-failures';
+import { TvStoreShortcutsOrder } from './tv-store-shortcuts-order';
 import type { TvShortcut } from './tv-types';
 
 /**
@@ -81,14 +82,14 @@ export class TvStoreShortcuts {
     () => this.config.readTimeoutMs,
     () => this.host.waking(),
   );
-  /** The last list the server confirmed, kept while a new order is not confirmed (the list goes back to it if refused). */
-  private reorderBase: TvShortcut[] | null = null;
-  /** The newest order asked and not sent yet: taps in a row become one request, always with the last order. */
-  private reorderWanted: string[] | null = null;
-  /** The request in progress; whoever asks for another order meanwhile joins it. */
-  private reorderRun: Promise<boolean> | null = null;
-  /** The list that came from the server during the request: applied right away, the screen would blink back one step. */
-  private held: TvShortcut[] | null = null;
+  /** The order being sent; only the lists it settles on come back here. */
+  private readonly order = new TvStoreShortcutsOrder({
+    begin: () => this.host.begin(),
+    live: (epoch) => this.host.live(epoch),
+    apply: (list) => this.apply(list),
+    resync: () => void this.resync(),
+    reorderFailed: (error, ids) => this.host.reorderFailed(error, ids),
+  });
 
   constructor(private readonly host: TvStoreShortcutsHost) {}
 
@@ -122,10 +123,7 @@ export class TvStoreShortcuts {
   /** A list from the server (stream or reading): while an order is being sent it waits its turn. */
   receive(list: TvShortcut[]): void {
     this.watch.done();
-    if (this.reorderRun) {
-      this.held = list;
-      return;
-    }
+    if (this.order.hold(list)) return;
     this.apply(list);
   }
 
@@ -134,10 +132,7 @@ export class TvStoreShortcuts {
     this._list.set(null);
     this.watch.stop();
     this.watch.timedOut.set(false);
-    this.reorderBase = null;
-    this.reorderWanted = null;
-    this.reorderRun = null;
-    this.held = null;
+    this.order.forget();
   }
 
   /**
@@ -280,54 +275,7 @@ export class TvStoreShortcuts {
     const current = this._list();
     const next = current ? withOrder(current, ids) : null;
     if (!current || !next) return false;
-
-    this.reorderBase ??= current;
-    this.reorderWanted = [...ids];
-    this.apply(next);
-    this.reorderRun ??= this.runReorder();
-    return this.reorderRun;
-  }
-
-  private async runReorder(): Promise<boolean> {
-    const epoch = this.host.begin();
-    const done = this.slow.begin('tv');
-    let sent: readonly string[] = [];
-    try {
-      while (this.reorderWanted) {
-        const ids = this.reorderWanted;
-        sent = ids;
-        this.reorderWanted = null;
-        const confirmedNow = await this.api.reorderShortcuts(ids);
-        // The TV changed meanwhile: the confirmed order is of the other one, and `forget` already cleared this state.
-        if (!this.host.live(epoch)) return false;
-        this.reorderBase = confirmedNow;
-      }
-      // All confirmed: the list the server returned (renumbered by it) is the one that counts. Nothing is awaited from here
-      // to the end, so no new request gets in between.
-      const confirmed = this.reorderBase;
-      const held = this.held;
-      this.reorderBase = null;
-      this.held = null;
-      if (confirmed) this.apply(confirmed);
-      // What came during the request only matters if it differs from what was just confirmed (another change, by the agent
-      // or by the owner, crossed with it): then the right list is read again.
-      if (confirmed && held && !sameShortcuts(held, confirmed)) void this.resync();
-      return true;
-    } catch (error) {
-      if (!this.host.live(epoch)) return false;
-      const base = this.reorderBase;
-      this.reorderBase = null;
-      this.reorderWanted = null;
-      this.held = null;
-      if (base) this.apply(base);
-      this.host.reorderFailed(error, sent);
-      void this.resync();
-      return false;
-    } finally {
-      done();
-      // After a change of TV `reorderRun` is of another run (or of none): only the run of the current TV clears it.
-      if (this.host.live(epoch)) this.reorderRun = null;
-    }
+    return this.order.send(current, next, ids);
   }
 
   private async resync(): Promise<void> {
@@ -365,23 +313,4 @@ export class TvStoreShortcuts {
         : { ...item, iconDataUri: known.iconDataUri };
     });
   }
-}
-
-/** Both lists say the same, shortcut by shortcut and in the same order. */
-function sameShortcuts(a: readonly TvShortcut[], b: readonly TvShortcut[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((item, index) => {
-      const other = b[index];
-      return (
-        item.id === other.id &&
-        item.position === other.position &&
-        item.enabled === other.enabled &&
-        item.installed === other.installed &&
-        item.customLabel === other.customLabel &&
-        item.tvLabel === other.tvLabel &&
-        item.iconDataUri === other.iconDataUri
-      );
-    })
-  );
 }
