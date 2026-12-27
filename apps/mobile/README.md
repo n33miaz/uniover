@@ -108,7 +108,7 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
 |---|---|---|---|
 | Android TV and Google TV (`android`), Remote v2 | TCP 6466 (remote), 6467 (pairing) | The person types the 6-character code of the TV (`code`) | `key`, `text`, `launch` (links), `powerOff`, `wake`; more with ADB |
 | Samsung with Tizen (`samsung`) | TCP 8002 (remote), 8001 (information, power, apps), 9197 (volume, the usual port); UDP 1900 (finds the volume service) | The person chooses "Allow" on the TV (`allow`) | `key`, `text`, `launch` (apps), `apps`, `powerOff`, `wake` |
-| Roku (`roku`), External Control Protocol | TCP 8060 | Nothing to accept (`none`) | `key`, `text`, `launch` (apps), `apps` |
+| Roku (`roku`), External Control Protocol | TCP 8060 | Nothing to accept (`none`) | `key`, `text`, `launch` (apps), `apps`, `wake` |
 
 - **Search.** Each family tries its port on the /24 around the phone; Android TV is also found by the
   `_androidtvremote2._tcp` service. Samsung and Roku are listed only after they say what they are.

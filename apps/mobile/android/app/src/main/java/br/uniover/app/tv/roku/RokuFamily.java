@@ -57,7 +57,7 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public Set<Feature> features() {
-        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS);
+        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS, Feature.WAKE);
     }
 
     @Override
@@ -94,7 +94,8 @@ public final class RokuFamily implements TvFamily {
         if (info.serial() == null) {
             throw new TvError(TvError.FAILED);
         }
-        PairedTv tv = new PairedTv(null, ID, info.name(), address.getHostAddress(), null, Map.of(SERIAL, info.serial()));
+        Map<String, String> data = Map.of(SERIAL, info.serial());
+        PairedTv tv = new PairedTv(null, ID, info.name(), address.getHostAddress(), info.mac(), data);
         return new TvPairing() {
             @Override
             public Method method() {
@@ -139,7 +140,9 @@ public final class RokuFamily implements TvFamily {
         explained.remove(tv.id());
         RokuText text = texts.computeIfAbsent(tv.id(), id -> new RokuText(limits.textIdleMs, System::currentTimeMillis));
         String app = told(front);
-        return new RokuLink(http, tv, info.reachesVolume(), limits.appMax, text, () -> explain(tv), listener, app);
+        // A TV paired before the app kept its address, or that changed from the Wi-Fi to the cable, tells it here.
+        PairedTv now = info.mac() == null || info.mac().equals(tv.mac()) ? tv : tv.withMac(info.mac());
+        return new RokuLink(http, now, info, options, limits.appMax, text, () -> explain(tv), listener, app);
     }
 
     private static String told(Future<String> front) throws TvError {

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,17 +55,22 @@ final class RokuLink implements TvLink {
     private final RokuHttp http;
     private final PairedTv tv;
     private final boolean volume;
+    private final RokuOptions options;
     private final int appMax;
     private final RokuText text;
     private final Runnable refused;
     private final Listener listener;
+    /** The app in front and the power, as last told. */
+    private String front;
+    private String power;
     private final AtomicBoolean open = new AtomicBoolean(true);
 
     /** {@code refused} runs when the Roku stops accepting the control by apps. {@code front}: its {@link #activeApp}. */
     RokuLink(
         RokuHttp http,
         PairedTv tv,
-        boolean volume,
+        RokuInfo info,
+        RokuOptions options,
         int appMax,
         RokuText text,
         Runnable refused,
@@ -73,11 +79,13 @@ final class RokuLink implements TvLink {
     ) {
         this.http = http;
         this.tv = tv;
-        this.volume = volume;
+        this.volume = info.reachesVolume();
+        this.options = options;
         this.appMax = appMax;
         this.text = text;
         this.refused = refused;
         this.listener = listener;
+        power = power(info);
         inFront(front);
     }
 
@@ -103,10 +111,34 @@ final class RokuLink implements TvLink {
         }
     }
 
-    /** The Roku does not tell its power or its volume. */
     private void inFront(String app) {
         text.inApp(app);
-        listener.onState(new TvState("unknown", app, null));
+        front = app;
+        tell();
+    }
+
+    /** The Roku does not tell its volume. */
+    private void tell() {
+        listener.onState(new TvState(power, front, null));
+    }
+
+    private static String power(RokuInfo info) {
+        return switch (info.power()) {
+            case ON -> "on";
+            case STANDBY -> "off";
+            default -> "unknown";
+        };
+    }
+
+    /** The {@link RokuInfo#mode} now. What it says of the power is told. */
+    private String mode() throws TvError {
+        RokuInfo info = RokuInfo.read(http);
+        if (info.blocked()) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        power = power(info);
+        tell();
+        return info.mode();
     }
 
     @Override
@@ -217,6 +249,40 @@ final class RokuLink implements TvLink {
         requireDone(post("/launch/" + RokuHttp.encode(app.substring(APP_PREFIX.length()))));
         text.leave();
         inFront(app);
+    }
+
+    /** The key only turns on, so a Roku that is already turning on is not turned off by it. Waits until the Roku is on. */
+    @Override
+    public void powerOn() throws TvError {
+        requireOpen();
+        String mode;
+        try {
+            mode = mode();
+        } catch (TvError e) {
+            end(e);
+            throw e;
+        }
+        if (mode.isEmpty() || mode.equals(RokuInfo.POWER_ON)) {
+            return;
+        }
+        // The key may go to the TV by HDMI, so a refusal says nothing: the mode does.
+        post("/keypress/PowerOn");
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(options.powerOnMs());
+        while (open.get() && System.nanoTime() < until) {
+            try {
+                if (mode().equals(RokuInfo.POWER_ON)) {
+                    return;
+                }
+            } catch (TvError e) {
+                // The key was sent: an error here would send it again, and the next command tells if the Roku left.
+            }
+            try {
+                Thread.sleep(options.powerOnGapMs());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private int post(String path) throws TvError {
