@@ -30,6 +30,32 @@ export interface ClimateLimits {
   readonly step: number;
 }
 
+/** What a control may be worth: on or off, the id of an option, a number, or `null` when the unit does not tell it. */
+export type ClimateValue = boolean | string | number | null;
+
+export interface ClimateOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** One function of the unit, as the API describes it. */
+export interface ClimateControl {
+  readonly id: string;
+  /** `switch`, `choice`, `range`, `timer` (minutes) or `info` (only read); the screen ignores any other. */
+  readonly kind: string;
+  /** `main`, `air`, `comfort`, `time` or `info`: where a control that the screen does not know is drawn. */
+  readonly place: string;
+  readonly label: string;
+  readonly value: ClimateValue;
+  readonly options?: readonly ClimateOption[];
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly unit?: string;
+  /** The short reason why the unit does not accept it now. */
+  readonly blocked?: string;
+}
+
 export interface ClimateUnit {
   /** Opaque and made by the API. */
   readonly id: string;
@@ -37,6 +63,8 @@ export interface ClimateUnit {
   readonly online: boolean;
   readonly state: ClimateState;
   readonly can: ClimateAbilities;
+  /** Absent in the answer of an older API: then the page has only what `state` and `can` say. */
+  readonly controls?: readonly ClimateControl[];
 }
 
 export interface ClimateUnits {
@@ -44,19 +72,90 @@ export interface ClimateUnits {
   readonly units: readonly ClimateUnit[];
 }
 
-/** What a command may change; only what is present is sent. */
-export type ClimateChange = Partial<{
-  power: boolean;
-  mode: ClimateMode;
-  target: number;
-  fan: ClimateFan;
-}>;
+/** The answer of turning everything off: what happened to each unit. */
+export interface ClimateOffAnswer {
+  readonly units: readonly {
+    readonly id: string;
+    readonly result: 'off' | 'already' | 'offline' | 'failed';
+  }[];
+}
+
+/** What a command may change, by the id of the control; only what is present is sent. */
+export interface ClimateChange {
+  readonly [id: string]: ClimateValue | undefined;
+  readonly target?: number;
+  readonly mode?: ClimateMode;
+}
+
+/** The unit with what was chosen on top of what it told. */
+export function withChange(unit: ClimateUnit, change: ClimateChange): ClimateUnit {
+  return {
+    ...unit,
+    state: { ...unit.state, ...change },
+    controls: unit.controls?.map((control) => {
+      const value = change[control.id];
+      return value === undefined ? control : { ...control, value };
+    }),
+  };
+}
+
+export const isOn = ({ online, state }: ClimateUnit) => online && state.power;
+
+/** When a timer of `minutes` comes, or `null` without one still to come. */
+export function timerAt(
+  { state }: ClimateUnit,
+  minutes: ClimateValue | undefined,
+  now: number,
+): Date | null {
+  if (typeof minutes !== 'number') return null;
+  const at = Date.parse(state.readAt) + minutes * 60_000;
+  return at > now ? new Date(at) : null;
+}
 
 /** When the timer turns the unit off, or `null` without one still to come. */
-export function offAt({ state }: ClimateUnit, now: number): Date | null {
-  if (state.offInMinutes === null) return null;
-  const at = Date.parse(state.readAt) + state.offInMinutes * 60_000;
-  return at > now ? new Date(at) : null;
+export function offAt(unit: ClimateUnit, now: number): Date | null {
+  return timerAt(unit, unit.state.offInMinutes, now);
+}
+
+export function controlOf(unit: ClimateUnit | undefined, id: string): ClimateControl | undefined {
+  return unit?.controls?.find((control) => control.id === id);
+}
+
+const KINDS = ['switch', 'choice', 'range', 'timer', 'info'];
+/** What the page already draws: the ring, the modes, the pill, the power button and the wind. */
+const DRAWN = ['power', 'mode', 'target', 'fan'];
+/** The places that stay in sight; the groups of the sheet "Mais" are the others, in this order. */
+const IN_SIGHT = ['main', 'air'];
+const PLACES = ['comfort', 'time', 'info'];
+
+/** The controls that have no place of their own yet, below the wind. */
+export function controlsInSight({ controls = [] }: ClimateUnit): readonly ClimateControl[] {
+  return controls.filter(
+    ({ id, kind, place }) =>
+      IN_SIGHT.includes(place) && KINDS.includes(kind) && !DRAWN.includes(id),
+  );
+}
+
+/** The groups of the sheet "Mais"; none when the unit has nothing to put in it. */
+export function controlsInMore({
+  controls = [],
+}: ClimateUnit): readonly (readonly ClimateControl[])[] {
+  const rest = controls.filter(
+    ({ kind, place }) => !IN_SIGHT.includes(place) && KINDS.includes(kind),
+  );
+  return [
+    ...PLACES.map((name) => rest.filter(({ place }) => place === name)),
+    rest.filter(({ place }) => !PLACES.includes(place)),
+  ].filter((group) => group.length > 0);
+}
+
+/** The narrowest place of a sliding switch, in a sheet of a phone with 360 px. */
+const SLIDE_WIDTH = 246;
+
+/** Whether the options stand side by side in one line, each one a target for the finger with its word whole. */
+export function fitsOneLine(options: readonly ClimateOption[]): boolean {
+  const longest = Math.max(0, ...options.map(({ label }) => label.length));
+  return options.length * Math.max(44, longest * 9 + 8) <= SLIDE_WIDTH;
 }
 
 /** The limits of the degrees in the present mode, or `null` when it accepts no temperature. */

@@ -95,6 +95,7 @@ export const API_ROUTES: readonly string[] = [
   'climate/units',
   'climate/units/:id/off-timer',
   'climate/units/:id/state',
+  'climate/units/off',
   'devices/agent-alerts',
   'devices/agent-alerts/:id/seen',
   'devices/agent-alerts/seen',

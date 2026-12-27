@@ -106,6 +106,7 @@ test('the name opens the units, and one of them takes the page', async ({ page }
   await expect(page.locator('.winds button')).toHaveText(['1', '3']);
 
   await page.getByRole('button', { name: 'Quarto, trocar de ar' }).click();
+  await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect(name(page)).toHaveText('Quarto');

@@ -130,6 +130,14 @@ circle {
   color: var(--a-ink2);
   font-weight: 650;
 }
+.why {
+  max-width: 60%;
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+  text-wrap: balance;
+}
 .fan {
   --glyph-size: clamp(4rem, 28cqmin, 6rem);
   color: var(--a-accent);

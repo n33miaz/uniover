@@ -7,6 +7,12 @@ namespace UniOver.Modules.Climate.Features;
 /// <param name="Connection"><c>none</c>, <c>ok</c>, <c>refused</c> (o token não vale mais) ou <c>busy</c> (o fabricante não atende agora).</param>
 public sealed record ClimateUnitsResponse(string Connection, IReadOnlyList<ClimateUnitResponse> Units);
 
+/// <summary>Um resultado para cada aparelho da conta, na ordem da lista.</summary>
+public sealed record ClimateOffResponse(IReadOnlyList<ClimateUnitOffResponse> Units);
+
+/// <param name="Result"><c>off</c> (desligou agora), <c>already</c> (já estava desligado), <c>offline</c> (sem conexão) ou <c>failed</c>.</param>
+public sealed record ClimateUnitOffResponse(string Id, string Result);
+
 /// <summary><paramref name="State"/> e <paramref name="Can"/> dizem, em campos fixos, o mesmo que <paramref name="Controls"/>.</summary>
 public sealed record ClimateUnitResponse(
     string Id, string Name, bool Online, ClimateStateResponse State, ClimateAbilitiesResponse Can, IReadOnlyList<ClimateControlResponse> Controls);

@@ -19,6 +19,15 @@ internal enum ClimateOutcome
 
 internal sealed record ClimateResult(ClimateOutcome Outcome, ClimateUnitResponse? Unit = null, TimeSpan RetryAfter = default);
 
+/// <summary>O que aconteceu com cada aparelho ao desligar todos.</summary>
+internal static class OffResults
+{
+    public const string Off = "off";
+    public const string Already = "already";
+    public const string Offline = "offline";
+    public const string Failed = "failed";
+}
+
 /// <summary>
 /// As leituras, os comandos e a conexão de uma conta. A conta vem sempre da sessão: um id de aparelho só é procurado entre os
 /// dela.
@@ -33,6 +42,8 @@ internal sealed class ClimateService(
 {
     /// <summary>O tempo que o aparelho leva para aceitar outra mudança depois de ligar, o mesmo da integração oficial.</summary>
     private static readonly TimeSpan AfterPowerOn = TimeSpan.FromSeconds(2);
+
+    private static readonly Dictionary<string, object?> PowerOff = new() { [ClimateCatalog.Power] = false };
 
     public async Task<ClimateUnitsResponse> ReadAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -169,6 +180,69 @@ internal sealed class ClimateService(
         memory.Replace(unit);
         memory.FreshUntil = freshUntil;
         return new(ClimateOutcome.Done, unit.ToResponse());
+    }
+
+    /// <summary>
+    /// Desliga, um por um, os aparelhos da conta que estão ligados. Lê uma vez, antes de tudo, e não tenta de novo: quando o
+    /// fabricante pede uma pausa ou recusa o token, os que faltam falham sem nenhuma chamada.
+    /// </summary>
+    /// <returns>O resultado de cada aparelho, ou a recusa quando nem foi possível ler a conta.</returns>
+    public async Task<(ClimateResult? Refusal, IReadOnlyList<ClimateUnitOffResponse> Units)> TurnAllOffAsync(
+        Guid userId, CancellationToken cancellationToken)
+    {
+        var memory = accounts.Of(userId);
+        using var turn = await memory.EnterAsync(cancellationToken);
+        await RefreshAsync(memory, userId, cancellationToken);
+        if (memory.Connection is not (ClimateConnections.Ok or ClimateConnections.None))
+        {
+            return (IsBusy(memory) ? Busy(memory) : new(ClimateOutcome.Failed), []);
+        }
+
+        if (memory.Units.Count == 0 || await OpenAsync(userId, cancellationToken) is not { } account)
+        {
+            return (null, []);
+        }
+
+        // Como em um comando só: uma falha no meio faz a próxima leitura ir ao fabricante.
+        memory.FreshUntil = default;
+        var (stopped, refused) = (false, false);
+        var results = new List<ClimateUnitOffResponse>();
+        foreach (var unit in memory.Units)
+        {
+            var result = OffResults.Failed;
+            if (!unit.Online)
+            {
+                result = OffResults.Offline;
+            }
+            else if (unit.State[ClimateCatalog.Power] is false)
+            {
+                result = OffResults.Already;
+            }
+            else if (!stopped && unit.Profile is { } profile && ClimateRules.Plan(profile, unit.State, PowerOff) is [var order])
+            {
+                var sent = await provider.SendAsync(account, unit.MakerId, order, cancellationToken);
+                if (sent == ClimateStatus.Ok)
+                {
+                    result = OffResults.Off;
+                    memory.Replace(unit with { State = unit.State.TurnedOff(), ReadAt = time.GetUtcNow() });
+                }
+                else
+                {
+                    result = Refusal(memory, sent).Outcome == ClimateOutcome.Offline ? OffResults.Offline : OffResults.Failed;
+                    refused = true;
+                    stopped = sent is ClimateStatus.Busy or ClimateStatus.TokenRefused;
+                }
+            }
+
+            results.Add(new(unit.Id.ToString(), result));
+        }
+
+        if (!refused)
+        {
+            memory.FreshUntil = time.GetUtcNow().AddSeconds(options.Value.CacheSeconds);
+        }
+
+        return (null, results);
     }
 
     private async Task RefreshAsync(ClimateAccountMemory memory, Guid userId, CancellationToken cancellationToken)

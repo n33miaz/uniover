@@ -524,6 +524,59 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/climate/units/off': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['ClimateOffResponse'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Bad Gateway */
+        502: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/devices/agent-alerts': {
     parameters: {
       query?: never;
@@ -21448,6 +21501,9 @@ export interface components {
       price: null | number | string;
       units: components['schemas']['ClimateUnitEnergyResponse'][];
     };
+    ClimateOffResponse: {
+      units: components['schemas']['ClimateUnitOffResponse'][];
+    };
     ClimateOffTimerRequest: {
       /** Format: int32 */
       minutes: number | string;
@@ -21480,6 +21536,10 @@ export interface components {
       /** Format: date */
       readUntil: null | string;
       supported: null | boolean;
+    };
+    ClimateUnitOffResponse: {
+      id: string;
+      result: string;
     };
     ClimateUnitResponse: {
       can: components['schemas']['ClimateAbilitiesResponse'];

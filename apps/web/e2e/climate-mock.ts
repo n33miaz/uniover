@@ -1,5 +1,10 @@
 import type { BrowserContext, Route } from '@playwright/test';
-import type { ClimateUnit } from '../src/app/modules/climate/climate-types';
+import {
+  withChange,
+  type ClimateChange,
+  type ClimateOffAnswer,
+  type ClimateUnit,
+} from '../src/app/modules/climate/climate-types';
 
 const PROBLEM_BASE = 'https://uniover.app/problems/';
 
@@ -10,6 +15,8 @@ export interface ClimateMock {
   units: ClimateUnit[];
   /** The next command is refused with this problem. */
   failNext: { readonly status: number; readonly kind: string } | null;
+  /** The units that do not turn off with the others. */
+  stubborn: string[];
   /** Every request, in order: method, path after `/climate/` and body. */
   readonly requests: { method: string; path: string; body: unknown }[];
 }
@@ -68,6 +75,19 @@ function syntheticUnits(): ClimateUnit[] {
 /** The first unit accepts no temperature in these modes, and then answers without limits. */
 const NO_TARGET = { id: 'u-1', modes: ['dry', 'fan'] };
 
+/** What a unit answers when it is off: only turning it on and reading it still work. */
+function turnedOff(unit: ClimateUnit): ClimateUnit {
+  const { controls, ...rest } = withChange(unit, { power: false });
+  return {
+    ...rest,
+    controls: controls?.map((control) =>
+      control.id === 'power' || control.kind === 'info'
+        ? control
+        : { ...control, blocked: 'Ligue o ar' },
+    ),
+  };
+}
+
 /** The API of the air conditioners, with the contract the screen uses: every command answers with the unit read again. */
 export async function mockClimateApi(context: BrowserContext): Promise<ClimateMock> {
   const mock: ClimateMock = {
@@ -75,6 +95,7 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
     connection: 'ok',
     units: syntheticUnits(),
     failNext: null,
+    stubborn: [],
     requests: [],
   };
   const json = (route: Route, body: unknown) => route.fulfill({ status: 200, json: body });
@@ -102,6 +123,16 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
       mock.failNext = null;
       return problem(route, status, kind);
     }
+    if (path === 'units/off') {
+      const units: ClimateOffAnswer['units'] = mock.units.map(({ id, online, state }) => {
+        if (!online) return { id, result: 'offline' };
+        if (!state.power) return { id, result: 'already' };
+        return { id, result: mock.stubborn.includes(id) ? 'failed' : 'off' };
+      });
+      const off = new Set(units.filter(({ result }) => result === 'off').map(({ id }) => id));
+      mock.units = mock.units.map((unit) => (off.has(unit.id) ? turnedOff(unit) : unit));
+      return json(route, { units } satisfies ClimateOffAnswer);
+    }
     const [, id, action] = path.split('/');
     const index = mock.units.findIndex((unit) => unit.id === id);
     if (index < 0) return route.fulfill({ status: 404 });
@@ -110,6 +141,13 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
         ? (body as Partial<ClimateUnit['state']>)
         : { offInMinutes: method === 'PUT' ? (body as { minutes: number }).minutes : null };
     const unit = mock.units[index];
+    if ('set' in change) {
+      mock.units[index] = withChange(
+        { ...unit, state: { ...unit.state, readAt: new Date().toISOString() } },
+        change.set as ClimateChange,
+      );
+      return json(route, mock.units[index]);
+    }
     const mode = 'mode' in change && change.mode;
     const limits =
       id !== NO_TARGET.id || !mode

@@ -113,6 +113,27 @@
 .choices > :only-child {
   margin-block: auto;
 }
+/* More winds than fit in the switch: one key with its outline, which opens them. */
+.bottom .wind-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 54px;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-2);
+  color: var(--a-ink2);
+  font-weight: 650;
+}
+.wind-key strong {
+  margin-inline: auto var(--space-2);
+  color: var(--a-accent-ink);
+}
+.wind-key app-tv-icon {
+  width: 1.2rem;
+  height: 1.2rem;
+}
 .modes {
   display: grid;
   grid-auto-flow: column;
@@ -159,24 +180,6 @@
   opacity: 1;
 }
 
-.winds.off {
-  pointer-events: none;
-}
-.winds.unknown::before {
-  opacity: 0;
-}
-.bottom .wind {
-  position: relative;
-  min-width: var(--tap);
-  min-height: var(--tap);
-  border-radius: var(--radius-pill);
-  color: var(--a-ink2);
-  font-weight: 650;
-}
-.bottom .wind[aria-pressed='true'] {
-  color: var(--a-accent-ink);
-}
-
 .key:focus-visible {
   outline: none;
 }
@@ -195,9 +198,6 @@
   }
   .pill-btn:not(:disabled, .lit):hover::before {
     opacity: 0.5;
-  }
-  .bottom .wind:not(:disabled):hover {
-    color: var(--a-ink);
   }
 }
 
