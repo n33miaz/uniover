@@ -44,6 +44,9 @@ describe('TvNoticeLine', () => {
 
   afterEach(() => {
     fixture.destroy();
+    // Vitest restores every spy again when the file ends, even one already restored. One made on a fake timer must leave
+    // the list while the clock is still fake, or the fake timer comes back for the next file of the worker.
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -181,8 +184,6 @@ describe('TvNoticeLine', () => {
     fixture.destroy();
 
     expect(cancel).toHaveBeenCalledWith(timer);
-    schedule.mockRestore();
-    cancel.mockRestore();
   });
 
   describe('where popovers exist', () => {

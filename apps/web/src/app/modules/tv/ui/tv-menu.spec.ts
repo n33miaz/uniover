@@ -71,6 +71,8 @@ describe('TvMenu', () => {
     fixture.detectChanges();
   };
 
+  beforeEach(() => localStorage.clear());
+
   afterEach(() => {
     vi.restoreAllMocks();
     TestBed.inject(TvPrefs).reset();

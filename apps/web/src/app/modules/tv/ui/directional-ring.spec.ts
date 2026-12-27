@@ -19,13 +19,19 @@ describe('DirectionalRing', () => {
   const byLabel = (label: string) =>
     root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
+  const frame = () => vi.advanceTimersToNextFrame();
+
   beforeEach(() => {
+    // The frames of jsdom stop for good when another file of the worker asks for one under a fake clock.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     store = createFakeTvStore();
     TestBed.configureTestingModule({ providers: [{ provide: TvStore, useValue: store }] });
     fixture = TestBed.createComponent(DirectionalRing);
     fixture.detectChanges();
     root = fixture.nativeElement;
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it('is a labelled group with four arrows and the round OK in the middle', () => {
     expect(root.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe(
@@ -89,10 +95,9 @@ describe('DirectionalRing', () => {
     expect(360 - tail).toBeLessThan(320);
   });
 
-  it('spins the border highlight on entering and again on a TV switch', async () => {
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  it('spins the border highlight on entering and again on a TV switch', () => {
     const ring = root.querySelector<HTMLElement>('.ring')!;
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).toContain('sweep');
 
@@ -117,20 +122,19 @@ describe('DirectionalRing', () => {
 
     store.tvs.set([makeTv('tv-1'), makeTv('tv-2')]);
     fixture.detectChanges();
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).not.toContain('sweep');
     store.selectTv('tv-2');
     fixture.detectChanges();
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).toContain('sweep');
   });
 
-  it('runs the border light only once while the TV list arrives and refreshes', async () => {
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  it('runs the border light only once while the TV list arrives and refreshes', () => {
     const ring = root.querySelector<HTMLElement>('.ring')!;
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).toContain('sweep');
     ring.dispatchEvent(
@@ -142,12 +146,12 @@ describe('DirectionalRing', () => {
     // The first list and every refresh of it (same TV, new object) belong to the same visit.
     store.tvs.set([makeTv('tv-1')]);
     fixture.detectChanges();
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).not.toContain('sweep');
     store.tvs.set([makeTv('tv-1', { name: 'Sala' })]);
     fixture.detectChanges();
-    await frame();
+    frame();
     fixture.detectChanges();
     expect(ring.classList).not.toContain('sweep');
   });
@@ -162,7 +166,6 @@ describe('DirectionalRing', () => {
 
   describe('arrow press highlight', () => {
     beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
 
     it('keeps the arrow lit 120 ms after a press and fades it over 180 ms', () => {
       const up = byLabel('Para cima');
