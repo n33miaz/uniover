@@ -90,6 +90,8 @@ export const PAGE_ROUTES: readonly string[] = [
 // Sem o `/api/v1/` comum, posto de volta ao carregar: a lista vai no pacote inicial e o prefixo repetido pesava ~1 kB.
 export const API_ROUTES: readonly string[] = [
   'climate/connection',
+  'climate/energy',
+  'climate/energy/price',
   'climate/units',
   'climate/units/:id/off-timer',
   'climate/units/:id/state',

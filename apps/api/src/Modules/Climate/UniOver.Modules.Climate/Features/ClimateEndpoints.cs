@@ -39,6 +39,7 @@ internal static class ClimateEndpoints
             .RequireAuthorization(ClimateAccess.Policy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent);
+        group.MapClimateEnergy();
     }
 
     private static RouteHandlerBuilder WithCommandAnswers(this RouteHandlerBuilder route) => route

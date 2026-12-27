@@ -4,7 +4,7 @@ using UniOver.Modules.Climate.Domain;
 
 namespace UniOver.Modules.Climate.Persistence;
 
-/// <summary>O schema <c>climate</c>: a conexão de cada conta e os ids opacos dos aparelhos dela. Nenhum estado de aparelho é gravado.</summary>
+/// <summary>O schema <c>climate</c>: a conexão de cada conta, os ids opacos dos aparelhos dela e o consumo por dia. Nenhum estado de aparelho é gravado.</summary>
 public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options) : ModuleDbContext(options)
 {
     public const string SchemaName = "climate";
@@ -13,6 +13,7 @@ public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options)
 
     internal DbSet<ClimateConnection> Connections => Set<ClimateConnection>();
     internal DbSet<ClimateUnitId> Units => Set<ClimateUnitId>();
+    internal DbSet<ClimateEnergyDay> EnergyDays => Set<ClimateEnergyDay>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -26,6 +27,7 @@ public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options)
             e.Property(x => x.UserId).ValueGeneratedNever();
             e.Property(x => x.Country).HasMaxLength(2);
             e.Property(x => x.ClientId).HasMaxLength(64);
+            e.Property(x => x.KwhPrice).HasPrecision(6, 4);
         });
 
         modelBuilder.Entity<ClimateUnitId>(e =>
@@ -38,6 +40,14 @@ public sealed class ClimateDbContext(DbContextOptions<ClimateDbContext> options)
 
             // Desconectar apaga a conexão, e os ids vão junto.
             e.HasOne<ClimateConnection>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClimateEnergyDay>(e =>
+        {
+            e.ToTable("energy_days");
+            e.HasKey(x => new { x.UnitId, x.Day });
+            e.Property(x => x.Wh).HasPrecision(12, 3);
+            e.HasOne<ClimateUnitId>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

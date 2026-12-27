@@ -13,6 +13,9 @@ public sealed class ClimateConnection
 
     public byte[] Token { get; set; } = [];
 
+    /// <summary>O preço do kWh que a pessoa informou; nulo sem ele.</summary>
+    public decimal? KwhPrice { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -28,6 +31,15 @@ public sealed class ClimateUnitId
     public Guid UserId { get; set; }
 
     public string MakerId { get; set; } = string.Empty;
+
+    /// <summary>O nome na última leitura do consumo; nulo antes dela e depois que o aparelho sai da conta do fabricante.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Se o aparelho conta o consumo; nulo enquanto o fabricante não respondeu.</summary>
+    public bool? EnergySupported { get; set; }
+
+    /// <summary>O último dia de consumo já pedido, com ou sem dado.</summary>
+    public DateOnly? EnergyReadUntil { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 }

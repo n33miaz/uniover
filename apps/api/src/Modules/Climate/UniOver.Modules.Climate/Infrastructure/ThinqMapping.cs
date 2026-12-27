@@ -8,7 +8,7 @@ namespace UniOver.Modules.Climate.Infrastructure;
 /// Traduz o formato do fabricante, com os nomes de <c>devices/air_conditioner.py</c> do SDK oficial. Campo ausente ou de outro
 /// tipo vira "não sei", nunca uma exceção.
 /// </summary>
-internal static class ThinqMapping
+internal static partial class ThinqMapping
 {
     private const string TemperatureResource = "temperatureInUnits";
     private const string CommonTarget = "targetTemperature";

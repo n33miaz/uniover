@@ -10,6 +10,7 @@ using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Climate.Features;
 using UniOver.Modules.Climate.Infrastructure;
 using UniOver.Modules.Climate.Persistence;
+using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Climate;
 
@@ -49,6 +50,12 @@ public static class ClimateModule
         services.AddSingleton<ClimateTokenProtector>();
         services.AddSingleton<ClimateAccounts>();
         services.AddScoped<ClimateService>();
+        services.AddScoped<IClimateEnergyProvider>(sp =>
+            sp.GetRequiredService<IOptions<ClimateModuleOptions>>().Value.Provider == ClimateProviderKind.Simulated
+                ? new SimulatedClimateEnergy()
+                : sp.GetRequiredService<ThinqClimateProvider>());
+        services.AddScoped<ClimateEnergy>();
+        services.AddScoped<IUserAccessListener, ClimateAccountListener>();
         return services;
     }
 

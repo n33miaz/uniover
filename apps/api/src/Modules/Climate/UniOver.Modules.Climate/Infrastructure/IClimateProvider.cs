@@ -10,6 +10,9 @@ internal enum ClimateStatus
     Busy,
     NotSupported,
     Failed,
+
+    /// <summary>O token vale, mas não tem a permissão desta chamada.</summary>
+    NotAllowed,
 }
 
 internal sealed record ClimateFetch<T>(ClimateStatus Status, T? Value = null)

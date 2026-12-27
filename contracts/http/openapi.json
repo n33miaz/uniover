@@ -2848,6 +2848,75 @@
         ],
         "type": "object"
       },
+      "ClimateEnergyDayResponse": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "type": "string"
+          },
+          "wh": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "day",
+          "wh"
+        ],
+        "type": "object"
+      },
+      "ClimateEnergyPriceRequest": {
+        "properties": {
+          "price": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "price"
+        ],
+        "type": "object"
+      },
+      "ClimateEnergyResponse": {
+        "properties": {
+          "permission": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/ClimateUnitEnergyResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "price",
+          "permission",
+          "units"
+        ],
+        "type": "object"
+      },
       "ClimateOffTimerRequest": {
         "properties": {
           "minutes": {
@@ -2936,6 +3005,63 @@
           "fan",
           "offInMinutes",
           "readAt"
+        ],
+        "type": "object"
+      },
+      "ClimateUnitEnergyResponse": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ClimateEnergyDayResponse"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "monthWh": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "previousMonthWh": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "readUntil": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supported": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "supported",
+          "monthWh",
+          "previousMonthWh",
+          "days",
+          "readUntil"
         ],
         "type": "object"
       },
@@ -12249,6 +12375,77 @@
         },
         "tags": [
           "ClimateEndpoints"
+        ]
+      }
+    },
+    "/api/v1/climate/energy": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClimateEnergyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ClimateEnergyEndpoints"
+        ]
+      }
+    },
+    "/api/v1/climate/energy/price": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClimateEnergyPriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "ClimateEnergyEndpoints"
         ]
       }
     },
@@ -33125,6 +33322,9 @@
     },
     {
       "name": "ClimateEndpoints"
+    },
+    {
+      "name": "ClimateEnergyEndpoints"
     },
     {
       "name": "LoginEndpoint"

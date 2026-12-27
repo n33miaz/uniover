@@ -59,10 +59,13 @@ internal sealed partial class ThinqClimateProvider(
         ClimateAccount account, string makerId, ClimateOrder order, CancellationToken cancellationToken) =>
         (await CallAsync(account, HttpMethod.Post, Device(makerId, "control"), ThinqMapping.Payload(order), cancellationToken)).Status;
 
-    private static string Device(string makerId, string action) => $"devices/{Uri.EscapeDataString(makerId)}/{action}";
+    private static string Device(string makerId, string action) => Device(string.Empty, makerId, action);
+
+    private static string Device(string area, string makerId, string action) => $"devices/{area}{Uri.EscapeDataString(makerId)}/{action}";
 
     private async Task<(ClimateStatus Status, JsonElement Response)> CallAsync(
-        ClimateAccount account, HttpMethod method, string path, JsonObject? body, CancellationToken cancellationToken)
+        ClimateAccount account, HttpMethod method, string path, JsonObject? body, CancellationToken cancellationToken,
+        Func<string?, ClimateStatus>? statusOf = null)
     {
         if (!CanServe(account.Country))
         {
@@ -97,7 +100,7 @@ internal sealed partial class ThinqClimateProvider(
                 && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var found) && found.ValueKind == JsonValueKind.String
                     ? found.GetString()
                     : null;
-            var status = ThinqMapping.StatusOf(code, path == List);
+            var status = statusOf is null ? ThinqMapping.StatusOf(code, path == List) : statusOf(code);
 
             // Só o número do código chega ao log: o texto que veio de fora fica de fora.
             LogRefused(logger, status, int.TryParse(code, out var number) ? number : (int)response.StatusCode);
