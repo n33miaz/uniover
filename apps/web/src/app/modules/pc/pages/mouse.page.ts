@@ -40,6 +40,7 @@ import { PcShortcutSheet } from '../ui/shortcut-sheet';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import { keepAboveKeyboard } from './mouse-page-lift';
+import { MousePageHold } from './mouse.page.hold';
 import { MousePageRings } from './mouse-page-rings';
 
 /** Quanto tempo a falha de uma tecla fica na tela. */
@@ -306,12 +307,10 @@ export class MousePage {
   readonly toastShown = computed(() => this.error() !== null || this.shortcutsOpen());
   /** O aviso da casca que já estava lá quando o desta tela entrou (a mesma falha, contada de outro jeito). */
   private noticeAtFail: unknown = null;
-  /** Uma pressão longa apertou o botão (vale na hora, antes de a resposta do PC chegar: o iOS não vibra). */
-  private readonly pressing = signal(false);
+  private readonly hold = new MousePageHold(this.store);
   protected readonly draggingLabel = $localize`:@@pc.pad.dragging:Arrastando`;
   protected readonly armedLabel = $localize`:@@pc.pad.armed:Teclas armadas`;
-  /** O botão está apertado (ou acabou de ser apertado pelo dedo): a superfície mostra isso com força. */
-  protected readonly holding = computed(() => this.pressing() || this.store.dragging());
+  protected readonly holding = this.hold.holding;
   protected readonly armedList = computed(() =>
     PC_MODIFIERS.filter((modifier) => this.armed.armed().has(modifier)),
   );
@@ -320,10 +319,6 @@ export class MousePage {
     readonly button: PadButton;
     readonly modifiers: readonly PcClickModifier[];
   } | null = null;
-  /** O botão está apertado por uma pressão longa (e então é o fim do dedo que solta; o "Arrastar" é do botão). */
-  private pressHold = false;
-  /** O número do aperto que este dedo começou: o fim do dedo só solta esse (não um mais novo, do botão "Arrastar"). */
-  private holdEpoch = 0;
   private errorTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Devolve `true` quando já há teclas demais sem resposta (a repetição pula a rodada em vez de empilhar). */
@@ -362,8 +357,8 @@ export class MousePage {
       this.press(button, gapMs);
       this.tapRings.showRing(button, at);
     },
-    dragStart: () => this.startHold(),
-    dragEnd: () => this.endHold(),
+    dragStart: () => this.hold.startHold(),
+    dragEnd: () => this.hold.endHold(),
     scrollEnd: (vx, vy) => this.inertia.start(vx, vy),
     zoom: (steps) => this.store.zoomPointer(steps),
     threeFingerSwipe: (direction) => this.swipe(direction),
@@ -644,33 +639,6 @@ export class MousePage {
   /** Tocar numa tecla da tela tira o foco do campo: no modo teclado ele volta (o teclado do celular não fecha). */
   protected keepKeyboard(): void {
     this.keyboard().restore();
-  }
-
-  /**
-   * Um dedo parado apertou o botão esquerdo. Se o "Arrastar" já o segurava, ou o aperto dele ainda está saindo, o dedo não
-   * assume nada: o fim do dedo não pode soltar o que não apertou.
-   */
-  private startHold(): void {
-    if (this.store.dragging() || this.store.buttonBusy) return;
-    tick(20);
-    this.pressHold = true;
-    this.pressing.set(true);
-    const started = this.store.startDrag();
-    this.holdEpoch = this.store.pressEpoch;
-    void started.then((failure) => {
-      // O aperto não passou: a superfície deixa de dizer que está arrastando. O `pressHold` fica: se o `UP` de segurança do
-      // store também falhou, o botão pode estar apertado, e o fim do dedo ainda precisa soltar (sem botão é um não-fazer).
-      if (failure) this.pressing.set(false);
-    });
-  }
-
-  private endHold(): void {
-    if (!this.pressHold) return;
-    this.pressHold = false;
-    this.pressing.set(false);
-    // Um aperto mais novo (o botão "Arrastar" tocado enquanto o dedo ainda estava na tela) não é deste dedo.
-    if (this.store.pressEpoch !== this.holdEpoch) return;
-    void this.store.release({ persistent: true });
   }
 
   private finish(): void {
