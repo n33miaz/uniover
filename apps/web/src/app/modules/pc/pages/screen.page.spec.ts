@@ -217,7 +217,10 @@ function setup({
               },
             },
           ]
-        : { provide: PcScreenAccess, useValue: { allowed, accountCanView, touch: touchOn } },
+        : {
+            provide: PcScreenAccess,
+            useValue: { allowed, accountCanView, touch: touchOn, blocks: () => false },
+          },
     ].flat(),
   });
   const fixture = TestBed.createComponent(ScreenPage);

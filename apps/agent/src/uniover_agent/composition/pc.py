@@ -101,6 +101,7 @@ from uniover_agent.core.pc.direct import (
     RECONCILE_CAPABILITY,
     RTC_SILENT_TYPES,
 )
+from uniover_agent.core.pc.direct_messages import PC_SCREEN_BLOCKS_CAPABILITY
 from uniover_agent.core.pc.direct_types import ReconcileClaim, TvCounts
 from uniover_agent.core.pc.files.changes import Manager
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY, FilesEnvelopes
@@ -625,7 +626,7 @@ def _attach_direct(  # noqa: PLR0913
     silent_types |= RTC_SILENT_TYPES
     capabilities.extend((PC_RTC_CAPABILITY, RECONCILE_CAPABILITY))
     if sys.platform == "win32" and devices is not None:
-        capabilities.append(PC_SCREEN_CAPABILITY)
+        capabilities.extend((PC_SCREEN_CAPABILITY, PC_SCREEN_BLOCKS_CAPABILITY))
         # O toque na imagem da tela: só com a tela, e só pelo canal direto com ela aberta.
         if absolute:
             capabilities.append(PC_ABS_CAPABILITY)

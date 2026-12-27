@@ -13,7 +13,8 @@ function setup() {
   state.monitors.set([LEFT, MAIN]);
   state.monitorId.set(MAIN.id);
   state.layout.set(1);
-  const link = { painting: true } as ScreenLink;
+  const loop = { restart: vi.fn(), answered: vi.fn() };
+  const link = { painting: true, loop } as unknown as ScreenLink;
   state.link = link;
   const drawImage = vi.fn();
   const getContext = vi.fn((): unknown => ({ drawImage }));
@@ -26,6 +27,7 @@ function setup() {
   return {
     state,
     link,
+    loop,
     drawImage,
     getContext,
     canvas,
@@ -96,6 +98,81 @@ describe('ScreenPagePicture', () => {
       expect(link.painting).toBe(true);
       expect(sources.shown).not.toHaveBeenCalled();
       expect(bitmap.close).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('paint with the blocks that changed', () => {
+    const PARTS = [
+      { x: 0, y: 128, width: 128, height: 128, chunks: [] },
+      { x: 384, y: 256, width: 256, height: 104, chunks: [] },
+    ];
+    const BLOCKS = { ...FRAME, sequence: 8, parts: PARTS } as ScreenViewerFrame;
+    type Decoded = typeof bitmap;
+    const decoded = ({ width, height }: { width: number; height: number }): Decoded => ({
+      width,
+      height,
+      close: vi.fn(),
+    });
+
+    /** The image `BLOCKS` changes is on show, and its rectangles decode to `images`. */
+    async function shown(images: (Decoded | Error)[]) {
+      const made = setup();
+      await made.picture.paint(made.link, { ...FRAME, sequence: 7 }, VIEW);
+      expect(made.link.shown).toBe(7);
+      made.drawImage.mockClear();
+      made.sources.shown.mockClear();
+      made.link.painting = true;
+      const decode = vi.mocked(createImageBitmap);
+      for (const image of images) {
+        if (image instanceof Error) decode.mockRejectedValueOnce(image);
+        else decode.mockResolvedValueOnce(image as unknown as ImageBitmap);
+      }
+      return made;
+    }
+
+    it('draws every rectangle in its place, over the image on show', async () => {
+      const images = PARTS.map(decoded);
+      const { link, loop, canvas, drawImage, sources, picture } = await shown(images);
+      await picture.paint(link, BLOCKS, VIEW);
+
+      expect(drawImage.mock.calls).toEqual([
+        [images[0], 0, 128],
+        [images[1], 384, 256],
+      ]);
+      expect([canvas.width, canvas.height]).toEqual([640, 360]);
+      expect(picture.ratio()).toBe(640 / 360);
+      expect(link.shown).toBe(8);
+      expect(sources.shown).toHaveBeenCalledExactlyOnceWith(link);
+      expect(loop.restart).not.toHaveBeenCalled();
+      for (const image of images) expect(image.close).toHaveBeenCalledOnce();
+    });
+
+    it.each<[string, (Decoded | Error)[]]>([
+      ['cannot be decoded', [decoded(PARTS[0]!), new Error('decode')]],
+      ['decodes to another size', [decoded(PARTS[0]!), decoded({ width: 256, height: 105 })]],
+    ])('draws nothing and asks for a whole image when one %s', async (_, images) => {
+      const { link, loop, drawImage, sources, picture } = await shown(images);
+      await picture.paint(link, BLOCKS, VIEW);
+
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(link.painting).toBe(false);
+      expect(link.shown).toBe(7);
+      expect(sources.shown).not.toHaveBeenCalled();
+      expect(loop.restart).toHaveBeenCalledOnce();
+      expect(loop.answered).toHaveBeenCalledOnce();
+      expect(loop.restart).toHaveBeenCalledBefore(loop.answered);
+      for (const image of images) {
+        if (!(image instanceof Error)) expect(image.close).toHaveBeenCalledOnce();
+      }
+    });
+
+    it('asks for a whole image when the one on show was taken off', async () => {
+      const { link, loop, canvas, drawImage, picture } = await shown(PARTS.map(decoded));
+      canvas.width = canvas.height = 1;
+      await picture.paint(link, BLOCKS, VIEW);
+
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(loop.restart).toHaveBeenCalledOnce();
     });
   });
 

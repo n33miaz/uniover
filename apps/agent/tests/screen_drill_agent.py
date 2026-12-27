@@ -89,6 +89,7 @@ def run(folder: Path) -> int:
         UNIOVER_NET_WAKE="false",
         UNIOVER_PC_FILES="false",
     )
+    drill.report_typing(folder)
     drill.use_drill_link(folder)
     swap_windows()
     secrets = FakeSecretStore()

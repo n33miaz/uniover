@@ -49,7 +49,7 @@ const MONITORS = {
   layout: 1,
 };
 
-function setup() {
+function setup({ blocks = false } = {}) {
   const state = new ScreenConnectionState();
   const visible = signal(true);
   const peer = new FakeConnection();
@@ -75,6 +75,7 @@ function setup() {
         ),
         visible,
         active: () => true,
+        blocks: () => blocks,
         ...page,
       }),
   );
@@ -266,6 +267,34 @@ describe('ScreenPageSession', () => {
     vi.advanceTimersByTime(RENEW_MS);
     expect(page.accepted).toHaveBeenCalledExactlyOnceWith(link());
     expect(page.lost).not.toHaveBeenCalledWith(link(), 'start-timeout');
+  });
+
+  /** Opens the session and answers its first request; the page has drawn `shown`. Gives what is asked next. */
+  async function secondRequest(made: ReturnType<typeof setup>, shown: number) {
+    await made.open();
+    made.peer.channel.receive(MONITORS);
+    made.link().shown = shown;
+    made.peer.channel.receive({ k: 's.same', crc: 1 });
+    vi.advanceTimersByTime(1_000);
+    return made.sent().at(-1);
+  }
+
+  it('names the image on show to a PC that sends only what changed', async () => {
+    const made = setup({ blocks: true });
+    const next = await secondRequest(made, 12);
+
+    const [, first] = made.sent();
+    expect(first).toMatchObject({ k: 's.get', reset: true });
+    expect(first).not.toHaveProperty('base');
+    expect(next).toMatchObject({ k: 's.get', reset: false, base: 12 });
+    expect(made.link().requested).toMatchObject({ base: 12 });
+  });
+
+  it('asks a PC of before with the fields it knows', async () => {
+    const next = await secondRequest(setup(), 12);
+
+    expect(next).toMatchObject({ k: 's.get', reset: false });
+    expect(next).not.toHaveProperty('base');
   });
 
   it('goes live without asking for frames while the page is hidden', async () => {

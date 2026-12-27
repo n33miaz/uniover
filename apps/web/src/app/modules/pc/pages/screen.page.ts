@@ -282,6 +282,7 @@ export class ScreenPage {
     current: this.picture.current,
     visible: this.background.visible,
     active: () => this.active(),
+    blocks: () => this.access.blocks(),
     resetView: () => {
       this.settleTouch();
       this.resetZoom();

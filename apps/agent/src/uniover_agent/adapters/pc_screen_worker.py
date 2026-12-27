@@ -20,6 +20,8 @@ from threading import Thread
 from time import monotonic, process_time
 from typing import Any
 
+from PIL import Image
+
 from uniover_agent.adapters.pc_direct_aiortc import (
     create_local_answer,
     load_aiortc,
@@ -112,6 +114,8 @@ BINARY_PROTOCOL = 53
 
 
 MAX_COMMAND_BYTES = 4096
+
+type Area = tuple[int, int, int, int]
 
 
 class _MemoryCounters(ctypes.Structure):
@@ -242,6 +246,8 @@ class ScreenSession:
         self.requests: asyncio.Queue[FrameRequest] = asyncio.Queue(maxsize=1)
         self.crc: int | None = None
         self.sequence = 0
+        # The last image sent, with its monitor and area: the base of the blocks that changed.
+        self.sent_image: tuple[int | None, Area | None, Image.Image] | None = None
         self.state = STATE_OK
         # O aviso de um estado que encerra a sessão já saiu (ou desistiu de sair).
         self.closing_notice = asyncio.Event()
@@ -518,6 +524,14 @@ class ScreenSession:
         chosen = next((m for m in self.monitors if m.id == request.monitor), None)
         return None if chosen is None else replace(request, area=chosen.area)
 
+    def with_base(self, request: FrameRequest) -> FrameRequest:
+        """Finds the image the phone names, if it is the last one sent and of the same monitor."""
+        if self.sent_image is None or request.base != self.sequence & 0xFFFF:
+            return request
+        monitor, area, image = self.sent_image
+        same = (monitor, area) == (request.monitor, request.area)
+        return replace(request, shown=image) if same else request
+
     def reject_request(self) -> None:
         self.invalid += 1
         if self.invalid >= MAX_INVALID:
@@ -541,7 +555,10 @@ class ScreenSession:
                 if resolved is None:
                     self.reject_request()
                     continue
-                request = resolved
+                request = self.with_base(resolved)
+                if request.base is not None and request.shown is None:
+                    # The phone shows another image: not even an unchanged screen is the same to it.
+                    self.crc = None
                 await asyncio.sleep(max(0, last_capture + 1 / request.fps - monotonic()))
                 last_capture = monotonic()
                 if request.reset:
@@ -562,6 +579,9 @@ class ScreenSession:
                     self.send_json({"k": "s.same", "crc": shot.crc})
                     continue
                 self.sequence += 1
+                self.sent_image = (
+                    None if shot.image is None else (request.monitor, request.area, shot.image)
+                )
                 payload = frame_header(shot, self.sequence) + shot.jpeg
                 if request.marker:
                     # Só a medição pede a marca; ela também recebe o custo do processo.

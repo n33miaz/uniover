@@ -1,7 +1,7 @@
 # Using the PC from the phone: study and ranked improvements
 
-State of the code and of the sources on 27 December 2026. Nothing here is built yet. Each row of the table can be built
-alone, in the order given. The [ADRs](../../adr/README.md) win over this document if the two differ.
+State of the code and of the sources on 27 December 2026. Rows 1, 2 and 3 are built; the rest is not. Each row of the
+table can be built alone, in the order given. The [ADRs](../../adr/README.md) win over this document if the two differ.
 
 Safe means, for every row: no new open port, no weaker sign-in, pairing or encryption, no data sent to a third party,
 nothing paid, and nothing that acts on a device without its owner asking.
@@ -197,6 +197,17 @@ Proposals that came up in the sources and that the code already covers:
 > The present limits of bytes and pixels apply to the sum. Phones and agents of before keep working. Write the tests first:
 > contract examples, an agent test that rebuilds the image and compares it with the whole one, a rectangle outside the image
 > refused, a wrong base. Prove it with the bytes per image while typing (goal: under 10 kB at 1280 px) and with the drill.
+
+Built with these choices:
+
+- The capability is `pc.screen.blocks.v1`, the field is `base`, and the answer is version 2 of the binary header
+  (`contracts/agent/asyncapi.yaml`). The agent only declares the capability to an API that lists it in `features`.
+- The joined blocks are cut to what changed in them, on the 16 px grid of the JPEG. The rectangles still decode to the
+  pixels of the whole image, and a letter on the edge of two blocks costs 1.5 kB instead of 10.3 kB.
+- More than 255 rectangles also bring a whole image.
+- `apps/agent/tests/screen_drill.py` types a line of 40 characters on a synthetic 2560x1440 desktop, and the drill writes
+  the result in its summary: 98 kB for the whole image at 1280 px, 1.1 kB (median) and 1.5 kB (largest) per image while
+  typing, and 1.1 ms to compare. A real PC and phone were not measured.
 
 [rd-qos]: https://github.com/rustdesk/rustdesk/blob/8cf22665d2fa4023bfb2f04767f30cfae449d244/src/server/video_qos.rs
 [rd-video]: https://github.com/rustdesk/rustdesk/blob/8cf22665d2fa4023bfb2f04767f30cfae449d244/src/server/video_service.rs

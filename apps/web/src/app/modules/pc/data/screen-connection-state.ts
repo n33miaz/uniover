@@ -86,7 +86,9 @@ export interface ScreenLink {
   ended?: boolean;
   /** Renewals postponed by a touch in progress. */
   touchWaits?: number;
-  requested?: { readonly view: ScreenFrameView; readonly width: number };
+  requested?: { readonly view: ScreenFrameView; readonly width: number; readonly base?: number };
+  /** The sequence of the last image of this session that was drawn. */
+  shown?: number;
   /** The server or the PC cannot extend this session: it is renewed with a new offer. */
   offerOnly?: boolean;
   /** Answers in a row that the session cannot be extended. */

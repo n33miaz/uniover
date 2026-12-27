@@ -31,6 +31,8 @@ export interface ScreenSessionSources {
   readonly visible: () => boolean;
   /** The screen is the area on show: otherwise the frames come at the slow pace. */
   readonly active: () => boolean;
+  /** The PC sends only the blocks that changed when the request names the image on show. */
+  readonly blocks: () => boolean;
   /** The image on show no longer matches the PC: a pending touch and the zoom go away. */
   readonly resetView: () => void;
   readonly paint: (
@@ -83,6 +85,8 @@ export class ScreenPageSession {
       connection = factory();
       const channel = connection.createDataChannel('screen', { ordered: true });
       channel.binaryType = 'arraybuffer';
+      // Of the agent that takes this offer: another one, later, does not serve this session.
+      const blocks = this.sources.blocks();
       const active: ScreenLink = {
         connection,
         channel,
@@ -96,12 +100,13 @@ export class ScreenPageSession {
               throw error;
             }
           },
-          view: () => {
+          view: (reset) => {
             const monitor = this.sources.current();
             if (!monitor) return null;
             const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, monitor.width));
-            active.requested = { view: { monitor, layout: state.layout() }, width };
-            return { monitor: monitor.id, width };
+            const base = blocks && !reset ? active.shown : undefined;
+            active.requested = { view: { monitor, layout: state.layout() }, width, base };
+            return { monitor: monitor.id, width, base };
           },
           onTimeout: () => this.sources.lost(active, 'frame-timeout'),
           rttMs: () => this.sign.rttMs,
@@ -273,7 +278,11 @@ export class ScreenPageSession {
       // Dentro do pedido em andamento, o PC pode anunciar outro arranjo antes de capturar.
       const monitor = state.monitors().find((item) => item.id === requested.view.monitor.id);
       if (!monitor) throw new Error('monitor do quadro indisponível');
-      const frame = link.assembler.push(data, expectedFrameSize(requested.width, monitor));
+      const frame = link.assembler.push(
+        data,
+        expectedFrameSize(requested.width, monitor),
+        requested.base,
+      );
       if (frame) {
         link.painting = true;
         // O toque aguarda o quadro de um pedido feito com o novo arranjo.

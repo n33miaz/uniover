@@ -183,7 +183,7 @@ def test_monitor_position_may_be_omitted_but_not_null(field: str) -> None:
         model_of(null)
 
 
-@pytest.mark.parametrize("field", ["monitor", "width", "fps", "marker", "reset"])
+@pytest.mark.parametrize("field", ["monitor", "width", "fps", "marker", "reset", "base"])
 def test_optional_request_field_is_not_nullable(field: str) -> None:
     document = {"k": "s.get", field: None}
     assert not schema_accepts(document)

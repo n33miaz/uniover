@@ -70,7 +70,12 @@ describe('screen page regressions', () => {
         { provide: AccountScope, useValue: { id: signal('account-1') } },
         {
           provide: PcScreenAccess,
-          useValue: { allowed, accountCanView: signal(true), touch: signal(false) },
+          useValue: {
+            allowed,
+            accountCanView: signal(true),
+            touch: signal(false),
+            blocks: signal(false),
+          },
         },
       ],
     });

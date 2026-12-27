@@ -6,6 +6,8 @@ import { PC_ABS_CAPABILITY } from './screen-touch';
 
 /** O que o PC declara quando a tela está ligada nele (`pc_screen`). */
 export const PC_SCREEN_CAPABILITY = 'pc.screen.v1';
+/** The PC also answers with only the blocks that changed since the image on show (`base` of `s.get`). */
+export const PC_SCREEN_BLOCKS_CAPABILITY = 'pc.screen.blocks.v1';
 export const PC_SCREEN_PERMISSION = 'pc:screen';
 
 /**
@@ -37,5 +39,10 @@ export class PcScreenAccess {
   /** O PC também entende o toque na imagem (`pc.abs.v1`): sem isso a tela só se vê. */
   readonly touch = computed(
     () => this.allowed() && this.availability.capabilities().includes(PC_ABS_CAPABILITY),
+  );
+
+  /** The PC knows `base`; one of before refuses a request that has it. */
+  readonly blocks = computed(
+    () => this.allowed() && this.availability.capabilities().includes(PC_SCREEN_BLOCKS_CAPABILITY),
   );
 }
