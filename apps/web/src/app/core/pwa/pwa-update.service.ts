@@ -2,9 +2,9 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { registerServiceWorker } from './register-sw';
-import { askWorkerForOtherWindows } from './ask-worker-windows';
 import { askWorkerServesShell } from './ask-worker-shell';
 import { serverHasNewerPage } from './page-freshness';
+import { holdTabLock, otherTabsMayBeOpen, otherWindowInUse } from './open-tabs';
 import { PageLeaving } from './page-leaving';
 import { type HeldDestination, holdDestination, planReload } from './reload-destination';
 import {
@@ -24,8 +24,6 @@ import {
   LAST_RELOAD_KEY,
   PWA_ENABLED,
   SHOW_UPDATE_NOTICE,
-  TAB_LOCK_NAME,
-  UPDATE_CACHE_CLEAR_TIMEOUT_MS,
   UPDATE_CHECK_RETRY_MS,
   UPDATE_CHECK_THROTTLE_MS,
   UPDATE_FLAG_MAX_AGE_MS,
@@ -34,12 +32,7 @@ import {
   UPDATE_WATCHDOG_KEY,
   UPDATE_WRITES_WAIT_MS,
 } from './pwa-update-options';
-import {
-  OTHER_TABS_ANSWER_TIMEOUT_MS,
-  answerTabBusyQueries,
-  askOtherTabs,
-  askOtherTabsInUse,
-} from './tab-busy';
+import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries, askOtherTabs } from './tab-busy';
 import {
   type TimeLimit,
   clearRuntimeCaches,
@@ -212,7 +205,7 @@ export class PwaUpdateService {
     const win = this.win;
     if (this.started || !win || !this.enabled) return;
     this.started = true;
-    this.holdTabLock(win);
+    holdTabLock(win);
     this.destroyRef.onDestroy(() => {
       win.clearTimeout(this.checkRetryTimer);
     });
@@ -335,7 +328,7 @@ export class PwaUpdateService {
           guardLeftMs(win, ...GUARDS.entry) === 0 || (await this.workerServesThisPage(waiting));
         decision = this.look('worker', atPause, { sameVersion });
         if (decision.act === 'apply') {
-          const windowBusy = await this.otherWindowInUse(win, waiting);
+          const windowBusy = await otherWindowInUse(win, waiting, this.limit);
           // A página seguiu usável durante a consulta: decide de novo. Daqui até o `SKIP_WAITING` não há `await`, então nenhum
           // toque, tecla ou pedido entra entre os dois.
           decision = this.look('worker', atPause, { sameVersion, windowBusy });
@@ -354,19 +347,6 @@ export class PwaUpdateService {
       () => void this.applyWorker(false),
       decision.act === 'wait' ? decision.maxMs : AUTO_APPLY_RETRY_MS,
     );
-  }
-
-  /**
-   * Outra janela do app tem trabalho em curso ou está em uso? Quantas existem vem do worker que vai ser ativado (enxerga até a
-   * janela de uma versão anterior, que não segura o bloqueio de abas) e do bloqueio; a conta serve só para não esperar o prazo
-   * inteiro quando todas já disseram "livre" e, sem outra janela, para nem perguntar.
-   */
-  private async otherWindowInUse(win: Window, waiting: ServiceWorker): Promise<boolean> {
-    const windows = await askWorkerForOtherWindows(win, waiting);
-    const locks = await this.otherTabCount();
-    const expected = Math.max(windows ?? 0, locks ?? 0);
-    const alone = (windows !== null || locks !== null) && expected === 0;
-    return !alone && (await askOtherTabsInUse(win, expected));
   }
 
   /**
@@ -414,7 +394,7 @@ export class PwaUpdateService {
         if (
           !ask &&
           win &&
-          (await this.otherTabsMayBeOpen()) &&
+          (await otherTabsMayBeOpen(win, this.limit)) &&
           (await askOtherTabs(win, OTHER_TABS_ANSWER_TIMEOUT_MS))
         ) {
           ask = 'other-tab';
@@ -632,7 +612,9 @@ export class PwaUpdateService {
     const lastResort = cause === 'blank' && decision.act === 'apply';
     if (lastResort) {
       this.checking = true;
-      const windowBusy = await this.otherTabsMayBeOpen().finally(() => (this.checking = false));
+      const windowBusy = await otherTabsMayBeOpen(win, this.limit).finally(
+        () => (this.checking = false),
+      );
       decision = this.look(cause, atPause, { windowBusy });
     }
     if (decision.act !== 'apply') {
@@ -718,56 +700,6 @@ export class PwaUpdateService {
   }
 
   /**
-   * Procura outra aba do app aberta, pelo bloqueio compartilhado que cada aba segura enquanto vive (`start`). Sem Web Locks,
-   * ou sem resposta, não dá para garantir que não há outra: conta como "pode haver".
-   */
-  private async otherTabsMayBeOpen(): Promise<boolean> {
-    const others = await this.otherTabCount();
-    return others === null || others > 0;
-  }
-
-  /** Quantas outras abas do app estão abertas (pelo bloqueio compartilhado), ou `null` se não dá para contar. */
-  private async otherTabCount(): Promise<number | null> {
-    const locks = this.win?.navigator.locks;
-    if (!locks || typeof locks.query !== 'function') return null;
-    try {
-      const snapshot = await this.withTimeout(locks.query(), UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-      if (!snapshot) return null;
-      const held = (snapshot.held ?? []).filter((lock) => lock.name === TAB_LOCK_NAME).length;
-      return Math.max(0, held - 1);
-    } catch {
-      return null;
-    }
-  }
-
-  /** Cada aba segura este bloqueio compartilhado pelo tempo em que vive: é o jeito de contar as abas abertas. */
-  private holdTabLock(win: Window): void {
-    const locks = win.navigator.locks;
-    if (!locks || typeof locks.request !== 'function') return;
-    let release: (() => void) | undefined;
-    const acquire = () =>
-      locks
-        .request(
-          TAB_LOCK_NAME,
-          { mode: 'shared' },
-          () =>
-            new Promise<void>((resolve) => {
-              release = resolve;
-            }),
-        )
-        .catch(() => undefined);
-    void acquire();
-    // Uma página que segura um bloqueio pode ficar de fora do cache de voltar/avançar: larga ao sair e pega de novo se voltar.
-    win.addEventListener('pagehide', () => {
-      release?.();
-      release = undefined;
-    });
-    win.addEventListener('pageshow', (event) => {
-      if ((event as PageTransitionEvent).persisted && release === undefined) void acquire();
-    });
-  }
-
-  /**
    * O toque confirmado: faz o worker novo assumir a página, limpa os caches de execução e recarrega (último recurso: se o
    * worker não assumiu, desfaz o registro para a recarga vir da rede). É a única via que ativa um worker que espera.
    *
@@ -825,7 +757,7 @@ export class PwaUpdateService {
     let reloadReady = tookOver;
     if (!tookOver) {
       // Desfazer o registro e o precache quebra os pedaços das outras abas: só com uma aba aberta (ver `otherTabsMayBeOpen`).
-      const others = await this.otherTabsMayBeOpen();
+      const others = await otherTabsMayBeOpen(this.win, this.limit);
       const outcome = others
         ? pendingWorkerOutcome(this.registration)
         : await this.dropStaleWorker(() => !busyMeanwhile());
