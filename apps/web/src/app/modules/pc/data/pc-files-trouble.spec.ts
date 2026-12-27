@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FilesChannelClosed } from '../../../core/direct/files-channel';
 import { BadFilesFrame } from '../../../core/direct/files-frames';
 import { FilesCut, FilesRefused } from '../../../core/direct/files-transfer';
-import { fileSize, troubleOf } from './pc-files-trouble';
+import { channelTrouble, fileSize, folderTroubleOf, troubleOf } from './pc-files-trouble';
 
 const http = (status: number, kind: string, extra: object = {}) =>
   new HttpErrorResponse({ status, error: { type: `/problems/${kind}`, ...extra } });
@@ -37,6 +37,44 @@ describe('troubleOf', () => {
       expect(troubleOf(new FilesRefused(reason)).text).not.toContain(reason);
     },
   );
+});
+
+describe('channelTrouble', () => {
+  it.each([
+    ['device-denied', 'closed', 'Alguém respondeu Não no PC.'],
+    ['forbidden', 'closed', ''],
+    ['device-unknown', 'again', 'ainda está se preparando'],
+  ] as const)('%s', (cause, kind, text) => {
+    const trouble = channelTrouble(cause);
+    expect(trouble.kind).toBe(kind);
+    expect(trouble.text).toContain(text);
+  });
+});
+
+describe('folderTroubleOf', () => {
+  const refused = (reason: string) => http(409, 'pc-files-refused', { reason });
+
+  it.each<[string, unknown, string, string | null]>([
+    ['a failure that is not from the API', new Error('broken'), 'person', null],
+    ['another transfer on the PC', refused('busy'), 'again', 'busy'],
+    ['files off on the PC', refused('unsupported'), 'person', 'unsupported'],
+    ['a name the API refuses', http(400, 'validation'), 'refused', 'name'],
+    ['files turned off', http(403, 'pc-files-disabled'), 'closed', null],
+    ['an answer the PC did not complete', http(502, 'agent-error'), 'person', null],
+  ])('%s', (_, error, kind, reason) => {
+    expect(folderTroubleOf(error)).toMatchObject({ kind, reason });
+  });
+
+  it.each([
+    ['changed', 'O arquivo está mudando no PC. Feche-o e tente de novo.'],
+    ['later', 'O PC não concluiu o pedido.'],
+  ])('a refusal for %s is told in one line', (reason, text) => {
+    expect(folderTroubleOf(refused(reason))).toEqual({ kind: 'refused', reason, text });
+  });
+
+  it('does not blame the connection when the PC could not finish', () => {
+    expect(folderTroubleOf(http(502, 'agent-error')).text).toBe('O PC não concluiu o pedido.');
+  });
 });
 
 describe('fileSize', () => {
