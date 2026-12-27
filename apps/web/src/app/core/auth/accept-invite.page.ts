@@ -18,11 +18,12 @@ import { ModuleRegistry } from '../modules/module-registry';
 import { AppHandover } from '../native/app-handover/app-handover.service';
 import { INSTALL_ENV } from '../pwa/install-hint.service';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
+import { InviteError, inviteBanner } from './accept-invite-banner';
 import { ApiProblem } from './api-problem';
 import { AuthField } from './auth-field';
 import { AuthGlyph, AuthGlyphName } from './auth-glyph';
 import { AuthLayout } from './auth-layout';
-import { AuthBanner, AuthCountdown, AuthNotice } from './auth-notice';
+import { AuthCountdown, AuthNotice } from './auth-notice';
 import { AuthState } from './auth-state';
 import { isPlausibleEmail } from './auth-validation';
 import { AuthService } from './auth.service';
@@ -48,7 +49,6 @@ interface InvitedModule {
   readonly path: string;
 }
 
-type InviteError = 'too-short' | 'bad-request' | 'rate-limited' | 'network' | 'failed';
 type Rule = 'pending' | 'met' | 'invalid';
 
 /** O que o leitor de tela já ouviu sobre a senha: só se anuncia o que mudou desde então. */
@@ -212,47 +212,14 @@ export class AcceptInvitePage {
       : $localize`:@@auth.invite.email-format:Confira o e-mail: algo como nome@exemplo.com.`;
   });
 
-  protected readonly banner = computed<AuthBanner | null>(() => {
-    // O e-mail recusado (409) explica o que fazer na faixa; o foco vai ao campo, que repete o essencial.
-    if (this.emailTaken()) {
-      return this.plain(
-        'alert-circle',
-        $localize`:@@auth.invite.error.email-taken:Este e-mail não pode ser usado.`,
-        $localize`:@@auth.invite.error.email-taken-detail:O seu convite continua valendo: escolha outro e-mail e tente de novo.`,
-        'warn',
-      );
-    }
-    switch (this.error()) {
-      case null:
-        return null;
-      case 'too-short':
-        return this.plain(
-          'alert-circle',
-          $localize`:@@auth.invite.error.too-short:A senha precisa ter ao menos ${MIN_PASSWORD_LENGTH}:min: caracteres.`,
-        );
-      case 'bad-request':
-        return this.plain(
-          'alert-circle',
-          $localize`:@@auth.invite.error.bad-request:Confira o e-mail e a senha digitados.`,
-        );
-      case 'rate-limited':
-        return this.rateLimitBanner();
-      case 'network':
-        return this.plain(
-          'wifi-off',
-          $localize`:@@auth.invite.error.network:Sem conexão com o servidor.`,
-          $localize`:@@auth.invite.error.network-detail:Verifique a sua internet e tente de novo.`,
-          'warn',
-        );
-      default:
-        return this.plain(
-          'alert-circle',
-          $localize`:@@auth.invite.error.failed:Não foi possível criar a conta agora.`,
-          $localize`:@@auth.invite.error.failed-detail:Algo deu errado do nosso lado. Tente de novo em instantes.`,
-          'warn',
-        );
-    }
-  });
+  protected readonly banner = computed(() =>
+    inviteBanner({
+      emailTaken: this.emailTaken(),
+      error: this.error(),
+      waitTotal: this.waitTotal(),
+      blocked: this.blocked(),
+    }),
+  );
 
   private announced: PasswordAnnouncement = { met: false, level: 0, match: false };
   private announceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -435,37 +402,6 @@ export class AcceptInvitePage {
     }
     // O erro é anunciado (role="alert") e recebe o foco, para quem usa leitor de tela ou teclado.
     afterNextRender(() => this.notice()?.focus(), { injector: this.injector });
-  }
-
-  private plain(
-    icon: AuthGlyphName,
-    heading: string,
-    detail: string | null = null,
-    tone: 'bad' | 'warn' = 'bad',
-  ): AuthBanner {
-    return { tone, role: 'alert', icon, heading, detail, waiting: false };
-  }
-
-  /** Limite de tentativas: conta a espera e, quando ela acaba, vira "pronto" sozinha (sem tempo do servidor, só avisa). */
-  private rateLimitBanner(): AuthBanner {
-    if (this.waitTotal() > 0 && !this.blocked()) {
-      return {
-        tone: 'ok',
-        role: 'status',
-        icon: 'check-circle',
-        heading: $localize`:@@auth.invite.wait-over:Pronto, você já pode tentar de novo.`,
-        detail: null,
-        waiting: false,
-      };
-    }
-    return {
-      tone: 'warn',
-      role: 'alert',
-      icon: 'clock',
-      heading: $localize`:@@auth.invite.error.rate-limited:Muitas tentativas seguidas.`,
-      detail: $localize`:@@auth.invite.error.rate-limited-detail:Espere um pouco antes de tentar de novo.`,
-      waiting: this.blocked(),
-    };
   }
 
   /** Fala só o que mudou desde a última vez: requisito cumprido ou pendente, força nova, senhas que passaram a conferir. */
