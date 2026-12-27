@@ -60,7 +60,20 @@ public static class AuditEvents
     public const string HouseholdInviteAccepted = "household_invite_accepted";
     public const string HouseholdMemberRemoved = "household_member_removed";
     public const string HouseholdMemberLeft = "household_member_left";
+
+    /// <summary>No longer written: older lines of the trail have it.</summary>
     public const string HouseholdOwnerTransferred = "household_owner_transferred";
+
+    /// <summary>What the whole family uses changed. The detail is the id of the household and the modules it now has.</summary>
+    public const string HouseholdSharesChanged = "household_shares_changed";
+
+    /// <summary>What was chosen for one person changed: their id, the one of the household and what is new (<c>kind=</c>, <c>until=</c>, <c>shares=</c>).</summary>
+    public const string HouseholdMemberChanged = "household_member_changed";
+
+    /// <summary>The access of a person was extended: their id, the one of the household and <c>until=</c>.</summary>
+    public const string HouseholdMemberExtended = "household_member_extended";
+    public const string HouseholdMemberPaused = "household_member_paused";
+    public const string HouseholdMemberResumed = "household_member_resumed";
 
     /// <summary>A pessoa mudou o próprio perfil (o nome). O detalhe diz só QUAL campo mudou, nunca o valor.</summary>
     public const string ProfileUpdated = "profile_updated";
@@ -147,6 +160,11 @@ public static class AuditEvents
         HouseholdMemberRemoved,
         HouseholdMemberLeft,
         HouseholdOwnerTransferred,
+        HouseholdSharesChanged,
+        HouseholdMemberChanged,
+        HouseholdMemberExtended,
+        HouseholdMemberPaused,
+        HouseholdMemberResumed,
         PeopleManagerGranted,
         PeopleManagerRemoved,
         UsageLimitsChanged,

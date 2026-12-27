@@ -24,10 +24,10 @@ public static class StepUpActions
     public const string QrLoginApprove = "identity.qr-login-approve";
 
     /// <summary>Create an invite to the household: whoever has the link may join it.</summary>
-    public const string HouseholdInvite = "identity.household-invite";
+    public const string HouseholdInvite = GuestStepUpActions.HouseholdInvite;
 
-    /// <summary>Rename or delete the household, remove a person from it or hand it over.</summary>
-    public const string HouseholdManage = "identity.household-manage";
+    /// <summary>Rename or delete the household, and give more to someone in it. Taking away asks for nothing.</summary>
+    public const string HouseholdManage = GuestStepUpActions.HouseholdManage;
 
     /// <summary>Reservada para a confirmação forte da troca quando houver segundo fator cadastrado.</summary>
     public const string PasswordChange = "identity.password-change";
@@ -39,6 +39,9 @@ public static class StepUpActions
 
     /// <summary>The actions an administrator of people confirms too, with their own passkey.</summary>
     public static bool IsForPeopleManager(string? action) => action is GuestInvite or PermissionsChange;
+
+    /// <summary>The actions of who holds a household, whatever the account: the administrator with the passkey, the others with the password.</summary>
+    public static bool IsForHolder(string? action) => action is HouseholdInvite or HouseholdManage;
 
     /// <summary>Ações em que cada confirmação libera um pedido só: a política a gasta ao conferir.</summary>
     public static bool IsSingleUse(string action) => action == PcUnlock;

@@ -25,14 +25,6 @@ public sealed class FamilyAccessTests(PostgresFixture postgres)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed class FakeThings(string module) : IShareableThings
-    {
-        public string ModulePermission => module;
-
-        public Task<IReadOnlyList<ShareableThing>> ListAsync(Guid holderId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<ShareableThing>>([]);
-    }
-
     private sealed class Listener : IUserAccessListener
     {
         public List<UserAccessChange> Heard { get; } = [];
@@ -345,13 +337,12 @@ public sealed class FamilyAccessTests(PostgresFixture postgres)
         await scene.ShareAsync(family, bia, Pc, ShareScopes.Control);
         (await scene.MeAsync(bia)).Should().Equal(Tv, AccessPermissions.TvControl, Pc);
 
-        var (method, path, who) = how switch
+        (how switch
         {
-            "remove" => ("POST", $"/members/{bia.UserId}/remove", ana),
-            "leave" => ("POST", "/leave", bia),
-            _ => ("DELETE", "", ana),
-        };
-        (await scene.Kit.StatusAsync(method, path, who)).Should().Be(204);
+            "remove" => await scene.Kit.StatusAsync("POST", $"/members/{bia.UserId}/remove", ana),
+            "leave" => await scene.Kit.LeaveAsync(bia, family),
+            _ => await scene.Kit.StatusAsync("DELETE", "", ana),
+        }).Should().Be(204);
 
         (await scene.MeAsync(bia)).Should().BeEmpty();
         scene.Listener.CheckAgain.Should().Contain(bia.UserId);
@@ -361,20 +352,6 @@ public sealed class FamilyAccessTests(PostgresFixture postgres)
             await scene.Kit.JoinAsync(ana, bia);
             (await scene.MeAsync(bia)).Should().Equal([Tv, AccessPermissions.TvControl], "what was chosen for the person ended with the stay");
         }
-    }
-
-    [Fact]
-    public async Task HandingTheHouseholdOver_SharesNothingOfTheNewHolder()
-    {
-        await using var scene = await StartAsync();
-        var (ana, bia, caio) = (await scene.Kit.PersonAsync("Ana"), await scene.Kit.PersonAsync("Bia"), await scene.GuestAsync());
-        await scene.ShareAsync(await scene.FamilyAsync(ana, bia, caio), with: null, Tv, Commands);
-        (await scene.HasAsync(caio, Tv)).Should().BeTrue();
-
-        (await scene.Kit.StatusAsync("POST", "/owner", ana, new { userId = bia.UserId })).Should().Be(204);
-
-        (await scene.HasAsync(caio, Tv)).Should().BeFalse("each person gives only what they chose to give");
-        scene.Listener.CheckAgain.Should().Contain(caio.UserId);
     }
 
     [Fact]

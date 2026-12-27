@@ -79,17 +79,16 @@ public class HouseholdRulesTests
     }
 
     [Fact]
-    public void RenameAndTransfer_ChangeOnlyTheNameAndTheOwner()
+    public void Rename_ChangesOnlyTheName()
     {
-        var household = Household.Create("Home", Guid.NewGuid(), Now);
+        var owner = Guid.NewGuid();
+        var household = Household.Create("Home", owner, Now);
         var id = household.Id;
-        var newOwner = Guid.NewGuid();
 
         household.Rename("Beach house");
-        household.TransferTo(newOwner);
 
         household.Name.Should().Be("Beach house");
-        household.OwnerUserId.Should().Be(newOwner);
+        household.OwnerUserId.Should().Be(owner);
         household.Id.Should().Be(id);
         household.CreatedAt.Should().Be(Now);
         household.DeletedAt.Should().BeNull();
@@ -172,5 +171,15 @@ public class HouseholdRulesTests
         invite.UsedAt.Should().BeNull();
         invite.UsedBy.Should().BeNull();
         invite.RevokedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public void Invite_WithAFixedEnd_ExpiresWithIt()
+    {
+        HouseholdInvite Create(DateTimeOffset until) => HouseholdInvite.Create(
+            Guid.NewGuid(), [1], Guid.NewGuid(), Now, TimeSpan.FromHours(48), HouseholdKinds.Guest, "weekend", until);
+
+        Create(Now.AddHours(5)).ExpiresAt.Should().Be(Now.AddHours(5));
+        Create(Now.AddDays(5)).ExpiresAt.Should().Be(Now.AddHours(48));
     }
 }

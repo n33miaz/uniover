@@ -33,8 +33,8 @@ public sealed class HouseholdGuestTests(PostgresFixture postgres)
             ((int)admin.StatusCode).Should().Be(403);
         }
 
-        (await kit.StatusAsync("POST", "/leave", guest)).Should().Be(204);
-        (await kit.StatusAsync("GET", "", guest)).Should().Be(204);
+        (await kit.LeaveAsync(guest)).Should().Be(204);
+        (await kit.HouseholdAsync(guest)).Should().BeNull();
     }
 
     [Fact]
@@ -65,18 +65,19 @@ public sealed class HouseholdGuestTests(PostgresFixture postgres)
         var (ana, bia) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"));
         await kit.CreateAsync(ana);
         var guest = await kit.GuestAsync();
+        await kit.CreateAsync(guest);
+        await kit.ConfirmAsync(guest);
+        await kit.JoinAsync(guest, bia);
         await kit.JoinAsync(ana, guest);
-        await kit.JoinAsync(ana, bia);
-        (await kit.StatusAsync("POST", "/owner", ana, new { userId = guest.UserId })).Should().Be(204);
 
         await RevokeAsync(kit, ana, guest);
 
-        (await kit.StatusAsync("GET", "", bia)).Should().Be(204);
-        (await kit.StatusAsync("POST", "", bia, new { name = "Nova" })).Should().Be(200, "the others are free to start again");
+        (await kit.HouseholdAsync(bia)).Should().BeNull();
+        (await kit.MembersAsync(ana)).Should().Equal([ana.UserId], "it leaves the ones of other people too");
     }
 
     [Fact]
-    public async Task Preview_ShowsOnlyTheNameAndTheExpiry_AndChangesNothing()
+    public async Task Preview_ShowsWhatTheInviteSays_AndChangesNothing()
     {
         await using var kit = await HouseholdKit.StartAsync(postgres);
         var (ana, bia) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"));
@@ -85,10 +86,10 @@ public sealed class HouseholdGuestTests(PostgresFixture postgres)
 
         var shown = await kit.OkAsync("POST", "/invites/preview", bia, new { token });
 
-        shown.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("name", "expiresAt");
+        shown.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("name", "expiresAt", "kind", "until", "modules");
         shown.GetProperty("name").GetString().Should().Be("Casa");
-        shown.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(kit.App.Time.GetUtcNow().AddHours(24));
-        (await kit.StatusAsync("GET", "", bia)).Should().Be(204);
+        shown.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(kit.App.Time.GetUtcNow().AddHours(48));
+        (await kit.HouseholdAsync(bia)).Should().BeNull();
         (await kit.StatusAsync("POST", "/invites/preview", null, new { token })).Should().Be(401);
         (await kit.AcceptAsync(bia, token)).Should().Be(200, "looking does not spend the invite");
     }
@@ -137,13 +138,15 @@ public sealed class HouseholdGuestTests(PostgresFixture postgres)
         (await directory.SharesHouseholdAsync(ana.UserId, bia.UserId, Ct)).Should().BeTrue();
         (await directory.SharesHouseholdAsync(ana.UserId, caio.UserId, Ct)).Should().BeFalse();
         (await directory.SharesHouseholdAsync(ana.UserId, ana.UserId, Ct)).Should().BeFalse();
-        var circle = await directory.MembersOfAsync(bia.UserId, Ct);
-        circle!.HouseholdId.Should().Be(household);
+        var circle = (await directory.MembersOfAsync(bia.UserId, Ct)).Should().ContainSingle().Subject;
+        circle.HouseholdId.Should().Be(household);
         circle.UserIds.Should().BeEquivalentTo([ana.UserId, bia.UserId]);
 
-        (await kit.StatusAsync("POST", "/leave", bia)).Should().Be(204);
+        (await kit.StatusAsync("POST", $"/members/{bia.UserId}/pause", ana)).Should().Be(204);
+        (await directory.SharesHouseholdAsync(ana.UserId, bia.UserId, Ct)).Should().BeFalse("a paused person takes no part");
+        (await kit.LeaveAsync(bia)).Should().Be(204);
         (await directory.SharesHouseholdAsync(ana.UserId, bia.UserId, Ct)).Should().BeFalse();
-        (await directory.MembersOfAsync(bia.UserId, Ct)).Should().BeNull();
+        (await directory.MembersOfAsync(bia.UserId, Ct)).Should().BeEmpty();
     }
 
     private static async Task RevokeAsync(HouseholdKit kit, Person admin, Person guest)

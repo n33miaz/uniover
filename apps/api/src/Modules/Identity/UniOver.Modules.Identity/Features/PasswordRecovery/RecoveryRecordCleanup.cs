@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Persistence;
+using UniOver.Modules.Identity.Features.Households;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Features.PasswordRecovery;
@@ -57,10 +58,14 @@ internal static class RecoveryRecordCleanupRegistration
 
         services.AddSingleton(new AuditPurgeJob(
             RecoveryRecordCleanup.JobName,
-            (provider, cancellationToken) => RecoveryRecordCleanup.RunAsync(
-                provider.GetRequiredService<IdentityDbContext>(),
-                provider.GetRequiredService<TimeProvider>(),
-                cancellationToken)));
+            async (provider, cancellationToken) =>
+                await RecoveryRecordCleanup.RunAsync(
+                    provider.GetRequiredService<IdentityDbContext>(),
+                    provider.GetRequiredService<TimeProvider>(),
+                    cancellationToken)
+
+                // The people of a family whose end passed long ago leave in the same daily job.
+                + await provider.GetRequiredService<HouseholdService>().RemoveEndedAsync(cancellationToken)));
         return services;
     }
 }

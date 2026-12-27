@@ -3,17 +3,30 @@ namespace UniOver.Modules.Identity.Features.Households;
 /// <summary>Limits of the households (<c>Modules:Identity:Households</c>).</summary>
 public sealed class HouseholdOptions
 {
-    /// <summary>Only 1 is accepted while the database keeps one active household per account.</summary>
-    public int MaxPerAccount { get; set; } = 1;
+    /// <summary>The families an account is in, its own included. One that ended counts until the person leaves it or it is cleaned.</summary>
+    public int MaxPerAccount { get; set; } = 10;
 
-    public int MaxMembers { get; set; } = 8;
+    /// <summary>The people in a family, the holder included. Who ended does not count, and needs a place to be brought back.</summary>
+    public int MaxMembers { get; set; } = 20;
+
+    /// <summary>What one family can have shared, counting what is chosen for each person.</summary>
+    public int MaxShares { get; set; } = 200;
 
     /// <summary>Pending invites of one household at the same time.</summary>
     public int MaxPendingInvites { get; set; } = 5;
 
-    public int InviteHours { get; set; } = 24;
+    public int InviteHours { get; set; } = 48;
 
-    /// <summary>Whether an active guest account may create a household, join one and receive its ownership.</summary>
+    /// <summary>
+    /// How many new accounts the links of one holder create, in all, when the holder is neither the owner of the installation nor an
+    /// administrator of people. 0 = none.
+    /// </summary>
+    public int MaxNewAccounts { get; set; } = 5;
+
+    /// <summary>For how many days after the end a person can be brought back. Then the membership is deleted, in the daily cleaning.</summary>
+    public int ReturnDays { get; set; } = 30;
+
+    /// <summary>Whether an active guest account may create a household and join one.</summary>
     public bool AllowGuests { get; set; } = true;
 
     /// <summary>
@@ -24,6 +37,9 @@ public sealed class HouseholdOptions
 
     public TimeSpan InviteLifetime => TimeSpan.FromHours(InviteHours);
 
+    // The invites end before who ended is deleted: a deleted person has no row left to refuse an older link.
     internal bool IsValid() =>
-        MaxPerAccount == 1 && MaxMembers is >= 2 and <= 100 && MaxPendingInvites is >= 1 and <= 100 && InviteHours is >= 1 and <= 24 * 30;
+        MaxPerAccount is >= 1 and <= 100 && MaxMembers is >= 2 and <= 100 && MaxShares is >= 1 and <= 1000
+        && MaxPendingInvites is >= 1 and <= 100 && InviteHours is >= 1 and <= 24 * 30 && MaxNewAccounts is >= 0 and <= 100
+        && ReturnDays is >= 1 and <= 365 && InviteHours <= ReturnDays * 24;
 }

@@ -48,10 +48,8 @@ public sealed class HouseholdServiceQueriesTests : IDisposable
         _db.HouseholdMembers.Add(member);
         await _db.SaveChangesAsync(ct);
 
-        (await HouseholdServiceQueries.IsInHouseholdAsync(_db, member.UserId, ct)).Should().Be(!removed);
         (await HouseholdServiceQueries.ActiveMemberAsync(_db, member.HouseholdId, member.UserId, ct)).Should().Be(removed ? null : member);
         (await HouseholdServiceQueries.ActiveMemberAsync(_db, Guid.NewGuid(), member.UserId, ct)).Should().BeNull();
-        (await HouseholdServiceQueries.IsInHouseholdAsync(_db, Guid.NewGuid(), ct)).Should().BeFalse();
     }
 
     private HouseholdInvite AddInvite(Guid householdId, DateTimeOffset expiresAt)

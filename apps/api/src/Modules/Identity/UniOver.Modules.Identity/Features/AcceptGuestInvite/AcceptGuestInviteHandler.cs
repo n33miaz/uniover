@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using UniOver.BuildingBlocks.Messaging;
-using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
@@ -109,18 +108,12 @@ internal sealed class AcceptGuestInviteHandler(
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.EmailUnavailable);
         }
 
-        var familyId = IdGenerator.NewId();
-        var (secret, hash) = SecretTokens.Generate();
-        var expiresAt = settings.Refresh.ExpiryFor(now, now);
         db.Users.Add(user);
 
         // As concessões nascem na MESMA transação da conta e da marca de uso do convite: nunca existe uma conta sem as
         // permissões que o convite prometia, nem permissões sem a conta.
         db.UserGrants.AddRange(permissions.Permissions.Select(p => UserGrant.Create(user.Id, p, invite.CreatedBy, now)));
-        db.RefreshTokens.Add(RefreshToken.Create(
-            user.Id, familyId, hash, now, expiresAt, command.Client.Ip, command.Client.UserAgent,
-            command.Client.Platform, command.Client.Installed));
-        await DeviceKeyRegistration.AddAsync(db, familyId, user.Id, command.Client, now, cancellationToken);
+        var session = await NewSession.AddAsync(db, tokens, settings, user, command.Client, now, cancellationToken);
         audit.Add(user.Id, AuditEvents.GuestInviteAccepted, command.Client, inviteId.ToString("N"));
         audit.Add(user.Id, AuditEvents.LoginSucceeded, command.Client);
 
@@ -152,12 +145,7 @@ internal sealed class AcceptGuestInviteHandler(
 
         await transaction.CommitAsync(cancellationToken);
 
-        var access = tokens.Issue(user.Id, familyId, user.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
         return new AcceptGuestInviteResult(
-            AcceptGuestInviteStatus.Succeeded,
-            access.Value,
-            (int)settings.AccessLifetime.TotalSeconds,
-            secret,
-            expiresAt - now);
+            AcceptGuestInviteStatus.Succeeded, session.AccessToken, session.ExpiresInSeconds, session.RefreshSecret, session.RefreshMaxAge);
     }
 }

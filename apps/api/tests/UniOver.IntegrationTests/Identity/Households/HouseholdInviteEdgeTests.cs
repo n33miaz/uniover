@@ -19,7 +19,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         await kit.CreateAsync(ana);
         var (first, second) = (await kit.InviteAsync(ana), await kit.InviteAsync(ana));
 
-        kit.App.Time.Advance(TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1));
+        kit.App.Time.Advance(TimeSpan.FromHours(48) - TimeSpan.FromSeconds(1));
         var (bia, caio) = (await kit.PersonAsync("Bia"), await kit.PersonAsync("Caio"));
         (await kit.AcceptAsync(bia, first.Token)).Should().Be(200);
 
@@ -37,7 +37,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         var ana = await kit.PersonAsync("Ana");
         await kit.CreateAsync(ana);
         var expired = await kit.InviteAsync(ana);
-        (await kit.StatusAsync("POST", "/invites", ana)).Should().Be(409, "the only place is taken");
+        (await kit.StatusAsync("POST", "/invites", ana, HouseholdKit.Forever)).Should().Be(409, "the only place is taken");
         await using (var db = kit.App.Db())
         {
             await db.Database.ExecuteSqlAsync(
@@ -92,7 +92,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         await kit.CreateAsync(ana);
         var first = await kit.InviteAsync(ana);
         (await kit.AcceptAsync(bia, first.Token)).Should().Be(200);
-        (await kit.StatusAsync("POST", "/leave", bia)).Should().Be(204);
+        (await kit.LeaveAsync(bia)).Should().Be(204);
         (await kit.AcceptAsync(bia, first.Token)).Should().Be(410, "the invite was spent before leaving");
 
         kit.App.Time.Advance(TimeSpan.FromSeconds(1));
@@ -116,8 +116,8 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         var older = await kit.InviteAsync(ana);
         await kit.JoinAsync(ana, bia);
         kit.App.Time.Advance(TimeSpan.FromSeconds(1));
-        var (path, who) = removedByTheOwner ? ($"/members/{bia.UserId}/remove", ana) : ("/leave", bia);
-        (await kit.StatusAsync("POST", path, who)).Should().Be(204);
+        (removedByTheOwner ? await kit.StatusAsync("POST", $"/members/{bia.UserId}/remove", ana) : await kit.LeaveAsync(bia))
+            .Should().Be(204);
 
         (await kit.AcceptAsync(bia, older.Token)).Should().Be(410, "the end of the membership is newer than the invite");
 
@@ -153,7 +153,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task RemoveMember_ByAMember_Returns403_ForAnotherMemberAndForItself()
+    public async Task RemoveMember_ByAMember_Returns404_ForAnotherMemberAndForItself()
     {
         await using var kit = await HouseholdKit.StartAsync(postgres);
         var (ana, bia, caio) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"), await kit.PersonAsync("Caio"));
@@ -163,7 +163,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
 
         foreach (var target in new[] { caio.UserId, bia.UserId, Guid.NewGuid() })
         {
-            (await kit.StatusAsync("POST", $"/members/{target}/remove", bia)).Should().Be(403);
+            (await kit.StatusAsync("POST", $"/members/{target}/remove", bia)).Should().Be(404);
         }
 
         (await kit.MembersAsync(ana)).Should().BeEquivalentTo([ana.UserId, bia.UserId, caio.UserId]);
@@ -181,37 +181,17 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         foreach (var (method, path) in new[]
         {
             ("PUT", ""), ("DELETE", ""), ("POST", "/invites"), ("GET", "/invites"), ("POST", $"/invites/{id}/revoke"),
-            ("POST", $"/members/{bia.UserId}/remove"), ("POST", "/owner"),
+            ("POST", $"/members/{bia.UserId}/remove"),
         })
         {
-            (await kit.StatusAsync(method, path, davi, method == "GET" ? null : new { name = "X", userId = davi.UserId }))
+            (await kit.StatusAsync(method, path, davi,
+                method == "GET" ? null : path == "/invites" ? HouseholdKit.Forever : new { name = "X" }))
                 .Should().Be(404, $"{method} {path}");
         }
 
-        (await kit.OkAsync("GET", "", ana)).GetProperty("name").GetString().Should().Be("Casa");
+        (await kit.HouseholdAsync(ana))!.Value.GetProperty("name").GetString().Should().Be("Casa");
         (await kit.MembersAsync(ana)).Should().BeEquivalentTo([ana.UserId, bia.UserId]);
         (await PendingAsync(kit, ana)).Should().Equal(id);
-    }
-
-    [Fact]
-    public async Task FormerOwner_AfterTheTransfer_NoLongerManagesMembersOrInvites()
-    {
-        await using var kit = await HouseholdKit.StartAsync(postgres);
-        var (ana, bia, caio) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"), await kit.PersonAsync("Caio"));
-        await kit.CreateAsync(ana);
-        await kit.JoinAsync(ana, bia);
-        await kit.JoinAsync(ana, caio);
-        var (id, _) = await kit.InviteAsync(ana);
-        (await kit.StatusAsync("POST", "/owner", ana, new { userId = bia.UserId })).Should().Be(204);
-
-        (await kit.StatusAsync("POST", $"/members/{caio.UserId}/remove", ana)).Should().Be(403);
-        (await kit.StatusAsync("POST", "/invites", ana)).Should().Be(403);
-        (await kit.StatusAsync("POST", $"/invites/{id}/revoke", ana)).Should().Be(403, "even for an invite it created");
-
-        (await PendingAsync(kit, bia)).Should().Equal(id);
-        (await kit.StatusAsync("POST", $"/invites/{id}/revoke", bia)).Should().Be(204);
-        (await kit.StatusAsync("POST", $"/members/{caio.UserId}/remove", bia)).Should().Be(204);
-        (await kit.MembersAsync(bia)).Should().BeEquivalentTo([ana.UserId, bia.UserId]);
     }
 
     [Fact]

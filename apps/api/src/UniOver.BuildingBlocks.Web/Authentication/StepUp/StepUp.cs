@@ -73,14 +73,20 @@ public sealed class StepUpRequirement(string action) : IAuthorizationRequirement
 /// <summary>
 /// Ações que uma conta de CONVIDADO confirma com a senha de novo. A lista é fechada de propósito: a senha nunca vira um
 /// atalho para as ações que pedem passkey (as do próprio convidado estão em <see cref="GuestPasskeyActions"/>). Cada ação
-/// aqui só vale na rota que a exige, e a rota limita o que o convidado alcança (a própria TV, nada além).
+/// aqui só vale na rota que a exige, e a rota limita o que o convidado alcança (a própria TV e a própria família, nada além).
 /// </summary>
 public static class GuestStepUpActions
 {
     /// <summary>Aprovar o pareamento de um computador como a própria TV (<c>POST /devices/pairing/approve-own</c>).</summary>
     public const string PairSelf = "devices.pair-self";
 
-    public static IReadOnlyList<string> All { get; } = [PairSelf];
+    /// <summary>Create an invite to the family of the account.</summary>
+    public const string HouseholdInvite = "identity.household-invite";
+
+    /// <summary>Change the family of the account, or give more to someone in it.</summary>
+    public const string HouseholdManage = "identity.household-manage";
+
+    public static IReadOnlyList<string> All { get; } = [PairSelf, HouseholdInvite, HouseholdManage];
 
     public static bool IsAllowed(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
 }

@@ -167,12 +167,12 @@ internal static class IdempotencyRequestHandler<TContext>
     }
 
     /// <summary>
-    /// Guarda 2xx e 4xx determinísticos. 5xx não (o reenvio deve tentar de novo), nem 408, 425 e 429, que dependem do
-    /// momento e não do pedido.
+    /// Guarda 2xx e 4xx determinísticos. 5xx não (o reenvio deve tentar de novo), nem 403, 408, 425 e 429, que dependem do
+    /// momento e não do pedido: quem confirma a ação repete o mesmo envio, com a mesma chave.
     /// </summary>
     private static bool IsStorable(int status) =>
         status < StatusCodes.Status500InternalServerError
-        && status is not (StatusCodes.Status408RequestTimeout or TooEarly or StatusCodes.Status429TooManyRequests);
+        && status is not (StatusCodes.Status403Forbidden or StatusCodes.Status408RequestTimeout or TooEarly or StatusCodes.Status429TooManyRequests);
 
     private static async Task TryReleaseAsync(IIdempotencyGateway<TContext> gateway, Guid userId, Guid key, Guid leaseId)
     {

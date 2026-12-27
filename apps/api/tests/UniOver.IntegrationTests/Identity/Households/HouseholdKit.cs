@@ -5,12 +5,22 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Security;
 
 namespace UniOver.IntegrationTests.Identity.Households;
 
-internal sealed record Person(Guid UserId, string Email, string Token, Guid SessionId);
+internal sealed record Person(Guid UserId, string Email, string Token, Guid SessionId, string Password);
+
+/// <summary>A module that offers these things, whoever asks: the holder of each one is in the key.</summary>
+internal sealed class FakeThings(string module, params (Guid Holder, ShareableThing Thing)[] things) : IShareableThings
+{
+    public string ModulePermission => module;
+
+    public Task<IReadOnlyList<ShareableThing>> ListAsync(Guid holderId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ShareableThing>>([.. things.Where(t => t.Holder == holderId).Select(t => t.Thing)]);
+}
 
 /// <summary>Accounts that already exist, signed in over HTTP, and the household routes as the app calls them.</summary>
 internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
@@ -18,6 +28,9 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
     public const string Route = "/api/v1/identity/household";
     public const string InviteAction = "identity.household-invite";
     public const string ManageAction = "identity.household-manage";
+
+    /// <summary>The body of an invite into the family, with no end.</summary>
+    public static readonly object Forever = new { kind = HouseholdKinds.Family, length = "forever" };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -70,7 +83,7 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
         using var response = await App.Client.SendAsync(request, Ct);
         response.EnsureSuccessStatusCode();
         var token = (await PasskeyApp.JsonAsync(response)).GetProperty("accessToken").GetString()!;
-        return new Person(user.Id, email, token, Guid.Parse(new JsonWebToken(token).GetClaim("sid").Value));
+        return new Person(user.Id, email, token, Guid.Parse(new JsonWebToken(token).GetClaim("sid").Value), password);
     }
 
     public async Task ConfirmAsync(Person person)
@@ -103,19 +116,31 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
 
     public Task<JsonElement> CreateAsync(Person owner, string name = "Casa") => OkAsync("POST", "", owner, new { name });
 
-    public async Task<(Guid Id, string Token)> InviteAsync(Person owner)
+    /// <param name="invite">What the invite says; null = into the family, with no end.</param>
+    public async Task<(Guid Id, string Token)> InviteAsync(Person owner, object? invite = null)
     {
-        var body = await OkAsync("POST", "/invites", owner);
+        var body = await OkAsync("POST", "/invites", owner, invite ?? Forever);
         return (body.GetProperty("id").GetGuid(), body.GetProperty("token").GetString()!);
     }
 
     public Task<int> AcceptAsync(Person? who, string? token) => StatusAsync("POST", "/invites/accept", who, new { token });
 
-    public async Task JoinAsync(Person owner, Person member) =>
-        (await AcceptAsync(member, (await InviteAsync(owner)).Token)).Should().Be(200);
+    public async Task JoinAsync(Person owner, Person member, object? invite = null) =>
+        (await AcceptAsync(member, (await InviteAsync(owner, invite)).Token)).Should().Be(200);
+
+    /// <summary>The household the person holds, or else the only one of someone else they are in.</summary>
+    public async Task<JsonElement?> HouseholdAsync(Person who)
+    {
+        var all = await OkAsync("GET", "", who);
+        return all.GetProperty("own") is { ValueKind: JsonValueKind.Object } own ? own
+            : all.GetProperty("others").EnumerateArray().Select(h => (JsonElement?)h).SingleOrDefault();
+    }
+
+    public async Task<int> LeaveAsync(Person who, Guid? household = null) =>
+        await StatusAsync("POST", $"/{household ?? (await HouseholdAsync(who))!.Value.GetProperty("id").GetGuid()}/leave", who);
 
     public async Task<IReadOnlyList<Guid>> MembersAsync(Person who) =>
-        [.. (await OkAsync("GET", "", who)).GetProperty("members").EnumerateArray().Select(m => m.GetProperty("userId").GetGuid())];
+        [.. (await HouseholdAsync(who))!.Value.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("userId").GetGuid())];
 
     public ValueTask DisposeAsync() => App.DisposeAsync();
 }

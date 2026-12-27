@@ -67,6 +67,11 @@ public class IdentityAuditNormalizerTests
     [InlineData(AuditEvents.HouseholdMemberRemoved, AuditOutcome.Success)]
     [InlineData(AuditEvents.HouseholdMemberLeft, AuditOutcome.Success)]
     [InlineData(AuditEvents.HouseholdOwnerTransferred, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdSharesChanged, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberChanged, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberExtended, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberPaused, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberResumed, AuditOutcome.Success)]
     [InlineData(AuditEvents.PeopleManagerGranted, AuditOutcome.Success)]
     [InlineData(AuditEvents.PeopleManagerRemoved, AuditOutcome.Success)]
     [InlineData(AuditEvents.UsageLimitsChanged, AuditOutcome.Success)]
@@ -128,14 +133,18 @@ public class IdentityAuditNormalizerTests
     [Theory]
     [InlineData(AuditEvents.HouseholdMemberRemoved)]
     [InlineData(AuditEvents.HouseholdOwnerTransferred)]
-    public void HouseholdChangeOverAPerson_IdentifiesTheAccountAndTheHousehold(string eventName)
+    [InlineData(AuditEvents.HouseholdMemberChanged, "kind=guest,until=2027-01-01T00:00:00Z,shares=2")]
+    [InlineData(AuditEvents.HouseholdMemberExtended, "until=2027-01-01T00:00:00Z")]
+    [InlineData(AuditEvents.HouseholdMemberPaused)]
+    [InlineData(AuditEvents.HouseholdMemberResumed)]
+    public void HouseholdChangeOverAPerson_IdentifiesTheAccountAndTheHousehold(string eventName, string? change = null)
     {
         var household = Guid.Parse("44444444-4444-7444-8444-444444444444");
-        var record = Normalize(eventName, Admin, $"{Guest:N}|{household:N}");
+        var record = Normalize(eventName, Admin, $"{Guest:N}|{household:N}" + (change is null ? null : $"|{change}"));
 
         record.TargetUserId.Should().Be(Guest);
         record.Target.Should().Be(household.ToString("N"));
-        record.Detail.Should().BeNull();
+        record.Detail.Should().Be(change);
     }
 
     [Fact]

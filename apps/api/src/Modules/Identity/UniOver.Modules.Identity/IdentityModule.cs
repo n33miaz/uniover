@@ -171,6 +171,8 @@ public static class IdentityModule
         services.AddScoped<ListGuestsHandler>();
         services.AddScoped<PeopleUsageHandler>();
         services.AddScoped<HouseholdService>();
+        services.AddScoped<HouseholdThings>();
+        services.AddScoped<AcceptNewHandler>();
         services.AddScoped<UniOver.Modules.Identity.Contracts.IHouseholdDirectory, HouseholdDirectory>();
         services.AddScoped<RevokeGuestHandler>();
         services.AddScoped<PauseGuestHandler>();
