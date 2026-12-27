@@ -499,6 +499,8 @@ export class ScreenPage {
     if (next !== 'locked' && next !== 'connecting') this.lockedRetry.cancel();
     if (next !== 'connecting' && next !== 'paused') this.reconnection.cancel();
     this.linkLife.stopTrying();
+    // A session that dropped by itself moves to another phase, and keeps the time of its image.
+    if (next === 'idle' || next === 'stopped') this.session.forgetImage();
     const link = this.link;
     if (!link) {
       if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');

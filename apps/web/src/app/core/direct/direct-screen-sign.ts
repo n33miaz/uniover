@@ -9,6 +9,7 @@ import { Injectable } from '@angular/core';
 export class DirectScreenSign {
   private parentSessionId: string | null = null;
   private heardAt = 0;
+  private viewer: object | null = null;
   private droppedSessionId: string | null = null;
   /** The channel that serves and the one before it, with the PC of each (`null`: the server did not say). */
   private channels: readonly { readonly sessionId: string; readonly agentId: string | null }[] = [];
@@ -28,10 +29,16 @@ export class DirectScreenSign {
     return before === null || next === null ? null : before === next;
   }
 
-  /** Bytes of the image arrived in the screen session carried by the channel `parentSessionId`. */
-  heard(parentSessionId: string): void {
+  /** Bytes of the image arrived for `viewer` in the screen session carried by the channel `parentSessionId`. */
+  heard(parentSessionId: string, viewer: object | null = null): void {
     this.parentSessionId = parentSessionId;
+    this.viewer = viewer;
     this.heardAt = Date.now();
+  }
+
+  /** `viewer` closed on purpose: its image is over. What another viewer heard since then stays. */
+  forget(viewer: object): void {
+    if (viewer === this.viewer) this.heardAt = 0;
   }
 
   /** When the image under the channel `sessionId` last brought bytes (0: never). */
