@@ -33,6 +33,8 @@ export interface TvStoreFailuresHost {
   /** The control screen is open. */
   readonly started: () => boolean;
   readonly status: () => TvStatus;
+  /** The phone controls the TV in use. */
+  readonly byPhone: () => boolean;
   /** A command to the TV can leave now. */
   readonly canSend: () => boolean;
   readonly offline: () => boolean;
@@ -145,7 +147,9 @@ export class TvStoreFailures {
    */
   open(request: Parameters<FailureHelpService['open']>[0]): void {
     if (!this.host.started() || this.permission.current() !== null) return;
-    this.help.open(request);
+    // The advice for a TV that does not answer is about the network of the PC, which has no part here.
+    const kind = request.kind === 'tv-off' && this.host.byPhone() ? 'unknown' : request.kind;
+    this.help.open({ ...request, kind });
   }
 
   /** A ação não saiu porque a TV não está pronta: a folha de ajuda diz o motivo, com o mesmo "Tentar de Novo". */

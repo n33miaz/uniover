@@ -39,7 +39,7 @@ describe('PcOffPress', () => {
     for (const spy of [press, buttonClick, textClick, outerClick]) spy.mockReset();
     TestBed.configureTestingModule({
       providers: [
-        { provide: TvStore, useValue: { pcOff } },
+        { provide: TvStore, useValue: { tapRetries: pcOff } },
         { provide: TvRetry, useValue: { press } },
       ],
     });

@@ -1,5 +1,13 @@
-<div #top class="top" [attr.aria-busy]="showSkeleton() ? 'true' : null">
-  @if (shortcuts().length > 0) {
+<div
+  #top
+  class="top"
+  [class.tv-off]="tvOff()"
+  [hidden]="gone()"
+  [attr.aria-busy]="showSkeleton() ? 'true' : null"
+>
+  @if (gone()) {
+    <!-- Nada: a linha de estado é quem diz que a TV está desligada. -->
+  } @else if (shortcuts().length > 0) {
     <!--
       Sem permissão para abrir apps os azulejos são figuras (sem botão), e a faixa recebe o foco do teclado no lugar deles:
       ela rola quando passa da largura e, sem nada focável dentro, o teclado não a alcançaria. O valor é por vínculo

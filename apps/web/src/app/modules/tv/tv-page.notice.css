@@ -3,7 +3,36 @@
 }
 
 /*
- * One line over the header, between its buttons, so nothing moves when it comes or goes and it takes no room of its own.
+ * In the TV page: a room of its own between the header and the remote, so it covers nothing. `--notice-room` is the space the
+ * page leaves there anyway; a notice that needs more opens the rest, and only the height moves. `--tv-gap` is the gap of the
+ * column, which this item would add once more.
+ */
+:host(.in-page) {
+  display: block;
+  flex: none;
+  margin-top: calc(-1 * var(--tv-gap));
+}
+.room,
+.clip {
+  display: contents;
+}
+:host(.in-page) .room {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-height: var(--notice-room, 0px);
+}
+:host(.in-page.open) .room {
+  grid-template-rows: 1fr;
+}
+:host(.in-page) .clip {
+  display: grid;
+  align-items: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/*
+ * Elsewhere, and over an open panel: one line over the header, between its buttons, so nothing moves when it comes or goes.
  * It never covers the way back nor the power key. It does not take the touch, except on its buttons. The resets undo the
  * browser's own look for a popover. `--from` and `--to` are the header's buttons left clear on each side: back and menu,
  * and power.
@@ -40,9 +69,21 @@
   transform: translateY(calc(-1 * var(--space-2)));
   pointer-events: none;
 }
-/* A barra do Teclado está no lugar do cabeçalho: o aviso passa para baixo dela. */
-:host(.below-bar) .tv-notice {
-  margin-top: calc(var(--tap) + var(--space-4));
+/* The room grows with the letter of the device, and the text is whole. */
+:host(.in-page) .tv-notice:not(.over) {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: calc(var(--tap) + var(--space-1));
+  margin: 2px 0;
+  box-shadow: none;
+}
+/* The bar of the Teclado, in the place of the header, is a little taller than it. */
+:host(.in-page.below-bar) .tv-notice:not(.over) {
+  margin-top: var(--space-2);
 }
 .tv-notice.shown {
   visibility: visible;
@@ -160,6 +201,10 @@
     --to: 1;
   }
 }
+/* In its own room the line has the width of the column: the icon fits at any width. */
+:host(.in-page) .tv-notice:not(.over) .lead {
+  display: block;
+}
 /* With room to spare the line sits in the middle of the header. */
 @media (min-width: 520px) {
   .tv-notice {
@@ -173,6 +218,9 @@
       opacity var(--dur-base) var(--ease-out),
       transform var(--dur-base) var(--ease-out),
       visibility var(--dur-base);
+  }
+  :host(.in-page) .room {
+    transition: grid-template-rows var(--dur-base) var(--ease-out);
   }
   .label {
     animation: notice-swap var(--dur-base) var(--ease-out);

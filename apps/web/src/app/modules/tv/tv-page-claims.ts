@@ -17,6 +17,7 @@ import {
 } from './data/tv-notice-texts';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
+import { linkLabel, turnOnText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 
 /** What the notices need to know about the page. */
@@ -83,7 +84,7 @@ export class TvPageClaims {
       // Both need a TV to talk about.
       return null;
     }
-    if (this.page.strip()) return 'strip';
+    if (this.page.strip() || this.store.status() === 'tv-off') return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
       ? 'reason'
@@ -109,9 +110,26 @@ export class TvPageClaims {
         button: { text: noticeButton('retry'), run: () => this.tries.press() },
       };
     }
+    if (this.store.status() === 'tv-off') return this.offContent(detail);
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
+  }
+
+  /** Calm: a TV that is off is no failure. */
+  private offContent(detail: string): NoticeContent {
+    const turnsOn = this.access.control() && this.store.canTurnOn();
+    return {
+      level: 'info',
+      label: linkLabel('tv_off'),
+      detail,
+      busy: this.tries.retrying(),
+      button: {
+        text: noticeButton(turnsOn ? 'turn-on' : 'retry'),
+        name: turnsOn ? turnOnText() : undefined,
+        run: () => this.tries.press(),
+      },
+    };
   }
 
   private reasonContent(detail: string): NoticeContent {

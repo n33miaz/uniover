@@ -15,11 +15,20 @@ import {
  * - `no-adb`: o computador conectou, mas não declarou o ADB (`tv.adb`), que é quem lista os apps de uma Android TV;
  * - `adb-permission`: o agente conta que a TV ainda não liberou o ADB (`missing`);
  * - `adb-pending`: o aviso de liberar está na tela da TV, esperando o aceite;
+ * - `unlisted`: o celular controla a TV e ninguém trouxe a lista (quem a traria é o computador, que não faz falta para mais nada);
  * - `tv-off`: a TV não responde (desligada, ou o agente não tem sessão com ela);
  * - `empty`: nada disso, e a lista veio vazia (a TV ainda não informou os apps).
  */
 export type AppsAvailability =
-  'ready' | 'loading' | 'pc-off' | 'no-adb' | 'adb-permission' | 'adb-pending' | 'tv-off' | 'empty';
+  | 'ready'
+  | 'loading'
+  | 'pc-off'
+  | 'no-adb'
+  | 'adb-permission'
+  | 'adb-pending'
+  | 'unlisted'
+  | 'tv-off'
+  | 'empty';
 
 export interface AppsAvailabilityInput {
   readonly shortcuts: readonly TvShortcut[] | null;
@@ -27,6 +36,10 @@ export interface AppsAvailabilityInput {
   readonly tv: TvSummary | null;
   /** O que a TV liberou a este celular, quando é ele que leva a TV; `null` quando não há o que pedir. */
   readonly phone?: AdbPermission | null;
+  /** The phone controls the TV (`TvStore.byPhone`). */
+  readonly byPhone?: boolean;
+  /** The status of the TV is off (`TvStore.status`). */
+  readonly off?: boolean;
 }
 
 /**
@@ -39,8 +52,11 @@ export function appsAvailability({
   state,
   tv,
   phone = null,
+  byPhone = false,
+  off = false,
 }: AppsAvailabilityInput): AppsAvailability {
   if (shortcuts?.some((item) => item.installed)) return 'ready';
+  if (off) return 'tv-off';
   if (phone) {
     // O celular leva a TV: a permissão que falta é a dele, com ou sem computador.
     if (shortcuts === null) return 'loading';
@@ -48,11 +64,12 @@ export function appsAvailability({
     if (phone === 'missing') return 'adb-permission';
     if (isPhoneTv(tv?.id)) return 'empty';
   }
-  if (state && !state.agentOnline) return 'pc-off';
+  if (!byPhone && state && !state.agentOnline) return 'pc-off';
   if (shortcuts === null) return 'loading';
+  if (byPhone && !isPhoneTv(tv?.id) && !state?.agentOnline) return 'unlisted';
   // Só a Android TV lista apps pelo ADB; sem a lista de capacidades (agente fora, servidor antigo) não se presume falta.
   if (tv?.kind === 'android' && tv.online && tv.capabilities.length > 0) {
-    if (!tv.capabilities.includes(TV_CAPABILITY.adb)) return 'no-adb';
+    if (!tv.capabilities.includes(TV_CAPABILITY.adb)) return byPhone ? 'unlisted' : 'no-adb';
   }
   if (state?.adbPermission === 'pending') return 'adb-pending';
   if (state?.adbPermission === 'missing') return 'adb-permission';

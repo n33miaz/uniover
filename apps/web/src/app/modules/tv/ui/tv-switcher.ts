@@ -78,12 +78,21 @@ export class TvSwitcher {
   /** O texto do campo, sem aparar: o que a pessoa digita não é reescrito (o espaço no fim e o cursor ficam). */
   protected readonly draft = signal('');
   private destroyed = false;
+  /** The list, with what this phone tells of the TVs it controls and their PC does not reach. */
+  private readonly list = computed(() => {
+    const reached = this.phones.reached();
+    return (this.store.tvs() ?? []).map((tv) =>
+      controllableTv(tv) || tv.appOnly || !this.phones.controls(tv.id)
+        ? tv
+        : { ...tv, appOnly: true, ...reached[tv.id] },
+    );
+  });
   protected readonly tvs = computed(() =>
-    (this.store.tvs() ?? []).filter((tv) => controllableTv(tv) || tv.id === this.currentId()),
+    this.list().filter((tv) => controllableTv(tv) || tv.id === this.currentId()),
   );
   /** As TVs indisponíveis (menos a que está em uso, que fica na lista de cima). */
   protected readonly hidden = computed(() =>
-    (this.store.tvs() ?? []).filter((tv) => !controllableTv(tv) && tv.id !== this.currentId()),
+    this.list().filter((tv) => !controllableTv(tv) && tv.id !== this.currentId()),
   );
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;

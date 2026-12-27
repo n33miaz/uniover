@@ -47,10 +47,16 @@ export class TvStorePhone {
   readonly carries = computed(() => this.tv()?.status.reachable === true);
   /** Only a phone reaches the TV: there is no PC behind it, and the server takes no command for it. */
   readonly only = computed(() => isPhoneTv(this.selection.tvId()));
+  /** The phone, and not a PC, controls the TV in use (`PhoneTvs.controls`). */
+  readonly controls = computed(() => this.phones.controls(this.selection.tvId()));
+  /** The phone controls the TV in use by a pairing of its own, which the TV still accepts. */
+  readonly paired = computed(() => this.controls() && this.tv()?.status.needsPairing === false);
+  /** The TV itself tells the phone that it is off. */
+  readonly saysOff = computed(() => this.carries() && this.tv()?.status.power === 'off');
+  /** A TV this phone controls can be turned on by it. */
+  readonly turnsOn = computed(() => this.tv()?.features.includes('wake') === true);
   /** The phone's system still has to let the app reach the devices of the network. */
-  readonly needsPermission = computed(
-    () => this.only() && this.tv()?.status.needsPermission === true,
-  );
+  readonly needsPermission = computed(() => this.tv()?.status.needsPermission === true);
 
   /** The app could not read its TVs, and the one in use is among them: it is not gone, the next try asks again. */
   readonly unread = computed(() => this.only() && this.phones.unread());
@@ -71,25 +77,19 @@ export class TvStorePhone {
   }
 
   /**
-   * The status of a TV the phone does not reach now; `null` when the server is the one to tell. With no server (`alone`) the
-   * phone tells it for every TV it paired.
+   * The status of a TV the phone does not reach now; `null` when the server is the one to tell. When nobody else
+   * reaches the TV (`alone`) the phone tells it for every TV it paired.
    */
   unreachedStatus(
     agentOnline: boolean,
     alone = false,
-  ):
-    | 'not-paired'
-    | 'tv-unreachable'
-    | 'unresponsive'
-    | 'loading'
-    | 'app-unpaired'
-    | 'app-only'
-    | null {
+  ): 'not-paired' | 'tv-off' | 'unresponsive' | 'loading' | 'app-unpaired' | 'app-only' | null {
     const tv = this.tv();
     // With the PC on, it is the one in control: the phone's pairing is only missed without it.
     if (tv?.status.needsPairing && !agentOnline) return 'not-paired';
     if (alone ? !tv : !this.only()) return null;
-    if (tv) return tv.tried ? 'tv-unreachable' : 'loading';
+    if (tv?.status.needsPermission) return 'unresponsive';
+    if (tv) return tv.tried ? 'tv-off' : 'loading';
     if (this.unread()) return 'unresponsive';
     if (isDeviceTv(this.selection.tvId()) || !this.phones.asked()) return 'loading';
     // A TV of the account that another phone paired: this one may pair too, if it is an app that controls TVs of this kind.

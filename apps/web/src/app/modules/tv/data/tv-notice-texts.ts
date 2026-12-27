@@ -52,7 +52,7 @@ export function noticeLabel(id: NoticeLabelId): string {
   }
 }
 
-export type NoticeButtonId = 'ask' | 'retry' | 'use' | 'pair' | 'show';
+export type NoticeButtonId = 'ask' | 'retry' | 'use' | 'pair' | 'show' | 'turn-on';
 
 export function noticeButton(id: NoticeButtonId): string {
   switch (id) {
@@ -64,6 +64,8 @@ export function noticeButton(id: NoticeButtonId): string {
       return $localize`:@@tv.notice.button.use:Usar`;
     case 'pair':
       return $localize`:@@tv.notice.button.pair:Parear`;
+    case 'turn-on':
+      return $localize`:@@tv.notice.button.turn-on:Ligar`;
     case 'show':
       return $localize`:@@tv.notice.button.show:Ver`;
   }

@@ -113,14 +113,22 @@ export class ShortcutRow {
   );
 
   /** A lista de apps não está à vista por um motivo que a pessoa pode entender (e às vezes consertar). */
-  protected readonly unavailable = computed(
+  protected readonly unavailable = computed(() => this.showHint() && this.reason() !== 'ready');
+  /** The TV is off: the shortcuts stay, with the look of something off. */
+  protected readonly tvOff = computed(() => this.store.status() === 'tv-off');
+  private readonly reason = computed(() =>
+    appsAvailability({
+      shortcuts: this.store.shortcuts(),
+      state: this.store.state(),
+      tv: this.store.selectedTv(),
+      byPhone: this.store.byPhone(),
+      off: this.tvOff(),
+    }),
+  );
+  /** No shortcut is known and nothing here would help: the status line says that the TV is off, so there is no row. */
+  protected readonly gone = computed(
     () =>
-      this.showHint() &&
-      appsAvailability({
-        shortcuts: this.store.shortcuts(),
-        state: this.store.state(),
-        tv: this.store.selectedTv(),
-      }) !== 'ready',
+      this.shortcuts().length === 0 && (this.reason() === 'tv-off' || this.reason() === 'unlisted'),
   );
 
   /**

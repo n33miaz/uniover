@@ -21,6 +21,7 @@ describe('TvStoreFailures', () => {
   let state: {
     started: boolean;
     status: TvStatus;
+    byPhone: boolean;
     canSend: boolean;
     offline: boolean;
     reason: string | null;
@@ -30,6 +31,7 @@ describe('TvStoreFailures', () => {
   const host = {
     started: () => state.started,
     status: () => state.status,
+    byPhone: () => state.byPhone,
     canSend: () => state.canSend,
     offline: () => state.offline,
     disabledReason: () => state.reason,
@@ -61,6 +63,7 @@ describe('TvStoreFailures', () => {
     state = {
       started: true,
       status: 'ready' as TvStatus,
+      byPhone: false,
       canSend: true,
       offline: false,
       reason: null,
@@ -101,6 +104,15 @@ describe('TvStoreFailures', () => {
 
     it.each([null, undefined, 'boom', new Error('x')])('treats %s as unknown', (error) => {
       expect(failures.fail(error, 0).kind).toBe('unknown');
+      expect(request().kind).toBe('unknown');
+    });
+
+    it('has no advice about the network of the PC when the phone controls the TV', () => {
+      const error = failed(502, { agentError: 'TV_UNREACHABLE' });
+      failures.fail(error, 1);
+      expect(request().kind).toBe('tv-off');
+      state.byPhone = true;
+      failures.fail(error, 2);
       expect(request().kind).toBe('unknown');
     });
 

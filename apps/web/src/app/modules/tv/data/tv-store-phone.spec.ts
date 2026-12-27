@@ -132,11 +132,13 @@ describe('TvStore with a TV the phone carries', () => {
     expect(store.status()).toBe('hot');
   });
 
-  it('goes back to what the PC says when the phone loses the TV', async () => {
+  it('says that the TV is off, not the PC, when the phone loses the TV and the PC is off', async () => {
     await start('casa');
     plugin.state('n1', { reachable: false });
-    expect(store.status()).toBe('pc-off');
+    expect(store.status()).toBe('tv-off');
     expect(store.canSend()).toBe(false);
+    expect(store.tapRetries()).toBe(true);
+    expect(store.byPhone()).toBe(true);
   });
 
   it('does not call the wake and the presence of the PC while the phone carries the TV', async () => {
@@ -227,7 +229,7 @@ describe('TvStore with a TV the phone carries', () => {
     it('says when the TV does not answer, and a tap still tries', async () => {
       plugin.wake.mockRejectedValue(nativeError('unreachable'));
       await start(null);
-      expect(store.status()).toBe('tv-unreachable');
+      expect(store.status()).toBe('tv-off');
       expect(store.canSend()).toBe(true);
     });
 
@@ -394,7 +396,7 @@ describe('TvStore with a TV the phone carries', () => {
       expect(store.status()).toBe('loading');
       answer(nativeError('unreachable'));
       await settle();
-      expect(store.status()).toBe('tv-unreachable');
+      expect(store.status()).toBe('tv-off');
       expect(store.canSend()).toBe(false);
       plugin.wake.mockResolvedValue(REACHABLE);
       await store.wake();

@@ -34,6 +34,8 @@ export class AppsUnavailable {
       state: this.store.state(),
       tv: this.store.selectedTv(),
       phone: this.permission.phone(),
+      byPhone: this.store.byPhone(),
+      off: this.store.status() === 'tv-off',
     }),
   );
 
@@ -52,6 +54,7 @@ export class AppsUnavailable {
         return $localize`:@@tv.apps-why.pending:Aceite o aviso na tela da TV (marque "Sempre permitir").`;
       case 'tv-off':
         return $localize`:@@tv.apps-why.tv-off:A TV não está respondendo. Ligue a TV para ver os apps.`;
+      case 'unlisted':
       case 'empty':
         return $localize`:@@tv.apps-why.empty:A TV ainda não informou os apps instalados.`;
       default:
@@ -70,7 +73,7 @@ export class AppsUnavailable {
         // O celular vê o aceite sozinho: não há o que conferir.
         return launch && this.permission.phone() !== 'pending' ? 'accepted' : null;
       case 'tv-off':
-        return this.access.control() ? 'wake' : null;
+        return this.access.control() && this.store.canTurnOn() ? 'wake' : null;
       case 'empty':
         return launch ? 'search' : null;
       default:
@@ -83,10 +86,13 @@ export class AppsUnavailable {
     () => this.fix() === null && (this.reason() === 'adb-permission' || this.reason() === 'empty'),
   );
 
-  /** Conferir de novo não fala com a TV; os outros consertos precisam do agente. */
-  protected readonly blocked = computed(
-    () => this.busy() || (this.fix() !== 'recheck' && !this.store.canSend()),
-  );
+  /** Conferir de novo não fala com a TV, e ligá-la é uma nova tentativa; os outros consertos precisam de quem a alcance. */
+  protected readonly blocked = computed(() => {
+    const fix = this.fix();
+    if (this.busy()) return true;
+    if (fix === 'recheck') return false;
+    return !(fix === 'wake' ? this.store.keysLive() : this.store.canSend());
+  });
 
   protected async run(): Promise<void> {
     const fix = this.fix();

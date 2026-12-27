@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { TvSelection } from '../tv-selection';
 import type { TvPowerOffOutcome } from '../tv-types';
@@ -37,6 +38,14 @@ export class TvTransport {
     } else if (onlyPhone) {
       throw phoneCommandFailure('unsupported');
     }
-    return this.agent.send(command, tvId);
+    try {
+      return await this.agent.send(command, tvId);
+    } catch (error) {
+      // The PC was only the second way: that it is off is not why a TV of this phone did not answer.
+      const pcOff = error instanceof HttpErrorResponse && error.status === 503;
+      throw pcOff && this.native.owns(command.kind, tvId)
+        ? phoneCommandFailure('unreachable')
+        : error;
+    }
   }
 }

@@ -18,8 +18,15 @@
   gap: var(--tv-gap);
   width: 100%;
   max-width: 36rem;
-  height: max(var(--tv-avail), var(--tv-min), var(--tv-pills-min, 0px));
+  height: max(
+    var(--tv-avail),
+    max(var(--tv-min), var(--tv-pills-min, 0px)) + var(--tv-notice, 0px)
+  );
   margin-inline: auto;
+}
+/* O mínimo da altura conta com o lugar do aviso aberto: na tela mais baixa a página rola, em vez de espremer o palco. */
+.tv:has(> .notice-room.open) {
+  --tv-notice: 36px;
 }
 /*
  * Com as pílulas em fileira o bloco de baixo é bem mais alto (a fileira mais dois andares de botões redondos maiores):
@@ -47,12 +54,11 @@
 /*
  * O vão entre o cabeçalho e os atalhos: o mesmo que sobra entre eles e o direcional (a conta é a de `--strip-room`, em
  * `boot-skeleton.css`, que as formas de espera também usam). O vão da coluna já está de um lado; a margem tira o do outro.
- * O aviso não ocupa lugar: fica por cima do cabeçalho (`tv-page.notice.css`).
+ * O aviso fica dentro dele; onde o vão é menor que o aviso, ele cresce até a altura do aviso (`tv-page.notice.css`) e quem cede é
+ * o palco: a fileira de baixo não sai do lugar.
  */
 .notice-room {
-  flex: none;
-  height: var(--strip-room);
-  margin-top: calc(-1 * var(--tv-gap));
+  --notice-room: var(--strip-room);
 }
 
 /*
@@ -72,7 +78,7 @@
 }
 
 /*
- * Controles apagados: sem pareamento, inertes; com o PC desligado, cinza e tracejados (ver `styles.css`) mas tocáveis;
+ * Controles apagados: sem pareamento, inertes; com o PC desligado (ou a TV do celular sem responder), cinza e tracejados (ver `styles.css`) mas tocáveis;
  * sem rede ou com a TV ligando, só cinza.
  */
 .tv:is(.pc-off, .waiting, .not-paired) :is(app-tv-control, app-tv-view-only) {
@@ -90,6 +96,9 @@
   --tile-fallback-bg: var(--a-surface);
   --tile-fallback-ink: var(--a-ink-max);
   --tv-cap-ink: var(--a-ink-max);
+}
+.tv.pc-off {
+  --tv-off-dim: 1;
 }
 .tv.pc-off :is(app-tv-control, app-tv-view-only) {
   opacity: var(--tv-pc-off-dim, 0.62);
@@ -158,9 +167,9 @@
   .tv[data-pills='row'] {
     --tv-pills-min: 0px;
   }
-  /* Os atalhos ficam no meio da coluna da direita: não há vão a dividir. */
+  /* Os atalhos ficam no meio da coluna da direita: não há vão a dividir, só o lugar de um aviso. */
   .notice-room {
-    display: none;
+    --notice-room: 0px;
   }
 }
 
@@ -168,5 +177,9 @@
 @media (min-aspect-ratio: 6/5) and (max-height: 500px) {
   :host {
     --tv-min: 300px;
+  }
+  /* Aqui a coluna da direita não tem folga nenhuma: o aviso soma a altura inteira. */
+  .tv:has(> .notice-room.open) {
+    --tv-notice: 56px;
   }
 }

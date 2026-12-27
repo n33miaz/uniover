@@ -27,7 +27,7 @@ export class TvPageVolumeKeys {
       this.choice.enabled() &&
       this.remoteShows() &&
       this.store.canSend() &&
-      this.store.status() === 'hot',
+      (this.store.status() === 'hot' || this.store.offWithinReach()),
   );
   /** The TV refused a key of the press in course: the button may still be held, but it stops repeating. */
   private volumePressFailed = false;
