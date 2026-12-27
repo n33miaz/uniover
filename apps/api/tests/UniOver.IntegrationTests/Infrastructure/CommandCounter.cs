@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.Modules.Devices.Persistence;
@@ -10,10 +11,16 @@ using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.IntegrationTests.Infrastructure;
 
-/// <summary>Conta todo comando que chega ao banco, de qualquer módulo, enquanto estiver ligado, guardando o início do texto.</summary>
+/// <summary>
+/// Conta os comandos que chegam ao banco, de qualquer módulo, guardando o início do texto: todos os do host enquanto
+/// <see cref="Enabled"/> estiver ligado, ou só os de uma ação (<see cref="DuringAsync"/>).
+/// </summary>
 internal sealed class CommandCounter : DbCommandInterceptor
 {
     private readonly ConcurrentQueue<string> _seen = new();
+
+    // A lista da medida em curso, vista só pela ação medida e pelo que ela inicia.
+    private readonly AsyncLocal<ConcurrentQueue<string>?> _measured = new();
     private volatile bool _enabled;
 
     public bool Enabled
@@ -29,6 +36,8 @@ internal sealed class CommandCounter : DbCommandInterceptor
     /// <summary>Liga o contador ao contexto de cada módulo do host.</summary>
     public void Watch(IServiceCollection services)
     {
+        // Sem isto o TestServer atende o pedido fora do contexto de quem chamou, e a medida não veria os comandos da rota.
+        services.Configure<TestServerOptions>(options => options.PreserveExecutionContext = true);
         services.ConfigureDbContext<DevicesDbContext>(builder => builder.AddInterceptors(this));
         services.ConfigureDbContext<TvDbContext>(builder => builder.AddInterceptors(this));
         services.ConfigureDbContext<IdentityDbContext>(builder => builder.AddInterceptors(this));
@@ -36,23 +45,16 @@ internal sealed class CommandCounter : DbCommandInterceptor
         services.ConfigureDbContext<ShoppingDbContext>(builder => builder.AddInterceptors(this));
     }
 
-    /// <summary>Os comandos que chegaram ao banco durante a ação (os de um serviço de fundo que rode junto também entram).</summary>
+    /// <summary>Só os comandos que a ação mandou ao banco; os de um serviço de fundo que rode junto ficam de fora.</summary>
     public async Task<IReadOnlyList<string>> DuringAsync(Func<Task> action)
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        _seen.Clear();
-        Enabled = true;
-        try
-        {
-            await action();
-        }
-        finally
-        {
-            Enabled = false;
-        }
-
-        return [.. _seen.Select(Shorten)];
+        // O valor vale só dentro deste método assíncrono: quem chamou volta sem ele.
+        var measured = new ConcurrentQueue<string>();
+        _measured.Value = measured;
+        await action();
+        return [.. measured.Select(Shorten)];
     }
 
     private static string Shorten(string text)
@@ -84,6 +86,7 @@ internal sealed class CommandCounter : DbCommandInterceptor
 
     private void Observe(DbCommand command)
     {
+        _measured.Value?.Enqueue(command.CommandText);
         if (_enabled)
         {
             _seen.Enqueue(command.CommandText);
