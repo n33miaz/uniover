@@ -12,6 +12,7 @@ import { ClimateIcon } from './climate-icon';
 import { degrees, stateLabel } from './climate-labels';
 import {
   baseTarget,
+  controlOf,
   fitTarget,
   limitsOf,
   type ClimateLimits,
@@ -112,6 +113,9 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
           </div>
         }
         <p class="mode">{{ label() }}</p>
+        @if (blocked(); as reason) {
+          <p class="why">{{ reason }}</p>
+        }
       </div>
     </div>
   `,
@@ -130,6 +134,8 @@ export class ClimateDial {
   protected readonly radius = RADIUS;
   protected readonly center = CENTER;
   protected readonly label = computed(() => stateLabel(this.unit()));
+  /** Why the degrees do not change now. */
+  protected readonly blocked = computed(() => controlOf(this.unit(), 'target')?.blocked);
   protected readonly limits = computed(() => limitsOf(this.unit()));
   protected readonly fraction = computed(() => fractionOf(this.unit(), this.limits()));
   /** The number of the ring; a unit that does not tell its target, nor takes one, shows the air of its room. */

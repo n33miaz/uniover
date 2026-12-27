@@ -219,6 +219,7 @@ in each, and code in the screen. The extension is **one list, `controls`**, in t
 | `place` | `main`, `air`, `comfort`, `time`, `info`: where a control that the screen does not know is drawn |
 | `blocked` | Absent when it is accepted now; otherwise the short reason |
 | Command | `{"set": {"swingVertical": true}}`. The present fields still work; the same function in both forms is a 400 |
+| Everything off | `POST /units/off`, without a body, answers `{"units": [{"id": "u-1", "result": "off"}]}`: `off`, `already`, `offline` or `failed` for each unit. 429 or 502 when the units could not be read, and then nothing was sent |
 | Unknown | The screen ignores a `kind` it does not know. The API refuses the whole request for an `id` the unit does not have |
 
 **The present fields stay valid.** `state` and `can` are made from the same controls, with the same names and the same null. `can.fan`

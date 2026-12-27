@@ -3,12 +3,15 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { problemOf } from '../../core/auth/api-problem';
 import { APP_CONFIG } from '../../core/config/app-config';
-import { failureText } from './climate-labels';
+import { failureText, stayedOnText } from './climate-labels';
 import {
   fitTarget,
+  isOn,
   limitsOf,
+  withChange,
   type ClimateChange,
   type ClimateConnection,
+  type ClimateOffAnswer,
   type ClimateUnit,
   type ClimateUnits,
 } from './climate-types';
@@ -21,7 +24,13 @@ export const TARGET_DELAY_MS = 600;
 /** The short line of the screen: what happened to the last command, or why the last request failed. */
 export type ClimateNote =
   | { readonly kind: 'sending' | 'confirmed'; readonly unit: string }
-  | { readonly kind: 'failed'; readonly unit: string | null; readonly text: string };
+  | {
+      readonly kind: 'failed';
+      readonly unit: string | null;
+      readonly text: string;
+      /** What was asked, by the id of the control. */
+      readonly change?: ClimateChange;
+    };
 
 /** What waits to be sent to one unit. */
 interface Line {
@@ -51,7 +60,7 @@ export class ClimateStore {
   readonly gone = signal(false);
   readonly note = signal<ClimateNote | null>(null);
   readonly units = computed(() =>
-    this.read().map((unit) => ({ ...unit, state: { ...unit.state, ...this.chosen()[unit.id] } })),
+    this.read().map((unit) => withChange(unit, this.chosen()[unit.id] ?? {})),
   );
 
   async refresh(): Promise<void> {
@@ -83,11 +92,16 @@ export class ClimateStore {
 
   /** Sends the degrees after a rest. */
   setTarget(id: string, target: number): void {
-    if (!this.takesDegrees(id)) return;
-    this.preview(id, target);
+    if (this.takesDegrees(id)) this.changeAfterRest(id, { target });
+  }
+
+  /** Shows a number now and sends it after a rest: quick touches become one request. */
+  changeAfterRest(id: string, change: ClimateChange): void {
     const line = this.line(id);
-    line.pending = { ...line.pending, target };
+    clearTimeout(line.timer);
+    line.pending = { ...line.pending, ...change };
     line.timer = setTimeout(() => void this.send(id), TARGET_DELAY_MS);
+    this.choose(id, change);
     this.note.set({ kind: 'sending', unit: id });
   }
 
@@ -119,6 +133,48 @@ export class ClimateStore {
     return failure;
   }
 
+  /**
+   * Turns every unit off with one request, never repeated. Gives why the whole request failed, or `null`; the units that did
+   * not turn off are named in the note.
+   */
+  async turnAllOff(): Promise<string | null> {
+    // What still waited was for units that are on.
+    for (const line of this.lines.values()) {
+      clearTimeout(line.timer);
+      line.timer = undefined;
+      line.pending = {};
+    }
+    await Promise.all([...this.lines.values()].map((line) => line.running));
+    this.chosen.set({});
+    this.turn++;
+    const results = new Map<string, string>();
+    try {
+      const answer = await firstValueFrom(
+        this.http.post<ClimateOffAnswer>(`${BASE}/units/off`, null),
+      );
+      for (const { id, result } of answer.units) results.set(id, result);
+    } catch (error) {
+      return failureText(error);
+    } finally {
+      this.turn++;
+    }
+    const stayed = this.read().filter((unit) => {
+      const result = results.get(unit.id);
+      return result === 'failed' || (result === 'offline' && isOn(unit));
+    });
+    this.read.update((units) =>
+      units.map((unit) =>
+        ['off', 'already'].includes(results.get(unit.id) ?? '')
+          ? withChange(unit, { power: false })
+          : unit,
+      ),
+    );
+    await this.refresh();
+    if (stayed.length > 0)
+      this.note.set({ kind: 'failed', unit: null, text: stayedOnText(stayed) });
+    return null;
+  }
+
   /** Gives why it failed, or `null`. The token only passes through here. */
   async connect(token: string, country: string): Promise<string | null> {
     try {
@@ -148,7 +204,7 @@ export class ClimateStore {
       line.pending = waits ? { target } : {};
       const failure = await this.command(
         id,
-        this.http.post<ClimateUnit>(`${this.url(id)}/state`, change),
+        this.http.post<ClimateUnit>(`${this.url(id)}/state`, this.bodyOf(id, change)),
         change,
       );
       if (failure !== null) {
@@ -179,7 +235,7 @@ export class ClimateStore {
       const text = failureText(error);
       if (problemOf(error)?.kind === 'climate-unit-offline')
         this.replace(id, (unit) => ({ ...unit, online: false }));
-      this.note.set({ kind: 'failed', unit: id, text });
+      this.note.set({ kind: 'failed', unit: id, text, change: sent });
       return text;
     } finally {
       this.turn++;
@@ -198,11 +254,14 @@ export class ClimateStore {
       line.timer = undefined;
     }
     this.chosen.update((all) => {
-      const later = Object.entries(all[id] ?? {}).filter(
-        ([key, value]) => sent[key as keyof ClimateChange] !== value,
-      );
+      const later = Object.entries(all[id] ?? {}).filter(([key, value]) => sent[key] !== value);
       return { ...all, [id]: { ...inside(Object.fromEntries(later)), ...line.pending } };
     });
+  }
+
+  /** A unit described by its controls is changed by them; an older API knows only the four fields. */
+  private bodyOf(id: string, change: ClimateChange): object {
+    return this.read().some((unit) => unit.id === id && unit.controls) ? { set: change } : change;
   }
 
   private takesDegrees(id: string): boolean {

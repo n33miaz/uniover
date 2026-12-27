@@ -1,4 +1,4 @@
-/* The floating card of the TV panels, with the rows of its switcher. */
+/* The floating card of the TV panels. */
 dialog {
   box-sizing: border-box;
   width: min(100% - 2 * var(--gutter), 32rem);
@@ -50,32 +50,6 @@ h2 {
   cursor: pointer;
   touch-action: manipulation;
 }
-.x:focus-visible,
-.ui-row:focus-visible {
+.x:focus-visible {
   outline-offset: -3px;
-}
-.degrees {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.dot,
-.check {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-}
-/* The mark keeps its place in the other rows, so the dots stay in one column. */
-.check {
-  margin-left: calc(-1 * var(--space-1));
-  color: var(--a-accent);
-  visibility: hidden;
-}
-.check.on {
-  visibility: visible;
-}
-[aria-current='true'] {
-  background: var(--a-accent-soft);
-}
-[aria-current='true'] .ui-tile {
-  background: var(--a-surface);
 }

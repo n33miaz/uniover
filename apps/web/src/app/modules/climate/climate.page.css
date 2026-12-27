@@ -15,6 +15,22 @@
   height: max(var(--ar-min), 100dvh - var(--gutter) - var(--module-top) - var(--safe-bottom));
   margin-inline: auto;
 }
+/* The keys keep their places: the first row below shows only its edge in the margin of the page. */
+.air {
+  max-width: var(--col-control);
+  margin: var(--space-2) auto 0;
+}
+.more {
+  display: grid;
+  gap: var(--space-3);
+}
+.more p {
+  min-height: 1.5em;
+  margin-bottom: calc(-1 * var(--space-3));
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+}
 /* The steps to connect are read from the top, and as long as they need. */
 .climate.free {
   gap: var(--space-4);
@@ -73,6 +89,8 @@ app-loading-frame {
 }
 /* An open sheet is on the top layer: it takes no gap of the column. */
 app-climate-switch-sheet,
+app-climate-options-sheet,
+app-climate-sheet,
 app-climate-off-sheet {
   position: absolute;
 }
@@ -190,7 +208,8 @@ app-climate-off-sheet {
   :host {
     --ar-min: 420px;
   }
-  .climate {
+  .climate,
+  .air {
     max-width: 60rem;
   }
   .remote:not(.blank) {

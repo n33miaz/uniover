@@ -15,20 +15,40 @@ import { ClockService } from '../../core/time/clock.service';
 import { PressFx } from '../../shared/ui/press-fx';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
-import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { ClimateConnect } from './climate-connect';
+import { ClimateControls } from './climate-controls';
 import { ClimateDial } from './climate-dial';
 import { ClimateHoldKey } from './climate-hold-key';
 import { ClimateIcon } from './climate-icon';
-import { MODES, WINDS, phaseOf, stateLabel } from './climate-labels';
+import {
+  MODES,
+  WINDS,
+  duration,
+  minutesLeft,
+  optionsOf,
+  phaseOf,
+  stateLabel,
+} from './climate-labels';
 import { ClimateOffSheet } from './climate-off-sheet';
+import { ClimateOptionsSheet } from './climate-options-sheet';
+import { ClimateSheet } from './climate-sheet';
+import { ClimateSlide } from './climate-slide';
 import { ClimateStore } from './climate-store';
 import { ClimateSwitchSheet } from './climate-switch-sheet';
-import { limitsOf, nudgedTarget, offAt, type ClimateUnit } from './climate-types';
-
-const isOn = ({ online, state }: ClimateUnit) => online && state.power;
+import {
+  controlOf,
+  controlsInMore,
+  controlsInSight,
+  fitsOneLine,
+  isOn,
+  limitsOf,
+  nudgedTarget,
+  offAt,
+  type ClimateOption,
+  type ClimateUnit,
+} from './climate-types';
 
 /** Up to how many letters a name fits in one line of the header, whole and a little smaller; the same as in the TV. */
 const SHORT_NAME = 6;
@@ -50,28 +70,26 @@ interface Blank {
   selector: 'app-climate-page',
   imports: [
     ClimateConnect,
+    ClimateControls,
     ClimateDial,
     ClimateHoldKey,
     ClimateIcon,
     ClimateOffSheet,
+    ClimateOptionsSheet,
+    ClimateSheet,
+    ClimateSlide,
     ClimateSwitchSheet,
     LoadingFrame,
     PressFx,
     RouterLink,
     Skeleton,
-    SlideSwitch,
     StatusDot,
     TvIcon,
   ],
   providers: [ClimateStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate.page.html',
-  styleUrls: [
-    '../../shared/ui/remote-header.css',
-    '../../shared/ui/slide-switch.css',
-    './climate.page.css',
-    './climate-keys.css',
-  ],
+  styleUrls: ['../../shared/ui/remote-header.css', './climate.page.css', './climate-keys.css'],
 })
 export class ClimatePage {
   protected readonly store = inject(ClimateStore);
@@ -133,12 +151,35 @@ export class ClimatePage {
   protected readonly modes = computed(() =>
     MODES.filter(({ id }) => this.unit()?.can.modes.includes(id)),
   );
-  protected readonly winds = computed(() =>
-    WINDS.filter(({ id }) => this.unit()?.can.fan.includes(id)),
+  protected readonly windLabel = $localize`:@@climate.winds:Vento`;
+  private readonly fan = computed(() => controlOf(this.unit(), 'fan'));
+  /** Every wind the unit tells in its controls; without them, the four of the fixed fields. */
+  protected readonly winds = computed<readonly ClimateOption[]>(() => {
+    const fan = this.fan();
+    return fan ? optionsOf(fan) : WINDS.filter(({ id }) => this.unit()?.can.fan.includes(id));
+  });
+  protected readonly wind = computed(() => this.fan()?.value ?? this.unit()?.state.fan);
+  protected readonly windName = computed(
+    () => this.winds().find(({ id }) => id === this.wind())?.label,
   );
-  protected readonly wind = computed(() =>
-    this.winds().findIndex(({ id }) => id === this.unit()?.state.fan),
-  );
+  protected readonly windsFit = computed(() => fitsOneLine(this.winds()));
+  protected readonly windOff = computed(() => !this.unit()?.state.power || !!this.fan()?.blocked);
+  protected readonly windSheet = signal(false);
+  /** What the unit has besides the keys of the page: what stays in sight below them, and what goes to the sheet "Mais". */
+  private readonly reached = computed(() => {
+    const unit = this.shown();
+    return unit?.online ? unit : null;
+  });
+  protected readonly inSight = computed(() => {
+    const unit = this.reached();
+    return unit ? controlsInSight(unit) : [];
+  });
+  protected readonly more = computed(() => {
+    const unit = this.reached();
+    return unit ? controlsInMore(unit) : [];
+  });
+  protected readonly moreTitle = $localize`:@@climate.more.title:Mais`;
+  protected readonly moreOpen = signal(false);
   protected readonly powerLabel = computed(() => {
     const unit = this.unit();
     return unit?.state.power
@@ -150,12 +191,8 @@ export class ClimatePage {
     const unit = this.unit();
     const at = unit && offAt(unit, this.now());
     if (!at) return null;
-    const total = Math.max(1, Math.round((at.getTime() - this.now()) / 60_000));
-    const [hours, minutes] = [Math.floor(total / 60), total % 60];
-    if (hours === 0) return $localize`:@@climate.left.minutes:Desliga em ${minutes}:minutes: min`;
-    return minutes === 0
-      ? $localize`:@@climate.left.hours:Desliga em ${hours}:hours: h`
-      : $localize`:@@climate.left.both:Desliga em ${hours}:hours: h ${minutes}:minutes: min`;
+    const left = duration(minutesLeft(at, this.now()));
+    return $localize`:@@climate.left:Desliga em ${left}:left:`;
   });
 
   protected readonly progress = computed(() => {

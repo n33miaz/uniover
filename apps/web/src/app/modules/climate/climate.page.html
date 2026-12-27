@@ -11,6 +11,19 @@
       >
         <app-tv-icon name="arrow-back" />
       </a>
+      @if (more().length > 0) {
+        <button
+          type="button"
+          class="circle bare"
+          appPressFx="more"
+          [attr.aria-haspopup]="'dialog'"
+          aria-label="Mais opções"
+          i18n-aria-label="@@climate.more.open"
+          (click)="moreOpen.set(true)"
+        >
+          <app-tv-icon name="more" />
+        </button>
+      }
     </div>
     <div class="name" [attr.data-size]="nameSize()">
       <h1>
@@ -183,30 +196,27 @@
               </div>
             }
             @if (winds().length > 0) {
-              <div
-                class="winds"
-                role="group"
-                aria-label="Vento"
-                i18n-aria-label="@@climate.winds"
-                [class.off]="!unit.state.power"
-                [class.unknown]="wind() < 0"
-                [appSlideSwitch]="wind()"
-                [slideCount]="winds().length"
-                (slidePicked)="store.change(unit.id, { fan: winds()[$event].id })"
-              >
-                @for (wind of winds(); track wind.id) {
-                  <button
-                    type="button"
-                    class="wind"
-                    [attr.aria-label]="wind.name"
-                    [attr.aria-pressed]="unit.state.fan === wind.id"
-                    [disabled]="!unit.state.power"
-                    (click)="store.change(unit.id, { fan: wind.id })"
-                  >
-                    {{ wind.label }}
-                  </button>
-                }
-              </div>
+              @if (windsFit()) {
+                <app-climate-slide
+                  [label]="windLabel"
+                  [options]="winds()"
+                  [value]="wind()"
+                  [disabled]="windOff()"
+                  (picked)="store.change(unit.id, { fan: $event })"
+                />
+              } @else {
+                <button
+                  type="button"
+                  class="wind-key"
+                  [attr.aria-haspopup]="'dialog'"
+                  [disabled]="windOff()"
+                  (click)="windSheet.set(true)"
+                >
+                  {{ windLabel }}
+                  <strong>{{ windName() }}</strong>
+                  <app-tv-icon name="down" />
+                </button>
+              }
             }
           </div>
         </div>
@@ -225,4 +235,27 @@
   @if (turningOff(); as unit) {
     <app-climate-off-sheet [unit]="unit" [now]="now()" (closed)="offSheet.set(null)" />
   }
+  @if (moreOpen() && more().length > 0 && unit(); as unit) {
+    <app-climate-sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
+      <div class="more">
+        @for (group of more(); track group[0].place) {
+          <app-climate-controls [unit]="unit" [controls]="group" [now]="now()" [inSheet]="true" />
+        }
+        <p role="status">{{ progress() }}</p>
+      </div>
+    </app-climate-sheet>
+  }
+  @if (windSheet() && unit(); as unit) {
+    <app-climate-options-sheet
+      [heading]="windLabel"
+      [options]="winds()"
+      [current]="wind()"
+      (picked)="store.change(unit.id, { fan: $event })"
+      (closed)="windSheet.set(false)"
+    />
+  }
 </section>
+<!-- Below what is always in sight: the page scrolls only when the unit has these. -->
+@if (inSight().length > 0 && unit(); as unit) {
+  <app-climate-controls class="air" [unit]="unit" [controls]="inSight()" [now]="now()" />
+}

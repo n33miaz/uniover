@@ -1,0 +1,37 @@
+:host {
+  display: block;
+}
+.winds.off {
+  pointer-events: none;
+}
+.winds.unknown::before {
+  opacity: 0;
+}
+.wind {
+  position: relative;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--a-ink2);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wind[aria-pressed='true'] {
+  color: var(--a-accent-ink);
+}
+.wind:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (hover: hover) {
+  .wind:not(:disabled):hover {
+    color: var(--a-ink);
+  }
+}

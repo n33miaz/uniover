@@ -21,6 +21,7 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
     private static readonly (HttpMethod Method, string Path)[] Routes =
     [
         (HttpMethod.Get, "/units"),
+        (HttpMethod.Post, "/units/off"),
         (HttpMethod.Post, $"/units/{Guid.Empty}/state"),
         (HttpMethod.Put, $"/units/{Guid.Empty}/off-timer"),
         (HttpMethod.Delete, $"/units/{Guid.Empty}/off-timer"),

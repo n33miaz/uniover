@@ -20,6 +20,12 @@ internal static class ClimateEndpoints
         group.MapGet("/units", ReadAsync)
             .RequireAuthorization(ClimateAccess.Policy)
             .Produces<ClimateUnitsResponse>();
+        group.MapPost("/units/off", TurnAllOffAsync)
+            .RequireAuthorization(ClimateAccess.Policy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
+            .Produces<ClimateOffResponse>()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
         group.MapPost("/units/{id:guid}/state", ChangeAsync)
             .WithCommandAnswers()
             .AddOpenApiOperationTransformer(DescribeSetAsync);
@@ -71,6 +77,18 @@ internal static class ClimateEndpoints
         current.UserId is { } userId
             ? TypedResults.Ok(await climate.ReadAsync(userId, cancellationToken))
             : ClimateProblems.Unauthenticated();
+
+    private static async Task<IResult> TurnAllOffAsync(
+        HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return ClimateProblems.Unauthenticated();
+        }
+
+        var (refusal, units) = await climate.TurnAllOffAsync(userId, cancellationToken);
+        return refusal is null ? TypedResults.Ok(new ClimateOffResponse(units)) : ClimateProblems.Of(refusal, response);
+    }
 
     private static async Task<IResult> ChangeAsync(
         Guid id, ClimateChangeRequest change, HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken) =>

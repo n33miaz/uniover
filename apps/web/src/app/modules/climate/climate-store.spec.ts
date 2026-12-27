@@ -102,7 +102,7 @@ describe('ClimateStore', () => {
     await fail(http.expectOne(STATE), status, kind, headers);
     expect(await done).toBe(text);
     expect(target()).toBe(23);
-    expect(store.note()).toEqual({ kind: 'failed', unit: 'sala', text });
+    expect(store.note()).toEqual({ kind: 'failed', unit: 'sala', text, change: { target: 18 } });
     expect(store.units()[0].online).toBe(status !== 409);
   });
 

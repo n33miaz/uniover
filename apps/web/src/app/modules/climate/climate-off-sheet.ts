@@ -11,13 +11,14 @@ import {
 import { PowerSchedule, type PendingPowerOff } from '../../shared/ui/power-schedule';
 import { PowerRow, PowerWindow } from '../../shared/ui/power-window';
 import { TvIcon } from '../../shared/ui/tv-icon';
+import { unitNames } from './climate-labels';
 import { ClimateStore } from './climate-store';
-import { offAt, type ClimateUnit } from './climate-types';
+import { isOn, offAt, type ClimateUnit } from './climate-types';
 
 /** The longest timer the API takes, in minutes. */
 const LONGEST = 1440;
 
-/** "Desligar o ar?": the power window of the TV, with turning off now and the schedule. A failure stays inside it. */
+/** "Desligar o ar?": the power window of the TV, with turning off now, one or all, and the schedule. A failure stays inside it. */
 @Component({
   selector: 'app-climate-off-sheet',
   imports: [PowerRow, PowerSchedule, PowerWindow, TvIcon],
@@ -34,6 +35,18 @@ const LONGEST = 1440;
       >
         <app-tv-icon name="power" />
       </app-power-row>
+      @if (on().length > 1) {
+        <app-power-row
+          name="all"
+          [fx]="'power'"
+          [heading]="allLabel"
+          [hint]="names()"
+          [disabled]="busy()"
+          (chosen)="turnAllOff()"
+        >
+          <app-tv-icon name="power" />
+        </app-power-row>
+      }
       @if (unit().can.offTimer) {
         <app-power-schedule
           [active]="active()"
@@ -57,6 +70,10 @@ export class ClimateOffSheet {
   private readonly window = viewChild.required(PowerWindow);
   protected readonly title = $localize`:@@climate.off.title:Desligar o ar?`;
   protected readonly offLabel = $localize`:@@climate.off.now:Desligar`;
+  protected readonly allLabel = $localize`:@@climate.off.all:Desligar Tudo`;
+  /** The units that are on now: with one there is nothing more to turn off. */
+  protected readonly on = computed(() => this.store.units().filter(isOn));
+  protected readonly names = computed(() => unitNames(this.on()));
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Date | null>(null);
@@ -68,6 +85,10 @@ export class ClimateOffSheet {
   protected async turnOff(): Promise<void> {
     if (await this.ask(() => this.store.change(this.unit().id, { power: false })))
       this.window().leave();
+  }
+
+  protected async turnAllOff(): Promise<void> {
+    if (await this.ask(() => this.store.turnAllOff())) this.window().leave();
   }
 
   protected async schedule(at: Date | null): Promise<void> {

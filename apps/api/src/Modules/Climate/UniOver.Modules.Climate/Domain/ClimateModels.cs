@@ -24,6 +24,15 @@ internal sealed record ClimateState(decimal? Current, IReadOnlyDictionary<string
     public object? this[string id] => Values.GetValueOrDefault(id);
 
     public string? Mode => this[ClimateCatalog.Mode] as string;
+
+    /// <summary>O estado depois de o aparelho aceitar desligar: a hora marcada para isso deixa de valer.</summary>
+    public ClimateState TurnedOff()
+    {
+        var values = Values.ToDictionary(StringComparer.Ordinal);
+        values.Remove(ClimateCatalog.OffTimer);
+        values[ClimateCatalog.Power] = false;
+        return this with { Values = values };
+    }
 }
 
 /// <summary>A faixa de valores que o aparelho aceita e a propriedade que a grava.</summary>
