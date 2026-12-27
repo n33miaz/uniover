@@ -3,6 +3,7 @@ import { parsePowerOffOutcome, type TvPowerOffOutcome } from '../tv-types';
 import { nothingSent, phoneCommandFailure, phoneErrorCode } from './phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './phone-tvs';
 import { type TvCarrier, type TvCommand, type TvCommandKind, TvNotSent } from './tv-carrier';
+import { androidAppLink, storeLink } from './tv-app-links';
 
 const FEATURES: Readonly<Record<TvCommandKind, string>> = {
   key: 'key',
@@ -65,7 +66,7 @@ export class NativeCarrier implements TvCarrier {
         return null;
       case 'launch': {
         const app = command.package ?? command.id;
-        const link = `market://launch?id=${encodeURIComponent(app)}`;
+        const link = tv.kind === 'android' ? androidAppLink(app) : storeLink(app);
         try {
           await plugin.launch(tv.features.includes('apps') ? { id, app } : { id, link });
         } catch (error) {

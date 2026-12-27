@@ -14,9 +14,14 @@ describe('NativeCarrier', () => {
   let carrier: NativeCarrier;
 
   /** The TV `n1` of this phone, linked to `account` or, with `null`, only of the phone. */
-  const setUp = async (features = ALL, account: string | null = 'casa') => {
+  const setUp = async (features = ALL, account: string | null = 'casa', family = 'android') => {
     plugin = createFakeTvPlugin(features);
-    plugin.has('n1');
+    plugin.info.mockResolvedValue({
+      version: 2,
+      needsPermission: false,
+      families: [{ id: family, features }],
+    });
+    plugin.has('n1', 'Sala', family);
     plugin.install();
     TestBed.inject(SessionState).setUser({
       id: '1',
@@ -26,7 +31,7 @@ describe('NativeCarrier', () => {
     });
     const phones = TestBed.inject(PhoneTvs);
     await phones.start();
-    await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, account);
+    await phones.keep({ id: 'n1', family, name: 'Sala' }, account);
     carrier = TestBed.inject(NativeCarrier);
   };
   const rejection = (work: Promise<unknown>) =>
@@ -180,6 +185,44 @@ describe('NativeCarrier', () => {
     expect(plugin.launch).toHaveBeenCalledExactlyOnceWith({
       id: 'n1',
       link: 'market://launch?id=com.example%26id%3Dother%23x',
+    });
+  });
+
+  describe('a known app', () => {
+    const APPS = [
+      ['com.google.android.youtube.tv', 'https://www.youtube.com'],
+      ['com.amazon.amazonvideo.livingroom', 'https://app.primevideo.com'],
+      ['com.disney.disneyplus', 'https://www.disneyplus.com'],
+    ];
+
+    it.each(APPS)('opens %s by its own link without the debugging port', async (app, link) => {
+      await setUp(['launch']);
+      await carrier.send({ kind: 'launch', id: 's1', package: app }, 'casa');
+      expect(plugin.launch).toHaveBeenCalledExactlyOnceWith({ id: 'n1', link });
+    });
+
+    it.each(APPS)('opens %s by its own link after the port did not', async (app, link) => {
+      await setUp(['launch']);
+      plugin.state('n1', { adb: 'granted' });
+      plugin.launch.mockRejectedValueOnce(nativeError('adb_unreachable'));
+      await carrier.send({ kind: 'launch', id: 's1', package: app }, 'casa');
+      expect(plugin.launch.mock.calls).toEqual([[{ id: 'n1', app }], [{ id: 'n1', link }]]);
+    });
+
+    it.each(['com.example.app', 'constructor'])('is not %s, which keeps the link', async (app) => {
+      await setUp(['launch']);
+      await carrier.send({ kind: 'launch', id: 's1', package: app }, 'casa');
+      const link = `market://launch?id=${app}`;
+      expect(plugin.launch).toHaveBeenCalledExactlyOnceWith({ id: 'n1', link });
+    });
+
+    it.each([
+      [['launch', 'apps'], { id: 'n1', app: APPS[0][0] }],
+      [['launch'], { id: 'n1', link: `market://launch?id=${APPS[0][0]}` }],
+    ])('opens on a Samsung with %j as before', async (features, request) => {
+      await setUp(features, 'casa', 'samsung');
+      await carrier.send({ kind: 'launch', id: 's1', package: APPS[0][0] }, 'casa');
+      expect(plugin.launch).toHaveBeenCalledExactlyOnceWith(request);
     });
   });
 
