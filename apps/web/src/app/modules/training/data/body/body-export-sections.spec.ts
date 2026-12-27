@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { ExportService } from '../export/export-service';
+import { PHOTO_ENCODER, PhotoStore } from '../photos/photo-store';
 import { TRAINING_DB } from '../training-db';
 import { bodyEntryDto, setupBody } from './body-data-test-kit';
 import { toLocalBodyEntry } from './body-entry';
@@ -134,6 +135,43 @@ describe('body export sections', () => {
 
     const sections = document.sections as Record<string, unknown[]>;
     expect(sections['bodyEntries'][0]).toMatchObject({ note: null });
+  });
+
+  it('exports a measure missing from a stored row as null', async () => {
+    setupBody();
+    const db = TestBed.inject(TRAINING_DB);
+    const row = toLocalBodyEntry(bodyEntryDto('a'));
+    Reflect.deleteProperty(row, 'calfLeftCm');
+    await db.bodyEntries.put(row);
+
+    const document = await TestBed.inject(ExportService).buildJson();
+
+    const sections = document.sections as Record<string, unknown[]>;
+    expect(sections['bodyEntries'][0]).toHaveProperty('calfLeftCm', null);
+  });
+
+  it('leaves the progress photos out of the file', async () => {
+    setupBody(undefined, [
+      {
+        provide: PHOTO_ENCODER,
+        useValue: {
+          encode: async () => ({
+            blob: new Blob(['x'], { type: 'image/jpeg' }),
+            width: 1280,
+            height: 960,
+          }),
+        },
+      },
+    ]);
+    const photo = await TestBed.inject(PhotoStore).add(
+      new File(['x'], 'progress.jpg', { type: 'image/jpeg' }),
+    );
+    if (photo.status !== 'saved') throw new Error(`photo not saved: ${photo.status}`);
+
+    const document = await TestBed.inject(ExportService).buildJson();
+
+    expect(Object.keys(document.sections).filter((key) => /photo/i.test(key))).toEqual([]);
+    expect(JSON.stringify(document)).not.toContain(photo.photo.id);
   });
 
   it('is empty without measurements and has a null profile until it is filled in', async () => {
