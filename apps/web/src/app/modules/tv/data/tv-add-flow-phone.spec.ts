@@ -183,6 +183,30 @@ describe('TvAddFlowState in the app', () => {
     expect(flow.step()).toBe('found');
   });
 
+  it('gives up the pairing when the TV never answers the phone', async () => {
+    await mount();
+    await flow.scan();
+    flow.waitMs = 10;
+    plugin.pairStart.mockReturnValue(new Promise(() => undefined));
+    await flow.choose(flow.found()[0]);
+    expect(flow.failure()).toBe('timeout');
+    expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
+  });
+
+  it('does not keep a TV that accepts the code after the person went back', async () => {
+    await mount();
+    await toCode();
+    let accept!: (answer: unknown) => void;
+    plugin.pairFinish.mockReturnValue(new Promise((done) => (accept = done)));
+    flow.typeCode('A3F09C');
+    const pairing = flow.pair(true);
+    flow.back();
+    accept({ tv: { id: 'n1', family: 'android', name: 'Sala' } });
+    await pairing;
+    expect(flow.step()).toBe('found');
+    expect(phones.any()).toBe(false);
+  });
+
   it('waits for "Allow" on the TV', async () => {
     await mount();
     plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Quarto' }] });
@@ -254,6 +278,20 @@ describe('TvAddFlowState in the app', () => {
       expect(phones.deviceTvs()).toEqual([]);
       expect(store.selectTv).toHaveBeenCalledWith('casa');
       expect(prefs.set).toHaveBeenCalledWith({ name: 'Sala nova' });
+    });
+
+    it('does not ask again about a TV paired again, which stays the one it was', async () => {
+      await paired();
+      question.mockResolvedValue('casa');
+      await flow.finish();
+      store.selectTv.mockClear();
+      store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('quarto')]);
+      await toCode();
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      expect(await flow.finish()).toBe(true);
+      expect(question).toHaveBeenCalledTimes(1);
+      expect(store.selectTv).toHaveBeenCalledWith('casa');
     });
 
     it('keeps it as a TV of this phone when it is none of them', async () => {

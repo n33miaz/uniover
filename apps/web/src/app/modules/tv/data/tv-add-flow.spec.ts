@@ -329,6 +329,16 @@ describe('TvAddFlowState', () => {
       },
     );
 
+    it('does not ask "Allow" again on a TV that forgot the PC when the account may not', async () => {
+      await mountOwn([SAMSUNG], ['module:tv', 'tv:launch']);
+      await flow.scan();
+      await flow.choose(SAMSUNG);
+      expect(api.permissionNeeded).toHaveBeenLastCalledWith('tv-ana');
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('permission');
+      expect(permission.ask).not.toHaveBeenCalled();
+    });
+
     it('lets who only opens apps ask an Android TV for the code', async () => {
       await mountOwn([OTHER], ['module:tv', 'tv:launch']);
       api.scan
@@ -1002,6 +1012,16 @@ describe('TvAddFlowState', () => {
     expect(prefs.set).not.toHaveBeenCalled();
   });
 
+  it('says the nickname was not saved when the list cannot be read on finish', async () => {
+    await mount();
+    await toAccept();
+    store.refreshTvs.mockRejectedValue(new Error('500'));
+    flow.nickname.set('Quarto');
+    expect(await flow.finish()).toBe(false);
+    expect(store.selectTv).toHaveBeenCalledWith('nova');
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
   it('numbers equal labels by id, skips a name in use and creates the TV without the number', async () => {
     const plain = (id: string, name: string | null = null): AddFoundTv => ({
       id,
@@ -1436,6 +1456,20 @@ describe('TvAddFlowState', () => {
       expect(flow.failure()).toBe('timeout');
       await flow.accept();
       expect(flow.phase()).toBe('code');
+    });
+
+    it('gives up on a typed code that is never answered, clears it and ends the lease', async () => {
+      await mount([ANDROID]);
+      await toAccept();
+      flow.waitMs = 10;
+      api.pair.mockImplementationOnce(never);
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('timeout');
+      expect(flow.code()).toBe('');
+      expect(release).toHaveBeenCalledOnce();
+      expect(api.cancelPair).not.toHaveBeenCalled();
     });
 
     it('gives up on a reconnect check that never answers', async () => {
