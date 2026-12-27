@@ -1,7 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
-import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcReturn } from '../../../core/direct/pc-return';
 import { SessionState } from '../../../core/session/session-state';
@@ -10,8 +9,8 @@ import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure } from './pc-failure';
 import type { PcPowerSchedule } from './pc-power-schedule';
-import { PcSharing } from './pc-sharing';
 import { PcStoreButton } from './pc-store-button';
+import { PcStoreCapabilities } from './pc-store-capabilities';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { PcStoreHeartbeat } from './pc-store-heartbeat';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
@@ -19,19 +18,6 @@ import { PcStoreNotices } from './pc-store-notices';
 import { PcStorePointer } from './pc-store-pointer';
 import { PcStoreVolume } from './pc-store-volume';
 import {
-  PC_CLICK_V2_CAPABILITY,
-  PC_CLIPBOARD_CAPABILITY,
-  PC_HIBERNATE_CAPABILITY,
-  PC_KEY_V2_CAPABILITY,
-  PC_LID_CAPABILITY,
-  PC_MEDIA_STATE_CAPABILITY,
-  PC_POWER_CANCEL_CAPABILITY,
-  PC_POWER_V2_CAPABILITY,
-  PC_TARGET_CAPABILITY,
-  PC_TEXT_V2_CAPABILITY,
-  PC_TEXT_V3_CAPABILITY,
-  PC_VOLUME_CAPABILITY,
-  PC_ZOOM_CAPABILITY,
   isHoldableKey,
   keyNeedsV2,
   type PcClickButton,
@@ -86,14 +72,12 @@ export type PcRead<T> =
  * da tela, ao esconder ou fechar a página, ao trocar de conta e quando o aperto falha ou fica sem resposta.
  */
 @Injectable({ providedIn: 'root' })
-export class PcStore {
+export class PcStore extends PcStoreCapabilities {
   private readonly api = inject(PcApi);
   private readonly direct = inject(PcDirect);
-  private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
   private readonly resumeGrace = inject(ResumeGrace);
-  private readonly sharing = inject(PcSharing);
   private readonly comeback = inject(PcReturn);
   /** While the page is open and the state has no answer yet, it is asked again with growing pauses, not only at each poll. */
   private readonly rereads = new GrowingRetry(() => void this.reread());
@@ -189,45 +173,6 @@ export class PcStore {
   readonly apps = this.availability.apps;
   /** A última contagem de desligar ou reiniciar que não terminou no pedido (recusada pelo Windows ou perdida), ou `null`. */
   readonly powerOutcome = this.availability.power;
-  /**
-   * O que o agente do PC declarou além do básico; vazio com um agente anterior ou antes da primeira leitura. Num PC de outra pessoa,
-   * só o que ela liberou.
-   */
-  readonly capabilities = computed(() => this.sharing.limit(this.availability.capabilities()));
-  /** O agente entende `pc.key.v2` (teclas novas, repetição, segurar modificador). */
-  readonly supportsKeyV2 = computed(() => this.capabilities().includes(PC_KEY_V2_CAPABILITY));
-  /** O agente entende `pc.text.v2` (apagar, digitar e apertar uma tecla num pedido só). */
-  readonly supportsTextV2 = computed(() => this.capabilities().includes(PC_TEXT_V2_CAPABILITY));
-  /** O agente entende `pc.text.v3` (quebra de linha e tabulação dentro do texto: o texto colado vai inteiro, em ordem). */
-  readonly supportsTextV3 = computed(() => this.capabilities().includes(PC_TEXT_V3_CAPABILITY));
-  /** O agente confere o programa da frente (`target`): só então os controles por programa mandam tecla. */
-  readonly supportsTarget = computed(() => this.capabilities().includes(PC_TARGET_CAPABILITY));
-  /** O agente entende `pc.click.v2` (clique com modificadores e com o intervalo do toque anterior). */
-  readonly supportsClickV2 = computed(() => this.capabilities().includes(PC_CLICK_V2_CAPABILITY));
-  /** O agente entende `pc.pointer.zoom.v1` (a pinça vira Ctrl e a roda do mouse). */
-  readonly supportsZoom = computed(() => this.capabilities().includes(PC_ZOOM_CAPABILITY));
-  /** O agente entende `pc.power.v2`: reiniciar, encerrar a sessão e apagar o monitor. */
-  readonly supportsPowerV2 = computed(() => this.capabilities().includes(PC_POWER_V2_CAPABILITY));
-  /** O PC hiberna: o agente só o declara com a hibernação ligada nele (e com a `pc.power.v2`). */
-  readonly supportsHibernate = computed(
-    () => this.supportsPowerV2() && this.capabilities().includes(PC_HIBERNATE_CAPABILITY),
-  );
-  /** O PC tem tampa, e o agente lê e troca o que acontece quando ela fecha. */
-  readonly supportsLid = computed(() => this.capabilities().includes(PC_LID_CAPABILITY));
-  /** O agente cancela só a contagem que o app mostra (e, por consequência, desliga ou reinicia sem forçar). */
-  readonly supportsPowerCancel = computed(() =>
-    this.capabilities().includes(PC_POWER_CANCEL_CAPABILITY),
-  );
-  /** O agente diz o que o Windows está tocando ("Tocando agora"). */
-  readonly supportsNowPlaying = computed(() =>
-    this.capabilities().includes(PC_MEDIA_STATE_CAPABILITY),
-  );
-  /** O agente lê e troca o texto da área de transferência do PC. */
-  readonly supportsClipboard = computed(() =>
-    this.capabilities().includes(PC_CLIPBOARD_CAPABILITY),
-  );
-  /** O agente entende `pc.volume.v1` (volume absoluto) e avisa o nível de agora. */
-  readonly supportsVolume = computed(() => this.capabilities().includes(PC_VOLUME_CAPABILITY));
   /** The level to show, the one waiting to leave and the read that confirms it. */
   private readonly volumeControl = new PcStoreVolume({
     supported: this.supportsVolume,
@@ -242,6 +187,7 @@ export class PcStore {
   readonly volume = this.volumeControl.level;
 
   constructor() {
+    super();
     this.choice.onLeave(() => this.releaseLeftPc());
     // Trocar de conta (sair e entrar como outra pessoa, sem recarregar) ou de PC descarta o que era da anterior, mesmo sem uso.
     effect(() => {
