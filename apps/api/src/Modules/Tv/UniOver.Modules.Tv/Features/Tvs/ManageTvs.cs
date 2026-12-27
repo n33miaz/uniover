@@ -41,7 +41,7 @@ internal sealed class ManageTvsHandler(
     public async Task<(TvSummary? Tv, string? Error)> CreateAsync(
         CreateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken, bool throughSharedPc = false)
     {
-        var errors = Validate(request.AgentSlug, request.Name, requireAgent: true, out var name);
+        var errors = TvManageValidator.Validate(request.AgentSlug, request.Name, requireAgent: true, out var name);
         if (errors.Count > 0)
         {
             return (null, "invalid");
@@ -106,7 +106,7 @@ internal sealed class ManageTvsHandler(
         Guid id, UpdateTvRequest request, TvCommandOrigin origin, bool moveConfirmed, CancellationToken cancellationToken)
     {
         var userId = origin.UserId;
-        var errors = Validate(request.AgentSlug, request.Name, requireAgent: false, out var name);
+        var errors = TvManageValidator.Validate(request.AgentSlug, request.Name, requireAgent: false, out var name);
         if (request.Name is not null && name is null && errors.Count == 0)
         {
             name = string.Empty;
@@ -163,7 +163,7 @@ internal sealed class ManageTvsHandler(
         }
 
         // Every setting is something the PC does to the TV.
-        if (agentSlug is null && WantsSettings(request))
+        if (agentSlug is null && TvManageValidator.WantsSettings(request))
         {
             return (null, "unsupported");
         }
@@ -171,7 +171,7 @@ internal sealed class ManageTvsHandler(
         var agent = agentSlug is null ? null : presence.Get(agentSlug);
 
         // Samsung (Tizen) e Roku não têm esses ajustes: ligar algum é recusado de forma explícita; desligar é sempre aceito.
-        if (WantsLightSettings(request) && ShortcutFamily.KindOf(agent?.Capabilities) is "samsung" or "roku")
+        if (TvManageValidator.WantsLightSettings(request) && ShortcutFamily.KindOf(agent?.Capabilities) is "samsung" or "roku")
         {
             return (null, "unsupported");
         }
@@ -355,13 +355,6 @@ internal sealed class ManageTvsHandler(
     internal static bool IsFocusCatalogUnsupported(UpdateTvRequest request, AgentPresenceInfo? info) =>
         request.FocusPackages is not null && info is not null
         && !info.Capabilities.Contains(Cleanup.CleanupSettingsPublisher.FocusCatalogCapability, StringComparer.Ordinal);
-
-    private static bool WantsSettings(UpdateTvRequest request) =>
-        WantsLightSettings(request) || request.AllowBackgroundAppClosing == true || request.AutoMaintenanceEnabled is not null;
-
-    private static bool WantsLightSettings(UpdateTvRequest request) =>
-        request.FocusModeEnabled == true || request.ShortAnimationsEnabled == true || request.RestrictedBackgroundPackages is { Count: > 0 }
-        || request.FocusClosesBackground == true || request.FocusPackages is not null;
 
     public async Task<TvFocusCatalogResponse?> FocusCatalogAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -570,16 +563,5 @@ internal sealed class ManageTvsHandler(
 
         var families = packages.Select(ShortcutFamily.KindOfPackage).Distinct().ToList();
         return families.Count == 1 ? families[0] : "unknown";
-    }
-
-    private static Dictionary<string, string[]> Validate(string? agentSlug, string? name, bool requireAgent, out string? normalizedName)
-    {
-        var errors = BindAgentValidator.ValidateName(name, out normalizedName);
-        if ((requireAgent && !BindAgentValidator.IsPlausibleSlug(agentSlug)) || (agentSlug is not null && !BindAgentValidator.IsPlausibleSlug(agentSlug)))
-        {
-            errors["agentSlug"] = [BindAgentValidator.AgentRefused];
-        }
-
-        return errors;
     }
 }
