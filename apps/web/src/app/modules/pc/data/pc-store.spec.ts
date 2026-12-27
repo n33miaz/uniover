@@ -2067,8 +2067,8 @@ describe('PcStore commands that give up because the account changed', () => {
     // Algo na frente da fila segura a vez do UP (um pedido anterior ainda em voo).
     let finishHead: () => void = () => undefined;
     void (
-      store as unknown as { queueButton(task: () => Promise<void>): Promise<void> }
-    ).queueButton(
+      store as unknown as { drag: { queueButton(task: () => Promise<void>): Promise<void> } }
+    ).drag.queueButton(
       () =>
         new Promise<void>((resolve) => {
           finishHead = resolve;
@@ -2093,8 +2093,8 @@ describe('PcStore commands that give up because the account changed', () => {
     TestBed.tick();
     let finishHead: () => void = () => undefined;
     void (
-      store as unknown as { queueButton(task: () => Promise<void>): Promise<void> }
-    ).queueButton(
+      store as unknown as { drag: { queueButton(task: () => Promise<void>): Promise<void> } }
+    ).drag.queueButton(
       () =>
         new Promise<void>((resolve) => {
           finishHead = resolve;
@@ -2172,8 +2172,8 @@ describe('PcStore giving up quietly', () => {
     // O primeiro UP está na fila atrás de algo em voo; a conta muda antes de a vez dele chegar.
     let finishHead: () => void = () => undefined;
     void (
-      store as unknown as { queueButton(task: () => Promise<void>): Promise<void> }
-    ).queueButton(
+      store as unknown as { drag: { queueButton(task: () => Promise<void>): Promise<void> } }
+    ).drag.queueButton(
       () =>
         new Promise<void>((resolve) => {
           finishHead = resolve;
@@ -2198,8 +2198,8 @@ describe('PcStore giving up quietly', () => {
     TestBed.tick();
     let finishHead: () => void = () => undefined;
     void (
-      store as unknown as { queueButton(task: () => Promise<void>): Promise<void> }
-    ).queueButton(
+      store as unknown as { drag: { queueButton(task: () => Promise<void>): Promise<void> } }
+    ).drag.queueButton(
       () =>
         new Promise<void>((resolve) => {
           finishHead = resolve;

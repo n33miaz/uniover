@@ -22,10 +22,10 @@ export interface PcStoreButtonHost {
 }
 
 /**
- * The `DOWN` and `UP` requests of the left button for `PcStore`: the deadline of the press and the retries of the release.
- * Their order and the state of the button on the screen stay in the store.
+ * The `DOWN` and `UP` requests of the left button for `PcStoreDrag`: the deadline of the press and the retries of the release.
+ * Their order and the state of the button on the screen stay there.
  *
- * Created by the store, in its injection context.
+ * Created by `PcStoreDrag`, in its injection context.
  */
 export class PcStoreButton {
   private readonly api = inject(PcApi);
