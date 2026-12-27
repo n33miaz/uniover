@@ -18,14 +18,14 @@ import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-
 import { AuthService } from '../../core/auth/auth.service';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
-import { AccountTv, GuestPermissions, PeopleApi, PersonUsage } from './people-api';
+import { GuestInviteTvs } from './guest-invite-tvs';
+import { GuestPermissions, PeopleApi, PersonUsage } from './people-api';
 import { homeModuleTitles } from './people-home';
 import { ModuleRegistry } from '../../core/modules/module-registry';
 import { PeoplePermissionPicker } from './people-permission-picker';
 import { PeoplePermissionsSheet } from './people-permissions-sheet';
 import {
   COMPLETE_ACCESS,
-  TV_MODULE,
   applyModel,
   giveable,
   hasModule,
@@ -133,11 +133,6 @@ export class GuestsSection {
   /** Os dois modelos à mão com o seletor recolhido; os outros ficam dentro dele. */
   protected readonly quickModels = ['complete', 'tv-control'] as const;
   protected readonly model = computed(() => modelOf(this.permissions()));
-  /** As TVs que a conta vê: as dela são oferecidas no convite; as outras só dão nome aos convites pendentes. */
-  private readonly tvs = signal<readonly AccountTv[] | null>(null);
-  private readonly tvsFailed = signal(false);
-  /** O que a pessoa marcou; `null` enquanto ela não mexeu e vale o padrão do modelo. */
-  private readonly chosenTvs = signal<readonly string[] | null>(null);
   protected readonly permissionsOpen = signal(false);
   protected readonly created = signal<CreatedLink | null>(null);
   protected readonly editing = signal<GuestSummary | null>(null);
@@ -156,29 +151,18 @@ export class GuestsSection {
   );
   protected readonly permissionsValid = computed(() => hasModule(this.permissions()));
   protected readonly permissionsText = computed(() => permissionSummary(this.permissions()));
-  protected readonly grantsTv = computed(() => this.permissions().includes(TV_MODULE));
-  protected readonly ownTvs = computed(() => (this.tvs() ?? []).filter((tv) => tv.own));
-  protected readonly tvsUnavailable = computed(() => this.tvs() === null && this.tvsFailed());
-  /**
-   * As TVs que o convite compartilha. Nenhuma sem a pessoa marcar, menos em "só controlar a TV", que sem uma TV não
-   * daria acesso a nada: ali vem marcada uma só, a padrão (ou a primeira).
-   */
-  protected readonly sharedTvs = computed<readonly string[]>(() => {
-    if (!this.grantsTv()) return [];
-    const own = this.ownTvs();
-    const chosen = this.chosenTvs();
-    if (chosen) return own.filter((tv) => chosen.includes(tv.id)).map((tv) => tv.id);
-    if (this.model() !== 'tv-control') return [];
-    const preset = own.find((tv) => tv.isDefault) ?? own[0];
-    return preset ? [preset.id] : [];
-  });
+  private readonly inviteTvs = new GuestInviteTvs(this.people, this.permissions);
+  protected readonly grantsTv = this.inviteTvs.grantsTv;
+  protected readonly ownTvs = this.inviteTvs.own;
+  protected readonly tvsUnavailable = this.inviteTvs.unavailable;
+  protected readonly sharedTvs = this.inviteTvs.shared;
   /** Espera a lista de TVs: criar antes dela deixaria de fora, sem aviso, a TV que o modelo marca. */
   protected readonly canCreate = computed(
     () =>
       !this.busy() &&
       this.newName().trim().length > 0 &&
       this.permissionsValid() &&
-      (!this.grantsTv() || !this.owner() || this.tvs() !== null || this.tvsFailed()),
+      (!this.grantsTv() || !this.owner() || this.inviteTvs.settled()),
   );
   protected readonly canShare = computed(
     () => typeof this.doc.defaultView?.navigator?.share === 'function',
@@ -238,26 +222,17 @@ export class GuestsSection {
     this.setPermissions(giveable(applyModel(this.permissions(), model), this.held()));
   }
 
-  /** Entrar em "só controlar a TV" sem nenhuma TV marcada devolve a marca que o modelo traz. */
   protected setPermissions(next: readonly string[]): void {
-    const entering = modelOf(next) === 'tv-control' && this.model() !== 'tv-control';
+    this.inviteTvs.permissionsChanging(next);
     this.permissions.set(next);
-    if (entering && !this.chosenTvs()?.length) this.chosenTvs.set(null);
   }
 
   protected shareTvs(ids: readonly string[]): void {
-    this.chosenTvs.set(ids);
+    this.inviteTvs.choose(ids);
   }
 
-  /** As TVs que o convite pendente compartilha, pelo nome; a que não existe mais fica de fora. */
   protected sharedText(invite: GuestInviteSummary): string | null {
-    const names = (this.tvs() ?? [])
-      .filter((tv) => invite.tvIds?.includes(tv.id))
-      .map((tv) => tv.name);
-    if (names.length === 0) return null;
-    return names.length === 1
-      ? $localize`:@@settings.guests.shares-tv:TV compartilhada: ${names[0]}:name:`
-      : $localize`:@@settings.guests.shares-tvs:TVs compartilhadas: ${names.join(', ')}:names:`;
+    return this.inviteTvs.sharedText(invite);
   }
 
   protected expires(invite: GuestInviteSummary): string {
@@ -325,8 +300,8 @@ export class GuestsSection {
     } catch (error) {
       this.formNote.set({ text: this.createError(error), isError: true });
       if (problemOf(error)?.kind === 'invite-tv-unavailable') {
-        // A lista daqui está velha. Guarda a escolha antes de reler, para o modelo não marcar outra TV no lugar.
-        this.chosenTvs.set(this.sharedTvs());
+        // A lista daqui está velha: guarda a escolha antes de reler.
+        this.inviteTvs.keepShared();
         await this.loadTvs();
       }
     } finally {
@@ -480,7 +455,7 @@ export class GuestsSection {
     this.permissionsOpen.set(false);
     this.newName.set('');
     this.permissions.set(this.everything());
-    this.chosenTvs.set(null);
+    this.inviteTvs.reset();
     this.formNote.set(null);
   }
 
@@ -492,14 +467,8 @@ export class GuestsSection {
     return this.doc.defaultView?.location.origin ?? '';
   }
 
-  /** As TVs do convite. Falhar em lê-las não atrapalha o resto da tela, e uma lista já lida continua valendo. */
-  protected async loadTvs(): Promise<void> {
-    this.tvsFailed.set(false);
-    try {
-      this.tvs.set(await this.people.tvs());
-    } catch {
-      this.tvsFailed.set(true);
-    }
+  protected loadTvs(): Promise<void> {
+    return this.inviteTvs.load();
   }
 
   protected async load(): Promise<void> {
