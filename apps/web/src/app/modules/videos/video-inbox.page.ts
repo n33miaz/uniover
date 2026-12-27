@@ -49,6 +49,7 @@ import {
   formatTriageText,
   parseClips,
 } from './video-triage';
+import { decisionLabel, filterMenus, useOptions } from './video-inbox-menus';
 import { VIDEOS_TOUR } from './tour/videos-tour';
 
 const DECISION_KEYS: Readonly<Record<string, TriageDecision | undefined>> = {
@@ -99,58 +100,10 @@ export class VideoInboxPage implements OnInit {
     filterInbox(this.items(), this.filters(), this.locale),
   );
   protected readonly decisions = TRIAGE_DECISIONS;
-  protected readonly useOptions = {
-    video: $localize`Vídeo`,
-    text: $localize`Texto`,
-  };
+  protected readonly decisionLabel = decisionLabel;
+  protected readonly useOptions = useOptions();
   protected readonly useKeys = ['video', 'text'] as const;
-  protected readonly filterMenus = [
-    {
-      key: 'decision',
-      label: $localize`Filtrar por decisão`,
-      options: {
-        active: $localize`Fora da lixeira`,
-        ...Object.fromEntries(
-          TRIAGE_DECISIONS.map((decision) => [decision, this.decisionLabel(decision)]),
-        ),
-      },
-    },
-    {
-      key: 'platform',
-      label: $localize`Filtrar por plataforma`,
-      options: {
-        all: $localize`Todas as redes`,
-        ...Object.fromEntries(
-          (['instagram', 'youtube', 'tiktok', 'twitter', 'other'] as const).map((platform) => [
-            platform,
-            platformLabel(platform),
-          ]),
-        ),
-      },
-    },
-    {
-      key: 'use',
-      label: $localize`Filtrar por uso`,
-      options: {
-        all: $localize`Todos os usos`,
-        video: $localize`Usar vídeo`,
-        text: $localize`Usar texto`,
-      },
-    },
-    {
-      key: 'sort',
-      label: $localize`Ordenar links`,
-      options: {
-        date: $localize`Mais recentes`,
-        author: $localize`Autor`,
-        duration: $localize`Menor duração`,
-      },
-    },
-  ].map(({ key, label, options }) => ({
-    key: key as keyof TriageFilters,
-    label,
-    options: Object.entries(options),
-  }));
+  protected readonly filterMenus = filterMenus();
   protected readonly selectedId = signal<string | null>(null);
   protected readonly activeItem = computed(
     () =>
@@ -385,19 +338,6 @@ export class VideoInboxPage implements OnInit {
 
   protected clearFilters(): void {
     this.filters.set(DEFAULT_TRIAGE_FILTERS);
-  }
-
-  protected decisionLabel(decision: TriageDecision): string {
-    switch (decision) {
-      case 'pending':
-        return $localize`:@@videos.inbox.triage.pending:Pendente`;
-      case 'transcribe':
-        return $localize`:@@videos.inbox.triage.transcribe:Transcrever`;
-      case 'keep':
-        return $localize`:@@videos.inbox.triage.keep:Manter sem transcrição`;
-      case 'trash':
-        return $localize`:@@videos.inbox.triage.trash:Descartar`;
-    }
   }
 
   protected decide(id: string, triage: TriageDecision): Promise<void> {
