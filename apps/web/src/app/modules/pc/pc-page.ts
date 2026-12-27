@@ -57,6 +57,7 @@ import type { MousePage } from './pages/mouse.page';
 import { PcPowerWindow } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
+import { PcPageOutlet } from './pc-page-outlet';
 import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
 import { PC_TOUR } from './tour/pc-tour';
 import type { PcIconName } from './ui/pc-icon';
@@ -469,22 +470,20 @@ export class PcPage {
   private readonly injector = inject(Injector);
   private watch: ViewportWatch | null = null;
   private readonly screen = viewChild.required<ElementRef<HTMLElement>>('screen');
-  /** A aba aberta pede a altura toda (a do mouse); as outras crescem com o conteúdo. */
-  protected readonly fill = signal(false);
-  /** A aba aberta mostra agora um aviso próprio no mesmo lugar (o do mouse): um aviso por vez, o dela é o mais novo. */
-  private readonly pageToastShown = signal<(() => boolean) | null>(null);
-  protected readonly pageToast = computed(() => this.pageToastShown()?.() ?? false);
-  /** The page or the sheet on show tells its own failures. */
-  private readonly pageTellsFailures = signal(false);
+  /** What the page on the outlet asks of this shell. */
+  private readonly outlet = new PcPageOutlet();
   /**
    * The failure the shell tells: not the one that is already told where the person looks. One that waits for a yes on the
    * PC always shows, because the button that asks again is here.
    */
   protected readonly shellNotice = computed(() => {
     const notice = this.store.notice();
-    if (notice === null || this.pageToast()) return null;
+    if (notice === null || this.outlet.toast()) return null;
     const told =
-      this.clipboardOpen() || this.powerOpen() || this.shortcutsOpen() || this.pageTellsFailures();
+      this.clipboardOpen() ||
+      this.powerOpen() ||
+      this.shortcutsOpen() ||
+      this.outlet.tellsFailures();
     return told && !this.canRetryDeviceApproval(notice.kind) ? null : notice;
   });
   /** A altura que sobra entre o cabeçalho e a barra de abas, em pixels; `null` até a primeira medida. */
@@ -507,7 +506,7 @@ export class PcPage {
     return `/${primary?.segments.map((segment) => segment.path).join('/') ?? ''}`;
   });
   /** The remote has the full height from its first frame, before the page inside it says so. */
-  protected readonly filled = computed(() => this.fill() || this.remote());
+  protected readonly filled = computed(() => this.outlet.fill() || this.remote());
   /** The PC screen is the area on show (its layer is visible and refreshes at full rate). */
   protected readonly onScreen = computed(() => this.path() === '/pc/tela');
   /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
@@ -533,12 +532,9 @@ export class PcPage {
   protected readonly switchHeight = signal<number | null>(null);
   /** The focus of a keyboard is on the switch. */
   protected readonly switchFocused = signal(false);
-  /** The page on the outlet needs the switch on show (it has a sheet of its own open). */
-  private readonly pageNeedsSwitch = signal<(() => boolean) | null>(null);
-  private readonly pageTyping = signal<(() => boolean) | null>(null);
   /** The phone keyboard types on the PC, in the tab on show: the switch and the bottom keys give their room. */
   private readonly phoneTyping = computed(() =>
-    this.onScreen() ? this.screenTyping() : (this.pageTyping()?.() ?? false),
+    this.onScreen() ? this.screenTyping() : this.outlet.typing(),
   );
   private readonly screenTyping = computed(() => this.screenLayer()?.typing() ?? false);
   /** Something other than the mouse is in use: the switch keeps its place whatever the fingers do. */
@@ -555,9 +551,7 @@ export class PcPage {
       this.padTipsOpen() ||
       this.settingsOpen() ||
       this.overPage() ||
-      (this.onScreen()
-        ? (this.screenLayer()?.needsSwitch() ?? true)
-        : (this.pageNeedsSwitch()?.() ?? false)),
+      (this.onScreen() ? (this.screenLayer()?.needsSwitch() ?? true) : this.outlet.needsSwitch()),
   );
   protected readonly menuOpen = signal(false);
   protected readonly powerOpen = signal(false);
@@ -780,21 +774,14 @@ export class PcPage {
     });
     // A tela do mouse puxa um pouco do respiro da página (margem negativa): ao entrar ou sair dela a conta se refaz.
     effect(() => {
-      this.fill();
+      this.outlet.fill();
       untracked(() => afterNextRender(() => this.watch?.remeasure(), { injector: this.injector }));
     });
   }
 
   protected onActivate(page: object): void {
     this.activePage = page;
-    this.fill.set('fillsScreen' in page && page.fillsScreen === true);
-    this.pageTellsFailures.set('tellsFailures' in page && page.tellsFailures === true);
-    const shown = 'toastShown' in page ? page.toastShown : null;
-    this.pageToastShown.set(typeof shown === 'function' ? () => Boolean(shown()) : null);
-    const needs = 'needsSwitch' in page ? page.needsSwitch : null;
-    this.pageNeedsSwitch.set(typeof needs === 'function' ? () => Boolean(needs()) : null);
-    const typing = 'typing' in page ? page.typing : null;
-    this.pageTyping.set(typeof typing === 'function' ? () => Boolean(typing()) : null);
+    this.outlet.activate(page);
     if ('mediaAsked' in page) {
       (page as MousePage).mediaAsked.subscribe(() => this.mediaOpen.set(true));
     }
@@ -802,11 +789,7 @@ export class PcPage {
 
   protected onDeactivate(): void {
     this.activePage = null;
-    this.fill.set(false);
-    this.pageToastShown.set(null);
-    this.pageTellsFailures.set(false);
-    this.pageNeedsSwitch.set(null);
-    this.pageTyping.set(null);
+    this.outlet.deactivate();
   }
 
   /** Whoever gets to the switch without a finger (a keyboard, a screen reader) finds it in its place. */
