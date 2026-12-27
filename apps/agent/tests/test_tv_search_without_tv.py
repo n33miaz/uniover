@@ -132,7 +132,7 @@ async def test_a_search_lists_the_tvs_and_none_is_controlled(
 
 @pytest.mark.usefixtures("scans")
 async def test_a_choice_saves_the_tv_and_asks_for_the_restart() -> None:
-    received = await serve(SELECT)
+    received = await serve(SEARCH, SELECT)
 
     assert result_of(received, SELECT_ID) == {"ok": True}
     assert tomllib.loads(config_path().read_text(encoding="utf-8")) == {
@@ -143,6 +143,15 @@ async def test_a_choice_saves_the_tv_and_asks_for_the_restart() -> None:
         "tv_name": f"tv-{opaque_id(ANDROID)}",
     }
     assert (installation_base() / "runtime" / "restart-now").exists()
+
+
+@pytest.mark.usefixtures("scans")
+async def test_a_choice_before_any_search_is_refused() -> None:
+    received = await serve(SELECT)
+
+    assert result_of(received, SELECT_ID)["error"]["code"] == "tv_not_found"
+    assert not config_path().exists()
+    assert not (installation_base() / "runtime" / "restart-now").exists()
 
 
 async def test_with_a_tv_the_hello_is_the_same_as_before(

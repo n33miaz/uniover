@@ -20,7 +20,12 @@ from uniover_agent.adapters.fakes import (
 )
 from uniover_agent.adapters.known_tvs import load_known_tvs, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv, TvKindName
-from uniover_agent.adapters.tv_nearby import build_selector, opaque_id
+from uniover_agent.adapters.tv_nearby import (
+    SharedSearch,
+    build_finder,
+    build_selector,
+    opaque_id,
+)
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.system import EXIT_OK
@@ -70,12 +75,16 @@ async def choose(
 
     monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
     now = slot(config)
+    known = TvKnown(now.get("tv_id_hint"), now.get("tv_mac"))
+    search = SharedSearch()
+    await build_finder(now["tv_host"], known, networks=list, search=search)()
     select = build_selector(
         now["tv_host"],
-        TvKnown(now.get("tv_id_hint"), now.get("tv_mac")),
+        known,
         config,
         lambda: None,
         networks=lambda: [("192.168.0.5", 24)],
+        search=search,
     )
     assert await select(opaque_id(chosen)) == "switched"
 
