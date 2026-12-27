@@ -40,6 +40,7 @@ from uniover_agent.adapters.tv_samsung_reopen import (
     SamsungReopen,
 )
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
+from uniover_agent.adapters.tv_samsung_volume_follow import SamsungVolumeFollow
 from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
@@ -84,14 +85,6 @@ SAMSUNG_PERMISSION_TIMEOUT_SECONDS = 60.0
 MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
 # Por quanto tempo a conexão que a TV acabou de aceitar espera a sessão usá-la.
 SAMSUNG_ACCEPTED_KEEP_SECONDS = 15.0
-# Depois de abrir o controle: quando conferir se o volume já chegou. A TV que reabriu sozinha não
-# passa pela leitura da sessão.
-SAMSUNG_VOLUME_FOLLOW_UP_SECONDS = 5.0
-# Com o número na tela, de quanto em quanto ele é lido para acompanhar o controle da própria TV, e
-# por quanto tempo depois do último uso (abrir o controle, tecla, texto, app). Passado esse tempo
-# nada é perguntado até o próximo uso: a sessão sozinha não prova que há um controle aberto.
-SAMSUNG_VOLUME_FOLLOW_SECONDS = 5.0
-SAMSUNG_VOLUME_FOLLOW_WINDOW_SECONDS = 60.0
 _VOLUME_WAYS = {"VOLUME_UP": 1, "VOLUME_DOWN": -1}
 VOLUME_UNKNOWN = "tv.volume_unknown"
 SAMSUNG_REST_PORT = 8001
@@ -227,15 +220,9 @@ class SamsungTvDriver:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self._sleep = sleep
         # A TV foi vista desligada ou acordando desde a última abertura boa.
         self._slept = False
-        self._volume_seen = False
-        self._volume_reported = False
         self._volume_task: asyncio.Task[None] | None = None
-        # Quanto resta de acompanhamento, e se a sessão acabou de ler (dispensa a próxima leitura).
-        self._follow_left = 0.0
-        self._volume_fresh = False
         self._reopen = SamsungReopen(monotonic)
         self._record: PermissionRecorder | None = None
         self._permission_wait_seconds = permission_wait_seconds
@@ -254,6 +241,9 @@ class SamsungTvDriver:
         self._pin = pin
         self._fetch_power = fetch_power
         self._upnp = volume or SamsungVolume(host, transport=rest_transport)
+        self._follow = SamsungVolumeFollow(
+            self._upnp, sleep, connected=lambda: self._connected, on_unknown=self._volume_unknown
+        )
         self._on_identity = on_identity
         self._save_token = save_token
         self._access = access or SamsungAccess(needed=permission_needed)
@@ -276,7 +266,6 @@ class SamsungTvDriver:
         self.hardware: tuple[str, str | None] = ("Samsung", None)
         self._power: list[Callable[[bool], None]] = []
         self._app: list[Callable[[str], None]] = []
-        self._volume: list[Callable[[int], None]] = []
         self._available: list[Callable[[bool], None]] = []
 
     @property
@@ -504,7 +493,7 @@ class SamsungTvDriver:
             self._upnp.woke()
         self._slept = False
         self._upnp.reset()
-        self._volume_seen = False
+        self._follow.opened()
         self._follow_volume()
         power = await self._read_power_and_identity()
         self._recover_permission("conferência do token guardado", power)
@@ -598,7 +587,7 @@ class SamsungTvDriver:
             power = power_from_info(info)
         self._slept = self._slept or power is False
         if power is False:
-            self._follow_left = 0.0
+            self._follow.tv_off()
         return power
 
     @property
@@ -610,62 +599,25 @@ class SamsungTvDriver:
         """Volume atual pelo serviço UPnP que a própria TV descreve; `None` se ela não o tem.
 
         A sessão o chama ao abrir e logo depois de uma tecla de volume. Entre uma e outra,
-        `_await_volume` acompanha o número por pouco tempo ou, enquanto ele falta, repete a leitura
-        poucas vezes, com a espera crescendo.
+        `SamsungVolumeFollow` acompanha o número por pouco tempo ou, enquanto ele falta, repete a
+        leitura poucas vezes, com a espera crescendo.
         """
-        level = await self._read_level(settled=True)
-        self._volume_fresh = True
+        level = await self._follow.read()
         self._volume_used()
         return level
 
-    async def _read_level(self, *, settled: bool) -> int | None:
-        level = await self._upnp.read()
-        self._volume_seen = level is not None
-        if level is None:
-            self._report_unknown_volume()
-            return None
-        self._volume_reported = False
-        return level if self._upnp.follows_keys(level, settled=settled) else None
-
     def _volume_used(self) -> None:
         """Alguém usa o controle: acompanha o volume por mais um tempo."""
-        self._follow_left = SAMSUNG_VOLUME_FOLLOW_WINDOW_SECONDS
+        self._follow.used()
         self._follow_volume()
 
-    def _report_unknown_volume(self) -> None:
-        """Um evento por sumiço do número, com o que cada caminho respondeu e sem endereço."""
-        if not self._upnp.exhausted or self._volume_reported:
-            return
-        self._volume_reported = True
+    def _volume_unknown(self, reason: str) -> None:
         if self._record is not None:
-            self._record(VOLUME_UNKNOWN, "info", self._upnp.reason)
+            self._record(VOLUME_UNKNOWN, "info", reason)
 
     def _follow_volume(self) -> None:
         if self._connected and (self._volume_task is None or self._volume_task.done()):
-            self._volume_task = asyncio.get_running_loop().create_task(self._await_volume())
-
-    async def _await_volume(self) -> None:
-        """Sem o número, repete a leitura até as tentativas acabarem; com ele, o acompanha enquanto
-        durar o uso. O canal fechado encerra as duas coisas."""
-        wait: float | None = SAMSUNG_VOLUME_FOLLOW_UP_SECONDS
-        while wait is not None:
-            await self._sleep(wait)
-            if not self._connected:
-                return
-            if self._volume_seen:
-                if self._follow_left <= 0:
-                    return
-                self._follow_left -= wait
-            elif self._upnp.exhausted:
-                # Só o uso (abrir o controle, tecla de volume) pergunta de novo.
-                return
-            fresh, self._volume_fresh = self._volume_fresh, False
-            if not (fresh and self._volume_seen):
-                level = await self._read_level(settled=False)
-                if level is not None:
-                    for callback in self._volume:
-                        callback(level)
-            wait = SAMSUNG_VOLUME_FOLLOW_SECONDS if self._volume_seen else self._upnp.retry_in
+            self._volume_task = asyncio.get_running_loop().create_task(self._follow.run())
 
     async def disconnect(self) -> None:
         task, self._volume_task = self._volume_task, None
@@ -845,7 +797,7 @@ class SamsungTvDriver:
         self._app.append(callback)
 
     def on_volume(self, callback: Callable[[int], None]) -> None:
-        self._volume.append(callback)
+        self._follow.on_level(callback)
 
     def on_available(self, callback: Callable[[bool], None]) -> None:
         self._available.append(callback)

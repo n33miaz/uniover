@@ -9,8 +9,8 @@ import httpx
 import pytest
 import websocket
 
-from uniover_agent.adapters import tv_samsung as samsung_module
 from uniover_agent.adapters import tv_samsung_volume as volume_module
+from uniover_agent.adapters import tv_samsung_volume_follow as samsung_module
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_DRAWN_APP_IDS,
