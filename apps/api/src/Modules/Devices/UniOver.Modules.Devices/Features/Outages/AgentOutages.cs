@@ -155,45 +155,24 @@ internal sealed partial class AgentOutageWorker(
     /// <summary>O maior sono seguido: depois dele os prazos (em memória) são recalculados pelo relógio de parede, sem tocar no banco.</summary>
     internal static readonly TimeSpan MaxSleep = TimeSpan.FromMinutes(1);
 
-    private static readonly TimeSpan FailureWait = TimeSpan.FromSeconds(30);
-
-    private static readonly TimeSpan MaxFailureWait = TimeSpan.FromMinutes(15);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var reserve = options.Value.OutageReserve;
-        var checkNow = true;
-        var failures = 0;
-        DateTimeOffset? next = null;
-        DateTimeOffset reserveAt = time.GetUtcNow();
-        TimeSpan? limit = null;
+        var schedule = new AgentOutagesSchedule(build.StartedAt, options.Value.OutageReserve, time.GetUtcNow());
         while (!stoppingToken.IsCancellationRequested)
         {
             var now = time.GetUtcNow();
             while (wake.TryDequeue(out var change))
             {
-                if (change.Connected || limit is null)
-                {
-                    // Voltou (fecha a queda aberta, se houver) ou ainda não se sabe o limite: concilia.
-                    checkNow = true;
-                }
-                else
-                {
-                    var due = AgentOutageMonitor.DueAt(change.LastSignal ?? now, build.StartedAt, limit.Value);
-                    next = next is null || due < next ? due : next;
-                }
+                schedule.Apply(change, now);
             }
 
-            if (checkNow || reserveAt <= now || (next is not null && next <= now))
+            if (schedule.IsDue(now))
             {
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     var check = await scope.ServiceProvider.GetRequiredService<IOutageCheck>().CheckAsync(stoppingToken);
-                    next = check.NextDue;
-                    limit = check.Limit;
-                    failures = 0;
-                    reserveAt = now + reserve;
+                    schedule.Succeeded(check, now);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -203,46 +182,25 @@ internal sealed partial class AgentOutageWorker(
                 catch (Exception ex)
 #pragma warning restore CA1031
                 {
-                    failures++;
                     LogFailure(logger, ex.GetType().Name);
-                    // Sem o resultado não há prazo confiável: a nova tentativa refaz a conciliação inteira.
-                    next = null;
-                    reserveAt = now + FailureDelay(failures);
+                    schedule.Failed(now);
                 }
 
-                checkNow = false;
                 // Quem caiu durante a conciliação entra na fila: volta ao topo para agendá-lo antes de dormir.
                 continue;
             }
 
             // Os prazos são instantes do relógio de parede guardados em memória; o sono é em passos curtos e a cada passo o relógio
             // é reconferido (um ajuste do relógio é notado em até um minuto), sem consultar o banco.
-            var wait = reserveAt - now;
-            if (next is not null && next - now < wait)
-            {
-                wait = next.Value - now;
-            }
-
-            if (wait > MaxSleep)
-            {
-                wait = MaxSleep;
-            }
-
             try
             {
-                await wake.Signal.WaitAsync(wait, time, stoppingToken);
+                await wake.Signal.WaitAsync(schedule.WaitFrom(now), time, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
         }
-    }
-
-    private static TimeSpan FailureDelay(int failures)
-    {
-        var delay = TimeSpan.FromSeconds(FailureWait.TotalSeconds * Math.Pow(2, Math.Min(failures - 1, 6)));
-        return delay < MaxFailureWait ? delay : MaxFailureWait;
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Falha ao vigiar a presença dos agentes ({Error}).")]
