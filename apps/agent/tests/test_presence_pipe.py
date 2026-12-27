@@ -64,6 +64,40 @@ def test_a_write_stuck_on_a_reader_leaves_no_pipe_and_no_thread(
 
 
 @needs_windows
+def test_discard_stops_waiting_when_cancelling_a_pending_write_has_no_effect(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class PendingThread:
+        def __init__(self) -> None:
+            self.joins: list[float] = []
+
+        def join(self, timeout: float | None = None) -> None:
+            assert timeout is not None
+            self.joins.append(timeout)
+            if len(self.joins) > 2:
+                raise AssertionError("discard waited for the pending write without a bound")
+
+        def is_alive(self) -> bool:
+            return True
+
+    def close(_handle: int) -> None:
+        pass
+
+    pending = PendingThread()
+    store = PipeHandoffStore()
+    path = Path(r"\\.\pipe\uniover-presence-test")
+    store._serving[path] = (7, pending, b"sealed")  # type: ignore[assignment]
+    monkeypatch.setattr(presence_pipe, "_cancel_io", lambda _handle: False)
+    monkeypatch.setattr(_winapi, "CloseHandle", close)
+    monkeypatch.setattr(store, "_defer_close", lambda *_args: None)
+
+    store.discard(path)
+
+    assert pending.joins == [presence_pipe._JOIN_SECONDS]
+    assert "could not cancel" in caplog.text
+
+
+@needs_windows
 def test_two_requests_do_not_share_a_name() -> None:
     store = PipeHandoffStore()
     paths = [store.write(b"one"), store.write(b"two")]
