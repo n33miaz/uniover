@@ -251,43 +251,44 @@ test('searches by another PC from the small control, by keyboard too', async ({ 
   await expect(dialog).toBeHidden();
 });
 
+// Uma largura por teste: as cinco telas nas três larguras são 15 passadas do axe, mais do que cabe no prazo de um teste no WebKit.
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`every screen fits from 360 to 1280 px, ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    tv.nearby['pc-sala'] = {
-      status: 'ok',
-      items: [{ ...SAMSUNG, name: 'Samsung Crystal UHD 50 da varanda' }, NEIGHBOR, ANDROID],
-    };
-    await openAdd(page);
-    const dialog = addDialog(page);
-    const fits = async () => {
-      for (const width of [360, 412, 1280]) {
-        await page.setViewportSize({ width, height: 740 });
+  for (const width of [360, 412, 1280]) {
+    test(`every screen fits at ${width} px, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      tv.nearby['pc-sala'] = {
+        status: 'ok',
+        items: [{ ...SAMSUNG, name: 'Samsung Crystal UHD 50 da varanda' }, NEIGHBOR, ANDROID],
+      };
+      await openAdd(page);
+      const dialog = addDialog(page);
+      await page.setViewportSize({ width, height: 740 });
+      const fits = async () => {
         await expectSound(page);
         const cut = await dialog.locator('.body').evaluate((body) => ({
           x: body.scrollWidth - body.clientWidth,
           y: body.scrollHeight - body.clientHeight,
         }));
         expect(cut).toEqual({ x: 0, y: 0 });
-      }
-    };
-    await expect(card(page, 'TCL S65')).toBeVisible();
-    await fits();
-    await card(page, 'TCL S65').click();
-    await expect(dialog.getByRole('heading', { name: 'Trocar de TV?' })).toBeVisible();
-    await fits();
-    await dialog.locator('.view').getByRole('button', { name: 'Voltar' }).click();
-    await card(page, 'TCL C7').click();
-    await expect(dialog.getByLabel('Código da TV (0-9 e A-F)')).toBeVisible();
-    await fits();
-    await dialog.getByRole('button', { name: 'Voltar' }).click();
-    await card(page, 'Samsung').click();
-    await expect(dialog.getByRole('button', { name: 'Já aceitei' })).toBeVisible();
-    await fits();
-    await dialog.getByRole('button', { name: 'Já aceitei' }).click();
-    await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
-    await fits();
-  });
+      };
+      await expect(card(page, 'TCL S65')).toBeVisible();
+      await fits();
+      await card(page, 'TCL S65').click();
+      await expect(dialog.getByRole('heading', { name: 'Trocar de TV?' })).toBeVisible();
+      await fits();
+      await dialog.locator('.view').getByRole('button', { name: 'Voltar' }).click();
+      await card(page, 'TCL C7').click();
+      await expect(dialog.getByLabel('Código da TV (0-9 e A-F)')).toBeVisible();
+      await fits();
+      await dialog.getByRole('button', { name: 'Voltar' }).click();
+      await card(page, 'Samsung').click();
+      await expect(dialog.getByRole('button', { name: 'Já aceitei' })).toBeVisible();
+      await fits();
+      await dialog.getByRole('button', { name: 'Já aceitei' }).click();
+      await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
+      await fits();
+    });
+  }
 }
 
 test('with reduced motion nothing in the drawings moves', async ({ page }) => {
