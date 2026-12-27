@@ -26,7 +26,6 @@ from uniover_agent.adapters.adb_authorization import (
     GATE_OTHER,
     GATE_TV_REFUSED,
     GRANTED,
-    REBIND_KEY_CHANGED,
     VERIFIED,
     AdbAuthorization,
 )
@@ -53,6 +52,8 @@ from uniover_agent.adapters.tv_adb_parsing import (
 )
 from uniover_agent.adapters.tv_adb_process import Runner, locate_adb, run_process
 from uniover_agent.adapters.tv_adb_readings import AdbReadings
+from uniover_agent.adapters.tv_adb_registration import IDENTITY_MESSAGE as _IDENTITY_MESSAGE
+from uniover_agent.adapters.tv_adb_registration import AdbRegistration
 from uniover_agent.core.priority_lock import PriorityLock
 from uniover_agent.core.tv.adb_permission import AdbFailures
 from uniover_agent.core.tv.prompt_lease import PromptLeases
@@ -148,11 +149,10 @@ _SERIAL_UNAVAILABLE: Final = "-"
 _GATED_MESSAGE: Final = "a TV ainda não deu ao UniOver a permissão do ADB; peça pelo app"
 _IDLE_MESSAGE: Final = "o ADB só abre conexão nova enquanto alguém usa a TV pelo app"
 _NOT_CONNECTED_MESSAGE: Final = "o ADB não está conectado, e a leitura automática não abre conexão"
-_IDENTITY_MESSAGE: Final = "não deu para confirmar qual aparelho responde aqui; peça pelo app"
 _DEVICE_MESSAGE: Final = "outro aparelho responde no endereço da TV; o ADB não se conecta a ele"
 
 
-class AdbTv(AdbExec, AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFiles):
+class AdbTv(AdbExec, AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFiles, AdbRegistration):
     """Implementa `TvAdb` com o `adb` do PC."""
 
     def __init__(  # noqa: PLR0913 - todas são configuração independente
@@ -636,86 +636,6 @@ class AdbTv(AdbExec, AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFile
             if outer:
                 self._in_operation = False
                 self._mac_memo = _UNREAD
-
-    def _forget_state_of_the_old_registration(self, reason: str, detail: str) -> None:
-        """O registro mudou a pedido da pessoa: o que se sabia da recusa e do aviso já não vale.
-
-        Uma espera do aceite em andamento acaba aqui (o aviso era do registro antigo): o estado
-        nunca fica preso em `pending`. Quem cancela não espera a tarefa: ela termina quando a
-        trava (que quem chamou segura) for solta.
-        """
-        task = self._pairing_task
-        if task is not None and not task.done():
-            task.cancel()
-        self._pairing_task = None
-        self._failures.error = None
-        self._authorization_pending = False
-        self._gate_reason = GATE_OTHER
-        self._lost_from = None
-        self._permission_state = None
-        self._report_permission("missing", reason, detail, final=True)
-
-    async def rebind_registration(self) -> None:
-        """A pessoa confirmou, no app, que o aparelho do endereço agora é a mesma TV.
-
-        Refaz o registro da permissão para o MAC de agora. **Não conecta** a nada nem abre aviso: só
-        lê a ARP e grava o registro. O pedido de permissão que vem depois é o de sempre, da pessoa.
-        Só o comando `tv.adb.rebind.v1` chega aqui; nenhum caminho automático troca o aparelho do
-        registro.
-        """
-        async with self._lock:
-            mac = await self._identity_mac()
-            if mac is None:
-                raise AdbUnreachable("a TV não respondeu na rede")
-            if not mac:
-                raise AdbIdentityUnconfirmed(_IDENTITY_MESSAGE)
-            outcome = self._authorization.rebind(mac)
-            self._connected = False
-            await (
-                self._disconnect_locked()
-            )  # um transporte de antes não vale para o aparelho de agora
-            _log.info("registro do ADB: pedido de refazer atendido (%s)", outcome)
-            if outcome == REBIND_KEY_CHANGED:
-                # A chave mudou: nada foi concedido; o pedido seguinte é o da chave nova.
-                self._forget_state_of_the_old_registration(
-                    "key_changed", "a chave do ADB deste PC mudou; a permissão antiga não vale"
-                )
-                return
-            self._forget_state_of_the_old_registration(
-                "rebound", "a pessoa confirmou que é a mesma TV; falta provar a permissão"
-            )
-
-    async def forget_registration(self) -> None:
-        """Um pareamento novo (a pessoa o pediu): a permissão do ADB volta a exigir prova.
-
-        Com o **mesmo aparelho** (MAC igual, ou ainda sem como ler) o registro só cai para `granted`
-        (`forget_device`): chave e MAC ficam, e o pedido de permissão seguinte, da pessoa, refaz a
-        prova (a TV só mostra o aviso se não confiar na chave). Só com **outro MAC** o registro é
-        apagado: era de outra TV, e o app avisa a pessoa (`registration_cleared`). Não conecta a
-        nada; só lê a ARP e desfaz um transporte antigo.
-        """
-        async with self._lock:
-            try:
-                mac = await self._identity_mac()
-            except Exception:
-                mac = None
-            authorization = self._authorization
-            record = authorization.record
-            if record.mac and mac and mac != record.mac:
-                authorization.clear()
-                reason = "registration_cleared"
-                detail = "pareamento novo com outro aparelho no endereço: registro apagado"
-            elif record.state in (GRANTED, VERIFIED):
-                authorization.forget_device()
-                reason = "unproven"
-                detail = "pareamento novo: a permissão volta a exigir prova"
-            else:
-                reason = "never"
-                detail = "pareamento novo: nada registrado ainda"
-            self._connected = False
-            await self._disconnect_locked()
-            _log.info("registro do ADB depois do pareamento novo: %s", reason)
-            self._forget_state_of_the_old_registration(reason, detail)
 
     async def _another_device_here(self) -> bool:
         """Num pedido da pessoa: a permissão dada é de um MAC e agora outro aparelho está nesse IP?
