@@ -7,6 +7,7 @@ using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 using UniOver.SharedKernel;
+using static UniOver.Modules.Identity.Features.Households.HouseholdServiceQueries;
 
 namespace UniOver.Modules.Identity.Features.Households;
 
@@ -66,7 +67,7 @@ internal sealed class HouseholdService(
             return HouseholdStatus.NotAllowed;
         }
 
-        if (await IsInHouseholdAsync(userId, ct))
+        if (await IsInHouseholdAsync(db, userId, ct))
         {
             return HouseholdStatus.AlreadyInHousehold;
         }
@@ -111,7 +112,7 @@ internal sealed class HouseholdService(
             async household =>
             {
                 var now = time.GetUtcNow();
-                if (await Pending(household.Id, now).CountAsync(ct) >= Limits.MaxPendingInvites)
+                if (await Pending(db, household.Id, now).CountAsync(ct) >= Limits.MaxPendingInvites)
                 {
                     return HouseholdStatus.TooManyInvites;
                 }
@@ -137,7 +138,7 @@ internal sealed class HouseholdService(
             return (household is null ? HouseholdStatus.NotFound : HouseholdStatus.NotOwner, []);
         }
 
-        return (HouseholdStatus.Done, await Pending(household.Id, time.GetUtcNow())
+        return (HouseholdStatus.Done, await Pending(db, household.Id, time.GetUtcNow())
             .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
             .Select(i => new HouseholdInviteResponse(i.Id, i.CreatedAt, i.ExpiresAt))
             .ToListAsync(ct));
@@ -201,7 +202,7 @@ internal sealed class HouseholdService(
 
         if (SecretTokens.Hash(token) is not { } hash
             || await db.HouseholdInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == hash, ct) is not { } invite
-            || await LockAsync(invite.HouseholdId, ct) is not { } household)
+            || await LockAsync(db, invite.HouseholdId, ct) is not { } household)
         {
             return HouseholdStatus.InviteInvalid;
         }
@@ -224,7 +225,7 @@ internal sealed class HouseholdService(
             return HouseholdStatus.InviteInvalid;
         }
 
-        if (await IsInHouseholdAsync(userId, ct))
+        if (await IsInHouseholdAsync(db, userId, ct))
         {
             return HouseholdStatus.AlreadyInHousehold;
         }
@@ -259,7 +260,7 @@ internal sealed class HouseholdService(
                     return HouseholdStatus.OwnerMustStay;
                 }
 
-                if (await ActiveMemberAsync(household.Id, memberId, ct) is not { } member)
+                if (await ActiveMemberAsync(db, household.Id, memberId, ct) is not { } member)
                 {
                     return HouseholdStatus.NotFound;
                 }
@@ -291,7 +292,7 @@ internal sealed class HouseholdService(
             userId,
             async household =>
             {
-                if (await ActiveMemberAsync(household.Id, newOwnerId, ct) is null)
+                if (await ActiveMemberAsync(db, household.Id, newOwnerId, ct) is null)
                 {
                     return HouseholdStatus.NotFound;
                 }
@@ -318,7 +319,7 @@ internal sealed class HouseholdService(
     /// </summary>
     public async Task RemoveAccountAsync(Guid actorId, Guid accountId, ClientInfo client, CancellationToken ct)
     {
-        if (await FindAsync(accountId, ct) is not var (household, member))
+        if (await FindAsync(db, accountId, ct) is not var (household, member))
         {
             return;
         }
@@ -338,37 +339,11 @@ internal sealed class HouseholdService(
     private bool MayTakePart(User? user) =>
         user is { IsBlocked: false } && (user.Role == AccountRoles.Owner || Limits.AllowGuests);
 
-    private Task<bool> IsInHouseholdAsync(Guid userId, CancellationToken ct) =>
-        db.HouseholdMembers.AnyAsync(m => m.UserId == userId && m.RemovedAt == null, ct);
-
-    private Task<HouseholdMember?> ActiveMemberAsync(Guid householdId, Guid userId, CancellationToken ct) =>
-        db.HouseholdMembers.SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.UserId == userId && m.RemovedAt == null, ct);
-
-    private IQueryable<HouseholdInvite> Pending(Guid householdId, DateTimeOffset now) =>
-        db.HouseholdInvites.Where(i => i.HouseholdId == householdId && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now);
-
-    private Task<Household?> LockAsync(Guid householdId, CancellationToken ct) =>
-        db.Households
-            .FromSqlInterpolated($"SELECT * FROM identity.households WHERE id = {householdId} AND deleted_at IS NULL FOR UPDATE")
-            .SingleOrDefaultAsync(ct);
-
-    /// <summary>The household of the account, locked, and its member row read after the lock.</summary>
-    private async Task<(Household Household, HouseholdMember Member)?> FindAsync(Guid userId, CancellationToken ct)
-    {
-        var id = await db.HouseholdMembers.Where(m => m.UserId == userId && m.RemovedAt == null)
-            .Select(m => (Guid?)m.HouseholdId).SingleOrDefaultAsync(ct);
-        return id is { } householdId
-            && await LockAsync(householdId, ct) is { } household
-            && await ActiveMemberAsync(householdId, userId, ct) is { } member
-                ? (household, member)
-                : null;
-    }
-
     private async Task<HouseholdStatus> AsMemberAsync(
         Guid userId, Func<Household, HouseholdMember, Task<HouseholdStatus>> change, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await FindAsync(userId, ct) is not var (household, member))
+        if (await FindAsync(db, userId, ct) is not var (household, member))
         {
             return HouseholdStatus.NotFound;
         }
@@ -405,7 +380,7 @@ internal sealed class HouseholdService(
             await CloseAsync(member);
         }
 
-        await Pending(household.Id, now).ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);
+        await Pending(db, household.Id, now).ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);
         household.Delete(now);
         await events.PublishAsync(new HouseholdDeleted(IdGenerator.NewId(), now, household.Id), ct);
         audit.Add(actorId, AuditEvents.HouseholdDeleted, client, household.Id.ToString("N"));
