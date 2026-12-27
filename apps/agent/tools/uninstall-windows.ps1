@@ -201,40 +201,44 @@ function Resolve-RefusedFolder([string]$Pointer, [string]$Anchor) {
     return $Anchor
 }
 
-function Get-HeldFolderId($Held) {
-    # Volume e numero da pasta aberta por Open-OwnedFolder: outra pasta no mesmo caminho tem outro. Erro se virou link.
-    $info = New-Object 'uint32[]' 13
-    if (-not [UniOverUninstall.Folder]::GetFileInformationByHandle($Held, $info)) { throw 'a pasta aberta nao pode ser conferida' }
-    if (($info[0] -band 0x410) -ne 0x10) { throw 'a pasta conferida agora e um link ou nao e uma pasta' }
-    return '{0}:{1}:{2}' -f $info[7], $info[11], $info[12]
-}
-
-function Open-OwnedFolder([string]$Path) {
-    # Abre a propria pasta, sem seguir link. Enquanto fica aberta (sem FILE_SHARE_DELETE), nem ela nem as de cima podem ser
-    # renomeadas ou trocadas. Nada se ela nao existe ou nao pode ser aberta; erro se e um link.
-    if (-not ('UniOverUninstall.Folder' -as [type])) {
-        Add-Type -Namespace UniOverUninstall -Name Folder -MemberDefinition @'
+# --- install-rules.ps1 (removal): start ---
+function Initialize-FolderGuard {
+    # Compiles, once per process, what holds a folder open. False where PowerShell cannot compile (policy, full disk).
+    if ($null -eq $script:folderGuard) {
+        try {
+            Add-Type -Namespace UniOverRules -Name Folder -ErrorAction Stop -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, [Out] uint[] info);
 '@
+        } catch { }
+        $script:folderGuard = [bool]('UniOverRules.Folder' -as [type])
     }
-    # FILE_LIST_DIRECTORY; leitura e escrita compartilhadas; OPEN_EXISTING; BACKUP_SEMANTICS e OPEN_REPARSE_POINT.
-    $held = [UniOverUninstall.Folder]::CreateFileW($Path, 1, 3, [System.IntPtr]::Zero, 3, 0x02200000, [System.IntPtr]::Zero)
+    return $script:folderGuard
+}
+
+function Get-HeldFolderId($Held) {
+    # Volume and number of the open folder: another one at the same path has others. An error if it became a link.
+    $info = [uint32[]]::new(13)
+    if (-not [UniOverRules.Folder]::GetFileInformationByHandle($Held, $info)) { throw 'a pasta aberta nao pode ser conferida' }
+    if (($info[0] -band 0x410) -ne 0x10) { throw 'a pasta conferida agora e um link ou nao e uma pasta' }
+    return '{0}:{1}:{2}' -f $info[7], $info[11], $info[12]
+}
+
+function Open-OwnedFolder([string]$Path) {
+    # Opens the folder itself, never what a link points to. While it is open (no FILE_SHARE_DELETE), neither it nor the ones
+    # above can be renamed or exchanged. Nothing if it does not exist or cannot be opened; an error if it is a link.
+    if (-not (Initialize-FolderGuard)) { throw 'este computador nao deixa conferir a pasta aberta' }
+    # FILE_LIST_DIRECTORY; read and write shared; OPEN_EXISTING; BACKUP_SEMANTICS and OPEN_REPARSE_POINT.
+    $held = [UniOverRules.Folder]::CreateFileW($Path, 1, 3, [System.IntPtr]::Zero, 3, 0x02200000, [System.IntPtr]::Zero)
     if ($held.IsInvalid) { return $null }
     try { [void](Get-HeldFolderId $held) } catch { $held.Dispose(); throw }
     return $held
 }
 
-function Get-FolderId([string]$Path) {
-    $held = Open-OwnedFolder $Path
-    if ($null -eq $held) { return '' }
-    try { return (Get-HeldFolderId $held) } finally { $held.Dispose() }
-}
-
 function Remove-OwnedTree([string]$Path, [string]$Root) {
-    # Um item por vez, sempre conferido contra a raiz. Link ou junction sai como link (o alvo nao e tocado).
+    # One item at a time, always checked against the root. A link leaves as a link: what is behind it is not touched.
     if (-not (Test-InsideRoot $Path $Root)) { throw "fora da raiz: $Path" }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     if ($null -eq $item) { return }
@@ -243,15 +247,20 @@ function Remove-OwnedTree([string]$Path, [string]$Root) {
         return
     }
     if ($item.PSIsContainer) {
-        $held = Open-OwnedFolder $item.FullName
-        if ($null -eq $held) { return }
+        # Held first, so the path stays as it is checked. Without the guard it is checked again before each item instead.
+        $held = $null
+        if ((Initialize-FolderGuard) -and -not ($held = Open-OwnedFolder $item.FullName)) { return }
         try {
+            [void](Assert-InsideRoot $item.FullName $Root)
             foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue)) {
-                [void](Get-HeldFolderId $held)
+                if ($held) { [void](Get-HeldFolderId $held) } else { [void](Assert-InsideRoot $child.FullName $Root) }
+                # A plain file leaves right here. A folder, a link or a file that did not leave goes through every check.
+                $plain = -not ($child.Attributes -band [System.IO.FileAttributes]'Directory, ReparsePoint')
+                if ($plain) { try { [System.IO.File]::Delete($child.FullName); continue } catch { } }
                 Remove-OwnedTree $child.FullName $Root
             }
-        } finally { $held.Dispose() }
-        # Sem recursao: so sai uma pasta vazia, e um link posto agora sairia como link.
+        } finally { if ($held) { $held.Dispose() } }
+        # Not recursive: only an empty folder leaves, and a link put here now would leave as a link.
         try {
             [System.IO.File]::SetAttributes($item.FullName, 'Normal')
             [System.IO.Directory]::Delete($item.FullName)
@@ -259,6 +268,13 @@ function Remove-OwnedTree([string]$Path, [string]$Root) {
     } else {
         Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue
     }
+}
+# --- install-rules.ps1 (removal): end ---
+
+function Get-FolderId([string]$Path) {
+    $held = Open-OwnedFolder $Path
+    if ($null -eq $held) { return '' }
+    try { return (Get-HeldFolderId $held) } finally { $held.Dispose() }
 }
 
 function Remove-OwnedItems([string]$Folder, [string[]]$Names, [string]$Id) {

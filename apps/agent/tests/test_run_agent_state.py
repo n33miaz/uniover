@@ -53,6 +53,10 @@ FUNCTIONS = (
     "Test-InsideRoot",
     "Resolve-InsideRoot",
     "Assert-InsideRoot",
+    "Initialize-FolderGuard",
+    "Get-HeldFolderId",
+    "Open-OwnedFolder",
+    "Remove-OwnedTree",
     "Remove-InstallFolder",
     "Stop-Tree",
     "Invoke-Rollback",
@@ -475,9 +479,9 @@ def test_only_a_folder_of_the_installation_is_removed(pc: Pc, linked: str | None
     assert environment.exists() is (linked == "runtime")
 
 
-def test_the_supervisor_removes_whole_folders_in_one_place_only() -> None:
+def test_the_supervisor_never_removes_a_folder_by_recursion() -> None:
     lines = RUNNER.read_text(encoding="ascii").splitlines()
-    assert len([line for line in lines if re.search(r"Remove-Item\b.*-Recurse", line)]) == 1
+    assert [line for line in lines if re.search(r"Remove-Item\b.*-Recurse", line)] == []
 
 
 def test_there_is_no_rolling_back_without_a_previous_version(pc: Pc) -> None:

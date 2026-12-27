@@ -39,6 +39,10 @@ NATIVE = (
     "Test-InsideRoot",
     "Resolve-InsideRoot",
     "Assert-InsideRoot",
+    "Initialize-FolderGuard",
+    "Get-HeldFolderId",
+    "Open-OwnedFolder",
+    "Remove-OwnedTree",
     "Remove-InstallFolder",
     # O único jeito de achar as tarefas do UniOver, e a regra que ele usa.
     "Get-OwnedItemPattern",
