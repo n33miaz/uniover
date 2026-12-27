@@ -16,8 +16,12 @@ internal interface IPcRtcReconcileAuthority
     /// <summary>O agente pelo nome, com o que ele declarou no <c>hello</c> desta conexão; nulo se revogado ou desconhecido.</summary>
     Task<PcTarget?> AgentAsync(string slug, CancellationToken cancellationToken);
 
-    /// <summary>O subconjunto de <paramref name="scopes"/> que ainda vale para a pessoa neste agente (a regra única da oferta).</summary>
-    Task<PcRtcScopes> ValidScopesAsync(Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken);
+    /// <summary>
+    /// O subconjunto de <paramref name="scopes"/> que ainda vale para a pessoa neste agente até <paramref name="lives"/>, o fim do canal (a
+    /// regra única da oferta).
+    /// </summary>
+    Task<PcRtcScopes> ValidScopesAsync(
+        Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken, DateTimeOffset? lives = null);
 }
 
 internal sealed class PcRtcReconcileAuthority(
@@ -26,8 +30,8 @@ internal sealed class PcRtcReconcileAuthority(
     public Task<PcTarget?> AgentAsync(string slug, CancellationToken cancellationToken) => resolver.ResolveBySlugAsync(slug, cancellationToken);
 
     public Task<PcRtcScopes> ValidScopesAsync(
-        Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken) =>
-        PcRtcRights.StillValidAsync(resolver, grants, tv, userId, scopes, tvId, agentSlug, cancellationToken);
+        Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken, DateTimeOffset? lives = null) =>
+        PcRtcRights.StillValidAsync(resolver, grants, tv, userId, scopes, tvId, agentSlug, cancellationToken, lives);
 }
 
 /// <summary>
@@ -97,7 +101,7 @@ internal sealed partial class PcRtcReconciler(
             var valid = PcRtcScopes.None;
             if (ticket.Family is { } family && await families.IsActiveAsync(session.UserId, family, cancellationToken))
             {
-                valid = await authority.ValidScopesAsync(session.UserId, session.Scopes, session.TvId, agentSlug, cancellationToken);
+                valid = await authority.ValidScopesAsync(session.UserId, session.Scopes, session.TvId, agentSlug, cancellationToken, session.NegotiatedUntil);
                 // O aparelho que o dono do PC recusou (ou ainda não aprovou) não leva o PC, como na oferta.
                 if (valid.HasFlag(PcRtcScopes.Pc) && ticket.DeviceId is not null && deviceStates.RefusalFor(agentSlug, ticket.DeviceId) is not null)
                 {

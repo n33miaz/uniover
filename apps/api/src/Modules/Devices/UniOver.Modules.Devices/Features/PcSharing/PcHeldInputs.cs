@@ -94,6 +94,15 @@ internal sealed class PcHeldInputs : IAgentPresenceListener
     public IReadOnlyList<(string Slug, OutboundMessage Release)> Take(Guid userId, Guid? agentId = null) =>
         TakeWhere(key => key.User == userId && (agentId is null || key.Agent == agentId));
 
+    /// <summary>The PCs in which this account holds something.</summary>
+    public IReadOnlyList<Guid> PcsOf(Guid userId)
+    {
+        lock (_gate)
+        {
+            return [.. _held.Keys.Where(k => k.User == userId).Select(k => k.Agent).Distinct()];
+        }
+    }
+
     /// <summary>The same for every member of a PC.</summary>
     public IReadOnlyList<(string Slug, OutboundMessage Release)> TakeOfPc(Guid agentId) => TakeWhere(key => key.Agent == agentId);
 

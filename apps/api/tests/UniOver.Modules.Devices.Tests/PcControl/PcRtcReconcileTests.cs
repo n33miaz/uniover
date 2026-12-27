@@ -401,7 +401,7 @@ public sealed class PcRtcReconcileTests
 
         public Task<PcTarget?> AgentAsync(string slug, CancellationToken cancellationToken) => Task.FromResult(agent);
 
-        public Task<PcRtcScopes> ValidScopesAsync(Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken)
+        public Task<PcRtcScopes> ValidScopesAsync(Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken, DateTimeOffset? lives = null)
         {
             WhileChecking?.Invoke();
             return Task.FromResult(Valid ?? scopes);

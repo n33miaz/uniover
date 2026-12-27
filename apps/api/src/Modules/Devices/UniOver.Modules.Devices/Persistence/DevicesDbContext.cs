@@ -246,8 +246,9 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
             // The default is for the previous API version, which does not know the column.
             e.Property(x => x.AwaitingReply).HasDefaultValue(false);
+
+            // No foreign key to the member: who received the PC from a family has no row there. Each line leaves when its hour has passed.
             e.HasIndex(x => new { x.AgentId, x.UserId });
-            e.HasOne<PcMember>().WithMany().HasForeignKey(x => new { x.AgentId, x.UserId }).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PcUsage>(e =>

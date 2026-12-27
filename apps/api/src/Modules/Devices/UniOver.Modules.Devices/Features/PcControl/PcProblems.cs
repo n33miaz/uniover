@@ -48,6 +48,14 @@ internal static class PcProblems
         title: "Essa contagem já terminou. Nada foi cancelado.",
         type: ProblemDetailsExtensions.TypeBase + CountdownGoneType);
 
+    public const string PowerAfterAccessType = "pc-power-after-access";
+
+    /// <summary>O PC foi recebido com um fim, e ele desligaria depois desse instante: nada é enviado.</summary>
+    public static IResult PowerAfterAccess() => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "O seu acesso a este computador acaba antes dessa hora. Nada foi enviado.",
+        type: ProblemDetailsExtensions.TypeBase + PowerAfterAccessType);
+
     public const string ForcedCloseType = "pc-power-forced-close";
 
     /// <summary>

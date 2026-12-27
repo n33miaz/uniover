@@ -1,6 +1,7 @@
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Features.PcSharing;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -13,13 +14,16 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// </summary>
 internal sealed record PcTarget(
     Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null,
-    string Name = "", PcMemberScopes? Shared = null)
+    string Name = "", PcMemberScopes? Shared = null, PcFamilyShare? Family = null)
 {
     /// <summary>O PC foi compartilhado com quem pede (ADR 0050); falso para o próprio.</summary>
     public bool IsShared => Shared is not null;
 
     /// <summary>A conta que pareou o PC pode tudo nele; quem o recebeu, só o que está nos escopos.</summary>
     public bool Allows(PcMemberScopes scope) => Shared is not { } held || held.HasFlag(scope);
+
+    /// <summary>The first instant without one of these scopes, which the person has now; null = no end.</summary>
+    public DateTimeOffset? EndOf(PcMemberScopes scopes) => ((Family?.Scopes ?? PcMemberScopes.None) & scopes) == PcMemberScopes.None ? null : Family!.Until;
 }
 
 /// <summary>
@@ -40,7 +44,12 @@ internal sealed record PcCandidate(
     bool OnCallerNetwork = false,
     bool HoldsChannel = false,
     PcMemberScopes? Shared = null,
-    string? OwnerName = null);
+    string? OwnerName = null,
+    PcFamilyShare? Family = null)
+{
+    /// <summary>The first instant without this PC; null = no end, also when only some scopes have one.</summary>
+    public DateTimeOffset? Until => Family is { } family && Shared == family.Scopes ? family.Until : null;
+}
 
 /// <summary>
 /// O teto de apertos de tecla por conta num minuto, contando cada repetição de <c>repeat</c> (o limite de pedidos por minuto

@@ -56,6 +56,12 @@ internal sealed partial class PcRtcHandler(
 
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The shortest life the contract of the agent accepts. With less than this left of the access to the PC there is no channel, and the
+    /// cloud carries the commands until the end.
+    /// </summary>
+    public static readonly TimeSpan MinAccessLeft = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan ScreenMaxLifetime = TimeSpan.FromSeconds(90);
 
     /// <param name="isOwner">O administrador: toma o canal de outra pessoa, menos num PC compartilhado com ele. A conta que pareou o PC também o toma.</param>
@@ -108,7 +114,7 @@ internal sealed partial class PcRtcHandler(
                 : PcProblems.DirectBusy();
         }
 
-        return await NegotiateOfferAsync(offer, opened, cancellationToken);
+        return await NegotiateOfferAsync(offer, opened with { At = resolution.At }, cancellationToken);
     }
 
     /// <summary>O pedido de oferta e quem o fez, iguais do começo ao fim da oferta.</summary>
@@ -132,9 +138,17 @@ internal sealed partial class PcRtcHandler(
 
     /// <summary>A sessão aberta para a oferta, as que ela substitui e o que as conferências do agente deixaram passar.</summary>
     private readonly record struct OpenedOffer(
-        PcRtcSession Session, IReadOnlyList<PcRtcSession> Previous, PcTarget Target, PcOrigin Origin, PcRtcOfferCheck Check);
+        PcRtcSession Session, IReadOnlyList<PcRtcSession> Previous, PcTarget Target, PcOrigin Origin, PcRtcOfferCheck Check,
+        DateTimeOffset At = default);
 
-    private readonly record struct OfferTargetResolution(PcTarget? Target, PcRtcScopes Granted, Guid? TvId, IResult? Error);
+    /// <param name="At">The instant in which what is left of the access was compared: the life of the channel counts from it.</param>
+    private readonly record struct OfferTargetResolution(
+        PcTarget? Target, PcRtcScopes Granted, Guid? TvId, IResult? Error, DateTimeOffset At = default);
+
+    private DateTimeOffset UtcNow() => time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+
+    /// <summary>What a channel with this PC needs: the control and, for the screen, both.</summary>
+    private static PcMemberScopes NeededIn(bool isScreen) => isScreen ? PcMemberScopes.Control | PcMemberScopes.Screen : PcMemberScopes.Control;
 
     /// <summary>Registra a sessão da oferta; <c>null</c> se o PC está com outra pessoa ou se a tela não tem o canal pai aberto.</summary>
     private OpenedOffer? OpenOfferSession(OfferContext offer, PcTarget target, PcOrigin origin, PcRtcOfferCheck check)
@@ -175,8 +189,10 @@ internal sealed partial class PcRtcHandler(
         var (session, target) = (opened.Session, opened.Target);
         var token = NewToken();
         using var pending = answers.Expect(target.Slug, session.Id);
-        var maxLifetime = MaxLifetimeSeconds(offer.Lifetime, offer.IsScreen);
-        var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var issuedAt = opened.At;
+        var end = opened.Check.WithPc ? target.EndOf(NeededIn(offer.IsScreen)) : null;
+        var left = end - issuedAt ?? offer.Lifetime;
+        var maxLifetime = MaxLifetimeSeconds(left < offer.Lifetime ? left : offer.Lifetime, offer.IsScreen);
         var message = BuildOfferMessage(offer, opened, token, maxLifetime, issuedAt);
 
         var reply = await gateway.RequestAsync(target.Slug, message, OfferTimeout, cancellationToken);
@@ -212,7 +228,7 @@ internal sealed partial class PcRtcHandler(
     private OutboundMessage BuildOfferMessage(
         OfferContext offer, OpenedOffer opened, string token, int maxLifetime, DateTimeOffset issuedAt)
     {
-        var (session, _, target, origin, check) = opened;
+        var (session, _, target, origin, check, _) = opened;
         var scopes = PcRtcOfferScopes.OfferWireScopes(check.Granted);
         // Quem sabe reconciliar (reconectar depois de a API reiniciar) leva um bilhete assinado pela API, que o agente só guarda e devolve; o
         // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API

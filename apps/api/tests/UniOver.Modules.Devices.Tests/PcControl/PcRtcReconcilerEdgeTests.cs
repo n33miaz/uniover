@@ -84,7 +84,7 @@ public sealed class PcRtcReconcilerEdgeTests
             return Task.FromResult(agent);
         }
 
-        public Task<PcRtcScopes> ValidScopesAsync(Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken)
+        public Task<PcRtcScopes> ValidScopesAsync(Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken, DateTimeOffset? lives = null)
         {
             ScopeCalls++;
             return Task.FromResult(Valid ?? scopes);

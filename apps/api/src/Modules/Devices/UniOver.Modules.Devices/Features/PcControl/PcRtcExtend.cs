@@ -49,6 +49,22 @@ internal sealed partial class PcRtcHandler
             return resolver.Missing();
         }
 
+        if (!await PcRtcRights.SeesTheScreenAsync(grants, userId, target, cancellationToken))
+        {
+            return PcProblems.DirectForbidden();
+        }
+
+        // What is left of the access is compared here, and the new period counts from this instant.
+        var issuedAt = UtcNow();
+        if (target.EndOf(NeededIn(isScreen: true)) is { } end && end - issuedAt < lifetime)
+        {
+            lifetime = end - issuedAt;
+            if (lifetime < MinAccessLeft)
+            {
+                return PcProblems.DirectUnavailable();
+            }
+        }
+
         var origin = origins.Read();
         var check = PcRtcOfferChecks.Check(target, PcRtcScopes.Screen, null, isScreen: true, origin, deviceStates.RefusalFor);
         if (check.IsRefused)
@@ -62,7 +78,6 @@ internal sealed partial class PcRtcHandler
             return PcProblems.DirectExpired();
         }
 
-        var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
         var maxLifetime = MaxLifetimeSeconds(lifetime, isScreen: true);
         var message = PcMessages.WithOrigin(
             PcMessages.RtcExtend(sessionId, parentId, maxLifetime), target.Capabilities, origin, withOperation: false);
@@ -87,7 +102,8 @@ internal sealed partial class PcRtcHandler
 
         // A permissão pode ter caído enquanto o agente respondia: a mesma regra de quando ele aceita uma oferta.
         var extension = await PcRtcRights.StillValidAsync(
-            resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken) == PcRtcScopes.Screen
+            resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken,
+            issuedAt + TimeSpan.FromSeconds(maxLifetime)) == PcRtcScopes.Screen
                 ? sessions.FinishExtension(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime), parentId)
                 : PcRtcExtension.Refused;
         if (extension == PcRtcExtension.ChannelGone)

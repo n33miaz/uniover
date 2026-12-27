@@ -33,7 +33,8 @@ public interface IAgentDirectory
 
     /// <summary>
     /// The paired, non-revoked agents that another account shared with <paramref name="userId"/> with the <c>control</c> scope
-    /// (ADR 0050), oldest first, read now: an access that ended is already out. Nothing says whose they are.
+    /// (ADR 0050, 0058), oldest first, read now: an access that ended is already out, and so is one received from a family that has an
+    /// end. Nothing says whose they are.
     /// </summary>
     Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default);
 

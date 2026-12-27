@@ -46,7 +46,8 @@ internal sealed partial class PcRtcHandler
         // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
         // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
         if (await PcRtcRights.StillValidAsync(
-            resolver, grants, tv, session.UserId, granted, session.TvId, target.Slug, cancellationToken) != granted)
+            resolver, grants, tv, session.UserId, granted, session.TvId, target.Slug, cancellationToken,
+            issuedAt + TimeSpan.FromSeconds(maxLifetime)) != granted)
         {
             sessions.TakeOwned(session.Id, session.UserId);
             LogAttachedRefusal(granted, "rights_revoked", session.Id, session.ParentSessionId);

@@ -53,7 +53,8 @@ internal static class PcSelectionFilter
         var http = context.HttpContext;
         var isNamed = http.Request.Query.TryGetValue(Parameter, out var raw);
 
-        // Todo compartilhamento tem o controle: sem PC nomeado, a rota que só pede isso segue direto (nem a do uso do canal lê o banco).
+        // Quase todo compartilhamento tem o controle: sem PC nomeado, a rota que só pede isso segue direto (nem a do uso do canal lê o banco),
+        // e quem recebeu da família um PC sem ele é recusado quando a rota o escolhe.
         if (!isNamed && PcMemberRoutes.ScopeOf(http) == PcMemberScopes.Control)
         {
             return await next(context);

@@ -27,6 +27,9 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
     /// <summary>Bem mais que a contagem mais longa do agente (e que os 5 min em que o app oferece cancelar).</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 
+    /// <summary>How long an agent counts, as it comes configured, before it turns off or restarts for a request with no hour.</summary>
+    public static readonly TimeSpan ImmediateDelay = TimeSpan.FromSeconds(30);
+
     private readonly object _gate = new();
     private readonly Dictionary<Guid, PcPowerCountdown> _countdowns = [];
     private readonly Dictionary<string, Guid> _latest = new(StringComparer.Ordinal);

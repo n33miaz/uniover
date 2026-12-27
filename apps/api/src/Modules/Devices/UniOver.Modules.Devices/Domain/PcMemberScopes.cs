@@ -29,6 +29,10 @@ public static class PcMemberScopeNames
 
     public static string[] ToWire(PcMemberScopes scopes) => [.. Names.Where(n => scopes.HasFlag(n.Scope)).Select(n => n.Name)];
 
+    /// <summary>The scopes with these names, and only them: a name that is not a scope of a PC gives nothing.</summary>
+    public static PcMemberScopes Known(IReadOnlyCollection<string> names) =>
+        Names.Where(n => names.Contains(n.Name, StringComparer.Ordinal)).Aggregate(PcMemberScopes.None, (all, n) => all | n.Scope);
+
     /// <summary>Null when the list is missing or has a name that is not a scope. <see cref="PcMemberScopes.Control"/> always comes along.</summary>
     public static PcMemberScopes? Parse(IReadOnlyCollection<string?>? names)
     {
