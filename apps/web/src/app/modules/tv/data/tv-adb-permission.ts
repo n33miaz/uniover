@@ -6,12 +6,14 @@ import { SessionState } from '../../../core/session/session-state';
 import { phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
 import { TvAdbPermissionDismissal } from './tv-adb-permission-dismissal';
+import { TvAdbPermissionNotices } from './tv-adb-permission-notices';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
 import { type TvFailure, describeFailure } from './tv-errors';
 import type { AdbPermission, TvState } from './tv-types';
 
 export { ADB_DISMISSED_KEY, ADB_DISMISS_MS } from './tv-adb-permission-dismissal';
+export { ADB_CLEARED_MS, ADB_CLEARED_REASON, ADB_DONE_MS } from './tv-adb-permission-notices';
 
 /** De quanto em quanto tempo se confere o estado enquanto o aviso está na TV, e por quanto tempo no máximo. */
 export const ADB_WAIT_POLL_MS = 3000;
@@ -23,11 +25,6 @@ export const ADB_ASK_MS = 45_000;
 export const ADB_READ_MS = 5000;
 /** O agente larga em até este tempo o aviso de um pedido cortado (ir para o fundo, sair da tela): o seguinte espera por isso. */
 export const ADB_LET_GO_MS = 4000;
-/** Quanto tempo o "Pronto" fica à vista, e o recado de que o registro foi apagado. */
-export const ADB_DONE_MS = 4000;
-export const ADB_CLEARED_MS = 8000;
-/** O motivo do agente quando o registro foi apagado (pareamento novo com outro aparelho no endereço). */
-export const ADB_CLEARED_REASON = 'registration_cleared';
 /** Depois de um pedido recusado: quantas vezes, e de quanto em quanto, se confere se o aviso chegou à TV (`pending`). */
 export const ADB_CONFIRM_POLL_MS = 1200;
 export const ADB_CONFIRM_TRIES = 3;
@@ -92,6 +89,7 @@ export class TvAdbPermission {
   private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly phones = inject(PhoneTvs);
   private readonly dismissal = inject(TvAdbPermissionDismissal);
+  private readonly notices = inject(TvAdbPermissionNotices);
 
   /** A TV em uso, enquanto o celular a alcança e o app dele sabe pedir a permissão. */
   private readonly phoneTv = computed(() => {
@@ -114,9 +112,9 @@ export class TvAdbPermission {
   /** O aviso está na TV, esperando o aceite: o recado fixo aparece no celular. */
   readonly waiting = signal(false);
   /** A TV acabou de aceitar: um "Pronto" curto. */
-  readonly done = signal(false);
+  readonly done = this.notices.done;
   /** O registro da permissão foi apagado porque a TV mudou (pareamento novo): um recado calmo, por alguns segundos. */
-  readonly cleared = signal(false);
+  readonly cleared = this.notices.cleared;
   readonly asking = computed(() => this.phase() === 'asking');
   /** Refazer o registro do ADB é do dono da TV (a API recusa as outras contas): convidados veem "Peça ao dono da TV". */
   readonly canRebind = computed(() => !this.session.isGuest());
@@ -137,15 +135,11 @@ export class TvAdbPermission {
   private proving = false;
   private pollTimer: ReturnType<typeof setInterval> | undefined;
   private expireTimer: ReturnType<typeof setTimeout> | undefined;
-  private doneTimer: ReturnType<typeof setTimeout> | undefined;
-  private clearedTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * O aval do celular do pedido da pessoa ("Pedir na TV"): vale do toque até o aceite, o fim do aviso ou o "Agora não". Sem
    * ele o agente só usa uma permissão já provada: o pedido que faz o aviso aparecer na TV é só este.
    */
   private lease: PromptLeaseHandle | null = null;
-  /** O recado do registro apagado já foi dado para este motivo (o estado repete o motivo a cada mensagem). */
-  private clearedTold = false;
   /** A conta e a TV a que pertence tudo o que está aqui: nada disto vale para outra. */
   private owner: string | null = null;
   /** Muda a cada `reset`: a resposta de um pedido que saiu antes não vale mais. */
@@ -254,7 +248,7 @@ export class TvAdbPermission {
    */
   observe(value: AdbPermission | null | undefined, reason?: string | null): void {
     this.follow();
-    this.tellIfCleared(value, reason);
+    this.notices.tellIfCleared(value, reason);
     switch (value) {
       case 'granted':
         this.granted();
@@ -524,13 +518,9 @@ export class TvAdbPermission {
     this.proofsLeft = 0;
     this.stopConfirming();
     this.stopWaiting();
-    clearTimeout(this.doneTimer);
-    clearTimeout(this.clearedTimer);
-    this.clearedTold = false;
-    this.cleared.set(false);
+    this.notices.reset();
     this.sheetOpen.set(false);
     this.waiting.set(false);
-    this.done.set(false);
     this.phase.set('intro');
   }
 
@@ -572,7 +562,7 @@ export class TvAdbPermission {
     this.sheetOpen.set(false);
     this.phase.set('intro');
     if (wasWaiting) this.endWaiting();
-    if (wasWaiting || !prove) this.showDone();
+    if (wasWaiting || !prove) this.notices.showDone();
     // Sem aviso à espera não há o que provar: a prova armada no toque não fica para um aceite de outro aparelho.
     this.proofsLeft = 0;
   }
@@ -601,7 +591,7 @@ export class TvAdbPermission {
     this.sheetOpen.set(false);
     this.phase.set('intro');
     this.endWaiting();
-    this.showDone();
+    this.notices.showDone();
   }
 
   private startWaiting(): void {
@@ -727,25 +717,6 @@ export class TvAdbPermission {
     this.sheetOpen.set(false);
     this.phase.set('intro');
     onUnconfirmed?.();
-  }
-
-  /** O agente apagou o registro (outro aparelho no endereço, no pareamento novo): a pessoa fica sabendo, uma vez. */
-  private tellIfCleared(value: AdbPermission | null | undefined, reason?: string | null): void {
-    if (value !== 'missing' || reason !== ADB_CLEARED_REASON) {
-      if (value) this.clearedTold = false;
-      return;
-    }
-    if (this.clearedTold) return;
-    this.clearedTold = true;
-    clearTimeout(this.clearedTimer);
-    this.cleared.set(true);
-    this.clearedTimer = setTimeout(() => this.cleared.set(false), ADB_CLEARED_MS);
-  }
-
-  private showDone(): void {
-    clearTimeout(this.doneTimer);
-    this.done.set(true);
-    this.doneTimer = setTimeout(() => this.done.set(false), ADB_DONE_MS);
   }
 
   /** Há um painel que bloqueia o resto da tela: a folha abriria atrás dele, sem poder ser tocada. */
