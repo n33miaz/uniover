@@ -8,9 +8,10 @@ import { SessionState } from '../../../core/session/session-state';
 import { GrowingRetry } from '../../../core/status/quiet-drop';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
-import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
+import { CANCELLED, PcFailure } from './pc-failure';
 import type { PcPowerSchedule } from './pc-power-schedule';
 import { PcSharing } from './pc-sharing';
+import { PcStoreButton } from './pc-store-button';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
 import { PcStoreNotices } from './pc-store-notices';
@@ -49,6 +50,7 @@ import {
   type PcVolumeChange,
 } from './pc-types';
 
+export { DOWN_TIMEOUT_MS } from './pc-store-button';
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
 export { INPUT_TIMEOUT_MS } from './pc-store-input';
 export { ABANDONED_NOTICE_MS, APPROVAL_ECHO_MS } from './pc-store-notices';
@@ -57,12 +59,6 @@ export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
 export const PC_POLL_MS = 15_000;
-
-/**
- * Quanto o aperto do botão (`DOWN`) espera a resposta. A API desiste em 5 s e devolve 504; passou disto sem resposta, o
- * botão pode estar apertado no PC sem a tela saber, e a saída segura é soltar já.
- */
-export const DOWN_TIMEOUT_MS = 6_000;
 
 /**
  * De quanto em quanto tempo, com o botão apertado, vai um movimento zerado. O agente solta sozinho um botão que ficou
@@ -139,6 +135,12 @@ export class PcStore {
    * erro ou tempo esgotado). São pedidos HTTP independentes, e um `UP` que passasse na frente do `DOWN` o deixaria apertado.
    */
   private buttonTail: Promise<unknown> = Promise.resolve();
+  /** The `DOWN` and `UP` requests of the left button. */
+  private readonly button = new PcStoreButton({
+    queue: (task) => this.queueButton(task),
+    assertAccount: (owner) => this.assertAccount(owner),
+    lateRelease: (up) => this.lateRelease(up),
+  });
   /** Cada aperto tem o seu número: um `DOWN` atrasado só pede mais um `UP` se ainda é o último. */
   private downEpoch = 0;
   /** Depois de sair da tela ou esconder a página o sinal de vida não volta (só a próxima visita o liga). */
@@ -445,7 +447,10 @@ export class PcStore {
       if (this.releaseWanted) return null;
       this.maybeHeld = true;
       const failure = await this.notices.run(async () => {
-        const timedOut = await this.queueButton(() => this.downRequest(epoch, asked));
+        const timedOut = await this.button.down(
+          asked,
+          () => epoch === this.downEpoch && !this.dragging() && !this.starting,
+        );
         if (timedOut) throw new HttpErrorResponse({ status: 504 });
       });
       if (this.choice.scope() !== asked) return failure;
@@ -454,7 +459,7 @@ export class PcStore {
       if (failure !== null || wanted) {
         // Pediram para soltar: insiste um pouco (a pessoa já saiu; ninguém mais vai tentar de novo).
         released =
-          (await this.upWithRetry(
+          (await this.button.upWithRetry(
             asked,
             wanted ? UP_RETRY_BACKOFF_MS.length + 1 : 1,
             this.releaseKeepalive,
@@ -494,8 +499,8 @@ export class PcStore {
       await this.pointer.settle(UP_DRAIN_MS);
       if (this.choice.scope() !== asked) return CANCELLED;
       const failure = options.persistent
-        ? await this.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
-        : await this.notices.run(() => this.queueButton(() => this.upRequest(asked)));
+        ? await this.button.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
+        : await this.notices.run(() => this.button.up(asked));
       if (!failure && this.choice.scope() === asked) {
         this.maybeHeld = false;
         this.setDragging(false);
@@ -800,77 +805,6 @@ export class PcStore {
     if (this.choice.scope() !== owner) throw new AccountChanged();
   }
 
-  /** O `UP` da fila, só se a conta que apertou ainda é a da sessão (senão iria ao PC de outra pessoa). */
-  private upRequest(owner: string | null, keepalive = false): Promise<void> {
-    this.assertAccount(owner);
-    return keepalive
-      ? this.api.click('LEFT', 'UP', { keepalive: true })
-      : this.api.click('LEFT', 'UP');
-  }
-
-  /** O `DOWN`, com tempo limite; devolve se o tempo acabou. Se ele ainda responder depois, solta de novo (uma vez). */
-  private async downRequest(epoch: number, owner: string | null): Promise<boolean> {
-    this.assertAccount(owner);
-    const releaseLeft = this.lateRelease((pc) => this.api.click('LEFT', 'UP', { pc }));
-    const call = this.api.click('LEFT', 'DOWN');
-    const timedOut = await raceTimeout(call, DOWN_TIMEOUT_MS);
-    if (timedOut) {
-      call.then(() => {
-        releaseLeft();
-        // O botão chegou a apertar depois de a tela ter desistido: só solta se nenhum aperto novo começou desde então e a
-        // conta ainda é a mesma (`upRequest` confere de novo na vez do pedido).
-        if (epoch === this.downEpoch && !this.dragging() && !this.starting) {
-          void this.tryUp(owner);
-        }
-      }, ignore);
-    }
-    return timedOut;
-  }
-
-  /** `UP` do botão esquerdo, na fila e sem aviso na tela; devolve a falha, se houve. Nunca lança. */
-  private async tryUp(owner: string | null, keepalive = false): Promise<PcFailure | null> {
-    try {
-      await this.queueButton(() => this.upRequest(owner, keepalive));
-      return null;
-    } catch (error) {
-      // A conta mudou antes da vez do `UP`: desistência calada, não uma falha.
-      return error instanceof AccountChanged ? CANCELLED : pcFailureOf(error);
-    }
-  }
-
-  /**
-   * Tenta o `UP` até `attempts` vezes, com as esperas de `UP_RETRY_BACKOFF_MS`; devolve a última falha ou `null`. Para de
-   * tentar assim que a conta deixa de ser a que apertou o botão.
-   */
-  private async upWithRetry(
-    owner: string | null,
-    attempts: number,
-    keepalive = false,
-  ): Promise<PcFailure | null> {
-    let failure: PcFailure | null = null;
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      if (attempt > 0) {
-        await pause(UP_RETRY_BACKOFF_MS[attempt - 1] ?? 0);
-        if (this.choice.scope() !== owner) return failure;
-      }
-      failure = await this.tryUp(owner, keepalive);
-      if (failure === null) return null;
-      // Desistiu porque a conta mudou: tentar de novo (e esperar para isso) seria inútil.
-      if (failure === CANCELLED) return failure;
-    }
-    return failure;
-  }
-
-  /** `UP` imediato com `keepalive`, fora da fila (a página está morrendo); devolve se passou. Nunca lança. */
-  private async quietUpNow(): Promise<boolean> {
-    try {
-      await this.api.click('LEFT', 'UP', { keepalive: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * A página vai sumir (`pagehide`) ou foi para o segundo plano: solta o botão agora, com `keepalive` para o navegador
    * terminar o pedido mesmo se a página morrer. Síncrono de propósito: não há tempo de esperar o movimento pendente. Com o
@@ -890,11 +824,11 @@ export class PcStore {
       // ele pode passar na frente do `DOWN` (são pedidos independentes). O pior caso é um `DOWN` que chega depois do `UP`
       // e deixa o botão apertado; ele é limitado pela soltura automática do agente (30 s sem comandos) e, se a rede
       // demorar mais de 5 s, o agente rejeita o `DOWN` velho. Só no `pagehide` definitivo.
-      if (dying && this.maybeHeld) void this.quietUpNow();
+      if (dying && this.maybeHeld) void this.button.upNow();
       return;
     }
     if (!this.maybeHeld && !this.dragging()) return;
-    void this.quietUpNow().then((ok) => {
+    void this.button.upNow().then((ok) => {
       if (!ok || this.starting) return;
       this.maybeHeld = false;
       this.setDragging(false);
