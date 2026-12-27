@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core';
 import { DirectChannel, PC_RTC_FACTORY } from '../../../core/direct/direct-channel';
-import { FilesChannel, type FilesLink } from '../../../core/direct/files-channel';
+import { FilesChannel } from '../../../core/direct/files-channel';
 import { FilesCancelled, receiveFile, sendFile } from '../../../core/direct/files-transfer';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability } from '../../../core/modules/pc-availability';
@@ -26,6 +26,16 @@ import {
 import { PcFilesDelivery, saveTrouble, typeOfName } from './pc-files-deliver';
 import { nameForPc } from './pc-files-name';
 import {
+  failureLine,
+  itemOf,
+  progressOf,
+  reset,
+  sentTo,
+  type Item,
+  type PcFilesProgress,
+  type Run,
+} from './pc-files-run';
+import {
   PcFilesError,
   channelTrouble,
   fileSize,
@@ -37,6 +47,7 @@ import {
 import { PC_FILES_PERMISSION } from './pc-types';
 
 export { nameForPc };
+export type { PcFilesProgress };
 
 const MB = 1024 * 1024;
 
@@ -94,46 +105,6 @@ export interface PcInboxFile {
   readonly size: number;
   /** False when it is only in the cloud: the PC does not send it. */
   readonly onPc: boolean;
-}
-
-export interface PcFilesProgress {
-  readonly name: string;
-  readonly percent: number;
-  readonly position: number;
-  readonly total: number;
-  /** The connection dropped and the transfer is on its way back. */
-  readonly cut: boolean;
-}
-
-interface Item {
-  readonly id: string;
-  readonly name: string;
-  /** Where it goes, or where it comes from, on the PC. */
-  readonly folder: PcFilesFolder;
-  size: number;
-  /** What to send; `null` for a file that comes from the PC. */
-  readonly source: Blob | null;
-  received: Blob[];
-  /** Kept and checked at the other end. */
-  done: number;
-  /** The PC may have something of it. */
-  begun: boolean;
-  /** How much of it the phone wrote, once it tells. */
-  saved?: number;
-}
-
-/** The files picked together, plus the ones added before they ended. */
-interface Run {
-  readonly items: Item[];
-  index: number;
-  readonly abort: AbortController;
-  readonly account: string | null;
-  readonly pc: string | null;
-  link: FilesLink | null;
-  /** The session of files was opened by the first control call. */
-  session: boolean;
-  /** The folder of each file sent. */
-  readonly sent: PcFilesFolder[];
 }
 
 /**
@@ -400,23 +371,10 @@ export class PcFiles {
     this.run = null;
     this.moving.set(null);
     if (run.sent.length > 0) {
-      this.notice.set(this.sentTo(run.sent));
+      this.notice.set(sentTo(run.sent, this.roots()));
       const received = run.sent.some((folder) => sameFolder(folder, PC_INBOX));
       if (received && this.inbox() !== null) void this.list();
     }
-  }
-
-  private sentTo(folders: readonly PcFilesFolder[]): string {
-    const [first] = folders;
-    if (!folders.every((folder) => sameFolder(folder, first))) {
-      return $localize`:@@pc.files.sent-many:Enviado para o PC.`;
-    }
-    if (sameFolder(first, PC_INBOX)) {
-      return $localize`:@@pc.files.sent:Enviado para Downloads > uniover.`;
-    }
-    const root = this.roots()?.find(({ id }) => id === first.root)?.label ?? '';
-    const name = first.path.at(-1) ?? root;
-    return $localize`:@@pc.files.sent-to:Enviado para ${name}:folder:.`;
   }
 
   /** One file to its end, over as many channels as it takes. Rejects when only this file cannot go on. */
@@ -593,36 +551,6 @@ export class PcFiles {
 
   private show(run: Run, cut = false): void {
     if (this.run !== run) return;
-    const item = run.items[run.index];
-    const { name, size, saved } = item;
-    this.moving.set({
-      name: saved === undefined ? name : $localize`:@@pc.files.saving:Salvando ${name}:name:`,
-      percent: size === 0 ? 0 : Math.floor(((saved ?? item.done) / size) * 100),
-      position: run.index + 1,
-      total: run.items.length,
-      cut,
-    });
+    this.moving.set(progressOf(run, cut));
   }
-}
-
-function itemOf(name: string, size: number, folder: PcFilesFolder, source: Blob | null): Item {
-  return {
-    id: crypto.randomUUID(),
-    name,
-    folder,
-    size,
-    source,
-    received: [],
-    done: 0,
-    begun: false,
-  };
-}
-
-function reset(item: Item): void {
-  item.done = 0;
-  item.received = [];
-}
-
-function failureLine(name: string, reason: string): string {
-  return `${name}: ${reason}`;
 }
