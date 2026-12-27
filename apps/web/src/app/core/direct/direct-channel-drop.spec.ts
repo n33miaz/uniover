@@ -223,6 +223,36 @@ describe('DirectChannel that drops under an image still arriving', () => {
     expect(connections).toHaveLength(2);
   });
 
+  it('has no image to keep once its viewer closed', async () => {
+    const { sign, signaling, connections, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    const viewer = {};
+    sign.heard('s1', viewer);
+    sign.forget(viewer);
+    first.channel('input').close();
+
+    expect(sign.outlives('s1')).toBe(false);
+    expect(signaling.close).toHaveBeenCalledExactlyOnceWith('s1', false);
+    await vi.advanceTimersByTimeAsync(DIRECT_BACKOFF_MS[0]! - 10);
+    expect(connections).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(connections).toHaveLength(2);
+  });
+
+  it('keeps the image of a viewer that opened before the last one closed', async () => {
+    const { sign, connections, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    const closed = {};
+    sign.heard('s1', closed);
+    sign.heard('s1', {});
+    sign.forget(closed);
+    first.channel('input').close();
+
+    expect(sign.outlives('s1')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(connections).toHaveLength(2);
+  });
+
   it.each(['replaced', 'revoked', 'lifetime', 'rescoped', 'shutdown'])(
     'an end the PC calls `%s` is an order: the image does not stay',
     async (reason) => {

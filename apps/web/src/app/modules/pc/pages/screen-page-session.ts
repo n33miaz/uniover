@@ -179,6 +179,11 @@ export class ScreenPageSession {
     return this.sign.samePc(link.parentSessionId, next);
   }
 
+  /** The view closed on purpose: a direct channel that drops later has no image to keep. */
+  forgetImage(): void {
+    this.sign.forget(this);
+  }
+
   /** Closes the open session here and on the server; what stays on screen is up to the page. */
   close(link: ScreenLink): void {
     this.sources.state.link = null;
@@ -246,7 +251,7 @@ export class ScreenPageSession {
       if (state.link !== link) return;
       // Every piece counts, not only a whole frame: a large one takes seconds on a slow path.
       link.heardAt = Date.now();
-      this.sign.heard(link.parentSessionId);
+      this.sign.heard(link.parentSessionId, this);
       try {
         this.receive(link, data);
       } catch {
