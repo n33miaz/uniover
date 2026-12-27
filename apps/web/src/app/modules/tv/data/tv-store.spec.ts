@@ -628,6 +628,22 @@ describe('TvStore', () => {
         expect(permission.current()).toEqual(waiting[0]);
       });
 
+      it('the action opens nothing for an account that only sees the TV', async () => {
+        TestBed.inject(SessionState).setUser({
+          id: ACCOUNT,
+          email: 'ana@example.com',
+          displayName: 'Ana',
+          role: 'guest',
+          permissions: ['module:tv'],
+        });
+        const reopen = vi.spyOn(permission, 'reopen');
+        await started();
+        emit('tv.state', down);
+        expect(store.selectedTv()?.id).toBe('tv-a');
+        store.askPermission();
+        expect(reopen).not.toHaveBeenCalled();
+      });
+
       it('a key that fails opens the permission sheet, with no help sheet on top', async () => {
         permission.pending.set(waiting);
         permission.dismiss('tv-a');
@@ -849,6 +865,18 @@ describe('TvStore', () => {
         expect(store.canSend()).toBe(true);
         api.state.mockResolvedValue(parseState(hot));
         await vi.advanceTimersByTimeAsync(1_000);
+        expect(store.status()).toBe('hot');
+      });
+
+      it('the read that goes on by itself waits for the page to be visible', async () => {
+        api.state.mockRejectedValue(new HttpErrorResponse({ status: 503, error: '<html></html>' }));
+        await started();
+        setVisibility('hidden');
+        api.state.mockClear().mockResolvedValue(parseState(hot));
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(api.state).not.toHaveBeenCalled();
+        setVisibility('visible');
+        await flush();
         expect(store.status()).toBe('hot');
       });
 
@@ -2191,6 +2219,36 @@ describe('TvStore', () => {
       expect(store.lastCleanup()?.at).toBeInstanceOf(Date);
     });
 
+    describe('the last one the PC reports', () => {
+      const report = {
+        startedAt: '2026-10-19T13:00:00Z',
+        result: 'skipped',
+        freedMb: null,
+        reason: 'tv_in_use',
+      };
+
+      it('is shown when the remote opens, with the reason it was skipped', async () => {
+        api.latestCleanup.mockResolvedValue(report);
+        await started();
+        expect(store.lastCleanup()).toEqual({
+          at: new Date(report.startedAt),
+          freedMb: null,
+          result: 'skipped',
+          reason: 'tv_in_use',
+        });
+      });
+
+      it.each([
+        ['ended in another way', { result: 'failed' }],
+        ['has no readable date', { startedAt: 'ontem' }],
+      ])('is not shown when it %s', async (_name, change) => {
+        api.latestCleanup.mockResolvedValue({ ...report, ...change });
+        await started();
+        expect(api.latestCleanup).toHaveBeenCalledTimes(1);
+        expect(store.lastCleanup()).toBeNull();
+      });
+    });
+
     it('is "cleaning" while it waits and the rest of the control keeps working', async () => {
       await started();
       let finish: (value: unknown) => void = () => undefined;
@@ -3284,6 +3342,47 @@ describe('TvStore', () => {
       await expect(sending).resolves.toBe(false);
       expect(store.notice()).toBeNull();
       expect(store.inFlightKeys()).toBe(0);
+    });
+
+    it.each([
+      ['a power off', () => api.powerOff, () => store.powerOff()],
+      ['a text', () => api.sendText, () => store.sendText('oi')],
+      ['a cleanup', () => api.cleanup, () => store.cleanup()],
+      ['opening the settings', () => api.openSettings, () => store.openSettings('WIFI')],
+    ])(
+      '%s that fails late on the previous TV says nothing about this one',
+      async (_name, call, run) => {
+        const capabilities = [...(CASA.capabilities ?? []), 'tv.text', 'tv.settings.open.v1'];
+        api.tvs.mockResolvedValue([{ ...CASA, capabilities }, AMIGO]);
+        await started();
+        const held = deferred<never>();
+        call().mockReturnValueOnce(held.promise);
+        const pending = run();
+        await flush();
+        expect(call()).toHaveBeenCalledTimes(1);
+        // Nothing read of the new TV yet: no newer state hides what a late failure would leave.
+        api.state.mockReturnValue(new Promise(() => undefined));
+        store.selectTv('amigo');
+        await flush();
+        held.reject(problem(503, 'agent-offline'));
+        await pending;
+        expect(store.status()).toBe('loading');
+        expect(store.canSend()).toBe(true);
+        expect(store.notice()).toBeNull();
+        expect(help()).toBeNull();
+      },
+    );
+
+    it('does not say on the new TV that the previous one was turned off', async () => {
+      api.tvs.mockResolvedValue([CASA, AMIGO]);
+      await started();
+      const held = deferred<string>();
+      api.powerOff.mockReturnValueOnce(held.promise);
+      const pending = store.powerOff();
+      store.selectTv('amigo');
+      held.resolve('off');
+      await expect(pending).resolves.toBeNull();
+      expect(store.notice()).toBeNull();
     });
 
     it('drops the order being saved for the previous TV instead of painting it on the new one', async () => {
