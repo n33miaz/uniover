@@ -101,9 +101,20 @@ let nextProfileId = 0;
       @if (error(); as message) {
         <p class="error" role="alert" [id]="errorId">{{ message }}</p>
       }
-      <button sheetAction type="button" class="primary ui-btn" (click)="save()">
-        <span i18n="@@training.body.profile.save">Salvar Perfil</span>
-      </button>
+      @if (failed()) {
+        <section class="failed ui-notice bad" role="alert">
+          <p i18n="@@training.body.read-failed">
+            Não foi possível ler seus dados do Corpo neste aparelho.
+          </p>
+          <button type="button" class="secondary ui-btn" (click)="retry.emit()">
+            <span i18n="@@training.body.read-retry">Tentar de Novo</span>
+          </button>
+        </section>
+      } @else {
+        <button sheetAction type="button" class="primary ui-btn" (click)="save()">
+          <span i18n="@@training.body.profile.save">Salvar Perfil</span>
+        </button>
+      }
     </app-training-sheet>
   `,
   styleUrls: ['./choice.css', './profile-sheet.css'],
@@ -114,6 +125,9 @@ export class BodyProfileSheet {
   private readonly sheet = viewChild.required(TrainingSheet);
   readonly profile = input<LocalBodyProfile | null>(null);
   readonly today = input.required<string>();
+  /** O perfil guardado não pôde ser lido: sem o Salvar, nada é gravado por cima dele. */
+  readonly failed = input(false);
+  readonly retry = output<void>();
   readonly closed = output<void>();
   protected readonly heading = $localize`:@@training.body.profile.sheet:Seu Perfil`;
   protected readonly cancelLabel = $localize`:@@training.body.profile.cancel:Cancelar`;

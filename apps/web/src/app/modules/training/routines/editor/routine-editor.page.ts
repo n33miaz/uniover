@@ -88,7 +88,7 @@ export class RoutineEditorPage {
   protected readonly routineId = this.route.snapshot.paramMap.get('id') ?? '';
   protected readonly editing = this.routineId !== '';
 
-  private readonly openState = signal<'loading' | 'missing' | 'ready'>('loading');
+  private readonly openState = signal<'loading' | 'missing' | 'failed' | 'ready'>('loading');
   /**
    * Aberto direto pelo endereço na primeira vez, a rotina pode ainda não ter chegado do servidor: a espera é só pelo que o
    * editor lê (a rotina e o catálogo), e `settled` cobre a leitura que ainda estava a caminho. Enquanto isso, "não existe
@@ -158,7 +158,7 @@ export class RoutineEditorPage {
         untracked(() => void this.openExisting(waiting));
       });
     } else {
-      void this.startNew();
+      void this.load();
     }
 
     // Os nomes das linhas: lê do catálogo local o que ainda não foi lido (exercício novo na lista, ou apagado).
@@ -383,8 +383,26 @@ export class RoutineEditorPage {
     );
   }
 
+  protected async load(): Promise<void> {
+    this.openState.set('loading');
+    if (this.editing) return this.openExisting();
+    try {
+      await this.startNew();
+    } catch {
+      this.openState.set('failed');
+    }
+  }
+
   private async openExisting(waitingForServer = false): Promise<void> {
     if (this.opened) return;
+    try {
+      await this.readExisting(waitingForServer);
+    } catch {
+      if (!this.opened) this.openState.set('failed');
+    }
+  }
+
+  private async readExisting(waitingForServer: boolean): Promise<void> {
     const routine = await this.routines.get(this.routineId);
     if (this.opened) return;
     if (routine) {

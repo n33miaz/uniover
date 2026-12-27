@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { UnsavedWork } from '../../../../core/pwa/unsaved-work';
+import { CatalogRepository } from '../../data/catalog/catalog-repository';
 import { localExercise } from '../../data/sync/training-test-kit';
 import { catalog, eventually, setupScreen } from '../../shell/screen-test-kit';
 import { ExerciseFormPage } from './exercise-form.page';
@@ -340,6 +341,25 @@ describe('ExerciseFormPage', () => {
       await vi.waitFor(() => expect(router.url).toBe('/treino/exercicios/meu'), { timeout: 3000 });
       expect((await trainingDb.exercises.get('meu'))?.name).toBe('Remada na máquina articulada');
       expect(await TestBed.inject(OfflineQueue).items()).toHaveLength(1);
+    });
+
+    it('shows an error when the exercise could not be read, and opens it on a new try', async () => {
+      vi.spyOn(CatalogRepository.prototype, 'get').mockRejectedValueOnce(new Error('synthetic'));
+      const { fixture, el } = await open('/treino/exercicios/meu/editar');
+      await eventually(fixture, () =>
+        expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+          'O aparelho não conseguiu ler o catálogo.',
+        ),
+      );
+      expect(el.querySelector('form')).toBeNull();
+
+      button(el, 'Tentar de Novo').click();
+
+      await eventually(fixture, () =>
+        expect(field<HTMLInputElement>(el, '#exercise-name')?.value).toBe('Remada na máquina'),
+      );
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(button(el, 'Salvar Exercício').disabled).toBe(true);
     });
 
     it('does not let a catalog exercise be edited', async () => {

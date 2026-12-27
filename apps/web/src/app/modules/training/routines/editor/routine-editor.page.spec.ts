@@ -2,12 +2,13 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { UnsavedWork } from '../../../../core/pwa/unsaved-work';
+import { CatalogRepository } from '../../data/catalog/catalog-repository';
 import { RoutineRepository } from '../../data/routines/routine-repository';
 import { catalog, eventually, item, saveRoutine, setupScreen } from '../../shell/screen-test-kit';
 import { RoutineEditorPage } from './routine-editor.page';
 
 describe('RoutineEditorPage', () => {
-  async function open(url: string, seed = true) {
+  async function open(url: string, seed = true, beforeOpen?: () => void) {
     const kit = await setupScreen([
       { path: 'treino/rotinas/nova', component: RoutineEditorPage },
       { path: 'treino/rotinas/:id', component: RoutineEditorPage },
@@ -23,6 +24,7 @@ describe('RoutineEditorPage', () => {
       ]);
       routineId = routine.id;
     }
+    beforeOpen?.();
     const harness = await kit.harness();
     await harness.navigateByUrl(url.replace(':id', routineId), RoutineEditorPage);
     const el = harness.routeNativeElement as HTMLElement;
@@ -74,6 +76,48 @@ describe('RoutineEditorPage', () => {
     await eventually(fixture, () => expect(text(el)).toContain('Esta rotina não existe mais'));
     expect(el.querySelector('form')).toBeNull();
   });
+
+  const showsReadError = (fixture: { detectChanges(): void }, el: HTMLElement) =>
+    eventually(fixture, () => {
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível abrir a rotina neste aparelho.',
+      );
+      expect(el.querySelector('form')).toBeNull();
+    });
+
+  it('shows an error when the routine could not be read, and opens it on a new try', async () => {
+    const { fixture, el } = await open('/treino/rotinas/:id', true, () =>
+      vi
+        .spyOn(TestBed.inject(RoutineRepository), 'get')
+        .mockRejectedValueOnce(new Error('synthetic')),
+    );
+    await showsReadError(fixture, el);
+
+    button(el, 'Tentar de Novo').click();
+
+    await loaded(fixture, el);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(button(el, 'Salvar Rotina').disabled).toBe(true);
+  });
+
+  it.each([
+    ['routines', () => vi.spyOn(TestBed.inject(RoutineRepository), 'listAll')],
+    ['chosen exercise', () => vi.spyOn(TestBed.inject(CatalogRepository), 'get')],
+  ] as const)(
+    'shows an error when the %s of a new routine could not be read, and starts it on a new try',
+    async (_, read) => {
+      const { fixture, el } = await open('/treino/rotinas/nova?exercicio=prancha', true, () =>
+        read().mockRejectedValueOnce(new Error('synthetic')),
+      );
+      await showsReadError(fixture, el);
+
+      button(el, 'Tentar de Novo').click();
+
+      await eventually(fixture, () => expect(names(el)).toEqual(['Prancha isométrica']));
+      expect(el.querySelector<HTMLInputElement>('#routine-name')!.value).toBe('Treino B');
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 
   describe('order', () => {
     it('has Subir and Descer on every exercise, off at the ends, each named after the exercise', async () => {

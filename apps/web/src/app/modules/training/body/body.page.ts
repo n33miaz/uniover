@@ -83,6 +83,15 @@ type BodyView = 'summary' | 'records' | 'photos';
       >
         @if (loading() && view() !== 'photos') {
           <app-body-skeleton [view]="view() === 'summary' ? 'summary' : 'records'" />
+        } @else if (store.failed() && view() !== 'photos') {
+          <section class="failed ui-notice bad" role="alert">
+            <p i18n="@@training.body.read-failed">
+              Não foi possível ler seus dados do Corpo neste aparelho.
+            </p>
+            <button type="button" class="secondary ui-btn" (click)="store.refresh()">
+              <span i18n="@@training.body.read-retry">Tentar de Novo</span>
+            </button>
+          </section>
         } @else if (view() === 'summary') {
           <section class="weight-card ui-card" aria-labelledby="weight-panel-title">
             <div class="card-heading">
@@ -318,6 +327,8 @@ type BodyView = 'summary' | 'records' | 'photos';
         <app-body-profile-sheet
           [profile]="store.profile()"
           [today]="store.today()"
+          [failed]="store.failed()"
+          (retry)="store.refresh()"
           (closed)="profileSheetOpen.set(false)"
         />
       }
