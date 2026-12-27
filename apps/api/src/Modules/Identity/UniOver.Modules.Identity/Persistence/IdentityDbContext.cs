@@ -39,6 +39,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<HouseholdInvite> HouseholdInvites => Set<HouseholdInvite>();
 
+    public DbSet<HouseholdShare> HouseholdShares => Set<HouseholdShare>();
+
     public DbSet<UsageLimit> UsageLimits => Set<UsageLimit>();
 
     public DbSet<UsageExtra> UsageExtras => Set<UsageExtra>();
@@ -280,6 +282,9 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Name).HasMaxLength(Household.NameMaxLength).IsRequired();
+
+            // One household for each holder, whatever the code does.
+            e.HasIndex(x => x.OwnerUserId).IsUnique().HasFilter("deleted_at IS NULL");
         });
 
         modelBuilder.Entity<HouseholdMember>(e =>
@@ -288,8 +293,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.HasKey(x => new { x.HouseholdId, x.UserId });
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
 
-            // One household per account, whatever the code does.
-            e.HasIndex(x => x.UserId).IsUnique().HasFilter("removed_at IS NULL");
+            // Not unique: an account has its own household and may be in others.
+            e.HasIndex(x => x.UserId).HasFilter("removed_at IS NULL");
+            e.Property(x => x.Kind).HasMaxLength(10).IsRequired().HasDefaultValue(HouseholdKinds.Family);
+            e.Property(x => x.Length).HasMaxLength(16);
         });
 
         modelBuilder.Entity<HouseholdInvite>(e =>
@@ -299,6 +306,22 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.TokenHash).HasColumnType("bytea").IsRequired();
             e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Kind).HasMaxLength(10).IsRequired().HasDefaultValue(HouseholdKinds.Family);
+            e.Property(x => x.Length).HasMaxLength(16);
+            e.Property(x => x.SharesJson).HasColumnName("shares").HasColumnType("jsonb");
+        });
+
+        modelBuilder.Entity<HouseholdShare>(e =>
+        {
+            e.ToTable("household_shares");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Module).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Scopes).HasColumnType("text[]").IsRequired();
+
+            // The two ids that may be empty count as values: "the whole family" and "everything" are one row each.
+            e.HasIndex(x => new { x.HouseholdId, x.UserId, x.Module, x.ItemId }).IsUnique().AreNullsDistinct(false);
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
 

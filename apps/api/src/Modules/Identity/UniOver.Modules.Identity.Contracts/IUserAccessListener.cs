@@ -23,6 +23,12 @@ public enum UserAccessChangeKind
 
     /// <summary>Uma permissão que não é de módulo foi retirada (<c>Permission</c>, ex.: <c>tv:control</c>): o canal direto da TV a exige.</summary>
     PermissionRemoved = 4,
+
+    /// <summary>
+    /// What the person receives from a family may have changed: check again what they have open. The permissions already answer with the
+    /// change. An end by time does not come here, because no job closes an access: whoever keeps something open compares the instant.
+    /// </summary>
+    ThingsChanged = 5,
 }
 
 /// <summary>Uma mudança de acesso, já confirmada no banco. Só ids e nomes de módulo: nunca credencial.</summary>

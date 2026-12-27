@@ -36,8 +36,12 @@ internal enum HouseholdStatus
 /// undoes it all, so a refused person does not spend the invite.
 /// </summary>
 internal sealed class HouseholdService(
-    IdentityDbContext db, LoginAuditWriter audit, IEventBus events, TimeProvider time, IOptions<IdentityModuleOptions> options)
+    IdentityDbContext db, LoginAuditWriter audit, IEventBus events, TimeProvider time, IOptions<IdentityModuleOptions> options,
+    AccessGrantsService grants, UserAccessNotifier access)
 {
+    // Who receives something else after the change in progress; told by TellAsync, only after the commit.
+    private readonly HashSet<Guid> _changed = [];
+
     private HouseholdOptions Limits => options.Value.Households;
 
     public async Task<HouseholdResponse?> GetAsync(Guid userId, CancellationToken ct)
@@ -247,6 +251,8 @@ internal sealed class HouseholdService(
         audit.Add(userId, AuditEvents.HouseholdInviteAccepted, client, Detail(invite.Id, household.Id));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        _changed.Add(userId);
+        await TellAsync();
         return HouseholdStatus.Done;
     }
 
@@ -265,7 +271,7 @@ internal sealed class HouseholdService(
                     return HouseholdStatus.NotFound;
                 }
 
-                await CloseAsync(member);
+                await CloseAsync(member, ct);
                 audit.Add(userId, AuditEvents.HouseholdMemberRemoved, client, Detail(memberId, household.Id));
                 return HouseholdStatus.Done;
             },
@@ -281,7 +287,7 @@ internal sealed class HouseholdService(
                     return HouseholdStatus.OwnerMustStay;
                 }
 
-                await CloseAsync(member);
+                await CloseAsync(member, ct);
                 audit.Add(userId, AuditEvents.HouseholdMemberLeft, client, household.Id.ToString("N"));
                 return HouseholdStatus.Done;
             },
@@ -307,6 +313,9 @@ internal sealed class HouseholdService(
                     return HouseholdStatus.NotAllowed;
                 }
 
+                // What was shared was of the previous holder: the new one starts sharing nothing.
+                await db.HouseholdShares.Where(s => s.HouseholdId == household.Id).ExecuteDeleteAsync(ct);
+                _changed.UnionWith(await MembersAsync(household.Id, ct));
                 household.TransferTo(newOwnerId);
                 audit.Add(userId, AuditEvents.HouseholdOwnerTransferred, client, Detail(newOwnerId, household.Id));
                 return HouseholdStatus.Done;
@@ -315,7 +324,8 @@ internal sealed class HouseholdService(
 
     /// <summary>
     /// The account lost its access for good. Runs inside the caller's transaction, which already holds the account row, and is
-    /// saved by it. A household whose owner is gone ends: nobody receives the ownership without having been chosen.
+    /// saved by it, who calls <see cref="TellAsync"/> after the commit. A household whose owner is gone ends: nobody receives the ownership
+    /// without having been chosen.
     /// </summary>
     public async Task RemoveAccountAsync(Guid actorId, Guid accountId, ClientInfo client, CancellationToken ct)
     {
@@ -330,9 +340,41 @@ internal sealed class HouseholdService(
             return;
         }
 
-        await CloseAsync(member);
+        await CloseAsync(member, ct);
         audit.Add(actorId, AuditEvents.HouseholdMemberRemoved, client, Detail(accountId, household.Id));
     }
+
+    /// <summary>
+    /// The people in the household of the account receive other things, because what it holds changed: here it is valid at once, and what
+    /// they have open is checked again. Call it after the commit.
+    /// </summary>
+    public async Task TellFamilyOfAsync(Guid holderId, CancellationToken ct)
+    {
+        _changed.UnionWith(await db.HouseholdMembers
+            .Where(m => m.RemovedAt == null && m.UserId != holderId
+                && db.Households.Any(h => h.Id == m.HouseholdId && h.OwnerUserId == holderId && h.DeletedAt == null))
+            .Select(m => m.UserId).ToListAsync(ct));
+        await TellAsync();
+    }
+
+    /// <summary>Forgets what is in memory of who the change reached, and then asks who keeps something open to check again.</summary>
+    public async Task TellAsync()
+    {
+        Guid[] people = [.. _changed];
+        _changed.Clear();
+        foreach (var person in people)
+        {
+            grants.Invalidate(person);
+        }
+
+        foreach (var person in people)
+        {
+            await access.NotifyAsync(new UserAccessChange(person, UserAccessChangeKind.ThingsChanged));
+        }
+    }
+
+    private Task<List<Guid>> MembersAsync(Guid householdId, CancellationToken ct) =>
+        db.HouseholdMembers.Where(m => m.HouseholdId == householdId && m.RemovedAt == null).Select(m => m.UserId).ToListAsync(ct);
 
     private static string Detail(Guid subject, Guid householdId) => $"{subject:N}|{householdId:N}";
 
@@ -353,6 +395,7 @@ internal sealed class HouseholdService(
         {
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await TellAsync();
         }
 
         return status;
@@ -364,11 +407,15 @@ internal sealed class HouseholdService(
             (household, _) => household.OwnerUserId == userId ? change(household) : Task.FromResult(HouseholdStatus.NotOwner),
             ct);
 
-    private async Task CloseAsync(HouseholdMember member)
+    private async Task CloseAsync(HouseholdMember member, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         member.Remove(now);
-        await events.PublishAsync(new HouseholdMemberRemoved(IdGenerator.NewId(), now, member.HouseholdId, member.UserId));
+        _changed.Add(member.UserId);
+
+        // What was chosen for the person ends with the stay: an invite accepted later brings only what it says.
+        await db.HouseholdShares.Where(s => s.HouseholdId == member.HouseholdId && s.UserId == member.UserId).ExecuteDeleteAsync(ct);
+        await events.PublishAsync(new HouseholdMemberRemoved(IdGenerator.NewId(), now, member.HouseholdId, member.UserId), ct);
     }
 
     private async Task EndAsync(Household household, Guid actorId, ClientInfo client, CancellationToken ct)
@@ -377,7 +424,7 @@ internal sealed class HouseholdService(
         var members = await db.HouseholdMembers.Where(m => m.HouseholdId == household.Id && m.RemovedAt == null).ToListAsync(ct);
         foreach (var member in members)
         {
-            await CloseAsync(member);
+            await CloseAsync(member, ct);
         }
 
         await Pending(db, household.Id, now).ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), ct);

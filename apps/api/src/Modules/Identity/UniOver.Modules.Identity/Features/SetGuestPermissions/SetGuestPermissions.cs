@@ -7,6 +7,7 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.Households;
 using UniOver.Modules.Identity.Features.ListGuests;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
@@ -45,7 +46,7 @@ internal sealed record SetGuestPermissionsResult(
 
 internal sealed class SetGuestPermissionsHandler(
     IdentityDbContext db, LoginAuditWriter audit, AccessGrantsService grants, TimeProvider time,
-    IEventBus events, UserAccessNotifier? access = null)
+    IEventBus events, HouseholdService households, UserAccessNotifier? access = null)
 {
     /// <param name="permissions">
     /// A lista pedida. É conferida aqui por <see cref="PermissionRules.ValidateEdit"/>, com as concessões lidas sob a trava da
@@ -129,6 +130,12 @@ internal sealed class SetGuestPermissionsHandler(
 
         // Só depois do commit: nesta instância a mudança vale na hora; em outra, em até o prazo do cache (30 s).
         grants.Invalidate(guestId);
+        if (removed.Count > 0 || added.Count > 0)
+        {
+            // Nobody gives what is not in their account: the family of the person gains and loses with it.
+            await households.TellFamilyOfAsync(guestId, cancellationToken);
+        }
+
         if (access is not null)
         {
             // Quem perdeu um módulo perde também o que ele abriu (o canal direto do controle do PC, por exemplo).

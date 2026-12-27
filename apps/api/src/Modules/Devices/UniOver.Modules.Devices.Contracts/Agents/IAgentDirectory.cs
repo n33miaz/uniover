@@ -53,4 +53,25 @@ public interface IAgentDirectory
     /// all of them in one query. A slug is never reused, so it never changes account.
     /// </summary>
     Task<IReadOnlyList<string>> ListSlugsPairedByAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="ListSlugsPairedByAsync(Guid, CancellationToken)"/> for several accounts, each slug under who paired it. An account that
+    /// paired none is not in the answer. The directory of the Devices makes one query, whatever the number of accounts.
+    /// </summary>
+    async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> ListSlugsPairedByAsync(
+        IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        var found = new Dictionary<Guid, IReadOnlyList<string>>();
+        foreach (var userId in userIds.Distinct())
+        {
+            if (await ListSlugsPairedByAsync(userId, cancellationToken) is { Count: > 0 } slugs)
+            {
+                found[userId] = slugs;
+            }
+        }
+
+        return found;
+    }
 }

@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Features.UsageTime;
 using UniOver.Modules.Identity.Persistence;
@@ -26,6 +28,10 @@ namespace UniOver.Modules.Identity.Security;
 /// open streams and in its direct channels. <see cref="GetAsync"/> keeps telling what was granted, so a module out of its time is
 /// explained by the screen instead of disappearing.
 /// </para>
+/// <para>
+/// What a family shares comes in the same reading (<see cref="FamilyRules"/>) and is kept with it, each with its end: every question
+/// compares the end with the clock, also when the answer is in memory, so no job closes an access.
+/// </para>
 /// Cache em memória do próprio módulo, atrás da porta <see cref="IAccessGrants"/>; a instância é do contêiner.
 /// </summary>
 internal sealed partial class AccessGrantsService(
@@ -33,7 +39,7 @@ internal sealed partial class AccessGrantsService(
     TimeProvider time,
     IOptions<IdentityModuleOptions> options,
     UsageGate usage,
-    ILogger<AccessGrantsService> logger) : IAccessGrants
+    ILogger<AccessGrantsService> logger) : IAccessGrants, IFamilyAccess
 {
     private const int PruneAbove = 512;
 
@@ -42,8 +48,8 @@ internal sealed partial class AccessGrantsService(
     private static partial void LogReadFailed(ILogger logger, string errorType);
 
     // The gate reads the limits by itself, so nobody is let in by this failure alone.
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível ler os limites de tempo de uso ({ErrorType}): permissões mantidas.")]
-    private static partial void LogLimitsFailed(ILogger logger, string errorType);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível ler os limites de tempo de uso ou o que vem da família ({ErrorType}): só as permissões da conta valem.")]
+    private static partial void LogExtrasFailed(ILogger logger, string errorType);
 
     private static readonly string[] None = [];
 
@@ -53,16 +59,25 @@ internal sealed partial class AccessGrantsService(
     // o valor antigo): sem isto, uma leitura em voo desfaria a invalidação por até um prazo inteiro.
     private long _epoch;
 
-    private sealed record Entry(Account Account, IReadOnlySet<string> Lookup, DateTimeOffset Expires);
+    // The modules that offer their things: fixed while the process runs, so they are asked only once.
+    private volatile HashSet<string>? _offered;
+
+    private sealed record Entry(Account Account, IReadOnlySet<string> Lookup, DateTimeOffset Expires)
+    {
+        public bool Has(string permission, DateTimeOffset now) =>
+            Lookup.Contains(permission) || Account.Received.Any(r => r.IsInForce(now) && r.Permissions.Contains(permission, StringComparer.Ordinal));
+    }
 
     /// <param name="Limited">The modules in which the account has, or may have, a limit of use: the ones <see cref="UsageGate"/> is asked about.</param>
-    private sealed record Account(IReadOnlyList<string> Permissions, IReadOnlyList<string> Limited, bool ManagesPeople);
+    /// <param name="Received">What families share with the account, with the ends that may have passed since the reading.</param>
+    private sealed record Account(
+        IReadOnlyList<string> Permissions, IReadOnlyList<string> Limited, bool ManagesPeople, IReadOnlyList<Received> Received);
 
     private sealed record Stored(
         string Role, DateTimeOffset? DisabledAt, DateTimeOffset? PausedAt, DateTimeOffset? PeopleManagerSince,
-        IReadOnlyList<string> Granted, IReadOnlyList<string> Limited);
+        IReadOnlyList<string> Granted, IReadOnlyList<string> Limited, string? Families);
 
-    private static readonly Account Nothing = new(None, None, false);
+    private static readonly Account Nothing = new(None, None, false, []);
 
     public async Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default)
     {
@@ -72,7 +87,21 @@ internal sealed partial class AccessGrantsService(
         }
 
         var entry = await LoadAsync(userId, cancellationToken);
+        return entry.Has(permission, time.GetUtcNow()) && (await ClosedAsync(userId, permission, entry, cancellationToken)) is null;
+    }
+
+    public async Task<bool> HasOwnAsync(Guid userId, string permission, CancellationToken cancellationToken = default)
+    {
+        var entry = await LoadAsync(userId, cancellationToken);
         return entry.Lookup.Contains(permission) && (await ClosedAsync(userId, permission, entry, cancellationToken)) is null;
+    }
+
+    public async Task<IReadOnlyList<ReceivedAccess>> ReceivedAsync(
+        Guid userId, string modulePermission, CancellationToken cancellationToken = default)
+    {
+        var received = (await LoadAsync(userId, cancellationToken)).Account.Received;
+        var now = time.GetUtcNow();
+        return [.. received.Where(r => r.Module == modulePermission && r.IsInForce(now)).Select(r => r.Access)];
     }
 
     /// <summary>Whether the account is an administrator of people now. The owner is not one: they do not need to be.</summary>
@@ -87,7 +116,7 @@ internal sealed partial class AccessGrantsService(
         Guid userId, string permission, CancellationToken cancellationToken = default)
     {
         var entry = await LoadAsync(userId, cancellationToken);
-        return entry.Lookup.Contains(permission) ? await ClosedAsync(userId, permission, entry, cancellationToken) : null;
+        return entry.Has(permission, time.GetUtcNow()) ? await ClosedAsync(userId, permission, entry, cancellationToken) : null;
     }
 
     private async Task<(string Module, UsageVerdict Verdict)?> ClosedAsync(
@@ -100,8 +129,12 @@ internal sealed partial class AccessGrantsService(
                 : null;
     }
 
-    public async Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        (await LoadAsync(userId, cancellationToken)).Account.Permissions;
+    public async Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var entry = await LoadAsync(userId, cancellationToken);
+        var now = time.GetUtcNow();
+        return entry.Account.Received.Count == 0 ? entry.Account.Permissions : [.. PermissionCatalog.All.Where(p => entry.Has(p, now))];
+    }
 
     /// <summary>Esquece a conta já: a próxima conferência lê o banco. Chamar depois do commit de quem mudou as permissões ou revogou.</summary>
     public void Invalidate(Guid userId)
@@ -147,7 +180,8 @@ internal sealed partial class AccessGrantsService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
 
-        var account = await ReadStoredAsync(db, userId, cancellationToken);
+        _offered ??= scope.ServiceProvider.GetServices<IShareableThings>().Select(t => t.ModulePermission).ToHashSet(StringComparer.Ordinal);
+        var account = await ReadStoredAsync(db, userId, _offered.Count > 0 && options.Value.Households.Shares, cancellationToken);
 
         // Conta que não existe (apagada à mão) ou revogada não tem nada.
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
@@ -155,10 +189,14 @@ internal sealed partial class AccessGrantsService(
             return Nothing;
         }
 
+        var received = account.Families is { } families
+            ? FamilyRules.ReceivedFrom(JsonSerializer.Deserialize<List<StoredMembership>>(families, JsonSerializerOptions.Web)!, _offered)
+            : [];
+
         // O dono tem tudo e não tem linhas de concessão.
         if (string.Equals(account.Role, AccountRoles.Owner, StringComparison.Ordinal))
         {
-            return new Account(PermissionCatalog.All, None, false);
+            return new Account(PermissionCatalog.All, None, false, received);
         }
 
         if (!string.Equals(account.Role, AccountRoles.Guest, StringComparison.Ordinal))
@@ -167,27 +205,40 @@ internal sealed partial class AccessGrantsService(
         }
 
         // A segunda trava: ação sem o módulo dela e permissão que saiu do catálogo não valem, mesmo gravadas.
-        return new Account(PermissionRules.Effective(account.Granted), account.Limited, account.PeopleManagerSince is not null);
+        return new Account(PermissionRules.Effective(account.Granted), account.Limited, account.PeopleManagerSince is not null, received);
     }
 
     /// <summary>
-    /// The account, its permissions and its limits in one command. If that fails, the permissions are read without the limits, so that a
-    /// failure of the limits takes no permission away: every module that can have a limit then counts as limited, the gate looks for
+    /// The account, its permissions, its limits and what it receives in one command. If that fails, only the permissions are read, so that
+    /// a failure of the rest takes none of them away: nothing is received, and every module that can have a limit then counts as limited, the gate looks for
     /// itself, and it alone decides what a failure to count means. A failure of the permissions goes to the caller, who refuses.
     /// </summary>
-    private async Task<Stored?> ReadStoredAsync(IdentityDbContext db, Guid userId, CancellationToken cancellationToken)
+    private async Task<Stored?> ReadStoredAsync(IdentityDbContext db, Guid userId, bool withFamilies, CancellationToken cancellationToken)
     {
         var account = db.Users.AsNoTracking().Where(u => u.Id == userId);
         try
         {
+            if (!withFamilies)
+            {
+                return await account
+                    .Select(u => new Stored(
+                        u.Role, u.DisabledAt, u.PausedAt, u.PeopleManagerSince,
+                        db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
+                        db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList(),
+                        null))
+                    .SingleOrDefaultAsync(cancellationToken);
+            }
+
+            var families = FamiliesOf(db, userId, time.GetUtcNow());
             return await account
                 .Select(u => new Stored(
                     u.Role, u.DisabledAt, u.PausedAt, u.PeopleManagerSince,
                     db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
-                    db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList()))
+                    db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList(),
+                    families.FirstOrDefault()))
                 .SingleOrDefaultAsync(cancellationToken);
         }
-#pragma warning disable CA1031 // Tried again without the limits; what fails then is not caught here.
+#pragma warning disable CA1031 // Tried again with the permissions alone; what fails then is not caught here.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
@@ -195,12 +246,38 @@ internal sealed partial class AccessGrantsService(
                 .Select(u => new Stored(
                     u.Role, u.DisabledAt, u.PausedAt, u.PeopleManagerSince,
                     db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
-                    UsageRules.Modules))
+                    UsageRules.Modules,
+                    null))
                 .SingleOrDefaultAsync(cancellationToken);
-            LogLimitsFailed(logger, ex.GetType().Name);
+            LogExtrasFailed(logger, ex.GetType().Name);
             return stored;
         }
     }
+
+    /// <summary>
+    /// The families the account is in as one text (JSON), in the shape of <see cref="StoredMembership"/>: one value inside the query of the
+    /// permissions, where rows would multiply the ones of the permissions and of the limits. A holder who is paused goes on giving.
+    /// </summary>
+    private static IQueryable<string?> FamiliesOf(IdentityDbContext db, Guid userId, DateTimeOffset now) =>
+        db.Database.SqlQuery<string?>(
+            $"""
+            SELECT jsonb_agg(jsonb_build_object(
+                'holderId', h.owner_user_id,
+                'kind', m.kind,
+                'until', m.until,
+                'held', CASE WHEN o.role = {AccountRoles.Owner} THEN NULL ELSE COALESCE(
+                    (SELECT jsonb_agg(g.permission) FROM identity.user_grants g WHERE g.user_id = o.id), '[]') END,
+                'shares', COALESCE(
+                    (SELECT jsonb_agg(jsonb_build_object(
+                        'forPerson', s.user_id IS NOT NULL, 'module', s.module, 'itemId', s.item_id, 'scopes', s.scopes))
+                    FROM identity.household_shares s
+                    WHERE s.household_id = h.id AND (s.user_id IS NULL OR s.user_id = m.user_id)), '[]')))::text AS "Value"
+            FROM identity.household_members m
+            JOIN identity.households h ON h.id = m.household_id AND h.deleted_at IS NULL
+            JOIN identity.users o ON o.id = h.owner_user_id AND o.disabled_at IS NULL
+            WHERE m.user_id = {userId} AND h.owner_user_id <> m.user_id
+                AND m.removed_at IS NULL AND m.paused_at IS NULL AND (m.until IS NULL OR m.until > {now})
+            """);
 
     private void Store(Guid userId, Entry entry, DateTimeOffset now)
     {

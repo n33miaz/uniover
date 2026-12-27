@@ -32,6 +32,11 @@ internal sealed record PasskeyAppOptions
     public DbCommandInterceptor? CommandInterceptor { get; init; }
 
     public IReadOnlyDictionary<string, string?>? Extra { get; init; }
+
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    /// <summary>An existing database, with the migrations it has; null = a new one with all of them.</summary>
+    public TestDatabase? Database { get; init; }
 }
 
 /// <summary>
@@ -116,7 +121,7 @@ internal sealed class PasskeyApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new PasskeyAppOptions();
 
-        var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext);
+        var database = options.Database ?? await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";
@@ -158,6 +163,7 @@ internal sealed class PasskeyApp : IAsyncDisposable
             services.AddSingleton<TimeProvider>(time);
             services.AddSingleton<ILoggerProvider>(logs);
             services.AddSingleton<IStartupFilter, TestRoutesFilter>();
+            options.ConfigureServices?.Invoke(services);
             if (options.CommandInterceptor is { } commandInterceptor)
             {
                 services.ConfigureDbContext<IdentityDbContext>(builder => builder.AddInterceptors(commandInterceptor));

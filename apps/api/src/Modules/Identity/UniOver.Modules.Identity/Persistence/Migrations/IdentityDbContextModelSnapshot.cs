@@ -454,6 +454,11 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_households");
 
+                    b.HasIndex("OwnerUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_households_owner_user_id")
+                        .HasFilter("deleted_at IS NULL");
+
                     b.ToTable("households", "identity");
                 });
 
@@ -479,14 +484,35 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("household_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("family")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Length")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("length");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
+
+                    b.Property<string>("SharesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("shares");
 
                     b.Property<byte[]>("TokenHash")
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
 
                     b.Property<DateTimeOffset?>("UsedAt")
                         .HasColumnType("timestamp with time zone")
@@ -527,19 +553,88 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("joined_at");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("family")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Length")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("length");
+
+                    b.Property<DateTimeOffset?>("PausedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paused_at");
+
                     b.Property<DateTimeOffset?>("RemovedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("removed_at");
+
+                    b.Property<DateTimeOffset?>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
 
                     b.HasKey("HouseholdId", "UserId")
                         .HasName("pk_household_members");
 
                     b.HasIndex("UserId")
-                        .IsUnique()
                         .HasDatabaseName("ix_household_members_user_id")
                         .HasFilter("removed_at IS NULL");
 
                     b.ToTable("household_members", "identity");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.HouseholdShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("granted_at");
+
+                    b.Property<Guid>("GrantedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("granted_by");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("household_id");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("module");
+
+                    b.PrimitiveCollection<string[]>("Scopes")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("scopes");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_household_shares");
+
+                    b.HasIndex("HouseholdId", "UserId", "Module", "ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_household_shares_household_id_user_id_module_item_id");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("HouseholdId", "UserId", "Module", "ItemId"), false);
+
+                    b.ToTable("household_shares", "identity");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Identity.Domain.InstallHintAnswers", b =>
@@ -1326,6 +1421,16 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_household_members_households_household_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.HouseholdShare", b =>
+                {
+                    b.HasOne("UniOver.Modules.Identity.Domain.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_household_shares_households_household_id");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Identity.Domain.InstallHintAnswers", b =>
