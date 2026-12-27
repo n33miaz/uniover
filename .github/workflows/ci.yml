@@ -306,8 +306,10 @@ jobs:
       # O Angular roda o Vitest sem isolamento entre arquivos (`--isolate` desligado, igual ao Karma): os arquivos de teste de um
       # mesmo trabalhador dividem o estado do módulo. O agrupamento muda a cada rodada e testes que passam sozinhos (e no
       # notebook) falham em ordem diferente a cada vez. Com `--isolate` cada arquivo roda limpo.
-      # Cada arquivo isolado carrega de novo o jsdom e o Angular: o cache de compilação do Node poupa recompilar esses
-      # módulos, sem dividir estado entre arquivos. O padrão do Vitest deixa um processador livre; aqui todos trabalham.
+      # O `test:ci` roda quase tudo no `vmThreads`, que cria o jsdom uma vez por trabalhador e dá a cada arquivo um contexto
+      # novo; os arquivos que esse modo não aceita rodam depois, no modo padrão (lista em apps/web/scripts/unit-pools.mjs).
+      # O cache de compilação do Node poupa recompilar os módulos, sem dividir estado entre arquivos. O padrão do Vitest
+      # deixa um processador livre; aqui todos trabalham.
       - name: Testes unitários (isolados)
         run: VITEST_MAX_WORKERS="$(nproc)" npm run test:ci
         env:

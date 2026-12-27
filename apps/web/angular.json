@@ -87,7 +87,10 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "setupFiles": ["src/test-setup.ts"],
-            "exclude": ["app/modules/videos/**/!(*.spec|*.test).ts"]
+            "exclude": [
+              "app/modules/videos/**/!(*.spec|*.test).ts",
+              "testing/isolation-probe-*.spec.ts"
+            ]
           }
         },
         "lint": {
