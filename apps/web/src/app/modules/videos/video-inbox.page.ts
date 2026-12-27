@@ -24,10 +24,9 @@ import {
   markInterruptedShare,
   peekPendingShare,
 } from './pending-share-storage';
-import { type ImportSummary, VideoInboxService } from './video-inbox.service';
-import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
-import { readInstagramExportFile } from './instagram-export-zip';
-import { ZipFormatError } from './zip-reader';
+import { VideoInboxService } from './video-inbox.service';
+import { IMPORT_ACCEPT } from './instagram-export-import';
+import { importErrorLabel, importResultLabel, readImportFiles } from './video-inbox-import';
 import { isHttpUrl } from './video-url-normalizer';
 import { VideoPlayerComponent } from './video-player.component';
 import {
@@ -361,78 +360,17 @@ export class VideoInboxPage implements OnInit {
 
     this.importing.set(true);
     try {
-      // A exportação grande vem em várias partes: todas entram num lote só.
-      const links: Awaited<ReturnType<typeof readInstagramExportFile>> = [];
-      const skippedFiles: string[] = [];
-      let firstSkip: InstagramImportError | null = null;
-      for (const file of files) {
-        try {
-          for (const link of await readInstagramExportFile(file)) {
-            if (links.length >= MAX_IMPORT_LINKS) break;
-            links.push(link);
-          }
-        } catch (error) {
-          // Uma parte sem a conversa consigo mesmo não invalida as demais.
-          // Parte só de mídia (ZIP sem mensagens) também é ignorada.
-          const skippable =
-            error instanceof InstagramImportError &&
-            (error.reason === 'no_self_conversation' || error.reason === 'no_messages');
-          if (!skippable) throw error;
-          // A causa mais útil: "sem conversa consigo mesmo" vale mais que "sem mensagens".
-          if (firstSkip?.reason !== 'no_self_conversation') firstSkip = error;
-          skippedFiles.push(file.name);
-        }
-      }
-      if (skippedFiles.length === files.length && firstSkip) throw firstSkip;
+      const { links, skippedFiles } = await readImportFiles(files);
       if (this.activeAccountId() !== accountId) return;
       const summary = await this.inboxService.importLinks(links);
       if (this.activeAccountId() !== accountId) return;
-      const label = this.importSummaryLabel(summary);
-      const skipped = skippedFiles.join(', ');
-      this.showFeedback(
-        skippedFiles.length
-          ? label +
-              ' ' +
-              $localize`:@@videos.inbox.import.skipped-files:Arquivos ignorados por falta da conversa com você mesmo: ${skipped}:files:.`
-          : label,
-      );
+      this.showFeedback(importResultLabel(summary, skippedFiles));
       await this.loadItems();
     } catch (error) {
       if (this.activeAccountId() !== accountId) return;
-      this.showError(this.importErrorLabel(error));
+      this.showError(importErrorLabel(error));
     } finally {
       if (this.activeAccountId() === accountId) this.importing.set(false);
-    }
-  }
-
-  private importSummaryLabel({ added, existing, invalid }: ImportSummary): string {
-    const base = $localize`:@@videos.inbox.import.summary:Importação concluída: ${added}:added: novos, ${existing}:existing: já estavam na caixa.`;
-    return invalid
-      ? base + ' ' + $localize`:@@videos.inbox.import.invalid:${invalid}:invalid: links recusados.`
-      : base;
-  }
-
-  private importErrorLabel(error: unknown): string {
-    const reason =
-      error instanceof InstagramImportError || error instanceof ZipFormatError
-        ? error.reason
-        : null;
-    switch (reason) {
-      case 'too_large':
-        return $localize`:@@videos.inbox.import.too-large:O arquivo é grande demais para importar.`;
-      case 'unsupported_compression':
-        return $localize`:@@videos.inbox.import.unsupported-compression:O ZIP usa um método de compactação incompatível.`;
-      case 'invalid_zip_entry':
-        return $localize`:@@videos.inbox.import.invalid-zip-entry:O ZIP tem uma entrada inválida. Baixe a exportação novamente.`;
-      case 'no_self_conversation':
-        return $localize`:@@videos.inbox.import.no-self:A exportação não tem a conversa com você mesmo. Exporte as mensagens em formato JSON.`;
-      case 'no_messages':
-        return $localize`:@@videos.inbox.import.no-messages:O ZIP não tem mensagens. Exporte as mensagens em formato JSON.`;
-      case 'not_json':
-      case 'unknown_schema':
-        return $localize`:@@videos.inbox.import.unknown:O arquivo não é uma lista de links da exportação do Instagram.`;
-      default:
-        return $localize`:@@videos.inbox.import.error:Não foi possível importar os links. Tente novamente.`;
     }
   }
 
