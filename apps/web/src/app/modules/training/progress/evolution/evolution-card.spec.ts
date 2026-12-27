@@ -6,7 +6,7 @@ import { eventually, seedHistory } from '../../shell/screen-test-kit';
 import type { FakeChartEngine } from '../charts/chart-test-kit';
 import { formatOneRepMax } from '../progress-text';
 import { BENCH_HISTORY, setupProgress } from '../progress-test-kit';
-import { OTHER_EXERCISE, ProgressEvolution } from './evolution-card';
+import { ProgressEvolution } from './evolution-card';
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
@@ -23,11 +23,6 @@ describe('ProgressEvolution', () => {
     await seed(kit.trainingDb);
     const fixture = TestBed.createComponent(ProgressEvolution);
     fixture.componentRef.setInput('exercise', { id: exerciseId, name });
-    fixture.componentRef.setInput('chips', [
-      { id: exerciseId, label: name },
-      { id: 'agachamento', label: 'Agachamento livre' },
-      { id: OTHER_EXERCISE, label: 'Outro Exercício' },
-    ]);
     const el = fixture.nativeElement as HTMLElement;
     return { ...kit, fixture, el };
   }
@@ -310,21 +305,16 @@ describe('ProgressEvolution', () => {
     expect(text(el)).not.toContain('Não foi possível carregar o gráfico agora');
   });
 
-  it('tells the page which exercise was tapped, and when "Outro Exercício" was', async () => {
+  it('names the exercise of the chart on the row that asks the page for the others', async () => {
     const { fixture, el } = await open();
-    const chosen: string[] = [];
-    let others = 0;
-    fixture.componentInstance.exerciseChange.subscribe((id) => chosen.push(id));
-    fixture.componentInstance.pickOther.subscribe(() => others++);
+    let asked = 0;
+    fixture.componentInstance.pickOther.subscribe(() => asked++);
     fixture.detectChanges();
 
-    button(el, 'Agachamento livre').click();
-    // O chip do exercício que já está aberto não avisa nada.
-    button(el, 'Supino reto com barra').click();
-    button(el, 'Outro Exercício').click();
-
-    expect(chosen).toEqual(['agachamento']);
-    expect(others).toBe(1);
-    expect(pressed(el, 'Supino reto com barra')).toBe('true');
+    const row = el.querySelector<HTMLButtonElement>('button.exercise')!;
+    expect(text(row)).toBe('Supino reto com barra');
+    expect(row.getAttribute('aria-label')).toBe('Exercício do gráfico: Supino reto com barra');
+    row.click();
+    expect(asked).toBe(1);
   });
 });

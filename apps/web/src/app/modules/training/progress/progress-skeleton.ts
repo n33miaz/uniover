@@ -2,21 +2,72 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
+/** O destaque (métrica, valor, quando) e o gráfico, com as alturas do cartão pronto (`evolution-card.css`). */
+@Component({
+  selector: 'app-progress-chart-shape',
+  imports: [Skeleton],
+  template: `
+    <div class="read">
+      <span appSkeleton class="metric"></span>
+      <span appSkeleton class="value"></span>
+      <span appSkeleton class="when"></span>
+    </div>
+    <span appSkeleton class="plot"></span>
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+    .read {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: calc(1.4 * var(--fs-label) + 1.15 * var(--fs-display) + var(--tap));
+    }
+    .read > *,
+    .plot {
+      display: block;
+      min-height: 0;
+    }
+    .metric {
+      width: 30%;
+      height: 12px;
+    }
+    .value {
+      width: 65%;
+      height: 28px;
+    }
+    .when {
+      width: 50%;
+      height: 14px;
+      margin-bottom: 15px;
+    }
+    .plot {
+      height: 172px;
+      border-radius: var(--radius);
+    }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ProgressChartShape {}
+
 /**
- * O esqueleto da aba Progresso, com a forma da tela pronta: a faixa de exercícios, o cartão da evolução (seletor da
- * métrica, destaque e gráfico) e o grupo das quatro seções (recordes, semana, frequência, exportar).
+ * O esqueleto da aba Progresso, com a forma da tela pronta: a linha do exercício, o cartão da evolução (destaque, gráfico,
+ * período e métrica) e o grupo das três seções (recordes, semana, frequência).
  */
 @Component({
   selector: 'app-progress-skeleton',
-  imports: [LoadingFrame, Skeleton],
+  imports: [LoadingFrame, ProgressChartShape, Skeleton],
   template: `
     <app-loading-frame [label]="label">
       <div class="sk-progress">
-        <span appSkeleton class="sk-chips"></span>
+        <div class="sk-exercise ui-card"><span appSkeleton class="sk-title"></span></div>
         <div class="sk-card ui-card">
+          <app-progress-chart-shape />
           <span appSkeleton class="sk-seg"></span>
-          <span appSkeleton class="sk-headline"></span>
-          <span appSkeleton class="sk-plot"></span>
+          <span appSkeleton class="sk-seg"></span>
         </div>
         <ul class="sk-sections ui-group ui-plain">
           @for (row of rows; track row) {
@@ -33,14 +84,15 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-progress {
       display: flex;
       flex-direction: column;
-      gap: var(--space-4);
+      gap: var(--space-3);
       max-width: var(--col-read);
       margin-inline: auto;
     }
-    .sk-chips {
-      display: block;
-      height: var(--tap);
-      border-radius: var(--radius);
+    .sk-exercise {
+      display: flex;
+      align-items: center;
+      height: 54px;
+      padding-inline: var(--space-4);
     }
     .sk-card {
       display: flex;
@@ -50,18 +102,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-seg {
       display: block;
-      height: var(--tap);
-      border-radius: var(--radius);
-    }
-    .sk-headline {
-      display: block;
-      width: 45%;
-      height: 28px;
-    }
-    .sk-plot {
-      display: block;
-      height: 172px;
-      border-radius: var(--radius);
+      height: 54px;
+      border-radius: var(--radius-pill);
     }
     ul {
       margin: 0;
@@ -69,7 +111,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-row {
       display: flex;
       align-items: center;
-      min-height: 56px;
+      min-height: 69px;
       padding: var(--space-3) var(--space-4);
     }
     .sk-title {
@@ -82,26 +124,21 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 })
 export class ProgressSkeleton {
   protected readonly label = $localize`:@@training.progress.loading:Carregando o progresso…`;
-  protected readonly rows = [1, 2, 3, 4];
+  protected readonly rows = [1, 2, 3];
 }
 
-/** O espaço do gráfico da evolução enquanto a série do exercício é lida: só o desenho, o cartão em volta já é o real. */
+/** O destaque e o gráfico da evolução enquanto a série do exercício é lida: o cartão em volta já é o real. */
 @Component({
   selector: 'app-progress-chart-skeleton',
-  imports: [LoadingFrame, Skeleton],
+  imports: [LoadingFrame, ProgressChartShape],
   template: `
     <app-loading-frame [label]="label">
-      <span appSkeleton class="sk-plot"></span>
+      <app-progress-chart-shape />
     </app-loading-frame>
   `,
   styles: `
     :host {
       display: block;
-    }
-    .sk-plot {
-      display: block;
-      min-height: 172px;
-      border-radius: var(--radius);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

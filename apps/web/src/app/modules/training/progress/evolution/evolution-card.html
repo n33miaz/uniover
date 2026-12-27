@@ -3,21 +3,22 @@
     Evolução
   </h2>
 
-  <app-training-chips
-    [options]="chips()"
-    [selected]="exercise().id"
-    [label]="chipsLabel"
-    (selectedChange)="onChip($event)"
-  />
+  <div class="ui-group">
+    <button
+      type="button"
+      class="exercise ui-row"
+      [attr.aria-haspopup]="'dialog'"
+      [attr.aria-label]="exerciseLabel()"
+      (click)="pickOther.emit()"
+    >
+      <span class="ui-row-text">
+        <span class="ui-row-title">{{ exercise().name }}</span>
+      </span>
+      <app-training-glyph name="down" />
+    </button>
+  </div>
 
   <div class="card ui-card">
-    <app-progress-seg
-      [options]="metricOptions"
-      [selected]="metric()"
-      [label]="metricLabel"
-      (selectedChange)="setMetric($event)"
-    />
-
     @switch (view()) {
       @case ('loading') {
         <app-progress-chart-skeleton />
@@ -25,6 +26,7 @@
       @case ('chart') {
         @if (readout(); as read) {
           <div class="read">
+            <span class="metric ui-section-label">{{ metricName() }}</span>
             <div class="headline">
               <strong class="value">{{ read.value }}</strong>
               @if (delta(); as change) {
@@ -124,6 +126,12 @@
         [selected]="period()"
         [label]="periodLabel"
         (selectedChange)="setPeriod($event)"
+      />
+      <app-progress-seg
+        [options]="metricOptions"
+        [selected]="metric()"
+        [label]="metricLabel"
+        (selectedChange)="setMetric($event)"
       />
     }
 

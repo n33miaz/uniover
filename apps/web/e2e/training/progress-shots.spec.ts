@@ -108,7 +108,7 @@ const EXTRAS: readonly ExtraShot[] = [
     name: 'todas as seções abertas',
     run: async (page) => {
       await openProgress(page);
-      for (const title of [/^Recordes/, /^Semana/, /^Frequência/, /^Exportar e Compartilhar/]) {
+      for (const title of [/^Recordes/, /^Semana/, /^Frequência/]) {
         await section(page, title).click();
       }
       await expect(page.locator('app-progress-frequency .day.on')).toHaveCount(5);

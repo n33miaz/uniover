@@ -66,8 +66,6 @@ describe('ProgressExport', () => {
     const fixture = TestBed.createComponent(ProgressExport);
     const el = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();
-    el.querySelector<HTMLButtonElement>('button.toggle')!.click();
-    fixture.detectChanges();
     const row = (index: number) =>
       el.querySelectorAll<HTMLButtonElement>('.list button.ui-row')[index];
     const status = (index: number) => text(el.querySelectorAll('.status')[index]);
@@ -77,7 +75,7 @@ describe('ProgressExport', () => {
   it('lists the three actions, with a short description each, and the note about losing browser data', async () => {
     const { el } = await open();
 
-    expect(text(el.querySelector('.ui-row-sub'))).toBe('JSON, CSV e resumo da semana');
+    expect(text(el.querySelector('dialog h2'))).toBe('Exportar e Compartilhar');
     const titles = Array.from(el.querySelectorAll('.list .ui-row-title')).map((title) =>
       text(title),
     );

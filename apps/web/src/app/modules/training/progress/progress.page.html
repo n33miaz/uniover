@@ -2,12 +2,7 @@
   @if (!ready()) {
     <app-progress-skeleton />
   } @else if (exercise(); as current) {
-    <app-progress-evolution
-      [exercise]="current"
-      [chips]="chips()"
-      (exerciseChange)="picked.set($event)"
-      (pickOther)="sheetOpen.set(true)"
-    />
+    <app-progress-evolution [exercise]="current" (pickOther)="sheetOpen.set(true)" />
 
     <h2 class="ui-visually-hidden" i18n="@@training.progress.details">
       Mais Detalhes do Progresso
@@ -16,15 +11,18 @@
       <app-progress-records [exerciseId]="current.id" />
       <app-progress-week />
       <app-progress-frequency />
-      <app-progress-export />
     </div>
 
     @if (sheetOpen()) {
       <app-exercise-history-sheet
         [choices]="choices()"
+        [current]="current.id"
         (picked)="choose($event)"
         (closed)="sheetOpen.set(false)"
       />
+    }
+    @if (exportOpen()) {
+      <app-progress-export (closed)="exportOpen.set(false)" />
     }
   } @else {
     <section class="empty ui-card" aria-labelledby="progress-empty-title">
@@ -36,7 +34,7 @@
         Depois do primeiro treino, aqui aparecem a evolução da carga, os recordes, o volume da
         semana e a frequência.
       </p>
-      <a class="primary ui-btn" routerLink="/treino">
+      <a class="primary ui-btn block" routerLink="/treino">
         <app-training-glyph name="dumbbell" />
         <span i18n="@@training.progress.empty.go">Ir para o Treino</span>
       </a>

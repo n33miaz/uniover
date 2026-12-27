@@ -15,9 +15,9 @@ import { ConnectivityService } from '../../../core/connectivity/connectivity.ser
 import { TrainingSync } from '../data/sync/training-sync';
 import { formatDayMonth } from '../shell/format';
 import { FIRST_PULL_NEEDS, awaitingFirstPull, settledAfterFirstPull } from '../shell/first-pull';
-import { type ChipOption } from '../shell/training-chips';
 import { TrainingGlyph } from '../shell/training-glyph';
-import { OTHER_EXERCISE, ProgressEvolution } from './evolution/evolution-card';
+import { TrainingHeaderActions } from '../shell/training-header-actions';
+import { ProgressEvolution } from './evolution/evolution-card';
 import { ExerciseHistorySheet, type HistoryChoice } from './exercise-history-sheet';
 import { ProgressExport } from './export/export-section';
 import { ProgressFrequency } from './frequency/frequency-section';
@@ -26,13 +26,10 @@ import { ProgressRecords } from './records/records-section';
 import { ProgressWeek } from './week/week-section';
 import { ProgressSkeleton } from './progress-skeleton';
 
-/** Quantos exercícios aparecem como chips; os demais ficam em "Outro exercício". */
-export const CHIP_LIMIT = 6;
-
 /**
  * Aba Progresso: responde "a carga subiu?". O gráfico de evolução de um exercício fica sempre à vista (abre em 1RM
- * estimado, últimas 8 semanas) e o resto espera um toque, em seções que se abrem: recordes, semana (volume por músculo),
- * frequência e exportar. Tudo é lido do banco local, calculado pelo motor de progresso: funciona sem rede.
+ * estimado, últimas 8 semanas) e o resto espera um toque, em seções que se abrem: recordes, semana (volume por músculo) e
+ * frequência. Exportar e compartilhar ficam nos três pontos do cabeçalho. Tudo é lido do banco local, calculado pelo motor de progresso: funciona sem rede.
  *
  * O exercício vem de `?exercise=<id>` (a ficha do exercício aponta para cá); sem ele, vale o treinado mais recentemente.
  * Sem nenhum treino registrado, a tela só explica o que fazer.
@@ -52,7 +49,7 @@ export const CHIP_LIMIT = 6;
   ],
   providers: [ProgressHistory],
   templateUrl: './progress.page.html',
-  styleUrl: './progress.page.css',
+  styleUrls: ['../shell/empty-card.css', './progress.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProgressPage {
@@ -61,15 +58,17 @@ export class ProgressPage {
   private readonly history = inject(ProgressHistory);
   private readonly connectivity = inject(ConnectivityService);
   private readonly sync = inject(TrainingSync);
+  private readonly headerActions = inject(TrainingHeaderActions);
 
   private readonly requested = toSignal(
     this.route.queryParamMap.pipe(map((params) => params.get('exercise'))),
     { initialValue: null },
   );
 
-  /** O exercício que a pessoa tocou nos chips ou na folha; ganha do endereço até o endereço mudar. */
+  /** O exercício que a pessoa tocou na folha; ganha do endereço até o endereço mudar. */
   protected readonly picked = signal<string | null>(null);
   protected readonly sheetOpen = signal(false);
+  protected readonly exportOpen = signal(false);
   /** Os nomes do catálogo dos exercícios que a tela usa; `null` até a primeira leitura. */
   private readonly names = signal<ReadonlyMap<string, string> | null>(null);
   private chain: Promise<void> = Promise.resolve();
@@ -121,25 +120,6 @@ export class ProgressPage {
     return this.requestedExercise() ?? options[0] ?? null;
   });
 
-  protected readonly chips = computed<readonly ChipOption[]>(() => {
-    const options = this.options();
-    const shown = options.slice(0, CHIP_LIMIT).map((option) => ({
-      id: option.id,
-      label: option.name,
-    }));
-    const current = this.exercise();
-    if (current !== null && !shown.some((chip) => chip.id === current.id)) {
-      shown.push({ id: current.id, label: current.name });
-    }
-    if (options.length > CHIP_LIMIT) {
-      shown.push({
-        id: OTHER_EXERCISE,
-        label: $localize`:@@training.progress.exercise.other:Outro Exercício`,
-      });
-    }
-    return shown;
-  });
-
   protected readonly choices = computed<readonly HistoryChoice[]>(() =>
     this.options().map((option) => ({
       id: option.id,
@@ -150,6 +130,19 @@ export class ProgressPage {
 
   constructor() {
     this.sync.prioritize(FIRST_PULL_NEEDS.progress);
+    // Sem histórico não há o que exportar: a opção só existe com a tela cheia.
+    const exportable = computed(() => this.ready() && this.exercise() !== null);
+    effect((onCleanup) => {
+      if (!exportable()) return;
+      onCleanup(
+        this.headerActions.register({
+          id: 'progress-export',
+          label: $localize`:@@training.progress.export.title:Exportar e Compartilhar`,
+          opensSheet: true,
+          run: () => this.exportOpen.set(true),
+        }),
+      );
+    });
     effect(() => {
       this.requested();
       untracked(() => this.picked.set(null));

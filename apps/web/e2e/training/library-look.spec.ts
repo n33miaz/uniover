@@ -1,6 +1,7 @@
 import { Locator, Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import { chart, expectChartDrawn, openProgress, startProgress } from './progress-support';
 import { openMap } from './body-map-kit';
 import {
   chooseMuscle,
@@ -346,6 +347,155 @@ test.describe('rotinas', () => {
         await expectSound(page);
         await page.getByRole('button', { name: 'Descer Supino inclinado com halteres' }).click();
         await page.getByRole('button', { name: 'Cancelar' }).click();
+        await expectSound(page);
+      });
+    }
+  }
+});
+
+test.describe('progresso', () => {
+  test.use({ timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
+
+  const exercise = (page: Page) => page.getByRole('button', { name: /^Exercício do gráfico: / });
+
+  test('a resposta vem primeiro: o valor e quanto mudou, o gráfico e o período na primeira tela', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await startProgress(context, page);
+    await openProgress(page);
+    await expectChartDrawn(page);
+    const tabs = await boxOf(page.getByRole('navigation', { name: 'Abas do módulo' }));
+    let above = 0;
+    for (const part of [
+      exercise(page),
+      page.locator('.headline'),
+      chart(page),
+      page.getByRole('group', { name: 'Período do gráfico' }),
+    ]) {
+      const box = await boxOf(part);
+      expect(box.y).toBeGreaterThanOrEqual(above);
+      above = box.y + box.height;
+    }
+    expect(above).toBeLessThanOrEqual(tabs.y);
+    await expect(page.locator('.headline')).toContainText('54 kg');
+    await expect(page.locator('.headline')).toContainText('+10,7 kg desde 02/09');
+  });
+
+  test('o seletor que passa atrás da barra de abas não aparece por cima dela', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await startProgress(context, page);
+    await openProgress(page);
+    await expectChartDrawn(page);
+    const tabs = page.getByRole('navigation', { name: 'Abas do módulo' });
+    const metric = page.getByRole('group', { name: 'Métrica do gráfico' });
+    // O seletor fica com o meio na altura do meio da barra.
+    const [bar, seg] = [await boxOf(tabs), await boxOf(metric)];
+    await page.evaluate(
+      (by) => window.scrollBy(0, by),
+      seg.y + seg.height / 2 - (bar.y + bar.height / 2),
+    );
+    await settle(page);
+    const over = await tabs.evaluate((node) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      return Array.from({ length: 40 }, (_, n) =>
+        document.elementFromPoint(left + ((n + 0.5) * width) / 40, top + height / 2),
+      ).filter((hit) => !node.contains(hit)).length;
+    });
+    expect(over).toBe(0);
+  });
+
+  test('o exercício é uma linha que abre a folha, com o de agora marcado', async ({
+    page,
+    context,
+  }) => {
+    await startProgress(context, page);
+    await openProgress(page);
+    await exercise(page).click();
+    const sheet = page.getByRole('dialog', { name: 'Outro Exercício' });
+    await expect(sheet.getByRole('button', { pressed: true })).toContainText(
+      'Supino reto com barra',
+    );
+    await sheet.getByRole('button', { name: /^Remada sentada na polia/ }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(exercise(page)).toHaveText('Remada sentada na polia');
+    await expect(exercise(page)).toBeFocused();
+  });
+
+  test('a métrica e o período são a pílula que desliza, também pelo teclado', async ({
+    page,
+    context,
+  }) => {
+    await startProgress(context, page);
+    await openProgress(page);
+    const period = page.getByRole('group', { name: 'Período do gráfico' });
+    await expect(period).toHaveClass(/slide-switch/);
+    await expect(period).toHaveCSS('--slide-index', '0');
+    await period.getByRole('button', { name: 'Tudo' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(period).toHaveCSS('--slide-index', '2');
+    await expect(page.getByRole('group', { name: 'Métrica do gráfico' })).toHaveClass(
+      /slide-switch/,
+    );
+  });
+
+  test('exportar fica nos três pontos, a um toque da folha', async ({ page, context }) => {
+    await startProgress(context, page);
+    await openProgress(page);
+    const more = page.getByRole('button', { name: 'Mais opções' });
+    await more.click();
+    const sheet = page.getByRole('dialog', { name: 'Exportar e Compartilhar' });
+    await expect(sheet.locator('.ui-row')).toHaveCount(3);
+    await sheet.getByRole('button', { name: 'Fechar' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(more).toBeFocused();
+    // Sair da aba leva a opção junto.
+    await page.getByRole('link', { name: 'Corpo' }).click();
+    await expect(page).toHaveURL(/\/treino\/corpo$/);
+    await expect(more).toHaveCount(0);
+  });
+
+  test('trocar o período não empurra o que vem abaixo', async ({ page, context }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await startProgress(context, page);
+    await openProgress(page);
+    await expectChartDrawn(page);
+    const period = page.getByRole('group', { name: 'Período do gráfico' });
+    await period.evaluate((node) => {
+      const seen = new Set<number>();
+      (window as unknown as { __tops: Set<number> }).__tops = seen;
+      const read = () => {
+        seen.add(Math.round(node.getBoundingClientRect().top));
+        requestAnimationFrame(read);
+      };
+      read();
+    });
+    await period.getByRole('button', { name: '6 meses' }).click();
+    await expect(page.locator('.delta')).toHaveText('+14 kg desde 10/06');
+    await settle(page);
+    expect(
+      await page.evaluate(() => (window as unknown as { __tops: Set<number> }).__tops.size),
+    ).toBe(1);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const size of SIZES) {
+      test(`progresso em ${size.width} px (${scheme})`, async ({ page, context }) => {
+        await page.setViewportSize(size);
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+        await startProgress(context, page);
+        await openProgress(page);
+        await expectChartDrawn(page);
+        await expectSound(page);
+        await exercise(page).click();
+        await expectSound(page);
+        await page.getByRole('button', { name: 'Cancelar' }).click();
+        await page.getByRole('button', { name: 'Mais opções' }).click();
+        await expect(page.getByRole('dialog', { name: 'Exportar e Compartilhar' })).toBeVisible();
         await expectSound(page);
       });
     }

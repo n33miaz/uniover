@@ -33,7 +33,7 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-test('o exercício do gráfico fica à vista na fileira e os botões do cartão não quebram linha', async ({
+test('o exercício do gráfico e os botões do cartão ficam numa linha, inteiros, em 360 px', async ({
   page,
   context,
 }) => {
@@ -41,8 +41,10 @@ test('o exercício do gráfico fica à vista na fileira e os botões do cartão 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await startProgress(context, page);
   await openProgress(page, BENCH_URL);
-  const chip = page.locator('app-training-chips [aria-pressed="true"]');
-  await expect(chip).toBeInViewport({ ratio: 1 });
+  const name = page.locator('.exercise .ui-row-title');
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect((await name.boundingBox())!.height).toBeLessThan(28);
 
   await page.getByRole('button', { name: 'Ver Dados' }).click();
   const label = page.getByRole('button', { name: 'Ocultar Dados' }).locator('span');
@@ -50,10 +52,7 @@ test('o exercício do gráfico fica à vista na fileira e os botões do cartão 
 });
 
 test.describe('movimento e foco', () => {
-  test('o foco aparece em quem recebe a tabulação: chips, métrica, setas e seções', async ({
-    page,
-    context,
-  }) => {
+  test('o foco aparece em quem recebe a tabulação nas seções', async ({ page, context }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await startProgress(context, page);
     await openProgress(page, BENCH_URL);
