@@ -16,6 +16,7 @@ import pytest
 from . import test_install_folder as installer
 from .launcher_isolation import isolated_launcher
 from .support import powershell_write_atomic, read_text_retrying
+from .support_install_folders import cloud_folder
 
 TASKKILL = installer.SYSTEM32 / "taskkill.exe"
 pytestmark = installer.pytestmark
@@ -24,7 +25,7 @@ short = installer.short
 CONFIGURED = "app/tools/run-agent.ps1"
 OLDER = "agent-src/tools/run-agent.ps1"
 FALLBACK = "run-agent.fallback.ps1"
-ABOVE_IS_OPEN = "uma pasta acima da instalacao esta aberta"
+ABOVE_CAN_CHANGE = "uma pasta acima da instalacao e um link ou esta aberta"
 
 UNREADABLE_OWNER = installer.FOREIGN_OWNER.replace("return $acl", "throw 'ensaio'")
 CLOSING_FAILS = UNREADABLE_OWNER.replace("-Name GetAccessControl", "-Name SetAccessControl")
@@ -175,14 +176,65 @@ def test_nothing_starts_from_an_open_folder_that_cannot_be_closed(short: Path) -
     assert_refused(short, chosen, start(short, chosen, CLOSING_FAILS))
 
 
-@pytest.mark.parametrize("below", [False, True], ids=["link", "below-a-link"])
-def test_nothing_starts_from_a_link_or_below_one(short: Path, below: bool) -> None:
-    link, target = short / "links" / "UniOver", short / "alvo"
-    powershell(short, installer.linked(link, target), target)
-    chosen = link / "UniOver" if below else link
+@pytest.mark.parametrize("kind", ["junction", "symbolic"])
+def test_nothing_starts_from_a_folder_that_is_a_link(short: Path, kind: str) -> None:
+    chosen, target = short / "links" / "UniOver", short / "alvo"
+    powershell(short, installer.linked(chosen, target, kind), target)
     install(chosen)
     point_to(short, chosen)
     assert_refused(short, chosen, start(short, chosen))
+
+
+@pytest.mark.parametrize("kind", ["junction", "symbolic"])
+def test_a_folder_below_a_link_starts_and_keeps_its_permissions(short: Path, kind: str) -> None:
+    link, target = short / "links" / "Antiga", short / "alvo"
+    powershell(short, installer.linked(link, target, kind), target)
+    chosen = link / "UniOver"
+    install(chosen)
+    point_to(short, chosen)
+    powershell(short, installer.OPEN_FOLDER, chosen)
+    before = permissions(short, chosen)
+    assert start(short, chosen) == (None, CONFIGURED)
+    assert log(chosen).count(ABOVE_CAN_CHANGE) == len(log(chosen).splitlines()) == 1
+    assert permissions(short, chosen) == before
+
+
+@pytest.mark.parametrize(
+    "override",
+    [installer.FOREIGN_OWNER, UNREADABLE_OWNER, UNREADABLE_PERMISSIONS],
+    ids=["another-account", "unreadable-owner", "unreadable-permissions"],
+)
+def test_nothing_starts_below_a_link_from_a_folder_that_is_refused(
+    short: Path, override: str
+) -> None:
+    link, target = short / "links" / "Antiga", short / "alvo"
+    powershell(short, installer.linked(link, target), target)
+    chosen = link / "UniOver"
+    install(chosen)
+    point_to(short, chosen)
+    assert_refused(short, chosen, start(short, chosen, override))
+    assert "e um link" not in log(anchor_of(short))
+
+
+@pytest.mark.parametrize("cloud", ["Nuvem", "Nuvem/UniOver"], ids=["above", "itself"])
+def test_a_cloud_folder_is_closed_and_starts(short: Path, cloud: str) -> None:
+    chosen = short / "Nuvem" / "UniOver"
+    with cloud_folder(short / cloud):
+        install(chosen)
+        point_to(short, chosen)
+        powershell(short, installer.OPEN_FOLDER, chosen)
+        assert start(short, chosen) == (None, CONFIGURED)
+        assert log(chosen) == ""
+        installer.protected_only_for_the_owner(short, chosen)
+
+
+def test_nothing_starts_from_a_cloud_folder_of_another_account(short: Path) -> None:
+    chosen = short / "Nuvem" / "UniOver"
+    with cloud_folder(chosen):
+        install(chosen)
+        point_to(short, chosen)
+        assert_refused(short, chosen, start(short, chosen, installer.FOREIGN_OWNER))
+    assert "pertence a outra conta" in log(anchor_of(short))
 
 
 def test_an_open_folder_above_a_closed_one_starts_and_is_in_the_log(short: Path) -> None:
@@ -194,5 +246,5 @@ def test_an_open_folder_above_a_closed_one_starts_and_is_in_the_log(short: Path)
     powershell(short, "Protect-InstallFolder $env:UNIOVER_TEST_PATH", chosen)
     before = permissions(short, above)
     assert start(short, chosen) == (None, CONFIGURED)
-    assert log(chosen).count(ABOVE_IS_OPEN) == len(log(chosen).splitlines()) == 1
+    assert log(chosen).count(ABOVE_CAN_CHANGE) == len(log(chosen).splitlines()) == 1
     assert permissions(short, above) == before
