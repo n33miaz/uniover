@@ -29,6 +29,18 @@ reviewing that.
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
 
+## Opening again where the person was
+
+Android may end the app in the background, or only the renderer of its WebView. Both open again the page the person was on.
+
+- **What is saved** is the address of the last page of the site, in `onSaveInstanceState`: never its query, its fragment or
+  another origin. It is checked again before it opens. A link, a shortcut, a share or the notice of a rest that arrives new wins.
+- **When the renderer ends**, `MainActivity` destroys the dead WebView and rebuilds the activity, at once on the screen and
+  otherwise on the return. What the site keeps on the device, as a workout in progress, is still there; a field that was typed
+  and not saved is lost, and so are the pages before.
+- **A second crash in one minute** opens the offline page. There only "Tentar de novo" opens the page again: it does not go
+  back by itself. When Android ends the renderer to get memory back, that is not a crash.
+
 ## The back gesture
 
 The back gesture and the back button do the first of these that applies:

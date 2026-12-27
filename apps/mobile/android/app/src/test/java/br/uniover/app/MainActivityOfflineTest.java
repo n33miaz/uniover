@@ -119,7 +119,7 @@ public class MainActivityOfflineTest {
         return new WebResourceResponse("text/html", "UTF-8", 503, "Unavailable", Collections.emptyMap(), null);
     }
 
-    private static String read(InputStream data) {
+    static String read(InputStream data) {
         ByteArrayOutputStream text = new ByteArrayOutputStream();
         try {
             for (int next = data.read(); next >= 0; next = data.read()) text.write(next);
@@ -137,7 +137,7 @@ public class MainActivityOfflineTest {
         protected void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {}
     }
 
-    private static final class Request implements WebResourceRequest {
+    static final class Request implements WebResourceRequest {
 
         private final Uri url;
         private final boolean mainFrame;
