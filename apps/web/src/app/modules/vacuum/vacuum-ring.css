@@ -1,0 +1,66 @@
+:host {
+  display: block;
+}
+/* The ring of the TV (`directional-ring.css`): the border in the accent, the light under the disc, and the disc. */
+.ring {
+  position: relative;
+  width: var(--ring, 220px);
+  height: var(--ring, 220px);
+}
+.rim,
+.plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--a-ring-rim);
+}
+.plate {
+  inset: 5px;
+  background: var(--a-surface);
+}
+svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+circle {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  transform: rotate(135deg);
+  transform-origin: 100px 100px;
+}
+.track {
+  stroke: var(--a-elev);
+  stroke-dasharray: 270 360;
+}
+.arc {
+  stroke: var(--a-accent);
+}
+.inside {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+p {
+  max-width: 68%;
+  margin: 0;
+}
+.state {
+  font-size: clamp(1.375rem, 10cqmin, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.battery {
+  color: var(--a-ink2);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}

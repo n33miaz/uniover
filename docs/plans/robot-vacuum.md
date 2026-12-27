@@ -243,6 +243,12 @@ identity for device sharing: it removes the developer project from the steps.
 >
 > With the robot: every computer off, compare each state with the app of the maker. Then cut the internet for one hour, and for a day.
 
+The page is `/aspirador` (`apps/web/src/app/modules/vacuum`). It exists only in an Android app that has the plugin `UniOverVacuum`, and
+talks to nothing else: no API, no permission of its own and no state on the server. The main keys, the state and the battery are always
+in sight; suction and water are below them; locate, time and area are in "Mais". It draws only the `controls` that the robot has. The
+way to connect is the search, the three steps of the project, or the key for who has it. The secret and the key are only in their field,
+which is emptied at each try. The page reads the robot when it opens, when it comes back to the front and in the answer of each command.
+
 ### 3. Carry it by the agent, for the family
 
 > Give the API the module `Vacuum`, off by default, with the owner, the `controls` and `IShareableThings`, and the agent the messages

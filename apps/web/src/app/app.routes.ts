@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { authGuard, visitorGuard } from './core/auth/auth.guard';
 import { moduleGuard } from './core/auth/role.guard';
 import { welcomeGuard } from './core/auth/welcome.guard';
+import { vacuumGuard } from './core/native/vacuum.guard';
 
 // Cada módulo de tela é uma rota preguiçosa. O `data.title` de uma rota liga o cabeçalho do shell (com o
 // retorno ao Início) e as abas vêm do `data.tabs` da rota filha do próprio módulo. O convidado alcança os módulos que a
@@ -129,6 +130,12 @@ export const routes: Routes = [
         data: { title: $localize`:@@module.climate.title:Ar` },
         loadChildren: () =>
           import('./modules/climate/climate.routes').then((m) => m.CLIMATE_ROUTES),
+      },
+      {
+        path: 'aspirador',
+        canMatch: [vacuumGuard, moduleGuard('vacuum')],
+        data: { title: $localize`:@@module.vacuum.title:Aspirador` },
+        loadChildren: () => import('./modules/vacuum/vacuum.routes').then((m) => m.VACUUM_ROUTES),
       },
       {
         path: 'videos',

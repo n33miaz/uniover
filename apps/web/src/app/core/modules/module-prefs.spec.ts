@@ -65,6 +65,7 @@ describe('ModulePrefs', () => {
       { id: 'shopping', size: 'small', enabled: true },
       { id: 'videos', size: 'small', enabled: true },
       { id: 'climate', size: 'small', enabled: true },
+      { id: 'vacuum', size: 'small', enabled: true },
       { id: 'health', size: 'small', enabled: true },
       { id: 'monitor', size: 'small', enabled: true },
       { id: 'network', size: 'small', enabled: true },

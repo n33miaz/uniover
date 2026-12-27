@@ -1,0 +1,55 @@
+/* The floating card of the TV panels. */
+dialog {
+  box-sizing: border-box;
+  width: min(100% - 2 * var(--gutter), 32rem);
+  max-width: none;
+  max-height: calc(100dvh - 2 * var(--gutter) - var(--safe-bottom));
+  margin: auto auto calc(var(--gutter) + var(--safe-bottom));
+  padding: var(--space-2) 18px 18px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-xl);
+  background: var(--a-surface-raised);
+  box-shadow: var(--shadow-3);
+  color: var(--a-ink);
+  overflow-y: auto;
+}
+dialog::backdrop {
+  background: rgb(8 16 10 / 0.52);
+}
+.handle {
+  display: block;
+  width: 40px;
+  height: 5px;
+  margin: 0 auto var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--a-ink3);
+  opacity: 0.6;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  margin: 0 -6px var(--space-1) 0;
+}
+h2 {
+  margin: 0;
+  font-size: var(--fs-title);
+}
+.x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--a-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.x:focus-visible {
+  outline-offset: -3px;
+}

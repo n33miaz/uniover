@@ -191,7 +191,7 @@ function hoursOf({ max = 1440 }: ClimateControl): readonly ClimateOption[] {
       }
     }
   `,
-  styleUrl: './climate-controls.css',
+  styleUrl: '../../shared/ui/control-rows.css',
 })
 export class ClimateControls {
   readonly unit = input.required<ClimateUnit>();
