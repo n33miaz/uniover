@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import {
@@ -14,15 +13,8 @@ import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
 import { withTabLock } from '../tab-lock';
 import { TRAINING_DB } from '../training-db';
-import {
-  type LocalSession,
-  type LocalSet,
-  resolveSession,
-  resolveSet,
-  toSessionBody,
-  toSetBody,
-} from './session';
-import { sessionPath, setPath } from './session-api';
+import { type LocalSession, type LocalSet, resolveSession, resolveSet } from './session';
+import { resendSession } from './session-repository-resend';
 import type {
   LastPerformance,
   ResendResult,
@@ -44,7 +36,6 @@ export type {
   StartResult,
 } from './session-repository-types';
 
-const QUEUE_MODULE = 'training';
 const META_DEVICE_ID = 'deviceId';
 const META_ACTIVE_SESSION = 'activeSessionId';
 /** Fim do descanso (ms); quem lê e escreve é o timer, o repositório só o apaga ao encerrar o treino. */
@@ -324,53 +315,8 @@ export class SessionRepository {
    * avaliado de novo. Reenvia tudo de uma vez, o treino antes das séries. O conteúdo é o que está no aparelho agora, e o
    * servidor aceita o reenvio sem duplicar.
    */
-  async resendSession(sessionId: string): Promise<ResendResult> {
-    const session = await this.db.sessions.get(sessionId);
-    if (session === undefined) return { status: 'not-found' };
-
-    // Treino apagado: só a lápide importa (o servidor apaga as séries sozinho).
-    const sets =
-      session.deletedAt === null
-        ? (await this.db.sets.where('sessionId').equals(sessionId).toArray()).sort(
-            (a, b) => a.position - b.position || a.completedAt - b.completedAt,
-          )
-        : [];
-
-    const queued: string[] = [];
-    try {
-      queued.push(
-        await this.queue.enqueue({
-          method: 'PUT',
-          module: QUEUE_MODULE,
-          url: sessionPath(session.id),
-          body: toSessionBody(session),
-        }),
-      );
-      for (const set of sets) {
-        queued.push(
-          await this.queue.enqueue({
-            method: 'PUT',
-            module: QUEUE_MODULE,
-            url: setPath(sessionId, set.id),
-            body: toSetBody(set),
-          }),
-        );
-      }
-    } catch (error) {
-      for (const key of queued) await this.queue.discard(key);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
-
-    // Os pedidos recusados deste treino saem: os novos os substituem.
-    const base = sessionPath(sessionId);
-    for (const item of await this.queue.items()) {
-      const ofThisSession = item.url === base || item.url.startsWith(`${base}/`);
-      if (item.status === 'failed' && ofThisSession && !queued.includes(item.id)) {
-        await this.queue.discard(item.id);
-      }
-    }
-    return { status: 'queued', requests: queued.length };
+  resendSession(sessionId: string): Promise<ResendResult> {
+    return resendSession({ db: this.db, queue: this.queue }, sessionId);
   }
 
   /** As séries vivas de um treino, na ordem em que foram feitas. */
