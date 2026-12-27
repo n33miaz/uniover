@@ -61,6 +61,7 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
         OnTv("POST", "cleanup"),
         OnTv("GET", "cleanup/latest"),
         OnTv("POST", "power/off"),
+        OnTv("POST", "power/on"),
         OnTv("GET", "power/schedule"),
         new("PUT /api/v1/tv/power/schedule", HttpStatusCode.NotFound,
             t => new(

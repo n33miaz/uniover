@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.handle_command import FreshKeyHandler, Handler
 from uniover_agent.core.tv.key_timing import OUTCOME_OK, KeyTimings
-from uniover_agent.core.tv.session import PowerOffResult, TvSessionError
+from uniover_agent.core.tv.session import PowerOffResult, PowerOnResult, TvSessionError
 from uniover_agent.core.tv.text_edit import TextControl, TextReconciler
 
 _log = logging.getLogger(__name__)
@@ -22,6 +22,8 @@ DEFAULT_LINK_SCHEMES: Final = frozenset({"https", "http", "market", "vnd.youtube
 
 # Declarada no `agent.hello.v1`: a API só manda `tv.power.off.v1` a quem a tem.
 POWER_OFF_CAPABILITY: Final = "tv.power.off.v1"
+# Idem para `tv.power.on.v1`; sem ela a API manda o `tv.wake.v1` de sempre.
+POWER_ON_CAPABILITY: Final = "tv.power.on.v1"
 
 KEY_BLOCKED: Final = "key_blocked"
 # Um `POWER` ignorado por repetir o anterior (resultado interno; no fio continua `ok`).
@@ -94,6 +96,12 @@ class TvControl(Protocol):
     async def wake(self) -> None: ...
 
     async def power_off(self) -> PowerOffResult: ...
+
+
+class TvPowerOnControl(Protocol):
+    """Quem liga a TV a pedido de uma pessoa (o `TvSessionManager`)."""
+
+    async def power_on(self) -> PowerOnResult: ...
 
 
 def failed_result(command: Command, exc: TvSessionError) -> CommandResult:
@@ -432,6 +440,30 @@ def tv_power_off_handler(tv: TvControl) -> Handler:
             return CommandResult(command.id, ResultStatus.OK)
         return CommandResult(
             command.id, ResultStatus.FAILED, _POWER_OFF_MESSAGES[result], result.value
+        )
+
+    return handle
+
+
+_POWER_ON_MESSAGES: Final = {
+    PowerOnResult.ALREADY_ON: "a TV já estava ligada; nada foi enviado",
+    PowerOnResult.WAKING: "a TV está ligando pela rede; nenhuma tecla foi enviada",
+    PowerOnResult.UNCERTAIN: "não deu para confirmar o estado da TV; a tecla não foi repetida",
+}
+
+
+def tv_power_on_handler(tv: TvPowerOnControl) -> Handler:
+    """`tv.power.on.v1`: `ok` só com a TV confirmada como ligada; o código diz os outros casos."""
+
+    async def handle(command: Command) -> CommandResult:
+        try:
+            result = await tv.power_on()
+        except TvSessionError as exc:
+            return failed_result(command, exc)
+        if result is PowerOnResult.ON:
+            return CommandResult(command.id, ResultStatus.OK)
+        return CommandResult(
+            command.id, ResultStatus.FAILED, _POWER_ON_MESSAGES[result], result.value
         )
 
     return handle

@@ -158,6 +158,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.loop_progress import LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbFailures, AdbPermissionTracker
+from uniover_agent.core.tv.handlers import POWER_ON_CAPABILITY
 from uniover_agent.core.tv.inputs import (
     INPUTS_CAPABILITY,
 )
@@ -367,6 +368,7 @@ def build_driver_setup(  # noqa: PLR0913, PLR0917 - idem `build_tv`
             "tv.remote",
             "tv.kind.android",
             POWER_OFF_CAPABILITY,
+            POWER_ON_CAPABILITY,
             *key_capabilities(ANDROID_OPTIONAL_KEYS),
         ],
         text=text,
@@ -618,6 +620,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
             "tv.remote",
             "tv.kind.samsung",
             POWER_OFF_CAPABILITY,
+            POWER_ON_CAPABILITY,
             PERMISSION_CAPABILITY,
             SAMSUNG_MAINTENANCE_CAPABILITY,
             TEXT_CAPABILITY,
@@ -671,6 +674,7 @@ def build_roku_tv(  # noqa: PLR0913, PLR0917 - idem `build_tv`
         liveness=build_liveness("roku", host),
         warm_timeout_seconds=settings.tv_session_warm_timeout_seconds,
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
+        power_reader=lambda: read_roku_power(host),
         # Um toque é uma tecla só: a resposta perdida de um `MUTE` que chegou não vira dois toques.
         retry_uncertain_keys=False,
         opening=memory.opening,
@@ -711,6 +715,7 @@ def build_roku_tv(  # noqa: PLR0913, PLR0917 - idem `build_tv`
         capabilities=[
             "tv.remote",
             "tv.kind.roku",
+            POWER_ON_CAPABILITY,
             INPUTS_CAPABILITY,
             *key_capabilities(ROKU_OPTIONAL_KEYS),
         ],
@@ -720,6 +725,12 @@ def build_roku_tv(  # noqa: PLR0913, PLR0917 - idem `build_tv`
         after_hello=[announcer.after_hello],
         closers=[timings.aclose],
     )
+
+
+async def read_roku_power(host: str) -> bool | None:
+    """O modo de energia que o Roku informa; `None` se ele não respondeu ou não o disse."""
+    mode = (await fetch_roku_info(host) or {}).get("power-mode")
+    return mode == "PowerOn" if mode else None
 
 
 def remember_tv_identity(known: TvKnown, identity: TvIdentity) -> None:

@@ -72,6 +72,7 @@ from uniover_agent.core.tv.session_types import (
     TV_UNREACHABLE,
     OpeningFailures,
     PowerOffResult,
+    PowerOnResult,
     SessionState,
     TvSessionError,
     _SleepScreen,
@@ -100,6 +101,7 @@ __all__ = [
     "TV_PERMISSION_NEEDED",
     "TV_UNREACHABLE",
     "PowerOffResult",
+    "PowerOnResult",
     "SessionState",
     "TvSessionError",
 ]
@@ -526,11 +528,66 @@ class TvSessionManager:
             return PowerOffResult.FAILED if blocked else PowerOffResult.OFFLINE
         return None
 
-    async def _press_power_once(self, generation: int) -> PowerOffResult:
+    async def power_on(self) -> PowerOnResult:
+        """Liga a TV a pedido de uma pessoa: o sinal pela rede ou uma tecla, nunca os dois.
+
+        `POWER` é um interruptor em muitas TVs, então a tecla só sai com a TV lida como desligada na
+        conexão atual, uma vez, e respeita as mesmas guardas de `_send_power`. Fora da rede sai só o
+        Wake-on-LAN, sem esperar a TV. Nada no agente chama isto sozinho: só `tv.power.on.v1`.
+        """
+        async with self._power_lock:
+            self._raise_if_closing()
+            self.touch()
+            self._reopened_unattended = False
+            if self._network_wake.guarding(self._clock.monotonic()):
+                on = self.snapshot().power == "on"
+                return PowerOnResult.ALREADY_ON if on else PowerOnResult.WAKING
+            if await self._off_the_network():
+                await self._power_by_wake_on_lan()
+                return PowerOnResult.WAKING
+            await self._ensure_hot()
+            generation = self._connection_generation
+            power = await self._read_power(generation)
+            if power:
+                return PowerOnResult.ALREADY_ON
+            sent_at = self._power_sent_at
+            repeated = (
+                sent_at is not None and self._clock.monotonic() - sent_at < POWER_REPEAT_SECONDS
+            )
+            stale = generation != self._connection_generation or not self._is_hot()
+            if power is None or repeated or stale:
+                return PowerOnResult.UNCERTAIN
+            before = self._power_sequence
+            if await self._tap_power() is False:
+                raise TvSessionError(TV_UNREACHABLE, "o agente não conseguiu ligar a TV")
+            self._expect_off = False
+            if await self._confirm_on(before):
+                return PowerOnResult.ON
+            _log.info("POWER enviado, mas a TV não confirmou que ligou; não repito a tecla")
+            return PowerOnResult.UNCERTAIN
+
+    async def _confirm_on(self, sent_sequence: int) -> bool:
+        """Depois da tecla: a TV avisou (ou respondeu) que está ligada, também numa sessão reaberta
+        (há TV que derruba o canal enquanto liga)."""
+        deadline = self._clock.monotonic() + self._power_off_confirmation_timeout_seconds
+        step = POWER_OFF_READER_POLL_SECONDS if self._power_reader else POWER_OFF_POLL_SECONDS
+        while True:
+            if self._power_reader is not None:
+                if await self._query_power(deadline):
+                    return True
+            elif self._power and self._power_sequence > sent_sequence:
+                return True
+            remaining = deadline - self._clock.monotonic()
+            if remaining <= 0:
+                return False
+            await self._clock.sleep(min(step, remaining))
+
+    async def _tap_power(self) -> bool | None:
+        """Um `POWER` direto no driver, sem repetição. `None`: o canal caiu e ele pode ter chegado;
+        `False`: o envio falhou."""
         # A leitura de antes da tecla já não vale: sem aviso novo da TV um pedido seguinte não pode
-        # tomá-la por atual (a TV pode ter desligado sem avisar, e outra tecla a ligaria).
+        # tomá-la por atual (a TV pode ter mudado sem avisar, e outra tecla desfaria a mudança).
         self._power_generation = None
-        before = self._power_sequence
         # Marcado antes do envio: se a tecla chegou mas a resposta se perdeu, um segundo pedido
         # logo depois também é tratado como repetição.
         self._power_sent_at = self._clock.monotonic()
@@ -538,11 +595,17 @@ class TvSessionManager:
             await self._remote.send_key(POWER_KEY, "SHORT")
         except TvChannelError:
             self._channel_lost()
-            return PowerOffResult.UNCERTAIN
+            return None
         except Exception:
-            _log.exception("falha ao enviar POWER para desligar a TV")
-            return PowerOffResult.FAILED
+            _log.exception("falha ao enviar POWER")
+            return False
         self._power_sent_at = self._clock.monotonic()
+        return True
+
+    async def _press_power_once(self, generation: int) -> PowerOffResult:
+        before = self._power_sequence
+        if not (sent := await self._tap_power()):
+            return PowerOffResult.UNCERTAIN if sent is None else PowerOffResult.FAILED
         self._expect_off = True
         if await self._confirm_off(generation, before):
             return PowerOffResult.OFF
@@ -680,9 +743,11 @@ class TvSessionManager:
         lenta não pode virar "fora da rede" (a TV ligada seria atendida com um pacote e a tecla de
         desligar nunca sairia).
         """
+        return self._may_be_off() and await self._off_the_network()
+
+    async def _off_the_network(self) -> bool:
+        """Sem sessão e sem resposta na rede, numa TV que o agente sabe acordar por ela."""
         if self._wake_on_lan is None or self._liveness is None or self._is_hot():
-            return False
-        if not self._may_be_off():
             return False
         return await self._network_wake.off_the_network(self._liveness)
 
@@ -692,8 +757,8 @@ class TvSessionManager:
         Esperar a TV subir aqui seguraria a fila de comandos (a execução é em série) por até
         `WAKE_ON_LAN_WAIT_SECONDS`. A tecla `POWER` nunca é enviada depois: ela é um interruptor.
         """
-        assert self._wake_on_lan is not None  # noqa: S101 - garantido por `_should_wake_on_lan`
-        assert self._liveness is not None  # noqa: S101 - garantido por `_should_wake_on_lan`
+        assert self._wake_on_lan is not None  # noqa: S101 - garantido por `_off_the_network`
+        assert self._liveness is not None  # noqa: S101 - garantido por `_off_the_network`
         self.touch()
         await self._network_wake.send(self._wake_on_lan)
         self._expect_off = False

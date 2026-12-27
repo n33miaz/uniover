@@ -24,6 +24,7 @@ AGENT_ID = "pc-casa"
 # teclas opcionais, o pareamento pelo app e a procura de TVs na rede.
 ANDROID_KEYS = [
     "tv.power.off.v1",
+    "tv.power.on.v1",
     "tv.key.v3",
     "tv.key.INPUT",
     "tv.pair.v1",

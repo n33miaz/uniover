@@ -139,6 +139,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvLivrePhotoV1,
         AgentMessageTypes.TvLivreV1,
         AgentMessageTypes.TvPowerOffV1,
+        AgentMessageTypes.TvPowerOnV1,
         AgentMessageTypes.TvPresenceV1,
         AgentMessageTypes.TvSettingsOpenV1,
         AgentMessageTypes.TvInputsRefreshV1,

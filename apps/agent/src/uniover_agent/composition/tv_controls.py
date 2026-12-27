@@ -14,7 +14,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
-from uniover_agent.core.tv.handlers import LoopElapsed
+from uniover_agent.core.tv.handlers import LoopElapsed, tv_power_on_handler
 from uniover_agent.core.tv.inputs import tv_input_select_handler, tv_inputs_refresh_handler
 from uniover_agent.core.tv.key_timing import KeyTimings
 from uniover_agent.ports import Transport
@@ -40,7 +40,9 @@ def timed_keys(
         direct_elapsed=loop_progress.elapsed_since,
     )
     handlers = dict.fromkeys(("tv.key.v1", "tv.key.v2", "tv.key.v3"), keys)
-    return {**handlers, "tv.wake.v1": tv_wake_handler(manager)}, timings, loop_progress
+    handlers["tv.wake.v1"] = tv_wake_handler(manager)
+    handlers["tv.power.on.v1"] = tv_power_on_handler(manager)
+    return handlers, timings, loop_progress
 
 
 def key_elapsed(loop_progress: LoopProgress, arrival_progress: LoopProgress | None) -> LoopElapsed:

@@ -20,6 +20,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.kind.roku'
   | 'tv.key.v3'
   | 'tv.power.off.v1'
+  | 'tv.power.on.v1'
   | 'tv.livre.v1'
   | 'tv.livre.v2'
   | 'tv.livre.sleep-no-install.v1'

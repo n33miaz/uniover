@@ -49,6 +49,7 @@ ORDERED_TYPES: Final = frozenset(
         "tv.text.v1",
         "tv.wake.v1",
         "tv.power.off.v1",
+        "tv.power.on.v1",
         "tv.app.launch.v1",
         "tv.settings.open.v1",
         "tv.input.select.v1",
