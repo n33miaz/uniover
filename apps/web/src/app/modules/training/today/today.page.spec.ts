@@ -201,7 +201,7 @@ describe('TodayPage', () => {
       expect(el.querySelector('app-live-session')).toBeNull();
     });
 
-    it('mostra o calendário antes da rotina e inicia sem a lista de exercícios', async () => {
+    it('mostra a rotina antes do calendário e inicia sem a lista de exercícios', async () => {
       const kit = await open();
       await seedHistory(kit.trainingDb, 'supino-reto', [[1, 40, 10]]);
       await saveRoutine('Treino A', [
@@ -214,7 +214,7 @@ describe('TodayPage', () => {
       await eventually(fixture, () => expect(el.querySelector('.routine .go')).not.toBeNull());
       const week = el.querySelector('.week')!;
       const routine = el.querySelector('.routine')!;
-      expect(week.compareDocumentPosition(routine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(routine.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(el.querySelector('input[type="search"]')).toBeNull();
       expect(routine.querySelector('button.routine-settings')?.getAttribute('aria-label')).toBe(
         'Configurar Rotina',

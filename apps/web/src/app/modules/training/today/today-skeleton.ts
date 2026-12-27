@@ -3,7 +3,7 @@ import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /**
- * O esqueleto da aba Hoje segue a ordem da tela pronta: semana, rotina do dia e ação de baixo.
+ * O esqueleto da aba Hoje segue a ordem da tela pronta: rotina do dia, semana e ação de baixo.
  * `label` troca o que o leitor de tela ouve (a entrada do módulo diz que confirma a conta).
  *
  * As classes levam o prefixo `sk-` de propósito: nenhuma repete o nome de uma classe da tela pronta, para que quem procura
@@ -16,6 +16,14 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
   template: `
     <app-loading-frame [label]="label()">
       <div class="sk-home">
+        <div class="sk-card ui-card">
+          <div class="sk-top">
+            <span appSkeleton class="sk-name"></span>
+            <span appSkeleton class="sk-dots"></span>
+          </div>
+          <span appSkeleton class="sk-meta"></span>
+          <span appSkeleton class="sk-go"></span>
+        </div>
         @if (withWeek()) {
           <div class="sk-week ui-card">
             <div class="sk-week-head">
@@ -34,16 +42,6 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
               }
             </div>
           </div>
-        }
-        <div class="sk-card ui-card">
-          <div class="sk-top">
-            <span appSkeleton class="sk-name"></span>
-            <span appSkeleton class="sk-dots"></span>
-          </div>
-          <span appSkeleton class="sk-meta"></span>
-          <span appSkeleton class="sk-go"></span>
-        </div>
-        @if (withWeek()) {
           <span appSkeleton class="sk-free"></span>
         }
       </div>
@@ -57,7 +55,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-home {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
+      gap: var(--space-3);
       max-width: 40rem;
       margin-inline: auto;
       padding-block-start: var(--space-2);
@@ -70,8 +68,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-card {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
-      padding: var(--space-3) var(--space-4);
+      gap: var(--space-3);
+      padding: var(--space-4);
     }
     .sk-top {
       display: flex;
@@ -79,7 +77,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       justify-content: space-between;
       gap: var(--space-2);
       min-height: var(--tap);
-      margin-block: calc(var(--space-3) * -1) calc(var(--space-2) * -1);
+      margin-block: calc(var(--space-3) * -1);
     }
     .sk-dots {
       display: block;
@@ -102,7 +100,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-go {
       display: block;
-      height: 52px;
+      height: 60px;
       min-height: 0;
       border-radius: var(--radius);
     }
@@ -110,7 +108,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       display: flex;
       flex-direction: column;
       gap: var(--space-2);
-      padding: var(--space-3);
+      padding: var(--space-3) var(--space-4);
     }
     .sk-week-head {
       display: flex;
@@ -138,7 +136,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-day {
       display: block;
-      height: 66px;
+      height: 56px;
       min-height: 0;
       border-radius: var(--radius-sm);
     }
@@ -149,7 +147,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-stat {
       display: block;
-      height: 38px;
+      height: 20px;
       min-height: 0;
     }
     .sk-free {

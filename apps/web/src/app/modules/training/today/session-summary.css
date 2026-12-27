@@ -62,10 +62,6 @@
   gap: 2px;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface);
-  box-shadow: var(--shadow-1);
 }
 
 .stat dt {
@@ -91,15 +87,6 @@
   gap: var(--space-2);
 }
 
-.ui-group {
-  margin: 0;
-}
-
-.ui-tile.warn {
-  background: var(--a-warn-soft);
-  color: var(--a-warn-ink);
-}
-
 .pencil {
   color: var(--a-ink3);
 }
@@ -115,26 +102,6 @@
   font-size: var(--fs-label);
 }
 
-.missing {
-  align-items: center;
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.missing .title {
-  font-size: var(--fs-title);
-}
-
-.dock {
-  position: fixed;
-  inset-inline: 0;
-  bottom: var(--kb-inset);
-  z-index: 2;
-  padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
-  border-top: 1px solid var(--a-line);
-  background: var(--a-surface);
-}
-
 .dock > .go {
   max-width: 40rem;
   margin-inline: auto;
@@ -148,9 +115,7 @@
 /* Nota deixada no dia do treino: lembra lotação, dor ou equipamento ao abrir o histórico. */
 .day-note {
   margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--a-surface-2);
+  padding: var(--space-3) var(--space-4);
   color: var(--a-ink2);
   font-size: var(--fs-small);
   overflow-wrap: anywhere;

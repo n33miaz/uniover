@@ -114,6 +114,37 @@ test('com menos movimento a pílula troca de lado sem deslizar', async ({ page, 
   ).toBe('0s');
 });
 
+test('a folha segue o dedo pelo puxador: pouco volta ao lugar, bastante fecha e devolve o foco', async ({
+  page,
+  context,
+}) => {
+  await installClock(page);
+  await stubDevice(page, {});
+  await startTraining(context, page);
+  await openToday(page, { history: false });
+  const opener = page.getByRole('button', { name: 'Configurar Rotina' });
+  await opener.click();
+  const sheet = page.getByRole('dialog', { name: 'Configurar Rotina' });
+  await settle(page);
+  const top = async () => Math.round((await sheet.boundingBox())!.y);
+  const rest = await top();
+  const x = page.viewportSize()!.width / 2;
+
+  await page.mouse.move(x, rest + 12);
+  await page.mouse.down();
+  await page.mouse.move(x, rest + 52);
+  expect(await top()).toBe(rest + 40);
+  await page.mouse.up();
+  await expect.poll(top).toBe(rest);
+
+  await page.mouse.move(x, rest + 12);
+  await page.mouse.down();
+  await page.mouse.move(x, rest + 132, { steps: 3 });
+  await page.mouse.up();
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`cabeçalho e seletores em 360 px: acesso e alvos de 44 px (${scheme})`, async ({
     page,

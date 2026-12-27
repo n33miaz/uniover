@@ -88,9 +88,6 @@ import { TrainingRowsSkeleton } from '../shell/training-rows-skeleton';
       margin: 0;
       color: var(--a-ink2);
     }
-    .ui-group {
-      margin: 0;
-    }
     .ui-row-sub {
       display: -webkit-box;
       -webkit-line-clamp: 3;

@@ -40,7 +40,7 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
   selector: 'app-session-summary',
   imports: [TrainingGlyph, TodayGlyph, SetEditSheet, SessionSummarySkeleton],
   templateUrl: './session-summary.html',
-  styleUrl: './session-summary.css',
+  styleUrls: ['../shell/empty-card.css', './session-summary.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SessionSummary {

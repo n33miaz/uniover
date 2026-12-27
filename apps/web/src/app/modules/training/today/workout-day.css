@@ -2,14 +2,11 @@ app-workout-day {
   display: block;
 }
 
-/* A lista ocupa a altura toda do celular: os cartões crescem para dividir o que sobra entre o topo e o botão fixo. */
 app-workout-day .day {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   max-width: var(--col-read);
-  /* 40px: o respiro de cima e de baixo que a casca do Treino dá ao conteúdo. */
-  min-height: calc(100dvh - 40px - var(--safe-bottom));
   margin-inline: auto;
   padding-bottom: 96px;
 }
@@ -66,8 +63,7 @@ app-workout-day .routine-name {
 
 app-workout-day .cards {
   display: grid;
-  flex: 1 1 auto;
-  grid-auto-rows: minmax(120px, 1fr);
+  grid-auto-rows: minmax(104px, auto);
   gap: var(--space-2);
 }
 
@@ -89,8 +85,8 @@ app-workout-day .art {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: clamp(104px, 33vw, 150px);
-  height: clamp(104px, 33vw, 150px);
+  width: clamp(80px, 22.5vw, 104px);
+  height: clamp(80px, 22.5vw, 104px);
   overflow: hidden;
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
@@ -131,8 +127,14 @@ app-workout-day .meta {
   font-size: var(--fs-small);
 }
 
+/* O próximo é a ação desta tela: fundo suave e borda do acento, além do rótulo "Próximo". */
 app-workout-day .suggested {
-  border-color: color-mix(in srgb, var(--a-accent) 55%, var(--a-line));
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+}
+app-workout-day .suggested .ui-chip {
+  background: var(--a-accent);
+  color: var(--a-on-accent);
 }
 
 app-workout-day .done {
@@ -149,11 +151,28 @@ app-workout-day .check {
   color: var(--a-ok-ink);
 }
 
+/* O tempo máximo é uma linha de grupo que se abre. */
+app-workout-day .session-limit {
+  padding-inline: var(--space-4);
+}
+
+app-workout-day .session-limit > summary {
+  font-weight: 650;
+}
+
+/* O grupo corta o que passa dele: o anel do foco fica por dentro da linha. */
+app-workout-day .session-limit > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+/* O campo e os dois botões ficam numa linha em 360 px, mesmo com letra larga: o formulário avança na margem do grupo. */
 app-workout-day .session-limit form {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-2));
+  padding-bottom: var(--space-3);
 }
 
 app-workout-day .session-limit input {
@@ -161,20 +180,8 @@ app-workout-day .session-limit input {
   padding-inline: var(--space-1);
 }
 
-/* O campo e os dois botões ficam numa linha em 360 px, mesmo com letra larga. */
 app-workout-day .session-limit .ui-btn {
   padding-inline: var(--space-2);
-}
-
-/* "Concluir Treino" fica fixo embaixo, como nas outras telas da sessão. */
-app-workout-day .dock {
-  position: fixed;
-  inset-inline: 0;
-  bottom: var(--kb-inset);
-  z-index: 2;
-  padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
-  border-top: 1px solid var(--a-line);
-  background: var(--a-surface);
 }
 
 app-workout-day .dock > .go {
@@ -182,18 +189,4 @@ app-workout-day .dock > .go {
   min-height: 56px;
   margin-inline: auto;
   font-size: 1.0625rem;
-}
-
-app-workout-day .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-app-workout-day .empty h2 {
-  margin: 0;
-  font-size: var(--fs-title);
 }

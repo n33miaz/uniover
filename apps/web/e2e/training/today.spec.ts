@@ -173,7 +173,7 @@ test.describe('Hoje', () => {
     await expect(page.getByRole('dialog', { name: 'Editar Série' })).toBeVisible();
   });
 
-  test('a semana vem primeiro e o treino pode iniciar na primeira tela', async ({
+  test('o treino do dia vem primeiro, com a semana logo abaixo, e pode iniciar na primeira tela', async ({
     page,
     context,
   }) => {
@@ -198,7 +198,7 @@ test.describe('Hoje', () => {
 
     const weekBox = (await week.boundingBox())!;
     const routineBox = (await routine.boundingBox())!;
-    expect(weekBox.y).toBeLessThan(routineBox.y);
+    expect(routineBox.y).toBeLessThan(weekBox.y);
     // Sem busca: nenhum campo de pesquisa antes do botão de iniciar.
     await expect(page.getByRole('searchbox')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Trocar rotina' })).toHaveCount(0);

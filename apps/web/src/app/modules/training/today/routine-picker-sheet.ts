@@ -63,10 +63,11 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
       } @else {
         <section class="settings" aria-labelledby="goal-title">
           <h3 id="goal-title" i18n="@@training.today.flexible-goal">Meta Flexível</h3>
-          <label class="field">
+          <label class="ui-field">
             <span i18n="@@training.today.goal-weekly-label">Treinos por Semana</span>
             <input
               #goal
+              class="ui-input"
               type="number"
               [attr.inputmode]="'numeric'"
               min="1"
@@ -99,13 +100,13 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
         <section class="settings" aria-labelledby="absence-title">
           <h3 id="absence-title" i18n="@@training.today.absence-title">Planejar Ausência</h3>
           <div class="dates">
-            <label class="field">
+            <label class="ui-field">
               <span i18n="@@training.today.absence-start">De</span>
-              <input #from type="date" [value]="todayKey" />
+              <input #from class="ui-input" type="date" [value]="todayKey" />
             </label>
-            <label class="field">
+            <label class="ui-field">
               <span i18n="@@training.today.absence-end">Até</span>
-              <input #to type="date" [value]="todayKey" />
+              <input #to class="ui-input" type="date" [value]="todayKey" />
             </label>
           </div>
           <div class="actions">
@@ -130,12 +131,13 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
 
         <section class="settings" aria-labelledby="note-title">
           <h3 id="note-title" i18n="@@training.today.day-note-title">Nota do Dia</h3>
-          <label class="field">
+          <label class="ui-field">
             <span class="ui-visually-hidden" i18n="@@training.today.day-note-label"
               >Nota do Dia</span
             >
             <textarea
               #note
+              class="ui-input"
               maxlength="280"
               rows="2"
               [value]="noteValue()"
@@ -160,9 +162,6 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
     </app-training-sheet>
   `,
   styles: `
-    .list {
-      margin: 0;
-    }
     /* A folha abre com o foco na primeira linha: o anel fica por dentro dela (por fora, o grupo o cortaria numa linha solta). */
     .ui-row:focus-visible {
       outline-offset: -3px;
@@ -187,7 +186,7 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
     .settings h3 {
       margin: 0;
       font-size: 1rem;
-      font-weight: 800;
+      font-weight: 750;
     }
     .actions,
     .dates {
@@ -195,28 +194,16 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
       flex-wrap: wrap;
       gap: var(--space-2);
     }
-    .dates .field {
+    .dates .ui-field {
       flex: 1 1 0;
       min-width: 0;
     }
-    .field {
-      display: grid;
-      gap: 4px;
-      color: var(--a-ink2);
+    .ui-field > span {
       font-size: var(--fs-small);
-    }
-    input,
-    textarea {
-      min-height: 44px;
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface);
-      color: var(--a-ink);
-      font: inherit;
-      padding: 8px;
+      font-weight: 650;
     }
     textarea {
-      width: 100%;
+      padding-block: var(--space-3);
       resize: vertical;
     }
     .status {

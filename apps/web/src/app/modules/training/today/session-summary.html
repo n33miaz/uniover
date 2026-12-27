@@ -18,18 +18,18 @@
     </div>
 
     @if (dayNote()) {
-      <p class="day-note">
+      <p class="day-note ui-card">
         <strong i18n="@@training.summary.day-note">Nota do Dia</strong>
         {{ dayNote() }}
       </p>
     }
 
     <dl class="stats">
-      <div class="stat">
+      <div class="stat ui-card">
         <dt i18n="@@training.summary.volume">Volume</dt>
         <dd>{{ volume() }}</dd>
       </div>
-      <div class="stat">
+      <div class="stat ui-card">
         <dt i18n="@@training.summary.duration">Duração</dt>
         <dd>
           @if (minutes() !== null) {
@@ -39,11 +39,11 @@
           }
         </dd>
       </div>
-      <div class="stat">
+      <div class="stat ui-card">
         <dt i18n="@@training.summary.sets">Séries de trabalho</dt>
         <dd>{{ summary.summary.workingSets }}</dd>
       </div>
-      <div class="stat">
+      <div class="stat ui-card">
         <dt i18n="@@training.summary.records">Recordes</dt>
         <dd>{{ summary.records.length }}</dd>
       </div>
@@ -112,7 +112,7 @@
     </p>
   </section>
 
-  <div class="dock">
+  <div class="dock ui-action-bar">
     <button type="button" class="primary ui-btn block go" (click)="done.emit()">
       <span i18n="@@training.summary.done">Voltar ao Treino</span>
     </button>
@@ -128,7 +128,7 @@
 } @else if (data() === undefined) {
   <app-session-summary-skeleton />
 } @else {
-  <section class="summary missing ui-card" aria-labelledby="missing-title">
+  <section class="summary empty ui-card" aria-labelledby="missing-title">
     <h1
       id="missing-title"
       #title

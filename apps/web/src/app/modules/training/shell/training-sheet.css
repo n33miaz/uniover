@@ -2,16 +2,22 @@
   padding: 0;
 }
 
-/* O miolo leva o espaçamento: o diálogo em si não tem margem interna, para o toque no fundo não pegar a borda da folha. */
-.inner {
-  padding: var(--space-2) var(--gutter) 0;
+/* O dedo leva a folha: enquanto arrasta, nada a atrasa. Solta antes da metade do caminho, ela volta com a transição da entrada. */
+.sheet.dragging {
+  transition: none;
 }
 
-.title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
+/* O miolo leva o espaçamento: o diálogo em si não tem margem interna, para o toque no fundo não pegar a borda da folha. */
+.inner {
+  padding: 0 var(--gutter);
+}
+
+/* Puxador e título: arrastar esta faixa para baixo fecha a folha. */
+.grab {
+  margin-inline: calc(-1 * var(--gutter));
+  padding: var(--space-2) var(--gutter) var(--space-3);
+  touch-action: none;
+  cursor: grab;
 }
 
 .body {

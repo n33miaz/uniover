@@ -101,9 +101,6 @@ import { TodayGlyph } from './today-glyph';
     }
   `,
   styles: `
-    .list {
-      margin: 0;
-    }
     .row-actions {
       display: flex;
       gap: var(--space-2);
