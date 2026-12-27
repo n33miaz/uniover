@@ -27,8 +27,6 @@ import {
 } from './install-hint-memory';
 import { readNativeShell } from '../native/native-shell';
 import {
-  APP_LAUNCH_PARAM,
-  APP_WINDOW_KEY,
   ALL_SCOPES,
   INSTALL_ENV,
   INSTALL_HINT_SESSION_KEY,
@@ -41,6 +39,7 @@ import {
   readSessionShown,
   scopeOfPath,
 } from './install-hint-helpers';
+import { queryInstalledRelated, readWindowScope } from './install-hint-identity';
 import {
   INSTALL_INTENT_KEY,
   INSTALL_MARKER_PARAM,
@@ -106,8 +105,12 @@ export class InstallHintService {
    * navegação interna já tenha levado a outro módulo.
    */
   private readonly loadScope: InstallScope = scopeOfPath(this.win?.location.pathname ?? '/');
-  /** Identidade desta janela, gravada somente quando ela abre pelo start_url do manifest. */
-  private readonly windowScope: InstallScope | null = this.readWindowScope();
+  /** Identidade desta janela: ver `readWindowScope`. */
+  private readonly windowScope: InstallScope | null = readWindowScope(
+    this.win,
+    this.env,
+    this.loadScope,
+  );
   /** O escopo da tela aberta agora (muda com a navegação interna sem recarregar). */
   private readonly scope = signal<InstallScope>(this.loadScope);
   /** O app da tela aberta agora, para quem precisa dizer de qual módulo é o atalho. */
@@ -275,7 +278,11 @@ export class InstallHintService {
     this.capture.start();
     if (this.started || !win) return;
     this.started = true;
-    void this.checkInstalledRelated();
+    void queryInstalledRelated(this.win, this.env, this.loadScope, (installed) => {
+      this.installedRelated.set(installed);
+      // Corrige memórias antigas gravadas ao abrir Treino dentro do PWA da raiz (depois de a conta ser casada).
+      this.correctInstalledMemory();
+    });
 
     // O marcador do endereço já foi lido e tirado cedo por `InstallPromptCapture`, antes do roteador.
     this.offerOnLoad.set(this.capture.requestedOnLoad());
@@ -594,41 +601,6 @@ export class InstallHintService {
       return null;
     } finally {
       clearTimeout(timer);
-    }
-  }
-
-  private readWindowScope(): InstallScope | null {
-    const win = this.win;
-    if (!win || !isStandalone(this.env)) return null;
-    try {
-      const launched = new URL(win.location.href).searchParams.get(APP_LAUNCH_PARAM);
-      if (launched === this.loadScope) win.sessionStorage.setItem(APP_WINDOW_KEY, launched);
-      const saved = win.sessionStorage.getItem(APP_WINDOW_KEY);
-      return ALL_SCOPES.find((scope) => scope === saved) ?? null;
-    } catch {
-      return null;
-    }
-  }
-
-  /** No Chrome Android, consulta o ID instalado deste manifest, sem confundir com o PWA geral. */
-  private async checkInstalledRelated(): Promise<void> {
-    if (!isAndroid(this.env)) return;
-    const nav = this.win?.navigator as Navigator & {
-      getInstalledRelatedApps?: () => Promise<readonly { platform: string; id?: string }[]>;
-    };
-    if (typeof nav?.getInstalledRelatedApps !== 'function') return;
-    try {
-      const apps = await nav.getInstalledRelatedApps();
-      const id = new URL(
-        this.loadScope === 'root' ? '/' : `/${this.loadScope}/`,
-        this.win!.location.origin,
-      ).href;
-      const installed = apps.some((app) => app.platform === 'webapp' && app.id === id);
-      this.installedRelated.set(installed);
-      // Corrige memórias antigas gravadas ao abrir Treino dentro do PWA da raiz (depois de a conta ser casada).
-      this.correctInstalledMemory();
-    } catch {
-      // Safari, Firefox e navegadores que recusam a consulta conservam a identidade da janela.
     }
   }
 }
