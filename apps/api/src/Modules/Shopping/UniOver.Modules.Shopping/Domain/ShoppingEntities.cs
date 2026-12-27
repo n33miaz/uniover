@@ -19,6 +19,15 @@ public sealed class ShoppingMember
     public ShoppingGroup? Group { get; set; }
 }
 
+/// <summary>The list an account chose to open. There is a row only while it is not the one that opens by default.</summary>
+public sealed class ShoppingOpenList
+{
+    public Guid UserId { get; set; }
+
+    /// <summary>Who holds the chosen list; the account itself for its own.</summary>
+    public Guid HolderId { get; set; }
+}
+
 public sealed class Product
 {
     public Guid Id { get; set; }

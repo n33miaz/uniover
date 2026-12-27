@@ -153,6 +153,7 @@ export function httpShoppingTransport(http: HttpClient, bearer: AccountBearer): 
               kind: operation.kind,
               id: operation.entityId,
               purchaseId: operation.purchaseId ?? null,
+              groupId: operation.groupId ?? null,
               body: operation.body,
               // Quando a pessoa fez a mudança: entre dois preços digitados sem sinal, o servidor fica com o mais recente.
               at: new Date(operation.createdAt).toISOString(),

@@ -127,6 +127,11 @@ internal static partial class ShoppingWrites
         }
 
         node["operationId"] = operation.OperationId;
+        if (operation.GroupId is { } group)
+        {
+            node["groupId"] = group;
+        }
+
         if (operation.At is { } at && !node.ContainsKey("at"))
         {
             node["at"] = at;

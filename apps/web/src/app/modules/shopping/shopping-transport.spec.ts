@@ -87,6 +87,28 @@ describe('httpShoppingTransport', () => {
     expect(problemOf(await outcome)?.isNetwork).toBe(true);
   });
 
+  it('each operation says the group it was made for', async () => {
+    const transport = httpShoppingTransport(TestBed.inject(HttpClient), ownToken);
+    const operation = {
+      kind: 'product',
+      entityId: 'milk',
+      body: { name: 'Leite' },
+      createdAt: 0,
+    } as const;
+    const sending = transport.send([
+      { ...operation, id: 'op-1', groupId: 'group-1' },
+      { ...operation, id: 'op-2' },
+    ]);
+    const request = await vi.waitFor(() =>
+      http.expectOne((candidate) => isOperations(candidate.url)),
+    );
+
+    const sent = request.request.body as { operations: { groupId: string | null }[] };
+    expect(sent.operations.map(({ groupId }) => groupId)).toEqual(['group-1', null]);
+    request.flush([]);
+    await sending;
+  });
+
   it('a request answered early clears the deadline and is not aborted later', async () => {
     const transport = httpShoppingTransport(TestBed.inject(HttpClient), ownToken);
     const receiving = transport.changes(0);
@@ -126,6 +148,7 @@ describe('httpShoppingTransport', () => {
       indexedDB: new FakeIDBFactory(),
       IDBKeyRange: FakeIDBKeyRange,
     });
+    await db.meta.put({ key: 'groupId', value: 'group-1' });
     let ids = 0;
     const store = new ShoppingStore(
       db,
@@ -239,6 +262,9 @@ describe('ShoppingSession: the token a write leaves with', () => {
 
     online.set(true);
     TestBed.tick();
+    // The first read says which group the writes of this device are for.
+    const group = await vi.waitFor(() => http.expectOne((request) => isChanges(request.url)));
+    group.flush({ groupId: 'group-1', items: [], nextCursor: 0, hasMore: false });
     const first = await vi.waitFor(() => http.expectOne((request) => isOperations(request.url)));
     expect(first.request.headers.get('Authorization')).toBe('Bearer token-a');
     // Outra aba entra na conta B enquanto o primeiro lote está no ar.

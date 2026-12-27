@@ -101,7 +101,12 @@ internal static class EconomizeIntegrationEndpoints
             return ShoppingProblems.Invalid("trips", "O arquivo tem compra com data, valor, quantidade ou texto fora do aceito.");
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        // The history of purchases goes only into a group the person is in: what was received is for the use of the list.
+        if (await groups.GetForUserAsync(userId, cancellationToken) is not { IsReceived: false, GroupId: var groupId })
+        {
+            return ShoppingProblems.MembershipChanged();
+        }
+
         var counts = await runner.SaveAsync(groupId, userId, page.Trips, cancellationToken);
         return counts is { } done
             ? TypedResults.Ok(new EconomizeImportStatusResponse(false, true, done.Imported, done.Existing, done.Ignored, null))
@@ -131,7 +136,11 @@ internal static class EconomizeIntegrationEndpoints
                 new EconomizeImportStatusResponse(false, true, 0, 0, 0, EconomizeReasons.Disabled));
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        if (await groups.GetForUserAsync(userId, cancellationToken) is not { IsReceived: false, GroupId: var groupId })
+        {
+            return ShoppingProblems.MembershipChanged();
+        }
+
         return TypedResults.Accepted($"/api/v1/{ShoppingModule.Name}{ImportPath}", queue.Start(groupId, userId));
     }
 
@@ -142,7 +151,8 @@ internal static class EconomizeIntegrationEndpoints
             return ShoppingProblems.Unauthenticated();
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
-        return TypedResults.Ok(queue.Get(groupId));
+        return await groups.GetForUserAsync(userId, cancellationToken) is { } open
+            ? TypedResults.Ok(queue.Get(open.GroupId))
+            : ShoppingProblems.NotFound();
     }
 }

@@ -39,8 +39,7 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
-        var member = await groups.GetForUserAsync(userId, cancellationToken);
-        return TypedResults.Ok(new GroupResponse(member.GroupId, member.Group!.OwnerUserId, member.IsOwner));
+        return await groups.GetForUserAsync(userId, cancellationToken) is { } open ? TypedResults.Ok(open.ToResponse()) : ShoppingProblems.NotFound();
     }
 
     private static async Task<IResult> MembersAsync(
@@ -51,9 +50,14 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        if (await groups.GetForUserAsync(userId, cancellationToken) is not { } open)
+        {
+            return ShoppingProblems.NotFound();
+        }
+
+        // Who received the list sees only who holds it.
         var members = await db.Members.AsNoTracking()
-            .Where(x => x.GroupId == groupId)
+            .Where(x => x.GroupId == open.GroupId && (!open.IsReceived || x.UserId == open.OwnerUserId))
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.UserId)
             .ToListAsync(cancellationToken);
@@ -62,7 +66,8 @@ internal static class ShoppingReads
 
     /// <summary>
     /// As pessoas do grupo, pelo nome, para a tela de pessoas. O administrador, no grupo que criou, recebe também quem pode
-    /// ser incluído (contas com a permissão do módulo que não estão neste grupo); os demais só veem quem já participa.
+    /// ser incluído (contas com a permissão do módulo que não estão neste grupo); os demais só veem quem já participa. Who received the
+    /// list sees who holds it and themselves.
     /// </summary>
     private static async Task<IResult> PeopleAsync(
         HttpContext http, ICurrentUser current, ShoppingGroupService groups, ShoppingDbContext db, IAccountDirectory accounts, CancellationToken cancellationToken)
@@ -72,16 +77,25 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
+        var opened = groups.Reached(await groups.AccessAsync(userId, cancellationToken)).Select(x => x.GroupId).Take(1);
         var members = await db.Members.AsNoTracking()
-            .Where(x => x.DeletedAt == null
-                && db.Members.Any(me => me.GroupId == x.GroupId && me.UserId == userId && me.DeletedAt == null))
+            .Where(x => x.DeletedAt == null && opened.Contains(x.GroupId))
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.UserId)
             .ToListAsync(cancellationToken);
         if (members.Count == 0)
         {
             // Primeiro acesso: o grupo nasce agora, só com a pessoa.
-            members.Add(await groups.GetForUserAsync(userId, cancellationToken));
+            if (await groups.OwnAsync(userId, cancellationToken) is not { } own)
+            {
+                return ShoppingProblems.NotFound();
+            }
+
+            members.Add(own);
+        }
+        else if (!members.Exists(x => x.UserId == userId))
+        {
+            members = [members.Single(x => x.IsOwner), new ShoppingMember { UserId = userId }];
         }
 
         var ids = members.Select(x => x.UserId).ToList();
@@ -127,17 +141,24 @@ internal static class ShoppingReads
         }
 
         // O grupo de quem chama e as mudanças dele no mesmo comando: é a leitura que o aparelho mais repete.
-        var feed = await db.Members.AsNoTracking()
-            .Where(x => x.UserId == userId && x.DeletedAt == null)
+        // Who received the list is not told who else is in the group.
+        var feed = await groups.Reached(await groups.AccessAsync(userId, cancellationToken))
             .Select(x => new
             {
                 x.GroupId,
-                Rows = db.Changes.Where(c => c.GroupId == x.GroupId && c.Sequence > cursor).OrderBy(c => c.Sequence).Take(take + 1).ToList(),
+                Rows = db.Changes
+                    .Where(c => c.GroupId == x.GroupId && c.Sequence > cursor
+                        && (x.UserId == userId || c.EntityType != ChangeTypes.Member || c.EntityId == x.UserId))
+                    .OrderBy(c => c.Sequence).Take(take + 1).ToList(),
             })
-            .SingleOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken);
 
         // Sem participação ainda (primeiro acesso), o grupo nasce agora e não tem mudança nenhuma.
-        var groupId = feed?.GroupId ?? (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        if ((feed?.GroupId ?? (await groups.GetForUserAsync(userId, cancellationToken))?.GroupId) is not { } groupId)
+        {
+            return ShoppingProblems.NotFound();
+        }
+
         var rows = feed?.Rows ?? [];
 
         var hasMore = rows.Count > take;
@@ -160,7 +181,11 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        if (await groups.GetForUserAsync(userId, cancellationToken) is not { GroupId: var groupId })
+        {
+            return ShoppingProblems.NotFound();
+        }
+
         var query = db.Purchases.AsNoTracking().Where(x => x.GroupId == groupId && x.DeletedAt == null);
         if (closed is { } onlyClosed)
         {
@@ -190,7 +215,11 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        if (await groups.GetForUserAsync(userId, cancellationToken) is not { GroupId: var groupId })
+        {
+            return ShoppingProblems.NotFound();
+        }
+
         var last = await (
             from item in db.PurchaseItems.AsNoTracking()
             join purchase in db.Purchases.AsNoTracking() on item.PurchaseId equals purchase.Id

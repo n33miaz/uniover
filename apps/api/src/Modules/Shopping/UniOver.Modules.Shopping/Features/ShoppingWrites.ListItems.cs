@@ -35,7 +35,7 @@ internal static partial class ShoppingWrites
             }
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, ReplayAsync, cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {

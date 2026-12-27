@@ -100,8 +100,7 @@ internal static class ShoppingInvites
             return ShoppingProblems.Unauthenticated();
         }
 
-        var self = await groups.GetForUserAsync(actor, cancellationToken);
-        if (!self.IsOwner)
+        if (await groups.GetForUserAsync(actor, cancellationToken) is not { IsOwner: true } self)
         {
             return ShoppingProblems.OwnerOnly();
         }
@@ -145,8 +144,7 @@ internal static class ShoppingInvites
             return ShoppingProblems.Unauthenticated();
         }
 
-        var self = await groups.GetForUserAsync(actor, cancellationToken);
-        if (!self.IsOwner)
+        if (await groups.GetForUserAsync(actor, cancellationToken) is not { IsOwner: true } self)
         {
             return ShoppingProblems.OwnerOnly();
         }
@@ -169,8 +167,7 @@ internal static class ShoppingInvites
             return ShoppingProblems.Unauthenticated();
         }
 
-        var self = await groups.GetForUserAsync(actor, cancellationToken);
-        if (!self.IsOwner)
+        if (await groups.GetForUserAsync(actor, cancellationToken) is not { IsOwner: true } self)
         {
             return ShoppingProblems.OwnerOnly();
         }
@@ -223,7 +220,12 @@ internal static class ShoppingInvites
 
         // Garante que a pessoa tenha um grupo (o próprio, criado no primeiro acesso) antes de travar qualquer coisa. Quem
         // já está no grupo do convite (abriu o link de novo) recebe o grupo, mesmo com o convite já usado.
-        var mine = await groups.GetForUserAsync(actor, cancellationToken);
+        // It is about the person's own list, whichever is open, and what was received does not let anyone into another group.
+        if (await groups.OwnAsync(actor, cancellationToken) is not { } mine)
+        {
+            return ShoppingProblems.ModuleOnly();
+        }
+
         if (mine.GroupId == invite.GroupId)
         {
             return TypedResults.Ok(new GroupResponse(mine.GroupId, mine.Group!.OwnerUserId, mine.IsOwner));

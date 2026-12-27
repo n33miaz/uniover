@@ -13,6 +13,7 @@ public sealed class ShoppingDbContext(DbContextOptions<ShoppingDbContext> option
 
     internal DbSet<ShoppingGroup> Groups => Set<ShoppingGroup>();
     internal DbSet<ShoppingMember> Members => Set<ShoppingMember>();
+    internal DbSet<ShoppingOpenList> OpenLists => Set<ShoppingOpenList>();
     internal DbSet<Product> Products => Set<Product>();
     internal DbSet<ShoppingListItem> ListItems => Set<ShoppingListItem>();
     internal DbSet<ShoppingPurchase> Purchases => Set<ShoppingPurchase>();

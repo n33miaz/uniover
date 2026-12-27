@@ -19,6 +19,7 @@ internal static partial class ShoppingWrites
     {
         group.MapPut("/group/members/{userId:guid}", PutMemberAsync).Write<MemberResponse>();
         group.MapPost("/group/leave", LeaveGroupAsync).Write<GroupResponse>();
+        group.MapPut("/group/open", OpenListAsync).Write<GroupResponse>();
         // Produto, item e linha respondem 204 ao apagar pelo id de uma cópia juntada: nada muda.
         group.MapPut("/products/{id:guid}", PutProductAsync).Write<ProductResponse>().Produces(StatusCodes.Status204NoContent);
         group.MapPut("/list-items/{id:guid}", PutListItemAsync).Write<ListItemResponse>().Produces(StatusCodes.Status204NoContent);
@@ -56,6 +57,25 @@ internal static partial class ShoppingWrites
     internal static IResult MissingBody() => ShoppingProblems.Invalid("body", "O corpo é obrigatório.");
 
     internal static WriteStep Reject(IResult result) => WriteStep.Rejected(result);
+
+    /// <summary>Chooses which list is open: the one a holder gives, or one's own. The answer to a list that is not reached never says if it exists.</summary>
+    private static async Task<IResult> OpenListAsync(
+        OpenListRequest? request, ICurrentUser current, ShoppingGroupService groups, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } actor)
+        {
+            return ShoppingProblems.Unauthenticated();
+        }
+
+        if (request is null)
+        {
+            return MissingBody();
+        }
+
+        return await groups.OpenAsync(actor, request.HolderId, cancellationToken) is { } open
+            ? TypedResults.Ok(open.ToResponse())
+            : ShoppingProblems.NotFound();
+    }
 
     private static async Task<IResult> PutProductAsync(
         Guid id, ProductRequest? request, ICurrentUser current, ShoppingWriter writer, ShoppingDbContext db, CancellationToken cancellationToken)
@@ -103,7 +123,7 @@ internal static partial class ShoppingWrites
             }
         }
 
-        return await writer.RunAsync(actor, request.OperationId, ApplyAsync, ReplayAsync, cancellationToken);
+        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {

@@ -89,6 +89,8 @@ export interface PendingOperation {
   readonly purchaseId?: string;
   readonly body: Readonly<Record<string, unknown>>;
   readonly createdAt: number;
+  /** The group whose list was open when the write was made: the server refuses it in another one. */
+  readonly groupId?: string;
   /**
    * Já saiu do aparelho ao menos uma vez (gravado antes do envio). Sem resposta não dá para saber se o servidor a
    * aplicou, então ela não é mais descartada junto com o "apagar" do mesmo registro (ver `ShoppingStore.enqueue`).

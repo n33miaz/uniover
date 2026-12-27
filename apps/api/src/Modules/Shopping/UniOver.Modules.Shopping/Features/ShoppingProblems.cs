@@ -31,6 +31,9 @@ internal static class ShoppingProblems
     public static IResult OwnerOnly() =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Só quem criou o grupo gerencia as pessoas dele.");
 
+    public static IResult ModuleOnly() =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Esta conta só usa as listas que recebeu.");
+
     public static IResult AdministratorOnly() =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Só o administrador inclui pessoas direto. Use um convite.");
 

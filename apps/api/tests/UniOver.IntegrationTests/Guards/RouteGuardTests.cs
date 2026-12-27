@@ -562,6 +562,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("GET", "/api/v1/shopping/purchases", AccessPermissions.ShoppingModule),
         ("GET", "/api/v1/shopping/products/{id:guid}/last-price", AccessPermissions.ShoppingModule),
         ("PUT", "/api/v1/shopping/group/members/{userId:guid}", AccessPermissions.ShoppingModule),
+        ("PUT", "/api/v1/shopping/group/open", AccessPermissions.ShoppingModule),
         ("PUT", "/api/v1/shopping/products/{id:guid}", AccessPermissions.ShoppingModule),
         ("PUT", "/api/v1/shopping/list-items/{id:guid}", AccessPermissions.ShoppingModule),
         ("POST", "/api/v1/shopping/purchases/{id:guid}/open", AccessPermissions.ShoppingModule),

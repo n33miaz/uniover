@@ -13406,6 +13406,111 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/shopping/group/open': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: {
+      parameters: {
+        query?: never;
+        header?: {
+          /** @description UUID opcional para repetir uma escrita sem repetir seu efeito. */
+          'Idempotency-Key'?: string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          'application/json': null | components['schemas']['OpenListRequest'];
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['GroupResponse'];
+          };
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Conflict */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Unprocessable Entity */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/shopping/group/people': {
     parameters: {
       query?: never;
@@ -21810,6 +21915,8 @@ export interface components {
       /** Format: double */
       budget: null | number | string;
       /** Format: uuid */
+      groupId?: null | string;
+      /** Format: uuid */
       operationId: string;
     };
     CalendarEntriesResponse: {
@@ -22126,6 +22233,8 @@ export interface components {
       units: components['schemas']['ClimateUnitResponse'][];
     };
     ClosePurchaseRequest: {
+      /** Format: uuid */
+      groupId?: null | string;
       /** Format: uuid */
       operationId: string;
       receiptKey: null | string;
@@ -22596,6 +22705,8 @@ export interface components {
     ListItemRequest: {
       /** @default false */
       deleted: boolean;
+      /** Format: uuid */
+      groupId?: null | string;
       needed: boolean;
       note: null | string;
       only?: null | string;
@@ -22740,6 +22851,8 @@ export interface components {
       /** @default false */
       deleted: boolean;
       /** Format: uuid */
+      groupId?: null | string;
+      /** Format: uuid */
       operationId: string;
     };
     MemberResponse: {
@@ -22812,10 +22925,16 @@ export interface components {
       items: components['schemas']['NearbyTv'][];
       status: string;
     };
+    OpenListRequest: {
+      /** Format: uuid */
+      holderId: null | string;
+    };
     OpenPurchaseRequest: {
       /** Format: double */
       budget: null | number | string;
       fromList?: null | boolean;
+      /** Format: uuid */
+      groupId?: null | string;
       /** Format: uuid */
       operationId: string;
     };
@@ -23333,6 +23452,8 @@ export interface components {
     ProductRequest: {
       /** @default false */
       deleted: boolean;
+      /** Format: uuid */
+      groupId?: null | string;
       name: null | string;
       /** Format: uuid */
       operationId: string;
@@ -23398,6 +23519,8 @@ export interface components {
       at?: null | string;
       /** @default false */
       deleted: boolean;
+      /** Format: uuid */
+      groupId?: null | string;
       only?: null | string;
       /** Format: uuid */
       operationId: string;
@@ -23732,6 +23855,8 @@ export interface components {
       /** Format: date-time */
       at?: null | string;
       body: null | components['schemas']['JsonElement'];
+      /** Format: uuid */
+      groupId?: null | string;
       /** Format: uuid */
       id: string;
       kind: null | string;

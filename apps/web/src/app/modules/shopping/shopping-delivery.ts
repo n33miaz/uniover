@@ -28,6 +28,8 @@ function statusOf(error: unknown): number {
 export interface DeliveryHost {
   /** Lança se a sessão em mãos não é da conta dona do banco. */
   guard(): void;
+  /** Gives the group of this device to the queued writes that do not say theirs. */
+  nameGroup(): Promise<void>;
   hasNewLines(batch: readonly PendingOperation[]): boolean;
   pull(): Promise<void>;
   settle(
@@ -70,6 +72,10 @@ export class ShoppingDelivery {
     for (;;) {
       const queue = await this.db.operations.orderBy('seq').limit(BATCH_SIZE).toArray();
       if (queue.length === 0) return true;
+      if (queue.some((operation) => !operation.groupId)) {
+        await this.host.nameGroup();
+        continue;
+      }
       // A abertura de uma compra fecha o lote: o que vem depois dela depende da resposta (a compra pode ser outra, e
       // as linhas nascem no servidor), então só é enviado depois de acertado com o que o servidor disser.
       const opening = queue.findIndex((operation) => operation.kind === 'openPurchase');

@@ -18,7 +18,7 @@ namespace UniOver.Modules.Shopping.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("shopping")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -503,6 +503,22 @@ namespace UniOver.Modules.Shopping.Persistence.Migrations
                         .HasName("pk_merged_ids");
 
                     b.ToTable("merged_ids", "shopping");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Shopping.Domain.ShoppingOpenList", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("HolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("holder_id");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_open_lists");
+
+                    b.ToTable("open_lists", "shopping");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Shopping.Domain.ShoppingOperation", b =>
