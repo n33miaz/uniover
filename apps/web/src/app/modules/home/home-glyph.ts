@@ -66,6 +66,18 @@ const GLYPHS = {
       ],
     ],
   },
+  // Aspirador: o robô visto de cima (corpo, para-choque, torre e botão), o mesmo da página dele.
+  vacuum: {
+    box: '0 0 24 24',
+    layers: [
+      ['fill', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'],
+      [
+        'line',
+        'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M6.2 9.2a6.5 6.5 0 0 1 11.6 0 M12 10.2a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z',
+      ],
+      ['solid', 'M12 18.2m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0'],
+    ],
+  },
   dumbbell: {
     box: '0 0 24 24',
     layers: [
@@ -286,6 +298,7 @@ const MODULE_GLYPHS: Record<ModuleIcon, HomeGlyphName> = {
   desktop: 'desktop',
   video: 'video',
   climate: 'climate',
+  vacuum: 'vacuum',
 };
 
 export function moduleGlyph(icon: ModuleIcon): HomeGlyphName {

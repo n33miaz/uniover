@@ -82,6 +82,8 @@ describe('ModuleRegistry', () => {
       expect(module.description.trim().length, module.id).toBeGreaterThan(0);
     }
     expect(new Set(modules.map((m) => m.id)).size).toBe(modules.length);
+    expect(modules.find((m) => m.id === 'vacuum')!.icon).toBe('vacuum');
+    expect(new Set(modules.map((m) => m.icon)).size).toBe(modules.length);
     expect(new Set(modules.map((m) => m.icon)).size).toBe(modules.length);
   });
 
