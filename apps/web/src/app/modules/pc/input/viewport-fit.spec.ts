@@ -114,6 +114,93 @@ describe('watchAvailableHeight', () => {
       else Reflect.deleteProperty(window, 'innerHeight');
     }
   });
+
+  describe('with the parts of the page around the screen', () => {
+    let host: HTMLElement;
+    let main: HTMLElement;
+    let frames: FrameRequestCallback[];
+    let measures: [height: number, tabsHeight: number][];
+    let watch: ViewportWatch | undefined;
+
+    const start = () => {
+      watch = watchAvailableHeight(document, host, (...measure) => measures.push(measure));
+    };
+
+    beforeEach(() => {
+      main = document.createElement('main');
+      host = document.createElement('div');
+      host.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+      main.append(host);
+      document.body.append(main);
+      frames = [];
+      measures = [];
+      vi.stubGlobal('innerHeight', 664);
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) =>
+        frames.push(callback),
+      );
+    });
+
+    afterEach(() => {
+      watch?.stop();
+      watch = undefined;
+      main.remove();
+      document.documentElement.style.removeProperty('--kb-inset');
+      vi.unstubAllGlobals();
+    });
+
+    it('ends above the tab bar and the bottom padding of the page', () => {
+      const tabs = document.createElement('app-tab-bar');
+      Object.defineProperty(tabs, 'offsetHeight', { value: 57 });
+      main.append(tabs);
+      main.style.paddingBottom = '16px';
+      host.style.marginBottom = '8px';
+      start();
+      expect(measures).toEqual([[664 - 100 - 57 - 16 - 8, 57]]);
+    });
+
+    it('ends above the virtual keyboard the page reports', () => {
+      document.documentElement.style.setProperty('--kb-inset', '200px');
+      start();
+      expect(measures).toEqual([[664 - 100 - 200, 0]]);
+    });
+
+    it('while typing follows the visible area, down to the typing floor', () => {
+      const viewport = Object.assign(new EventTarget(), { height: 328, offsetTop: 0 });
+      vi.stubGlobal('visualViewport', viewport);
+      // No modo teclado vale a parte visível, não o que a página informa.
+      document.documentElement.style.setProperty('--kb-inset', '50px');
+      host.innerHTML = '<div data-typing></div>';
+      start();
+      expect(measures.at(-1)).toEqual([328 - 100, 0]);
+
+      viewport.offsetTop = 271;
+      viewport.dispatchEvent(new Event('scroll'));
+      frames[0](0);
+      expect(measures.at(-1)).toEqual([328 + 271 - 100, 0]);
+
+      Object.assign(viewport, { height: 200, offsetTop: 0 });
+      watch?.remeasure();
+      expect(measures.at(-1)).toEqual([MIN_TYPING_FIT_HEIGHT, 0]);
+    });
+
+    it('stop cancels the measure that was waiting for the next frame', () => {
+      const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockReturnValue(undefined);
+      start();
+      window.dispatchEvent(new Event('resize'));
+      expect(frames).toHaveLength(1);
+      watch?.stop();
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    it('measures nothing in a document without a window', () => {
+      const apply = vi.fn();
+      const detached = document.implementation.createHTMLDocument();
+      const idle = watchAvailableHeight(detached, detached.body, apply);
+      idle.remeasure();
+      idle.stop();
+      expect(apply).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('belowVisibleArea', () => {

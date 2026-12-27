@@ -304,6 +304,40 @@ describe('LiveTyper', () => {
     typer.key('BACKSPACE');
     expect(typer.pending).toBe(3);
   });
+
+  it('discardKeys drops only the waiting keys it names and keeps the text and the other keys', async () => {
+    typer.key('BACKSPACE');
+    typer.key('BACKSPACE');
+    typer.edit({ erase: 0, insert: 'a' });
+    typer.key('ENTER');
+    typer.discardKeys(['BACKSPACE']);
+    // O que já saiu termina sozinho.
+    expect(sent()).toEqual(['key:BACKSPACE']);
+    await answer();
+    expect(sent()).toEqual(['text:a']);
+    await answer();
+    expect(sent()).toEqual(['key:ENTER']);
+  });
+
+  it('clear in the middle of an edit stops the erasing and the text that was left', async () => {
+    typer.edit({ erase: 2, insert: 'a' });
+    typer.clear();
+    await answer();
+    expect(sent()).toEqual([]);
+
+    typer.edit({ erase: 0, insert: 'a\nb' });
+    typer.clear();
+    await answer();
+    expect(sent()).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  it('an edit or a paste that changes nothing sends nothing', () => {
+    typer.edit({ erase: 0, insert: '' });
+    typer.paste({ erase: 0, insert: '' });
+    expect(sent()).toEqual([]);
+    expect(typer.pending).toBe(0);
+  });
 });
 
 describe('LiveTyper: discarded edits and a queue that goes on', () => {
@@ -574,6 +608,14 @@ describe('LiveTyper on a PC that understands pc.text.v2', () => {
     await answer(FAILED);
     expect(calls).toHaveLength(0);
     expect(failures).toEqual([FAILED]);
+  });
+
+  it('clear in the middle of a long erase stops the rest of it without a failure', async () => {
+    typer.edit({ erase: 200, insert: 'x' });
+    typer.clear();
+    await answer();
+    expect(calls).toHaveLength(0);
+    expect(failures).toEqual([]);
   });
 
   it('a long erase goes in blocks, one after the other', async () => {
@@ -866,6 +908,7 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
     options: {
       canPaste?: boolean;
       clipboard?: PcFailure | null;
+      edit?: PcFailure | null;
       key?: PcFailure | null;
       modifiers?: readonly PcModifier[];
     } = {},
@@ -882,7 +925,7 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
         text: () => Promise.resolve(null),
         edit: (edit: PcTextEdit) => {
           steps.push(`edit:${JSON.stringify(edit)}`);
-          return Promise.resolve(null);
+          return Promise.resolve(options.edit ?? null);
         },
         canEdit: () => true,
         canEditLines: () => true,
@@ -935,6 +978,23 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
       'key:CTRL+V',
       'edit:{"text":"!"}',
     ]);
+  });
+
+  it('an erase that failed before the paste leaves the clipboard of the PC alone', async () => {
+    const { typer, steps, failures, flush } = lab({ edit: LOST });
+    typer.paste({ erase: 2, insert: TEXT });
+    await flush();
+    expect(steps).toEqual(['edit:{"erase":2}']);
+    expect(failures).toEqual([[LOST, 'edit', false]]);
+  });
+
+  it('a paste cleared while the clipboard is written sends no paste keys and types nothing', async () => {
+    const { typer, steps, failures, flush } = lab();
+    typer.paste({ erase: 0, insert: TEXT });
+    typer.clear();
+    await flush();
+    expect(steps).toEqual(['clipboard']);
+    expect(failures).toEqual([]);
   });
 
   it('a clipboard that could not be written types the text the usual way', async () => {
