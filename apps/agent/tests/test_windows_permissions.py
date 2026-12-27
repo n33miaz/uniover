@@ -55,7 +55,8 @@ $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
 $wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
     'Get-DesktopPlan', 'Get-PresencePlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState',
     'Invoke-Native', 'Invoke-NativeLive', 'Invoke-AutomaticInstall', 'Remove-PresenceHandoff',
-    'Get-FullPath', 'Test-InsideRoot', 'Assert-InsideRoot')
+    'Get-FullPath', 'Test-InsideRoot', 'Assert-InsideRoot', 'Get-FolderAccounts',
+    'Open-PresencePipe', 'Send-PresenceHandoff')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -201,11 +202,23 @@ $text = ConvertTo-Json -InputObject $PSBoundParameters -Compress
 if ($env:UNIOVER_TEST_ENDS -eq 'throws') { throw 'broken' }
 exit [int]$env:UNIOVER_TEST_ENDS
 """
-# Stands in for `install-presence.ps1`: also reads the handoff, as the real one does.
+# Stands in for `install-presence.ps1`: also reads the handoff, as the real one does. Here both ends
+# share one process, so it also asks the installer to deliver.
 PRESENCE_STAND_IN = r"""
 param([string]$Action, [string]$Source, [string]$Uv, [string]$ApiUrl, [string]$AgentId,
     [string]$Handoff, [string]$InputsDigest, [switch]$AllowInsecure)
-$said = @{ token = [IO.File]::ReadAllText($Handoff) }
+$name = $Handoff -replace '^\\\\\.\\pipe\\', ''
+$pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $name, 'In')
+$pipe.Connect(5000)
+# The function looks in the scope of the running script: this one.
+$script:presencePipe = $presencePipe
+for ($i = 0; $i -lt 100 -and -not (Send-PresenceHandoff); $i++) { Start-Sleep -Milliseconds 20 }
+$buffer = New-Object byte[] 64
+$said = @{ token = [Text.Encoding]::ASCII.GetString($buffer, 0, $pipe.Read($buffer, 0, 64)) }
+$said.rights = @($pipe.GetAccessControl().GetAccessRules($true, $true,
+        [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value })
+$said.me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$pipe.Dispose()
 foreach ($name in $PSBoundParameters.Keys) { $said[$name] = [string]$PSBoundParameters[$name] }
 $text = ConvertTo-Json -InputObject $said -Compress
 [IO.File]::WriteAllText(($env:UNIOVER_TEST_RECORD + '.presence'), $text)
@@ -770,7 +783,9 @@ def test_one_request_also_carries_the_presence_service_and_names_it(
     assert not any(ALL_TEXTS[i] in page for i in ACCOUNT)
     sent = dict(result["presence"])
     assert sent.pop("token") == "sealed"
-    assert sent.pop("Handoff").endswith("handoff.bin")
+    # A name to read from, never a file for the elevated step to open.
+    assert re.fullmatch(r"\\\\\.\\pipe\\uniover-presence-[0-9a-f]{32}", sent.pop("Handoff"))
+    assert sorted(sent.pop("rights")) == sorted([sent.pop("me"), "S-1-5-18", "S-1-5-32-544"])
     assert sent == {"Action": "install", **PRESENCE_VALUES, "InputsDigest": PACKAGE_DIGEST}
     assert result["desktop"]["Action"] == "install"
     assert result["log"] == [PRESENCE_DONE, DESKTOP_DONE]
@@ -879,6 +894,8 @@ def test_the_token_handoff_never_outlives_the_request(results: dict[str, Any]) -
     # Without a plan nobody learns the path: the agent itself discards it.
     asked.remove("presence-refused")
     asked.remove("presence-elsewhere")
+    # A file elsewhere is only read, with the rights of the account: nothing removes it.
+    assert results["presence-elsewhere"]["presence"]["token"] == "sealed"
     assert results["presence-elsewhere"]["handoff"]
     assert "nao saiu" in results["presence-elsewhere"]["log"][-1]
     assert len(asked) >= 9
@@ -893,6 +910,6 @@ def test_the_presence_script_takes_every_value_the_request_hands_over() -> None:
     passed = re.search(r"\$name in @\((.*?)\)", _body(script, "Get-PresencePlan"))
     assert passed
     names = re.findall(r"'([^']*)'", passed[1])
-    assert {*names, "InputsDigest"} == {*PRESENCE_VALUES, "Handoff"}
+    assert {*names, "InputsDigest"} == {*PRESENCE_VALUES}
     head = (AGENT / "tools" / "install-presence.ps1").read_text("ascii").split("\n)\n")[0]
-    assert all(f"[string]${name} = ''" in head for name in (*names, "InputsDigest"))
+    assert all(f"[string]${name} = ''" in head for name in (*names, "Handoff", "InputsDigest"))

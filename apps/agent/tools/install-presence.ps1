@@ -8,7 +8,7 @@
 #     atravessar pastas, reinicio depois de falha;
 #   - %ProgramData%\UniOver\presence com ACL protegida: administradores e SYSTEM, e o servico so le (escreve so em logs);
 #   - presence.json (endereco da API e id do agente, nada secreto) e token.bin (o token de presenca ja cifrado com DPAPI
-#     de maquina pelo processo do usuario; este script so copia o blob).
+#     de maquina pelo processo do usuario; este script so copia o blob, que le num pipe daquele processo).
 #   Numa reinstalacao, o que ja existia (app, python, presence.json, token.bin) e renomeado para *.previous antes de
 #   mexer; se qualquer passo falhar, volta tudo ao lugar e o servico anterior e religado com o caminho de antes.
 # Remover: para e apaga o servico, os arquivos conhecidos dos dados e a pasta do programa (sem seguir links).
@@ -18,6 +18,7 @@
 param(
     [Parameter(Mandatory = $true)][ValidateSet('install', 'uninstall')][string]$Action,
     [string]$Source = '',
+    # O pipe em que a conta que pediu a instalacao entrega o token cifrado. Nunca um arquivo: este script alcanca o que ela nao.
     [string]$Handoff = '',
     [string]$ApiUrl = '',
     [string]$AgentId = '',
@@ -26,6 +27,7 @@ param(
     [string]$InputsDigest = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30,
+    [int]$HandoffWaitSeconds = 30,
     [switch]$AllowInsecure
 )
 
@@ -64,8 +66,6 @@ try {
     $TrustedOwners = @($AdminsSid.Value, $SystemSid.Value)
 }
 $UsersSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
-# Direitos que leem o conteudo: ler dados e os genericos de leitura e total.
-$ReadRights = 0x1 -bor 0x80000000 -bor 0x10000000
 # Direitos que mudam um arquivo ou pasta: gravar, criar dentro, apagar, trocar a ACL ou o dono (e os genericos).
 $WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
 # Numa pasta acima, so os que deixam trocar o que ja esta dentro dela (criar uma pasta nova ao lado nao troca nada).
@@ -99,6 +99,9 @@ $PreviousSuffix = '.previous'
 # Marca uma troca em andamento: se a execucao morrer no meio, a proxima sabe que o *.previous e a copia que funcionava.
 $PendingMarker = 'install.pending'
 $script:RecoveryIncomplete = $false
+# O que Read-Handoff le: o token cifrado e a conta que o entregou.
+$HandoffBytes = $null
+$Requester = ''
 # Saidas alem de 0 e 1 (as mesmas de elevated_inputs.py): os arquivos mudaram; instalado sem o ajudante confirmar.
 $InputsChangedExit = 3
 $HelperLateExit = 4
@@ -362,22 +365,37 @@ function Get-InputAncestors([string]$Path) {
     }
 }
 
+function Read-Handoff {
+    # O servidor do pipe roda com os direitos de quem pediu: so chega aqui o que essa conta le, e nada dela e apagado. Quem
+    # serve nao pode agir em nome deste processo (Anonymous); o dono do pipe e quem o criou.
+    if ($Handoff -cnotmatch '\A\\\\\.\\pipe\\(uniover-presence-[0-9a-f]{32})\z') { throw 'passagem do token fora do formato' }
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $Matches[1], [System.IO.Pipes.PipeDirection]::In,
+        [System.IO.Pipes.PipeOptions]::Asynchronous, [System.Security.Principal.TokenImpersonationLevel]::Anonymous)
+    try {
+        $pipe.Connect($HandoffWaitSeconds * 1000)
+        $script:Requester = $pipe.GetAccessControl().GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        # Um byte alem do teto mostra uma passagem grande demais. Ela e escrita de uma vez e cabe numa leitura.
+        $buffer = New-Object byte[] ($MaxTokenBytes + 1)
+        $reading = $pipe.ReadAsync($buffer, 0, $buffer.Length)
+        if (-not $reading.Wait($HandoffWaitSeconds * 1000)) { throw 'a passagem do token nao chegou' }
+        if ($reading.Result -le 0 -or $reading.Result -gt $MaxTokenBytes) { throw 'passagem do token fora do tamanho esperado' }
+        $script:HandoffBytes = [byte[]]$buffer[0..($reading.Result - 1)]
+    } finally { $pipe.Dispose() }
+}
+
 function Assert-InputsProtected {
     # O passo elevado executa o uv e copia o codigo do agente: nenhum outro usuario comum deste PC pode alterar esses
     # arquivos nem trocar uma pasta acima deles. Entre a conferencia e o uso so o proprio usuario (que pediu a
     # instalacao) ou um administrador consegue mexer. Links nao sao seguidos: o processo do usuario ja passa o caminho
     # final.
-    $requester = (Get-Acl -LiteralPath $Handoff).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    $owners = @($TrustedOwners) + @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $requester)
+    $owners = @($TrustedOwners) + @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $Requester)
     $code = Join-Path $Source 'src\uniover_agent'
-    $tops = @($code, (Join-Path $Source 'pyproject.toml'), (Join-Path $Source 'uv.lock'), $Uv, $Handoff)
+    $tops = @($code, (Join-Path $Source 'pyproject.toml'), (Join-Path $Source 'uv.lock'), $Uv)
     $items = @($tops) + @(Get-ChildItem -LiteralPath $code -Recurse -Force | ForEach-Object { $_.FullName })
     foreach ($item in $items) {
         if (Test-ReparsePoint $item) { throw "'$item' e um link" }
         if (Test-OpenToOthers $item $WriteRights $owners) { throw "'$item' pode ser alterada por outros usuarios deste PC" }
     }
-    # A passagem e DPAPI de maquina: quem le o blob decifra o token.
-    if (Test-BroadAccess $Handoff $ReadRights $owners) { throw "'$Handoff' pode ser lida por outros usuarios deste PC" }
     $seen = @{}
     foreach ($top in $tops) {
         foreach ($folder in @(Get-InputAncestors $top)) {
@@ -405,8 +423,7 @@ function Assert-InstallArguments {
         if (-not (Test-Path -LiteralPath (Join-Path $Source $file))) { throw "codigo do agente incompleto: falta $file" }
     }
     if (-not (Test-Path -LiteralPath $Uv -PathType Leaf)) { throw 'uv nao encontrado' }
-    $blob = Get-Item -LiteralPath $Handoff
-    if ($blob.Length -le 0 -or $blob.Length -gt $MaxTokenBytes) { throw 'arquivo de passagem fora do tamanho esperado' }
+    Read-Handoff
     Assert-InputsProtected
 }
 
@@ -748,9 +765,7 @@ function Install-Data {
     $config = [ordered]@{ api_url = $ApiUrl; agent_id = $AgentId; allow_insecure = [bool]$AllowInsecure }
     $json = ConvertTo-Json -InputObject $config -Compress
     Write-NewFile (Join-Path $DataRoot 'presence.json') ((New-Object System.Text.UTF8Encoding($false)).GetBytes($json))
-    Write-NewFile (Join-Path $DataRoot 'token.bin') ([IO.File]::ReadAllBytes($Handoff))
-    # Ja lida (e conferida como arquivo comum por Assert-InputsProtected): a passagem nao fica orfa no %TEMP%.
-    Remove-DataFile $Handoff
+    Write-NewFile (Join-Path $DataRoot 'token.bin') $HandoffBytes
     Write-Log 'configuracao e token gravados'
 }
 

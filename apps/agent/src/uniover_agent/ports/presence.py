@@ -82,8 +82,8 @@ class HandoffSealer(Protocol):
 
 
 class HandoffStore(Protocol):
-    """O arquivo de passagem do token cifrado: criado numa pasta nova, só do usuário, e apagado logo
-    depois do passo elevado, deu certo ou não. O passo elevado recebe só o caminho."""
+    """A passagem do token cifrado: criada só para o usuário e desfeita por ele logo depois do passo
+    elevado, deu certo ou não. O passo elevado recebe só o nome do pipe, nunca um arquivo."""
 
     def write(self, blob: bytes) -> Path: ...
 

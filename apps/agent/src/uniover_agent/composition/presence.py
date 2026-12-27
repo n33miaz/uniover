@@ -33,6 +33,7 @@ from uniover_agent.adapters.presence_files import (
     load_config,
     read_token,
 )
+from uniover_agent.adapters.presence_pipe import PipeHandoffStore
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.transport_ws import WebSocketTransport, build_presence_url
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
@@ -288,7 +289,7 @@ async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
         step=step,
         api=api,
         sealer=sealer or DpapiSealer(),
-        handoff=handoff or TempHandoffStore(),
+        handoff=handoff or PipeHandoffStore(),
         elevator=seen,
     )
     return _report_install(outcome, seen)

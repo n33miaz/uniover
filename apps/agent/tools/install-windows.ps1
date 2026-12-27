@@ -1960,7 +1960,13 @@ exit $failed
         return 'Sem a permissao de administrador, o PC pode suspender e perder o Wi-Fi; rode de novo e aceite o aviso do Windows.'
     }
     $ended = $true
-    if ($Desktop) { try { $ended = $process.WaitForExit($AdministratorWaitSeconds * 1000) } catch { $ended = $false } }
+    if ($Desktop) {
+        try {
+            $left = $AdministratorWaitSeconds * 1000
+            while ($left -gt 0 -and -not (Send-PresenceHandoff) -and -not $process.WaitForExit(250)) { $left -= 250 }
+            $ended = $process.WaitForExit($left)
+        } catch { $ended = $false }
+    }
     if (-not $ended) {
         $script:adminPending = $true
         Write-InstallLog "O passo de administrador nao terminou em $AdministratorWaitSeconds s e segue sozinho; o resultado dele nao foi visto."
@@ -2026,16 +2032,52 @@ function Get-DesktopPlan([string]$Uv) {
     return ''
 }
 
+function Open-PresencePipe([byte[]]$Blob) {
+    # O token cifrado chega ao passo de administrador por um pipe so desta conta, dos administradores e do SYSTEM. Um caminho
+    # deixaria aquele passo abrir um arquivo que esta conta nao alcanca; na linha de comando, o conteudo poderia ficar num
+    # registro do Windows que outras contas leem. (O mesmo de presence_pipe.py.)
+    $name = 'uniover-presence-' + [Guid]::NewGuid().ToString('N')
+    $security = New-Object System.IO.Pipes.PipeSecurity
+    foreach ($account in Get-FolderAccounts) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($account)
+        $security.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($sid, 'FullControl', 'Allow')))
+    }
+    # No PowerShell 7 a ACL so entra por esta outra classe.
+    $server = if ('System.IO.Pipes.NamedPipeServerStreamAcl' -as [type]) {
+        [System.IO.Pipes.NamedPipeServerStreamAcl]::Create($name, 'Out', 1, 'Byte', 'Asynchronous', 0, $Blob.Length, $security)
+    } else {
+        New-Object System.IO.Pipes.NamedPipeServerStream($name, 'Out', 1, 'Byte', 'Asynchronous', 0, $Blob.Length, $security)
+    }
+    $script:presencePipe = @{ Server = $server; Blob = $Blob; Sent = $false; Wait = $server.BeginWaitForConnection($null, $null) }
+    return '\\.\pipe\' + $name
+}
+
+function Send-PresenceHandoff {
+    # Entrega o token assim que o passo de administrador se conecta. Verdadeiro quando nao ha mais nada a entregar.
+    $pipe = $script:presencePipe
+    if (-not $pipe -or $pipe.Sent) { return $true }
+    if (-not $pipe.Wait.IsCompleted) { return $false }
+    $pipe.Sent = $true
+    try {
+        $pipe.Server.EndWaitForConnection($pipe.Wait)
+        $pipe.Server.Write($pipe.Blob, 0, $pipe.Blob.Length)
+    }
+    catch { Write-InstallLog ('A passagem do token de presenca falhou: ' + $_.Exception.GetBaseException().GetType().Name) }
+    return $true
+}
+
 function Get-PresencePlan([string]$Uv) {
     # O mesmo de Get-DesktopPlan para o servico de presenca. O token dele nao vem na resposta: o agente o deixa ja cifrado
-    # num arquivo que so esta conta, os administradores e o SYSTEM leem, e so o caminho chega aqui. Quem chama o apaga.
+    # num arquivo que so esta conta, os administradores e o SYSTEM leem, e so o caminho chega aqui. Lido com os direitos desta
+    # conta, ele segue pelo pipe; quem chama apaga o arquivo.
     $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev uniover-agent presence plan }
     if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-PRESENCE=([A-Za-z0-9+/]+={0,2})\r?$') {
         try {
             $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
             $script:presenceHandoff = [string]$plan.Handoff
             $step = $script:releaseInputs + @{ Action = 'install'; Script = (Join-Path $source 'tools\install-presence.ps1') }
-            foreach ($name in @('Source', 'Uv', 'ApiUrl', 'AgentId', 'Handoff')) { $step[$name] = [string]$plan.$name }
+            foreach ($name in @('Source', 'Uv', 'ApiUrl', 'AgentId')) { $step[$name] = [string]$plan.$name }
+            $step.Handoff = Open-PresencePipe ([System.IO.File]::ReadAllBytes($script:presenceHandoff))
             if ($plan.PSObject.Properties['AllowInsecure']) { $step.AllowInsecure = $true }
             return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $step -Compress)))
         }
@@ -2047,7 +2089,8 @@ function Get-PresencePlan([string]$Uv) {
 }
 
 function Remove-PresenceHandoff {
-    # O token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o arquivo e a pasta dele saem aqui.
+    # O token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o pipe, o arquivo e a pasta dele saem aqui.
+    if ($script:presencePipe) { $script:presencePipe.Server.Dispose(); $script:presencePipe = $null }
     if (-not $script:presenceHandoff) { return }
     try {
         $file = Assert-InsideRoot $script:presenceHandoff ([System.IO.Path]::GetTempPath())
@@ -2278,7 +2321,7 @@ function Invoke-AutomaticInstall {
 
     # 1b. O unico pedido de administrador (UAC): os ajustes do Windows e os servicos. A pagina mostra antes
     # exatamente o que vai nele. Recusado ou com erro, a instalacao segue e nao pergunta de novo.
-    $script:desktopLine = $script:presenceLine = $script:presenceHandoff = $desktop = $presenceStep = ''
+    $script:desktopLine = $script:presenceLine = $script:presenceHandoff = $script:presencePipe = $desktop = $presenceStep = ''
     try {
         if (@($grants | Where-Object { $serviceGrants -ccontains $_.Id })) { Show-Step 'phone' 'Celular ligado. Preparando o pedido de permiss&atilde;o do Windows.' }
         if ($grants.Id -ccontains 'secure-desktop-service') { $desktop = Get-DesktopPlan $uv }
