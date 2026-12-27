@@ -337,13 +337,16 @@ test.describe('opened to replace the old web app on Android', () => {
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`removes, then installs, with no app file, ${colorScheme}`, async ({ page }) => {
+    test(`updates in place, or installs once it is gone, ${colorScheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.setViewportSize({ width: 360, height: 740 });
       await settle(page);
-      await expect(page.locator('.steps').getByRole('listitem').first()).toContainText(
-        'Desinstale o UniOver antigo',
-      );
+      // The old app is never removed on Android: that would sign the person out (ADR 0052).
+      await expect(page.locator('.steps').getByRole('listitem')).toContainText([
+        'Abra o UniOver pelo ícone',
+        'Toque em OK',
+      ]);
+      await expect(page.locator('.steps')).toContainText('Nunca toque em Desinstalar');
       await expect(install(page)).toHaveCount(0);
       await expect(page.locator('a[href*=".apk"], a[download], details')).toHaveCount(0);
       await expectNoA11yViolations(page);
@@ -351,6 +354,9 @@ test.describe('opened to replace the old web app on Android', () => {
 
       await offerInstall(page);
       await expect(install(page)).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.steps').getByRole('listitem')).toContainText([
+        'Instale o UniOver novo',
+      ]);
       await expectNoA11yViolations(page);
       expect(await smallTargets(page)).toEqual([]);
       if (SHOTS) await screenshot(page, `${SHOTS}/reinstall-ready-${colorScheme}.png`);
