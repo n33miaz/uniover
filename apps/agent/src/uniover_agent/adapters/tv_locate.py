@@ -218,6 +218,14 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
                 addresses.append(item.address)
         return addresses[:MAX_SSDP_INTERFACES]
 
+    async def local_only(found: list[str]) -> list[str]:
+        # An announcement can carry any address: only the networks this PC searches count.
+        if not found:
+            return []
+        cards = await asyncio.to_thread(local_interfaces)
+        targets = await asyncio.to_thread(targets_of, cards)
+        return [host for host in found if on_searched_network(host, targets, cards or [])]
+
     async def ssdp() -> list[str]:
         addresses = await asyncio.to_thread(ssdp_interfaces)
         # Uma placa que falha não descarta as respostas das outras.
@@ -225,7 +233,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
             *(ssdp_search(kind, address) for address in addresses), return_exceptions=True
         )
         found = [host for reply in replies if isinstance(reply, list) for host in reply]
-        return list(dict.fromkeys(found))
+        return await local_only(list(dict.fromkeys(found)))
 
     async def answers(host: str) -> bool:
         # Recusar a conexão também é resposta: a TV está no endereço, só o serviço caiu.
@@ -233,11 +241,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
         return state is not PortState.SILENT
 
     async def mdns() -> list[str]:
-        # O anúncio pode trazer qualquer endereço: só vale o de uma rede que este PC procura.
-        announced = await discover_android_tvs()
-        cards = await asyncio.to_thread(local_interfaces)
-        targets = await asyncio.to_thread(targets_of, cards)
-        return [tv.host for tv in announced if on_searched_network(tv.host, targets, cards or [])]
+        return await local_only([tv.host for tv in await discover_android_tvs()])
 
     async def identify(host: str) -> TvIdentity | None:
         return await identify_tv(kind, host)
@@ -280,6 +284,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
         hosts=hosts,
         probe=probe,
         identify=identify,
+        local_only=local_only,
         authenticate=authenticate if kind == "android" else None,
         mdns=mdns if kind == "android" else None,
         answers=answers,
