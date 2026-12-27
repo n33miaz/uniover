@@ -30,7 +30,6 @@ import { Step, errorText } from './tv-edit-sheet-errors';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { TvPermissionSheet } from '../../core/tv-permission/tv-permission-sheet';
 import {
-  NearbyTv,
   SystemApi,
   TvAppOption,
   TvCleanupReportItem,
@@ -38,42 +37,18 @@ import {
   TvFocusCatalog,
   TvItem,
 } from './system-api';
+import {
+  CatalogRow,
+  FOCUS_CATALOG_CAPABILITY,
+  FOCUS_CLOSES_CAPABILITY,
+  LEGACY_DEFAULT_TV_NAME,
+  MAINTENANCE_CAPABILITY,
+  NAME_MAX,
+  NearbyRow,
+  editableNickname,
+  sameSet,
+} from './tv-edit-sheet-model';
 import { isOwnTv } from './tv-ownership';
-
-/** Tamanho máximo do nome da TV, o mesmo da API. */
-const NAME_MAX = 60;
-const LEGACY_DEFAULT_TV_NAME = 'TV';
-
-function editableNickname(tv: TvItem | null): string {
-  if (!tv) return '';
-  if (tv.nickname !== undefined) return tv.nickname ?? '';
-  return tv.name === LEGACY_DEFAULT_TV_NAME ? '' : tv.name;
-}
-/** Anunciada pelo agente que fecha os outros apps no Modo Foco; sem ela o campo nem é enviado. */
-const FOCUS_CLOSES_CAPABILITY = 'tv.focus-closes-background.v1';
-/** Anunciada pelo agente que aceita o catálogo de apps do Modo Foco; sem ela a lista nem aparece. */
-const FOCUS_CATALOG_CAPABILITY = 'tv.focus-catalog.v1';
-
-/** Um app da lista do catálogo do Modo Foco: ligado, ele liga o Modo Foco sozinho quando está tocando. */
-interface CatalogRow {
-  readonly package: string;
-  readonly label: string;
-  readonly on: boolean;
-}
-/** Anunciada pelo agente que faz a manutenção automática por conta própria (a Samsung, sem ADB). */
-const MAINTENANCE_CAPABILITY = 'tv.maintenance.v1';
-
-/** Uma TV que um computador achou na rede dele, com o computador que a achou. */
-interface NearbyRow {
-  readonly key: string;
-  readonly slug: string;
-  readonly computerName: string;
-  readonly tv: NearbyTv;
-}
-
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((item) => b.includes(item));
-}
 
 /**
  * Folha que cria ou edita uma TV (só do administrador): o nome, o computador que a controla e quem a usa. Sobe de baixo,
