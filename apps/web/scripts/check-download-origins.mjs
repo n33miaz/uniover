@@ -8,7 +8,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HOST = /github/i;
 const REPOSITORY = /github\.com\/[\w.-]+\/[\w.-]+/g;
 const CONNECTOR = 'conectar/conectar-uniover.cmd';
-const CREDITS = ['credits/credits.data.ts', 'illustrations/illustration-map.ts'];
+const CREDITS = [
+  'credits/credits.data.ts',
+  'illustrations/illustration-map.ts',
+  'illustrations/open-art-illustrations.ts',
+];
 
 /** The repositories the credits link to: the build mixes their files into scripts with other names. */
 export async function creditedWorks() {
