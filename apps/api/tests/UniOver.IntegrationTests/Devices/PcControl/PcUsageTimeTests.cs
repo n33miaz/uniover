@@ -217,7 +217,11 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
         TestDatabase database;
         Guid person;
         Guid session;
-        await using (var app = await PcSharingApp.StartAsync(postgres))
+
+        // Other services wait for one minute: with an interval of its own, the wait of the writer is told apart from theirs.
+        var interval = TimeSpan.FromSeconds(59);
+        await using (var app = await PcSharingApp.StartAsync(
+            postgres, new Dictionary<string, string?> { ["Modules:Devices:PcUsageTime:SaveSeconds"] = "59" }))
         {
             database = app.App.Database;
             await using var alice = await app.OwnerAsync("Alice");
@@ -226,14 +230,20 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
             await PassAsync(app, alice.Agent, TimeSpan.FromMinutes(1));
             await ReportAsync(app, session, 30, alice.Bearer);
             (await RowsAsync(database)).Should().BeEmpty("the report of the app does not touch the database");
+            await WriterWaitsAsync(1);
             await PassAsync(app, alice.Agent, TimeSpan.FromMinutes(1));
             await TransportApp.WaitUntilAsync(async () => (await RowsAsync(database)).Count == 1, "the first writing");
             await ReportAsync(app, session, 70, alice.Bearer);
+            await WriterWaitsAsync(2);
             await PassAsync(app, alice.Agent, TimeSpan.FromMinutes(1));
             await TransportApp.WaitUntilAsync(async () => (await RowsAsync(database)).Any(r => r.Actions == 70), "the second writing");
             (await RowsAsync(database)).Should().ContainSingle().Which.Id.Should().Be(session);
 
             await app.RunAsync(alice.Agent, "key", new { key = "ENTER" }, alice.Bearer);
+
+            // The delay of the writer counts from when it wakes: the clock only moves after that.
+            Task WriterWaitsAsync(int times) => TransportApp.WaitUntilAsync(
+                () => app.App.Time.CreatedTimers.Count(t => t.Due == interval) >= times, $"the wait {times} of the writer");
         }
 
         var rows = await RowsAsync(database);
