@@ -19,7 +19,7 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
 import { PcStore } from '../data/pc-store';
 import { AccountScope } from '../../../core/session/account-scope';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
-import type { PcFailure, PcFailureKind } from '../data/pc-failure';
+import type { PcFailure } from '../data/pc-failure';
 import { PcPowerSchedules } from '../data/pc-power-schedule';
 import {
   MAX_POWER_DELAY_SECONDS,
@@ -37,21 +37,13 @@ import {
   powerActions,
   powerSheets,
 } from './power-page-actions';
+import { outcomeText, scheduleFailure } from './power.page-messages';
 
 /** Quanto tempo o botão de cancelar a contagem fica à vista (a contagem do PC é menor que isto). */
 const CANCEL_WINDOW_MS = 5 * 60_000;
 
 /** De quanto em quanto tempo a linha do agendamento relê o que espera no PC e renova o tempo que falta (como a da TV). */
 const SCHEDULE_POLL_MS = 15_000;
-
-/** As falhas em que o pedido pode ter chegado ao PC: a tela não afirma nem que agendou, nem que não. */
-const UNCERTAIN: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
-  'network',
-  'offline',
-  'reconnecting',
-  'timeout',
-  'unknown',
-]);
 
 /**
  * Energia do PC, na mesma janela da TV (`PowerWindow`): "Desligar" em destaque, "Agendar desligamento" (só para um PC que
@@ -337,7 +329,7 @@ export class PcPowerWindow {
         this.message.set(
           outcome.outcome === 'lost'
             ? $localize`:@@pc.power.schedule-lost:O PC passou da hora suspenso ou com o agente parado. Ele não vai desligar.`
-            : this.outcomeText(outcome),
+            : outcomeText(outcome),
         );
       });
     });
@@ -345,24 +337,7 @@ export class PcPowerWindow {
 
   private countdownEnded(running: PcCountdown, outcome: PcPowerOutcome): void {
     this.held.end(running);
-    this.message.set(this.outcomeText(outcome));
-  }
-
-  private outcomeText(outcome: PcPowerOutcome): string {
-    const restart = outcome.action === 'RESTART';
-    if (outcome.outcome === 'cancelled') {
-      return restart
-        ? $localize`:@@pc.power.restart-cancelled-on-pc:O reinício foi cancelado na tela do PC.`
-        : $localize`:@@pc.power.shutdown-cancelled-on-pc:O desligamento foi cancelado na tela do PC.`;
-    }
-    if (outcome.outcome === 'refused') {
-      return restart
-        ? $localize`:@@pc.power.restart-refused:O Windows recusou reiniciar. O PC segue ligado.`
-        : $localize`:@@pc.power.shutdown-refused:O Windows recusou desligar. O PC segue ligado.`;
-    }
-    return restart
-      ? $localize`:@@pc.power.restart-lost:O agente do PC reiniciou no meio da contagem. O PC não vai reiniciar.`
-      : $localize`:@@pc.power.shutdown-lost:O agente do PC reiniciou no meio da contagem. O PC não vai desligar.`;
+    this.message.set(outcomeText(outcome));
   }
 
   /**
@@ -525,11 +500,4 @@ export class PcPowerWindow {
       expiresAt: Date.now() + CANCEL_WINDOW_MS,
     });
   }
-}
-
-function scheduleFailure({ kind, message }: PcFailure): string {
-  if (kind === 'cancelled' || kind === 'countdown-gone') return message;
-  return UNCERTAIN.has(kind)
-    ? $localize`:@@pc.power.schedule-uncertain:${message}:reason: Não deu para confirmar o agendamento: vale o que aparecer aqui.`
-    : $localize`:@@pc.power.schedule-unchanged:${message}:reason: Nada mudou no agendamento.`;
 }
