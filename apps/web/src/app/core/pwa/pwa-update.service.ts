@@ -2,14 +2,13 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { registerServiceWorker } from './register-sw';
-import { withScopeSlash } from './scope-location.strategy';
 import { askWorkerForOtherWindows } from './ask-worker-windows';
 import { askWorkerServesShell } from './ask-worker-shell';
 import { serverHasNewerPage } from './page-freshness';
 import { PageLeaving } from './page-leaving';
+import { type HeldDestination, holdDestination, planReload } from './reload-destination';
 import {
   type UpdateConfirmation,
-  differsOnlyInFragment,
   guardLeftMs,
   readStamp,
   removeKey,
@@ -22,7 +21,6 @@ import {
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
   FIRST_CONTENT_WATCHDOG_MS,
-  HELD_NAVIGATION_RESUME_MS,
   LAST_RELOAD_KEY,
   PWA_ENABLED,
   SHOW_UPDATE_NOTICE,
@@ -131,10 +129,8 @@ export class PwaUpdateService {
   /** Os scripts de módulo que estavam no HTML ao abrir: a casca. Os que entram depois não dizem nada sobre ela. */
   private readonly bootScripts: readonly string[];
   private readonly router = inject(Router);
-  /** Para onde a recarga vai quando a recuperação nasceu de uma navegação que falhou (senão, recarrega onde está). */
-  private resumeUrl: string | undefined;
-  /** Quando o destino acima foi guardado (vale por `HELD_NAVIGATION_RESUME_MS`). */
-  private resumeAt = 0;
+  /** O destino de uma navegação que falhou, para a próxima recarga (senão, recarrega onde está). */
+  private held: HeldDestination | undefined;
   private readonly watchedWorkers = new WeakSet<ServiceWorker>();
   private readonly bootRefreshing = signal(false);
 
@@ -497,7 +493,7 @@ export class PwaUpdateService {
    */
   onNavigated(): void {
     this.pageLeaving?.cancelGrace();
-    this.resumeUrl = undefined;
+    this.held = undefined;
     this.missedInSwap = undefined;
     this.navigationBlocked.set(false);
     this.navigationHeld.set(false);
@@ -546,11 +542,9 @@ export class PwaUpdateService {
     return true;
   }
 
-  /** Guarda para onde a próxima recarga vai. Só caminhos do próprio app: nada de `//host` nem de esquema. */
+  /** Um alvo que não serve de destino deixa o que já estava guardado. */
   private rememberTarget(target: string | undefined): void {
-    if (!target?.startsWith('/') || target.startsWith('//')) return;
-    this.resumeUrl = withScopeSlash(target);
-    this.resumeAt = Date.now();
+    this.held = holdDestination(target, Date.now()) ?? this.held;
   }
 
   /**
@@ -998,17 +992,14 @@ export class PwaUpdateService {
       writeStamp(win, UPDATE_REFRESHING_KEY);
       writeStamp(win, LAST_RELOAD_KEY);
       const current = `${location.pathname}${location.search}${location.hash}`;
-      const resume =
-        Date.now() - this.resumeAt <= HELD_NAVIGATION_RESUME_MS ? this.resumeUrl : undefined;
-      const target = resume ?? withScopeSlash(current);
-      // Sem destino guardado (ou guardado há tempo demais), recarrega o endereço atual; se ele for a raiz de um módulo sem a
-      // barra final, vai para a forma com barra, que fica dentro do escopo do app instalado.
-      if (differsOnlyInFragment(current, target)) {
-        // Atribuir um endereço com fragmento sobre a mesma página só rola até ele: nada carrega.
-        if (target !== current) win.history.replaceState(win.history.state, '', target);
+      const plan = planReload(current, this.held, Date.now());
+      if (plan.how === 'assign') location.assign(plan.url);
+      else {
+        if (plan.replace !== undefined) {
+          win.history.replaceState(win.history.state, '', plan.replace);
+        }
         location.reload();
-      } else if (resume || target !== current) location.assign(target);
-      else location.reload();
+      }
     } catch {
       // Só mostra erro se o recarregamento em si falhou; senão o toque sempre termina numa página nova.
       if (this.win) removeKey(this.win, UPDATE_REFRESHING_KEY);
