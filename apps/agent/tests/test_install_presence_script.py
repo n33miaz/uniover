@@ -1072,7 +1072,9 @@ if (Test-Path -LiteralPath $written) {
     Write-Output ('CALL token:' + [IO.File]::ReadAllText($written))
 }
 $seen = Get-Variable Requester -ValueOnly -ErrorAction SilentlyContinue
-Write-Output ('CALL requester:' + ($seen -eq $TrustedOwners[-1]))
+# Both ends run with this token: its default owner is the user, or Administrators when elevated.
+$owner = [Security.Principal.WindowsIdentity]::GetCurrent().Owner.Value
+Write-Output ('CALL requester:' + ($seen -eq $owner))
 Write-Output "RESULT $result"
 """
 
