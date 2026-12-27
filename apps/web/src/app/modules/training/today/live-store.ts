@@ -15,6 +15,7 @@ import { coalesced, quiet } from './coalesce';
 import { ExerciseHistory } from './exercise-history';
 import { type LiveFocus, type LivePlan, buildLivePlan, extraKey } from './live-plan';
 import { LiveRecordState, type RecordLine, recordLines, toProgress } from './live-record-state';
+import { canSwapEntry, choiceIsOver, closesExercise, isInPlan } from './live-store-rules';
 import { type FocusInfo, type SetCardDefaults, setCardDefaults } from './set-card-defaults';
 import { type SetFields, toRepositoryDraft } from './set-draft';
 import { SwapStore } from './swap-store';
@@ -234,28 +235,9 @@ export class LiveStore {
     void this.recordState.loadFlags();
   }
 
-  /**
-   * A série em foco, ao ser gravada, fecha o exercício? Só a última série da meta fecha; numa supersérie o exercício só
-   * fecha quando a rodada do par inteiro fecha (os outros do grupo já cumpriram a meta, ou foram pulados).
-   */
+  /** A série em foco, ao ser gravada, fecha o exercício? */
   closesExercise(focus: LiveFocus | null = this.focus()): boolean {
-    if (focus === null || focus.itemId === null || focus.targetSets === null || focus.extra) {
-      return false;
-    }
-    if (focus.setNumber < focus.targetSets) return false;
-    if (focus.supersetGroup === null) return true;
-    const entries = this.plan().entries;
-    return (this.routine()?.items ?? [])
-      .filter((item) => item.supersetGroup === focus.supersetGroup && item.id !== focus.itemId)
-      .every((item) => {
-        const entry = entries.find((candidate) => candidate.itemId === item.id);
-        return (
-          entry === undefined ||
-          entry.skipped ||
-          entry.finished ||
-          entry.doneSets >= item.targetSets
-        );
-      });
+    return closesExercise(focus, this.plan().entries, this.routine()?.items ?? []);
   }
 
   /** Conclui a série: grava no aparelho, olha o recorde e só então inicia o descanso. */
@@ -450,14 +432,7 @@ export class LiveStore {
    */
   canSwapEntry(key: string): boolean {
     const entry = this.plan().entries.find((candidate) => candidate.key === key);
-    return (
-      entry != null &&
-      entry.itemId !== null &&
-      !entry.finished &&
-      !entry.skipped &&
-      (entry.targetSets === null || entry.doneSets < entry.targetSets) &&
-      (!entry.swapped || !this.sets().some((set) => set.exerciseId === entry.exerciseId))
-    );
+    return canSwapEntry(entry, this.sets());
   }
 
   async swapCurrent(exercise: LocalExercise): Promise<SwapOutcome> {
@@ -485,11 +460,7 @@ export class LiveStore {
       return 'restored';
     }
 
-    const taken = this.plan().entries.some(
-      (candidate) =>
-        candidate.key !== key &&
-        (candidate.planExerciseId === exercise.id || candidate.exerciseId === exercise.id),
-    );
+    const taken = isInPlan(this.plan().entries, key, exercise.id);
     if (taken || exercise.id === entry.exerciseId) return 'in-routine';
 
     this.remember(exercise);
@@ -564,18 +535,8 @@ export class LiveStore {
   }
 
   private afterSet(): void {
-    // Uma linha escolhida segue em foco até as séries dela acabarem; depois a tela volta ao plano.
     const chosen = this.chosen();
-    if (chosen === null) return;
-    const entry = this.plan().entries.find((candidate) => candidate.key === chosen);
-    // Na supersérie o foco segue o par (a outra metade da rodada), então a escolha só vale para a primeira série.
-    const inSuperset = (this.focus()?.supersetGroup ?? null) !== null;
-    if (
-      inSuperset ||
-      (entry?.itemId != null && entry.targetSets !== null && entry.doneSets >= entry.targetSets)
-    ) {
-      this.chosen.set(null);
-    }
+    if (chosen !== null && choiceIsOver(this.plan(), chosen)) this.chosen.set(null);
   }
 
   private failureText(status: string): string {
