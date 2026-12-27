@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -29,9 +30,9 @@ import java.util.function.LongSupplier;
 /** The units of the last search and the ones this phone connected, by opaque ids. Every failure is a {@link TvError}. */
 final class ClimateUnits implements AutoCloseable {
 
-    /** One search, and one delivery of the Wi-Fi of the home, at a time. No id looks like these. */
-    private static final String SEARCH = "search";
-    private static final String WIFI = "wifi";
+    /** One search, and one delivery of the Wi-Fi of the home, at a time. No id of the page equals these. */
+    private static final Object SEARCH = new Object();
+    private static final Object WIFI = new Object();
 
     /** A unit of a search. Its address means nothing in another network. */
     private record Seen(String name, String identity, InetAddress address, LocalNetwork network, long at) {}
@@ -50,7 +51,7 @@ final class ClimateUnits implements AutoCloseable {
     private final SlidingLimit attempts;
     private final Map<String, Seen> seen = new ConcurrentHashMap<>();
     /** What is being done now: a second request for the same thing is refused, never kept for later. */
-    private final Set<String> busy = ConcurrentHashMap.newKeySet();
+    private final Set<Object> busy = ConcurrentHashMap.newKeySet();
     private final ExecutorService pool = Executors.newCachedThreadPool(work -> {
         Thread thread = new Thread(work, "climate");
         thread.setDaemon(true);
@@ -132,11 +133,15 @@ final class ClimateUnits implements AutoCloseable {
             }
             attempt();
             PairedTv made = family.connect(found.address());
-            PairedTv known = withIdentity(family.identity(made));
-            String id = known == null ? UUID.randomUUID().toString() : known.id();
-            PairedTv unit = new PairedTv(id, made.family(), TvSessions.cleanName(made.name()), made.address(), made.mac(), made.data());
-            units.put(unit);
-            return unit;
+            // Two searches give two ids to one unit, and both may be connecting: the second one finds what the first kept.
+            synchronized (units) {
+                PairedTv known = withIdentity(family.identity(made));
+                String id = known == null ? UUID.randomUUID().toString() : known.id();
+                String name = TvSessions.cleanName(made.name());
+                PairedTv unit = new PairedTv(id, made.family(), name, made.address(), made.mac(), made.data());
+                units.put(unit);
+                return unit;
+            }
         });
     }
 
@@ -244,8 +249,8 @@ final class ClimateUnits implements AutoCloseable {
         return now;
     }
 
-    private <T> CompletableFuture<T> alone(String what, Callable<T> work) {
-        String key = String.valueOf(what);
+    private <T> CompletableFuture<T> alone(Object what, Callable<T> work) {
+        Object key = Objects.requireNonNullElse(what, "");
         if (!busy.add(key)) {
             return CompletableFuture.failedFuture(new TvError(TvError.BUSY));
         }

@@ -26,7 +26,7 @@ public class GreeCipherTest {
         JSONObject sealed = GreeCipher.ECB.seal(scan(), GreeCipher.ECB.shared);
         assertEquals(ECB_PACK, sealed.getString("pack"));
         assertFalse(sealed.has("tag"));
-        assertEquals("scan", GreeCipher.open(sealed, GreeCipher.ECB.shared).getString("t"));
+        assertEquals("scan", GreeCipher.ECB.open(sealed, GreeCipher.ECB.shared).getString("t"));
     }
 
     @Test
@@ -34,17 +34,23 @@ public class GreeCipherTest {
         JSONObject sealed = GreeCipher.GCM.seal(scan(), GreeCipher.GCM.shared);
         assertEquals(GCM_PACK, sealed.getString("pack"));
         assertEquals(GCM_TAG, sealed.getString("tag"));
-        assertEquals("scan", GreeCipher.open(sealed, GreeCipher.GCM.shared).getString("t"));
+        assertEquals("scan", GreeCipher.GCM.open(sealed, GreeCipher.GCM.shared).getString("t"));
     }
 
     @Test
     public void whatDoesNotOpenIsNothing() throws Exception {
         for (GreeCipher cipher : GreeCipher.values()) {
-            assertNull(GreeCipher.open(cipher.seal(scan(), cipher.shared), FakeGree.KEY));
+            assertNull(cipher.open(cipher.seal(scan(), cipher.shared), FakeGree.KEY));
         }
-        assertNull(GreeCipher.open(new JSONObject(), FakeGree.KEY));
-        assertNull(GreeCipher.open(new JSONObject().put("pack", "*"), FakeGree.KEY));
-        assertNull(GreeCipher.open(new JSONObject().put("pack", "AAAA"), FakeGree.KEY));
-        assertNull(GreeCipher.open(new JSONObject().put("pack", GCM_PACK).put("tag", "AAAA"), GreeCipher.GCM.shared));
+        assertNull(GreeCipher.ECB.open(new JSONObject(), FakeGree.KEY));
+        assertNull(GreeCipher.ECB.open(new JSONObject().put("pack", "*"), FakeGree.KEY));
+        assertNull(GreeCipher.ECB.open(new JSONObject().put("pack", "AAAA"), FakeGree.KEY));
+        assertNull(GreeCipher.GCM.open(new JSONObject().put("pack", GCM_PACK).put("tag", "AAAA"), GreeCipher.GCM.shared));
+    }
+
+    @Test
+    public void oneEncryptionDoesNotOpenAMessageOfTheOther() throws Exception {
+        assertNull(GreeCipher.GCM.open(GreeCipher.ECB.seal(scan(), FakeGree.KEY), FakeGree.KEY));
+        assertNull(GreeCipher.ECB.open(GreeCipher.GCM.seal(scan(), FakeGree.KEY), FakeGree.KEY));
     }
 }

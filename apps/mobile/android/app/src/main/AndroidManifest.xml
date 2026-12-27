@@ -87,6 +87,8 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The TV remote: which network this is, its size, and when it changes. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The air conditioner: asks Android for the network of a unit that is not on the Wi-Fi yet. Nothing is asked at run time. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- The TV remote: the answers of a search for TVs arrive by multicast. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 

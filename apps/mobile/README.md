@@ -239,7 +239,8 @@ phone, with no app and no account of the maker. No screen of the site uses it ye
 
 - **Which devices.** The same rule as the TV remote: another device of the private network, never the gateway. An answer from
   another address is ignored.
-- **Search.** One broadcast. A unit this phone connected comes with its id of `list` when it answers with its key.
+- **Search.** One broadcast, only in a private network. A unit this phone connected comes with its id of `list` when it answers
+  with its key.
 - **Encryption.** AES-ECB, and AES-GCM in newer units. Connecting tries both and keeps the one that the unit answers.
 - **A command goes once.** `apply` reads the unit, sends the whole state and reads it back. Without an answer it is `uncertain`,
   and nothing sends it again. A unit that does not answer the first reading gets no command; it is searched for once, because
@@ -252,6 +253,8 @@ The person puts the unit in connection mode. `sendWifi` asks Android for the net
 person, and the app sends the unit the name and the password of the Wi-Fi of the home, once. Then the network is given back, in
 every ending, and a search finds the unit.
 
+- **The permission.** The manifest has `CHANGE_NETWORK_STATE`, which `WifiNetworkSpecifier` needs and which asks nothing at run
+  time.
 - **The gateway.** In that network the unit is the gateway. `GreeSetup` allows only that address and only in the network joined
   for this; `AddressRules` is the same.
 - **The password** goes to the unit and nowhere else: not to an answer, a server, a file or a log. The

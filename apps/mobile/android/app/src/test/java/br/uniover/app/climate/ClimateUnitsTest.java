@@ -16,11 +16,13 @@ import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
 import java.io.File;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -64,8 +66,12 @@ public class ClimateUnitsTest {
     }
 
     private ClimateUnits open() {
+        return open(new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits));
+    }
+
+    private ClimateUnits open(ClimateFamily family) {
         return new ClimateUnits(
-            new GreeFamily(network, InetAddress::isLoopbackAddress, limits),
+            family,
             new GreeSetup(network, InetAddress::isLoopbackAddress, limits),
             new PairedTvs(new File(folder.getRoot(), "climate"), vault),
             network,
@@ -166,6 +172,46 @@ public class ClimateUnitsTest {
         assertEquals(TvError.BUSY, refusal(units.search()));
         done(search);
         assertEquals(TvError.RATE_LIMITED, refusal(units.search()));
+    }
+
+    @Test
+    public void twoConnectionsOfTheSameUnitAtOnceKeepOneUnit() throws Exception {
+        GreeFamily real = new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits);
+        CyclicBarrier both = new CyclicBarrier(2);
+        // Both have the key of the unit before either one is kept.
+        ClimateFamily family = (ClimateFamily) Proxy.newProxyInstance(
+            ClimateFamily.class.getClassLoader(),
+            new Class<?>[] { ClimateFamily.class },
+            (self, method, args) -> {
+                Object result = method.invoke(real, args);
+                if (method.getName().equals("connect")) {
+                    both.await(10, TimeUnit.SECONDS);
+                }
+                return result;
+            }
+        );
+        units.close();
+        units = open(family);
+        String first = found();
+        String second = found();
+        assertNotEquals(first, second);
+        CompletableFuture<PairedTv> one = units.connect(first);
+        CompletableFuture<PairedTv> other = units.connect(second);
+        assertEquals(done(one).id(), done(other).id());
+        assertEquals(1, units.list().size());
+    }
+
+    @Test
+    public void anIdNamedAsASearchOrADeliveryIsOnlyUnknown() throws Exception {
+        now.addAndGet(limits.searchGapMs);
+        CompletableFuture<List<FoundTv>> search = units.search();
+        assertEquals(TvError.NOT_FOUND, refusal(units.connect("search")));
+        done(search);
+        gree.delayed.add("wlan");
+        CompletableFuture<Void> delivery = units.sendWifi("Rede", "senha de teste");
+        assertEquals(ClimateCodes.UNKNOWN_UNIT, refusal(units.read("wifi")));
+        gree.late.countDown();
+        done(delivery);
     }
 
     @Test
