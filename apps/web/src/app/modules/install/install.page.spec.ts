@@ -330,7 +330,24 @@ describe('install page opened to replace the old web app', () => {
   }
 
   it.each([
-    ['Android', UA.android],
+    ['Chrome', 'Google Chrome', 'Toque em OK', 'Nunca toque em Desinstalar app.'],
+    ['another browser', 'Other', 'Toque em OK ou Atualizar', 'Nunca toque em Desinstalar.'],
+  ])('updates in place on Android, in the words of %s', async (_, brand, accept, never) => {
+    vi.stubGlobal(
+      'navigator',
+      Object.create(navigator, { userAgentData: { value: { brands: [{ brand }] } } }),
+    );
+    const fixture = await open(UA.android, { path });
+    expect(steps(here(fixture))).toHaveLength(2);
+    expect(steps(here(fixture))[0]).toContain('Abra o UniOver pelo ícone');
+    expect(steps(here(fixture))[1]).toContain(accept);
+    expect(steps(here(fixture))[1]).toContain(never);
+    expect(text(here(fixture))).not.toMatch(/desinstale|instale o uniover novo/i);
+    expect(root(fixture).innerHTML).not.toMatch(/\.apk|download|SHA-256|conectar/);
+    expect(root(fixture).querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it.each([
     ['Windows', UA.windows],
     ['Mac', UA.mac],
   ])('offers no file on %s: remove the old one, then install', async (_, ua) => {
@@ -346,10 +363,12 @@ describe('install page opened to replace the old web app', () => {
   it('gives the button when the request of the browser arrives, and installs with it', async () => {
     withPrompt();
     const fixture = await open(UA.android, { path });
-    expect(text(here(fixture))).toContain('O botão de instalar aparece aqui');
+    expect(text(here(fixture))).toContain('o botão de instalar aparece aqui');
     const prompt = await offerInstall(fixture, 'accepted');
     expect(button(here(fixture), 'Instalar')!.classList).toContain('primary');
-    expect(text(here(fixture))).not.toContain('O botão de instalar aparece aqui');
+    // The browser only asks when the app is not there: nothing to update, only to install.
+    expect(steps(here(fixture))).toHaveLength(1);
+    expect(steps(here(fixture))[0]).toContain('Instale o UniOver novo');
     button(here(fixture), 'Instalar')!.click();
     await fixture.whenStable();
     expect(prompt).toHaveBeenCalledOnce();

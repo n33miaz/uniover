@@ -1,18 +1,20 @@
 import { DOCUMENT, DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { isWaiting } from '../native/app-handover/app-handover.rules';
 import { readUniOverTv } from '../native/native-plugins';
 import { NativeShell } from '../native/native-shell';
 import { parseShellRelease } from '../native/shell-update/shell-update.service';
 import { APP_IDENTITIES } from './app-identity';
 import { AppIdentityNotice } from './app-identity-notice';
-import { APP_NAME, APP_REVISION, revisionOf } from './app-revision';
+import { APP_NAME, APP_REVISION, putOff, putOffSince, revisionOf } from './app-revision';
 import { isAndroid, isIos, readInstallEnv } from './install-env';
 
 /** The last build (`versionCode`) of the Android app that was published with the old name. */
 export const LAST_OLD_NAME_BUILD = 17_806_144;
 const ANSWER_LIMIT_MS = 8_000;
+const PAUSE_DAYS = 1;
 
 export type OutdatedLock =
-  /** The web app installed by the browser: it is removed and another one takes its place. */
+  /** The web app installed by the browser: updated in place on Android, removed and installed again elsewhere. */
   | { readonly kind: 'android' | 'ios' | 'computer' }
   /** The Android app, updated in place. `url` is `null` in one that cannot hand a download to the browser. */
   | { readonly kind: 'app'; readonly url: string | null };
@@ -20,6 +22,7 @@ export type OutdatedLock =
 interface SiteConfig {
   readonly outdatedLock?: unknown;
   readonly outdatedLockIos?: unknown;
+  readonly outdatedPauseDays?: unknown;
 }
 
 /**
@@ -37,6 +40,8 @@ export class OutdatedInstall {
   private readonly destroyRef = inject(DestroyRef);
   private readonly lock = signal<OutdatedLock | null>(null);
   private run = 0;
+  /** Kept here too: the storage of the device may be full. */
+  private laterSince: number | null = null;
 
   readonly shown = this.lock.asReadonly();
 
@@ -57,6 +62,24 @@ export class OutdatedInstall {
       this.doc.removeEventListener('visibilitychange', onVisibility);
     });
     await this.check(win);
+  }
+
+  /** Looks once more, for a person who says that the update is done. */
+  async again(): Promise<void> {
+    if (this.win) await this.check(this.win);
+  }
+
+  /** Opens the old web app of Android for now: the screen comes back after `outdatedPauseDays`. */
+  later(): void {
+    const app = this.identity.outdatedApp;
+    if (!this.win || !app) return;
+    this.laterSince = Date.now();
+    putOff(this.win, app, this.laterSince);
+    // A decision still on its way does not bring the screen back.
+    this.run++;
+    // The card about the new name and icon asks for the same update: it waits too.
+    this.identity.pending.set(null);
+    this.set(null);
   }
 
   private async check(win: Window): Promise<void> {
@@ -84,7 +107,12 @@ export class OutdatedInstall {
     if (!config) return null;
     const env = readInstallEnv(win);
     if (isIos(env)) return config.outdatedLockIos === true ? { kind: 'ios' } : null;
-    return { kind: isAndroid(env) ? 'android' : 'computer' };
+    if (!isAndroid(env)) return { kind: 'computer' };
+    const app = this.identity.outdatedApp;
+    const since = this.laterSince ?? (app && putOffSince(win, app));
+    if (!isWaiting(since, Date.now(), pauseMs(config))) return { kind: 'android' };
+    this.identity.pending.set(null);
+    return null;
   }
 
   /** The configuration of the site, once it says that the switch is on and both new versions are there to install. */
@@ -103,6 +131,11 @@ export class OutdatedInstall {
       revision >= APP_REVISION;
     return isNew ? config : null;
   }
+}
+
+/** How long "Continuar por Agora" lasts: the days of the site, or the default when they are not a number of days. */
+function pauseMs({ outdatedPauseDays: days }: SiteConfig): number {
+  return (typeof days === 'number' && days > 0 ? days : PAUSE_DAYS) * 24 * 60 * 60 * 1000;
 }
 
 /** The answer of the app, or a failure at the same limit of the site: the notices wait for this decision. */

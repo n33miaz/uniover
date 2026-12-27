@@ -68,28 +68,71 @@
           <p class="note">{{ current.note }}</p>
         }
       }
-      @if (reinstall && !done()) {
+      @if (reinstall && !done() && inPlace()) {
         <ol class="steps ui-plain" role="list">
           <li>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path [attr.d]="removeIcon" />
+              <path [attr.d]="current.icon" />
             </svg>
             <div>
-              <ng-container i18n="@@install.page.reinstall.remove"
-                >Desinstale o UniOver antigo</ng-container
+              <ng-container i18n="@@install.page.update.open"
+                >Abra o UniOver pelo ícone da tela inicial</ng-container
               >
-              @if (current.name === 'Android') {
-                <p class="note" i18n="@@install.page.reinstall.remove-android">
-                  Na tela inicial, toque e segure o ícone antigo e escolha Desinstalar.
+              <p class="note" i18n="@@install.page.update.open-note">
+                A mensagem de atualização aparece no máximo uma vez por dia.
+              </p>
+            </div>
+          </li>
+          <li>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="tick" /></svg>
+            <div>
+              @if (chrome) {
+                <ng-container i18n="@@install.page.update.accept-chrome"
+                  >Toque em OK na mensagem que começa com "Revisar"</ng-container
+                >
+                <p class="note" i18n="@@install.page.update.never-chrome">
+                  Nunca toque em Desinstalar app. A troca é feita sozinha e pode levar um dia, com o
+                  celular carregando no Wi-Fi.
                 </p>
               } @else {
-                <p class="note" i18n="@@install.page.reinstall.remove-computer">
-                  Na janela antiga, abra o menu de três pontos e escolha Desinstalar. No Safari do
-                  Mac, tire o ícone do Dock.
+                <ng-container i18n="@@install.page.update.accept"
+                  >Toque em OK ou Atualizar na mensagem</ng-container
+                >
+                <p class="note" i18n="@@install.page.update.never">
+                  Nunca toque em Desinstalar. A troca é feita sozinha e pode levar um dia.
                 </p>
               }
             </div>
           </li>
+        </ol>
+        @if (hasRequests) {
+          <p class="note" i18n="@@install.page.update.removed">
+            Se o UniOver não está mais no celular, o botão de instalar aparece aqui.
+          </p>
+        } @else {
+          <p class="note" i18n="@@install.page.update.removed-menu">
+            Se o UniOver não está mais no celular, abra o menu do navegador e escolha instalar ou
+            adicionar à tela inicial.
+          </p>
+        }
+      } @else if (reinstall && !done()) {
+        <ol class="steps ui-plain" role="list">
+          @if (current.name !== 'Android') {
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path [attr.d]="removeIcon" />
+              </svg>
+              <div>
+                <ng-container i18n="@@install.page.reinstall.remove"
+                  >Desinstale o UniOver antigo</ng-container
+                >
+                <p class="note" i18n="@@install.page.reinstall.remove-computer">
+                  Na janela antiga, abra o menu de três pontos e escolha Desinstalar. No Safari do
+                  Mac, tire o ícone do Dock.
+                </p>
+              </div>
+            </li>
+          }
           <li>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <path [attr.d]="installIcon" />

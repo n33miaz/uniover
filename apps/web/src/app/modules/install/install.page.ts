@@ -5,6 +5,7 @@ import app from '../../../../public/instalar/app.json';
 import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { readNativeShell } from '../../core/native/native-shell';
 import { ShellBuild } from '../../core/native/shell-update/shell-build';
+import { isGoogleChrome } from '../../core/pwa/app-revision';
 import { isAndroid, isIos, isStandalone } from '../../core/pwa/install-env';
 import { ANDROID_GUIDE, GUIDES, System } from '../../core/pwa/install-guides';
 import {
@@ -22,7 +23,8 @@ import { PageTopBar } from '../../shared/ui/page-top-bar';
  * come when they matter and the rest stays closed. The install request, the state of the device and its browser come from the same service as the
  * install hint.
  *
- * Opened by the screen of an old web app (`REINSTALL_PARAM`), it only replaces that app: remove the old one, install the new one.
+ * Opened by the screen of an old web app (`REINSTALL_PARAM`), it only replaces that app: on Android the old one is updated in place, on
+ * a computer it is removed and the new one installed.
  *
  * A signed-in person also gets the bar of the other screens, with the way back.
  */
@@ -72,6 +74,12 @@ export class InstallPage {
     readNativeShell(this.env.userAgent) === null;
   /** The request itself, not `mode()`: that one still counts the old app, which the browser told of when the page opened. */
   protected readonly canReinstall = computed(() => this.capture.promptEvent() !== null);
+  /** On Android the old app is updated in place, unless the browser offers to install: then there is none. */
+  protected readonly inPlace = computed(
+    () => this.current.name === 'Android' && !this.canReinstall(),
+  );
+  /** The words of the message are only known for Chrome. */
+  protected readonly chrome = !!this.doc.defaultView && isGoogleChrome(this.doc.defaultView);
   /** Only a browser that has install requests can hand one over later. */
   protected readonly hasRequests = 'onbeforeinstallprompt' in (this.doc.defaultView ?? {});
   protected readonly sha256 = ANDROID_GUIDE.download.sha256;

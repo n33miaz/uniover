@@ -1,7 +1,16 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, ElementRef, effect, inject, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { isGoogleChrome } from './app-revision';
 import { OutdatedInstall } from './outdated-install';
-import { REINSTALL_PATH, reinstallLink } from './reinstall-link';
+import { REINSTALL_PATH } from './reinstall-link';
 
 export { OutdatedInstall } from './outdated-install';
 
@@ -27,10 +36,17 @@ export { OutdatedInstall } from './outdated-install';
           <p id="outdated-text">
             @switch (lock.kind) {
               @case ('android') {
-                <ng-container i18n="@@pwa.outdated.android"
-                  >Toque no botão para abrir o navegador. Depois, desinstale o UniOver antigo e
-                  instale o novo por lá.</ng-container
-                >
+                @if (chrome) {
+                  <ng-container i18n="@@pwa.outdated.android-chrome"
+                    >Quando o Chrome mostrar a mensagem que começa com "Revisar", toque em OK. Nunca
+                    toque em Desinstalar app.</ng-container
+                  >
+                } @else {
+                  <ng-container i18n="@@pwa.outdated.android-other"
+                    >Quando o celular mostrar a mensagem de atualização do app, toque em OK ou
+                    Atualizar. Nunca toque em Desinstalar.</ng-container
+                  >
+                }
               }
               @case ('ios') {
                 <ng-container i18n="@@pwa.outdated.ios"
@@ -55,13 +71,42 @@ export { OutdatedInstall } from './outdated-install';
 
           @switch (lock.kind) {
             @case ('android') {
-              <a
-                class="ui-btn primary block"
-                [href]="android"
-                [attr.target]="android === reinstall ? '_blank' : null"
-                i18n="@@pwa.outdated.install"
-                >Instalar a Versão Nova</a
-              >
+              @if (tried()) {
+                <div class="next" role="status">
+                  <p i18n="@@pwa.outdated.android-still">
+                    O app ainda é o antigo. Se você já tocou em OK, a troca é feita sozinha e pode
+                    levar um dia, com o celular carregando no Wi-Fi. Se a mensagem não apareceu,
+                    abra este endereço no navegador:
+                  </p>
+                  <code>{{ replacing }}</code>
+                </div>
+                <button
+                  type="button"
+                  class="ui-btn primary block"
+                  (click)="copy()"
+                  i18n="@@pwa.outdated.copy"
+                >
+                  Copiar Endereço
+                </button>
+                <p class="help" role="status">{{ copied() }}</p>
+                <button
+                  type="button"
+                  class="ui-btn block"
+                  (click)="outdated.later()"
+                  i18n="@@pwa.outdated.later"
+                >
+                  Continuar por Agora
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="ui-btn primary block"
+                  (click)="look()"
+                  i18n="@@pwa.outdated.look"
+                >
+                  Verificar Agora
+                </button>
+              }
             }
             @case ('ios') {
               <a class="ui-btn primary block" [href]="safari" i18n="@@pwa.outdated.install"
@@ -94,9 +139,9 @@ export { OutdatedInstall } from './outdated-install';
           <p class="help">
             @switch (lock.kind) {
               @case ('android') {
-                <ng-container i18n="@@pwa.outdated.android-help"
-                  >Para desinstalar, toque e segure o ícone antigo na tela inicial e escolha
-                  Desinstalar. Se o navegador não abrir, abra nele {{ replacing }}.</ng-container
+                <ng-container i18n="@@pwa.outdated.android-accept-help"
+                  >A mensagem aparece ao abrir o app pelo ícone, no máximo uma vez por dia. Sua
+                  conta e seus ajustes continuam.</ng-container
                 >
               }
               @case ('ios') {
@@ -166,6 +211,21 @@ export { OutdatedInstall } from './outdated-install';
       margin: 0 0 var(--space-6);
       line-height: 1.5;
     }
+    .next p {
+      margin-bottom: var(--space-3);
+    }
+    code {
+      display: block;
+      margin-bottom: var(--space-5);
+      overflow-wrap: anywhere;
+      user-select: all;
+    }
+    .help:empty {
+      margin-top: var(--space-3);
+    }
+    .help + button {
+      margin-top: var(--space-3);
+    }
     .help {
       margin: var(--space-5) 0 0;
       font-size: var(--fs-small);
@@ -181,9 +241,11 @@ export class OutdatedInstallScreen {
   protected readonly address = `${this.doc.location.host}/instalar`;
   protected readonly reinstall = REINSTALL_PATH;
   protected readonly replacing = this.doc.location.host + REINSTALL_PATH;
-  protected readonly android = this.doc.defaultView
-    ? reinstallLink(this.doc.defaultView)
-    : REINSTALL_PATH;
+  /** The words of the message are only known for Chrome. */
+  protected readonly chrome = !!this.doc.defaultView && isGoogleChrome(this.doc.defaultView);
+  /** An attempt on Android that did not finish: the other ways show. */
+  protected readonly tried = signal(false);
+  protected readonly copied = signal('');
   /** Inside an app of the home screen an ordinary link stays in it; only Safari installs another one. */
   protected readonly safari = `x-safari-${this.doc.location.protocol}//${this.address}`;
 
@@ -209,6 +271,24 @@ export class OutdatedInstallScreen {
       attributeFilter: ['open'],
     });
     inject(DestroyRef).onDestroy(() => opened.disconnect());
+  }
+
+  /** The next ways show at once: the answer of the site may take long, or never come. */
+  protected look(): void {
+    this.tried.set(true);
+    void this.outdated.again();
+  }
+
+  protected async copy(): Promise<void> {
+    try {
+      const { clipboard } = this.doc.defaultView!.navigator;
+      await clipboard.writeText(this.doc.location.origin + REINSTALL_PATH);
+      this.copied.set($localize`:@@pwa.outdated.copied:Endereço copiado. Cole no navegador.`);
+    } catch {
+      this.copied.set(
+        $localize`:@@pwa.outdated.copy-failed:Não deu para copiar. Toque e segure o endereço para copiar.`,
+      );
+    }
   }
 
   /** On top of everything. The back gesture may close a dialog without asking: it comes back here. */
