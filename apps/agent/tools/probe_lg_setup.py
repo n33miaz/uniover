@@ -36,20 +36,22 @@ import ipaddress
 import json
 import re
 import secrets
+import select
 import socket
 import socketserver
 import ssl
 import sys
 import threading
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Final, override
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
@@ -60,6 +62,7 @@ MQTT_PORT: Final = 8883
 UNIT_ADDRESS: Final = "192.168.120.254"
 UNIT_PORT: Final = 5500
 UNIT_TIMEOUT_SECONDS: Final = 30.0
+VISITOR_TIMEOUT_SECONDS: Final = 30.0
 MAX_MESSAGE_BYTES: Final = 64 * 1024
 MAKER_DOMAIN: Final = "lgthinq.com"
 CERTIFICATE_NAMES: Final = ("common-server", "aws-iot")
@@ -259,6 +262,7 @@ class Visit:
     address: str
     name: str = ""
     paths: list[str] = field(default_factory=list)
+    tls_completed: bool = False
 
 
 class Identity:
@@ -318,9 +322,12 @@ class Identity:
         return builder.sign(self._key, hashes.SHA256())
 
     def certify(self, request: bytes) -> x509.Certificate:
-        """The certificate that the unit asks for; ValueError when the request cannot be read."""
-        asked = x509.load_pem_x509_csr(request)
-        return self._sign(asked.subject, asked.public_key())
+        """The certificate that the unit asks for; ValueError when the request cannot be used."""
+        try:
+            asked = x509.load_pem_x509_csr(request)
+            return self._sign(asked.subject, asked.public_key())
+        except UnsupportedAlgorithm as error:
+            raise ValueError("the request has an unknown algorithm") from error
 
 
 class Journal:
@@ -328,20 +335,51 @@ class Journal:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.visits: list[Visit] = []
+        self._visits: list[Visit] = []
 
     def arrived(self, port: int, address: str) -> Visit:
         with self._lock:
-            visit = Visit(len(self.visits) + 1, port, address)
-            self.visits.append(visit)
+            visit = Visit(len(self._visits) + 1, port, address)
+            self._visits.append(visit)
             print(f"#{visit.number} {address} connected to {port}", flush=True)
         return visit
+
+    def opened(self, visit: Visit, name: str, *, tls_completed: bool) -> None:
+        with self._lock:
+            visit.name = name
+            visit.tls_completed = tls_completed
+
+    def asked(self, visit: Visit, host: str, path: str) -> None:
+        with self._lock:
+            # Small clients may leave the name out of TLS and give it only here.
+            visit.name = visit.name or host
+            visit.paths.append(path)
+
+    def verdict(self, server: str, https_port: int, mqtt_port: int) -> str:
+        with self._lock:
+            return listen_verdict(self._visits, server, https_port, mqtt_port)
 
     def said(self, visit: Visit, text: str) -> None:
         # A stranger chooses the name and the path: nothing in them may command the terminal.
         plain = "".join(c if c.isascii() and c.isprintable() else "?" for c in text)
         with self._lock:
             print(f"#{visit.number} {visit.port} name {visit.name or '(none)'} {plain}", flush=True)
+
+
+def wait_for_visitor[T](connection: SSL.Connection, step: Callable[[], T]) -> T:
+    """Does one step of TLS; TimeoutError when the visitor stays silent.
+
+    pyOpenSSL does not wait on a socket with a time limit: it says what it needs and returns.
+    """
+    while True:
+        try:
+            return step()
+        except SSL.WantReadError:
+            ready = select.select([connection.fileno()], [], [], connection.gettimeout())
+        except SSL.WantWriteError:
+            ready = select.select([], [connection.fileno()], [], connection.gettimeout())
+        if not any(ready):
+            raise TimeoutError("the visitor stayed silent")
 
 
 class TlsStream(io.RawIOBase):
@@ -361,45 +399,48 @@ class TlsStream(io.RawIOBase):
     @override
     def readinto(self, buffer: Any) -> int:
         try:
-            return self._connection.recv_into(buffer)
-        except SSL.Error:
-            return 0  # closed, cleanly or not: there is no more to read
+            return wait_for_visitor(self._connection, lambda: self._connection.recv_into(buffer))
+        except SSL.Error, OSError:
+            return 0  # closed, cleanly or not, or silent: there is no more to read
 
     @override
     def write(self, data: Any) -> int:
         try:
-            self._connection.sendall(data)
+            return wait_for_visitor(self._connection, lambda: self._connection.send(data))
         except SSL.Error:
             raise ConnectionError("the visitor left") from None
-        return len(data)
 
 
 class Handler(BaseHTTPRequestHandler):
     """One visitor: its name on both ports; on the HTTPS one, also its questions."""
 
     protocol_version = "HTTP/1.1"
+    timeout = VISITOR_TIMEOUT_SECONDS
     server: Listener
 
     @override
     def setup(self) -> None:
         port = self.server.server_address[1]
         self.visit = self.server.journal.arrived(port, self.client_address[0])
+        self.request.settimeout(self.timeout)
         connection = SSL.Connection(self.server.identity.context, self.request)
         connection.set_accept_state()
         try:
-            connection.do_handshake()
-            self.tls_failed = False
-        except SSL.Error:
-            self.tls_failed = True
-        self.visit.name = clean_name((connection.get_servername() or b"").decode("latin-1"))
+            wait_for_visitor(connection, connection.do_handshake)
+            self.tls_completed = True
+        except SSL.Error, OSError:
+            self.tls_completed = False
+        name = clean_name((connection.get_servername() or b"").decode("latin-1"))
+        self.server.journal.opened(self.visit, name, tls_completed=self.tls_completed)
         stream = TlsStream(connection)
         self.rfile = io.BufferedReader(stream)
         self.wfile = io.BufferedWriter(stream)
 
     @override
     def handle(self) -> None:
-        if self.tls_failed:
-            self.server.journal.said(self.visit, "(TLS did not complete)")
+        if not self.tls_completed:
+            text = "(TLS did not complete: refused or abandoned)"
+            self.server.journal.said(self.visit, text)
         elif self.server.urls is None:
             self.server.journal.said(self.visit, "(TLS completed)")
         else:
@@ -409,21 +450,26 @@ class Handler(BaseHTTPRequestHandler):
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
-        # Small clients may leave the name out of TLS and give it only here.
-        self.visit.name = self.visit.name or clean_name(self.headers.get("Host", ""))
-        self.visit.paths.append(self.path)
+        try:
+            self.url = urlsplit(self.path)
+        except ValueError:
+            self.close_connection = True
+            self._answer(400, None)
+            return False
+        host = clean_name(self.headers.get("Host", ""))
+        self.server.journal.asked(self.visit, host, self.url.path)
         self.server.journal.said(self.visit, f"{self.command} {self.path}")
         return True
 
     def do_GET(self) -> None:
-        url = urlsplit(self.path)
-        if url.path == "/route":
+        names = parse_qs(self.url.query).get("name", [])
+        if self.url.path == "/route":
             self._answer(200, self.server.urls)
-        elif url.path != "/route/certificate":
+        elif self.url.path != "/route/certificate":
             self._answer(404, None)
-        elif not url.query:
+        elif not self.url.query:
             self._answer(200, CERTIFICATE_NAMES)
-        elif url.query.removeprefix("name=") in CERTIFICATE_NAMES:
+        elif len(names) == 1 and names[0] in CERTIFICATE_NAMES:
             self._answer(200, {"certificatePem": pem(self.server.identity.authority)})
         else:
             self._answer(404, None)
@@ -435,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
             self._answer(400, None)
             return
         body = self.rfile.read(int(length))
-        if not re.fullmatch(r"/device/[^/]+/certificate", self.path):
+        if not re.fullmatch(r"/device/[^/]+/certificate", self.url.path):
             self._answer(404, None)
             return
         try:
@@ -478,9 +524,13 @@ class Listener(socketserver.ThreadingTCPServer):
 
 
 def clean_name(value: str) -> str:
-    """The name without port nor final dot; empty when it is not a name."""
+    """The name without port nor final dot; empty when it is not a name, as an address is not."""
     name = value.split(":", maxsplit=1)[0].rstrip(".").lower()
-    return name if re.fullmatch(r"[a-z0-9._-]{1,253}", name) else ""
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return name if re.fullmatch(r"[a-z0-9._-]{1,253}", name) else ""
+    return ""
 
 
 def of_the_maker(name: str) -> bool:
@@ -488,18 +538,28 @@ def of_the_maker(name: str) -> bool:
 
 
 def listen_verdict(visits: Sequence[Visit], server: str, https_port: int, mqtt_port: int) -> str:
-    """One line. Only the addresses that asked for a name or a path of the setup are the unit."""
+    """One line. Only the addresses that asked for a name or a path of the setup are the unit.
+
+    A visit without TLS proves nothing about the server and is only told, except the one that asked
+    for the name of the maker: the redirect brought it here all the same.
+    """
 
     def is_of_the_setup(visit: Visit) -> bool:
         asked = any(path.startswith(("/route", "/device/")) for path in visit.paths)
         return visit.name == server or of_the_maker(visit.name) or asked
 
+    def places(some: Sequence[Visit]) -> str:
+        return ", ".join(dict.fromkeys(f"{v.name or '(no name)'}:{v.port}" for v in some))
+
     unit = {visit.address for visit in visits if is_of_the_setup(visit)}
-    counted = [visit for visit in visits if visit.address in unit]
-    reached = dict.fromkeys(f"{visit.name or '(no name)'}:{visit.port}" for visit in counted)
+    of_the_unit = [visit for visit in visits if visit.address in unit]
+    counted = [visit for visit in of_the_unit if visit.tls_completed]
+    refused = [visit for visit in of_the_unit if not visit.tls_completed]
     ports = {visit.port for visit in counted if visit.name in (server, "")}
-    where = f"the unit reached {', '.join(reached) or 'nothing here'}"
-    if any(of_the_maker(visit.name) for visit in counted):
+    where = f"the unit reached {places(counted) or 'nothing here'}"
+    if refused:
+        where += f", and TLS was refused or abandoned at {places(refused)}"
+    if any(of_the_maker(visit.name) for visit in of_the_unit):
         meaning = (
             "the name of the maker leads here, so something redirects it and runs A, B and C do "
             "not count; remove the redirect and repeat"
@@ -512,10 +572,11 @@ def listen_verdict(visits: Sequence[Visit], server: str, https_port: int, mqtt_p
     else:
         missing = " and ".join(str(p) for p in (https_port, mqtt_port) if p not in ports)
         meaning = (
-            f"{missing} had no visit; in run A, the lead is not proven; if A passed, in run B a "
-            "computer at home cannot be the server, and in run C the name of the maker is needed"
+            f"{missing} had no completed visit; in run A, the lead is not proven; if A passed, "
+            "in run B a computer at home cannot be the server, and in run C the name of the maker "
+            "is needed"
         )
-    strangers = len(visits) - len(counted)
+    strangers = len(visits) - len(of_the_unit)
     left_out = f" ({strangers} connection(s) of other addresses left out)" if strangers else ""
     return f"Verdict: {where}{left_out}; {meaning}."
 
@@ -570,7 +631,7 @@ def listen(options: argparse.Namespace) -> int:
             print()
         for listener in (https, mqtt):
             listener.shutdown()
-    print(listen_verdict(journal.visits, options.server, https_port, mqtt_port))
+    print(journal.verdict(options.server, https_port, mqtt_port))
     return 0
 
 
