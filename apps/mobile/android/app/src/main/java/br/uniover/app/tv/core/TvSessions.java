@@ -5,7 +5,6 @@ import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +41,9 @@ public final class TvSessions implements AutoCloseable {
 
         /** {@code phase}: {@code done} (with the TV) or {@code failed} (with the error code). */
         void pairing(String foundId, String phase, PairedTv tv, String error);
+
+        /** A TV of the search still running, once it is known which one it is; again when its name comes later. */
+        default void found(FoundTv tv) {}
     }
 
     /** A paired TV and its state now. */
@@ -189,8 +191,10 @@ public final class TvSessions implements AutoCloseable {
 
         final CompletableFuture<List<FoundTv>> answer = new CompletableFuture<>();
         private final Map<InetAddress, Seen> found = new LinkedHashMap<>();
-        /** The id of the paired TV that proved itself at each address. */
-        private final Map<InetAddress, String> known = new HashMap<>();
+        /** The id of the TV at each address: the one of the paired TV that proved itself, or a new one. */
+        private final Map<InetAddress, String> ids = new HashMap<>();
+        /** The address each id stands for: a TV may have two, as one on the cable and on the Wi-Fi. */
+        private final Map<String, InetAddress> owners = new HashMap<>();
         /** The families still searching and the TVs still asked who they are. */
         private int running;
         private volatile boolean stopped;
@@ -230,31 +234,64 @@ public final class TvSessions implements AutoCloseable {
             end(null);
         }
 
-        private synchronized void add(TvFamily family, String name, InetAddress address) {
-            if (stopped || !rule.allows(address)) {
-                return;
+        private void add(TvFamily family, String name, InetAddress address) {
+            synchronized (TvSessions.this) {
+                synchronized (this) {
+                    if (stopped || !rule.allows(address)) {
+                        return;
+                    }
+                    Seen before = found.get(address);
+                    Seen now = new Seen(family.id(), address, cleanName(name), clock.getAsLong());
+                    if (before == null) {
+                        found.put(address, now);
+                        running++;
+                        pool.execute(() -> recognize(family, address));
+                    } else if (before.name() == null && before.family().equals(family.id())) {
+                        found.put(address, now);
+                        if (now.name() != null && ids.containsKey(address)) {
+                            tell(now);
+                        }
+                    }
+                }
             }
-            Seen before = found.get(address);
-            if (before == null || (before.name() == null && before.family().equals(family.id()))) {
-                found.put(address, new Seen(family.id(), address, cleanName(name), clock.getAsLong()));
+        }
+
+        /** The page may pair with this TV from now on. Runs with both locks, so nothing is told after the end. */
+        private void tell(Seen tv) {
+            FoundTv told = list(tv);
+            if (told != null) {
+                events.found(told);
             }
-            if (before == null) {
-                running++;
-                pool.execute(() -> recognize(family, address));
+        }
+
+        /** The TV as the page sees it, or {@code null} when it is already there by another address. */
+        private FoundTv list(Seen tv) {
+            String id = ids.computeIfAbsent(tv.address(), address -> UUID.randomUUID().toString());
+            InetAddress owner = owners.putIfAbsent(id, tv.address());
+            if (owner != null && !owner.equals(tv.address())) {
+                return null;
             }
+            seen.put(id, tv);
+            return new FoundTv(id, tv.family(), tv.name());
         }
 
         /** Beside the search, which still ends at its limit: a TV that did not prove itself by then is a new one. */
         private void recognize(TvFamily family, InetAddress address) {
+            String id = null;
             try {
-                String id = pairedAt(family, address);
-                synchronized (this) {
-                    if (id != null && !stopped) {
-                        known.put(address, id);
-                    }
-                }
+                id = pairedAt(family, address);
             } catch (TvError | RuntimeException e) {
                 // Nobody can tell which one it is: it stays in the list as a new one.
+            }
+            synchronized (TvSessions.this) {
+                synchronized (this) {
+                    if (!stopped) {
+                        if (id != null) {
+                            ids.put(address, id);
+                        }
+                        tell(found.get(address));
+                    }
+                }
             }
             done();
         }
@@ -290,18 +327,12 @@ public final class TvSessions implements AutoCloseable {
                 searchEndedAt = clock.getAsLong();
                 if (why == null) {
                     forgetOld();
-                    List<FoundTv> list = new ArrayList<>();
-                    Set<String> listed = new HashSet<>();
-                    for (Seen tv : found.values()) {
-                        String paired = known.get(tv.address());
-                        String id = paired == null ? UUID.randomUUID().toString() : paired;
-                        if (!listed.add(id)) {
-                            // The same TV by another address, as one on the cable and on the Wi-Fi.
-                            continue;
-                        }
-                        seen.put(id, tv);
-                        list.add(new FoundTv(id, tv.family(), tv.name()));
-                    }
+                    List<FoundTv> list = found
+                        .values()
+                        .stream()
+                        .map(this::list)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toList());
                     pool.execute(() -> answer.complete(list));
                     return;
                 }
@@ -364,7 +395,10 @@ public final class TvSessions implements AutoCloseable {
 
     // --- pairing --------------------------------------------------------------------------------
 
-    /** Makes the TV with this search id show its code or question. A pairing already open is given up. */
+    /**
+     * Makes the TV with this search id show its code or question. A pairing already open is given up, and a search still
+     * running ends with what it found: the person chose.
+     */
     public synchronized CompletableFuture<TvPairing.Method> pairStart(String foundId) {
         try {
             forgetOld();
@@ -375,6 +409,9 @@ public final class TvSessions implements AutoCloseable {
             TvFamily family = families.get(tv.family());
             if (!pairStarts.tryUse()) {
                 throw new TvError(TvError.RATE_LIMITED);
+            }
+            if (search != null) {
+                search.end(null);
             }
             endPairing(TvError.CANCELLED);
             PairingAttempt next = new PairingAttempt(this, foundId, tv, family);

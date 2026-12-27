@@ -227,6 +227,7 @@ it has in `list` when it proved to be a TV this phone paired. Keys, link schemes
 |---|---|
 | `tvState` | `id`, `reachable`, `needsPairing`, `needsPermission`, `power`, `app`, `volume` and `adb` (`granted`, `missing`, `pending`; empty in the other families) |
 | `tvPairing` | How a pairing without a code ended: `id`, `phase` (`done` or `failed`), `tv`, `error` |
+| `tvFound` | A TV of the `discover` still running, as soon as it is known which one it is: `id`, `family` and `name`, with the `id` of the answer. It comes again, with the same `id`, when the name is only known later. `pairStart` with that `id` ends the search |
 
 ## Turning the TV off at a time
 

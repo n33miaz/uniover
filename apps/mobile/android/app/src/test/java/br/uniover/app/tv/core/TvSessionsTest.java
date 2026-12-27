@@ -15,9 +15,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -38,9 +40,23 @@ public class TvSessionsTest {
     private final FakeFamily family = new FakeFamily();
     private final TvLimits limits = new TvLimits();
     private final List<String> events = Collections.synchronizedList(new ArrayList<>());
+    /** The TVs the page was told while the search was running. */
+    private final BlockingQueue<FoundTv> toldTvs = new LinkedBlockingQueue<>();
     /** The last state the page was told. */
     private volatile TvStatus told;
     private LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
+    private final NetworkAccess phone = new NetworkAccess() {
+        @Override
+        public LocalNetwork current() {
+            return network;
+        }
+
+        @Override
+        public void bind(Socket socket) {}
+
+        @Override
+        public void bind(DatagramSocket socket) {}
+    };
     private PairedTvs tvs;
     private TvSessions sessions;
 
@@ -51,18 +67,7 @@ public class TvSessionsTest {
         sessions = new TvSessions(
             new TvFamilies(List.of(family)),
             tvs,
-            new NetworkAccess() {
-                @Override
-                public LocalNetwork current() {
-                    return network;
-                }
-
-                @Override
-                public void bind(Socket socket) {}
-
-                @Override
-                public void bind(DatagramSocket socket) {}
-            },
+            phone,
             address -> AddressRules.allows(address, network),
             limits,
             now::get,
@@ -76,6 +81,11 @@ public class TvSessionsTest {
                 @Override
                 public void pairing(String id, String phase, PairedTv tv, String error) {
                     events.add("pairing:" + phase + ":" + error);
+                }
+
+                @Override
+                public void found(FoundTv tv) {
+                    toldTvs.add(tv);
                 }
             }
         );
@@ -154,6 +164,101 @@ public class TvSessionsTest {
         assertEquals(TvError.RATE_LIMITED, code(sessions.discover(null)));
         now.addAndGet(1);
         assertEquals("ok", code(sessions.discover(null)));
+    }
+
+    private FoundTv nextTold() throws Exception {
+        FoundTv tv = toldTvs.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TV was told", tv);
+        return tv;
+    }
+
+    @Test
+    public void aTvIsToldBeforeTheSearchEndsWithTheIdItHasInTheAnswer() throws Exception {
+        CountDownLatch rest = new CountDownLatch(1);
+        family.then = search -> {
+            FakeFamily.await(rest, search);
+            search.found("Quarto", AddressRulesTest.ip("192.168.40.51"));
+        };
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        FoundTv first = nextTold();
+        assertEquals("Sala", first.name());
+        assertFalse(search.isDone());
+        rest.countDown();
+        List<FoundTv> all = ok(search);
+        assertEquals(2, all.size());
+        assertEquals(first, all.get(0));
+        assertTrue("each TV is told once", toldTvs.size() <= 1);
+    }
+
+    @Test
+    public void aNameThatComesLaterRepeatsTheEventWithTheSameId() throws Exception {
+        CountDownLatch named = new CountDownLatch(1);
+        InetAddress late = AddressRulesTest.ip("192.168.40.51");
+        family.then = search -> {
+            search.found(null, late);
+            FakeFamily.await(named, search);
+            search.found("Quarto", late);
+            search.found("Quarto", late);
+        };
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        // Each TV is recognized on a thread of its own, so the two may be told in any order.
+        FoundTv one = nextTold();
+        FoundTv other = nextTold();
+        FoundTv nameless = one.name() == null ? one : other;
+        assertNull(nameless.name());
+        named.countDown();
+        assertEquals(new FoundTv(nameless.id(), "android", "Quarto"), nextTold());
+        assertTrue(ok(search).contains(new FoundTv(nameless.id(), "android", "Quarto")));
+        assertTrue(toldTvs.isEmpty());
+    }
+
+    @Test
+    public void pairingATvTheSearchToldEndsTheSearch() throws Exception {
+        family.then = search -> FakeFamily.await(new CountDownLatch(1), search);
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        FoundTv tv = nextTold();
+        assertFalse(search.isDone());
+        assertEquals(TvPairing.Method.CODE, ok(sessions.pairStart(tv.id())));
+        assertEquals(List.of(tv), ok(search));
+        assertEquals("ok", code(sessions.pairFinish(tv.id(), "A3F09C")));
+    }
+
+    @Test
+    public void aPageThatLeavesIsToldNoMoreTvs() throws Exception {
+        CountDownLatch left = new CountDownLatch(1);
+        CountDownLatch over = new CountDownLatch(1);
+        family.then = search -> {
+            try {
+                left.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            search.found("Quarto", AddressRulesTest.ip("192.168.40.51"));
+            over.countDown();
+        };
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        nextTold();
+        sessions.cancelPending();
+        left.countDown();
+        assertTrue(over.await(5, TimeUnit.SECONDS));
+        assertEquals(TvError.CANCELLED, code(search));
+        assertTrue(toldTvs.isEmpty());
+    }
+
+    @Test(timeout = 60_000)
+    public void theLastAddressOfASilentNetworkIsToldBeforeTheSearchEnds() throws Exception {
+        String last = "192.168.40.254";
+        family.address = "8.8.8.8";
+        try (FakeLan lan = new FakeLan(at -> at.equals(last) ? FakeLan.Answer.ACCEPT : FakeLan.Answer.SILENCE)) {
+            Dialer dialer = new Dialer(phone, address -> AddressRules.allows(address, network));
+            family.then = search -> PortSweep.run(dialer, 6466, limits, search);
+            CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+            FoundTv tv = toldTvs.poll(limits.searchMs, TimeUnit.MILLISECONDS);
+            assertNotNull(tv);
+            assertFalse(search.isDone());
+            assertEquals(TvPairing.Method.CODE, ok(sessions.pairStart(tv.id())));
+            assertEquals(List.of(tv), ok(search));
+        }
     }
 
     @Test

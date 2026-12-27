@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /** A family with no network: the test decides what is found, how a TV accepts the phone and what each command does. */
 public class FakeFamily implements TvFamily {
@@ -37,6 +38,8 @@ public class FakeFamily implements TvFamily {
     public volatile int pairings;
     public volatile int pairingsClosed;
     public volatile String address = "192.168.40.50";
+    /** What the search still does after it found the TV. */
+    volatile Consumer<TvSearch> then = search -> {};
 
     @Override
     public String id() {
@@ -74,9 +77,10 @@ public class FakeFamily implements TvFamily {
         search.found("Sala", AddressRulesTest.ip(address));
         search.found(null, AddressRulesTest.ip(address));
         search.found("Fora", AddressRulesTest.ip("8.8.8.8"));
+        then.accept(search);
     }
 
-    private static void await(CountDownLatch latch, TvSearch search) {
+    static void await(CountDownLatch latch, TvSearch search) {
         try {
             while (!latch.await(5, TimeUnit.MILLISECONDS)) {
                 if (search != null && search.stopped()) {

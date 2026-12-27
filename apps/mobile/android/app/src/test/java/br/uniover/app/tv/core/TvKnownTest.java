@@ -13,8 +13,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -42,6 +45,8 @@ public class TvKnownTest {
     private final Home family = new Home("android");
     private final Home other = new Home("roku");
     private final LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
+    /** The TVs the page was told while the search was running. */
+    private final Queue<FoundTv> told = new ConcurrentLinkedQueue<>();
     private PairedTvs tvs;
     private TvSessions sessions;
 
@@ -152,6 +157,11 @@ public class TvKnownTest {
 
                 @Override
                 public void pairing(String id, String phase, PairedTv tv, String error) {}
+
+                @Override
+                public void found(FoundTv tv) {
+                    told.add(tv);
+                }
             }
         );
     }
@@ -263,6 +273,30 @@ public class TvKnownTest {
         family.identities.put(HERE, "c1");
         family.identities.put(THERE, "c1");
         assertEquals(TV, onlyId());
+        assertEquals("told as the one it is, never as a new one", Set.of(TV), toldIds());
+        // Again only when the name came after the proof.
+        assertTrue(told.toString(), told.size() <= 2);
+    }
+
+    @Test
+    public void aTvIsNotToldBeforeItIsKnownWhichOneItIs() throws Exception {
+        paired(TV, HERE, "c1");
+        family.identities.put(HERE, "c1");
+        family.together = new CountDownLatch(2);
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        for (int i = 0; i < 500 && family.asked.isEmpty(); i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(Set.of(TV + "@" + HERE), family.asked);
+        assertTrue(told.isEmpty());
+        family.together.countDown();
+        List<FoundTv> found = search.get(10, TimeUnit.SECONDS);
+        assertEquals(TV, found.get(0).id());
+        assertEquals(Set.of(TV), toldIds());
+    }
+
+    private Set<String> toldIds() {
+        return told.stream().map(FoundTv::id).collect(Collectors.toSet());
     }
 
     @Test

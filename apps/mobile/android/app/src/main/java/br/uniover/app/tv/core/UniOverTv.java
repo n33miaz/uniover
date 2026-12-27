@@ -39,6 +39,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     static final String NAME = "UniOverTv";
     static final String STATE_EVENT = "tvState";
     static final String PAIRING_EVENT = "tvPairing";
+    static final String FOUND_EVENT = "tvFound";
     static final String LOCAL_NETWORK = "localNetwork";
     /** By name: the constant only exists from the SDK of Android 17 on. */
     static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
@@ -193,7 +194,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         answer(call, sessions.discover(call.getString("family")), found -> {
             JSArray tvs = new JSArray();
             for (FoundTv tv : found) {
-                tvs.put(new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name()));
+                tvs.put(shape(tv));
             }
             return new JSObject().put("tvs", tvs);
         });
@@ -524,6 +525,10 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         });
     }
 
+    private static JSObject shape(FoundTv tv) {
+        return new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name());
+    }
+
     private static JSObject shape(PairedTv tv) {
         return new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name());
     }
@@ -551,6 +556,11 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     public void pairing(String foundId, String phase, PairedTv tv, String error) {
         JSObject event = new JSObject().put("id", foundId).put("phase", phase).put("error", error);
         emit(PAIRING_EVENT, tv == null ? event : event.put("tv", shape(tv)));
+    }
+
+    @Override
+    public void found(FoundTv tv) {
+        emit(FOUND_EVENT, shape(tv));
     }
 
     private void emit(String event, JSObject data) {

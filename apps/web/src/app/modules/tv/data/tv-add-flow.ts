@@ -9,7 +9,7 @@ import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAccess } from './tv-access';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvAccount } from './transport/phone-tv-account';
-import { PhoneTvs, phoneTvId } from './transport/phone-tvs';
+import { PhoneTvs, familyKind, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
@@ -174,6 +174,8 @@ export class TvAddFlowState implements OnDestroy {
   private readonly switched = new Set<string>();
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
+  /** The turn of the search this phone still makes: its TVs are already on the screen, and one may be chosen. */
+  private phoneRun = -1;
   /** A vez da leitura da lista de PCs: só a última a pedir mexe na tela. */
   private pcsRun = 0;
   /**
@@ -262,7 +264,8 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Procura por este caminho: a procura que estava no meio é largada. */
   async use(pc: AddPc): Promise<void> {
-    if (!this.pcChoosable(pc)) return;
+    // The app makes one search at a time, and this one still goes on.
+    if (!this.pcChoosable(pc) || (this.searching && pc.slug === PHONE_PC)) return;
     this.run++;
     this.busy = false;
     this.pc.set(pc);
@@ -285,10 +288,12 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.scanStatus.set(null);
     this.tv.set(null);
+    this.found.set([]);
+    this.allConnected.set(false);
     this.step.set('scan');
     const result: { status: AddScanOutcome; items: AddFoundTv[]; left: AddFoundTv[] } =
       await this.send(run, async () => {
-        const seen = await this.within(this.api.scan(pc.slug));
+        const seen = await this.within(this.search(run, pc));
         return { ...seen, left: await this.notConnected(pc, seen.items) };
       }).catch((error: unknown) => ({
         status: error instanceof StepTimeout ? 'timeout' : 'failed',
@@ -296,12 +301,50 @@ export class TvAddFlowState implements OnDestroy {
         left: [],
       }));
     if (run !== this.run) return;
+    this.phoneRun = -1;
     const { status, items, left } = result;
+    // A search that fails after it showed some TVs takes none of them away.
+    if (status !== 'ok' && this.found().length > 0) return;
     this.scanStatus.set(status);
     this.found.set(left);
     this.allConnected.set(items.length > 0 && left.length === 0);
     this.controls = items.some((tv) => tv.controlled);
     if (status === 'ok') this.step.set('found');
+  }
+
+  private get searching(): boolean {
+    return this.phoneRun === this.run;
+  }
+
+  /** A PC tells its TVs at the end; this phone, also each one as soon as it finds it. */
+  private async search(run: number, { slug }: AddPc) {
+    if (slug !== PHONE_PC) return this.api.scan(slug);
+    this.phoneRun = run;
+    const stop = this.pairing.follow((tv) => this.show(tv));
+    try {
+      return await this.api.scan(slug);
+    } finally {
+      stop();
+    }
+  }
+
+  /** Puts a TV of the search still going at the end of the list, or its late name where it already is. */
+  private show({ id, family, name = null }: UniOverTvRef): void {
+    const kind = familyKind(family);
+    if (!this.searching || !kind || this.onPhone(id)) return;
+    const tv = { id, kind, name, controlled: false };
+    this.found.update((list) =>
+      list.some((item) => item.id === id)
+        ? list.map((item) => (item.id === id ? tv : item))
+        : [...list, tv],
+    );
+    this.step.set('found');
+  }
+
+  /** This phone already paired the TV, which did not forget it. */
+  private onPhone(id: string): boolean {
+    const own = this.phones.find(this.phones.linkedTo(id) ?? phoneTvId(id));
+    return own !== null && !own.status.needsPairing;
   }
 
   private async notConnected(pc: AddPc, items: readonly AddFoundTv[]): Promise<AddFoundTv[]> {
@@ -318,10 +361,7 @@ export class TvAddFlowState implements OnDestroy {
    * nobody can tell, or whose pairing could not be read, is not connected.
    */
   private async isConnected(pc: AddPc, tv: AddFoundTv): Promise<boolean> {
-    if (pc.slug === PHONE_PC) {
-      const own = this.phones.find(this.phones.linkedTo(tv.id) ?? phoneTvId(tv.id));
-      return own !== null && !own.status.needsPairing;
-    }
+    if (pc.slug === PHONE_PC) return this.onPhone(tv.id);
     const id = this.tvOf(pc);
     // One created or switched to in this flow still waits for the accept, whatever the API says.
     if (!tv.controlled || !id || this.creations.has(pc.slug) || this.switched.has(tv.id)) {
@@ -338,6 +378,11 @@ export class TvAddFlowState implements OnDestroy {
 
   /** A pessoa tocou numa TV: conecta, ou pergunta antes se o PC pode deixar a TV que controla agora. */
   async choose(tv: AddFoundTv): Promise<void> {
+    if (this.searching) {
+      // The app ends the search when the pairing starts.
+      this.run++;
+      this.busy = false;
+    }
     if (this.busy) return;
     this.tv.set(tv);
     if (this.asksSwap(tv) && !this.blocked()) this.step.set('swap');
