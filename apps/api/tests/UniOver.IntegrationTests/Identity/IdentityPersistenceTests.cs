@@ -330,7 +330,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
             + $"VALUES ('{InvitedGuestId}', 'alice@uniover.test', 'Alice', 'hash', now(), 0, 'guest')");
 
         // Todo item do catálogo do código passa na restrição do banco: se o catálogo crescer sem migration, este teste cai.
-        foreach (var permission in AccessPermissions.All)
+        foreach (var permission in AccessPermissions.All.Append("module:climate"))
         {
             await Exec(conn, $"INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) VALUES ('{InvitedGuestId}', '{permission}', '{OwnerId}', now())");
         }

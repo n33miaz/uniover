@@ -16,10 +16,13 @@ public class OpenApiContractTests
     private const string UpdateVariable = "UNIOVER_UPDATE_CONTRACTS";
     private const string OutputVariable = "UNIOVER_OPENAPI_OUTPUT";
 
+    /// <summary>O contrato descreve também as rotas do módulo que vem desligado.</summary>
+    private static readonly Dictionary<string, string?> WithEveryModule = new() { ["Modules:Climate:Enabled"] = "true" };
+
     [Fact]
     public async Task OpenApiDocument_MatchesTheVersionedContract()
     {
-        await using var factory = new EdgeFactory("Development");
+        await using var factory = new EdgeFactory("Development", WithEveryModule);
         using var client = factory.CreateClient();
         var raw = await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
         var generated = Normalize(raw);
@@ -44,7 +47,7 @@ public class OpenApiContractTests
     [Fact]
     public async Task IdempotencyOperation_DeclaresTheOptionalHeaderAndItsProblemResponses()
     {
-        await using var factory = new EdgeFactory("Development");
+        await using var factory = new EdgeFactory("Development", WithEveryModule);
         using var client = factory.CreateClient();
         var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
         var operation = document["paths"]!["/api/v1/identity/me"]!["patch"]!.AsObject();
@@ -61,7 +64,7 @@ public class OpenApiContractTests
     [Fact]
     public async Task EveryPathVariable_IsDeclaredAsAPathParameter()
     {
-        await using var factory = new EdgeFactory("Development");
+        await using var factory = new EdgeFactory("Development", WithEveryModule);
         using var client = factory.CreateClient();
         var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
         var missing = new List<string>();
@@ -82,7 +85,7 @@ public class OpenApiContractTests
     [Fact]
     public async Task SpaFallback_IsNotDescribedAsAnApiOperation()
     {
-        await using var factory = new EdgeFactory("Development");
+        await using var factory = new EdgeFactory("Development", WithEveryModule);
         using var client = factory.CreateClient();
         var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Adapters;
@@ -19,7 +20,7 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
             .ToListAsync(cancellationToken);
 
     public async Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default) =>
-        AccessPermissions.IsKnown(modulePermission)
+        PermissionCatalog.IsKnown(modulePermission)
         && await db.Users.AsNoTracking()
             .Where(u => u.Id == userId && u.DisabledAt == null && u.PausedAt == null)
             .AnyAsync(

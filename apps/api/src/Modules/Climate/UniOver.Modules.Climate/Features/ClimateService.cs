@@ -1,0 +1,301 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using UniOver.Modules.Climate.Domain;
+using UniOver.Modules.Climate.Infrastructure;
+using UniOver.Modules.Climate.Persistence;
+
+namespace UniOver.Modules.Climate.Features;
+
+internal enum ClimateOutcome
+{
+    Done,
+    NotFound,
+    TokenRefused,
+    Offline,
+    NotSupported,
+    Busy,
+    Failed,
+}
+
+internal sealed record ClimateResult(ClimateOutcome Outcome, ClimateUnitResponse? Unit = null, TimeSpan RetryAfter = default);
+
+/// <summary>
+/// As leituras, os comandos e a conexão de uma conta. A conta vem sempre da sessão: um id de aparelho só é procurado entre os
+/// dela.
+/// </summary>
+internal sealed class ClimateService(
+    ClimateDbContext db,
+    IClimateProvider provider,
+    ClimateAccounts accounts,
+    ClimateTokenProtector protector,
+    IOptions<ClimateModuleOptions> options,
+    TimeProvider time)
+{
+    public async Task<ClimateUnitsResponse> ReadAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var memory = accounts.Of(userId);
+        using var turn = await memory.EnterAsync(cancellationToken);
+        await RefreshAsync(memory, userId, cancellationToken);
+        return new(memory.Connection, [.. memory.Units.Select(u => u.ToResponse())]);
+    }
+
+    /// <summary>Confere o token com o fabricante antes de o guardar: um token que não vale nunca é gravado.</summary>
+    public async Task<ClimateResult> ConnectAsync(Guid userId, string token, string country, CancellationToken cancellationToken)
+    {
+        if (!protector.Available || !provider.CanServe(country))
+        {
+            return new(ClimateOutcome.TokenRefused);
+        }
+
+        var memory = accounts.Of(userId);
+        using var turn = await memory.EnterAsync(cancellationToken);
+        if (IsBusy(memory))
+        {
+            return Busy(memory);
+        }
+
+        var now = time.GetUtcNow();
+        var connection = await db.Connections.SingleOrDefaultAsync(c => c.UserId == userId, cancellationToken);
+        var clientId = connection?.ClientId ?? $"uniover-{Guid.NewGuid()}";
+        var listed = await provider.ListAsync(new ClimateAccount(token, country, clientId), cancellationToken);
+        if (listed.Status != ClimateStatus.Ok)
+        {
+            // O que já estava gravado continua valendo: a próxima leitura diz como a conta está.
+            memory.FreshUntil = default;
+            return listed.Status == ClimateStatus.TokenRefused ? new(ClimateOutcome.TokenRefused) : Refusal(memory, listed.Status);
+        }
+
+        if (connection is null)
+        {
+            connection = new ClimateConnection { UserId = userId, ClientId = clientId, CreatedAt = now };
+            db.Connections.Add(connection);
+        }
+
+        connection.Country = country;
+        connection.Token = protector.Protect(userId, token);
+        connection.UpdatedAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+        memory.Forget();
+        return new(ClimateOutcome.Done);
+    }
+
+    public async Task DisconnectAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var memory = accounts.Of(userId);
+        using var turn = await memory.EnterAsync(cancellationToken);
+        await db.Connections.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        memory.Forget();
+    }
+
+    /// <param name="plan">Os comandos para o perfil e o estado do aparelho; nulo quando ele não aceita o pedido.</param>
+    public async Task<ClimateResult> CommandAsync(
+        Guid userId, Guid unitId, Func<ClimateProfile, ClimateState, IReadOnlyList<ClimateOrder>?> plan, CancellationToken cancellationToken)
+    {
+        var memory = accounts.Of(userId);
+        using var turn = await memory.EnterAsync(cancellationToken);
+
+        // Antes de qualquer outra resposta: o aparelho de outra conta é igual a um que não existe.
+        if (!await db.Units.AnyAsync(u => u.Id == unitId && u.UserId == userId, cancellationToken))
+        {
+            return new(ClimateOutcome.NotFound);
+        }
+
+        if (IsBusy(memory))
+        {
+            return Busy(memory);
+        }
+
+        var unit = Find(memory, unitId);
+        if (unit is null)
+        {
+            memory.FreshUntil = default;
+            await RefreshAsync(memory, userId, cancellationToken);
+            unit = Find(memory, unitId);
+        }
+
+        if (unit is null)
+        {
+            return IsBusy(memory) ? Busy(memory) : new(memory.Connection == ClimateConnections.Ok ? ClimateOutcome.NotFound : ClimateOutcome.Failed);
+        }
+
+        if (await OpenAsync(userId, cancellationToken) is not { } account)
+        {
+            return new(ClimateOutcome.Failed);
+        }
+
+        // O modo decide a faixa de temperatura: uma leitura velha não serve para conferir o pedido.
+        if (!unit.Online || unit.Profile is null || time.GetUtcNow() >= memory.FreshUntil)
+        {
+            (var status, unit) = await ReadUnitAsync(account, new ListedUnit(unit.MakerId, unit.Name), unit.Id, unit, cancellationToken);
+            memory.Replace(unit);
+            if (status != ClimateStatus.Ok)
+            {
+                return Refusal(memory, status);
+            }
+        }
+
+        if (unit.Profile is not { } profile || plan(profile, unit.State) is not { } orders)
+        {
+            return new(ClimateOutcome.NotSupported);
+        }
+
+        // Até a leitura do fim, o que se sabia deste aparelho não vale: uma falha no meio faz a próxima leitura ir ao fabricante.
+        var freshUntil = memory.FreshUntil;
+        memory.FreshUntil = default;
+        foreach (var order in orders)
+        {
+            var sent = await provider.SendAsync(account, unit.MakerId, profile, order, cancellationToken);
+            if (sent != ClimateStatus.Ok)
+            {
+                return Refusal(memory, sent);
+            }
+        }
+
+        var read = await provider.StateAsync(account, unit.MakerId, cancellationToken);
+        if (read.Value is not { } state)
+        {
+            return Refusal(memory, read.Status);
+        }
+
+        unit = unit with { State = state, ReadAt = time.GetUtcNow() };
+        memory.Replace(unit);
+        memory.FreshUntil = freshUntil;
+        return new(ClimateOutcome.Done, unit.ToResponse());
+    }
+
+    private async Task RefreshAsync(ClimateAccountMemory memory, Guid userId, CancellationToken cancellationToken)
+    {
+        if (time.GetUtcNow() < memory.FreshUntil)
+        {
+            return;
+        }
+
+        if (!await db.Connections.AnyAsync(c => c.UserId == userId, cancellationToken))
+        {
+            memory.Set(ClimateConnections.None, []);
+        }
+        else if (IsBusy(memory))
+        {
+            return;
+        }
+        else if (await OpenAsync(userId, cancellationToken) is { } account)
+        {
+            await ReadAllAsync(memory, userId, account, cancellationToken);
+        }
+        else
+        {
+            memory.Set(ClimateConnections.Refused, []);
+        }
+
+        memory.FreshUntil = time.GetUtcNow().AddSeconds(options.Value.CacheSeconds);
+    }
+
+    private async Task ReadAllAsync(ClimateAccountMemory memory, Guid userId, ClimateAccount account, CancellationToken cancellationToken)
+    {
+        var listed = await provider.ListAsync(account, cancellationToken);
+        if (listed.Value is not { } units)
+        {
+            // O contrato não tem outro nome para "o fabricante não respondeu": quem lê vê o último estado conhecido.
+            if (Refusal(memory, listed.Status).Outcome != ClimateOutcome.Busy && listed.Status != ClimateStatus.TokenRefused)
+            {
+                memory.MarkBusy();
+            }
+
+            return;
+        }
+
+        var ids = await IdsAsync(userId, units, cancellationToken);
+        var reads = await Task.WhenAll(units.Select(unit =>
+            ReadUnitAsync(account, unit, ids[unit.MakerId], memory.Units.FirstOrDefault(u => u.MakerId == unit.MakerId), cancellationToken)));
+
+        // Um aparelho fora do ar é só dele; excesso de chamadas e token recusado são da conta inteira.
+        var ofAccount = reads.Select(r => r.Status).FirstOrDefault(s => s is ClimateStatus.Busy or ClimateStatus.TokenRefused);
+        memory.Set(ClimateConnections.Ok, [.. reads.Select(r => r.Unit)]);
+        if (ofAccount != ClimateStatus.Ok)
+        {
+            Refusal(memory, ofAccount);
+        }
+    }
+
+    /// <summary>Lê um aparelho. Sem resposta, ele volta como foi visto por último e fora do ar; o perfil só é pedido uma vez.</summary>
+    private async Task<(ClimateStatus Status, KnownUnit Unit)> ReadUnitAsync(
+        ClimateAccount account, ListedUnit listed, Guid id, KnownUnit? known, CancellationToken cancellationToken)
+    {
+        var profile = known?.Profile;
+        var status = ClimateStatus.Ok;
+        if (profile is null)
+        {
+            (status, profile) = await provider.ProfileAsync(account, listed.MakerId, cancellationToken);
+        }
+
+        var state = status == ClimateStatus.Ok
+            ? await provider.StateAsync(account, listed.MakerId, cancellationToken)
+            : new ClimateFetch<ClimateState>(status);
+        return (state.Status, new KnownUnit(
+            id,
+            listed.MakerId,
+            listed.Name,
+            state.Value is not null || (state.Status == ClimateStatus.Busy && known is { Online: true }),
+            profile,
+            state.Value ?? known?.State ?? ClimateState.Unknown,
+            state.Value is null && known is not null ? known.ReadAt : time.GetUtcNow()));
+    }
+
+    /// <summary>O id daqui de cada aparelho, criado na primeira vez que ele aparece na conta.</summary>
+    private async Task<Dictionary<string, Guid>> IdsAsync(Guid userId, IReadOnlyList<ListedUnit> units, CancellationToken cancellationToken)
+    {
+        var known = await ReadIdsAsync(userId, cancellationToken);
+        var added = units.Where(u => !known.ContainsKey(u.MakerId)).ToList();
+        if (added.Count == 0)
+        {
+            return known;
+        }
+
+        var now = time.GetUtcNow();
+        foreach (var unit in added)
+        {
+            // Duas instâncias podem ver o aparelho novo ao mesmo tempo (deploy): vale o id que assentou primeiro.
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO climate.units (id, user_id, maker_id, created_at) VALUES ({Guid.CreateVersion7()}, {userId}, {unit.MakerId}, {now}) ON CONFLICT (user_id, maker_id) DO NOTHING",
+                cancellationToken);
+        }
+
+        return await ReadIdsAsync(userId, cancellationToken);
+    }
+
+    private Task<Dictionary<string, Guid>> ReadIdsAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.Units.AsNoTracking().Where(u => u.UserId == userId).ToDictionaryAsync(u => u.MakerId, u => u.Id, StringComparer.Ordinal, cancellationToken);
+
+    /// <summary>A conta com o token aberto; nulo sem conexão ou quando a chave do servidor não abre mais o token.</summary>
+    private async Task<ClimateAccount?> OpenAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.Connections.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == userId, cancellationToken) is { } connection
+        && protector.Unprotect(userId, connection.Token) is { } token
+            ? new ClimateAccount(token, connection.Country, connection.ClientId)
+            : null;
+
+    /// <summary>Guarda o que a recusa diz da conta e a traduz para quem pediu.</summary>
+    private ClimateResult Refusal(ClimateAccountMemory memory, ClimateStatus status)
+    {
+        switch (status)
+        {
+            case ClimateStatus.Busy:
+                memory.MarkBusy(time.GetUtcNow().AddSeconds(options.Value.BusySeconds));
+                return Busy(memory);
+            case ClimateStatus.TokenRefused:
+                memory.Set(ClimateConnections.Refused, []);
+                return new(ClimateOutcome.Failed);
+            case ClimateStatus.Offline:
+                return new(ClimateOutcome.Offline);
+            case ClimateStatus.NotSupported:
+                return new(ClimateOutcome.NotSupported);
+            default:
+                return new(ClimateOutcome.Failed);
+        }
+    }
+
+    private bool IsBusy(ClimateAccountMemory memory) => time.GetUtcNow() < memory.BusyUntil;
+
+    private ClimateResult Busy(ClimateAccountMemory memory) => new(ClimateOutcome.Busy, RetryAfter: memory.BusyUntil - time.GetUtcNow());
+
+    private static KnownUnit? Find(ClimateAccountMemory memory, Guid id) => memory.Units.FirstOrDefault(u => u.Id == id);
+}

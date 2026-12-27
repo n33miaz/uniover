@@ -123,6 +123,13 @@ public static class IdentityModule
         services.AddSingleton<UniOver.Modules.Identity.Contracts.ISystemSettings>(sp => sp.GetRequiredService<SystemSettingsService>());
         services.AddScoped<UniOver.Modules.Identity.Contracts.IAccountRoleDirectory, UniOver.Modules.Identity.Adapters.AccountRoleDirectory>();
         services.AddScoped<IAccountDirectory, UniOver.Modules.Identity.Adapters.AccountDirectory>();
+
+        // A política do Clima fica aqui: a permissão dele não está no catálogo compartilhado, que registra as outras.
+        services.AddAuthorizationBuilder().AddPolicy(UniOver.Modules.Identity.Contracts.ClimateAccess.Policy, policy => policy
+            .RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest)
+            .RequireActiveAccount()
+            .AddRequirements(new PermissionRequirement(UniOver.Modules.Identity.Contracts.ClimateAccess.Module)));
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, ClimateAccessHandler>();
         services.AddScoped<UniOver.Modules.Identity.Contracts.ISessionFamilyDirectory, UniOver.Modules.Identity.Adapters.SessionFamilyDirectory>();
 
         // Auditoria: a trilha de login é uma fonte (cada módulo com tabela de auditoria registra a sua) e este módulo junta
