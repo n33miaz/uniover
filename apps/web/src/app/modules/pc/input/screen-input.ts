@@ -4,15 +4,8 @@ import { DirectChannel, DirectNotSent } from '../../../core/direct/direct-channe
 import { pcFailureOf } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
-import {
-  DEFAULT_SCREEN_TOUCH,
-  ImageView,
-  MIN_ZOOM,
-  ScreenTouch,
-  tapTarget,
-  type TouchPoint,
-  type ViewRect,
-} from '../data/screen-touch';
+import { ImageView, MIN_ZOOM, type TouchPoint, type ViewRect } from '../data/screen-image-view';
+import { DEFAULT_SCREEN_TOUCH, ScreenTouch, tapTarget } from '../data/screen-touch';
 import type { ScreenFrameView } from '../data/screen-connection-state';
 import { PadGesture } from './pad-gesture';
 import type { PcSwitchAway } from './switch-away';
