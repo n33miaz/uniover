@@ -50,6 +50,6 @@ integração com outbox transacional.
 
 [module]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices/DevicesModule.cs
 [rtc-routes]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtcEndpoints.cs
-[support]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcControlSupport.cs
+[support]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcAgentResolver.cs
 [sessions]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtcSessions.cs
 [tv-trail]: ../apps/api/src/Modules/Devices/UniOver.Modules.Devices.Contracts/PcControl/TvDirectUsed.cs
