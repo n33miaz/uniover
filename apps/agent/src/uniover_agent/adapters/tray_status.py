@@ -269,6 +269,7 @@ def read_tray_inputs(now: datetime) -> TrayInputs:
         tv_name=str(raw.get("tv_name") or "TV"),
         update_outcome=update.outcome,
         update_checked_at=parse_time(update.checked_at),
+        update_reason=update.reason,
         heartbeat_age=heartbeat_age(now),
         screen_session=screen_session,
         screen_device_name=viewing_device_name(screen_session) if screen_session else None,
