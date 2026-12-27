@@ -359,7 +359,7 @@ A exibição remota da tela do PC opera via canal direto WebRTC exclusivo com la
 Cada mensagem de controle ou medição é um texto com o objeto JSON nu, identificado pelo campo `k`: não há envelope (`v`, `id`, `type`, `body` etc.), a API não participa do canal e esses objetos não entram nas constantes dos `type` nem no registro de mensagens do agente. O nome entre parênteses abaixo é o do esquema em `agent/screen/messages/` (a `auth` não tem esquema). Os esquemas são fechados (campo desconhecido é inválido) e campo opcional pode faltar, mas não vir `null` (só `layout` e `cpu` admitem `null`). Os tipos gerados nas três linguagens servem de modelo; quem define os limites é o JSON Schema.
 
 - A primeira mensagem do cliente deve ser `{"k": "auth", "token": "..."}`, apresentando o bilhete de uso único emitido na oferta; conexões fora da rede local (LAN) ou com token inválido/expirado são encerradas imediatamente.
-- `s.get` (`pc.screen.get.v1`): o cliente pede um quadro por vez; o próximo só sai após a resposta (quadro JPEG ou `s.same`). Limites: `width` (128 a 1920 pixels físicos, padrão 1280), `fps` (1 a 10 quadros/s, padrão 5), `marker` (0 a 65535, padrão 0), `monitor` (0 a 2147483647; omitido é o monitor principal) e `reset` (booleano, padrão false, força envio sem CRC e zera contadores).
+- `s.get` (`pc.screen.get.v1`): o cliente pede um quadro por vez; o próximo só sai após a resposta (quadro JPEG ou `s.same`). Limites: `width` (128 a 1920 pixels físicos, padrão 1280), `fps` (1 a 10 quadros/s, padrão 5), `marker` (0 a 65535, padrão 0), `monitor` (0 a 2147483647; omitido é o monitor principal), `reset` (booleano, padrão false, força envio sem CRC e zera contadores) e `base` (0 a 65535, opcional): a sequência da imagem que o app mostra agora, só para o PC que declarou `pc.screen.blocks.v1`; a resposta pode então ser um quadro da versão 2 do [cabeçalho binário](#cabeçalho-binário-uosf).
 - `s.mon` (`pc.screen.mon.v1`): lista de 1 a 16 monitores anunciada antes do primeiro quadro e relida a cada 30 quadros ou quando um monitor pedido não é encontrado. Cada monitor declara `id` (0 a 2147483647), `primary` (booleano), `width` e `height` (1 a 100.000), `x` e `y` (-100.000 a 100.000, coordenadas físicas da origem no desktop virtual; `left` e `top` aceitos como fallback). `layout` é o CRC-32 do arranjo inteiro (0 a 4294967295); o esquema admite `null`, e um PC anterior ao toque omite o campo.
 - `s.same` (`pc.screen.same.v1`): resposta a `s.get` quando o CRC-32 do recorte atual (com semente de dimensões) coincide com o anterior e `marker == 0` e `reset == false`. Traz `crc` (0 a 4294967295).
 - `s.cur` (`pc.screen.cur.v1`): posição física do cursor (`x`, `y` entre -100.000 e 100.000). Enviado a cada 1/30 s apenas quando o cursor se move e o buffer do canal tem até 64 KiB (`4 * CHUNK_BYTES`), descartando posições intermediárias quando a rede está ocupada com quadros.
@@ -375,19 +375,20 @@ Quem conta o prazo é o agente, que encerra o processo da tela; o processo receb
 Com uma API ou um agente anterior a esta mensagem (404 ou 409), o app renova por uma oferta nova aos 75 s, com a última imagem até a sessão nova desenhar a primeira.
 
 #### Cabeçalho binário `UOSF`
-Quadros de tela são transmitidos em mensagens binárias pelo mesmo canal `"screen"`. Cada quadro inicia com um cabeçalho fixo de 16 bytes em ordem big-endian (`>4sBBHHHI`), imediatamente seguido pelo payload da imagem em JPEG:
+Quadros de tela são transmitidos em mensagens binárias pelo mesmo canal `"screen"`. Cada quadro inicia com um cabeçalho fixo de 16 bytes em ordem big-endian (`>4sBBHHHI`), imediatamente seguido pelo payload: na versão 1, a imagem inteira em JPEG; na versão 2, os retângulos que mudaram.
 
 | Offset | Tamanho | Campo | Tipo | Descrição e Limites |
 |---|---|---|---|---|
 | 0 | 4 bytes | `magic` | `4s` | Marca mágica ASCII fixa `UOSF` (`0x554f5346`). Mensagens binárias sem essa marca inicial são rejeitadas. |
-| 4 | 1 byte | `version` | `uint8` | Versão do protocolo de quadro, fixada em `1`. Versões diferentes são rejeitadas. |
+| 4 | 1 byte | `version` | `uint8` | Versão do protocolo de quadro: `1` (imagem inteira) ou `2` (só em resposta a um `s.get` com `base`). Outras são rejeitadas. |
 | 5 | 1 byte | `flags` | `uint8` | Flags reservadas para expansões futuras (fixado em `0`). |
 | 6 | 2 bytes | `width` | `uint16` | Largura da imagem do quadro em pixels físicos (1 a 16.384; no agente limitada a `width` do `s.get`, máx 1920). |
 | 8 | 2 bytes | `height` | `uint16` | Altura da imagem do quadro em pixels físicos (1 a 16.384). |
 | 10 | 2 bytes | `sequence` | `uint16` | Número sequencial monotônico do quadro emitido pelo agente (`sequence & 0xFFFF`, 0 a 65535). |
-| 12 | 4 bytes | `size` | `uint32` | Tamanho exato em bytes do payload JPEG comprimido (1 a 8.388.608 bytes / 8 MiB). |
+| 12 | 4 bytes | `size` | `uint32` | Tamanho exato em bytes do que vem depois do cabeçalho (1 a 8.388.608 bytes / 8 MiB). |
 
-- **Fragmentação em pedaços (chunks):** O payload completo (cabeçalho de 16 bytes + `size` bytes do JPEG) é particionado em mensagens de até 16 KiB (`CHUNK_BYTES = 16.384`).
+- **Versão 2:** só responde a um `s.get` com `base` e leva os retângulos que mudaram: o mesmo cabeçalho de 16 bytes (largura e altura da imagem inteira, sequência, tamanho do que vem depois), a base e o número de retângulos (1 a 255), em 16 bits cada; para cada um, x, y, largura e altura em 16 bits e o tamanho do JPEG em 32; por fim os JPEGs, na mesma ordem. Tudo em big-endian. Todo retângulo cabe na imagem, e a soma dos pixels deles não passa dos dela.
+- **Fragmentação em pedaços (chunks):** O payload completo (cabeçalho de 16 bytes + `size` bytes) é particionado em mensagens de até 16 KiB (`CHUNK_BYTES = 16.384`).
 - **Montagem no receptor:** O cliente (`ScreenViewerFrameAssembler`) lê os 16 bytes da primeira mensagem para obter as dimensões, sequência e tamanho total, acumula os pedaços seguintes até somar `size` bytes e devolve o quadro completo para decodificação e exibição. Imagens puras sem o cabeçalho `UOSF`, com tamanho superior a 8 MiB ou com pedaços que ultrapassem `size` são rejeitadas.
 
 ### Protocolo do canal de arquivos (WebRTC `files` e cabeçalho binário `UOFF`)

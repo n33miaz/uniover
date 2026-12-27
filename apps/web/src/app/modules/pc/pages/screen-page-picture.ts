@@ -84,10 +84,10 @@ export class ScreenPagePicture {
       const canvas = this.sources.canvas();
       if (state.link !== link || !canvas) return;
       // The size the decoder gave back is checked too.
-      const usable = parts.every(
-        (part, index) =>
-          bitmaps[index]?.width === part.width && bitmaps[index].height === part.height,
-      );
+      const usable = parts.every((part, index) => {
+        const image = bitmaps[index];
+        return image?.width === part.width && image.height === part.height;
+      });
       if (frame.parts && (!usable || canvas.width !== width || canvas.height !== height)) {
         link.painting = false;
         link.loop.restart();
@@ -110,6 +110,17 @@ export class ScreenPagePicture {
     if (state.link !== link) return;
     link.painting = false;
     this.sources.shown(link);
+  }
+
+  /**
+   * The canvas lost its content, or came back empty, with the same size: no image is on show, and a whole one is asked.
+   * Both moments count, because what is drawn between them is lost too.
+   */
+  contentLost(): void {
+    const { link } = this.sources.state;
+    if (!link) return;
+    link.shown = undefined;
+    link.loop.restart();
   }
 
   /** Takes the last frame, its cursor and the monitor list off the screen. */

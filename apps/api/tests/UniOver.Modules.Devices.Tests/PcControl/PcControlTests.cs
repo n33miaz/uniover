@@ -263,6 +263,10 @@ public sealed class PcMessagesTests
     }
 
     [Fact]
+    public void TheApi_ListsTheBlocksOfTheScreen_BesideTheScreenThatAnAgentOfBeforeDeclares() =>
+        GetModuleInfoHandler.AgentFeatures.Should().Contain(["pc.screen.v1", "pc.screen.blocks.v1"]);
+
+    [Fact]
     public void TargetCapability_IsTheOneTheHelloDeclares_AndTheApiListsItAsAFeature()
     {
         PcMessages.TargetCapability.Should().Be("pc.target.v1");
