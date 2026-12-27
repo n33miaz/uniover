@@ -448,4 +448,119 @@ describe('StepUpService', () => {
     await result;
     expect(unsaved.reasons()).not.toContain('secret');
   });
+
+  describe('guards that return early when there is nothing to do', () => {
+    it('submit returns at once when no confirmation is pending', async () => {
+      await expect(service().submit()).resolves.toBeUndefined();
+      expect(api.stepUpComplete).not.toHaveBeenCalled();
+    });
+
+    it('retry returns at once when not blocked', async () => {
+      const result = open();
+      await vi.waitFor(() => expect(service().phase()).toBe('ready'));
+      api.stepUpOptions.mockClear();
+      await service().retry();
+      expect(api.stepUpOptions).not.toHaveBeenCalled();
+      service().cancel();
+      await result;
+    });
+
+    it('startRegistration returns at once when not in no-passkey phase', async () => {
+      const result = open();
+      await vi.waitFor(() => expect(service().phase()).toBe('ready'));
+      service().startRegistration();
+      expect(service().phase()).toBe('ready');
+      service().cancel();
+      await result;
+    });
+
+    it('cancelRegistration returns at once when not in registration phase', async () => {
+      const result = open();
+      await vi.waitFor(() => expect(service().phase()).toBe('ready'));
+      service().cancelRegistration();
+      expect(service().phase()).toBe('ready');
+      service().cancel();
+      await result;
+    });
+
+    it('register returns at once when not in registration phase', async () => {
+      const result = open();
+      await vi.waitFor(() => expect(service().phase()).toBe('ready'));
+      await service().register('senha');
+      expect(api.registrationOptions).not.toHaveBeenCalled();
+      service().cancel();
+      await result;
+    });
+
+    it('register returns at once without a password', async () => {
+      api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+      const result = open('tv.bind-agent');
+      await fillRegistration();
+      await service().register('');
+      expect(api.registrationOptions).not.toHaveBeenCalled();
+      service().cancel();
+      await result;
+    });
+
+    it('cancel returns at once when no dialog is open', () => {
+      expect(service().cancel()).toBeUndefined();
+      expect(service().action()).toBeNull();
+      expect(service().phase()).toBe('preparing');
+    });
+  });
+
+  describe('registration error texts for uncovered error kinds', () => {
+    it('rate-limited (429) shows the rate-limited message', async () => {
+      api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+      const result = open('tv.bind-agent');
+      await fillRegistration();
+      api.registrationOptions.mockRejectedValueOnce(new ApiProblem(429, 'x', 'Muitas tentativas'));
+      button('Cadastrar')!.click();
+      await vi.waitFor(() =>
+        expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+          'Muitas tentativas seguidas',
+        ),
+      );
+      service().cancel();
+      await result;
+    });
+
+    it('network error shows the network message', async () => {
+      api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+      const result = open('tv.bind-agent');
+      await fillRegistration();
+      api.registrationOptions.mockRejectedValueOnce(new ApiProblem(0, 'network', 'Sem resposta'));
+      button('Cadastrar')!.click();
+      await vi.waitFor(() =>
+        expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('Sem conexão'),
+      );
+      service().cancel();
+      await result;
+    });
+
+    it('unknown error shows the generic failed message', async () => {
+      api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+      const result = open('tv.bind-agent');
+      await fillRegistration();
+      api.registrationOptions.mockRejectedValueOnce(new Error('desconhecido'));
+      button('Cadastrar')!.click();
+      await vi.waitFor(() =>
+        expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+          'Não foi possível cadastrar',
+        ),
+      );
+      service().cancel();
+      await result;
+    });
+
+    it('classify returns failed for an error that is neither network nor step-up-failed', async () => {
+      api.stepUpComplete.mockRejectedValueOnce(new Error('desconhecido'));
+      const result = open();
+      await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+      button('Confirmar')!.click();
+      await vi.waitFor(() => expect(service().error()).toBe('failed'));
+      service().cancel();
+      await result;
+    });
+  });
 });
