@@ -19,7 +19,8 @@ import {
 } from './queue-test-kit';
 import { OfflineDb } from './offline-db';
 import { syncLockName } from './queue-ports';
-import { POLL_INTERVAL_MS, SERVER_ERROR_LIMITS, SyncEngine } from './sync-engine';
+import { SERVER_ERROR_LIMITS, SyncEngine } from './sync-engine';
+import { POLL_INTERVAL_MS } from './sync-engine-timers';
 
 @Component({ template: '' })
 class Blank {}

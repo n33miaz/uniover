@@ -24,9 +24,7 @@ import { OutboxStore } from './outbox-store';
 import { QUEUE_ACCOUNT, QUEUE_READY } from './queue-account';
 import { QUEUE_LOCKS, QUEUE_RUNTIME, syncLockName } from './queue-ports';
 import { QUEUE_TRANSPORT, QueueRequest } from './queue-transport';
-
-/** Intervalo do temporizador de reserva: só existe com pendência e página visível. */
-export const POLL_INTERVAL_MS = 30_000;
+import { SyncEngineTimers } from './sync-engine-timers';
 
 /** Espera depois de um 401 antes de tentar o mesmo item de novo (a sessão pode ser renovada nesse meio tempo). */
 export const AUTH_RETRY_MS = 10_000;
@@ -95,17 +93,20 @@ export class SyncEngine {
    * desta).
    */
   private needsReset = true;
-  private pollTimer: unknown;
-  private wakeTimer: unknown;
+  private readonly timers = new SyncEngineTimers(this.runtime, {
+    active: () => !this.stopped && this.visible(),
+    waiting: () => this.store.pendingCount() > 0 && this.session.status() !== 'anonymous',
+    drain: () => void this.drain(),
+  });
 
   constructor() {
     const onOnline = () => void this.kick({ force: true });
     const onVisibility = () => {
       if (this.doc.visibilityState === 'visible') {
-        void this.store.refresh().then(() => this.updateTimers());
+        void this.store.refresh().then(() => this.timers.update());
         void this.kick({ force: true });
       } else {
-        this.clearTimers();
+        this.timers.clear();
       }
     };
     this.win?.addEventListener('online', onOnline);
@@ -114,7 +115,7 @@ export class SyncEngine {
       this.stopped = true;
       this.win?.removeEventListener('online', onOnline);
       this.doc.removeEventListener('visibilitychange', onVisibility);
-      this.clearTimers();
+      this.timers.clear();
     });
 
     // Uma sessão que acaba de ficar pronta é motivo para tentar o que esperava por ela. Também conta o dono da sessão (o
@@ -142,7 +143,7 @@ export class SyncEngine {
         await this.ready;
         if (this.stopped) return;
         await this.store.refresh();
-        this.updateTimers();
+        this.timers.update();
         await this.drain({ force: true });
       } catch (error) {
         // A conta saiu de cena no meio da partida: o banco dela vai ser fechado, e o que sobrou dela não é erro do app.
@@ -161,7 +162,7 @@ export class SyncEngine {
    */
   stop(): Promise<void> {
     this.stopped = true;
-    this.clearTimers();
+    this.timers.clear();
     return this.whenIdle();
   }
 
@@ -227,7 +228,7 @@ export class SyncEngine {
       return this.sendInOrder(force);
     });
     if (!result.ran) await this.store.refresh(); // outra aba envia; só atualiza o que esta aba mostra
-    this.updateTimers();
+    this.timers.update();
   }
 
   private async sendInOrder(force: boolean): Promise<void> {
@@ -246,7 +247,7 @@ export class SyncEngine {
 
         const now = this.runtime.now();
         if (!force && item.nextAttemptAt > now) {
-          this.scheduleWake(item.nextAttemptAt);
+          this.timers.scheduleWake(item.nextAttemptAt);
           return;
         }
         if (!this.connectivity.online()) return;
@@ -278,7 +279,7 @@ export class SyncEngine {
             // Fica na fila, sem contar como falha: o interceptador já tentou renovar a sessão e não deu.
             const at = this.runtime.now() + AUTH_RETRY_MS;
             await this.store.scheduleRetry(sending.id, sending.revision, at, 'unauthenticated');
-            this.scheduleWake(at);
+            this.timers.scheduleWake(at);
             return;
           }
           case 'retry': {
@@ -296,7 +297,7 @@ export class SyncEngine {
               decision.reason,
               count,
             );
-            this.scheduleWake(at);
+            this.timers.scheduleWake(at);
             return;
           }
         }
@@ -325,39 +326,5 @@ export class SyncEngine {
 
   private visible(): boolean {
     return this.doc.visibilityState !== 'hidden';
-  }
-
-  /** Temporizadores só existem com pendência, página visível e sessão; senão nada acorda o app nem o servidor. */
-  private updateTimers(): void {
-    const needed =
-      !this.stopped &&
-      this.store.pendingCount() > 0 &&
-      this.visible() &&
-      this.session.status() !== 'anonymous';
-    if (!needed) {
-      this.clearTimers();
-      return;
-    }
-    this.pollTimer ??= this.runtime.setInterval(() => void this.drain(), POLL_INTERVAL_MS);
-  }
-
-  private scheduleWake(at: number): void {
-    if (this.wakeTimer !== undefined) this.runtime.clearTimeout(this.wakeTimer);
-    this.wakeTimer = undefined;
-    if (this.stopped || !this.visible()) return;
-    this.wakeTimer = this.runtime.setTimeout(
-      () => {
-        this.wakeTimer = undefined;
-        void this.drain();
-      },
-      Math.max(at - this.runtime.now(), 0),
-    );
-  }
-
-  private clearTimers(): void {
-    if (this.pollTimer !== undefined) this.runtime.clearInterval(this.pollTimer);
-    if (this.wakeTimer !== undefined) this.runtime.clearTimeout(this.wakeTimer);
-    this.pollTimer = undefined;
-    this.wakeTimer = undefined;
   }
 }
