@@ -2,13 +2,14 @@
 
 from dataclasses import fields
 
-from uniover_agent.core.tv.text_edit import TextReconciler, _FieldState
+from uniover_agent.core.tv.text_edit import TextReconciler
 from uniover_agent.core.tv.text_edit_records import (
     _BufferedIme,
     _ErasePlan,
     _ImeSequence,
     _TextDoubt,
 )
+from uniover_agent.core.tv.text_edit_state import _FieldState
 from uniover_agent.ports import TextFieldStatus
 
 from .test_tv_text_edit import Rig
