@@ -223,3 +223,30 @@ test('the stand-ins of the phone and of its timers refuse actions and have no ti
     cancel: 'failed',
   });
 });
+
+test('the stand-in of the robot vacuum has one robot, with its state, and refuses actions', async () => {
+  await prepareSignedIn(page);
+  await page.goto(origin);
+  const answers = await page.evaluate(async () => {
+    const { UniOverVacuum: vacuum } = window.Capacitor.Plugins;
+    const codeOf = (call) =>
+      call.then(
+        () => 'done',
+        (error) => error.code,
+      );
+    const { units } = await vacuum.list();
+    const { controls } = await vacuum.state({ id: units[0].id });
+    return {
+      robots: units.length,
+      controls: controls.map(({ id }) => id),
+      needsPermission: (await vacuum.info()).needsPermission,
+      command: await codeOf(vacuum.command({ id: units[0].id, control: 'dock' })),
+      discover: await codeOf(vacuum.discover()),
+    };
+  });
+  assert.equal(answers.robots, 1);
+  assert.ok(['cleaning', 'dock', 'state', 'battery'].every((id) => answers.controls.includes(id)));
+  assert.equal(answers.needsPermission, false);
+  assert.equal(answers.command, 'failed');
+  assert.equal(answers.discover, 'failed');
+});
