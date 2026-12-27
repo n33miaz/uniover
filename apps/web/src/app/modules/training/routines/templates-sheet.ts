@@ -99,7 +99,7 @@ export interface TemplateCreated {
             </li>
           }
         </ul>
-        <p class="note" i18n="@@training.templates.note">O modelo é só o ponto de partida.</p>
+        <p class="sheet-note" i18n="@@training.templates.note">O modelo é só o ponto de partida.</p>
       }
       @if (error(); as message) {
         <p class="ui-notice bad" role="alert">
@@ -116,11 +116,6 @@ export interface TemplateCreated {
     </app-training-sheet>
   `,
   styles: `
-    .note {
-      margin: 0;
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
     /* A quantidade ao lado do nome: a descrição fica com a largura toda. */
     .template-name {
       display: flex;

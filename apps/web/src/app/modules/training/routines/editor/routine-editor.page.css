@@ -39,7 +39,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
 }
 
 /* A alça é o extra: só ela recusa a rolagem da tela, para o dedo poder arrastar sem levar a página junto. */
@@ -61,7 +61,7 @@
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: var(--tap);
+  min-height: 52px;
   padding: var(--space-1) 0;
   border: 0;
   background: none;
@@ -98,87 +98,20 @@
 
 .meta {
   color: var(--a-ink2);
-  /* O resumo inteiro numa linha ao lado das setas. */
-  font-size: 0.8125rem;
+  font-size: var(--fs-small);
 }
 
 .item.invalid .meta {
   color: var(--a-bad-ink);
 }
 
-.move {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap);
-  height: var(--tap);
-  padding: 0;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  cursor: pointer;
-}
-
-.move:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: var(--space-3);
   border-top: 1px solid var(--a-line);
   background: var(--a-surface-2);
-}
-
-.fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.lbl {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-
-.stepper {
-  display: grid;
-  grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.sb {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap);
-  height: var(--tap);
-  padding: 0;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  cursor: pointer;
-}
-
-.val {
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 
 .switch-row {
@@ -204,6 +137,20 @@
 
 .option {
   cursor: pointer;
+}
+
+/* A pergunta de saída toma o lugar dos dois botões, com os dela na mesma altura. */
+.leave {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.leave .ui-btn {
+  padding-inline: var(--space-2);
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

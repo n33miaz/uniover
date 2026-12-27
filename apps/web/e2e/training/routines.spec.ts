@@ -7,6 +7,9 @@ import { openTraining, startTraining } from './support/training-pages';
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
 
+/** Abre os ajustes de um exercício da rotina (Subir e Descer moram lá). */
+const openItem = (page: Page, name: string) =>
+  page.locator('.item .summary', { hasText: name }).click();
 const names = (page: Page) => page.locator('.items .item .name');
 
 test.describe('rotinas: lista e modelos', () => {
@@ -120,7 +123,9 @@ test.describe('rotinas: editor', () => {
       'Supino inclinado com halteres',
       'Tríceps na polia com corda',
     ]);
+    await openItem(page, 'Tríceps na polia com corda');
     await page.getByRole('button', { name: 'Subir Tríceps na polia com corda' }).click();
+    await openItem(page, 'Supino reto com barra');
     await page.getByRole('button', { name: 'Descer Supino reto com barra' }).click();
     await expect(names(page)).toHaveText([
       'Tríceps na polia com corda',
@@ -222,11 +227,12 @@ test.describe('rotinas: editor', () => {
   }) => {
     const server = await startTraining(context, page);
     await openTraining(page, '/treino/rotinas');
-    await page.locator('.next-card').click();
+    await page.locator('.next-card .next-main').click();
     await page.getByRole('button', { name: 'Cancelar' }).click();
     await expect(page).toHaveURL(/\/treino\/rotinas$/);
 
-    await page.locator('.next-card').click();
+    await page.locator('.next-card .next-main').click();
+    await openItem(page, 'Supino reto com barra');
     await page.getByRole('button', { name: 'Descer Supino reto com barra' }).click();
     await page.getByRole('button', { name: 'Cancelar' }).click();
     await expect(page.getByText('Sair sem salvar?')).toBeVisible();

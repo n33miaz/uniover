@@ -8,7 +8,7 @@ import {
   startTraining,
   waitForCatalog,
 } from './support/training-pages';
-import { SEED_EXERCISE_IDS } from './support/training-seed';
+import { SEED_EXERCISE_IDS, SEED_ROUTINE_IDS } from './support/training-seed';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -25,14 +25,17 @@ async function expectSound(page: Page) {
   expect(await smallTargets(page)).toEqual([]);
 }
 
-/** As animações com fim que correm agora (o brilho da espera não conta). */
+/** O que se move agora: as animações com fim, sem o brilho da espera nem a cor da borda de um campo. */
 const moving = (page: Page) =>
   page.evaluate(
     () =>
       document
         .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .length,
+        .filter(
+          (animation) =>
+            animation.effect?.getComputedTiming().iterations !== Infinity &&
+            !(animation instanceof CSSTransition && animation.transitionProperty.endsWith('color')),
+        ).length,
   );
 
 const SIZES = [
@@ -233,3 +236,118 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test.describe('rotinas', () => {
+  const editor = async (page: Page) => {
+    await openTraining(page, `/treino/rotinas/${SEED_ROUTINE_IDS.a}`);
+    await expect(page.locator('.item')).toHaveCount(3);
+  };
+  const names = (page: Page) => page.locator('.item .name');
+
+  test('a próxima rotina é o cartão de Hoje: resumo numa linha e a ação principal com 60 px', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await startTraining(context, page);
+    await openTraining(page, '/treino/rotinas');
+    const card = page.locator('.next-card');
+    await expect(card).toBeVisible();
+    expect((await boxOf(card.locator('.meta'))).height).toBeLessThan(24);
+    expect((await boxOf(card.getByRole('button', { name: 'Iniciar Treino' }))).height).toBe(60);
+    await expect(page.locator('.primary:visible')).toHaveCount(1);
+  });
+
+  test('séries, repetições e descanso são a pílula do treino ao vivo, e o número também se digita', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await startTraining(context, page);
+    await editor(page);
+    await page.locator('.item .summary').first().click();
+    const pills = page.locator('.panel app-live-stepper');
+    await expect(pills).toHaveCount(4);
+    for (const button of await pills.getByRole('button').all()) {
+      const box = await boxOf(button);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(60);
+    }
+    const meta = page.locator('.item .meta').first();
+    await page.getByRole('button', { name: 'Aumentar descanso' }).click();
+    await expect(meta).toHaveText('4 séries · 6–10 reps · 135 s');
+    const sets = page.getByRole('group', { name: 'Séries' }).getByRole('textbox');
+    await sets.fill('6');
+    await expect(meta).toHaveText('6 séries · 6–10 reps · 135 s');
+    // Fora do limite vale o limite; vazio volta ao que valia.
+    await sets.fill('99');
+    await sets.blur();
+    await expect(sets).toHaveValue('20');
+    await sets.fill('');
+    await sets.blur();
+    await expect(sets).toHaveValue('20');
+  });
+
+  test('a ordem muda pela alça à direita e, no exercício aberto, por Subir e Descer', async ({
+    page,
+    context,
+  }) => {
+    await startTraining(context, page);
+    await editor(page);
+    const item = page.locator('.item').first();
+    const [row, grip] = [await boxOf(item), await boxOf(item.locator('.grip'))];
+    expect(grip.width).toBeGreaterThanOrEqual(44);
+    expect(row.x + row.width - (grip.x + grip.width)).toBeLessThanOrEqual(8);
+    await expect(page.getByRole('button', { name: /^(Subir|Descer) / })).toHaveCount(0);
+
+    await item.locator('.summary').click();
+    const down = page.getByRole('button', { name: 'Descer Supino reto com barra' });
+    await down.focus();
+    await page.keyboard.press('Enter');
+    await expect(names(page).nth(1)).toHaveText('Supino reto com barra');
+    // A linha andou aberta e o foco foi com ela.
+    await expect(down).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(names(page).nth(2)).toHaveText('Supino reto com barra');
+    await expect(page.getByRole('button', { name: 'Subir Supino reto com barra' })).toBeFocused();
+  });
+
+  test('salvar é a única ação principal, no pé da tela, e a pergunta de saída toma o lugar dela', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await startTraining(context, page);
+    await editor(page);
+    const primary = page.locator('.primary:visible');
+    await expect(primary).toHaveText(['Salvar Rotina']);
+    const save = await boxOf(primary);
+    expect(664 - (save.y + save.height)).toBeLessThanOrEqual(16);
+    await page.getByLabel('Nome da rotina').fill('Treino A · Peito');
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(primary).toHaveText(['Continuar Editando']);
+    expect(await moving(page)).toBe(0);
+    expect((await boxOf(primary)).y).toBe(save.y);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const size of SIZES) {
+      test(`lista e editor em ${size.width} px (${scheme})`, async ({ page, context }) => {
+        await page.setViewportSize(size);
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+        await startTraining(context, page);
+        await openTraining(page, '/treino/rotinas');
+        await expect(page.locator('.next-card')).toBeVisible();
+        await expectSound(page);
+        await editor(page);
+        await page.locator('.item .summary').nth(1).click();
+        await expectSound(page);
+        await page.getByRole('button', { name: 'Remover da rotina' }).click();
+        await expectSound(page);
+        await page.getByRole('button', { name: 'Descer Supino inclinado com halteres' }).click();
+        await page.getByRole('button', { name: 'Cancelar' }).click();
+        await expectSound(page);
+      });
+    }
+  }
+});
