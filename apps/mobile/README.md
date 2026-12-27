@@ -177,7 +177,7 @@ it has in `list` when it proved to be a TV this phone paired. Keys, link schemes
 | `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
 | `discover` | Searches one `family`, or all of them: `tvs` with `id`, `family` and `name`. The `id` is the one of `list` for a TV already paired |
 | `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
-| `pairFinish` | Ends a pairing by code |
+| `pairFinish` | Ends a pairing by code. With `retry`, a mistyped code answers `code_mismatch` and the pairing stays open for the right one; without it, or in the last try, it answers `wrong_code` and ends |
 | `pairCancel` | Gives up a pairing |
 | `wake` | Opens the session; with `power`, also sends the wake packet to a TV without one |
 | `key` | One key, with `direction` (`SHORT`, `START_LONG`, `END_LONG`) and `maxAgeMs`, which only shortens the limit |
@@ -404,6 +404,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Search by port: times an address that stays silent is asked, within the search | 2 | `sweepPasses` |
 | Pairing starts | 5 in 10 min | `pairStarts`, `pairWindowMs` |
 | Wait for the code or for "Allow" | 2 min | `pairWaitMs` |
+| Codes in one pairing, while the phone notices the mistake before sending | 3 | `pairTries` |
 | TLS handshake, or pairing messages on each side of the code | 15 s | `exchangeMs` |
 | Keys per second, commands waiting per TV | 12, 6 | `keysPerSecond`, `queue` |
 | Oldest key still sent | 1.5 s | `keyMaxAgeMs` |

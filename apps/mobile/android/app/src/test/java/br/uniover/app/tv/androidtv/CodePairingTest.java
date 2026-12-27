@@ -2,8 +2,10 @@ package br.uniover.app.tv.androidtv;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
@@ -157,6 +159,21 @@ public class CodePairingTest {
             pairing.finish(right);
             // The first secret the TV reads is the one of the right code.
             assertArrayEquals(expected, tv.secret());
+        }
+    }
+
+    @Test
+    public void tellsAMistypedCodeAndSendsOnlyTheRightOneOnTheSameConnection() throws Exception {
+        try (ScriptedTv tv = showingACode(SECRET_ACCEPTED); CodePairing pairing = tv.pair()) {
+            byte[] expected = secretOfThePair(NONCE);
+            String right = shown(expected, NONCE);
+            String wrong = String.format("%02X", (expected[0] ^ 1) & 0xff) + right.substring(2);
+            assertFalse(pairing.matches(wrong));
+            assertTrue(pairing.matches(right));
+            assertNull(tv.secrets.peek());
+            pairing.finish(right);
+            assertArrayEquals(expected, tv.secret());
+            assertNull(tv.secrets.peek());
         }
     }
 

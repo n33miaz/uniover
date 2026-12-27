@@ -13,6 +13,8 @@ public final class TvError extends Exception {
     public static final String UNREACHABLE = "unreachable";
     public static final String NOT_PAIRED = "not_paired";
     public static final String WRONG_CODE = "wrong_code";
+    /** The code cannot be the one on the TV. Nothing was sent, and the pairing still waits for the right one. */
+    public static final String CODE_MISMATCH = "code_mismatch";
     public static final String PAIR_CLOSED = "pair_closed";
     public static final String RATE_LIMITED = "rate_limited";
     public static final String BUSY = "busy";

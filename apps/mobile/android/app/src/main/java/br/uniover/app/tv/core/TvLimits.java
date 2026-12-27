@@ -14,6 +14,8 @@ public final class TvLimits {
     public long pairWindowMs = 10 * 60_000;
     /** How long a pairing waits for the code or for "Allow". */
     public long pairWaitMs = 2 * 60_000;
+    /** Codes a pairing takes in all, while the phone itself notices that they are mistyped. */
+    public int pairTries = 3;
     /** How long a TLS handshake, or the messages of a pairing on each side of the code, may take in all. */
     public long exchangeMs = 15_000;
     public int keysPerSecond = 12;

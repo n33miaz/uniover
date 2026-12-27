@@ -388,11 +388,22 @@ public final class TvSessions implements AutoCloseable {
 
     /** Ends the open pairing with the code of the screen. One try: a refused code needs a new one. */
     public CompletableFuture<PairedTv> pairFinish(String foundId, String code) {
+        return pairFinish(foundId, code, false);
+    }
+
+    /**
+     * With {@code retry}, a code that {@link TvPairing#matches} refuses leaves the pairing open, up to
+     * {@link TvLimits#pairTries}. A code that was sent to the TV always ends it.
+     */
+    public CompletableFuture<PairedTv> pairFinish(String foundId, String code, boolean retry) {
         PairingAttempt open;
         synchronized (this) {
             open = pairing;
             if (open == null || !open.foundId.equals(foundId) || !open.waitsCode()) {
                 return CompletableFuture.failedFuture(new TvError(TvError.PAIR_CLOSED));
+            }
+            if (retry && open.triesAgain(code)) {
+                return CompletableFuture.failedFuture(new TvError(TvError.CODE_MISMATCH));
             }
             pairing = null;
         }

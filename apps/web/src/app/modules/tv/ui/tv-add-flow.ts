@@ -343,7 +343,9 @@ export class TvAddFlow {
   protected typeCode(event: Event): void {
     const field = event.target as HTMLInputElement;
     field.value = this.flow.typeCode(field.value);
-    if (this.flow.codeOk()) void this.flow.pair(true);
+    if (!this.flow.codeOk()) return;
+    // The field may still be the same one, never drawn with the code that the flow has just cleared.
+    void this.flow.pair(true).then(() => (field.value = this.flow.code()));
   }
 
   protected typeNickname(event: Event): void {

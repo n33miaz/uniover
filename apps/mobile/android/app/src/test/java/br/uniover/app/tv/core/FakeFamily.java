@@ -100,8 +100,13 @@ public class FakeFamily implements TvFamily {
             }
 
             @Override
+            public boolean matches(String code) {
+                return "A3F09C".equals(code);
+            }
+
+            @Override
             public PairedTv finish(String code) throws TvError {
-                if (method == Method.CODE && !"A3F09C".equals(code)) {
+                if (method == Method.CODE && !matches(code)) {
                     throw new TvError(TvError.WRONG_CODE);
                 }
                 if (method == Method.ALLOW) {

@@ -209,6 +209,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         );
     }
 
+    /** {@code retry} (default false): a mistyped code keeps the pairing open, and answers {@code code_mismatch}. */
     @PluginMethod
     public void pairFinish(PluginCall call) {
         if (refusedOffline(call)) {
@@ -219,7 +220,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             reject(call, TvError.INVALID);
             return;
         }
-        answer(call, sessions.pairFinish(call.getString("id"), code), tv -> new JSObject().put("tv", shape(tv)));
+        boolean retry = Boolean.TRUE.equals(call.getBoolean("retry", false));
+        answer(call, sessions.pairFinish(call.getString("id"), code, retry), tv -> new JSObject().put("tv", shape(tv)));
     }
 
     @PluginMethod
