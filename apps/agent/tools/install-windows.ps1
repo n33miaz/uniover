@@ -13,6 +13,8 @@ param(
     # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0036): vai no unico pedido de
     # administrador, depois do pareamento. Recusado, a instalacao segue sem ele. So vale no modo automatico (sem -TvHost).
     [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
+    # Servico de presenca (o app ve o PC ligado antes do logon; ADR 0025): vai no mesmo pedido, com as mesmas regras.
+    [ValidateSet('on', 'off')][string]$Presence = 'on',
     # Quanto esperar pelo passo de administrador quando ele instala esse servico: baixa o Python dele e pode terminar com a
     # janela da trava aberta. Passado o prazo, a instalacao segue e o passo continua sozinho.
     [ValidateRange(60, 7200)][int]$AdministratorWaitSeconds = 1800,
@@ -1736,16 +1738,17 @@ function Limit-PowerRecord([string]$Anchor) {
     Write-PowerRecord $Anchor $record
 }
 
-function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '') {
+function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '', [string]$PresenceStep = '') {
     # UMA elevacao (UAC), so para o que exige administrador e evita manutencao depois. A parte elevada roda num
     # PowerShell separado e oculto com -EncodedCommand (nada roda de uma pasta de usuario: Invoke-PinnedStep, o mesmo
     # texto de elevated_inputs.py, so roda copias conferidas numa pasta de administradores) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de
     # Credenciais, sem donos de pasta. O resto deste instalador segue sem elevacao, como o usuario original.
     # De $Grants so entram nomes, e a parte elevada os confere na lista fechada dela: nada do manifesto vira comando.
-    # $Desktop (Get-DesktopPlan) acrescenta o servico da tela de bloqueio, por ultimo: cada parte segue se a outra falhar.
-    # Devolve uma linha sobre os ajustes; a do servico fica em $script:desktopLine.
+    # $PresenceStep (Get-PresencePlan) e $Desktop (Get-DesktopPlan) acrescentam os servicos: cada parte segue se a outra
+    # falhar. A tela de bloqueio vai por ultimo: ela pode esperar alguem na janela da trava.
+    # Devolve uma linha sobre os ajustes; as dos servicos ficam em $script:presenceLine e $script:desktopLine.
     $nothing = 'Nenhum ajuste do Windows foi pedido.'
-    if (-not $Grants -and -not $Desktop) { return $nothing }
+    if (-not $Grants -and -not $Desktop -and -not $PresenceStep) { return $nothing }
     # A primeira instrucao deixa so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
     # O texto elevado vai sem comentarios (a linha de comando tem limite). Na ordem dele:
     # Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
@@ -1756,7 +1759,10 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
     # Regra de entrada da descoberta da TV (SSDP, UDP 1900), so em redes privadas ou de dominio e so da propria sub-rede.
     # Canal direto com o celular (WebRTC): UDP de entrada so para o Python do agente. A porta muda a cada conexao, por isso o
     # programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
+    # Fechar a pergunta do Windows cria um bloqueio, que vence a permissao. Sai so o que o proprio Windows criou (o nome
+    # comeca assim) para este programa e que vale em rede privada ou de dominio (4 = so redes publicas).
     # Tela de bloqueio: 32 instalado, 64 arquivos mudaram, 128 instalado sem o ajudante confirmar; nenhum: falhou.
+    # Presenca: 256 instalado, 512 arquivos mudaram; nenhum: falhou.
     $elevated = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 $ErrorActionPreference = 'Continue'
@@ -1848,8 +1854,6 @@ if ($program -and $grants -ccontains 'direct-channel-firewall') {
     try {
         Get-NetFirewallRule -Name $directRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
         New-NetFirewallRule -Name $directRule -DisplayName 'uniover canal direto com o celular' -Direction Inbound -Protocol UDP -Program $program -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
-        # Fechar a pergunta do Windows cria um bloqueio, que vence a permissao. Sai so o que o proprio Windows criou (o nome
-        # comeca assim) para este programa e que vale em rede privada ou de dominio (4 = so redes publicas).
         foreach ($rule in @(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue)) {
             if ($rule.Name -notlike 'UDP Query User{*' -or [int]$rule.Profile -eq 4) { continue }
             $blocked = [string]($rule | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program
@@ -1858,6 +1862,8 @@ if ($program -and $grants -ccontains 'direct-channel-firewall') {
     }
     catch { $failed = $failed -bor 8 }
 }
+$presence = '__PRESENCE__'
+if ($presence) { switch (Invoke-PinnedStep $presence) { 0 { $failed += 256 } 3 { $failed += 512 } } }
 $desktop = '__DESKTOP__'
 if ($desktop) {
     switch (Invoke-PinnedStep $desktop) { 0 { $failed += 32 } 3 { $failed += 64 } 4 { $failed += 128 } }
@@ -1867,16 +1873,20 @@ exit $failed
     # O caminho entra como texto entre aspas simples, escapado pelo proprio PowerShell (as aspas curvas tambem fecham texto).
     $directRule = 'UniOver-Direct-UDP-In-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $names = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Grants -join ',')
-    $elevated = $elevated.Replace('__GRANTS__', $names).Replace('__DESKTOP__', $Desktop).Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
+    $elevated = $elevated.Replace('__GRANTS__', $names).Replace('__DESKTOP__', $Desktop).Replace('__PRESENCE__', $PresenceStep).Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevated))
     # Tambem o PowerShell que sobe elevado vem de um caminho absoluto, nunca do PATH.
     $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+    # Os passos ja estao no texto. Daqui em diante $Desktop so diz se ha algum servico no pedido: com um, a espera tem prazo.
+    $withDesktop = [bool]$Desktop
+    $Desktop += $PresenceStep
     try {
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
     }
     catch {
         Write-InstallLog ('Passo de administrador recusado ou nao aberto; nada dele foi aplicado: ' + $_.Exception.Message)
-        if ($Desktop) { $script:desktopLine = 'Sem a permissao de administrador, o controle na tela de bloqueio ficou como estava.' }
+        if ($PresenceStep) { $script:presenceLine = 'Sem a permissao de administrador, o servico de presenca ficou como estava.' }
+        if ($withDesktop) { $script:desktopLine = 'Sem a permissao de administrador, o controle na tela de bloqueio ficou como estava.' }
         if (-not $Grants) { return $nothing }
         return 'Sem a permissao de administrador, o PC pode suspender e perder o Wi-Fi; rode de novo e aceite o aviso do Windows.'
     }
@@ -1885,16 +1895,26 @@ exit $failed
     if (-not $ended) {
         $script:adminPending = $true
         Write-InstallLog "O passo de administrador nao terminou em $AdministratorWaitSeconds s e segue sozinho; o resultado dele nao foi visto."
-        $script:desktopLine = 'O controle na tela de bloqueio ainda nao terminou de ser instalado (pode haver uma janela aberta esperando voce).'
+        if ($PresenceStep) { $script:presenceLine = 'O servico de presenca ainda nao terminou de ser instalado; se ele nao aparecer no app, rode o instalador de novo.' }
+        if ($withDesktop) { $script:desktopLine = 'O controle na tela de bloqueio ainda nao terminou de ser instalado (pode haver uma janela aberta esperando voce).' }
         if (-not $Grants) { return $nothing }
         return 'O passo de administrador ainda nao terminou: nao foi possivel confirmar os ajustes de energia, rede e firewall.'
     }
-    # Um codigo fora da soma das partes (processo encerrado a forca) nao prova nada: conta como falha das duas.
+    # Um codigo fora da soma das partes (processo encerrado a forca) nao prova nada: conta como falha de todas.
     $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
     $part = $code -band 224
-    if ($code -lt 0 -or $code -gt 255 -or @(32, 64, 128) -notcontains $part) { $part = 0 }
-    $code -= $part
-    if ($Desktop) {
+    if ($code -lt 0 -or $code -gt 1023 -or @(32, 64, 128) -notcontains $part) { $part = 0 }
+    $presencePart = if ($code -lt 0 -or $code -gt 1023) { 0 } else { $code -band 768 }
+    $code -= $part + $presencePart
+    if ($PresenceStep) {
+        $script:presenceLine = switch ($presencePart) {
+            256 { 'O app mostra este PC ligado mesmo antes de alguem entrar no Windows.' }
+            512 { 'Os arquivos do servico de presenca mudaram durante o pedido e nada dele foi instalado; rode o instalador de novo.' }
+            default { 'O servico de presenca nao foi instalado agora e ficou como estava (veja instalacao.log).' }
+        }
+        Write-InstallLog $(if ($presencePart -eq 256) { 'Servico de presenca instalado.' } elseif ($presencePart) { $script:presenceLine } else { 'Servico de presenca com falha; o motivo fica em ' + (Join-Path $env:ProgramData 'UniOver\presence-install.log') + '.' })
+    }
+    if ($withDesktop) {
         $script:desktopLine = switch ($part) {
             32 { 'O controle funciona tambem na tela de bloqueio.' }
             64 { 'Os arquivos do controle na tela de bloqueio mudaram durante o pedido e nada dele foi instalado; rode o instalador de novo.' }
@@ -1935,6 +1955,37 @@ function Get-DesktopPlan([string]$Uv) {
     Write-InstallLog ('Servico da tela de bloqueio fora do pedido de administrador (codigo ' + $result.Code + '): ' + ($result.Output -replace 'UNIOVER-DESKTOP=\S*', ''))
     $script:desktopLine = 'O controle na tela de bloqueio nao foi instalado agora e ficou como estava (veja instalacao.log).'
     return ''
+}
+
+function Get-PresencePlan([string]$Uv) {
+    # O mesmo de Get-DesktopPlan para o servico de presenca. O token dele nao vem na resposta: o agente o deixa ja cifrado
+    # num arquivo que so esta conta, os administradores e o SYSTEM leem, e so o caminho chega aqui. Quem chama o apaga.
+    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev uniover-agent presence plan }
+    if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-PRESENCE=([A-Za-z0-9+/]+={0,2})\r?$') {
+        try {
+            $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
+            $script:presenceHandoff = [string]$plan.Handoff
+            $step = $script:releaseInputs + @{ Action = 'install'; Script = (Join-Path $source 'tools\install-presence.ps1') }
+            foreach ($name in @('Source', 'Uv', 'ApiUrl', 'AgentId', 'Handoff')) { $step[$name] = [string]$plan.$name }
+            if ($plan.PSObject.Properties['AllowInsecure']) { $step.AllowInsecure = $true }
+            return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $step -Compress)))
+        }
+        catch { Write-InstallLog ('Resposta do agente sobre a presenca fora do formato: ' + $_.Exception.Message) }
+    }
+    Write-InstallLog ('Servico de presenca fora do pedido de administrador (codigo ' + $result.Code + '): ' + ($result.Output -replace 'UNIOVER-PRESENCE=\S*', ''))
+    $script:presenceLine = 'O servico de presenca nao foi instalado agora e ficou como estava (veja instalacao.log).'
+    return ''
+}
+
+function Remove-PresenceHandoff {
+    # O token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o arquivo e a pasta dele saem aqui.
+    if (-not $script:presenceHandoff) { return }
+    try {
+        $file = Assert-InsideRoot $script:presenceHandoff ([System.IO.Path]::GetTempPath())
+        [System.IO.File]::Delete($file)
+        [System.IO.Directory]::Delete([System.IO.Path]::GetDirectoryName($file))
+    }
+    catch { Write-InstallLog ('A passagem do token de presenca nao saiu: ' + $_.Exception.GetBaseException().GetType().Name) }
 }
 
 function Write-InstallLog([string]$Message) {
@@ -2101,10 +2152,11 @@ function Invoke-AutomaticInstall {
     $script:currentStep = 'prepare'
     Show-Step 'prepare' 'Preparando a lista do que o Windows vai pedir. Ela aparece aqui antes do aviso.'
     Open-Page
-    $grants = @(Read-WindowsGrants)
-    $consent = Get-ConsentText $grants ($SecureDesktop -eq 'on')
+    $off = @($(if ($Presence -ne 'on') { 'presence-service' }), $(if ($SecureDesktop -ne 'on') { 'secure-desktop-service' }))
+    $grants = @(Read-WindowsGrants | Where-Object { $off -cnotcontains $_.Id })
+    $consent = Get-ConsentText $grants $true
     if ($consent) { $consent += '&Eacute; um aviso s&oacute;, depois que o seu celular aprovar este PC. ' }
-    Show-Step 'prepare' ($consent + 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.')
+    Show-Step 'prepare' ($consent + (Get-ConsentText $grants $false) + 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.')
 
     # O unico pedido de administrador vem depois do QR (os valores da trava vem da API) e antes da busca da TV (que precisa
     # da regra do Firewall). Nenhuma atualizacao pede de novo.
@@ -2155,20 +2207,23 @@ function Invoke-AutomaticInstall {
         throw 'Este computador nao foi ligado a sua conta: o codigo venceu ou foi recusado. Abra o conector de novo para ganhar um codigo novo.'
     }
 
-    # 1b. O unico pedido de administrador (UAC): os ajustes do Windows e o servico da tela de bloqueio. A pagina mostra antes
+    # 1b. O unico pedido de administrador (UAC): os ajustes do Windows e os servicos. A pagina mostra antes
     # exatamente o que vai nele. Recusado ou com erro, a instalacao segue e nao pergunta de novo.
-    $script:desktopLine = ''
-    $desktop = ''
-    if ($SecureDesktop -eq 'on') {
-        Show-Step 'phone' 'Celular ligado. Preparando o pedido de permiss&atilde;o do Windows.'
-        $desktop = Get-DesktopPlan $uv
+    $script:desktopLine = $script:presenceLine = $script:presenceHandoff = $desktop = $presenceStep = ''
+    try {
+        if (@($grants | Where-Object { $serviceGrants -ccontains $_.Id })) { Show-Step 'phone' 'Celular ligado. Preparando o pedido de permiss&atilde;o do Windows.' }
+        if ($grants.Id -ccontains 'secure-desktop-service') { $desktop = Get-DesktopPlan $uv }
+        if ($grants.Id -ccontains 'presence-service') { $presenceStep = Get-PresencePlan $uv }
+        $grants = @($grants | Where-Object { ($desktop -or $_.Id -cne 'secure-desktop-service') -and ($presenceStep -or $_.Id -cne 'presence-service') })
+        $settings = @($grants | Where-Object { $_.Administrator -and $serviceGrants -cnotcontains $_.Id } | ForEach-Object { $_.Id })
+        $consent = Get-ConsentText $grants $true
+        if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
+        # O que o passo muda fica guardado antes, para a remocao devolver. Se ele ainda nao terminou, o guardado fica inteiro.
+        Save-PowerRecord $anchor @($settings)
+        $script:adminPending = $false
+        $system = Set-SystemSettings $agentPython $settings $desktop $presenceStep
     }
-    $consent = Get-ConsentText $grants ([bool]$desktop)
-    if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
-    # O que o passo muda fica guardado antes, para a remocao devolver. Se ele ainda nao terminou, o guardado fica inteiro.
-    Save-PowerRecord $anchor @($grants | ForEach-Object { $_.Id })
-    $script:adminPending = $false
-    $system = Set-SystemSettings $agentPython @($grants | ForEach-Object { $_.Id }) $desktop
+    finally { Remove-PresenceHandoff }
     if (-not $script:adminPending) { Limit-PowerRecord $anchor }
 
     # 2. Acha a TV na rede (o agente grava tipo, endereco e identificador no agent.toml) e, na Samsung, pede o "Permitir"
@@ -2214,6 +2269,7 @@ function Invoke-AutomaticInstall {
         'Pronto. O que foi feito:',
         "  - O UniOver foi instalado em $base e se atualiza sozinho.",
         "  - $system",
+        $(if ($script:presenceLine) { '  - ' + $script:presenceLine }),
         $(if ($script:desktopLine) { '  - ' + $script:desktopLine }),
         $tvLine,
         $(if ($adb) { '  - A lista de apps da TV esta disponivel.' } else { '  - A lista de apps da TV fica para depois (abra o conector de novo com internet).' }),
@@ -2234,7 +2290,15 @@ $windowsGrants = [ordered]@{
     'network-card-power' = 'manter a placa de rede ligada, para o Wi-Fi n&atilde;o cair'
     'tv-discovery-firewall' = 'achar a TV na rede (uma regra no Firewall para a resposta da TV, s&oacute; na sua rede local, privada ou de dom&iacute;nio)'
     'direct-channel-firewall' = 'deixar o celular falar direto com este PC, para o controle responder mais r&aacute;pido (uma regra no Firewall para o Python que o UniOver usa, s&oacute; na sua rede local, privada ou de dom&iacute;nio)'
+    'presence-service' = 'informar ao app que o PC est&aacute; ligado, mesmo sem ningu&eacute;m conectado ao Windows (n&atilde;o v&ecirc; tela nem arquivos)'
+    'secure-desktop-service' = 'mostrar e controlar este PC pelo celular tamb&eacute;m na tela de bloqueio e nos avisos de administrador (um servi&ccedil;o do UniOver no Windows)'
+    'start-at-sign-in' = 'iniciar sozinho quando voc&ecirc; entra no Windows'
+    'start-menu-entry' = 'criar o atalho do UniOver no menu Iniciar'
+    'tray-notices' = 'mostrar os avisos no &iacute;cone do UniOver, perto do rel&oacute;gio'
 }
+# Os servicos vao no pedido como passos conferidos. Os itens da conta sao sempre criados, sem administrador.
+$serviceGrants = @('presence-service', 'secure-desktop-service')
+$accountGrants = @('start-at-sign-in', 'start-menu-entry', 'tray-notices')
 
 function Get-GrantManifest {
     # O texto do manifesto da versao que vai ser instalada: do pacote que veio com o instalador ou, sem ele, do mesmo ramo
@@ -2272,27 +2336,26 @@ function Read-WindowsGrants {
                 continue
             }
             $enabled = if ($entry.PSObject.Properties['enabled']) { $entry.enabled } else { $true }
-            # Todas as da lista fechada rodam no passo elevado: um manifesto que diga outra coisa esta errado.
-            $valid = $entry.text -is [string] -and $entry.text.Trim() -and $enabled -is [bool] -and $entry.administrator -is [bool] -and $entry.administrator
+            $account = $accountGrants -ccontains $entry.id
+            $valid = $entry.text -is [string] -and $entry.text.Trim() -and $enabled -is [bool] -and ($enabled -or -not $account) -and $entry.administrator -is [bool] -and $entry.administrator -ne $account
             if (-not $valid -or $seen -ccontains $entry.id) { throw ('entrada invalida ou repetida: ' + $entry.id) }
             $seen += $entry.id
-            if ($enabled) { $chosen += [pscustomobject]@{ Id = $entry.id; Text = [System.Net.WebUtility]::HtmlEncode($entry.text.Trim()) } }
+            if ($enabled) { $chosen += [pscustomobject]@{ Id = $entry.id; Administrator = -not $account; Text = [System.Net.WebUtility]::HtmlEncode($entry.text.Trim()) } }
         }
         return $chosen
     }
     catch {
         Write-InstallLog ('Lista de permissoes ausente ou quebrada; usando a lista padrao: ' + $_.Exception.Message)
-        return @($windowsGrants.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; Text = $windowsGrants[$_] } })
+        return @($windowsGrants.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; Administrator = $accountGrants -cnotcontains $_; Text = $windowsGrants[$_] } })
     }
 }
 
-function Get-ConsentText($Grants, [bool]$Desktop) {
-    # O servico da tela de bloqueio nao e um item do manifesto: quem o liga e -SecureDesktop.
-    $texts = @($Grants | ForEach-Object { $_.Text })
-    if ($Desktop) { $texts += 'mostrar e controlar este PC pelo celular tamb&eacute;m na tela de bloqueio e nos avisos de administrador (um servi&ccedil;o do UniOver no Windows)' }
+function Get-ConsentText($Grants, [bool]$Administrator) {
+    $texts = @($Grants | Where-Object { $_.Administrator -eq $Administrator } | ForEach-Object { $_.Text })
     if ($texts.Count -eq 0) { return '' }
     $list = if ($texts.Count -eq 1) { $texts[0] } else { ($texts[0..($texts.Count - 2)] -join '; ') + '; e ' + $texts[-1] }
-    return 'O Windows vai pedir sua permiss&atilde;o para: ' + $list + '. '
+    $lead = if ($Administrator) { 'O Windows vai pedir sua permiss&atilde;o para: ' } else { 'Na sua conta, sem pedir permiss&atilde;o, o UniOver tamb&eacute;m vai: ' }
+    return $lead + $list + '. '
 }
 
 if ($automatic) {

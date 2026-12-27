@@ -29,8 +29,13 @@ POWERSHELL = str(
     / "System32/WindowsPowerShell/v1.0/powershell.exe"
 )
 SHIPPED: dict[str, Any] = json.loads(MANIFEST.read_text(encoding="utf-8"))
-IDS = [grant["id"] for grant in SHIPPED["grants"]]
-TEXTS = {grant["id"]: grant["text"] for grant in SHIPPED["grants"]}
+# Each service has its own switch; the items of the account need no administrator.
+PRESENCE, DESKTOP = "presence-service", "secure-desktop-service"
+SERVICES = [PRESENCE, DESKTOP]
+ALL_TEXTS = {grant["id"]: grant["text"] for grant in SHIPPED["grants"]}
+ACCOUNT = [grant["id"] for grant in SHIPPED["grants"] if not grant["administrator"]]
+IDS = [i for i in ALL_TEXTS if i not in {*SERVICES, *ACCOUNT}]
+TEXTS = {i: ALL_TEXTS[i] for i in IDS}
 # What each grant does to the (recorded) system.
 CALLS = {
     "power-ac": ["power standby-timeout-ac 0", "power hibernate-timeout-ac 0"],
@@ -48,13 +53,16 @@ $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
 $wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
-    'Get-DesktopPlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState', 'Invoke-Native',
-    'Invoke-NativeLive', 'Invoke-AutomaticInstall')
+    'Get-DesktopPlan', 'Get-PresencePlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState',
+    'Invoke-Native', 'Invoke-NativeLive', 'Invoke-AutomaticInstall', 'Remove-PresenceHandoff',
+    'Get-FullPath', 'Test-InsideRoot', 'Assert-InsideRoot')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
-$list = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -like '$windowsGrants =*' })
-. ([scriptblock]::Create($list[0].Extent.Text))
+foreach ($list in @($ast.EndBlock.Statements |
+            Where-Object { $_.Extent.Text -match '^\$(windows|service|account)Grants =' })) {
+    . ([scriptblock]::Create($list.Extent.Text))
+}
 
 # Nothing else of the installer is loaded: a step without a stand-in fails as an unknown command.
 foreach ($name in @('Initialize-InstallFolder', 'Open-Page', 'New-Item', 'Remove-Item',
@@ -68,9 +76,10 @@ foreach ($name in @('Initialize-InstallFolder', 'Open-Page', 'New-Item', 'Remove
 }
 function Install-Adb { 'adb' }
 function Show-TvOutcome { $script:steps += 'end' }
-function Write-Host([string]$Message) { $script:summary += $Message }
+# Not `$summary`: the installer has one, and its flow runs in this same scope.
+function Write-Host([string]$Message) { $script:told += $Message }
 function Write-InstallLog([string]$Message) {
-    if ($script:summary -cnotcontains $Message) { $script:log += $Message }
+    if ($script:told -cnotcontains $Message) { $script:log += $Message }
 }
 function Test-Uv {
     $line = $args -join ' '
@@ -81,7 +90,14 @@ function Test-Uv {
             $global:LASTEXITCODE = 1
             'refused by the check'
         }
-    } elseif ($line -match 'uniover-agent (.*)$') { $script:steps += $Matches[1] }
+    } elseif ($line -match 'uniover-agent (.*)$') {
+        $script:steps += $Matches[1]
+        if ($Matches[1] -cne 'presence plan') { return }
+        if ($case.presencePlan) { 'UNIOVER-PRESENCE=' + $case.presencePlan } else {
+            $global:LASTEXITCODE = 1
+            'no token from the server'
+        }
+    }
 }
 function Show-Step($Step, $Message) { $script:pages += $Message }
 function Invoke-NetworkStep($What, $Failure, $Attempt) { & $Attempt $true }
@@ -153,14 +169,16 @@ $results = @{}
 foreach ($case in $cases) {
     $script:log = @(); $script:pages = @(); $script:calls = @(); $script:rules = @()
     $script:asked = @(); $script:elevated = @(); $script:prompts = 0; $script:steps = @()
-    $script:shown = @(); $script:summary = @(); $script:length = 0; $script:waited = 0
+    $script:shown = @(); $script:told = @(); $script:length = 0; $script:waited = 0
     $env:UNIOVER_TEST_RECORD = $case.record; $env:UNIOVER_TEST_ENDS = $case.ends
+    $env:UNIOVER_TEST_PRESENCE_ENDS = $case.presenceEnds
     $base = 'unused'; $config = 'unused'; $Ref = 'develop'
     $source = if ($case.source) { $case.source } else { 'unused' }
     $script:packageBytes = $null
     $script:releaseInputs = @{ Hashes = $case.hashes; InputsDigest = $case.digest }
     $Package = $case.package; $AdministratorWaitSeconds = 90; $tvKindGiven = $false
     $SecureDesktop = if ($case.desktop) { 'on' } else { 'off' }
+    $Presence = if ($case.presence) { 'on' } else { 'off' }
     $said = @()
     for ($round = 0; $round -lt $case.rounds; $round++) {
         if ($case.direct) { $said += Set-SystemSettings 'C:\agent\python.exe' @($case.direct) }
@@ -169,7 +187,7 @@ foreach ($case in $cases) {
     $results[$case.name] = @{ log = $script:log; pages = $script:pages; calls = $script:calls
         rules = $script:rules; asked = $script:asked; elevated = $script:elevated
         prompts = $script:prompts; said = $said; steps = $script:steps; shown = $script:shown
-        summary = $script:summary; length = $script:length; waited = $script:waited }
+        summary = $script:told; length = $script:length; waited = $script:waited }
 }
 $results | ConvertTo-Json -Depth 4 -Compress
 """
@@ -183,6 +201,26 @@ $text = ConvertTo-Json -InputObject $PSBoundParameters -Compress
 if ($env:UNIOVER_TEST_ENDS -eq 'throws') { throw 'broken' }
 exit [int]$env:UNIOVER_TEST_ENDS
 """
+# Stands in for `install-presence.ps1`: also reads the handoff, as the real one does.
+PRESENCE_STAND_IN = r"""
+param([string]$Action, [string]$Source, [string]$Uv, [string]$ApiUrl, [string]$AgentId,
+    [string]$Handoff, [string]$InputsDigest, [switch]$AllowInsecure)
+$said = @{ token = [IO.File]::ReadAllText($Handoff) }
+foreach ($name in $PSBoundParameters.Keys) { $said[$name] = [string]$PSBoundParameters[$name] }
+$text = ConvertTo-Json -InputObject $said -Compress
+[IO.File]::WriteAllText(($env:UNIOVER_TEST_RECORD + '.presence'), $text)
+if ($env:UNIOVER_TEST_PRESENCE_ENDS -eq 'throws') { throw 'broken' }
+exit [int]$env:UNIOVER_TEST_PRESENCE_ENDS
+"""
+PRESENCE_VALUES = {
+    "Source": "C:\\Users\\Jo\u00e3o d'\u00c1vila\\app",
+    "Uv": "C:\\uv\\$(throw 'ran')\\uv.exe",
+    "ApiUrl": "https://api.example.test/'; throw 'ran'; '",
+    "AgentId": "pc-sala",
+    "InputsDigest": "f" * 64,
+}
+PRESENCE_OK = "O app mostra este PC ligado mesmo antes de alguem entrar no Windows."
+PRESENCE_DONE = "Servico de presenca instalado."
 DESKTOP_TEXT = "tela de bloqueio"
 DESKTOP_OK = "O controle funciona tambem na tela de bloqueio."
 DESKTOP_DONE = "Servico da tela de bloqueio instalado."
@@ -224,6 +262,9 @@ BROKEN: dict[str, Any] = {
     "blank-text": _manifest(power_ac={"text": " "}),
     "enabled-as-text": _manifest(power_ac={"enabled": "false"}),
     "not-administrator": _manifest(power_ac={"administrator": False}),
+    "account-as-administrator": _manifest(start_at_sign_in={"administrator": True}),
+    # The installer always creates them: turned off, the list would hide what it does.
+    "account-off": _manifest(start_menu_entry={"enabled": False}),
 }
 MANIFESTS: dict[str, Any] = {
     "shipped": SHIPPED,
@@ -259,7 +300,27 @@ DESKTOP_CASES: dict[str, dict[str, Any]] = {
     "check-refused-alone": {"plan": "", "grants": "off"},
     "unfinished": {"unfinished": True},
     "killed": {"exit": -1073741510},
+    "all-parts": {"presence": True},
+    "presence-only": {"presence": True, "desktop": False, "grants": "off"},
+    "presence-off": {"presence": False},
+    "presence-off-in-the-list": {"presence": True, "grants": "no-presence"},
+    "presence-declined": {"presence": True, "declined": True},
+    "presence-fails": {"presence": True, "presenceEnds": "1"},
+    "presence-throws": {"presence": True, "presenceEnds": "throws"},
+    "presence-changed": {"presence": True, "changed": True},
+    "presence-refused": {"presence": True, "presencePlan": ""},
+    "presence-unfinished": {"presence": True, "unfinished": True},
+    "presence-killed": {"presence": True, "exit": -1073741510},
+    "presence-insecure": {"presence": True, "insecure": True},
+    "presence-elsewhere": {"presence": True},
+    "desktop-fails-with-presence": {"presence": True, "ends": "1"},
 }
+
+
+def _handoff(folder: Path, name: str) -> Path:
+    # The agent writes it in the temporary folder; the installer deletes nothing elsewhere.
+    root = folder if name == "presence-elsewhere" else folder / "temp"
+    return root / f"{name} handoff" / "handoff.bin"
 
 
 @pytest.fixture(scope="module")
@@ -293,18 +354,31 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     (tools / "install-desktop.ps1").write_text(DESKTOP_STAND_IN, encoding="ascii")
     arguments = [part for name, value in DESKTOP_VALUES.items() for part in (f"-{name}", value)]
     arguments += ["-Unexpected", "x"]
-    plan = step_data(tools / "install-desktop.ps1", (), ["-Action", "install", *arguments])
+    both = ("install-desktop.ps1", "install-presence.ps1")
+    (tools / both[1]).write_text(PRESENCE_STAND_IN, encoding="ascii")
+    plan = step_data(tools / both[0], both, ["-Action", "install", *arguments])
     hashes = json.loads(base64.b64decode(plan))["Hashes"]
     programs = folder / "programs"
     programs.mkdir()
     for name, changes in DESKTOP_CASES.items():
-        manifest = MANIFESTS["all-off"] if changes.get("grants") == "off" else SHIPPED
+        manifest = {
+            "off": MANIFESTS["all-off"],
+            "no-presence": _manifest(presence_service={"enabled": False}),
+        }.get(changes.get("grants", ""), SHIPPED)
+        handoff = _handoff(folder, name)
+        handoff.parent.mkdir(parents=True)
+        handoff.write_text("sealed", encoding="ascii")
+        values = {**PRESENCE_VALUES, "Handoff": str(handoff), "Unexpected": "x"}
+        arguments = [part for key, value in values.items() for part in (f"-{key}", value)]
+        arguments += ["-AllowInsecure"] if changes.get("insecure") else []
         case = {
             "name": name,
             "manifest": json.dumps(manifest),
             "rounds": 1,
             "desktop": True,
             "plan": plan,
+            "presencePlan": step_data(tools / both[1], (), ["-Action", "install", *arguments]),
+            "presenceEnds": "0",
             "source": str(app),
             "hashes": hashes,
             "digest": PACKAGE_DIGEST,
@@ -326,6 +400,8 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             "UNIOVER_TEST_CASE": str(spec),
             "UNIOVER_TEST_INSTALLER": str(INSTALLER),
             "UNIOVER_TEST_PROGRAMS": str(programs),
+            "TEMP": str(folder / "temp"),
+            "TMP": str(folder / "temp"),
         },
         capture_output=True,
         encoding="utf-8",
@@ -340,6 +416,9 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     for name in DESKTOP_CASES:
         record = folder / f"{name}.json"
         found[name]["desktop"] = json.loads(record.read_bytes()) if record.exists() else None
+        record = folder / f"{name}.json.presence"
+        found[name]["presence"] = json.loads(record.read_bytes()) if record.exists() else None
+        found[name]["handoff"] = _handoff(folder, name).parent.exists()
     return found
 
 
@@ -364,9 +443,58 @@ def test_the_manifest_and_every_closed_list_have_the_same_grants() -> None:
     assert re.findall(quoted, default[1]) == IDS
     assert re.findall(quoted, known[1]) == IDS
     fallback = dict(re.findall(quoted + " = " + quoted, texts[1]))
-    assert {key: html.unescape(value) for key, value in fallback.items()} == TEXTS
+    assert {key: html.unescape(value) for key, value in fallback.items()} == ALL_TEXTS
+    assert _names(script, "serviceGrants") == SERVICES
+    assert _names(script, "accountGrants") == ACCOUNT
     elevated = script[script.index("$elevated = @'") : script.index("\nexit $failed")]
     assert re.findall(r"\$grants -ccontains " + quoted, elevated) == IDS
+
+
+def _names(script: str, variable: str) -> list[str]:
+    found = re.search(rf"(?m)^\${variable} = @\((.*?)\)", script)
+    assert found
+    return re.findall(r"'([^']*)'", found[1])
+
+
+def _body(script: str, name: str) -> str:
+    return script[script.index(f"function {name}") :].split("\n}\n", 1)[0]
+
+
+def test_every_elevated_action_has_a_line_in_the_manifest_and_the_reverse() -> None:
+    script = INSTALLER.read_text(encoding="ascii")
+    block = script[script.index("\n$failed = 0\n") : script.index("\nexit $failed")]
+    # What stands at the first level of the elevated text: a setting by its name, or a pinned step.
+    actions = re.findall(r"(?m)^if \((.*?)\) \{(?:$| switch )", block)
+    steps = {"$presence": PRESENCE, "$desktop": DESKTOP}
+    listed = [
+        steps.get(action) or re.sub(r".*-ccontains '([^']*)'$", r"\1", action)
+        for action in actions
+        if "$grants.Count" not in action
+    ]
+    assert listed == [*IDS, *SERVICES]
+    assert [i for i, g in ALL_TEXTS.items() if i not in ACCOUNT] == listed
+    for step in steps:
+        assert block.count(f"Invoke-PinnedStep {step}") == 1
+    assert block.count("Invoke-PinnedStep") == len(steps)
+
+
+def test_every_item_of_the_account_is_created_by_the_installer() -> None:
+    flow = _body(INSTALLER.read_text(encoding="ascii"), "Invoke-AutomaticInstall")
+    made = {
+        "start-at-sign-in": "Register-AgentTask",
+        "start-menu-entry": "Write-StartMenuShortcut",
+        "tray-notices": "Start-AgentTask",  # the supervisor it starts opens the icon
+    }
+    assert list(made) == ACCOUNT
+    assert all(f"\n    {step}\n" in flow for step in made.values())
+
+
+def test_the_presence_service_is_on_by_default_and_has_its_switch() -> None:
+    script = INSTALLER.read_text(encoding="ascii")
+    for switch in ("SecureDesktop", "Presence"):
+        assert f"[ValidateSet('on', 'off')][string]${switch} = 'on'," in script
+    assert "mesmo sem ningu\u00e9m conectado ao Windows" in ALL_TEXTS[PRESENCE]
+    assert "n\u00e3o v\u00ea tela nem arquivos" in ALL_TEXTS[PRESENCE]
 
 
 def test_every_grant_of_the_manifest_is_complete_and_on() -> None:
@@ -375,7 +503,7 @@ def test_every_grant_of_the_manifest_is_complete_and_on() -> None:
         assert set(grant) == {"id", "text", "administrator", "enabled"}
         assert re.fullmatch(r"[a-z]+(-[a-z]+)*", grant["id"])
         assert grant["text"] == grant["text"].strip() != ""
-        assert grant["administrator"] is True
+        assert type(grant["administrator"]) is bool
         assert grant["enabled"] is True
 
 
@@ -500,8 +628,8 @@ def test_the_whole_list_is_shown_early_and_no_second_request_is_announced(
         pages = html.unescape(" ".join(results[name]["pages"]))
         assert "Outro pedido" not in pages
         assert "pode vir depois" not in pages
-    early = html.unescape(results["both"]["pages"][1])
-    assert all(text in early for text in (*TEXTS.values(), DESKTOP_TEXT))
+    early = html.unescape(results["all-parts"]["pages"][1])
+    assert all(text in early for text in ALL_TEXTS.values())
 
 
 @needs_windows
@@ -628,3 +756,143 @@ def test_the_request_fits_in_a_command_line_and_keeps_the_values_as_data(
     assert not any(DESKTOP_VALUES["UnlockKeys"] in line for line in result["log"])
     # Windows refuses a command line over 32767 characters.
     assert result["length"] < 30000
+
+
+@needs_windows
+def test_one_request_also_carries_the_presence_service_and_names_it(
+    results: dict[str, Any],
+) -> None:
+    result = results["all-parts"]
+    _asked_once(result, desktop=True)
+    _check(result, IDS)
+    page = html.unescape(result["shown"][0])
+    assert all(ALL_TEXTS[i] in page for i in (*IDS, *SERVICES))
+    assert not any(ALL_TEXTS[i] in page for i in ACCOUNT)
+    sent = dict(result["presence"])
+    assert sent.pop("token") == "sealed"
+    assert sent.pop("Handoff").endswith("handoff.bin")
+    assert sent == {"Action": "install", **PRESENCE_VALUES, "InputsDigest": PACKAGE_DIGEST}
+    assert result["desktop"]["Action"] == "install"
+    assert result["log"] == [PRESENCE_DONE, DESKTOP_DONE]
+    assert {f"  - {PRESENCE_OK}", f"  - {DESKTOP_OK}"} <= set(result["summary"])
+    assert result["waited"] == 90_000
+    assert result["length"] < 30000
+    insecure = results["presence-insecure"]["presence"]
+    assert insecure["AllowInsecure"] == "True"
+
+
+def test_the_longest_request_with_both_services_fits_in_a_command_line() -> None:
+    script = INSTALLER.read_text(encoding="ascii")
+    start = script.index("$elevated = @'\n") + len("$elevated = @'\n")
+    text = script[start : script.index("\n'@", start)].replace("\n", "\r\n")
+    path, sid = "C:\\" + "a" * 257, "S-1-5-21-" + "-".join(["4294967295"] * 4)
+    names = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+    common = {"Hashes": dict.fromkeys(names, "f" * 64), "InputsDigest": "f" * 64}
+    common |= {"Action": "install", "Source": path, "Uv": path, "Script": path}
+    keys = ",".join(["K" * 44] * 2)
+    desktop = {**common, "RequesterSid": sid, "UnlockDevice": "p" * 64, "UnlockKeys": keys}
+    presence = {**common, "ApiUrl": "h" * 100, "AgentId": "p" * 64, "Handoff": path}
+    for mark, value in {
+        "__DESKTOP__": base64.b64encode(json.dumps(desktop).encode()).decode(),
+        "__PRESENCE__": base64.b64encode(json.dumps(presence).encode()).decode(),
+        "__GRANTS__": ",".join(IDS),
+        "__DIRECT_RULE__": "UniOver-Direct-UDP-In-" + sid,
+        "__AGENT_PYTHON__": path,
+    }.items():
+        assert text.count(mark) == 1
+        text = text.replace(mark, value)
+    # Windows refuses a command line over 32767 characters; the rest of the line takes under 300.
+    assert len(base64.b64encode(text.encode("utf-16-le"))) < 32767 - 300
+
+
+@needs_windows
+def test_the_items_of_the_account_are_a_group_of_their_own(results: dict[str, Any]) -> None:
+    for name in ("shipped", "all-parts", "all-off", "missing"):
+        early = html.unescape(results[name]["pages"][1])
+        asked, _, account = early.partition("sem pedir permiss\u00e3o")
+        assert all(ALL_TEXTS[i] in account for i in ACCOUNT)
+        assert not any(ALL_TEXTS[i] in asked for i in ACCOUNT)
+        assert not any(ALL_TEXTS[i] in account for i in (*IDS, *SERVICES))
+
+
+@needs_windows
+@pytest.mark.parametrize("name", ["presence-off", "presence-off-in-the-list"])
+def test_the_presence_service_turned_off_leaves_the_request(
+    results: dict[str, Any], name: str
+) -> None:
+    result = results[name]
+    _asked_once(result, desktop=True)
+    _check(result, IDS)
+    assert result["presence"] is None
+    assert "presence plan" not in result["steps"]
+    assert not any(ALL_TEXTS[PRESENCE] in html.unescape(page) for page in result["pages"])
+    assert not any("presenca" in line for line in result["summary"])
+
+
+@needs_windows
+def test_the_presence_service_alone_has_the_same_time_limit(results: dict[str, Any]) -> None:
+    result = results["presence-only"]
+    _asked_once(result, desktop=False, grants=False)
+    assert result["presence"]["Action"] == "install"
+    assert result["log"] == [PRESENCE_DONE]
+    assert result["waited"] == 90_000
+
+
+@needs_windows
+@pytest.mark.parametrize(
+    ("name", "words"),
+    [
+        ("presence-declined", "Sem a permissao de administrador, o servico de presenca"),
+        ("presence-fails", "O servico de presenca nao foi instalado agora"),
+        ("presence-throws", "O servico de presenca nao foi instalado agora"),
+        ("presence-changed", "Os arquivos do servico de presenca mudaram"),
+        ("presence-refused", "O servico de presenca nao foi instalado agora"),
+        ("presence-unfinished", "O servico de presenca ainda nao terminou"),
+        ("presence-killed", "O servico de presenca nao foi instalado agora"),
+    ],
+)
+def test_without_the_presence_service_the_installation_still_ends(
+    results: dict[str, Any], name: str, words: str
+) -> None:
+    result = results[name]
+    _asked_once(result, desktop=True)
+    assert result["log"]
+    (line,) = [line for line in result["summary"] if "presenca" in line]
+    assert words in line
+    assert f"  - {PRESENCE_OK}" not in result["summary"]
+
+
+@needs_windows
+def test_a_failure_of_one_service_keeps_the_other_parts(results: dict[str, Any]) -> None:
+    for name in ("presence-fails", "presence-throws", "presence-refused"):
+        assert results[name]["said"] == [SYSTEM_OK]
+        assert f"  - {DESKTOP_OK}" in results[name]["summary"]
+    result = results["desktop-fails-with-presence"]
+    assert result["said"] == [SYSTEM_OK]
+    assert f"  - {PRESENCE_OK}" in result["summary"]
+    assert f"  - {DESKTOP_OK}" not in result["summary"]
+
+
+@needs_windows
+def test_the_token_handoff_never_outlives_the_request(results: dict[str, Any]) -> None:
+    asked = [name for name in DESKTOP_CASES if "presence plan" in results[name]["steps"]]
+    # Without a plan nobody learns the path: the agent itself discards it.
+    asked.remove("presence-refused")
+    asked.remove("presence-elsewhere")
+    assert results["presence-elsewhere"]["handoff"]
+    assert "nao saiu" in results["presence-elsewhere"]["log"][-1]
+    assert len(asked) >= 9
+    assert not any(results[name]["handoff"] for name in asked)
+    for name in asked:
+        for text in (*results[name]["elevated"], *results[name]["log"], *results[name]["pages"]):
+            assert "handoff.bin" not in text
+
+
+def test_the_presence_script_takes_every_value_the_request_hands_over() -> None:
+    script = INSTALLER.read_text(encoding="ascii")
+    passed = re.search(r"\$name in @\((.*?)\)", _body(script, "Get-PresencePlan"))
+    assert passed
+    names = re.findall(r"'([^']*)'", passed[1])
+    assert {*names, "InputsDigest"} == {*PRESENCE_VALUES, "Handoff"}
+    head = (AGENT / "tools" / "install-presence.ps1").read_text("ascii").split("\n)\n")[0]
+    assert all(f"[string]${name} = ''" in head for name in (*names, "InputsDigest"))

@@ -4,8 +4,11 @@ Os casos de lógica rodam em qualquer sistema: a leitura da ACL e a chamada ao W
 só anotam o que aconteceu. Os de ACL de verdade rodam só no Windows, numa pasta temporária do teste.
 """
 
+import base64
 import ctypes
+import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -14,8 +17,14 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from uniover_agent.adapters import presence_elevation
+from uniover_agent import main as main_module
+from uniover_agent.adapters import elevated_inputs, presence_elevation
+from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.adapters.presence_elevation import ShellElevator
+from uniover_agent.composition import presence
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
+from uniover_agent.config import Settings
+from uniover_agent.ports.presence import ElevationResult, PresenceApiError
 
 USER = "S-1-5-21-1-2-3-1001"
 OTHER = "S-1-5-21-1-2-3-1002"
@@ -266,6 +275,163 @@ def test_elevation_refuses_when_an_acl_cannot_be_read(
     outcome, calls = elevate(monkeypatch, script_in(tmp_path), broken)
     assert "ShellExecuteExW" not in calls
     assert outcome == "failed"
+
+
+# ---------------------------------------------------------------------------------------------
+# O passo entregue ao instalador, que o leva no pedido dele
+# ---------------------------------------------------------------------------------------------
+
+INSTALLER = Path(__file__).resolve().parents[1] / "tools" / "install-windows.ps1"
+TOKEN = "uo_prs_" + "c" * 43
+DEVICE = "device-token-de-teste"
+
+
+class Api:
+    def __init__(self, failure: Exception | None = None) -> None:
+        self.failure = failure
+
+    async def issue(self, device_token: str) -> str:
+        if self.failure:
+            raise self.failure
+        return TOKEN
+
+    async def revoke(self, device_token: str) -> None:
+        raise NotImplementedError
+
+
+class Sealer:
+    def seal(self, token: str) -> bytes:
+        return b"sealed"
+
+
+class Handoff:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def write(self, blob: bytes) -> Path:
+        self.path.write_bytes(blob)
+        return self.path
+
+    def discard(self, path: Path) -> None:
+        path.unlink()
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.runs: list[tuple[Path, list[str]]] = []
+
+    def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+        self.runs.append((script, arguments))
+        return ElevationResult("ok", 0)
+
+
+@pytest.fixture
+def agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    folder = tmp_path / "agent folder"
+    names = ("uv.exe", "pyproject.toml", "uv.lock", "src/uniover_agent/main.py")
+    for name in (*names, "tools/install-presence.ps1"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(name, encoding="ascii")
+    monkeypatch.setattr(presence, "is_windows", lambda: True)
+    monkeypatch.setattr(presence, "agent_source_dir", lambda: folder)
+    monkeypatch.setattr(presence, "find_uv", lambda: str(folder / "uv.exe"))
+    monkeypatch.setattr(presence, "_default_elevator", lambda **_: pytest.fail("elevated"))
+    monkeypatch.setattr(presence, "_default_api", lambda *_: Api())
+    monkeypatch.setattr(presence, "DpapiSealer", Sealer)
+    monkeypatch.setattr(presence, "TempHandoffStore", lambda: Handoff(tmp_path / "handoff.bin"))
+    monkeypatch.setattr(presence_elevation, "script_refusal", lambda _script: None)
+    return folder
+
+
+def paired(
+    api_url: str = "https://api.example.test", *, allow_insecure: bool = False
+) -> tuple[Settings, FakeSecretStore]:
+    store = FakeSecretStore()
+    store.set("sala-pc", DEVICE)
+    return Settings(api_url=api_url, agent_id="sala-pc", allow_insecure=allow_insecure), store
+
+
+def planned(output: str) -> dict[str, Any]:
+    """Reads the line the way the installer does: its own pattern."""
+    text = INSTALLER.read_text("ascii")
+    pattern = re.search(r"-match '\(\?m\)(\^UNIOVER-PRESENCE=.*?\$)'", text)
+    assert pattern
+    line = re.search(pattern[1], output, re.MULTILINE)
+    assert line
+    values: dict[str, Any] = json.loads(base64.b64decode(line[1]))
+    return values
+
+
+async def test_the_plan_is_the_step_of_the_command_without_the_request(
+    agent: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    handoff = Handoff(tmp_path / "handoff.bin")
+    assert await presence.plan(*paired()) == EXIT_OK
+    said = capsys.readouterr()
+    values = planned(said.out)
+    # The installer discards it once the request ends; only the path goes in the line.
+    assert handoff.path.read_bytes() == b"sealed"
+    assert not any(secret in said.out + said.err for secret in (TOKEN, DEVICE, "sealed"))
+    assert not any(secret in json.dumps(values) for secret in (TOKEN, DEVICE, "sealed"))
+
+    recorder = Recorder()
+    assert await presence.install(*paired(), elevator=recorder) == EXIT_OK
+    assert not handoff.path.exists()
+    ((script, arguments),) = recorder.runs
+    assert values.pop("Script") == str(script)
+    assert list(values.pop("Hashes")) == ["install-presence.ps1"]
+    assert values["InputsDigest"] == elevated_inputs.inputs_digest(agent)
+    assert [part for name, value in values.items() for part in (f"-{name}", value)] == arguments
+
+
+@pytest.mark.usefixtures("agent")
+async def test_a_local_api_keeps_its_switch_in_the_plan(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings, store = paired("http://localhost:8080", allow_insecure=True)
+    assert await presence.plan(settings, store) == EXIT_OK
+    assert planned(capsys.readouterr().out)["AllowInsecure"] is True
+
+
+@pytest.mark.parametrize("problem", ["script", "digest", "hash", "api", "unpaired"])
+async def test_without_a_plan_no_handoff_stays(
+    agent: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    problem: str,
+) -> None:
+    settings, store = paired()
+    if problem == "script":
+        monkeypatch.setattr(presence_elevation, "script_refusal", lambda _script: "aberto a outro")
+    elif problem == "digest":
+        (agent / "uv.lock").unlink()
+    elif problem == "hash":
+        (agent / "tools" / "install-presence.ps1").unlink()
+    elif problem == "unpaired":
+        store = FakeSecretStore()
+    elif problem == "api":
+        api = Api(PresenceApiError("fora do ar"))
+        monkeypatch.setattr(presence, "_default_api", lambda *_: api)
+    code = await presence.plan(settings, store)
+    assert code == (EXIT_NOT_PAIRED if problem == "unpaired" else EXIT_FAILURE)
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err
+    assert not (tmp_path / "handoff.bin").exists()
+
+
+def test_the_command_the_installer_runs_is_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "uniover-agent presence plan }" in INSTALLER.read_text("ascii")
+    seen: list[Settings] = []
+
+    async def plan(settings: Settings, _store: object) -> int:
+        seen.append(settings)
+        return 7
+
+    monkeypatch.setattr(presence, "plan", plan)
+    assert main_module.main(["presence", "plan"], secrets=FakeSecretStore()) == 7
+    assert len(seen) == 1
 
 
 # ---------------------------------------------------------------------------------------------
