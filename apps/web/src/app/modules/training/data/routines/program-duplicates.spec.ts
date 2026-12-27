@@ -110,6 +110,18 @@ describe('the same program chosen on two devices', () => {
   });
 
   it.each([
+    ['on', 'off', false],
+    ['off', 'on', true],
+  ])('pairs two copies turned %s behind an older one turned %s', async (_, __, firstActive) => {
+    const rows = [
+      copy('first', 0, { active: firstActive }),
+      copy('second', 0, { active: !firstActive }),
+      copy('second', 0, { id: 'third-0', active: !firstActive }),
+    ];
+    expect(await idsAfterPull(rows)).toEqual(['first-0', 'second-0']);
+  });
+
+  it.each([
     ['a finished workout', '2026-10-01T11:00:00.0000000+00:00'],
     ['the open workout', null],
   ])('keeps both when the copy is in %s, pulled in the same pass', async (_, finishedAt) => {
