@@ -3,8 +3,8 @@
 }
 
 /*
- * Densidade da primeira tela (390×664): o cartão do dia, a semana com os totais e os dois atalhos cabem acima da
- * barra de baixo, sem rolar. O cartão do dia vem primeiro e é o maior; o resto é compacto.
+ * Densidade da primeira tela (390×664): a semana com os totais, o cartão do dia e os dois atalhos cabem acima da
+ * barra de baixo, sem rolar. A semana vem primeiro e é compacta, para o botão de iniciar caber inteiro abaixo dela.
  * O respiro entre o topo e o primeiro bloco é o da casca do Treino (a mesma folga de todas as telas): esta tela não soma o dela.
  */
 .home {

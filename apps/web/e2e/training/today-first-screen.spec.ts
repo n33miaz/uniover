@@ -121,12 +121,12 @@ test.describe('Hoje: a primeira tela', () => {
     }
     expect(await page.evaluate(() => window.scrollY), 'a tela não rolou').toBe(0);
 
-    // O cartão do dia abre com o mesmo respiro das outras telas.
+    // O calendário abre com o mesmo respiro das outras telas.
     const header = await box(page, 'app-page-top-bar');
-    const card = await box(page, '.routine');
+    const card = await box(page, '.week');
     const gap = card.y - (header.y + header.height);
-    expect(gap, 'vão entre o cabeçalho e o cartão do dia').toBeGreaterThanOrEqual(12);
-    expect(gap, 'vão entre o cabeçalho e o cartão do dia').toBeLessThanOrEqual(14);
+    expect(gap, 'vão entre o cabeçalho e o calendário').toBeGreaterThanOrEqual(12);
+    expect(gap, 'vão entre o cabeçalho e o calendário').toBeLessThanOrEqual(14);
     if (process.env['TOP_BAR_PRINTS_DIR']) {
       await screenshot(
         page,
@@ -134,9 +134,9 @@ test.describe('Hoje: a primeira tela', () => {
       );
     }
 
-    // O que fazer hoje vem primeiro; a semana é uma linha de dias e os números dela, outra.
-    const week = await box(page, '.week');
-    expect(week.y).toBeGreaterThan(card.y + card.height);
+    // A semana vem primeiro: uma linha de dias e outra com os números dela. O que fazer hoje fica logo abaixo.
+    const routine = await box(page, '.routine');
+    expect(routine.y).toBeGreaterThan(card.y + card.height);
     for (const row of ['.week-days .day', '.week .stats dd']) {
       const tops = await page
         .locator(row)
