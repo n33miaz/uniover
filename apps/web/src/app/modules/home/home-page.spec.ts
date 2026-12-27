@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ModulePrefs, modulePrefsStorageKey } from '../../core/modules/module-prefs';
 import { ModuleDefinition, ModuleRegistry } from '../../core/modules/module-registry';
 import { PcAvailability, PcStatus } from '../../core/modules/pc-availability';
@@ -64,6 +65,8 @@ describe('HomePage', () => {
     );
   const pcRefresh = vi.fn(() => Promise.resolve(true));
   const release = vi.fn();
+  /** The air conditioners: off, as in a house whose API answers 404. */
+  const climate = { available: signal(false), ask: vi.fn(() => Promise.resolve()) };
   const watch = vi.fn(() => release);
   /** A escolha da Início é guardada por conta: a do dono que usa a tela nestes testes. */
   const ACCOUNT = 'conta-dono';
@@ -87,6 +90,8 @@ describe('HomePage', () => {
     // Por padrão a casa já respondeu que não tem computador com o controle ligado.
     setPc(false);
     pcRefresh.mockClear();
+    climate.available.set(false);
+    climate.ask.mockClear();
     release.mockClear();
     watch.mockClear();
     TestBed.configureTestingModule({
@@ -94,6 +99,7 @@ describe('HomePage', () => {
         provideRouter([]),
         { provide: HomeStatusPort, useValue: { status, loading, watch } },
         { provide: PcAvailability, useValue: { status: pcStatus, refresh: pcRefresh } },
+        { provide: ClimateAvailability, useValue: climate },
       ],
     });
     TestBed.inject(ClockService).now.set(new Date('2026-10-18T09:30:00'));
@@ -247,6 +253,42 @@ describe('HomePage', () => {
     expect(el.querySelector('app-home-edit-sheet [data-id="tv-livre"]')).toBeNull();
     // O cartão "Conectar o PC" não está na folha de edição.
     expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
+  });
+
+  it('draws the air conditioners only while the module is on, in the grid and in the edit sheet', async () => {
+    showSoon(['climate']);
+    const { fixture, el } = await render();
+    expect(el.querySelector('[data-module="climate"]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('button.edit')!.click();
+    await fixture.whenStable();
+    expect(el.querySelector('app-home-edit-sheet [data-id="climate"]')).toBeNull();
+
+    climate.available.set(true);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-module="climate"] h3')?.textContent).toBe('Ar');
+    expect(el.querySelector('[data-module="climate"] a')?.getAttribute('href')).toBe('/ar');
+    expect(el.querySelector('app-home-edit-sheet [data-id="climate"]')).not.toBeNull();
+  });
+
+  it('asks about the air conditioners only with a session, and only for who may use them', async () => {
+    const session = TestBed.inject(SessionState);
+    const { fixture } = await render();
+    expect(climate.ask).not.toHaveBeenCalled();
+    session.setToken('token', 900);
+    await fixture.whenStable();
+    expect(climate.ask).toHaveBeenCalled();
+
+    fixture.destroy();
+    climate.ask.mockClear();
+    session.setUser({
+      id: 'convidado',
+      email: 'convidado@example.com',
+      displayName: 'Convidado',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    await render();
+    expect(climate.ask).not.toHaveBeenCalled();
   });
 
   it('links only the modules that have a screen', async () => {

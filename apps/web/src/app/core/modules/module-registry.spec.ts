@@ -1,18 +1,20 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ModuleRegistry } from './module-registry';
+import { ClimateAvailability } from './climate-availability';
 import { PcAvailability } from './pc-availability';
 import { SCOPED_MODULE_SLUGS } from './module-slugs';
 
 describe('ModuleRegistry', () => {
   const registry = () => TestBed.inject(ModuleRegistry);
 
-  it('lists TV, Treino, Compras and Vídeos first, then the planned modules in order', () => {
+  it('lists TV, Treino, Compras and Vídeos first, Ar by what the API says, then the planned modules in order', () => {
     expect(registry().modules.map((m) => [m.id, m.status])).toEqual([
       ['tv', 'available'],
       ['training', 'available'],
       ['shopping', 'available'],
       ['videos', 'available'],
+      ['climate', 'off'],
       ['health', 'soon'],
       ['monitor', 'soon'],
       ['network', 'soon'],
@@ -25,7 +27,7 @@ describe('ModuleRegistry', () => {
   it('titles the planned modules in pt-BR', () => {
     expect(
       registry()
-        .modules.slice(4)
+        .modules.slice(5)
         .map((m) => m.title),
     ).toEqual([
       'Saúde e Eventos',
@@ -47,6 +49,10 @@ describe('ModuleRegistry', () => {
         // Vídeos tem rota no app principal (não é slug escopado).
         expect(planned.route).toBe('/videos');
         expect(planned.actionLabel).toBeDefined();
+        continue;
+      }
+      if (planned.id === 'climate') {
+        expect(planned.route).toBe('/ar');
         continue;
       }
       if (planned.id === 'pc') {
@@ -85,6 +91,22 @@ describe('ModuleRegistry', () => {
 
   it('draws Compras as a shopping bag', () => {
     expect(registry().find('shopping')!.icon).toBe('bag');
+  });
+
+  it('opens the air conditioners only while the API has the module on', () => {
+    const available = signal(false);
+    TestBed.configureTestingModule({
+      providers: [{ provide: ClimateAvailability, useValue: { available } }],
+    });
+    const climate = registry().find('climate')!;
+    expect([climate.title, climate.description, climate.icon]).toEqual([
+      'Ar',
+      'Temperatura, modo e horário de desligar',
+      'climate',
+    ]);
+    expect([registry().statusOf(climate), registry().path(climate)]).toEqual(['off', null]);
+    available.set(true);
+    expect(registry().path(climate)).toBe('/ar');
   });
 
   describe('the PC control card', () => {

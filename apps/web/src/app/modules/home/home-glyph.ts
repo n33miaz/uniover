@@ -1,6 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 import { brandGearPath } from '../../core/brand/brand-state';
-import { ModuleIconName } from '../../core/modules/module-registry';
+import { ModuleIcon } from '../../core/modules/module-registry';
 
 /**
  * Camadas de um desenho: `line` é o contorno, `fill` é a mancha suave por trás (a mesma cor com pouca opacidade),
@@ -49,6 +49,20 @@ const GLYPHS = {
       [
         'line',
         'M5.6 9h12.8l-.9 10.2a1.4 1.4 0 0 1-1.4 1.3H7.9a1.4 1.4 0 0 1-1.4-1.3z M9.4 11V7.4a2.6 2.6 0 0 1 5.2 0V11',
+      ],
+    ],
+  },
+  // Ar: o aparelho na parede e o vento que sai dele.
+  climate: {
+    box: '0 0 24 24',
+    layers: [
+      [
+        'fill',
+        'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z',
+      ],
+      [
+        'line',
+        'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z M6.5 9.5h11 M7.5 15.5c0 1.8-1.2 1.8-1.2 3.6 M12 15.5V20 M16.5 15.5c0 1.8 1.2 1.8 1.2 3.6',
       ],
     ],
   },
@@ -259,7 +273,7 @@ const GLYPHS = {
 export type HomeGlyphName = keyof typeof GLYPHS;
 
 /** Desenho de cada ícone do catálogo de módulos; um nome novo no catálogo obriga a desenhar o ícone aqui. */
-const MODULE_GLYPHS: Record<ModuleIconName, HomeGlyphName> = {
+const MODULE_GLYPHS: Record<ModuleIcon, HomeGlyphName> = {
   tv: 'tv',
   activity: 'dumbbell',
   launcher: 'launcher',
@@ -271,9 +285,10 @@ const MODULE_GLYPHS: Record<ModuleIconName, HomeGlyphName> = {
   bell: 'bell',
   desktop: 'desktop',
   video: 'video',
+  climate: 'climate',
 };
 
-export function moduleGlyph(icon: ModuleIconName): HomeGlyphName {
+export function moduleGlyph(icon: ModuleIcon): HomeGlyphName {
   return MODULE_GLYPHS[icon];
 }
 

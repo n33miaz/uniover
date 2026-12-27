@@ -12,6 +12,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
 import { BrandState, brandStateOfTone } from '../../core/brand/brand-state';
+import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ModulePrefs, WidgetPref } from '../../core/modules/module-prefs';
 import { ModuleDefinition, ModuleRegistry, ModuleStatus } from '../../core/modules/module-registry';
 import { SessionState } from '../../core/session/session-state';
@@ -92,6 +93,7 @@ export class HomePage {
   private readonly prefs = inject(ModulePrefs);
   private readonly session = inject(SessionState);
   private readonly pcCard = inject(HomePcCard);
+  private readonly climate = inject(ClimateAvailability);
   protected readonly registry = inject(ModuleRegistry);
 
   private readonly editButton = viewChild<ElementRef<HTMLButtonElement>>('editButton');
@@ -106,13 +108,17 @@ export class HomePage {
       if (this.canUsePc()) untracked(() => void this.pcCard.refresh());
       else untracked(() => this.pcCard.forget());
     });
+    // O cartão do Ar só existe com o módulo ligado na API; a resposta vale o dia todo, então quase toda abertura não pergunta.
+    effect(() => {
+      const account = this.session.accountId();
+      if (account && this.session.isAuthenticated() && this.canUse('climate'))
+        untracked(() => void this.climate.ask());
+    });
   }
 
   protected readonly editing = signal(false);
   protected readonly isGuest = this.session.isGuest;
-  private readonly canUsePc = computed(() =>
-    canUseModule(this.session.role(), this.session.knownPermissions(), 'pc'),
-  );
+  private readonly canUsePc = computed(() => this.canUse('pc'));
   /**
    * Os módulos da grade: os que já funcionam primeiro (cada grupo na ordem que a pessoa escolheu) e, depois, só os "em breve"
    * que o administrador liberou para a Início. Quem ainda não se sabe como está (o PC, antes da primeira resposta) fica de
@@ -280,20 +286,24 @@ export class HomePage {
     return module.route ?? (module.slug ? `/${module.slug}` : null);
   }
 
+  private canUse(id: string): boolean {
+    return canUseModule(this.session.role(), this.session.knownPermissions(), id);
+  }
+
   private isActive(id: string): boolean {
     const module = this.registry.find(id);
     return module !== undefined && this.stateOf(module) === 'available';
   }
 
   /**
-   * O que a conta vê: o módulo ainda sem estado conhecido nunca; o "em breve" só quando o administrador o liberou; o que
-   * já funciona, para o dono sempre e para o convidado quando as permissões dele trazem o módulo.
+   * O que a conta vê: o módulo ainda sem estado conhecido, ou desligado na API, nunca; o "em breve" só quando o
+   * administrador o liberou; o que já funciona, para o dono sempre e para o convidado quando as permissões dele trazem o módulo.
    */
   private canSeeModule(id: string): boolean {
     const module = this.registry.find(id);
     if (!module) return false;
     const state = this.stateOf(module);
-    if (state === 'pending') return false;
+    if (state === 'pending' || state === 'off') return false;
     if (state === 'soon') return this.prefs.soonVisible().includes(id);
     if (!this.session.isGuest()) return true;
     const permissions = this.session.knownPermissions();

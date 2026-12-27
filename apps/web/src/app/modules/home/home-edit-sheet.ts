@@ -10,7 +10,7 @@ import {
   output,
 } from '@angular/core';
 import { WidgetPref, moveWidget, moveWidgetTo } from '../../core/modules/module-prefs';
-import { ModuleIconName, ModuleRegistry } from '../../core/modules/module-registry';
+import { ModuleIcon, ModuleRegistry } from '../../core/modules/module-registry';
 import { CustomizeFrame } from '../../shared/ui/customize-frame';
 import { ListDrag } from '../../shared/ui/list-drag';
 import { HomeGlyph } from './home-glyph';
@@ -77,7 +77,7 @@ export class HomeEditSheet {
   }
 
   /** O mesmo ícone de app do cartão da Início; módulo desconhecido cai no desenho genérico da TV. */
-  protected iconOf(id: string): ModuleIconName {
+  protected iconOf(id: string): ModuleIcon {
     return this.registry.find(id)?.icon ?? 'tv';
   }
 
