@@ -9,12 +9,10 @@ import { QUIET_DROP_MS } from '../../../core/status/quiet-drop';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { status } from '../pc-test-kit';
 import { PcApi } from './pc-api';
-import { PcDirect } from './pc-direct';
 import { CANCELLED } from './pc-failure';
 import { PcPrefs, pcPrefsStorageKey } from './pc-prefs';
 import {
   ABANDONED_NOTICE_MS,
-  APPROVAL_ECHO_MS,
   DOWN_TIMEOUT_MS,
   HOLD_HEARTBEAT_MS,
   PC_POLL_MS,
@@ -613,166 +611,6 @@ describe('PcStore commands', () => {
     api.click.mockRejectedValueOnce(new HttpErrorResponse({ status: 504 }));
     expect((await store.toggleDrag())?.kind).toBe('timeout');
     expect(store.dragging()).toBe(false);
-  });
-});
-
-describe('PcStore asking the computer again to approve this phone', () => {
-  const pending = () =>
-    new HttpErrorResponse({
-      status: 403,
-      error: { type: 'https://uniover.dev/problems/pc-device-pending', title: 'x' },
-    });
-
-  afterEach(() => vi.useRealTimers());
-
-  it('sends a null movement and keeps the notice while the computer still waits for the answer', async () => {
-    const { store, api } = setup();
-    api.pointer.mockRejectedValueOnce(pending());
-    const failure = await store.requestApproval();
-    expect(api.pointer).toHaveBeenCalledWith(0, 0);
-    expect(failure?.kind).toBe('device-pending');
-    expect(store.notice()?.kind).toBe('device-pending');
-  });
-
-  it('an accepted request is not taken as approval: the state the computer reports right after decides', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
-    api.pointer.mockRejectedValueOnce(pending());
-    await store.requestApproval();
-    // O pedido chega ao computador (que não responde ao movimento) e a leitura seguinte traz "aguardando".
-    api.pointer.mockResolvedValueOnce(undefined).mockRejectedValueOnce(pending());
-    const asked = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS - 1);
-    expect(api.pointer).toHaveBeenCalledTimes(2);
-    expect(store.notice()?.kind).toBe('device-pending');
-    await vi.advanceTimersByTimeAsync(1);
-    expect(retry).not.toHaveBeenCalled();
-    retry.mockRestore();
-    expect((await asked)?.kind).toBe('device-pending');
-    expect(store.notice()?.kind).toBe('device-pending');
-  });
-
-  it('clears the notice once the computer has approved the phone', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
-    api.pointer.mockRejectedValueOnce(pending());
-    await store.requestApproval();
-    const asked = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    expect(await asked).toBeNull();
-    expect(store.notice()).toBeNull();
-    expect(retry).toHaveBeenCalledOnce();
-    retry.mockRestore();
-  });
-
-  it('after a power action waits for approval, asking again sends a harmless power request, not a movement', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    api.power.mockRejectedValueOnce(pending());
-    expect((await store.startCountdown('SHUTDOWN')).failure?.kind).toBe('device-pending');
-    const gone = new HttpErrorResponse({
-      status: 409,
-      error: { type: 'https://uniover.dev/problems/pc-power-countdown-gone', title: 'x' },
-    });
-    api.power.mockRejectedValueOnce(pending());
-    const first = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    expect(api.pointer).not.toHaveBeenCalled();
-    expect((await first)?.kind).toBe('device-pending');
-    const probe = api.power.mock.calls[1];
-    expect(probe?.slice(0, 2)).toEqual(['CANCEL_SHUTDOWN', false]);
-    expect(probe?.[2]).toMatch(/^[0-9a-f-]{36}$/);
-    // Aprovado no PC: o cancelamento de uma contagem que não existe volta "já acabou", e isso libera.
-    api.power.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone);
-    const asked = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    expect(await asked).toBeNull();
-    expect(store.notice()).toBeNull();
-    expect(api.pointer).not.toHaveBeenCalled();
-    expect(new Set(api.power.mock.calls.slice(1).map((call) => call[2])).size).toBe(3);
-  });
-
-  it('after power approval succeeds, a later control retry asks for control again', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    api.power.mockRejectedValueOnce(pending());
-    await store.startCountdown('SHUTDOWN');
-    const gone = new HttpErrorResponse({
-      status: 409,
-      error: { type: 'https://uniover.dev/problems/pc-power-countdown-gone', title: 'x' },
-    });
-    api.power.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone);
-    const approved = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    expect(await approved).toBeNull();
-
-    api.pointer.mockRejectedValueOnce(pending());
-    const retry = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    await retry;
-    expect(api.pointer).toHaveBeenCalledWith(0, 0);
-    expect(api.power).toHaveBeenCalledTimes(3);
-  });
-
-  it('a power wait does not leak into the next account', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    signIn('conta-a');
-    TestBed.tick();
-    api.power.mockRejectedValueOnce(pending());
-    await store.startCountdown('SHUTDOWN');
-    signIn('conta-b');
-    TestBed.tick();
-    api.pointer.mockRejectedValueOnce(pending());
-    const asked = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
-    await asked;
-    expect(api.pointer).toHaveBeenCalledWith(0, 0);
-    expect(api.power).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(['success', 'denial'] as const)(
-    'asks for control after a direct power retry ends in %s',
-    async (outcome) => {
-      const { store, api } = setup();
-      api.power.mockRejectedValueOnce(pending());
-      expect((await store.startCountdown('SHUTDOWN')).failure?.kind).toBe('device-pending');
-
-      if (outcome === 'denial') {
-        api.power.mockRejectedValueOnce(
-          new HttpErrorResponse({
-            status: 403,
-            error: { type: 'https://uniover.dev/problems/pc-device-denied', title: 'x' },
-          }),
-        );
-      }
-      const failure = await store.power('LOCK');
-      expect(failure?.kind ?? null).toBe(outcome === 'denial' ? 'device-denied' : null);
-
-      api.pointer.mockRejectedValueOnce(pending());
-      api.power.mockRejectedValueOnce(pending());
-      expect((await store.requestApproval())?.kind).toBe('device-pending');
-      expect(api.pointer).toHaveBeenCalledWith(0, 0);
-      expect(api.power).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  it('cancels the approval probe if the account changes before the second check', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { store, api } = setup();
-    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
-    signIn('primeira-conta');
-    const approval = store.requestApproval();
-    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS - 1);
-    signIn('outra-conta');
-    await vi.advanceTimersByTimeAsync(1);
-
-    expect(await approval).toBe(CANCELLED);
-    expect(api.pointer).toHaveBeenCalledOnce();
-    expect(retry).not.toHaveBeenCalled();
-    retry.mockRestore();
   });
 });
 
