@@ -65,6 +65,7 @@ import contextlib
 import hmac
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -393,14 +394,14 @@ class PcDirectService:
         aprovou no PC (ou recusou) a oferta de escopo `pc` é recusada, e o app segue pela nuvem, que
         também o recusa; um canal só da TV não depende dessa aprovação (a TV pela nuvem também
         não)."""
-        self._check_offer_age(sent_at, ttl_seconds)
+        offer_deadline = self._check_offer_age(sent_at, ttl_seconds)
         granted = frozenset(scopes) if scopes is not None else frozenset({SCOPE_PC})
         if granted == {SCOPE_SCREEN}:
             return await self._open_screen(
                 session_id,
                 sdp,
                 token,
-                ttl_seconds,
+                offer_deadline,
                 max_lifetime_seconds,
                 device_id,
                 parent_session_id,
@@ -476,11 +477,20 @@ class PcDirectService:
             self._spawn(self._dispose(session, REASON_REPLACED, notify=notify))
             await asyncio.sleep(0)  # o `bye` sai antes de o par novo nascer
 
-    def _check_offer_age(self, sent_at: str | None, ttl_seconds: int) -> None:
-        """Recusa a oferta que passou do próprio prazo; de idade desconhecida, aceita."""
+    def _check_offer_age(self, sent_at: str | None, ttl_seconds: int) -> float:
+        """Recusa a oferta que passou do próprio prazo; de idade desconhecida, conta da chegada.
+        Devolve até quando ela vale, no relógio monotônico do serviço."""
         age = self._api_clock.age(sent_at)
         if age is not None and age > ttl_seconds:
             raise DirectRefused(REFUSED_CLOSED, "offer_expired")
+        return self._monotonic() + ttl_seconds - max(0.0, age or 0.0)
+
+    def _offer_time_left(self, deadline: float) -> int:
+        """Os segundos que restam à oferta depois de uma espera; vencida, a recusa."""
+        left = deadline - self._monotonic()
+        if left <= 0:
+            raise DirectRefused(REFUSED_CLOSED, "offer_expired")
+        return math.ceil(left)
 
     def _repeated_answer(self, session: _Session, sdp: str, token: str) -> str:
         """A oferta da sessão em uso chegou de novo: a mesma resposta enquanto o token ainda serve,
@@ -592,7 +602,7 @@ class PcDirectService:
         session_id: str,
         sdp: str,
         token: str,
-        ttl_seconds: int,
+        offer_deadline: float,
         lifetime_seconds: int | None,
         device_id: str | None,
         parent_session_id: str | None,
@@ -604,6 +614,7 @@ class PcDirectService:
         async with self._screen_lifecycle:
             if disconnects != self._screen_disconnects:
                 raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
+            self._offer_time_left(offer_deadline)
             parent = self._check_screen_offer(session_id, sdp, device_id, parent_session_id)
             if self._screen is not None and self._screen[0] == session_id:
                 raise DirectRefused(REFUSED_UNAVAILABLE, "duplicate_session")
@@ -613,6 +624,7 @@ class PcDirectService:
                 self._screen_exit = None
                 if disconnects != self._screen_disconnects:
                     raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
+                self._offer_time_left(offer_deadline)
                 parent = self._check_screen_offer(session_id, sdp, device_id, parent_session_id)
             # O processo nasce antes de a visualização ser retomada: se ele falhar, ela segue com o
             # prazo da renovação e o pedido de parar que guarda.
@@ -628,7 +640,7 @@ class PcDirectService:
             # de uma queda): quem encerra cada período é o vigia (`_watch`), e a extensão não
             # precisa trocar de processo.
             answer = await self._negotiate_screen(
-                screen, sdp, token, ttl_seconds, SCREEN_PROCESS_MAX_SECONDS, disconnects, viewing
+                screen, sdp, token, offer_deadline, SCREEN_PROCESS_MAX_SECONDS, disconnects, viewing
             )
             self._screen_lease = ScreenLease(started + lifetime, proven_peer(sdp))
             self._screen_parent = parent_session_id
@@ -697,7 +709,7 @@ class PcDirectService:
         screen: tuple[str, ScreenPeer],
         sdp: str,
         token: str,
-        ttl_seconds: int,
+        offer_deadline: float,
         lifetime: int,
         disconnects: int,
         viewing: ScreenViewing,
@@ -706,10 +718,12 @@ class PcDirectService:
         peer = screen[1]
         deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
         try:
+            left = self._offer_time_left(offer_deadline)
             async with deadline:
-                answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime, viewing=viewing)
+                answer = await peer.accept_offer(sdp, token, left, lifetime, viewing=viewing)
             if self._screen is not screen:
                 raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
+            self._offer_time_left(offer_deadline)
         except (Exception, asyncio.CancelledError) as error:
             raise self._screen_offer_failure(screen, error, deadline, disconnects) from None
         return answer
@@ -1136,6 +1150,11 @@ class PcDirectService:
         if session.closed:
             return
         now = self._monotonic()
+        if now - session.created > session.lifetime:
+            # O vigia só olha de tempos em tempos: o que chega depois do prazo já não vale.
+            self._halt(session)
+            self._spawn(self._dispose(session, REASON_LIFETIME, notify=True))
+            return
         session.last_rx = now
         session.messages += 1
         data = self._parse(session, text)
@@ -1303,6 +1322,12 @@ class PcDirectService:
             self._violation(session)
             return
         self._note_cloud_marker(session, data)
+        if command_id in session.answers:
+            # O mesmo comando de novo: só a resposta se repete; em curso, a do primeiro serve.
+            answer = session.answers[command_id]
+            if answer is not None:
+                self._send(session, INPUT_CHANNEL, answer)
+            return
 
         def refuse(code: str, *, violation: bool = False) -> None:
             self._refuse_command(session, command_id, code, violation=violation)
@@ -1409,6 +1434,7 @@ class PcDirectService:
         for rate, cost in charges:
             rate.charge(now, cost)
         self._accepted(session)
+        session.remember(command_id)
         start_drag = self._track_tap(session, data, body) if is_tap else None
 
         def answered(result: CommandResult) -> None:
@@ -1418,6 +1444,7 @@ class PcDirectService:
             payload: dict[str, Any] = {"k": "ack", "i": command_id, "ok": ok}
             if not ok:
                 payload["c"] = result.code or result.status.value
+            session.answers[command_id] = payload
             self._send(session, INPUT_CHANNEL, payload)
 
         # O código do comando do app é a operação dele no registro (nunca o corpo).

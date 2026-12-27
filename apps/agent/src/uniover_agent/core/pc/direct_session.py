@@ -4,12 +4,17 @@ Saiu de `direct.py` sem mudar o comportamento; quem decide sobre ele é o `PcDir
 
 import asyncio
 from dataclasses import dataclass, field
+from typing import Any, Final
 
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.direct_messages import SCOPE_PC
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.direct_touch import TouchState
 from uniover_agent.ports.pc_direct import DirectPeer, ScreenStopHold
+
+# Quantos comandos aceitos um canal lembra: mais do que os tetos de taxa deixam passar enquanto um
+# comando ainda não venceu por idade.
+MAX_REMEMBERED_COMMANDS: Final = 2048
 
 
 class _NoStopHold:
@@ -129,3 +134,12 @@ class Session:
     offer: str = field(default="", repr=False)
     answer: str | None = field(default=None, repr=False)
     answered: bool = False
+    # Os comandos aceitos (o `i` do app) e a resposta de cada um, nula enquanto ele roda: o mesmo
+    # comando enviado de novo não executa outra vez.
+    answers: dict[str, dict[str, Any] | None] = field(default_factory=dict, repr=False)
+
+    def remember(self, command_id: str) -> None:
+        """Anota o comando aceito, à espera da resposta; o mais antigo sai quando não cabe."""
+        self.answers[command_id] = None
+        while len(self.answers) > MAX_REMEMBERED_COMMANDS:
+            del self.answers[next(iter(self.answers))]
