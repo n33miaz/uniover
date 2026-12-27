@@ -71,6 +71,7 @@ from uniover_agent.care_setup import (
     roll_back_if_in_trial,
 )
 from uniover_agent.composition.connection_capabilities import hello_capabilities
+from uniover_agent.composition.connection_features import bind_api_features
 from uniover_agent.composition.connection_handover import (
     HANDOVER_CONFIRM_SECONDS,
     HANDOVER_DEADLINE_ENV,
@@ -119,7 +120,6 @@ from uniover_agent.config import (
 from uniover_agent.core import (
     LOGS_REQUEST_TYPE,
     MAINTENANCE_TYPE,
-    PC_VOLUME_CAPABILITY,
     RECONCILE_CAPABILITY,
     RTC_TYPES,
     TV_RTC_CAPABILITY,
@@ -169,16 +169,7 @@ from uniover_agent.core.net_wake import (
 )
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import DeviceApprovals
-from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
-from uniover_agent.core.pc.handlers import (
-    PC_DEVICE_CAPABILITY,
-    PC_POWER_SCHEDULE_CAPABILITY,
-)
-from uniover_agent.core.pc.power_outcomes import (
-    PC_POWER_OUTCOME_ACK_FEATURE,
-    PC_POWER_OUTCOME_ACK_TYPE,
-    PC_POWER_OUTCOME_FEATURE,
-)
+from uniover_agent.core.pc.power_outcomes import PC_POWER_OUTCOME_ACK_TYPE
 from uniover_agent.core.pc.unlock_exchange import UNLOCK_TYPES
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
@@ -1058,60 +1049,15 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         refreshing.add(refresh)
         refresh.add_done_callback(refreshing.discard)
 
-    if pc is not None and pc.approvals is not None:
-        # A API listou a aprovação: o modo sem aprovação nunca mais volta (fica gravado).
-        # (na faixa do PC: é lá que o estado da aprovação vive)
-        approvals = pc.approvals
-
-        def note_approval_feature() -> None:
-            if owner.is_set():
-                pc.on_lane(approvals.note_api)
-
-        features.on_change(note_approval_feature)
-    if pc is not None:
-        # A aprovação só dispensa o aparelho se a API RESPONDEU e não a oferece; até lá (partida,
-        # consulta que falhou) o comando sem aparelho falha fechado.
-        pc.bind_device_api(
-            answered=lambda: features.answered,
-            supports=lambda: features.supports(PC_DEVICE_CAPABILITY),
-            # Aparelho aprovado que o agente não identifica por a API (instância antiga no rollout)
-            # deixou de listar a capacidade: nova consulta, no máximo a cada 15 s.
-            refresh=start_refresh,
-        )
-        pc.bind_files_api(lambda: features.supports(PC_FILES_CAPABILITY))
-    if tv is not None and publisher is not None:
-        # `not_paired` vai como `disconnected` e `waking` (TV ligando) como o estado de antes até a
-        # API aceitá-los: depois, o estado sai de novo.
-        features.on_change(lambda: publisher.publish(tv.manager.snapshot()))
-        # Logo depois de reconectar o estado sai sem os campos opcionais (a API pode ter voltado de
-        # versão); a confirmação da lista os traz de volta mesmo sem mudança nela.
-        features.on_confirmed(lambda: publisher.publish(tv.manager.snapshot()))
-        if tv.adb_permission is not None:
-            # Cada mudança da permissão do ADB (pedida, aceita, perdida) chega ao celular na hora.
-            tv.adb_permission.on_change(
-                tv_hop.to_main(lambda: publisher.publish(tv.manager.snapshot()))
-            )
-        if tv.wake_check is not None:
-            # Um ajuste de ligar pela rede desligado (ou a TV que não ligou) chega ao celular.
-            tv.wake_check.on_change(
-                tv_hop.to_main(lambda: publisher.publish(tv.manager.snapshot()))
-            )
-    if pc is not None and pc.power_outcomes is not None:
-        outcomes = pc.power_outcomes
-        # A contagem recusada (ou perdida) só sobe a uma API que lista o tipo, e sobe assim que
-        # ela passa a listá-lo.
-        outcomes.bind_enabled(lambda: features.supports(PC_POWER_OUTCOME_FEATURE))
-        # Com a API confirmando cada desfecho, ele só é esquecido depois da confirmação.
-        outcomes.bind_acks(lambda: features.supports(PC_POWER_OUTCOME_ACK_FEATURE))
-        # O desligamento agendado que espera aqui: só a uma API que o conhece.
-        outcomes.bind_schedule(lambda: features.supports(PC_POWER_SCHEDULE_CAPABILITY))
-        features.on_change(outcomes.soon)
-    if pc is not None and pc.volume is not None:
-        volume = pc.volume
-        # O nível só sobe depois de a API listar a capacidade (uma anterior recusaria o tipo), e
-        # sobe assim que ela passa a listá-la: o primeiro `hello` costuma vir antes da resposta.
-        volume.bind_enabled(lambda: features.supports(PC_VOLUME_CAPABILITY))
-        features.on_change(volume.soon)
+    bind_api_features(
+        features,
+        pc=pc,
+        tv=tv,
+        tv_hop=tv_hop,
+        publisher=publisher,
+        owner=owner,
+        refresh=start_refresh,
+    )
     shipper = DiagnosticsShipper(
         kit.store,
         kit.recorder,
