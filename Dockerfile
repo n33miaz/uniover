@@ -69,6 +69,7 @@ COPY contracts/shopping/ contracts/shopping/
 COPY modules.json modules.json
 COPY apps/api/ apps/api/
 RUN dotnet publish apps/api/src/UniOver.Host -c Release -o /out \
+        -r linux-x64 --self-contained false -p:PublishReadyToRun=true \
     && rm -rf /out/wwwroot
 
 # --- Etapa 3: runtime mínimo, sem shell, usuário não root ---
