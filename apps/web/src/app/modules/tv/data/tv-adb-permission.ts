@@ -3,9 +3,9 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { SessionState } from '../../../core/session/session-state';
-import { phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
 import { TvAdbPermissionDismissal } from './tv-adb-permission-dismissal';
+import { failurePhase, phoneFailurePhase } from './tv-adb-permission-failures';
 import { TvAdbPermissionNotices } from './tv-adb-permission-notices';
 import {
   ADB_ASK_MS,
@@ -18,11 +18,10 @@ import {
   ADB_WAIT_MS,
   ADB_WAIT_POLL_MS,
   type AdbSheetPhase,
-  PHONE_PHASES,
 } from './tv-adb-permission-rules';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
-import { type TvFailure, describeFailure } from './tv-errors';
+import { describeFailure } from './tv-errors';
 import type { AdbPermission, TvState } from './tv-types';
 
 export { ADB_DISMISSED_KEY, ADB_DISMISS_MS } from './tv-adb-permission-dismissal';
@@ -316,7 +315,7 @@ export class TvAdbPermission {
       if (run !== this.run) return;
     } catch (error) {
       if (run !== this.run) return;
-      this.phase.set(this.failurePhase(describeFailure(error)));
+      this.phase.set(failurePhase(describeFailure(error)));
       return;
     }
     await this.request(run);
@@ -356,20 +355,6 @@ export class TvAdbPermission {
     return this.ask();
   }
 
-  private failurePhase(failure: TvFailure): AdbSheetPhase {
-    switch (failure.kind) {
-      case 'adb-device-changed':
-        return 'notfound';
-      case 'network':
-      case 'agent-offline':
-      case 'agent-reconnecting':
-      case 'timeout':
-        return 'noanswer';
-      default:
-        return failure.help === 'tv-off' ? 'unreachable' : 'failed';
-    }
-  }
-
   private async requestByPhone(tv: PhoneTv): Promise<void> {
     const plugin = this.phones.plugin();
     if (!plugin?.allowAdb) return;
@@ -388,7 +373,7 @@ export class TvAdbPermission {
       if (this.lease !== lease) return;
       await plugin.allowAdb({ id });
     } catch (error) {
-      phase = PHONE_PHASES.get(phoneErrorCode(error)) ?? 'failed';
+      phase = phoneFailurePhase(error);
     } finally {
       if (this.lease === null || this.lease === lease) this.phoneAsks = false;
     }
@@ -450,7 +435,7 @@ export class TvAdbPermission {
       } else {
         this.disarm();
         this.releaseLease();
-        this.phase.set(this.failurePhase(failure));
+        this.phase.set(failurePhase(failure));
       }
     }
   }
