@@ -297,6 +297,7 @@ export const API_ROUTES: readonly string[] = [
   'tv/permission/lease',
   'tv/permission/request',
   'tv/power/off',
+  'tv/power/on',
   'tv/power/schedule',
   'tv/presence',
   'tv/settings/open',
