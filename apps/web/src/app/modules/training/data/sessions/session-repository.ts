@@ -12,7 +12,6 @@ import {
 } from '../../domain/session/session-model';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
-import { type UnsentRequest, commitAndQueue } from '../sync/unsent-writes';
 import { withTabLock } from '../tab-lock';
 import { TRAINING_DB } from '../training-db';
 import {
@@ -33,6 +32,7 @@ import type {
   SetWriteResult,
   StartResult,
 } from './session-repository-types';
+import { type MetaChange, type PendingWrite, commitSessionWrites } from './session-writes';
 
 export type {
   LastPerformance,
@@ -43,19 +43,6 @@ export type {
   SetWriteResult,
   StartResult,
 } from './session-repository-types';
-
-interface PendingWrite {
-  readonly table: 'sessions' | 'sets';
-  readonly written: LocalSession | LocalSet;
-  readonly previous: LocalSession | LocalSet | undefined;
-  /** `false` na linha que só muda aqui (o servidor faz a mesma mudança sozinho, como as séries de um treino apagado). */
-  readonly enqueue: boolean;
-}
-
-interface MetaChange {
-  readonly put?: Readonly<Record<string, unknown>>;
-  readonly remove?: readonly string[];
-}
 
 const QUEUE_MODULE = 'training';
 const META_DEVICE_ID = 'deviceId';
@@ -573,80 +560,16 @@ export class SessionRepository {
     return Math.max(this.runtime.now(), (previous ?? 0) + 1);
   }
 
-  /**
-   * Grava no banco local (e mexe no `meta`) numa transação e enfileira um `PUT` por escrita, na ordem dada. `false` = a
-   * fila recusou por falta de espaço: o que já tinha entrado na fila é descartado e as gravações locais são desfeitas.
-   *
-   * `precondition` (opcional) roda DENTRO da transação, antes de qualquer gravação: devolver algo recusa a escrita (nada é
-   * gravado nem enfileirado) e esse algo é o resultado. A transação do IndexedDB não roda junto com outra sobre as mesmas
-   * tabelas, nem vinda de outra aba, então a decisão e a gravação são uma coisa só.
-   */
-  private async commit<R extends object = never>(
+  private commit<R extends object = never>(
     writes: readonly PendingWrite[],
-    meta: MetaChange = {},
+    meta?: MetaChange,
     precondition?: () => Promise<R | undefined>,
   ): Promise<boolean | R> {
-    const metaKeys = [...Object.keys(meta.put ?? {}), ...(meta.remove ?? [])];
-    const metaBefore = await this.db.meta.bulkGet(metaKeys);
-
-    return commitAndQueue<R>(this.db, this.queue, {
-      tables: [this.db.sessions, this.db.sets],
-      requests: writes.filter((write) => write.enqueue).map(toRequest),
-      apply: async () => {
-        const reason = precondition ? await precondition() : undefined;
-        if (reason !== undefined) return reason;
-        const sessions = writes
-          .filter((w) => w.table === 'sessions')
-          .map((w) => w.written as LocalSession);
-        const sets = writes.filter((w) => w.table === 'sets').map((w) => w.written as LocalSet);
-        if (sessions.length > 0) await this.db.sessions.bulkPut(sessions);
-        if (sets.length > 0) await this.db.sets.bulkPut(sets);
-        for (const [key, value] of Object.entries(meta.put ?? {}))
-          await this.db.meta.put({ key, value });
-        if (meta.remove?.length) await this.db.meta.bulkDelete([...meta.remove]);
-        return undefined;
-      },
-      revert: () => this.undo(writes, metaKeys, metaBefore),
-      changed: () => this.touch(),
-    });
-  }
-
-  /** Desfaz as gravações locais que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
-  private async undo(
-    writes: readonly PendingWrite[],
-    metaKeys: readonly string[],
-    metaBefore: readonly ({ key: string; value: unknown } | undefined)[],
-  ): Promise<void> {
-    for (const { table, written, previous } of writes) {
-      if (table === 'sessions') {
-        const current = await this.db.sessions.get(written.id);
-        if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
-        if (previous) await this.db.sessions.put(previous as LocalSession);
-        else await this.db.sessions.delete(written.id);
-      } else {
-        const current = await this.db.sets.get(written.id);
-        if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
-        if (previous) await this.db.sets.put(previous as LocalSet);
-        else await this.db.sets.delete(written.id);
-      }
-    }
-    for (const [index, key] of metaKeys.entries()) {
-      const before = metaBefore[index];
-      if (before) await this.db.meta.put(before);
-      else await this.db.meta.delete(key);
-    }
+    const context = { db: this.db, queue: this.queue, changed: () => this.touch() };
+    return commitSessionWrites<R>(context, writes, meta, precondition);
   }
 
   private touch(): void {
     this._revision.update((value) => value + 1);
   }
-}
-
-/** O `PUT` que leva a linha ao servidor. */
-function toRequest({ table, written }: PendingWrite): UnsentRequest {
-  if (table === 'sessions') {
-    return { url: sessionPath(written.id), body: toSessionBody(written as LocalSession) };
-  }
-  const set = written as LocalSet;
-  return { url: setPath(set.sessionId, set.id), body: toSetBody(set) };
 }
