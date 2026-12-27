@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ApiProblem } from '../../core/auth/api-problem';
+import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
 import { AuthApi, PasskeySummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { StepUpService } from '../../core/auth/step-up/step-up.service';
@@ -323,5 +323,128 @@ describe('SecuritySection', () => {
   it('leaves the main action of the page to the password: adding a passkey only opens a form', async () => {
     const { el } = await render();
     expect(button(el, 'Cadastrar Passkey')!.classList).not.toContain('primary');
+  });
+
+  describe('cadastro com problemas', () => {
+    it('não conclui o cadastro quando o autenticador não devolve credencial', async () => {
+      create.mockResolvedValueOnce(null);
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(el.textContent).toContain('cancelado ou demorou demais'));
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(api.registrationComplete).not.toHaveBeenCalled();
+    });
+
+    it('envia o nome opcional vazio como nulo', async () => {
+      api.passkeys.mockResolvedValue([passkey('p1', 'iPhone'), passkey('p2', 'Galaxy')]);
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(api.registrationComplete).toHaveBeenCalled());
+      expect(api.registrationComplete).toHaveBeenCalledWith('t', 'c-1', null, expect.anything());
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Passkey cadastrada.');
+      expect(el.querySelectorAll('.item')).toHaveLength(2);
+    });
+
+    it('avisa quando a conta está bloqueada por tentativas erradas', async () => {
+      api.registrationOptions.mockRejectedValueOnce(new ApiProblem(403, 'login-locked', 'x'));
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(el.textContent).toContain('Conta bloqueada'));
+      expect(api.registrationComplete).not.toHaveBeenCalled();
+    });
+
+    it('avisa quando há muitas tentativas seguidas', async () => {
+      api.registrationOptions.mockRejectedValueOnce(new ApiProblem(429, 'rate-limited', 'x'));
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(el.textContent).toContain('Muitas tentativas seguidas'));
+      expect(api.registrationComplete).not.toHaveBeenCalled();
+    });
+
+    it('avisa quando não há rede no cadastro', async () => {
+      api.registrationOptions.mockRejectedValueOnce(networkProblem());
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(el.textContent).toContain('Sem conexão'));
+      expect(api.registrationComplete).not.toHaveBeenCalled();
+    });
+
+    it('avisa com uma mensagem genérica para outro erro no cadastro', async () => {
+      api.registrationOptions.mockRejectedValueOnce(new Error('não'));
+      const { fixture, el } = await render();
+      button(el, 'Cadastrar Passkey')!.click();
+      fixture.detectChanges();
+      type(el, '#passkey-password', 'senha');
+      el.querySelector('form.add')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() =>
+        expect(el.textContent).toContain('Não foi possível cadastrar a passkey'),
+      );
+      expect(api.registrationComplete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('renomear com problemas', () => {
+    it('nome vazio não chama a API', async () => {
+      const { fixture, el } = await render();
+      button(el, 'Renomear')!.click();
+      fixture.detectChanges();
+      type(el, '#rename-p1', '');
+      el.querySelector('form.inline')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await fixture.whenStable();
+      expect(api.renamePasskey).not.toHaveBeenCalled();
+      expect(el.querySelector('form.inline')).not.toBeNull();
+    });
+
+    it('falha da API renomeando mostra o aviso genérico', async () => {
+      api.renamePasskey.mockRejectedValue(new Error('não'));
+      const { fixture, el } = await render();
+      button(el, 'Renomear')!.click();
+      fixture.detectChanges();
+      type(el, '#rename-p1', 'Meu iPhone');
+      el.querySelector('form.inline')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await vi.waitFor(() => expect(el.textContent).toContain('Não foi possível renomear agora'));
+      expect(el.querySelector('form.inline')).not.toBeNull();
+    });
+  });
+
+  describe('remoção com problemas', () => {
+    it('sem rede na remoção avisa e mantém a passkey', async () => {
+      api.removePasskey.mockRejectedValue(networkProblem());
+      const { fixture, el } = await render();
+      button(el, 'Remover')!.click();
+      fixture.detectChanges();
+      button(el, 'Remover')!.click();
+      await vi.waitFor(() => expect(el.textContent).toContain('Sem conexão'));
+      expect(el.querySelectorAll('.item')).toHaveLength(1);
+    });
+
+    it('erro inesperado na remoção mostra o aviso genérico', async () => {
+      api.removePasskey.mockRejectedValue(new Error('não'));
+      const { fixture, el } = await render();
+      button(el, 'Remover')!.click();
+      fixture.detectChanges();
+      button(el, 'Remover')!.click();
+      await vi.waitFor(() =>
+        expect(el.textContent).toContain('Não foi possível remover a passkey'),
+      );
+      expect(el.querySelectorAll('.item')).toHaveLength(1);
+    });
   });
 });

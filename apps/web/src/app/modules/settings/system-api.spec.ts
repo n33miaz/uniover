@@ -434,4 +434,141 @@ describe('SystemApi', () => {
     request.flush({ commit: 'abc', version: '0.33.0', modules: { tv: '0.33.1' } });
     expect(await read).toEqual({ commit: 'abc', version: '0.33.0', modules: { tv: '0.33.1' } });
   });
+
+  it('lê as configurações do sistema', async () => {
+    const read = api.systemSettings();
+    const request = http.expectOne('/api/v1/identity/system-settings');
+    expect(request.request.method).toBe('GET');
+    request.flush([{ key: 'tv.light-cleanup-enabled', value: true, source: 'server' }]);
+    expect(await read).toEqual([
+      { key: 'tv.light-cleanup-enabled', value: true, source: 'server' },
+    ]);
+  });
+
+  it('lê os agentes e deixa a última vez ausente como nulo', async () => {
+    const read = api.agents();
+    const request = http.expectOne('/api/v1/devices/agents');
+    expect(request.request.method).toBe('GET');
+    request.flush([
+      { id: 'a1', slug: 'pc-casa', name: 'PC de casa', connected: true, lastSeenAt: null },
+      { id: 'a2', slug: 'pc-tv', name: 'PC da TV', connected: false },
+    ]);
+    expect(await read).toEqual([
+      { id: 'a1', slug: 'pc-casa', name: 'PC de casa', connected: true, lastSeenAt: null },
+      { id: 'a2', slug: 'pc-tv', name: 'PC da TV', connected: false, lastSeenAt: null },
+    ]);
+  });
+
+  it('lê o relatório de capacidade como veio da API', async () => {
+    const payload = {
+      database: { bytes: 100, limitBytes: 1000, percent: 10, band: 'green' as const, tables: [] },
+      measuredAt: '2026-10-31T12:00:00Z',
+    };
+    const read = api.capacity();
+    const request = http.expectOne('/api/v1/identity/capacity');
+    expect(request.request.method).toBe('GET');
+    request.flush(payload);
+    expect(await read).toEqual(payload);
+  });
+
+  it('salva uma configuração do sistema com o corpo esperado', async () => {
+    const saved = api.saveSystemSetting('tv.light-cleanup-enabled', true);
+    const request = http.expectOne('/api/v1/identity/system-settings/tv.light-cleanup-enabled');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ value: true });
+    request.flush({ key: 'tv.light-cleanup-enabled', value: true, source: 'app' });
+    expect(await saved).toEqual({ key: 'tv.light-cleanup-enabled', value: true, source: 'app' });
+  });
+
+  it('paridade: janela padrão de 30, agentes sem id de fora, números ruins viram zero ou nulo', async () => {
+    const read = api.parity();
+    http.expectOne('/api/v1/devices/agents/parity').flush({
+      agents: [
+        { agentId: 'a1', directSeconds: -5, cloudSeconds: 'x', directPercent: null },
+        { name: 'sem id' },
+        { agentId: 'a2' },
+      ],
+    });
+    const result = await read;
+    expect(result.windowMinutes).toBe(30);
+    expect(result.agents).toEqual([
+      {
+        agentId: 'a1',
+        directSeconds: 0,
+        cloudSeconds: 0,
+        directPercent: null,
+        replySamples: 0,
+        replyP50Ms: null,
+        replyP95Ms: null,
+        loopLagSamples: 0,
+        loopLagP99Ms: null,
+        unanswered: 0,
+      },
+      {
+        agentId: 'a2',
+        directSeconds: 0,
+        cloudSeconds: 0,
+        directPercent: null,
+        replySamples: 0,
+        replyP50Ms: null,
+        replyP95Ms: null,
+        loopLagSamples: 0,
+        loopLagP99Ms: null,
+        unanswered: 0,
+      },
+    ]);
+  });
+
+  it('paridade respeita a janela que a API manda', async () => {
+    const read = api.parity();
+    http.expectOne('/api/v1/devices/agents/parity').flush({ windowMinutes: 10, agents: [] });
+    expect((await read).windowMinutes).toBe(10);
+  });
+
+  it('dead letters tolera total e itens ausentes', async () => {
+    const read = api.deadLetters();
+    http.expectOne('/api/v1/system/dead-letters').flush({});
+    const report = await read;
+    expect(report.total).toBe(0);
+    expect(report.items).toEqual([]);
+    expect(report.unavailableModules).toEqual([]);
+  });
+
+  it('apps da TV recusa uma lista inesperada', async () => {
+    const read = api.tvApps('tv-2');
+    http.expectOne('/api/v1/tv/tvs/tv-2/apps').flush({ items: 'não é uma lista' });
+    await expect(read).rejects.toThrow('Lista de apps em formato inesperado.');
+  });
+
+  it('lê os relatórios de limpeza da TV', async () => {
+    const item = {
+      kind: 'manual',
+      trigger: 'user',
+      startedAt: '2026-01-01T00:00:00Z',
+      durationMs: 1,
+      memoryBeforeMb: null,
+      memoryAfterMb: null,
+      closedApps: 0,
+      closedPackages: [],
+      backgroundProcesses: null,
+      sessionOpenMs: null,
+      result: 'ok',
+      reason: null,
+    };
+    const read = api.tvCleanupReports('tv-2');
+    http.expectOne('/api/v1/tv/tvs/tv-2/cleanup-reports').flush({ items: [item] });
+    expect(await read).toEqual([item]);
+  });
+
+  it('cria uma TV e recusa o formato inesperado', async () => {
+    const created = api.createTv('pc-amigo', 'Raphael');
+    http.expectOne('/api/v1/tv/tvs').flush({ id: 'tv-2' });
+    await expect(created).rejects.toThrow('TV em formato inesperado.');
+  });
+
+  it('atualiza uma TV e recusa o formato inesperado', async () => {
+    const changed = api.updateTv('tv-2', { name: 'Quarto' });
+    http.expectOne('/api/v1/tv/tvs/tv-2').flush({ id: 'tv-2' });
+    await expect(changed).rejects.toThrow('TV em formato inesperado.');
+  });
 });
