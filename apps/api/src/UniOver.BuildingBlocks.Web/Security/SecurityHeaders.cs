@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,11 +63,42 @@ public sealed class SecurityHeadersOptions
     public int HstsMaxAgeSeconds { get; set; } = 31536000;
 }
 
-internal sealed class SecurityHeadersMiddleware(
+internal sealed partial class SecurityHeadersMiddleware(
     RequestDelegate next,
     IOptions<SecurityHeadersOptions> options,
-    IHostEnvironment environment)
+    IWebHostEnvironment environment)
 {
+    private const string ScriptSource = "script-src 'self'";
+
+    // Lido uma vez, quando o servidor sobe: o arquivo não muda enquanto ele roda.
+    private readonly string _policy = AllowImportMap(options.Value.ContentSecurityPolicy, environment);
+
+    [GeneratedRegex("<script type=\"importmap\">(?<text>.*?)</script>", RegexOptions.Singleline)]
+    private static partial Regex ImportMap();
+
+    /// <summary>
+    /// O único script em linha aceito: o mapa de importações do <c>index.html</c> servido (<c>stable-imports.mjs</c>), pelo
+    /// SHA-256 do texto. Sem o mapa a política não muda. O servidor do e2e (<c>app-server.mjs</c>) repete esta regra.
+    /// </summary>
+    private static string AllowImportMap(string policy, IWebHostEnvironment environment)
+    {
+        var index = environment.WebRootFileProvider.GetFileInfo(PwaIndexRenderer.IndexFile);
+        if (!index.Exists)
+        {
+            return policy;
+        }
+
+        using var reader = new StreamReader(index.CreateReadStream(), Encoding.UTF8);
+        var map = ImportMap().Match(reader.ReadToEnd());
+        if (!map.Success)
+        {
+            return policy;
+        }
+
+        var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map.Groups["text"].Value)));
+        return policy.Replace(ScriptSource, $"{ScriptSource} 'sha256-{hash}'", StringComparison.Ordinal);
+    }
+
     public Task InvokeAsync(HttpContext context)
     {
         var settings = options.Value;
@@ -79,7 +113,7 @@ internal sealed class SecurityHeadersMiddleware(
             var headers = context.Response.Headers;
             var nonce = context.RequestServices.GetRequiredService<ICspNonce>().Value;
 
-            var policy = settings.ContentSecurityPolicy.Replace(
+            var policy = _policy.Replace(
                 SecurityHeadersOptions.NoncePlaceholder, nonce, StringComparison.Ordinal);
             headers.ContentSecurityPolicy = settings.TrustedTypes == TrustedTypesMode.Enforce
                 ? $"{policy}; {SecurityHeadersOptions.TrustedTypesDirectives}"

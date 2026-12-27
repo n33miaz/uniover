@@ -19,6 +19,10 @@ no `index.html`. Com uma política estrita, nada disso funcionaria sem uma forma
 - O `index.html` publicado guarda o marcador `__CSP_NONCE__`. Ao entregar a página, a API troca o marcador pelo
   nonce da requisição. O `<app-root>` leva `ngCspNonce="__CSP_NONCE__"`, e é assim que o Angular passa o nonce
   aos estilos que ele injeta.
+- **Mapa de importações:** o build pode fazer os arquivos de código importarem uns aos outros por um nome estável, com um
+  `<script type="importmap">` no `index.html` que diz o nome com hash de cada um (`apps/web/scripts/stable-imports.mjs`,
+  desligado por padrão). O navegador trata o mapa como script em linha, então `script-src` ganha o SHA-256 do texto dele, e
+  só dele. A API calcula o hash uma vez, ao subir, a partir do `index.html` que serve. Sem o mapa a política não muda.
 - O CSS crítico embutido (`inlineCritical`) fica **desligado no build de produção**: ele criava um `<style>` e
   um `<script>` sem nonce, e a página ficaria sem estilo.
 - Os cabeçalhos são escritos no início da resposta, para sobreviver à limpeza que o tratador de exceções faz.
@@ -52,12 +56,16 @@ no `index.html`. Com uma política estrita, nada disso funcionaria sem uma forma
   e no servidor de testes. O navegador sem suporte ignora as diretivas, e o registro do worker usa o texto puro.
 - `ReportOnly` não envia os relatos a um servidor: eles aparecem no console do navegador e no evento
   `securitypolicyviolation`, que os testes de ponta a ponta escutam.
+- O hash do mapa vale para um texto só: qualquer passo que altere o mapa precisa rodar antes de a API subir. O servidor de
+  testes repete a regra.
 - Qualquer mudança no formato do marcador exige alterar API, `index.html` e servidor de testes juntos.
 
 ## Alternativas consideradas
 
 - **Hash dos estilos e scripts:** exigiria recalcular a cada build do Angular e não cobre os estilos que o
-  Angular injeta em tempo de execução, que não existem no arquivo.
+  Angular injeta em tempo de execução, que não existem no arquivo. Só o mapa de importações o usa: é um texto único, conhecido
+  quando a API sobe.
+- **Nonce no mapa de importações:** o nonce em `script-src` liberaria qualquer script que o levasse; o hash libera um texto.
 - **`unsafe-inline` em `style-src`:** resolveria o problema de estilos, mas abre a porta que a CSP existe para
   fechar.
 - **Nonce fixo no build:** um valor previsível não protege nada; o nonce só vale se for imprevisível a cada

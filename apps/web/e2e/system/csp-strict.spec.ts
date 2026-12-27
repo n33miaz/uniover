@@ -4,6 +4,7 @@
 // e a CSP o barra com "Refused to apply a stylesheet ..." (`style-src-elem inline`, sem alvo nem arquivo). Medido contra
 // o build de produção: sem print, zero violações em todas as telas abaixo; com print, exatamente uma por print.
 // O aviso do WebKit sobre o cabeçalho que só relata (WEBKIT_REPORT_ONLY_NOTICE) não é violação e fica fora da conta.
+import { createHash } from 'node:crypto';
 import { Page } from '@playwright/test';
 import { test as base, expect } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
@@ -69,6 +70,32 @@ test('CSP estrita: uma violação de verdade conta, inclusive a da política que
   });
   await expect.poll(() => violations.join('\n')).toMatch(/^style-src-elem inline/m);
   await expect.poll(() => violations.join('\n')).toMatch(/^require-trusted-types-for /m);
+});
+
+test('CSP estrita: script em linha só o mapa de importações da página, pelo hash do texto', async ({
+  page,
+  violations,
+}) => {
+  const response = await page.goto('/entrar');
+  await page.waitForLoadState('networkidle');
+  expect(violations, 'violações de CSP').toEqual([]);
+
+  const inline = [
+    ...(await response!.text()).matchAll(/<script(?![^>]*\ssrc=)[^>]*>(.*?)<\/script>/gs),
+  ];
+  const hashes = inline.map(
+    ([, text]) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`,
+  );
+  const policy = response!.headers()['content-security-policy'];
+  expect(/script-src ([^;]*);/.exec(policy)?.[1].split(' ')).toEqual(["'self'", ...hashes]);
+
+  await page.evaluate(() => {
+    const script = document.createElement('script');
+    script.textContent = 'window.name = "ran"';
+    document.head.append(script);
+  });
+  await expect.poll(() => violations.join('\n')).toMatch(/^script-src-elem inline/m);
+  expect(await page.evaluate(() => window.name)).toBe('');
 });
 
 test.describe('CSP estrita: nenhuma violação de estilo nas telas lazy', () => {
