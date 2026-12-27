@@ -14,11 +14,10 @@ ficou segurando quando a conexão ou o canal caem.
 import asyncio
 import contextlib
 import logging
-import math
 import time
 from collections import deque
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, replace
+from functools import partial
 from typing import Final
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
@@ -35,10 +34,24 @@ from uniover_agent.core.pc.devices import (
 from uniover_agent.core.pc.files.messages import FILES_PREFIX
 from uniover_agent.core.pc.handlers import POINTER_TYPE
 from uniover_agent.core.pc.lane_backlog import PointerBacklog
+from uniover_agent.core.pc.lane_spread import PointerSpread, run_spread, spread_steps
 from uniover_agent.core.pc.lid import PC_LID_TYPE
 from uniover_agent.core.pc.pointer_order import PointerSequence
 from uniover_agent.ports import Sender, TransportError
 from uniover_agent.ports.pc_devices import ApprovalScope
+
+__all__ = [
+    "CANCEL_WAIT_SECONDS",
+    "LATE_POINTER_WARNING",
+    "MAX_PENDING_PC",
+    "MAX_PENDING_RESULTS",
+    "NOT_ALLOWED",
+    "CloudInput",
+    "PcLane",
+    "PointerSpread",
+    "is_release",
+    "spread_steps",
+]
 
 _log = logging.getLogger(__name__)
 
@@ -68,37 +81,6 @@ MAX_PENDING_RESULTS: Final = 64
 def is_release(command: Command) -> bool:
     """Soltar um botão ou um modificador: o `UP` do clique e da tecla."""
     return command.type in _RELEASE_TYPES and command.body.get("action") == "UP"
-
-
-@dataclass(frozen=True, slots=True)
-class PointerSpread:
-    """Como um salto grande do ponteiro vira passos curtos: o cursor anda em vez de teleportar.
-
-    O app (ou o canal direto) entrega o movimento em lotes: um lote de 60 px sai num `SendInput`
-    só e o cursor "pula". Acima de `min_pixels` (no maior eixo) o salto vira de 2 a `max_steps`
-    passos, espalhados em `total_seconds`. Só quando nada mais espera na fila, e na hora em que
-    qualquer outro comando chega o resto sai de uma vez: o espaçamento nunca atrasa a ordem.
-    """
-
-    min_pixels: int = 12
-    max_steps: int = 4
-    total_seconds: float = 0.016
-
-
-def spread_steps(dx: int, dy: int, spread: PointerSpread) -> list[tuple[int, int]]:
-    """Os passos de um salto: a soma é exatamente `(dx, dy)`, e cada um é o menor possível."""
-    biggest = max(abs(dx), abs(dy))
-    if biggest <= spread.min_pixels or spread.max_steps < 2:  # noqa: PLR2004
-        return [(dx, dy)]
-    count = min(spread.max_steps, max(2, math.ceil(biggest / spread.min_pixels)))
-    steps: list[tuple[int, int]] = []
-    done_x = done_y = 0
-    for index in range(1, count + 1):
-        target_x = round(dx * index / count)
-        target_y = round(dy * index / count)
-        steps.append((target_x - done_x, target_y - done_y))
-        done_x, done_y = target_x, target_y
-    return steps
 
 
 # Quanto o encerramento espera as tarefas da faixa obedecerem ao cancelamento antes de soltar
@@ -461,7 +443,13 @@ class PcLane:
         from_direct = command.id in self._direct_ids
         self._direct_ids.discard(command.id)
         started = self._monotonic()
-        result = await self._run_spread(command, from_direct=from_direct)
+        result = await run_spread(
+            command,
+            self._spread,
+            self._queue,
+            self._arrival,
+            partial(self._run, from_direct=from_direct),
+        )
         self._log_operation(
             command, from_direct, started - queued_at, self._monotonic() - started, result
         )
@@ -526,52 +514,6 @@ class PcLane:
             run_seconds * 1000,
             outcome,
         )
-
-    def _spread_parts(self, command: Command) -> list[Command]:
-        """O salto grande do ponteiro em passos; o comando como veio se não vale espalhar.
-
-        Só movimento sem rolagem, só com nada mais esperando na fila (um lote atrasado sai de
-        uma vez: espalhar o atraso o aumentaria) e só acima do mínimo de pixels."""
-        spread = self._spread
-        body = command.body
-        if (
-            spread is None
-            or command.type != POINTER_TYPE
-            or self._queue
-            or body.get("scrollX")
-            or body.get("scrollY")
-        ):
-            return [command]
-        dx, dy = int(body.get("dx", 0)), int(body.get("dy", 0))
-        steps = spread_steps(dx, dy, spread)
-        if len(steps) < 2:  # noqa: PLR2004
-            return [command]
-        return [replace(command, body={"dx": sx, "dy": sy}) for sx, sy in steps]
-
-    async def _run_spread(self, command: Command, *, from_direct: bool) -> CommandResult | None:
-        """Roda o comando; um salto grande do ponteiro sai em passos espaçados (`PointerSpread`)."""
-        parts = self._spread_parts(command)
-        spread = self._spread
-        if len(parts) == 1 or spread is None:
-            return await self._run(command, from_direct=from_direct)
-        spacing = spread.total_seconds / (len(parts) - 1)
-        result: CommandResult | None = None
-        for index, part in enumerate(parts):
-            if index:
-                await self._spread_wait(spacing)
-            result = await self._run(part, from_direct=from_direct)
-            if result is None or result.status is not ResultStatus.OK:
-                break  # recusado ou descartado: o resto do salto não segue
-        return result
-
-    async def _spread_wait(self, seconds: float) -> None:
-        """Espera o espaçamento entre dois passos, a menos que algo chegue à fila (então não espera:
-        a ordem e o caminho são os mesmos, só o espaçamento se perde)."""
-        if self._queue:
-            return
-        self._arrival.clear()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._arrival.wait(), seconds)
 
     async def _run(self, command: Command, *, from_direct: bool) -> CommandResult | None:
         """Roda o handler; `None` se ele falhou ou se o canal direto fechou com ele na espera.
