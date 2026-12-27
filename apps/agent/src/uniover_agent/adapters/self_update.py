@@ -65,6 +65,7 @@ from uniover_agent.adapters.update_in_use import pc_in_use as pc_in_use  # noqa:
 from uniover_agent.adapters.update_in_use import settle_tv_wait as settle_tv_wait  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_in_use import should_wait_for_tv as should_wait_for_tv  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_in_use import tv_in_use as tv_in_use  # noqa: PLC0414 - reexport
+from uniover_agent.config import Settings
 
 _log = logging.getLogger(__name__)
 
@@ -190,10 +191,10 @@ def drill_origin() -> str | None:
     return value
 
 
-def active_production_ref() -> str:
-    """Lê o canal publicado na main; usa a cópia instalada se a consulta falhar."""
+def _published_channel() -> dict[str, Any]:
+    """`update-channel.json` as published on main; empty in the drill or when the read fails."""
     if drill_origin() is not None:
-        return PRODUCTION_REF
+        return {}
     try:
         response = httpx.get(
             PRODUCTION_REF_URL,
@@ -201,12 +202,22 @@ def active_production_ref() -> str:
             timeout=_TIMEOUT,
         )
         response.raise_for_status()
-        ref = response.json()["production_ref"]
-        if isinstance(ref, str) and ref in CHANNELS:
-            return ref
-    except httpx.HTTPError, ValueError, KeyError, TypeError:
-        pass
-    return PRODUCTION_REF
+        document = response.json()
+    except httpx.HTTPError, ValueError:
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def active_production_ref() -> str:
+    """Lê o canal publicado na main; usa a cópia instalada se a consulta falhar."""
+    ref = _published_channel().get("production_ref")
+    return ref if isinstance(ref, str) and ref in CHANNELS else PRODUCTION_REF
+
+
+def urgent_commit() -> str | None:
+    """The commit that does not wait for the daily limit (`update_now`), if one is published."""
+    sha = _published_channel().get("update_now")
+    return sha if isinstance(sha, str) and _SHA.fullmatch(sha) else None
 
 
 def commit_url(channel: str = DEFAULT_CHANNEL, *, production_ref: str = PRODUCTION_REF) -> str:
@@ -1060,6 +1071,40 @@ def deferred_versions(source: Path, now: float, *, disk_ok: bool = False) -> set
     return deferred
 
 
+# `sha|epoch` of the last version whose update began. It is the version in use only if that update
+# got in and stayed, whoever made the swap: a failure, a return to the previous version and a new
+# installation leave another one in use, and then nothing waits.
+LAST_ATTEMPT_FILE = ".last-update-attempt"
+
+
+def record_attempt(source: Path, sha: str, now: float) -> None:
+    try:
+        current_pointer.replace_text(
+            base_of(source) / "runtime" / LAST_ATTEMPT_FILE, f"{sha}|{now:.0f}"
+        )
+    except OSError:
+        _log.warning("não consegui registrar o começo da atualização")
+
+
+def min_interval_seconds() -> int:
+    """The configured interval; the default when the configuration is refused."""
+    try:
+        return Settings().update_min_interval_seconds
+    except ValueError:
+        return int(Settings.model_fields["update_min_interval_seconds"].default)
+
+
+def swapped_recently(source: Path, now: float) -> bool:
+    """Did the version in use get in less than the interval ago? A clock that went back says no."""
+    try:
+        text = (base_of(source) / "runtime" / LAST_ATTEMPT_FILE).read_text(encoding="utf-8")
+        sha, _, stamp = text.strip().partition("|")
+        elapsed = now - float(stamp)
+    except OSError, ValueError:
+        return False
+    return sha == read_version(source) and 0 <= elapsed < min_interval_seconds()
+
+
 def blocked_versions(source: Path) -> list[str]:
     """Commits recusados pelo monitor do Windows depois de uma queda repetida, do mais antigo ao
     mais novo."""
@@ -1353,6 +1398,9 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
     guardado em `runtime\\venv-<sha>` e para aí (`prepared`), com o agente antigo servindo o tempo
     todo. Quem troca é `apply_prepared` (ponteiro) ou o supervisor (passagem sem queda); por isso
     aqui não se espera a TV nem a prova da versão atual: preparar não derruba nada.
+
+    Nos dois modos, depois de uma troca a próxima automática espera `update_min_interval_seconds`,
+    sem baixar nada; `ignore_deferral` e o commit de `urgent_commit` não esperam.
     """
     if not source.is_dir():
         return UpdateResult(False, "agente não instalado pelo instalador; nada a atualizar")
@@ -1451,6 +1499,17 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
             return noted(_blocked_result(base, sha))
         if prepared:
             return noted(_prepared_result(sha))
+        if not ignore_deferral and swapped_recently(source, wall()) and urgent_commit() != sha:
+            # Not "deferred": that one tells the owner that this PC gave the version back.
+            return noted(
+                UpdateResult(
+                    False,
+                    "há versão nova; ela espera o intervalo entre trocas automáticas",
+                    "up_to_date",
+                    latest=sha,
+                )
+            )
+        record_attempt(source, sha, wall())
         within_budget()
         low = _low_disk_result(free, min_free_bytes, sha)
         if low is not None:
@@ -1625,6 +1684,7 @@ def apply_prepared(  # noqa: PLR0911, PLR0913 - dependências injetadas deixam a
             "failed",
             latest=sha,
         )
+    record_attempt(source, sha, wall())
     _clear_tv_wait(source)
     current_pointer.clear_prepared(base)
     _log.info("agente atualizado")
