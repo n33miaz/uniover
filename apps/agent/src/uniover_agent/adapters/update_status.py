@@ -4,18 +4,18 @@ Quem escreve: o `self-update` (resultado de cada checagem) e o supervisor `run-a
 checagem, falha do próprio processo e volta à versão anterior). Quem lê: o agente conectado, para o
 `hello` e para avisar a API. O arquivo é só informativo: nada aqui decide atualizar nem reverter.
 
-Escrita por arquivo temporário e `os.replace` (o leitor nunca vê meio arquivo); leitura tolerante.
+Escrita por arquivo temporário e `replace_file` (o leitor nunca vê meio arquivo); leitura tolerante.
 """
 
 import json
 import logging
-import os
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
 from uniover_agent.adapters import current_pointer
+from uniover_agent.adapters.file_swap import replace_file
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.maintenance_signals import can_roll_back_to
 from uniover_agent.adapters.update_basics import (
@@ -83,7 +83,7 @@ def record_status(path: Path, changes: Mapping[str, Any], *, now: datetime | Non
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(state, ensure_ascii=True, sort_keys=True), encoding="utf-8")
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError as exc:
         _log.warning("não consegui gravar o estado da atualização (%s)", type(exc).__name__)
 

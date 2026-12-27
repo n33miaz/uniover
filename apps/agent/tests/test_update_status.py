@@ -236,6 +236,28 @@ def test_writes_merge_clear_with_none_and_leave_no_temp_file(tmp_path: Path) -> 
     assert [p.name for p in path.parent.iterdir()] == [STATUS_FILE]
 
 
+def test_a_brief_lock_on_the_state_file_does_not_lose_the_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, path = installation(tmp_path)
+    record_status(path, {"outcome": "failed"})
+    real = os.replace
+    refusals = 2
+
+    def held_by_a_reader(source: Path, target: Path) -> None:
+        nonlocal refusals
+        if refusals:
+            refusals -= 1
+            raise PermissionError(13, "file in use")
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", held_by_a_reader)
+
+    record_status(path, {"outcome": "up_to_date"})
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {"outcome": "up_to_date"}
+
+
 def test_a_state_that_cannot_be_written_is_only_a_warning(tmp_path: Path) -> None:
     blocker = tmp_path / "runtime"
     blocker.write_text("sou um arquivo", encoding="utf-8")
