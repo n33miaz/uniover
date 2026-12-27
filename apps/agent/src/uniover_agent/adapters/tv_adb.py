@@ -32,6 +32,7 @@ from uniover_agent.adapters.adb_authorization import (
 )
 from uniover_agent.adapters.tv_adb_apps import AdbApps
 from uniover_agent.adapters.tv_adb_cleanup_actions import AdbCleanupActions
+from uniover_agent.adapters.tv_adb_exec import KILL_SERVER_AFTER_TIMEOUTS, AdbExec
 from uniover_agent.adapters.tv_adb_files import (
     LIVRE_SHELL_TIMEOUT_SECONDS,
     AdbFiles,
@@ -99,8 +100,6 @@ DEFAULT_TIMEOUT_SECONDS: Final = 5.0
 # antes de tentar de novo; a abertura explícita da sessão sempre tenta.
 DEFAULT_RETRY_AFTER_SECONDS: Final = 30.0
 DEFAULT_KILL_SERVER_COOLDOWN_SECONDS: Final = 600.0
-# Quantos tempos esgotados seguidos fazem conferir se o servidor do `adb` está travado.
-KILL_SERVER_AFTER_TIMEOUTS: Final = 3
 # Copiar um APK leva segundos (o do CineVS, 52 MB, levou ~10 s): bem mais que um comando curto.
 DEFAULT_PULL_TIMEOUT_SECONDS: Final = 120.0
 
@@ -153,7 +152,7 @@ _IDENTITY_MESSAGE: Final = "não deu para confirmar qual aparelho responde aqui;
 _DEVICE_MESSAGE: Final = "outro aparelho responde no endereço da TV; o ADB não se conecta a ele"
 
 
-class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFiles):
+class AdbTv(AdbExec, AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFiles):
     """Implementa `TvAdb` com o `adb` do PC."""
 
     def __init__(  # noqa: PLR0913 - todas são configuração independente
@@ -1122,76 +1121,3 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings, AdbFiles):
             await self._drop_lost_transport_locked(state)
             raise AdbUnreachable("a conexão ADB com a TV caiu")
         return output
-
-    def _adb_executable(self) -> str:
-        """O `adb` de agora; sem ele (ainda sendo baixado, por exemplo), `AdbUnavailable`."""
-        source = self._adb_source
-        path = source() if callable(source) else source
-        if path is None:
-            raise AdbUnavailable("o adb ainda não está disponível neste PC")
-        return str(path)
-
-    async def _exec(
-        self,
-        *args: str,
-        timeout: float | None = None,  # noqa: ASYNC109
-        before_send: Callable[[], None] | None = None,
-    ) -> AdbOutput:
-        adb = self._adb_executable()
-        # Antes de qualquer `adb`: se o `adbkey` sumiu, ele gera outro e a TV pergunta de novo.
-        self._authorization.prepare()
-        if before_send is not None:
-            before_send()
-        try:
-            output = await self._run([adb, *args], timeout or self._timeout)
-        except TimeoutError:
-            # Pode ter executado ou não: ao reconectar no próximo pedido o canal se refaz. Cópia
-            # lenta de APK não prova que o canal caiu: ela só falha, sem derrubar os comandos.
-            if timeout is None:
-                self._connected = False
-            await self._restart_server_after_timeouts()
-            raise AdbTimeout("a TV demorou demais para responder ao ADB") from None
-        except FileNotFoundError:
-            raise AdbUnavailable("o adb não foi encontrado neste PC") from None
-        except OSError as exc:
-            _log.warning("não foi possível executar o adb (%s)", type(exc).__name__)
-            raise AdbUnavailable(
-                "não foi possível executar o adb neste PC", transient=True
-            ) from None
-        # Só timeouts seguidos contam: qualquer resposta do `adb` prova que o servidor atende.
-        self._failures.timeouts = 0
-        _log.debug(
-            "adb %s -> código %d, %d caracteres", args[0], output.returncode, len(output.text)
-        )
-        return output
-
-    async def _restart_server_after_timeouts(self) -> None:
-        if not self._kill_server:
-            return
-        self._failures.timeouts += 1
-        now = self._monotonic()
-        if self._failures.timeouts < KILL_SERVER_AFTER_TIMEOUTS or (
-            self._last_kill_server_at is not None
-            and now - self._last_kill_server_at < self._kill_server_cooldown
-        ):
-            return
-        self._failures.timeouts = 0
-        # TV desligada ou lenta também esgota o tempo: só o servidor mudo (nem `devices`, que
-        # não fala com a TV, responde) justifica derrubá-lo.
-        try:
-            await self._run([self._adb_executable(), "devices"], self._timeout)
-        except TimeoutError:
-            hung = True
-        except Exception:
-            hung = False
-        else:
-            hung = False
-        if not hung:
-            return
-        self._last_kill_server_at = now
-        # O servidor novo não conhece a TV: o próximo pedido reconecta.
-        self._connected = False
-        try:
-            await self._run([self._adb_executable(), "kill-server"], self._timeout)
-        except Exception as exc:
-            _log.info("adb kill-server não concluiu (%s)", type(exc).__name__)
