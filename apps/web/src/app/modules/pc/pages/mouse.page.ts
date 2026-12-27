@@ -29,7 +29,6 @@ import { tick } from '../input/haptics';
 import { PadButton, PadGesture, SwipeDirection } from '../input/pad-gesture';
 import { ScrollInertia } from '../input/scroll-inertia';
 import { PcSwitchAway } from '../input/switch-away';
-import { belowVisibleArea } from '../input/viewport-fit';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcKeyPanel } from '../ui/key-panel';
@@ -40,6 +39,7 @@ import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
+import { keepAboveKeyboard } from './mouse-page-lift';
 import { MousePageRings } from './mouse-page-rings';
 
 /** Quanto tempo a falha de uma tecla fica na tela. */
@@ -394,7 +394,16 @@ export class MousePage {
     });
     effect((onCleanup) => {
       const bar = this.actionBarBox()?.nativeElement;
-      if (bar) onCleanup(this.keepAboveKeyboard(bar));
+      if (!bar) return;
+      onCleanup(
+        keepAboveKeyboard({
+          win: this.doc.defaultView,
+          host: this.page.nativeElement,
+          pad: () => this.padRef().nativeElement,
+          bar,
+          lift: this.lift,
+        }),
+      );
     });
     // Os ajustes de gesto valem do próximo toque em diante, sem recarregar a tela.
     effect(() =>
@@ -668,45 +677,6 @@ export class MousePage {
     this.active.set(false);
     this.store.endGesture();
     this.switchAway.released();
-  }
-
-  /** Follows the visible part of the window while the action bar is there: its bottom never goes behind the keyboard. */
-  private keepAboveKeyboard(bar: HTMLElement): () => void {
-    const win = this.doc.defaultView;
-    if (!win) return () => undefined;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const now = this.lift();
-      const over =
-        bar.getBoundingClientRect().bottom + now - (win.innerHeight - belowVisibleArea(win));
-      // Too short for both rows (a small phone lying sideways): the text keeps its place in sight, the keys give way.
-      const echo = this.page.nativeElement.querySelector('.echo')?.getBoundingClientRect().top;
-      const room = (echo ?? 0) + now - (win.visualViewport?.offsetTop ?? 0);
-      this.lift.set(Math.max(0, Math.ceil(Math.min(over, room))));
-    };
-    const schedule = () => {
-      if (frame === 0) frame = win.requestAnimationFrame(measure);
-    };
-    // The page above gives this one a new height after the keyboard moves: the size of the pad tells when.
-    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    sizes?.observe(this.padRef().nativeElement);
-    sizes?.observe(bar);
-    const viewport = win.visualViewport;
-    win.addEventListener('resize', schedule);
-    win.addEventListener('scroll', schedule, { passive: true });
-    viewport?.addEventListener('resize', schedule);
-    viewport?.addEventListener('scroll', schedule);
-    schedule();
-    return () => {
-      sizes?.disconnect();
-      win.removeEventListener('resize', schedule);
-      win.removeEventListener('scroll', schedule);
-      viewport?.removeEventListener('resize', schedule);
-      viewport?.removeEventListener('scroll', schedule);
-      if (frame !== 0) win.cancelAnimationFrame(frame);
-      this.lift.set(0);
-    };
   }
 
   private clearError(): void {
