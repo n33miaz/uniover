@@ -1,11 +1,9 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
-import { SCOPED_MODULE_SLUGS } from '../modules/module-slugs';
 import { InstallHintAnswer, InstallHintAnswers, PreferencesApi } from '../modules/preferences-api';
 import {
-  InstallEnvInput,
   isAndroid,
   iosBrowser,
   isIos,
@@ -28,7 +26,21 @@ import {
   writeMemory,
 } from './install-hint-memory';
 import { readNativeShell } from '../native/native-shell';
-import { moduleScopeOf } from './module-head.service';
+import {
+  APP_LAUNCH_PARAM,
+  APP_WINDOW_KEY,
+  ALL_SCOPES,
+  INSTALL_ENV,
+  INSTALL_HINT_SESSION_KEY,
+  INSTALL_HINT_SNOOZE_MS,
+  INSTALL_HINT_SYNC_TIMEOUT_MS,
+  INSTALL_OFFER_WAIT_MS,
+  INSTALL_NAVIGATE,
+  isStartPath,
+  newIntentToken,
+  readSessionShown,
+  scopeOfPath,
+} from './install-hint-helpers';
 import {
   INSTALL_INTENT_KEY,
   INSTALL_MARKER_PARAM,
@@ -38,6 +50,15 @@ import {
 export { INSTALL_HINT_KEY, installHintKey } from './install-hint-memory';
 export type { InstallScope } from './install-hint-memory';
 export { INSTALL_INTENT_KEY, INSTALL_MARKER_PARAM } from './install-prompt-capture';
+export {
+  APP_LAUNCH_PARAM,
+  INSTALL_ENV,
+  INSTALL_HINT_SESSION_KEY,
+  INSTALL_HINT_SNOOZE_MS,
+  INSTALL_HINT_SYNC_TIMEOUT_MS,
+  INSTALL_OFFER_WAIT_MS,
+  INSTALL_NAVIGATE,
+} from './install-hint-helpers';
 
 /**
  * Como a pessoa instala neste aparelho agora: `none` não há o que oferecer (já instalado, computador sem instalação
@@ -55,69 +76,6 @@ export type InstallMode =
  * sendo recarregada na raiz do módulo certo e a folha reabre lá.
  */
 type InstallOutcome = 'accepted' | 'dismissed' | 'unavailable' | 'reloading';
-
-/** Identifica o atalho que iniciou a janela; o escopo da URL pode mudar dentro do PWA da raiz. */
-export const APP_LAUNCH_PARAM = 'uniover_app';
-const APP_WINDOW_KEY = 'uniover.app-window';
-
-function newIntentToken(): string {
-  try {
-    return globalThis.crypto.randomUUID();
-  } catch {
-    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-  }
-}
-
-/** Quanto esperar o pedido do navegador depois de uma carga pedida para instalar, antes de abrir a folha assim mesmo (ms). */
-export const INSTALL_OFFER_WAIT_MS = 2500;
-
-/** Troca de página inteira; os testes trocam por um espião (o jsdom não navega). */
-export const INSTALL_NAVIGATE = new InjectionToken<(url: string) => void>('INSTALL_NAVIGATE', {
-  providedIn: 'root',
-  factory: () => {
-    const win = inject(DOCUMENT).defaultView;
-    return (url) => win?.location.assign(url);
-  },
-});
-
-function scopeOfPath(path: string): InstallScope {
-  return moduleScopeOf(path) ?? 'root';
-}
-
-/** O ambiente do aparelho; os testes trocam este valor por um agente de usuário conhecido. */
-export const INSTALL_ENV = new InjectionToken<InstallEnvInput>('INSTALL_ENV', {
-  providedIn: 'root',
-  factory: () => readInstallEnv(inject(DOCUMENT).defaultView),
-});
-
-/** O endereço de partida de cada app, sem a barra final: a janela que abre nele sem marcador é, com segurança, deste app. */
-function isStartPath(scope: InstallScope, pathname: string): boolean {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  return path === (scope === 'root' ? '/' : `/${scope}`);
-}
-
-/**
- * Depois de "Agora não" (ou de a folha automática abrir, ver `openAuto`) ela não volta sozinha por este tempo (30 dias), e só
- * no navegador: dentro do app instalado nunca abre sozinha.
- */
-export const INSTALL_HINT_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
-
-/** Chave da sessão (some ao fechar a aba): a folha automática já abriu, em qualquer app, e não repete até a sessão acabar. */
-export const INSTALL_HINT_SESSION_KEY = 'uniover.install-hint.session';
-
-/** Quanto esperar a resposta da conta antes de seguir só com a memória do aparelho (ms). */
-export const INSTALL_HINT_SYNC_TIMEOUT_MS = 6000;
-
-/** Os apps que a dica conhece: a raiz e cada módulo com manifest próprio. */
-const ALL_SCOPES: readonly InstallScope[] = ['root', ...SCOPED_MODULE_SLUGS];
-
-function readSessionShown(win: Window | null): boolean {
-  try {
-    return win?.sessionStorage?.getItem(INSTALL_HINT_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Ajuda a pessoa a pôr o app na tela de início. O iOS nunca dispara `beforeinstallprompt` nem mostra faixa de
