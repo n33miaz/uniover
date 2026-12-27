@@ -1330,6 +1330,7 @@ function Get-InputAncestors([string]$Path) {
 }
 # --- install-presence.ps1: end ---
 
+# --- install-windows.ps1: start ---
 function Get-OwnerSid([string]$Path) {
     return (Get-Item -LiteralPath $Path -Force).GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 }
@@ -1342,6 +1343,53 @@ function Test-OwnFolder([string]$Path) {
     # Quem criou a pasta (a raiz do disco deixa qualquer conta criar uma) segue dono e pode trocar a ACL.
     try { return (Get-FolderAccounts) -contains (Get-OwnerSid $Path) } catch { return $false }
 }
+
+function Assert-ClosedPath([string]$Path) {
+    # Nenhuma pasta acima desta pode ser um link nem ser renomeada, apagada ou reaberta por outra conta: ela poria outra pasta
+    # no lugar. De cima para baixo: conferida a de cima, a de baixo ja nao troca. O que nao pode ser lido e recusado.
+    # A raiz de um disco nao pode ser renomeada: nela o direito de apagar a propria pasta (0x10000) nao conta.
+    $SwapRights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    # OWNER RIGHTS (S-1-3-4) so repete o dono, que tambem e conferido; o ultimo e o TrustedInstaller.
+    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18', 'S-1-3-4',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $folders = @(Get-InputAncestors $Path)
+    [array]::Reverse($folders)
+    foreach ($folder in $folders) {
+        if (-not (Test-Path -LiteralPath $folder)) { return }
+        $rights = if (Split-Path -Parent $folder) { $SwapRights } else { $SwapRights -band (-bnot 0x10000) }
+        $open = $true
+        try {
+            $open = ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) -or (Test-OpenToOthers $folder $rights $owners)
+        } catch { }
+        if ($open) { throw 'Outra conta deste computador pode mexer no caminho dessa pasta. Escolha uma pasta dentro do seu usuario ou direto na raiz de outro disco, como D:\UniOver.' }
+    }
+}
+
+function New-InstallAcl {
+    # Fica so esta conta, os Administradores e o SYSTEM, sem heranca (ADR 0017): fora do perfil a pasta herdaria a ACL do disco
+    # (em C:\, Usuarios autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda.
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    foreach ($account in Get-FolderAccounts) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($account)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, 'None', 'Allow')))
+    }
+    return $acl
+}
+
+function Protect-InstallFolder([string]$Path, [switch]$OnlyOpen) {
+    # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
+    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino.
+    foreach ($folder in @($Path) + @(Get-InputAncestors $Path)) {
+        if ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
+    }
+    if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
+    # OWNER RIGHTS (S-1-3-4) so repete o dono, ja conferido.
+    if ($OnlyOpen -and -not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4'))) { return }
+    (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
+}
+# --- install-windows.ps1: end ---
 
 function Test-AdministratorsPath([string]$Path, [string]$Root) {
     # Nada no caminho e um link e, de $Root para baixo, so os Administradores, o SYSTEM e o TrustedInstaller sao donos ou podem
@@ -1932,55 +1980,11 @@ function Resolve-InstallFolder([string]$Path) {
     return $full
 }
 
-function Assert-ClosedPath([string]$Path) {
-    # Nenhuma pasta acima desta pode ser um link nem ser renomeada, apagada ou reaberta por outra conta: ela poria outra pasta
-    # no lugar. De cima para baixo: conferida a de cima, a de baixo ja nao troca. O que nao pode ser lido e recusado.
-    # A raiz de um disco nao pode ser renomeada: nela o direito de apagar a propria pasta (0x10000) nao conta.
-    $SwapRights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
-    # OWNER RIGHTS (S-1-3-4) so repete o dono, que tambem e conferido; o ultimo e o TrustedInstaller.
-    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18', 'S-1-3-4',
-        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
-    $folders = @(Get-InputAncestors $Path)
-    [array]::Reverse($folders)
-    foreach ($folder in $folders) {
-        if (-not (Test-Path -LiteralPath $folder)) { return }
-        $rights = if (Split-Path -Parent $folder) { $SwapRights } else { $SwapRights -band (-bnot 0x10000) }
-        $open = $true
-        try {
-            $open = ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) -or (Test-OpenToOthers $folder $rights $owners)
-        } catch { }
-        if ($open) { throw 'Outra conta deste computador pode mexer no caminho dessa pasta. Escolha uma pasta dentro do seu usuario ou direto na raiz de outro disco, como D:\UniOver.' }
-    }
-}
-
 function Assert-FreeFolder([string]$Path) {
     # Uma pasta que ja existe so serve se for desta conta e estiver vazia.
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return }
     if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
     if (@(Get-ChildItem -LiteralPath $Path -Force).Count -gt 0) { throw 'Essa pasta ja tem arquivos. Escolha uma pasta nova ou vazia.' }
-}
-
-function New-InstallAcl {
-    # Fica so esta conta, os Administradores e o SYSTEM, sem heranca (ADR 0017): fora do perfil a pasta herdaria a ACL do disco
-    # (em C:\, Usuarios autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda.
-    $acl = New-Object System.Security.AccessControl.DirectorySecurity
-    $acl.SetAccessRuleProtection($true, $false)
-    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-    foreach ($account in Get-FolderAccounts) {
-        $sid = New-Object System.Security.Principal.SecurityIdentifier($account)
-        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, 'None', 'Allow')))
-    }
-    return $acl
-}
-
-function Protect-InstallFolder([string]$Path) {
-    # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
-    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino.
-    foreach ($folder in @($Path) + @(Get-InputAncestors $Path)) {
-        if ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
-    }
-    if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
-    (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
 
 function Initialize-InstallFolder {

@@ -126,6 +126,106 @@ function Test-OwnProcess($Process, [string]$Base) {
 }
 # --- install-rules.ps1: end ---
 
+# --- install-presence.ps1: start ---
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
+    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
+    # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
+    $acl = Get-Acl -LiteralPath $Path
+    # DACL nula = sem lista de acesso, todos podem tudo: conta como aberto, sem depender de regras para iterar.
+    $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+    if ($null -eq $raw.DiscretionaryAcl) { return $true }
+    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if ($Owners -contains $rule.IdentityReference.Value) { continue }
+        # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
+        # Contam com -Capabilities, para as pastas em que so administradores gravam.
+        if (-not $Capabilities -and $rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
+        if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
+    }
+    return $false
+}
+
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
+    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners -Capabilities:$Capabilities))
+}
+
+function Get-InputAncestors([string]$Path) {
+    # Cada pasta acima de um caminho, ate a raiz do disco.
+    $parent = Split-Path -Parent $Path
+    while ($parent) {
+        $parent
+        $next = Split-Path -Parent $parent
+        if ($next -eq $parent) { break }
+        $parent = $next
+    }
+}
+# --- install-presence.ps1: end ---
+
+# --- install-windows.ps1: start ---
+function Get-OwnerSid([string]$Path) {
+    return (Get-Item -LiteralPath $Path -Force).GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+function Get-FolderAccounts {
+    return @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18')
+}
+
+function Test-OwnFolder([string]$Path) {
+    # Quem criou a pasta (a raiz do disco deixa qualquer conta criar uma) segue dono e pode trocar a ACL.
+    try { return (Get-FolderAccounts) -contains (Get-OwnerSid $Path) } catch { return $false }
+}
+
+function Assert-ClosedPath([string]$Path) {
+    # Nenhuma pasta acima desta pode ser um link nem ser renomeada, apagada ou reaberta por outra conta: ela poria outra pasta
+    # no lugar. De cima para baixo: conferida a de cima, a de baixo ja nao troca. O que nao pode ser lido e recusado.
+    # A raiz de um disco nao pode ser renomeada: nela o direito de apagar a propria pasta (0x10000) nao conta.
+    $SwapRights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    # OWNER RIGHTS (S-1-3-4) so repete o dono, que tambem e conferido; o ultimo e o TrustedInstaller.
+    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18', 'S-1-3-4',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $folders = @(Get-InputAncestors $Path)
+    [array]::Reverse($folders)
+    foreach ($folder in $folders) {
+        if (-not (Test-Path -LiteralPath $folder)) { return }
+        $rights = if (Split-Path -Parent $folder) { $SwapRights } else { $SwapRights -band (-bnot 0x10000) }
+        $open = $true
+        try {
+            $open = ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) -or (Test-OpenToOthers $folder $rights $owners)
+        } catch { }
+        if ($open) { throw 'Outra conta deste computador pode mexer no caminho dessa pasta. Escolha uma pasta dentro do seu usuario ou direto na raiz de outro disco, como D:\UniOver.' }
+    }
+}
+
+function New-InstallAcl {
+    # Fica so esta conta, os Administradores e o SYSTEM, sem heranca (ADR 0017): fora do perfil a pasta herdaria a ACL do disco
+    # (em C:\, Usuarios autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda.
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    foreach ($account in Get-FolderAccounts) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($account)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, 'None', 'Allow')))
+    }
+    return $acl
+}
+
+function Protect-InstallFolder([string]$Path, [switch]$OnlyOpen) {
+    # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
+    # Num link, ou abaixo de um, o dono lido e a DACL gravada seriam os do destino.
+    foreach ($folder in @($Path) + @(Get-InputAncestors $Path)) {
+        if ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Essa pasta e um link ou fica dentro de um. Escolha outra.' }
+    }
+    if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
+    # OWNER RIGHTS (S-1-3-4) so repete o dono, ja conferido.
+    if ($OnlyOpen -and -not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4'))) { return }
+    (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
+}
+# --- install-windows.ps1: end ---
+
 function Stop-Leftovers {
     $leftovers = Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue |
         Where-Object { ($_.ProcessId -ne $PID) -and (Test-OwnProcess $_ $base) }
@@ -584,6 +684,30 @@ function Invoke-Supervisor([string]$Script) {
 $script:startTrigger = 'task'
 if ($env:UNIOVER_STARTED_BY -match '^(click|startup_entry)$') { $script:startTrigger = $env:UNIOVER_STARTED_BY }
 Remove-Item -LiteralPath 'Env:UNIOVER_STARTED_BY' -ErrorAction SilentlyContinue
+
+function Assert-ChosenFolder {
+    # As regras da reinstalacao (Initialize-InstallFolder, do install-windows.ps1): um link, o dono errado ou o que nao pode ser
+    # lido ou fechado levantam erro. Uma pasta aberta de uma versao antiga e fechada; uma aberta acima dela so vai para o registro.
+    $ErrorActionPreference = 'Stop'
+    # Pelo caminho: aberto a partir de um PowerShell 7, o PSModulePath herdado traria o modulo dele e o Get-Acl sumiria.
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security')
+    Protect-InstallFolder $base -OnlyOpen
+    try { Assert-ClosedPath $base }
+    catch { Write-LauncherLog 'uma pasta acima da instalacao esta aberta a outras contas deste computador' }
+}
+
+if ($base -ne $anchor) {
+    try { Assert-ChosenFolder }
+    catch {
+        # Nada da pasta recusada e lido, gravado ou iniciado: o registro fica na pasta fixa. A tarefa tenta de novo em minutos.
+        $base = $anchor
+        $runtimeDir = Join-Path $base 'runtime'
+        Write-LauncherLog ('a pasta escolhida foi recusada e nada foi iniciado: ' + $_.Exception.Message) 'ERROR'
+        Add-LauncherDiagnostic 'installation.refused' 'error' 'a pasta de instalacao foi recusada (link, dono ou permissoes) e o agente nao foi iniciado'
+        $null = Send-Beacon 'bootstrap' 'folder_refused'
+        exit 1
+    }
+}
 
 # Primeiro marco: o lancador subiu (a tarefa agendada funcionou). Nao atrasa nada: o POST roda em outro processo.
 $null = Send-Beacon 'bootstrap' 'ok' ([string](Get-FolderVersion $appDir))
