@@ -146,13 +146,14 @@ def no_real_power_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     reprovam o teste se alguém as chamar. Quem precisa de uma resposta injeta a sua (`run`, `lock`,
     `suspend`, `hibernation`, `monitor_off`) ou troca `run_hidden`, como o teste do executor do
     `shutdown.exe` faz."""
-    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+    from uniover_agent.adapters import pc_lid_windows, pc_windows  # noqa: PLC0415
 
     def refuse(*args: object, **kwargs: object) -> object:
         raise AssertionError("um teste tentou executar uma ação de energia de verdade")
 
     for name in ("run_hidden", "_lock_workstation", "_suspend", "_monitor_off"):
         monkeypatch.setattr(pc_windows, name, refuse)
+    monkeypatch.setattr(pc_lid_windows, "run_hidden", refuse)
 
     def refuse_countdown(*args: object, **kwargs: object) -> object:
         raise AssertionError(
@@ -180,6 +181,7 @@ def no_real_power_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     # Só leitura, mas também fora dos testes: a resposta vem sempre de quem monta o cenário.
     monkeypatch.setattr(pc_windows, "_hibernation_enabled", refuse)
     monkeypatch.setattr(pc_windows, "_power_capabilities", refuse)
+    monkeypatch.setattr(pc_lid_windows, "_power_capabilities", refuse)
     # Os ajustes do mouse do Windows (só leitura): fixos nos testes, iguais em qualquer máquina.
     monkeypatch.setattr(pc_windows, "_mouse_parameters", lambda: (1, 10))
 

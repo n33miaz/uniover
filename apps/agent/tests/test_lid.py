@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import installation, pc_windows
+from uniover_agent.adapters import installation, pc_lid_windows
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_windows import WindowsPcLid
 from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
@@ -358,7 +358,7 @@ def test_a_powercfg_that_hangs_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> 
     def hang(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(args, kwargs["timeout"])
 
-    monkeypatch.setattr(pc_windows, "run_hidden", hang)
+    monkeypatch.setattr(pc_lid_windows, "run_hidden", hang)
     monkeypatch.setattr(sys, "platform", "win32")
     lid = WindowsPcLid()
     with pytest.raises(OSError, match="powercfg"):
