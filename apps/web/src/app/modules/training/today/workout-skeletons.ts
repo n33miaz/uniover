@@ -29,7 +29,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
           }
         </div>
       </div>
-      <div class="sk-dock">
+      <div class="ui-action-bar">
         <span appSkeleton class="sk-go"></span>
       </div>
     </app-loading-frame>
@@ -55,7 +55,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-cards {
       display: grid;
-      grid-auto-rows: minmax(120px, auto);
+      grid-auto-rows: minmax(104px, auto);
       gap: var(--space-2);
     }
     .sk-exercise {
@@ -67,8 +67,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-art {
       display: block;
       flex: none;
-      width: clamp(104px, 33vw, 150px);
-      height: clamp(104px, 33vw, 150px);
+      width: clamp(80px, 22.5vw, 104px);
+      height: clamp(80px, 22.5vw, 104px);
       min-height: 0;
       border-radius: var(--radius);
     }
@@ -90,15 +90,6 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       width: 45%;
       height: 14px;
       min-height: 0;
-    }
-    .sk-dock {
-      position: fixed;
-      inset-inline: 0;
-      bottom: var(--kb-inset, 0px);
-      z-index: 2;
-      padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
-      border-top: 1px solid var(--a-line);
-      background: var(--a-surface);
     }
     .sk-go {
       display: block;
@@ -146,7 +137,7 @@ export class WorkoutDaySkeleton {
           </div>
         </div>
       </div>
-      <div class="sk-dock">
+      <div class="ui-action-bar">
         <span appSkeleton class="sk-go"></span>
       </div>
     </app-loading-frame>
@@ -244,15 +235,6 @@ export class WorkoutDaySkeleton {
       min-height: 0;
       border-radius: var(--radius-sm);
     }
-    .sk-dock {
-      position: fixed;
-      inset-inline: 0;
-      bottom: var(--kb-inset, 0px);
-      z-index: 2;
-      padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
-      border-top: 1px solid var(--a-line);
-      background: var(--a-surface);
-    }
     .sk-go {
       display: block;
       max-width: 40rem;
@@ -288,7 +270,7 @@ export class LiveSessionSkeleton {
         </div>
         <span appSkeleton class="sk-edit"></span>
       </div>
-      <div class="sk-dock">
+      <div class="ui-action-bar">
         <span appSkeleton class="sk-go"></span>
       </div>
     </app-loading-frame>
@@ -353,15 +335,6 @@ export class LiveSessionSkeleton {
       height: var(--tap);
       min-height: 0;
       border-radius: var(--radius);
-    }
-    .sk-dock {
-      position: fixed;
-      inset-inline: 0;
-      bottom: var(--kb-inset, 0px);
-      z-index: 2;
-      padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
-      border-top: 1px solid var(--a-line);
-      background: var(--a-surface);
     }
     .sk-go {
       display: block;

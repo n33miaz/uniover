@@ -32,10 +32,6 @@
   filter: grayscale(1);
 }
 
-.list {
-  margin: 0;
-}
-
 .go {
   color: var(--a-ink3);
 }

@@ -75,7 +75,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
           />
         </div>
 
-        <details class="session-limit training-fold">
+        <details class="session-limit training-fold ui-group">
           <summary>
             <span i18n="@@training.day.limit">Tempo máximo</span>
             @if (timeLeftText(); as remaining) {
@@ -128,7 +128,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
               >
                 <span class="art">
                   @if (art(entry.exerciseId); as src) {
-                    <img [src]="src" alt="" width="120" height="120" [attr.decoding]="'async'" />
+                    <img [src]="src" alt="" width="104" height="104" [attr.decoding]="'async'" />
                   } @else {
                     <app-training-glyph name="dumbbell" />
                   }
@@ -164,7 +164,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
           </button>
         }
 
-        <div class="dock">
+        <div class="dock ui-action-bar">
           <button
             type="button"
             class="ui-btn block go"
@@ -211,7 +211,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
       />
     }
   `,
-  styleUrls: ['../shell/training-fold.css', './workout-day.css'],
+  styleUrls: ['../shell/training-fold.css', '../shell/empty-card.css', './workout-day.css'],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

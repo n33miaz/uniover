@@ -41,7 +41,7 @@ import { WeekCalendar } from './week-calendar';
 
 /**
  * A aba Hoje antes (e fora) do treino ao vivo, na versão "começar sem procurar": a data, o cartão da rotina do dia com a
- * ação principal ("Iniciar Treino") e a engrenagem de configuração no canto, a semana com meta para confirmar o
+ * ação principal ("Iniciar Treino") e os três pontos da configuração no canto, a semana com meta para confirmar o
  * contexto e dois atalhos (o programa da semana e o treino de ontem). Também é onde se continua um treino aberto, se configura a rotina (trocar de ficha, meta, ausência e
  * nota), se começa um treino livre e onde aparecem os avisos que importam (treino aberto em outro aparelho, treino
  * recusado pelo servidor).
@@ -61,7 +61,7 @@ import { WeekCalendar } from './week-calendar';
     WeekCalendar,
   ],
   templateUrl: './today-home.html',
-  styleUrl: './today-home.css',
+  styleUrls: ['../shell/empty-card.css', './today-home.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // O app instalado volta do segundo plano sem recarregar: ao voltar, a ficha do dia é calculada de novo. Com a tela aberta
   // e visível na virada, quem relê é o temporizador da meia-noite (ver `scheduleDayTurn`).

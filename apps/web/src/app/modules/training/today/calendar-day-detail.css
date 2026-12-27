@@ -3,9 +3,7 @@
 }
 
 .day-detail {
-  padding: var(--space-3);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
 }
 .day-detail h3 {
   margin: 0 0 var(--space-2);
@@ -27,6 +25,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+/* A linha já está dentro da margem do cartão. */
+.day-detail .ui-row {
+  padding-inline: 0;
 }
 .day-detail li span {
   color: var(--a-ink2);

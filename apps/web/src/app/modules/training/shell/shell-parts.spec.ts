@@ -270,6 +270,41 @@ describe('TrainingSheet', () => {
     opener.remove();
   });
 
+  it('follows the finger on the grabber: a short drag comes back, a long one closes', async () => {
+    const { fixture, el, dialog } = render();
+    await fixture.whenStable();
+    const grab = el.querySelector<HTMLElement>('.grab')!;
+    // No finger touches a test: there is no pointer to capture.
+    grab.setPointerCapture = vi.fn();
+    const pointer = (type: string, clientY: number) =>
+      grab.dispatchEvent(
+        Object.assign(new MouseEvent(type, { bubbles: true, button: 0, clientY }), {
+          isPrimary: true,
+        }),
+      );
+    const shift = () => dialog.style.getPropertyValue('translate');
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 60);
+    expect(shift()).toMatch(/^(0 )?0px$/);
+    pointer('pointermove', 150);
+    expect(shift()).toMatch(/^0(px)? 50px$/);
+    pointer('pointerup', 150);
+    expect(shift()).toBe('');
+    expect(fixture.componentInstance.closed()).toBe(0);
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 300);
+    pointer('pointercancel', 300);
+    expect(fixture.componentInstance.closed()).toBe(0);
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 180);
+    pointer('pointerup', 180);
+    expect(dialog.style.getPropertyValue('--dialog-shift')).toContain('80px');
+    expect(fixture.componentInstance.closed()).toBe(1);
+  });
+
   it('closes on Esc and on a touch on the dimmed background, not on a touch in the content', async () => {
     const first = render();
     await first.fixture.whenStable();

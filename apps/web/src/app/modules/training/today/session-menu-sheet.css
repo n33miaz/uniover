@@ -2,17 +2,8 @@
   display: contents;
 }
 
-.ui-group {
-  margin: 0;
-}
-
 /* Quem cria ou apaga um treino não confunde: a linha de cancelar usa o tom de perigo só no ícone e no título. */
 .danger .ui-row-title {
-  color: var(--a-bad-ink);
-}
-
-.ui-tile.bad {
-  background: var(--a-bad-soft);
   color: var(--a-bad-ink);
 }
 
