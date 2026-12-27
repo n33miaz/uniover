@@ -24,7 +24,23 @@ from .test_pc_screen_worker import session
 
 _DEVICE = "iphone-da-casa"
 _NAME = "Celular da sala"
-_RENEWAL = 0.3
+_RENEWAL = DirectSettings().screen_renewal_seconds
+
+
+class Clock:
+    """O relógio do serviço e dos prazos do laço: o real mais o que o teste adianta. O prazo da
+    renovação fica longo para a máquina lenta e termina sem espera quando o teste pede."""
+
+    def __init__(self) -> None:
+        self.ahead = 0.0
+
+    def now(self) -> float:
+        return time.monotonic() + self.ahead
+
+    async def pass_renewal(self) -> None:
+        await settle()  # o que já aconteceu conta antes do salto
+        self.ahead += _RENEWAL + 0.2
+        await settle()
 
 
 class Keeper:
@@ -54,7 +70,14 @@ class Keeper:
 
 
 @pytest.fixture
-async def viewing_lab() -> AsyncIterator[tuple[Lab, list[FakeScreen], Keeper]]:
+async def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", clock.now)
+    return clock
+
+
+@pytest.fixture
+async def viewing_lab(clock: Clock) -> AsyncIterator[tuple[Lab, list[FakeScreen], Keeper]]:
     screens: list[FakeScreen] = []
 
     def factory() -> FakeScreen:
@@ -62,9 +85,11 @@ async def viewing_lab() -> AsyncIterator[tuple[Lab, list[FakeScreen], Keeper]]:
         return screens[-1]
 
     lab = Lab(
-        DirectSettings(tick_seconds=0.005, screen_renewal_seconds=_RENEWAL),
+        # O canal de controle sobrevive aos saltos do relógio: só o prazo da renovação termina.
+        DirectSettings(tick_seconds=0.005, idle_seconds=120.0, api_grace_seconds=120.0),
         screen_factory=factory,
     )
+    lab.service._monotonic = clock.now
     lab.service._devices = _Approvals(DeviceDecision.APPROVED)  # type: ignore[assignment]
     keeper = Keeper()
     lab.service._keep_screen_stop = keeper
@@ -140,6 +165,23 @@ async def test_a_renewal_inherits_a_stop_asked_while_the_previous_session_was_li
     assert keeper.released == []
 
 
+async def test_a_stalled_machine_does_not_end_the_renewal_window(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    """A máquina ocupada para o processo inteiro por um instante entre o fim e a renovação."""
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    stopped = viewing_of(screens[0])
+    keeper.asked.add(stopped.id)
+    await lab.service.close("tela-1")
+
+    time.sleep(0.4)  # noqa: ASYNC251 - a parada do processo é o próprio cenário
+    await screen_offer(lab, "tela-2")
+
+    assert viewing_of(screens[1]) == stopped
+    assert keeper.released == []
+
+
 @pytest.mark.parametrize("reason", ["peer_failed", "accept_timeout"])
 async def test_a_failed_renewal_keeps_the_stop_for_the_next_offer(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper], monkeypatch: pytest.MonkeyPatch, reason: str
@@ -174,6 +216,7 @@ async def test_a_failed_renewal_keeps_the_stop_for_the_next_offer(
 
 async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
@@ -182,7 +225,7 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
 
     screens[0].reported = True  # o worker reportou `stopped` e encerrou a sessão ativa
     screens[0].stopped.set()
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [stopped.id]
 
     await screen_offer(lab, "tela-2")
@@ -193,6 +236,7 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
 
 async def test_a_stop_reported_to_a_link_the_app_already_replaced_still_reaches_the_renewal(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     """O app troca de sessão sozinho e descarta o que vem do canal antigo: o `stopped` que o worker
     deu por entregue ali se perdeu. O pedido segue guardado, e a renovação avisa de novo."""
@@ -215,27 +259,17 @@ async def test_a_stop_reported_to_a_link_the_app_already_replaced_still_reaches_
     screens[1].stopped.set()
     await settle()
     assert keeper.released == []
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [first.id]
-
-
-def skew_clock(lab: Lab) -> list[float]:
-    """Adianta o relógio do serviço sem esperar: o valor devolvido soma segundos ao real."""
-    skew = [0.0]
-    lab.service._monotonic = lambda: time.monotonic() + skew[0]
-    return skew
 
 
 async def test_a_stopped_viewing_waits_the_whole_renewal_window_for_the_app(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     """O `stopped` saiu para um canal que o app já trocava: a renovação dele (a coleta de
     candidatos e a ida pela API) pode levar quase todo o prazo da renovação e ainda para."""
     lab, screens, keeper = viewing_lab
-    lab.service._settings = replace(
-        lab.service._settings, screen_renewal_seconds=15.0, idle_seconds=60.0
-    )
-    skew = skew_clock(lab)
     await screen_offer(lab, "tela-1")
     first = viewing_of(screens[0])
     keeper.asked.add(first.id)
@@ -243,7 +277,7 @@ async def test_a_stopped_viewing_waits_the_whole_renewal_window_for_the_app(
     screens[0].stopped.set()
     await settle()
 
-    skew[0] = 6.0  # a renovação chega 6 s depois, dentro dos 15 s
+    clock.ahead = 6.0  # a renovação chega 6 s depois, dentro dos 15 s
     await screen_offer(lab, "tela-2")
     assert viewing_of(screens[1]).id == first.id
     assert keeper.released == []
@@ -274,6 +308,7 @@ async def test_a_renewal_stop_the_app_also_dropped_still_reaches_the_next_offer(
 
 async def test_a_reported_stop_with_no_renewal_is_released_after_the_renewal_window(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
@@ -284,7 +319,7 @@ async def test_a_reported_stop_with_no_renewal_is_released_after_the_renewal_win
     await settle()
     assert keeper.released == []
 
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [first.id]
     await screen_offer(lab, "tela-2")
     assert viewing_of(screens[1]).id != first.id
@@ -304,14 +339,11 @@ def report_on_exit(screen: FakeScreen) -> None:
 
 async def test_an_api_close_ahead_of_the_stopped_line_still_counts_the_stop(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     """O app ouviu o aviso e fechou pela API antes de o agente ler a linha `stopped`: o prazo
     conta desse aviso, e as renovações que vierem depois não o estendem."""
     lab, screens, keeper = viewing_lab
-    lab.service._settings = replace(
-        lab.service._settings, screen_renewal_seconds=15.0, idle_seconds=60.0
-    )
-    skew = skew_clock(lab)
     await screen_offer(lab, "tela-1")
     first = viewing_of(screens[0])
     keeper.asked.add(first.id)
@@ -323,11 +355,11 @@ async def test_an_api_close_ahead_of_the_stopped_line_still_counts_the_stop(
 
     await screen_offer(lab, "tela-2")  # um pedido logo depois ainda recebe só `stopped`
     assert viewing_of(screens[1]).id == first.id
-    skew[0] = 10.0
+    clock.ahead = 10.0
     await lab.service.close("tela-2")
     await settle()
 
-    skew[0] = 16.0  # passou o prazo contado do primeiro aviso, não do fim da segunda sessão
+    clock.ahead = 16.0  # passou o prazo contado do primeiro aviso, não do fim da segunda sessão
     await screen_offer(lab, "tela-3")
     assert viewing_of(screens[2]).id != first.id
     assert keeper.released == [first.id]
@@ -359,6 +391,7 @@ async def test_a_renewal_whose_screen_process_cannot_start_keeps_the_stop(
 
 async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_renewal(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     """O processo da tela chega ao prazo de vida e sai normalmente, sem avisar `stopped`; o dono
     clica entre a última consulta dele e o fim: a renovação ainda para antes de um quadro."""
@@ -392,7 +425,7 @@ async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_
     # Entregue a parada, a visualização se solta e o pedido seguinte começa outra.
     screens[1].reported = True
     screens[1].stopped.set()
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [first.id]
     await screen_offer(lab, "tela-3")
     assert viewing_of(screens[2]).id != first.id
@@ -434,6 +467,7 @@ async def test_a_failed_stop_check_is_logged_without_the_exception_message(
 
 async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     """A renovação que só levou o aviso não prende o pedido do usuário depois do prazo."""
     lab, screens, keeper = viewing_lab
@@ -444,7 +478,7 @@ async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     await screen_offer(lab, "tela-2")  # a renovação parada: só avisa o app
     screens[1].reported = True
     await lab.service.close("tela-2")
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [stopped.id]
 
     await screen_offer(lab, "tela-3")  # "Ver a tela" depois do prazo
@@ -455,13 +489,14 @@ async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
 
 async def test_a_later_offer_is_a_new_viewing_and_the_old_stop_is_released(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
     first = viewing_of(screens[0])
     await lab.service.close("tela-1")
 
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [first.id]  # passou o prazo da renovação: nada fica seguro
 
     await screen_offer(lab, "tela-2")
@@ -509,16 +544,17 @@ async def test_a_stop_asked_before_a_brief_api_drop_reaches_the_renewal(
 
 async def test_the_end_of_the_screen_during_an_api_drop_releases_the_held_stop(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    clock: Clock,
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
     lab.service.api_disconnected()
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == []  # a tela segue com o canal, e a parada do dono com ela
 
     screens[0].stop()
     await settle()
-    await asyncio.sleep(_RENEWAL + 0.2)
+    await clock.pass_renewal()
     assert keeper.released == [viewing_of(screens[0]).id]
 
 
