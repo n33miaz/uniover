@@ -1,9 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
-import { registerServiceWorker } from './register-sw';
 import { askWorkerServesShell } from './ask-worker-shell';
-import { watchNewWorker } from './new-worker-watch';
 import { serverHasNewerPage } from './page-freshness';
 import { holdTabLock, otherTabsMayBeOpen, otherWindowInUse } from './open-tabs';
 import { PageLeaving } from './page-leaving';
@@ -26,8 +24,6 @@ import {
   LAST_RELOAD_KEY,
   PWA_ENABLED,
   SHOW_UPDATE_NOTICE,
-  UPDATE_CHECK_RETRY_MS,
-  UPDATE_CHECK_THROTTLE_MS,
   UPDATE_FLAG_MAX_AGE_MS,
   UPDATE_POLL_MS,
   UPDATE_REFRESHING_KEY,
@@ -43,6 +39,7 @@ import {
 } from './stale-worker-cleanup';
 import { UnsavedWork } from './unsaved-work';
 import { type UpdateCause, type UpdateDecision, decideUpdate, idleLeftMs } from './update-decision';
+import { UpdateSearch } from './update-search';
 import { takeOverNewWorker } from './worker-takeover';
 
 export { UPDATE_TAP_NOTICE_KEY } from './pwa-update-helpers';
@@ -90,15 +87,11 @@ export class PwaUpdateService {
   private useCount = 0;
   private workerTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
-  private registration: ServiceWorkerRegistration | undefined;
   private started = false;
   /** The app was torn down: whatever still waits must not touch the page, its storage or the workers any more. */
   private destroyed = false;
-  private registering = false;
   private applying = false;
   private reloading = false;
-  private lastUpdateCheckAt: number | null = null;
-  private checkRetryTimer: number | undefined;
   private watchdogTimer: number | undefined;
   /** A causa da recarga que espera (`undefined`: nenhuma espera). */
   private deferred: ReloadCause | undefined;
@@ -126,7 +119,12 @@ export class PwaUpdateService {
   private readonly router = inject(Router);
   /** O destino de uma navegação que falhou, para a próxima recarga (senão, recarrega onde está). */
   private held: HeldDestination | undefined;
-  private readonly watchedWorkers = new WeakSet<ServiceWorker>();
+  /** Registration of the worker and the search for a new version. */
+  private readonly search = new UpdateSearch(
+    this.enabled,
+    () => this.destroyed,
+    () => this.raiseForNewWorker(),
+  );
   private readonly bootRefreshing = signal(false);
 
   readonly updateReady = signal(false);
@@ -208,9 +206,7 @@ export class PwaUpdateService {
     if (this.started || !win || !this.enabled) return;
     this.started = true;
     holdTabLock(win);
-    this.destroyRef.onDestroy(() => {
-      win.clearTimeout(this.checkRetryTimer);
-    });
+    this.destroyRef.onDestroy(() => this.search.cancelRetry(win));
     const onUse = () => {
       this.lastUseAt = Date.now();
       this.useCount++;
@@ -234,7 +230,7 @@ export class PwaUpdateService {
     const onControl = () => this.onControllerChange(win);
     container?.addEventListener('controllerchange', onControl);
     this.destroyRef.onDestroy(() => container?.removeEventListener('controllerchange', onControl));
-    const run = () => this.checkForUpdate(win);
+    const run = () => this.search.check(win);
     const enter = () => {
       run();
       void this.reloadIfPageIsOld(win);
@@ -274,7 +270,7 @@ export class PwaUpdateService {
     seen: { sameVersion?: boolean; windowBusy?: boolean } = {},
   ): UpdateDecision {
     const win = this.win;
-    const waiting = this.registration?.waiting ?? null;
+    const waiting = this.search.registration?.waiting ?? null;
     const controller = win?.navigator.serviceWorker?.controller ?? null;
     const guard = ([key, ms]: readonly [string, number]) => (win ? guardLeftMs(win, key, ms) : 0);
     const newer = {
@@ -329,7 +325,7 @@ export class PwaUpdateService {
    */
   private async applyWorker(atPause: boolean): Promise<void> {
     const win = this.win;
-    const waiting = this.registration?.waiting;
+    const waiting = this.search.registration?.waiting;
     if (!win || this.asking) return;
     let decision = this.look('worker', atPause);
     if (decision.act === 'apply' && waiting) {
@@ -344,7 +340,7 @@ export class PwaUpdateService {
           // toque, tecla ou pedido entra entre os dois.
           decision = this.look('worker', atPause, { sameVersion, windowBusy });
         }
-        if (decision.act === 'apply' && this.registration?.waiting === waiting) {
+        if (decision.act === 'apply' && this.search.registration?.waiting === waiting) {
           writeStamp(win, AUTO_APPLY_KEY);
           this.proceed(true);
         }
@@ -375,7 +371,8 @@ export class PwaUpdateService {
   private searchIfEntryHeld(win: Window): void {
     const entry = this.look('entry', true);
     if (entry.act !== 'never' || entry.reason !== 'next-entry') return;
-    if (this.registration) this.searchUpdate(win, this.registration);
+    const { registration } = this.search;
+    if (registration) this.search.search(win, registration);
   }
 
   /** The last reload was on entry and this page has the same scripts as the one that asked for it. */
@@ -623,7 +620,7 @@ export class PwaUpdateService {
       if (win.navigator.serviceWorker?.controller !== controller) return;
       if (this.destroyed || this.applying || this.reloading) return;
       if (!sameVersion) void this.reloadFor('takeover', false);
-      else if (!this.deferred && !this.registration?.waiting) this.updateReady.set(false);
+      else if (!this.deferred && !this.search.registration?.waiting) this.updateReady.set(false);
     });
   }
 
@@ -745,7 +742,7 @@ export class PwaUpdateService {
     if (!automatic) this.applyingUpdate.set(true);
     let tookOver = false;
     try {
-      tookOver = await takeOverNewWorker(this.win, this.registration, (promise, ms) =>
+      tookOver = await takeOverNewWorker(this.win, this.search.registration, (promise, ms) =>
         this.withTimeout(promise, ms),
       );
     } catch {
@@ -756,7 +753,7 @@ export class PwaUpdateService {
     // The same holds when the wait expired and the page is already of the version still waiting: it takes over when it can.
     const newWorker = tookOver
       ? this.win?.navigator.serviceWorker?.controller
-      : this.registration?.waiting;
+      : this.search.registration?.waiting;
     if (await this.workerServesThisPage(newWorker)) {
       this.finishWithoutReload();
       return;
@@ -773,7 +770,8 @@ export class PwaUpdateService {
       this.applying = false;
       if (newShellReady || tookOverLate()) void this.reloadFor('takeover', false);
       // O registro já saiu e a recarga ficou para depois: sem worker o app não abre offline, então registra de novo.
-      if (this.win && this.enabled && !this.registration) void this.register(this.win);
+      if (this.win && this.enabled && !this.search.registration)
+        void this.search.register(this.win);
       this.recoverMissed();
     };
     if (busyMeanwhile()) {
@@ -786,7 +784,7 @@ export class PwaUpdateService {
       // Desfazer o registro e o precache quebra os pedaços das outras abas: só com uma aba aberta (ver `otherTabsMayBeOpen`).
       const others = await otherTabsMayBeOpen(this.win, this.limit);
       const outcome = others
-        ? pendingWorkerOutcome(this.registration)
+        ? pendingWorkerOutcome(this.search.registration)
         : await this.dropStaleWorker(() => !busyMeanwhile());
       reloadReady = outcome !== 'kept' || tookOverLate();
       if (!reloadReady && busyMeanwhile()) {
@@ -857,60 +855,8 @@ export class PwaUpdateService {
   private readonly limit: TimeLimit = (promise, ms) => this.withTimeout(promise, ms);
 
   private dropStaleWorker(stillWanted?: () => boolean) {
-    const forget = () => (this.registration = undefined);
-    return dropStaleWorker(this.win, this.registration, this.limit, forget, stillWanted);
-  }
-
-  private async register(win: Window): Promise<void> {
-    if (this.registering || this.registration) return;
-    this.registering = true;
-    let registration: ServiceWorkerRegistration | undefined;
-    try {
-      registration = await registerServiceWorker(win, this.enabled);
-    } catch {
-      // A rede pode estar indisponível na abertura; os eventos de conexão tentam novamente sem afetar a tela.
-      return;
-    } finally {
-      this.registering = false;
-    }
-    if (!registration || this.destroyed) return;
-    this.registration = registration;
-    watchNewWorker(win.navigator.serviceWorker, registration, this.watchedWorkers, () =>
-      this.raiseForNewWorker(),
-    );
-    // Busca de versão nova já na entrada: o registro de um worker já ativo não busca nada sozinho (a primeira instalação, sim).
-    if (registration.active) {
-      this.searchUpdate(win, registration);
-    }
-    // Pede armazenamento durável para o navegador não limpar a casca e os dados locais por falta de uso.
-    void win.navigator.storage?.persist?.().catch(() => undefined);
-  }
-
-  /** Registra quando ainda não há worker; depois disso, pede uma atualização no máximo uma vez por minuto. */
-  private checkForUpdate(win: Window): void {
-    if (!this.registration) {
-      void this.register(win);
-      return;
-    }
-    const now = Date.now();
-    if (this.lastUpdateCheckAt !== null && now - this.lastUpdateCheckAt < UPDATE_CHECK_THROTTLE_MS)
-      return;
-    this.searchUpdate(win, this.registration);
-  }
-
-  /** Busca a versão nova. Uma busca que falhou não conta para o intervalo mínimo: repete logo, com a aba à vista. */
-  private searchUpdate(win: Window, registration: ServiceWorkerRegistration): void {
-    this.lastUpdateCheckAt = Date.now();
-    registration.update().catch(() => {
-      if (this.destroyed) return;
-      this.lastUpdateCheckAt = null;
-      // Sem rede, o evento `online` é quem busca de novo.
-      if (this.checkRetryTimer !== undefined || win.navigator.onLine === false) return;
-      this.checkRetryTimer = win.setTimeout(() => {
-        this.checkRetryTimer = undefined;
-        if (win.document.visibilityState === 'visible') this.checkForUpdate(win);
-      }, UPDATE_CHECK_RETRY_MS);
-    });
+    const forget = () => (this.search.registration = undefined);
+    return dropStaleWorker(this.win, this.search.registration, this.limit, forget, stillWanted);
   }
 
   /**
@@ -944,7 +890,8 @@ export class PwaUpdateService {
       this.applyingUpdate.set(false);
       this.updateError.set(true);
       // A recarga falhou depois de o registro ter sido desfeito: sem worker o app não abre offline, então registra de novo.
-      if (this.win && this.enabled && !this.registration) void this.register(this.win);
+      if (this.win && this.enabled && !this.search.registration)
+        void this.search.register(this.win);
     }
   }
 
