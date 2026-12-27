@@ -1,58 +1,100 @@
+/* Registered so it can glide: only the transforms below read it. */
+@property --turn {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
 :host {
-  position: relative;
   display: block;
-  width: min(100%, 272px);
-  aspect-ratio: 1;
-  /* The arc is open below: the keys come up into that room. */
-  margin: 0 auto calc(-1 * var(--space-6));
 }
 
+/* The ring of the TV (`directional-ring.css`): the border in the accent, the light under the disc, and the disc. */
 .ring {
+  position: relative;
+  width: var(--ring, 220px);
+  height: var(--ring, 220px);
+}
+.rim,
+.plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--a-ring-rim);
+}
+.plate {
+  inset: 5px;
+  background: var(--a-surface);
+}
+
+svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
-.ring circle,
-.ring path {
+circle {
   fill: none;
-}
-.track,
-.arc {
-  stroke-width: 10;
-  stroke-linecap: round;
-  transform: rotate(135deg);
+  stroke-width: 9;
   transform-origin: 100px 100px;
 }
 .track {
   stroke: var(--a-elev);
   stroke-dasharray: 270 360;
+  stroke-linecap: round;
+  transform: rotate(135deg);
+}
+/*
+ * The arc is two pieces of 135 degrees. Each one turns inside a window with the shape of its half, so the arc grows from the
+ * start to the knob with a rotation alone. One degree more in the pieces leaves no seam at the top, and a degree or two less in
+ * the turn leaves nothing at rest; the knob covers both.
+ */
+.arc,
+.start,
+.knob {
+  stroke: var(--a-accent);
 }
 .arc {
-  stroke: var(--tone);
+  stroke-dasharray: 136 360;
 }
-/* A round end of no length would still be a dot. */
-.arc.empty {
-  stroke-linecap: butt;
+.first {
+  clip-path: polygon(50% 50%, 0 100%, 0 0, 50% 0);
 }
-.marks {
-  stroke: var(--a-ink3);
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  opacity: 0.6;
+.first .arc {
+  transform: rotate(min(135deg, 270deg * var(--turn) - 2deg));
 }
-.ring .knob {
+.second {
+  clip-path: polygon(50% 50%, 50% 0, 100% 0, 100% 100%);
+}
+.second .arc {
+  transform: rotate(max(133deg, 270deg * var(--turn) - 1deg));
+}
+.start {
+  fill: var(--a-accent);
+  stroke-width: 1;
+  transform: rotate(135deg);
+}
+.knob {
   fill: var(--a-surface);
-  stroke: var(--tone);
   stroke-width: 4;
+  transform: rotate(calc(135deg + 270deg * var(--turn)));
 }
-/* Only the ring takes the finger: the page still scrolls from the middle of the dial. */
+.off :is(.arc, .start, .knob) {
+  stroke: var(--a-ink3);
+}
+.off .start {
+  fill: var(--a-ink3);
+}
+/* Only the ring takes the finger: the page still scrolls from the middle. */
 .hit {
   stroke: transparent;
   stroke-width: 32;
   pointer-events: stroke;
   touch-action: none;
   cursor: grab;
+}
+.held .hit {
+  cursor: grabbing;
 }
 
 .inside {
@@ -67,11 +109,14 @@
 .number {
   padding: 0 var(--space-2);
   border-radius: var(--radius);
-  font-size: 4rem;
-  font-weight: 750;
+  font-size: clamp(3rem, 25cqmin, 6rem);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1.1;
+}
+.number span {
+  display: block;
 }
 .number:focus-visible {
   outline: 3px solid var(--a-accent);
@@ -85,99 +130,32 @@
   color: var(--a-ink2);
   font-weight: 650;
 }
-
-/* The light behind the number: its way follows the mode and its pace follows the wind. */
-.air,
-.blades {
-  --pace: 7s;
+.fan {
+  --glyph-size: clamp(4rem, 28cqmin, 6rem);
+  color: var(--a-accent);
 }
-[data-wind='low'] {
-  --pace: 10s;
-}
-[data-wind='medium'] {
-  --pace: 5s;
-}
-[data-wind='high'] {
-  --pace: 2.5s;
-}
-.air {
-  position: absolute;
-  inset: 19%;
-}
-.air i {
-  position: absolute;
-  inset: 0;
-  background: var(--tone);
-  /* Any stronger, the fan drawn over it goes below 3:1 in the light theme. */
-  mask: radial-gradient(closest-side, rgb(0 0 0 / 0.25), transparent);
-  animation: fall var(--pace) ease-in-out infinite alternate;
-}
-.air[data-mode='heat'] i {
-  animation-name: rise;
-}
-.air[data-mode='dry'] i,
-.air[data-mode='auto'] i {
-  animation-name: breathe;
-}
-.air[data-mode='fan'] i {
-  animation-name: sway;
-}
-.blades {
-  width: 88px;
-  height: 88px;
-  fill: none;
-  stroke: var(--tone);
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-  animation: spin var(--pace) linear infinite;
+.fan.small {
+  --glyph-size: 2.5rem;
 }
 
-.blades.small {
-  width: 56px;
-  height: 56px;
+@media (prefers-reduced-motion: no-preference) {
+  :host {
+    transition: --turn var(--dur-slow) var(--ease-out);
+  }
+  /* Under the finger the arc goes from one step to the next without falling behind. */
+  :host(.held) {
+    transition-duration: var(--dur-fast);
+  }
+  [data-move] {
+    animation: number-in var(--dur-base) var(--ease-out);
+  }
 }
-
-@keyframes fall {
+[data-move='down'] {
+  --from: -10px;
+}
+@keyframes number-in {
   from {
-    transform: translateY(-22%);
-  }
-  to {
-    transform: translateY(22%);
-  }
-}
-@keyframes rise {
-  from {
-    transform: translateY(22%);
-  }
-  to {
-    transform: translateY(-22%) scale(1.1);
-  }
-}
-@keyframes breathe {
-  from {
-    transform: scale(0.75);
-  }
-  to {
-    transform: scale(1.1);
-  }
-}
-@keyframes sway {
-  from {
-    transform: translateX(-20%);
-  }
-  to {
-    transform: translateX(20%);
-  }
-}
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .air i,
-  .blades {
-    animation: none;
+    opacity: 0.3;
+    translate: 0 var(--from, 10px);
   }
 }

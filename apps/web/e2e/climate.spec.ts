@@ -2,12 +2,7 @@ import type { Page } from '@playwright/test';
 import { IdentityMock, mockIdentityApi } from './auth/identity-mock';
 import { ClimateMock, mockClimateApi } from './climate-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
-import {
-  afterFrames,
-  expectNoA11yViolations,
-  settle,
-  smallTargets,
-} from './screens/screen-helpers';
+import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
@@ -25,7 +20,7 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 const dial = (page: Page) => page.getByRole('slider', { name: 'Temperatura' });
-const card = (page: Page, name: string) => page.locator('.cards button', { hasText: name });
+const name = (page: Page) => page.getByRole('heading', { level: 1 });
 const commands = () => climate.requests.filter(({ method }) => method !== 'GET');
 const readings = () => climate.requests.filter(({ method }) => method === 'GET').length;
 
@@ -37,7 +32,7 @@ async function uncovered(page: Page) {
 
 async function open(page: Page) {
   await page.goto('/ar');
-  await expect(card(page, 'Sala')).toBeVisible();
+  await expect(name(page)).toHaveText('Sala');
   await uncovered(page);
 }
 
@@ -67,7 +62,7 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   });
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
-  await expect(card(page, 'Sala')).toContainText(/desliga às \d\d:\d\d/);
+  await expect(page.locator('.power .scheduled')).toBeVisible();
   await expect(page.getByText(/Desliga em (29|30) min/)).toBeVisible();
 });
 
@@ -89,35 +84,159 @@ test('with the module off there is no card, the address goes home, and the day h
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
 });
 
-test('sliding the row changes the unit, with the dots, the number and the choices', async ({
-  page,
-}) => {
+test('the name opens the units, and one of them takes the page', async ({ page }) => {
   await open(page);
   await expect(page.locator('.winds button')).toHaveCount(4);
-  await card(page, 'Quarto').click();
-  await expect(card(page, 'Quarto')).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: 'Sala, trocar de ar' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Escolher o ar' });
+  await expect(sheet.locator('.ui-row')).toHaveText([/Sala\s*Frio\s*22°/, /Quarto\s*Seco\s*26°/]);
+  await settle(page);
+  expect(await smallTargets(page)).toEqual([]);
+  await expectNoA11yViolations(page);
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(sheet).toHaveCount(0);
+  await expect(name(page)).toHaveText('Quarto');
+  await expect(page.getByRole('button', { name: 'Quarto, trocar de ar' })).toBeFocused();
   await expect(dial(page)).toHaveAttribute('aria-valuemin', '18');
   await expect(page.locator('.number')).toHaveText('26°');
   await expect(page.locator('.modes button')).toHaveText(['Frio', 'Seco']);
   await expect(page.locator('.winds button')).toHaveText(['1', '3']);
 
-  // Halfway between the two units, the number and the color are of neither.
-  const between = await page.locator('.cards').evaluate(async (row) => {
-    row.style.scrollSnapType = 'none';
-    row.scrollLeft = row.scrollLeft / 2;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return {
-      number: document.querySelector('.number')?.textContent?.trim(),
-      tone: row.closest<HTMLElement>('.climate')?.style.getPropertyValue('--tone'),
+  await page.getByRole('button', { name: 'Quarto, trocar de ar' }).click();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(name(page)).toHaveText('Quarto');
+});
+
+/** Where the pieces both remotes have are, in pixels of the page. */
+const places = (page: Page, selectors: readonly string[]) =>
+  page.evaluate(
+    (all) =>
+      all.map((selector) => {
+        const { left, top, width, height } = document
+          .querySelector(selector)!
+          .getBoundingClientRect();
+        return [left, top, width, height].map((side) => Math.round(side));
+      }),
+    selectors,
+  );
+
+test('the header and the pill sit where the TV has them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  const header = ['.head', '.back', 'h1', '.head app-status-dot', '.power', '.power app-tv-icon'];
+  const keys = [
+    '.pill',
+    '.pill-btn:first-of-type app-tv-icon',
+    '.pill-btn:last-of-type app-tv-icon',
+  ];
+  await page.goto('/tv');
+  await expect(page.locator('app-directional-ring')).toBeVisible();
+  await uncovered(page);
+  const tvHeader = await places(page, header);
+  const tvKeys = await places(page, keys);
+  const [tvRing] = await places(page, ['.ring']);
+  await open(page);
+  const arHeader = await places(page, header);
+  for (const at of [0, 1, 3, 4, 5]) expect(arHeader[at], header[at]).toEqual(tvHeader[at]);
+  const middle = ([left, , width]: number[]) => left + width / 2;
+  expect(Math.abs(middle(arHeader[2]) - middle(tvHeader[2]))).toBeLessThanOrEqual(1);
+  expect(await places(page, keys)).toEqual(tvKeys);
+  const [ring] = await places(page, ['.ring']);
+  expect(middle(ring)).toBe(middle(tvRing));
+  expect(ring[2]).toBeGreaterThanOrEqual(tvRing[2]);
+  const height = ([, top, , size]: number[]) => top + size / 2;
+  expect(Math.abs(height(ring) - height(tvRing))).toBeLessThanOrEqual(4);
+
+  // An open sheet moves nothing under it.
+  await page.getByRole('button', { name: 'Desligar Sala' }).click();
+  await expect(page.getByRole('dialog', { name: 'Desligar o ar?' })).toBeVisible();
+  expect(await places(page, keys)).toEqual(tvKeys);
+});
+
+for (const [width, height] of [
+  [390, 664],
+  [360, 640],
+] as const) {
+  test(`the whole control fits in ${width} x ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    climate.units[0] = {
+      ...climate.units[0],
+      state: { ...climate.units[0].state, offInMinutes: 90 },
     };
+    await open(page);
+    const room = await page.evaluate(() => {
+      const root = document.scrollingElement!;
+      return [root.scrollHeight - root.clientHeight, root.scrollWidth - root.clientWidth];
+    });
+    expect(room).toEqual([0, 0]);
+    expect(await smallTargets(page)).toEqual([]);
+    // No piece is over another one, with a notice on the screen too.
+    climate.failNext = { status: 502, kind: 'climate-maker-failed' };
+    const before = await places(page, ['.ring', '.pill']);
+    await page.getByRole('button', { name: 'Seco' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await settle(page);
+    expect(await places(page, ['.ring', '.pill'])).toEqual(before);
+    const boxes = await places(page, ['.head', '.notice', '.ring', '.bottom']);
+    for (let at = 1; at < boxes.length; at++)
+      expect(boxes[at][1]).toBeGreaterThanOrEqual(boxes[at - 1][1] + boxes[at - 1][3]);
   });
-  expect(between.number).toBe('24°');
-  expect(between.tone).toContain('color-mix');
+}
+
+test('a screen too low scrolls, and a lying one has two columns', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 440 });
+  await open(page);
+  expect(
+    await page.evaluate(() => {
+      const root = document.scrollingElement!;
+      return root.scrollHeight - root.clientHeight;
+    }),
+  ).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await settle(page);
+  const [ring, bottom] = await places(page, ['.ring', '.bottom']);
+  expect(bottom[0]).toBeGreaterThanOrEqual(ring[0] + ring[2]);
+  await expectNoHorizontalScroll(page);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test('the keyboard reaches every key in the order of the screen', async ({ page }) => {
+  await open(page);
+  const names: string[] = [];
+  for (let press = 0; press < 15; press++) {
+    await page.keyboard.press('Tab');
+    names.push(
+      await page.evaluate(() => {
+        const at = document.activeElement!;
+        return at.getAttribute('aria-label') ?? at.textContent!.trim();
+      }),
+    );
+  }
+  expect(names).toEqual([
+    'Voltar ao Início',
+    'Sala, trocar de ar',
+    'Desligar Sala',
+    'Temperatura',
+    'Mais um grau',
+    'Menos um grau',
+    'Frio',
+    'Quente',
+    'Seco',
+    'Vento',
+    'Auto',
+    'Vento Auto',
+    'Vento 1',
+    'Vento 2',
+    'Vento 3',
+  ]);
 });
 
 test('the finger turns the dial and the last degree is sent once', async ({ page }) => {
   await open(page);
-  const ring = (await page.locator('svg.ring').boundingBox())!;
+  const ring = (await page.locator('.ring').boundingBox())!;
   const at = (degrees: number) => {
     const angle = (degrees * Math.PI) / 180;
     const radius = ring.width * 0.42;
@@ -179,109 +298,29 @@ test('a mode without temperature keeps only the number, and the next one brings 
   ]);
 });
 
-const TONES = {
-  light: { Frio: '#2f6f9f', Quente: '#b4532a', Seco: '#8a6a12', Vento: '#2f7f6b' },
-  dark: { Frio: '#7fc0ee', Quente: '#f09a70', Seco: '#e0bd5c', Vento: '#7fd0b8' },
-} as const;
-
-/** The color of the arc and the contrast of all that is painted with the mode in use, as the browser resolves them. */
-const paintOf = (page: Page) =>
-  page.evaluate(() => {
-    const context = document.createElement('canvas').getContext('2d', {
-      willReadFrequently: true,
-    })!;
-    const rgb = (color: string) => {
-      context.fillStyle = color;
-      context.fillRect(0, 0, 1, 1);
-      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-    };
-    const luminance = (color: number[]) => {
-      const [r, g, b] = color.map((raw) => {
-        const v = raw / 255;
-        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const contrast = (a: number[], b: number[]) => {
-      const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
-      return (light + 0.05) / (dark + 0.05);
-    };
-    const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
-    const pressed = '.modes [aria-pressed="true"]';
-    const card = '.cards [aria-current="true"]';
-    const tone = rgb(style('.arc').stroke);
-    const page = rgb(getComputedStyle(document.body).backgroundColor);
-    const back = rgb(style(pressed).backgroundColor);
-    // The drawing of the fan is over the light, at its strongest in the middle.
-    const light = Number(/rgba\(0, 0, 0, ([\d.]+)\)/.exec(style('.air i').maskImage)![1]);
-    const lit = page.map((base, i) => base + (tone[i] - base) * light);
-    return {
-      tone: '#' + tone.map((part) => part.toString(16).padStart(2, '0')).join(''),
-      text: contrast(rgb(style(pressed).color), back),
-      icons: {
-        chosen: contrast(rgb(style(`${pressed} app-climate-icon`).color), back),
-        card: contrast(
-          rgb(style(`${card} app-climate-icon`).color),
-          rgb(style(card).backgroundColor),
-        ),
-        arc: contrast(tone, page),
-        blades: contrast(tone, lit),
-      },
-    };
-  });
-
-for (const theme of ['light', 'dark'] as const) {
-  for (const chosenIn of ['system', 'app'] as const) {
-    test(`the modes are painted for the ${theme} theme of the ${chosenIn}, with contrast`, async ({
-      page,
-    }) => {
-      const other = theme === 'light' ? 'dark' : 'light';
-      await page.emulateMedia({
-        reducedMotion: 'reduce',
-        colorScheme: chosenIn === 'system' ? theme : other,
-      });
-      await open(page);
-      if (chosenIn === 'app')
-        await page.evaluate(
-          (name) => document.documentElement.setAttribute('data-theme', name),
-          theme,
-        );
-      for (const [name, tone] of Object.entries(TONES[theme])) {
-        const choice = page.locator('.modes').getByRole('button', { name });
-        await choice.click();
-        await expect(choice).toHaveAttribute('aria-pressed', 'true');
-        await settle(page);
-        const paint = await paintOf(page);
-        expect(paint.tone, name).toBe(tone);
-        expect(paint.text, `${name}, text`).toBeGreaterThanOrEqual(4.5);
-        for (const [icon, ratio] of Object.entries(paint.icons))
-          expect(ratio, `${name}, ${icon}`).toBeGreaterThanOrEqual(3);
-      }
-    });
-  }
-}
-
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`each mode has its own color and nothing is out of place, ${colorScheme}`, async ({
+  test(`every mode wears the accent and nothing is out of place, ${colorScheme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
     await open(page);
-    const arc = () => page.locator('.arc').evaluate((element) => getComputedStyle(element).stroke);
-    const tones = new Set<string>();
     for (const mode of ['Quente', 'Seco', 'Auto', 'Vento', 'Frio']) {
       const choice = page.locator('.modes').getByRole('button', { name: mode });
       await choice.click();
       await expect(choice).toHaveAttribute('aria-pressed', 'true');
-      await afterFrames(page);
-      tones.add(await arc());
-      if (mode === 'Vento') {
-        await expect(page.locator('.blades')).toBeVisible();
-        await expect(dial(page)).toHaveCount(0);
-        await expectNoA11yViolations(page);
-      }
+      await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+      await settle(page);
+      // The fill of the chosen key has the accent, whatever the mode is.
+      const [fill, accent] = await choice.locator('.fill').evaluate((element) => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.color = 'var(--a-accent)';
+        const colors = [getComputedStyle(element).backgroundColor, getComputedStyle(probe).color];
+        probe.remove();
+        return colors;
+      });
+      expect(fill).toBe(accent);
+      await expectNoA11yViolations(page);
     }
-    expect(tones.size).toBe(5);
 
     for (const viewport of [
       { width: 360, height: 640 },
@@ -292,8 +331,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoHorizontalScroll(page);
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);
-      const box = (await dial(page).boundingBox())!;
-      expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(10);
     }
   });
 
@@ -311,7 +348,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     await token.fill('synthetic-token');
     await page.getByRole('button', { name: 'Conectar' }).click();
-    await expect(page.getByText('Nenhum ar encontrado nessa conta.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nenhum Ar Encontrado' })).toBeVisible();
+    await settle(page);
+    await expectNoA11yViolations(page);
     expect(commands()).toEqual([
       { method: 'PUT', path: 'connection', body: { token: 'synthetic-token', country: 'BR' } },
     ]);
@@ -322,20 +361,37 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the light moves with the mode, and with reduced motion nothing moves', async ({ page }) => {
-  const moving = () =>
-    page
-      .locator('app-climate-dial')
-      .evaluate(
-        (element) =>
-          element.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length,
-      );
+test('with reduced motion nothing moves, and the state is still clear', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const moving = () => page.evaluate(() => document.getAnimations().length);
+  const choice = page.locator('.modes').getByRole('button', { name: 'Quente' });
+  await page.getByRole('button', { name: 'Mais um grau' }).click();
+  await expect(page.locator('.number')).toHaveText('23°');
+  expect(await moving()).toBe(0);
+  await choice.click();
+  await expect(choice.locator('.fill')).toHaveCSS('opacity', '1');
+  expect(await moving()).toBe(0);
+});
+
+test('the arc glides to the degrees and only transform and opacity move', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page);
-  expect(await moving()).toBe(1);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(moving).toBe(0);
-  await page.getByRole('button', { name: 'Vento', exact: true }).click();
-  await expect(page.locator('.blades')).toBeVisible();
-  expect(await moving()).toBe(0);
+  // Every transition the ring and the keys start, from now on.
+  const moved = await page.locator('.remote').evaluateHandle((remote) => {
+    const names = new Set<string>();
+    remote.addEventListener('transitionrun', (event) =>
+      names.add((event as TransitionEvent).propertyName),
+    );
+    return names;
+  });
+  const names = () => moved.evaluate((all) => [...all]);
+  await page.getByRole('button', { name: 'Mais um grau' }).click();
+  // `--turn` is the number that the transforms of the arc and of the knob read.
+  await expect.poll(names).toContain('--turn');
+  await page.locator('.modes').getByRole('button', { name: 'Quente' }).click();
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await settle(page);
+  const allowed = ['--turn', 'opacity', 'transform', 'translate', 'scale', 'filter'];
+  expect((await names()).filter((key) => !allowed.includes(key))).toEqual([]);
 });

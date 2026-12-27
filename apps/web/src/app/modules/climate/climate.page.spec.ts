@@ -7,6 +7,7 @@ import { SessionState } from '../../core/session/session-state';
 import { TARGET_DELAY_MS } from './climate-store';
 import { NO_LIMITS, makeUnit } from './climate-test-kit';
 import { ClimatePage } from './climate.page';
+import { CLIMATE_ROUTES } from './climate.routes';
 import type { ClimateUnit } from './climate-types';
 
 const UNITS = '/api/v1/climate/units';
@@ -60,57 +61,115 @@ describe('ClimatePage', () => {
     localStorage.clear();
   });
 
-  it('shows one card per unit, with the mode, the degrees and the time it turns off', async () => {
-    await open([
-      makeUnit('Sala', { state: { offInMinutes: 30 } }),
-      makeUnit('Quarto', { state: { power: false, target: 21 } }),
-      makeUnit('Varanda', { online: false }),
+  it('draws its own header: back, the name of the unit, the state and the power button', async () => {
+    await open([makeUnit('Sala')]);
+    const back = el.querySelector<HTMLAnchorElement>('.head .lead a')!;
+    expect([back.getAttribute('href'), back.getAttribute('aria-label')]).toEqual([
+      '/',
+      'Voltar ao Início',
     ]);
-    expect(all('app-climate-cards button')).toEqual([
-      'Sala Frio desliga às 22:30 23°',
-      'Quarto Desligado 21°',
-      'Varanda Sem conexão',
-    ]);
-    expect(el.querySelectorAll('.dot')).toHaveLength(3);
-    expect(text('.left')).toBe('Desliga em 30 min');
+    expect(text('h1')).toBe('Sala');
+    expect(el.querySelector('h1 button')).toBeNull();
+    expect(text('.head .status')).toBe('Frio');
+    expect(button('Desligar Sala')!.closest('.head .actions')).not.toBeNull();
+    expect(el.querySelector('.scheduled')).toBeNull();
     expect(TestBed.inject(ClimateAvailability).available()).toBe(true);
   });
 
-  it('has no dots for a single unit', async () => {
-    await open([makeUnit('Sala')]);
-    expect(el.querySelectorAll('.dot')).toHaveLength(0);
+  it('leaves the title to the page, so the bar of the shell stays away', () => {
+    expect(CLIMATE_ROUTES[0].data).toEqual({ title: '' });
   });
 
-  it('blends the color, the arc and the number while the cards slide', async () => {
+  it.each([
+    [{ power: true }, true, 'green'],
+    [{ power: false }, true, 'green'],
+    [{ power: true }, false, 'red'],
+  ])('paints the state of the unit, %o online %s, %s', async (state, online, color) => {
+    await open([makeUnit('Sala', { state, online })]);
+    expect(el.querySelector('.head .dot')!.getAttribute('data-color')).toBe(color);
+  });
+
+  it('marks the power button and says how long is left when a time to turn off is set', async () => {
+    await open([makeUnit('Sala', { state: { offInMinutes: 30 } })]);
+    expect(el.querySelector('.power .scheduled')).not.toBeNull();
+    expect(text('.left')).toBe('Desliga em 30 min');
+  });
+
+  it('switches the unit in the sheet that the name opens', async () => {
     await open([
-      makeUnit('Sala', { state: { target: 20 } }),
-      makeUnit('Quarto', { state: { target: 26, mode: 'heat' } }),
+      makeUnit('Sala', { state: { offInMinutes: 30 } }),
+      makeUnit('Quarto', { state: { power: false, target: 21 }, can: { modes: ['cool', 'dry'] } }),
+      makeUnit('Varanda', { online: false }),
     ]);
-    const screen = el.querySelector<HTMLElement>('.climate')!;
-    const arc = () => el.querySelector('.arc')!.getAttribute('stroke-dasharray');
-    expect(screen.style.getPropertyValue('--tone')).toBe('var(--climate-cool)');
-    const before = arc();
+    button('Sala, trocar de ar')!.click();
+    await tick();
+    expect(text('dialog h2')).toBe('Escolher o ar');
+    expect(all('dialog .ui-row')).toEqual([
+      'Sala Frio · desliga às 22:30 23°',
+      'Quarto Desligado 21°',
+      'Varanda Sem conexão',
+    ]);
+    const rows = el.querySelectorAll<HTMLElement>('dialog .ui-row');
+    expect([...rows].map((row) => row.getAttribute('aria-current'))).toEqual(['true', null, null]);
 
-    const row = el.querySelector<HTMLElement>('.cards')!;
-    const cards = el.querySelectorAll<HTMLElement>('.cards button');
-    Object.defineProperty(cards[0], 'offsetLeft', { value: 0 });
-    Object.defineProperty(cards[1], 'offsetLeft', { value: 200 });
-    row.scrollLeft = 80;
-    row.dispatchEvent(new Event('scroll'));
-    fixture.detectChanges();
-    expect(text('.number')).toBe('22°');
-    expect(screen.style.getPropertyValue('--tone')).toBe(
-      'color-mix(in srgb, var(--climate-heat) 40%, var(--climate-cool))',
-    );
-    expect(arc()).not.toBe(before);
-    expect(cards[0].getAttribute('aria-current')).toBe('true');
+    rows[1].click();
+    await tick();
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(text('h1')).toBe('Quarto');
+    expect(text('.number')).toBe('21°');
+    expect(all('.modes button')).toEqual(['Frio', 'Seco']);
+    expect(button('Ligar Quarto')).toBeDefined();
+  });
 
-    row.scrollLeft = 200;
-    row.dispatchEvent(new Event('scroll'));
-    fixture.detectChanges();
+  it('closes the sheet of the units without a choice', async () => {
+    await open([makeUnit('Sala'), makeUnit('Quarto')]);
+    button('Sala, trocar de ar')!.click();
+    await tick();
+    button('Fechar')!.click();
+    await tick();
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(text('h1')).toBe('Sala');
+  });
+
+  it('goes to the first unit when the chosen one is gone', async () => {
+    await open([makeUnit('Sala'), makeUnit('Quarto')]);
+    button('Sala, trocar de ar')!.click();
+    await tick();
+    el.querySelectorAll<HTMLElement>('dialog .ui-row')[1].click();
+    await tick();
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Sala')] });
+    await tick();
+    expect(text('h1')).toBe('Sala');
+  });
+
+  it('repeats the degrees while a key is held, and sends only the last one', async () => {
+    await open([makeUnit('Sala')]);
+    const more = button('Mais um grau')!;
+    more.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    await tick(400);
+    expect(text('.number')).toBe('24°');
+    await tick(500);
     expect(text('.number')).toBe('26°');
-    expect(cards[1].getAttribute('aria-current')).toBe('true');
-    expect(el.querySelectorAll('.dot')[1].classList.contains('on')).toBe(true);
+    more.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    // The click of the browser at the end of the hold is not one more touch.
+    more.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    await tick(TARGET_DELAY_MS);
+    expect(http.expectOne(`${UNITS}/Sala/state`).request.body).toEqual({ target: 26 });
+  });
+
+  it('changes the wind with a touch and with a drag of the switch', async () => {
+    await open([makeUnit('Sala', { can: { fan: ['low', 'high'] }, state: { fan: 'low' } })]);
+    expect(button('Vento 1')!.getAttribute('aria-pressed')).toBe('true');
+    button('Vento 3')!.click();
+    await tick();
+    const request = http.expectOne(`${UNITS}/Sala/state`);
+    expect(request.request.body).toEqual({ fan: 'high' });
+    request.flush(makeUnit('Sala', { can: { fan: ['low', 'high'] }, state: { fan: 'high' } }));
+    await tick();
+    expect(el.querySelector<HTMLElement>('.winds')!.style.getPropertyValue('--slide-index')).toBe(
+      '1',
+    );
   });
 
   it('shows only the modes and winds the unit has, in the order of the design', async () => {
@@ -134,14 +193,14 @@ describe('ClimatePage', () => {
     button('Menos um grau')!.click();
     await tick();
     expect(text('.number')).toBe('25°');
-    expect(text('[role=status]')).toBe('Enviando');
+    expect(text('.strip [role=status]')).toBe('Enviando');
     await tick(TARGET_DELAY_MS);
     const request = http.expectOne(`${UNITS}/Sala/state`);
     expect(request.request.body).toEqual({ target: 25 });
-    expect(text('[role=status]')).toBe('Enviando');
+    expect(text('.strip [role=status]')).toBe('Enviando');
     request.flush(makeUnit('Sala', { state: { target: 25 } }));
     await tick();
-    expect(text('[role=status]')).toBe('Confirmado pelo ar');
+    expect(text('.strip [role=status]')).toBe('Confirmado pelo ar');
   });
 
   it('counts every quick press of the arrow keys, up to the limit of the unit', async () => {
@@ -206,8 +265,8 @@ describe('ClimatePage', () => {
       );
     await tick();
     expect(button('Frio')!.getAttribute('aria-pressed')).toBe('true');
-    expect(text('[role=alert]')).toBe('A marca do ar não respondeu. Tente de novo.');
-    expect(text('[role=status]')).toBe('');
+    expect(text('.strip [role=alert]')).toBe('A marca do ar não respondeu. Tente de novo.');
+    expect(text('.strip [role=status]')).toBe('');
   });
 
   it('turns on at once when it is off', async () => {
@@ -227,7 +286,7 @@ describe('ClimatePage', () => {
     await open([makeUnit('Sala')]);
     button('Desligar Sala')!.click();
     await tick();
-    expect(text('dialog h2')).toBe('Desligar o ar?');
+    expect(el.querySelector('dialog')!.getAttribute('aria-label')).toBe('Desligar o ar?');
     http.expectNone(`${UNITS}/Sala/state`);
     expect(button('Cancelar agendamento')).toBeUndefined();
 
@@ -319,9 +378,13 @@ describe('ClimatePage', () => {
 
   it('explains an account without any unit', async () => {
     await open([]);
+    expect(text('.empty h2')).toBe('Nenhum Ar Encontrado');
     expect(text('.empty p')).toBe(
-      'Nenhum ar encontrado nessa conta. Só aparece o ar que tem Wi-Fi e já está no aplicativo da marca.',
+      'Só aparece o ar que tem Wi-Fi e já está no aplicativo da marca.',
     );
+    expect(el.querySelectorAll('.empty .primary')).toHaveLength(1);
+    expect(text('h1')).toBe('Ar');
+    expect(el.querySelector('.head .power')).toBeNull();
     button('Usar Outro Token')!.click();
     await tick();
     expect(el.querySelector('#climate-token')).not.toBeNull();
@@ -330,7 +393,8 @@ describe('ClimatePage', () => {
   it('explains a unit without connection and reads it again on request', async () => {
     await open([makeUnit('Sala', { online: false })]);
     expect(el.querySelector('app-climate-dial')).toBeNull();
-    expect(text('.offline')).toContain('Este ar está sem conexão.');
+    expect(text('.empty h2')).toBe('Ar sem Conexão');
+    expect(button('Desligar Sala')!.disabled).toBe(true);
     button('Tentar de Novo')!.click();
     http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Sala')] });
     await tick();

@@ -9,55 +9,69 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ClockService } from '../../core/time/clock.service';
+import { PressFx } from '../../shared/ui/press-fx';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
+import { SlideSwitch } from '../../shared/ui/slide-switch';
+import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
-import { ClimateCards } from './climate-cards';
 import { ClimateConnect } from './climate-connect';
 import { ClimateDial } from './climate-dial';
+import { ClimateHoldKey } from './climate-hold-key';
 import { ClimateIcon } from './climate-icon';
-import { MODES, WINDS } from './climate-labels';
+import { MODES, WINDS, phaseOf, stateLabel } from './climate-labels';
 import { ClimateOffSheet } from './climate-off-sheet';
 import { ClimateStore } from './climate-store';
-import { fitTarget, limitsOf, nudgedTarget, offAt, type ClimateUnit } from './climate-types';
+import { ClimateSwitchSheet } from './climate-switch-sheet';
+import { limitsOf, nudgedTarget, offAt, type ClimateUnit } from './climate-types';
 
 const isOn = ({ online, state }: ClimateUnit) => online && state.power;
 
-const toneOf = (unit: ClimateUnit) =>
-  isOn(unit) && unit.state.mode ? `var(--climate-${unit.state.mode})` : 'var(--a-ink3)';
+/** Up to how many letters a name fits in one line of the header, whole and a little smaller; the same as in the TV. */
+const SHORT_NAME = 6;
+const MEDIUM_NAME = 12;
 
-/** How full the arc of a unit is; empty without degrees to show. */
-function fractionOf(unit: ClimateUnit): number {
-  const { state } = unit;
-  const limits = limitsOf(unit);
-  if (state.target === null || (state.power && state.mode === 'fan')) return 0;
-  if (!limits || limits.max <= limits.min) return 0;
-  return Math.min(1, Math.max(0, (state.target - limits.min) / (limits.max - limits.min)));
+/** What the page says in the place of the control. */
+interface Blank {
+  readonly title: string;
+  readonly text: string;
+  readonly alert?: boolean;
 }
 
 /**
- * "Ar": the units of the home on a row of cards and, below it, the dial, the modes and the wind of the one in the middle.
- * The state is read when the screen opens and when it comes back to the front, and every command answers with it.
+ * "Ar": one unit of the home at a time, in the shape of the TV and PC remotes. The name in the header changes the unit; the
+ * ring, the pill, the modes and the wind are its control. The state is read when the screen opens and when it comes back to
+ * the front, and every command answers with it.
  */
 @Component({
   selector: 'app-climate-page',
   imports: [
-    ClimateCards,
     ClimateConnect,
     ClimateDial,
+    ClimateHoldKey,
     ClimateIcon,
     ClimateOffSheet,
+    ClimateSwitchSheet,
     LoadingFrame,
+    PressFx,
+    RouterLink,
     Skeleton,
+    SlideSwitch,
+    StatusDot,
     TvIcon,
   ],
   providers: [ClimateStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate.page.html',
-  styleUrl: './climate.page.css',
+  styleUrls: [
+    '../../shared/ui/remote-header.css',
+    '../../shared/ui/slide-switch.css',
+    './climate.page.css',
+    './climate-keys.css',
+  ],
 })
 export class ClimatePage {
   protected readonly store = inject(ClimateStore);
@@ -69,11 +83,16 @@ export class ClimatePage {
     this.store.units();
     return Math.max(this.clock.now().getTime(), Date.now());
   });
-  /** Where the row of cards is: between two units while it slides. */
-  protected readonly position = signal(0);
-  protected readonly unit = computed<ClimateUnit | undefined>(
-    () => this.store.units()[Math.round(this.inside())],
-  );
+  /** The id of the unit picked in the sheet; until then, and when it is gone, the first one is on the page. */
+  protected readonly chosen = signal<string | null>(null);
+  protected readonly unit = computed<ClimateUnit | undefined>(() => {
+    const units = this.store.units();
+    return units.find(({ id }) => id === this.chosen()) ?? units[0];
+  });
+  protected readonly several = computed(() => !this.connecting() && this.store.units().length > 1);
+  protected readonly switching = signal(false);
+  protected readonly phaseOf = phaseOf;
+  protected readonly stateLabel = stateLabel;
   /** "Usar Outro Token" was touched; a new reading closes it. */
   protected readonly otherToken = linkedSignal({
     source: () => this.store.units(),
@@ -82,12 +101,30 @@ export class ClimatePage {
   protected readonly connecting = computed(
     () => this.otherToken() || ['none', 'refused'].includes(this.store.connection() ?? ''),
   );
-  /** The unit of the open sheet, by its id. */
+  /** The unit the header speaks of: none while the account is not connected. */
+  protected readonly shown = computed(() => (this.connecting() ? undefined : this.unit()));
+  protected readonly name = computed(
+    () => this.shown()?.name ?? $localize`:@@module.climate.title:Ar`,
+  );
+  protected readonly nameSize = computed(() => {
+    const letters = this.name().length;
+    if (letters <= SHORT_NAME) return 'short';
+    return letters <= MEDIUM_NAME ? 'medium' : 'long';
+  });
+  protected readonly switchLabel = computed(
+    () => $localize`:@@climate.header.switch:${this.name()}:name:, trocar de ar`,
+  );
+  /** The unit of the sheet that turns it off, by its id. */
   protected readonly offSheet = signal<string | null>(null);
   protected readonly turningOff = computed(() =>
     this.store.units().find(({ id }) => id === this.offSheet()),
   );
 
+  /** The two halves of the pill, from the top. */
+  protected readonly steps = [
+    { icon: 'plus', by: 1, label: $localize`:@@climate.more:Mais um grau` },
+    { icon: 'minus', by: -1, label: $localize`:@@climate.less:Menos um grau` },
+  ] as const;
   /** The present mode has degrees to change. */
   protected readonly hasDegrees = computed(() => {
     const unit = this.unit();
@@ -99,39 +136,14 @@ export class ClimatePage {
   protected readonly winds = computed(() =>
     WINDS.filter(({ id }) => this.unit()?.can.fan.includes(id)),
   );
+  protected readonly wind = computed(() =>
+    this.winds().findIndex(({ id }) => id === this.unit()?.state.fan),
+  );
   protected readonly powerLabel = computed(() => {
     const unit = this.unit();
     return unit?.state.power
       ? $localize`:@@climate.power.off:Desligar ${unit.name}:name:`
       : $localize`:@@climate.power.on:Ligar ${unit?.name}:name:`;
-  });
-
-  /** The two units around the position and how far it is from the first to the second. */
-  private readonly between = computed(() => {
-    const units = this.store.units();
-    const from = Math.floor(this.inside());
-    return { a: units[from], b: units[from + 1] ?? units[from], part: this.inside() - from };
-  });
-  protected readonly blend = computed(() => {
-    const { a, b, part } = this.between();
-    const mix = (from: number, to: number) => from + (to - from) * part;
-    const [from, to] = [a.state.target, b.state.target];
-    const near = part < 0.5 ? a : b;
-    const limits = limitsOf(near);
-    // Without limits there is no scale to blend on: the number is the one of the unit, or the air of its room.
-    const own = near.state.target ?? (limits ? null : near.state.current);
-    return {
-      value: !limits || from === null || to === null ? own : fitTarget(mix(from, to), limits),
-      fraction: mix(fractionOf(a), fractionOf(b)),
-    };
-  });
-  protected readonly tone = computed(() => {
-    const { a, b, part } = this.between();
-    if (!a) return null;
-    const [from, to] = [toneOf(a), toneOf(b)];
-    return part === 0 || from === to
-      ? from
-      : `color-mix(in srgb, ${to} ${Math.round(part * 100)}%, ${from})`;
   });
 
   protected readonly timeLeft = computed(() => {
@@ -155,6 +167,40 @@ export class ClimatePage {
   protected readonly failure = computed(() => {
     const note = this.store.note();
     return note?.kind === 'failed' ? note.text : null;
+  });
+  private readonly busy = $localize`:@@climate.busy:A marca recebeu pedidos demais. Espere alguns minutos e tente de novo.`;
+  protected readonly notice = computed(() => {
+    const failure = this.failure();
+    if (failure) return { text: failure, warn: false };
+    return this.store.connection() === 'busy' ? { text: this.busy, warn: true } : null;
+  });
+  protected readonly waiting = computed(() => this.store.connection() === null && !this.failure());
+  /** Why there is no control to show, or `null` with one. */
+  protected readonly blank = computed<Blank | null>(() => {
+    const unit = this.unit();
+    if (unit?.online) return null;
+    if (unit)
+      return {
+        title: $localize`:@@climate.offline.title:Ar sem Conexão`,
+        text: $localize`:@@climate.offline:Veja se ele está na tomada e se o Wi-Fi da casa funciona.`,
+      };
+    const failure = this.failure();
+    if (failure)
+      return {
+        title: $localize`:@@climate.unread.title:Ar Indisponível`,
+        text: failure,
+        alert: true,
+      };
+    if (this.store.connection() === 'busy')
+      return {
+        title: $localize`:@@climate.busy.title:Pedidos Demais`,
+        text: this.busy,
+        alert: true,
+      };
+    return {
+      title: $localize`:@@climate.none.title:Nenhum Ar Encontrado`,
+      text: $localize`:@@climate.none:Só aparece o ar que tem Wi-Fi e já está no aplicativo da marca.`,
+    };
   });
 
   constructor() {
@@ -191,10 +237,5 @@ export class ClimatePage {
   protected power(unit: ClimateUnit): void {
     if (unit.state.power) this.offSheet.set(unit.id);
     else void this.store.change(unit.id, { power: true });
-  }
-
-  /** The position kept inside the row, which may have lost a unit since. */
-  private inside(): number {
-    return Math.min(Math.max(0, this.position()), Math.max(0, this.store.units().length - 1));
   }
 }

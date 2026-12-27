@@ -1,5 +1,6 @@
 import { ApiProblem, isPermissionDenied, problemOf } from '../../core/auth/api-problem';
 import { describeWait } from '../../core/auth/countdown';
+import type { TvPhase } from '../../shared/ui/status-phase';
 import type { ClimateFan, ClimateMode, ClimateUnit } from './climate-types';
 
 /** The modes in the order of the screen. */
@@ -27,11 +28,17 @@ export const WINDS: readonly {
   { id: 'high', label: '3', name: $localize`:@@climate.wind.high-name:Vento 3` },
 ];
 
-/** The line under the name of a unit: what it does now. Empty when it is on and does not tell its mode. */
+/** What a unit does now, in a word. Empty when it is on and does not tell its mode. */
 export function stateLabel({ online, state }: ClimateUnit): string {
   if (!online) return $localize`:@@climate.state.offline:Sem conexão`;
   if (!state.power) return $localize`:@@climate.state.off:Desligado`;
   return MODES.find(({ id }) => id === state.mode)?.label ?? '';
+}
+
+/** The state dot of a unit. */
+export function phaseOf({ online, state }: ClimateUnit): TvPhase {
+  if (!online) return 'offline';
+  return state.power ? 'connected' : 'sleeping';
 }
 
 const DEGREES = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
