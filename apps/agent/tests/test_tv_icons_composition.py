@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from uniover_agent.adapters.fakes import FakeTvAdb, FakeTvRemote
-from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_icons as tv_module
 from uniover_agent.config import Settings
 from uniover_agent.core import AppEntry, AppIconPublisher, Command, ResultStatus
 from uniover_agent.core.domain import TvState
