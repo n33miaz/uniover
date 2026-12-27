@@ -39,7 +39,6 @@ from uniover_agent.adapters.power_id_file import PowerIdFile
 from uniover_agent.adapters.run_state import RunState
 from uniover_agent.adapters.self_care_checks import ConnectionWatch
 from uniover_agent.adapters.single_instance import (
-    EXIT_ALREADY_RUNNING,
     acquire,
     acquire_slug,
 )
@@ -97,18 +96,14 @@ from uniover_agent.composition.connection_handover import (
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.connection_jobs import background_jobs
 from uniover_agent.composition.connection_shared_state import SharedStateOpener
+from uniover_agent.composition.connection_stop import _exit_code, _stop_reason_text
 from uniover_agent.composition.connection_supervise import supervise
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pairing import StoreFactory
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.composition.system import (
     _NOT_PAIRED,
-    EXIT_CREDENTIAL_REJECTED,
-    EXIT_DUPLICATE_AGENT,
-    EXIT_HANDOVER_UNSUPPORTED,
     EXIT_NOT_PAIRED,
-    EXIT_OK,
-    EXIT_TV_MOVED,
     agent_version,
     build_version,
     describe_os,
@@ -156,7 +151,6 @@ from uniover_agent.core.api_features import (
 from uniover_agent.core.connection import (
     STOP_DUPLICATE,
     STOP_HANDOVER,
-    STOP_HANDOVER_UNSUPPORTED,
 )
 from uniover_agent.core.diagnostics import (
     DIAGNOSTICS_CAPABILITY,
@@ -191,6 +185,7 @@ __all__ = [
     "HANDOVER_PROBE_SECONDS",
     "HANDOVER_TAKEOVER_SECONDS_ENV",
     "_power_outcome_notices",
+    "_stop_reason_text",
     "build_handler",
     "lane_detached_types",
     "supervise",
@@ -428,17 +423,6 @@ def _acquire_all(agent_id: str) -> bool:
     return acquire() and acquire_slug(agent_id)
 
 
-def _stop_reason_text(moved: bool, reason: str | None) -> str:
-    """O motivo de parar que fica no rastro da execução (`run-state.json`)."""
-    if moved:
-        return "tv_mudou_de_endereco"
-    return {
-        STOP_HANDOVER: "handover",
-        STOP_DUPLICATE: "agente_duplicado",
-        STOP_HANDOVER_UNSUPPORTED: "passagem_sem_rota",
-    }.get(reason or "", "credencial_recusada")
-
-
 # Os prazos e a consulta à API são lidos aqui, a cada chamada, e entregues a `connection_handover`.
 def _handover_budget() -> float:
     return handover_budget(HANDOVER_CONFIRM_SECONDS)
@@ -591,28 +575,6 @@ async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
     if owner.is_set():
         # Quem nunca chegou a ser a dona (a passagem não completou) não escreve no rastro dela.
         run_state.end(stopped_because)
-
-
-def _exit_code(supervisor: ConnectionSupervisor, *, timed_out: bool, moved: bool) -> int:
-    """O código de saída de `_serve`, pelo motivo da parada."""
-    if timed_out:
-        return EXIT_ALREADY_RUNNING
-    if supervisor.stop_reason == STOP_HANDOVER_UNSUPPORTED:
-        # A API trocou de instância no meio e a nova não tem a rota da candidata: nada foi aberto.
-        return EXIT_HANDOVER_UNSUPPORTED
-    if moved:
-        return EXIT_TV_MOVED
-    if supervisor.stop_reason == STOP_HANDOVER:
-        _log.info("uma versão nova assumiu a conexão; saí de forma ordenada")
-        return EXIT_OK
-    if supervisor.stop_reason == STOP_DUPLICATE:
-        return EXIT_DUPLICATE_AGENT
-    # `run` só devolve quando a credencial foi recusada; o token continua no cofre.
-    print(
-        "Token revogado ou inválido. Rode `uniover-agent pair` para parear de novo.",
-        file=sys.stderr,
-    )
-    return EXIT_CREDENTIAL_REJECTED
 
 
 async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
