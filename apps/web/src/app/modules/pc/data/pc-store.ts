@@ -13,6 +13,7 @@ import type { PcPowerSchedule } from './pc-power-schedule';
 import { PcSharing } from './pc-sharing';
 import { PcStoreButton } from './pc-store-button';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
+import { PcStoreHeartbeat } from './pc-store-heartbeat';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
 import { PcStoreNotices } from './pc-store-notices';
 import { PcStorePointer } from './pc-store-pointer';
@@ -52,6 +53,7 @@ import {
 
 export { DOWN_TIMEOUT_MS } from './pc-store-button';
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
+export { HOLD_HEARTBEAT_MS } from './pc-store-heartbeat';
 export { INPUT_TIMEOUT_MS } from './pc-store-input';
 export { ABANDONED_NOTICE_MS, APPROVAL_ECHO_MS } from './pc-store-notices';
 export { MAX_PENDING_ZOOM_STEPS, MOVE_SETTLE_MS } from './pc-store-pointer';
@@ -59,13 +61,6 @@ export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
 export const PC_POLL_MS = 15_000;
-
-/**
- * De quanto em quanto tempo, com o botão apertado, vai um movimento zerado. O agente solta sozinho um botão que ficou
- * apertado sem nenhum comando do PC por 30 s (a rede caiu, o aparelho travou); um arrasto longo e parado não pode contar
- * como abandono.
- */
-export const HOLD_HEARTBEAT_MS = 10_000;
 
 /** O `UP` normal espera os movimentos em voo por até isto; passou, solta mesmo assim (botão preso é pior que um passo curto). */
 export const UP_DRAIN_MS = 1_500;
@@ -143,19 +138,22 @@ export class PcStore {
   });
   /** Cada aperto tem o seu número: um `DOWN` atrasado só pede mais um `UP` se ainda é o último. */
   private downEpoch = 0;
-  /** Depois de sair da tela ou esconder a página o sinal de vida não volta (só a próxima visita o liga). */
-  private heartbeatAllowed = true;
   /** Um `DOWN` foi pedido e o `UP` ainda não foi confirmado: o botão pode estar apertado no PC. */
   private maybeHeld = false;
   /** Há um `DOWN` ou um `UP` a caminho (barra o segundo toque do "Arrastar"). */
   private dragBusy = false;
   /** O `DOWN` ainda está saindo (do início da espera pelo movimento até a resposta). */
   private starting = false;
-  private heartbeat: number | null = null;
   /** Pediram para soltar enquanto o `DOWN` saía: assim que ele termina, o `UP` segue. */
   private releaseWanted = false;
   /** A página foi escondida nesse meio tempo: o `UP` que segue o `DOWN` leva `keepalive`. */
   private releaseKeepalive = false;
+
+  /** When the zero movement that keeps what is held on the PC goes out. */
+  private readonly heartbeat = new PcStoreHeartbeat({
+    holding: () => this.holding(),
+    beat: () => void this.beat(),
+  });
 
   /** A última falha de um comando ou movimento (ver `PcStoreNotices.notice`). */
   readonly notice = this.notices.notice;
@@ -168,12 +166,12 @@ export class PcStore {
     account: () => this.account,
     syncAccount: () => this.syncAccount(),
     assertAccount: (owner) => this.assertAccount(owner),
-    attended: () => this.heartbeatAllowed,
+    attended: () => this.heartbeat.attended,
     run: (call) => this.notices.run(call),
     queueInput: (call) => this.input.queue(call),
     drainInput: () => raceTimeout(this.input.tail.then(ignore, ignore), UP_DRAIN_MS),
     lateRelease: (up) => this.lateRelease(up),
-    changed: () => this.syncHeartbeat(),
+    changed: () => this.heartbeat.sync(),
   });
   /**
    * Os modificadores que a tela segurou (`holdKey`) e ainda não soltou, ou que podem estar apertados no PC (o `DOWN` pode ter
@@ -278,9 +276,8 @@ export class PcStore {
   watch(destroy?: DestroyRef): () => void {
     this.watching = true;
     void this.reread();
-    this.heartbeatAllowed = true;
     // O botão continua apertado de uma visita anterior (o soltar não passou): o sinal de vida volta com a tela.
-    if (this.holding()) this.startHeartbeat();
+    this.heartbeat.resume();
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') void this.reread();
     }, PC_POLL_MS);
@@ -294,10 +291,7 @@ export class PcStore {
     const onPageHide = (event: Event) =>
       this.releaseOnHide((event as PageTransitionEvent).persisted === false);
     // O botão continua apertado (o soltar ao esconder não passou): o sinal de vida volta.
-    const resumeHeartbeat = () => {
-      this.heartbeatAllowed = true;
-      if (this.holding()) this.startHeartbeat();
-    };
+    const resumeHeartbeat = () => this.heartbeat.resume();
     const onVisible = () => {
       if (document.visibilityState === 'visible') resumeHeartbeat();
       else onHide();
@@ -330,8 +324,7 @@ export class PcStore {
       // O canal fecha primeiro (o agente solta o que o PC segurava) e o `UP` que segue vai pela nuvem.
       this.direct.stop();
       this.endGesture();
-      this.heartbeatAllowed = false;
-      this.stopHeartbeat();
+      this.heartbeat.suspend();
       void this.release({ persistent: true });
       void this.releaseHeldKeys({ persistent: true });
     };
@@ -757,7 +750,7 @@ export class PcStore {
   /** Marca o botão como apertado (ou solto) na tela e liga (ou desliga) o sinal de vida que o mantém. */
   private setDragging(value: boolean): void {
     this.dragging.set(value);
-    this.syncHeartbeat();
+    this.heartbeat.sync();
   }
 
   /** O botão do mouse apertado ou um modificador segurado: o que o sinal de vida mantém. */
@@ -765,25 +758,9 @@ export class PcStore {
     return this.dragging() || this.heldKeys().length > 0;
   }
 
-  private syncHeartbeat(): void {
-    if (this.holding()) this.startHeartbeat();
-    else this.stopHeartbeat();
-  }
-
-  private startHeartbeat(): void {
-    if (this.heartbeat !== null || !this.heartbeatAllowed) return;
-    this.heartbeat = window.setInterval(() => void this.beat(), HOLD_HEARTBEAT_MS);
-  }
-
-  private stopHeartbeat(): void {
-    if (this.heartbeat === null) return;
-    window.clearInterval(this.heartbeat);
-    this.heartbeat = null;
-  }
-
   /** Movimento zerado: não mexe o ponteiro, só mostra ao agente que o botão apertado é de propósito. */
   private async beat(): Promise<void> {
-    if (!this.heartbeatAllowed || !this.holding() || this.pointer.busy) return;
+    if (this.pointer.busy) return;
     // O botão apertado é de uma conta; o sinal de vida de outra sessão iria para o PC errado.
     if (this.choice.scope() !== this.account) return;
     try {
@@ -812,8 +789,7 @@ export class PcStore {
    */
   private releaseOnHide(dying: boolean): void {
     this.syncAccount();
-    this.heartbeatAllowed = false;
-    this.stopHeartbeat();
+    this.heartbeat.suspend();
     this.keys.releaseOnHide();
     if (this.starting) {
       // O `DOWN` ainda está saindo: um `UP` agora poderia passar na frente dele. O `UP` (com `keepalive`) é o próximo da
