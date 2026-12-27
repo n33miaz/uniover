@@ -17,13 +17,7 @@ import { TvPresence } from './tv-presence';
 import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
-import {
-  TEXT_UNCONFIRMED_CODE,
-  TvFailure,
-  describeFailure,
-  forbiddenMessage,
-  isExpiredInput,
-} from './tv-errors';
+import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
@@ -35,6 +29,15 @@ import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvStoreShortcuts } from './tv-store-shortcuts';
 import { TvStoreStatus } from './tv-store-status';
+import {
+  STREAM_EVENTS,
+  TvLastCleanup,
+  TvLink,
+  TvStreamStatus,
+  forbidden,
+  isValidTvText,
+  parse,
+} from './tv-store-values';
 import { TvStoreWatchdog } from './tv-store-watchdog';
 import { TvTransport } from './transport/tv-transport';
 import {
@@ -61,40 +64,13 @@ export {
 export { QUIET_SHORTCUTS_REFRESH_MS } from './tv-store-shortcuts';
 export { type TvStatus, appOnlyText, tvOffText } from './tv-store-status';
 export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
-
-export type TvLink = 'ok' | 'waking' | 'offline';
-export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
-
-/** Resultado mais recente recebido nesta tela; o relatório completo permanece na API para consultas posteriores. */
-export interface TvLastCleanup {
-  readonly at: Date;
-  readonly freedMb: number | null;
-  readonly result: 'completed' | 'skipped';
-  readonly reason: string | null;
-}
-
-/** Limite do texto digitado, o mesmo da API (caracteres Unicode, não unidades UTF-16). */
-export const TV_TEXT_MAX = 200;
-
-const STREAM_EVENTS = [
-  TV_STREAM_EVENTS.state,
-  TV_STREAM_EVENTS.shortcuts,
-  TV_STREAM_EVENTS.watchdog,
-  // O `StreamService` liga um ouvinte para cada nome pedido: "open" e "error" chegam como eventos e dão o
-  // "reconectando" sem o core precisar expor o estado da conexão.
-  'open',
-  'error',
-];
-
-/**
- * Texto digitado válido para a API: 0 a 200 caracteres, sem quebra de linha nem outros caracteres de controle. O vazio
- * é válido: significa "apague o que o agente digitou", e é como o campo da TV esvazia quando se apaga o texto.
- */
-export function isValidTvText(text: string): boolean {
-  if ([...text].length > TV_TEXT_MAX) return false;
-  // eslint-disable-next-line no-control-regex
-  return !/[\u0000-\u001f\u007f-\u009f]/.test(text);
-}
+export {
+  TV_TEXT_MAX,
+  isValidTvText,
+  type TvLastCleanup,
+  type TvLink,
+  type TvStreamStatus,
+} from './tv-store-values';
 
 /**
  * Estado da tela da TV (signals). Um só para as três abas; a tela chama `start` ao nascer (abre o fluxo SSE, busca o
@@ -1322,23 +1298,5 @@ export class TvStore {
   private disarmWake(): void {
     clearInterval(this.wakeTimer);
     this.wakeTimer = undefined;
-  }
-}
-
-/** A conta não tem a permissão do comando (a tela não o oferece; isto cobre a troca de permissões com a tela aberta). */
-function forbidden(): TvFailure {
-  return {
-    kind: 'forbidden',
-    message: forbiddenMessage(),
-    retryAfterSeconds: null,
-    help: 'forbidden',
-  };
-}
-
-function parse(data: string): unknown {
-  try {
-    return JSON.parse(data);
-  } catch {
-    return null;
   }
 }
