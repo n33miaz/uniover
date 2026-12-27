@@ -113,13 +113,23 @@ def ambiguous_ids(tvs: Iterable[DiscoveredTv]) -> frozenset[str]:
     )
 
 
-def is_controlled(tv: DiscoveredTv, host: str | None, known: TvKnown) -> bool:
-    """É a TV que este agente já controla? Pelo identificador gravado, o MAC ou o endereço."""
+def _answers_as(tv: DiscoveredTv, known: TvKnown) -> bool:
     if known.hint and same_tv(tv, known.hint):
         return True
-    if known.mac and tv.mac is not None and normalize_mac(tv.mac) == normalize_mac(known.mac):
-        return True
-    return host is not None and tv.host == host
+    return bool(known.mac and tv.mac and normalize_mac(tv.mac) == normalize_mac(known.mac))
+
+
+def controlled_hosts(tvs: Iterable[DiscoveredTv], host: str | None, known: TvKnown) -> set[str]:
+    """Os endereços da TV que este agente já controla: pelo identificador, o MAC ou o endereço.
+
+    Quando mais de um endereço responde com o identificador ou o MAC gravado, só vale o do
+    endereço configurado; sem ele entre eles, nenhum.
+    """
+    found = list(tvs)
+    claimants = {tv.host for tv in found if _answers_as(tv, known)}
+    if len(claimants) > 1:
+        return {address for address in claimants if address == host}
+    return claimants | {tv.host for tv in found if tv.host == host}
 
 
 def private_subnets(targets: list[tuple[str, int]]) -> str:
@@ -169,13 +179,14 @@ async def _search(
     tvs = await search()
     unclear = ambiguous_ids(tvs)
     search.shown = {tv_id: tv.host for tv in tvs if (tv_id := opaque_id(tv)) not in unclear}
+    mine = controlled_hosts(tvs, host, known)
     # A TV declares its name as free text: one that cannot be encoded would lose the whole list.
     found = [
         FoundTv(
             opaque_id(tv),
             tv.kind,
             clean_name(tv.name, fallback="") or None,
-            is_controlled(tv, host, known),
+            tv.host in mine,
         )
         for tv in tvs
     ]
@@ -249,14 +260,13 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
     switch = pending or PendingSwitch()
     turn = asyncio.Lock()
 
-    def driven(tv: DiscoveredTv) -> bool:
+    def driven(tv: DiscoveredTv, tvs: list[DiscoveredTv]) -> bool:
         if not switch.active:
-            return is_controlled(tv, host, known)
+            return tv.host in controlled_hosts(tvs, host, known)
         # Already switched and about to restart: the file, not this process, names the TV.
         saved = current_tv(config)
-        return is_controlled(
-            tv, saved.get("tv_host"), TvKnown(saved.get("tv_id_hint"), saved.get("tv_mac"))
-        )
+        slot = TvKnown(saved.get("tv_id_hint"), saved.get("tv_mac"))
+        return tv.host in controlled_hosts(tvs, saved.get("tv_host"), slot)
 
     async def select(tv_id: str) -> SelectOutcome:
         # Read before waiting: a search that ends meanwhile is not the list the choice was made on.
@@ -273,7 +283,7 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
         if chosen is None:
             _log.info("troca de TV pedida pelo app: a TV não está na rede")
             return "not_found"
-        if driven(chosen):
+        if driven(chosen, tvs):
             return "current"
         if chosen.host != shown_at:
             _log.warning("troca de TV pedida pelo app: a TV não está no endereço da última procura")

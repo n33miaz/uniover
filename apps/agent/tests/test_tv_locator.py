@@ -429,7 +429,7 @@ async def test_the_sweep_pauses_between_addresses() -> None:
     assert lan.probe_times[-1] >= 3.5
 
 
-async def test_the_sweep_stops_at_the_first_confirmed_tv() -> None:
+async def test_the_sweep_looks_at_every_address_before_adopting_a_tv() -> None:
     lan = world()
     lan.hosts = [f"192.168.0.{number}" for number in range(100, 200)]
     lan.open_hosts = {"192.168.0.101"}
@@ -437,7 +437,45 @@ async def test_the_sweep_stops_at_the_first_confirmed_tv() -> None:
     found = await lan.locator(concurrency=2).find("192.168.0.11")
     assert found is not None
     assert found.host == "192.168.0.101"
-    assert len(lan.probed) < 20  # não varreu o resto
+    assert len(lan.probed) == len(lan.hosts)
+
+
+@pytest.mark.parametrize("stage", ["arp", "ssdp", "mdns", "sweep"])
+async def test_two_tvs_that_match_are_not_guessed(
+    stage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    lan = world()
+    pair = ["192.168.0.14", "192.168.0.20"]
+    lan.hosts = list(pair)
+    lan.open_hosts = set(pair)
+    lan.identities = dict.fromkeys(pair, ME)
+    if stage == "arp":
+        lan.arp = {MAC: pair}
+    elif stage == "ssdp":
+        lan.ssdp = pair
+    elif stage == "mdns":
+        lan.mdns = pair
+
+    with caplog.at_level(logging.WARNING):
+        assert await lan.locator().find("192.168.0.11") is None
+    assert "mais de uma TV respondeu" in caplog.text
+    assert "192.168" not in caplog.text
+    # A later stage that sees only one of them must not settle the doubt.
+    assert stage == "sweep" or lan.stages().count("identify") == 2
+
+
+async def test_the_certificate_settles_which_of_two_matching_tvs_is_ours() -> None:
+    lan = world()
+    lan.ssdp = ["192.168.0.14", "192.168.0.20"]
+    lan.open_hosts = set(lan.ssdp)
+    lan.identities = dict.fromkeys(lan.ssdp, ME)
+
+    async def authenticate(host: str) -> bool:
+        return host == "192.168.0.20"
+
+    found = await lan.locator(authenticate=authenticate).find("192.168.0.11")
+    assert found is not None
+    assert (found.host, found.via) == ("192.168.0.20", "ssdp")
 
 
 async def test_open_ports_of_other_devices_do_not_end_the_sweep() -> None:

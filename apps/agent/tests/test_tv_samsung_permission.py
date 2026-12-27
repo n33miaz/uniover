@@ -15,7 +15,7 @@ from samsungtvws import exceptions as samsung_exceptions
 from uniover_agent.adapters import tv_samsung
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
-from uniover_agent.adapters.tv_nearby import build_finder, is_controlled, opaque_id
+from uniover_agent.adapters.tv_nearby import build_finder, controlled_hosts, opaque_id
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
     SamsungAwaitingPermission,
@@ -596,10 +596,10 @@ def test_the_opaque_id_never_carries_the_address_or_mac() -> None:
 
 def test_the_tv_the_agent_already_controls_is_marked() -> None:
     tv = DiscoveredTv("192.168.0.50", "samsung", ("duid-1", "AA:BB:CC:DD:EE:FF"), "Sala")
-    assert is_controlled(tv, None, TvKnown("duid-1", None))
-    assert is_controlled(tv, None, TvKnown(None, "aa-bb-cc-dd-ee-ff"))
-    assert is_controlled(tv, "192.168.0.50", TvKnown())
-    assert not is_controlled(tv, "192.168.0.99", TvKnown("outro", "11:22:33:44:55:66"))
+    assert controlled_hosts([tv], None, TvKnown("duid-1", None))
+    assert controlled_hosts([tv], None, TvKnown(None, "aa-bb-cc-dd-ee-ff"))
+    assert controlled_hosts([tv], "192.168.0.50", TvKnown())
+    assert not controlled_hosts([tv], "192.168.0.99", TvKnown("outro", "11:22:33:44:55:66"))
 
 
 async def test_the_finder_lists_only_what_the_scan_found(monkeypatch: pytest.MonkeyPatch) -> None:

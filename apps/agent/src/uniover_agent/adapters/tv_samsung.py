@@ -919,7 +919,8 @@ class SamsungTvDriver:
     async def _rest_client(self) -> httpx.AsyncClient:
         if self._rest_transport is not None:
             return httpx.AsyncClient(transport=self._rest_transport)
-        return httpx.AsyncClient(verify=await ssl_contexts.verified())
+        # Rede local: um proxy configurado no PC não chega à TV.
+        return httpx.AsyncClient(verify=await ssl_contexts.verified(), trust_env=False)
 
     def _application_url(self, app_id: str) -> str:
         app = quote(app_id, safe="")
