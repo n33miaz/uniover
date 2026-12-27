@@ -12,7 +12,6 @@ import { normalizeItems } from '../../domain/routines/supersets';
 import { validateRoutine } from '../../domain/routines/validate-routine';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
-import { commitAndQueue } from '../sync/unsent-writes';
 import { withTabLock } from '../tab-lock';
 import { TRAINING_DB } from '../training-db';
 import {
@@ -20,11 +19,11 @@ import {
   type RoutineTemplate,
   resolveRoutine,
   toRoutineTemplates,
-  toUpsertBody,
 } from './routine';
-import { PROGRAM_PATH, RoutineApi, routinePath } from './routine-api';
-import { ACTIVE_PROGRAM_ID, type LocalProgram, resolveProgram, toProgramBody } from './program';
+import { RoutineApi } from './routine-api';
+import { ACTIVE_PROGRAM_ID, type LocalProgram, resolveProgram } from './program';
 import { contentKey, dayKey, repeatedCopies } from './program-duplicates';
+import { commitRoutineWrites, type CommitTarget, type PendingWrite } from './routine-commit';
 
 /** Modelos de origem que viram rascunhos: não entram na sequência até a pessoa revisar e ativar. */
 export const HISTORICAL_REJECTED_TEMPLATE_ID = 'historical-ab';
@@ -92,18 +91,6 @@ export type TemplateResult =
   | { readonly status: 'templates-unavailable' }
   | { readonly status: 'storage-full' };
 
-interface PendingWrite {
-  readonly written: LocalRoutine;
-  readonly previous: LocalRoutine | undefined;
-  readonly deleted: boolean;
-}
-
-/** A escolha do programa que vai junto das fichas, com o que havia antes (para desfazer). */
-interface ProgramWrite {
-  readonly written: LocalProgram;
-  readonly previous: LocalProgram | undefined;
-}
-
 /** Chave, na tabela `meta`, da cópia dos modelos prontos (os modelos não mudam, e assim valem sem rede). */
 const TEMPLATES_KEY = 'routineTemplates';
 /** Bloqueio entre abas da escolha do programa (o nome leva o do banco da conta: cada conta tem o seu). */
@@ -128,6 +115,12 @@ export class RoutineRepository {
 
   /** Sobe a cada gravação neste aparelho; quem mostra a lista relê quando muda. */
   readonly revision = this._revision.asReadonly();
+
+  private readonly target: CommitTarget = {
+    db: this.db,
+    queue: this.queue,
+    changed: () => this.touch(),
+  };
 
   /** As rotinas vivas e ativas, na ordem da sequência. */
   async list(): Promise<LocalRoutine[]> {
@@ -216,7 +209,7 @@ export class RoutineRepository {
       clientUpdatedAt: stamp,
       deletedAt: null,
     };
-    const saved = await this.commit([{ written, previous, deleted: false }]);
+    const saved = await commitRoutineWrites(this.target, [{ written, previous, deleted: false }]);
     return saved ? { status: 'saved', routine: written } : { status: 'storage-full' };
   }
 
@@ -232,7 +225,7 @@ export class RoutineRepository {
       clientUpdatedAt: stamp,
       deletedAt: stamp,
     };
-    const saved = await this.commit([{ written, previous, deleted: true }]);
+    const saved = await commitRoutineWrites(this.target, [{ written, previous, deleted: true }]);
     return saved ? { status: 'saved', routine: written } : { status: 'storage-full' };
   }
 
@@ -288,7 +281,7 @@ export class RoutineRepository {
     });
     if (built.writes.length === 0) return { status: 'no-exercises', missing: built.missing };
 
-    const saved = await this.commit(built.writes);
+    const saved = await commitRoutineWrites(this.target, built.writes);
     return saved
       ? {
           status: 'saved',
@@ -370,7 +363,8 @@ export class RoutineRepository {
       updatedAt: stamp,
       clientUpdatedAt: this.nextStamp(previousProgram?.clientUpdatedAt),
     };
-    const saved = await this.commit(
+    const saved = await commitRoutineWrites(
+      this.target,
       writes,
       { written: program, previous: previousProgram },
       // Na segunda passada não se confere de novo: as fichas existiam, e só somem se alguém as apagar nesse intervalo.
@@ -423,7 +417,8 @@ export class RoutineRepository {
       for (const { kept, copy } of repeated) {
         if (!originals.has(contentKey(copy)) || (await this.wasTrained(copy.id))) continue;
         const stamp = copy.clientUpdatedAt + 1;
-        await this.commit(
+        await commitRoutineWrites(
+          this.target,
           [
             {
               written: { ...copy, updatedAt: stamp, clientUpdatedAt: stamp, deletedAt: stamp },
@@ -543,7 +538,7 @@ export class RoutineRepository {
 
     const stamp = this.nextStamp(previous.clientUpdatedAt);
     const written: LocalRoutine = { ...previous, items, updatedAt: stamp, clientUpdatedAt: stamp };
-    const saved = await this.commit([{ written, previous, deleted: false }]);
+    const saved = await commitRoutineWrites(this.target, [{ written, previous, deleted: false }]);
     return saved ? { status: 'saved', routine: written } : { status: 'storage-full' };
   }
 
@@ -573,65 +568,6 @@ export class RoutineRepository {
   private async nextPosition(): Promise<number> {
     const alive = await this.listAll();
     return alive.length === 0 ? 0 : Math.max(...alive.map((row) => row.position)) + 1;
-  }
-
-  /**
-   * Grava no banco local e enfileira um `PUT` por rotina (e o do programa, quando a escrita escolhe um). As gravações
-   * locais entram numa transação só. `false` = a fila recusou por falta de espaço: o que já tinha entrado na fila é
-   * descartado e as gravações locais são desfeitas. (Se o envio já tiver levado uma das primeiras escritas ao
-   * servidor, o descarte não a alcança; o próximo puxar traz a rotina de volta, então nada se perde.)
-   *
-   * `precondition` (opcional) roda DENTRO da transação, antes de gravar: se devolve `false`, nada é gravado nem enfileirado
-   * e o resultado é `'refused'`. A transação do IndexedDB não roda junto com outra sobre as mesmas tabelas, nem vinda de
-   * outra aba, então a conferência e a gravação são uma coisa só.
-   */
-  private commit(writes: readonly PendingWrite[], program?: ProgramWrite): Promise<boolean>;
-  private commit(
-    writes: readonly PendingWrite[],
-    program: ProgramWrite | undefined,
-    precondition: (() => Promise<boolean>) | undefined,
-  ): Promise<boolean | 'refused'>;
-  private async commit(
-    writes: readonly PendingWrite[],
-    program?: ProgramWrite,
-    precondition?: () => Promise<boolean>,
-  ): Promise<boolean | 'refused'> {
-    const requests = writes.map((write) => ({
-      url: routinePath(write.written.id),
-      body: toUpsertBody(write.written, write.deleted) as unknown,
-    }));
-    if (program) requests.push({ url: PROGRAM_PATH, body: toProgramBody(program.written) });
-
-    return commitAndQueue<'refused'>(this.db, this.queue, {
-      // Os treinos entram porque uma `precondition` pode depender deles.
-      tables: [this.db.routines, this.db.program, this.db.sessions],
-      requests,
-      apply: async () => {
-        if (precondition && !(await precondition())) return 'refused';
-        await this.db.routines.bulkPut(writes.map((write) => write.written));
-        if (program) await this.db.program.put(program.written);
-        return undefined;
-      },
-      revert: () => this.undoLocal(writes, program),
-      changed: () => this.touch(),
-    });
-  }
-
-  /** Desfaz as gravações locais que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
-  private async undoLocal(writes: readonly PendingWrite[], program?: ProgramWrite): Promise<void> {
-    for (const { written, previous } of writes) {
-      const current = await this.db.routines.get(written.id);
-      if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
-      if (previous) await this.db.routines.put(previous);
-      else await this.db.routines.delete(written.id);
-    }
-    if (program) {
-      const current = await this.db.program.get(ACTIVE_PROGRAM_ID);
-      if (current?.clientUpdatedAt === program.written.clientUpdatedAt) {
-        if (program.previous) await this.db.program.put(program.previous);
-        else await this.db.program.delete(ACTIVE_PROGRAM_ID);
-      }
-    }
   }
 
   private touch(): void {
