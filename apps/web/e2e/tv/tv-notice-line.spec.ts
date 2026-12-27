@@ -97,7 +97,7 @@ const CASES: readonly {
 
 for (const width of [320, 360, 390]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`cada aviso cabe inteiro por cima do cabeçalho, sem mexer no controle (${width} px, ${scheme})`, async ({
+    test(`cada aviso cabe inteiro entre o cabeçalho e o controle, sem mexer nas teclas de baixo (${width} px, ${scheme})`, async ({
       page,
     }, info) => {
       await page.setViewportSize({ width, height: 664 });
@@ -106,11 +106,8 @@ for (const width of [320, 360, 390]) {
       const control = page.locator('app-tv-control');
       const quiet = (await control.boundingBox())!;
       const head = (await page.locator('.head').boundingBox())!;
-      const back = (await page.locator('.head .back').boundingBox())!;
-      const status = page.locator('.head app-status-indicator button').first();
-      // O ponto de estado abre o painel da conexão, e o botão do aviso por cima dele tomaria o toque. Só abaixo de 360 px,
-      // onde o texto não caberia, o aviso vai até o desligar.
-      const after = (await (width < 360 ? page.locator('.head .power') : status).boundingBox())!;
+      const keys = page.locator('app-tv-bottom-keys .keyboard');
+      const still = (await keys.boundingBox())!;
 
       for (const { label, button, raise } of CASES) {
         await raise(page);
@@ -127,14 +124,10 @@ for (const width of [320, 360, 390]) {
         expect(await cutOf(line(page).locator('.label')), label).toBeLessThanOrEqual(0);
 
         const box = (await line(page).boundingBox())!;
-        // Na altura do cabeçalho, entre o voltar e o ponto de estado, e sem tocar nos atalhos.
-        expect(box.y + box.height / 2, label).toBeCloseTo(head.y + head.height / 2, 0);
-        expect(box.y + box.height, label).toBeLessThanOrEqual(quiet.y);
-        expect(box.x, label).toBeGreaterThanOrEqual(back.x + back.width);
-        expect(box.x + box.width, label).toBeLessThanOrEqual(after.x);
-        expect(await control.boundingBox(), label).toEqual(quiet);
-
-        // O menu fica por baixo do aviso, mas o toque ainda é dele.
+        // Tem o lugar dele: não cobre o cabeçalho (o nome da TV, o desligar) nem os atalhos, e quem cede é o palco.
+        expect(box.y, label).toBeGreaterThanOrEqual(head.y + head.height);
+        expect(box.y + box.height, label).toBeLessThanOrEqual((await control.boundingBox())!.y);
+        expect(await keys.boundingBox(), label).toEqual(still);
         await page.getByRole('button', { name: 'Mais opções' }).click({ trial: true });
 
         const buttons = line(page).getByRole('button');

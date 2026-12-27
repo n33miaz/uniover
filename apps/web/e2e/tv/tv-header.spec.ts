@@ -1471,18 +1471,18 @@ test.describe('aviso passageiro', () => {
     await expect(label(page)).toHaveCount(0);
   });
 
-  test('fica por cima do cabeçalho e dá lugar, no mesmo elemento, ao aviso que pede uma ação', async ({
+  test('fica abaixo do cabeçalho e dá lugar, no mesmo elemento, ao aviso que pede uma ação', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openTv(page);
-    const ring = (await page.locator('.ring').boundingBox())!;
     await loseKeys(page);
+    const ring = (await page.locator('.ring').boundingBox())!;
     // Marca o elemento: se o aviso seguinte criasse outro, a marca sumiria.
     await line(page).evaluate((el) => (el.dataset['mark'] = 'first'));
     const head = (await page.locator('.head').boundingBox())!;
     const alone = (await line(page).boundingBox())!;
-    expect(alone.y + alone.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
+    expect(alone.y).toBeGreaterThanOrEqual(head.y + head.height);
 
     tv.state = { ...tv.state, agentOnline: false, connection: 'disconnected', volume: null };
     await emitSse(page, 'tv.state', tv.state);

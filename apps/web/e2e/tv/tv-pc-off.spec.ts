@@ -67,11 +67,11 @@ async function expectNoSeriousViolations(page: Page) {
   ).toEqual([]);
 }
 
-test('PC desligado: o aviso fica na altura do cabeçalho, e o controle não sai do lugar', async ({
+test('PC desligado: o aviso fica abaixo do cabeçalho, e as teclas de baixo não saem do lugar', async ({
   page,
 }, info) => {
   await openTv(page, HOT_STATE);
-  const before = (await control(page).boundingBox())!;
+  const before = (await key(page, 'Teclado').boundingBox())!;
   tv.state = PC_OFF;
   await emitSse(page, 'tv.state', PC_OFF);
   await expect(notice(page).locator('.label')).toHaveText('Falha ao Conectar');
@@ -79,9 +79,9 @@ test('PC desligado: o aviso fica na altura do cabeçalho, e o controle não sai 
   const head = (await page.locator('.head').boundingBox())!;
   const band = (await notice(page).boundingBox())!;
   const after = (await control(page).boundingBox())!;
-  expect(band.y + band.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
+  expect(band.y).toBeGreaterThanOrEqual(head.y + head.height);
   expect(band.y + band.height).toBeLessThanOrEqual(after.y);
-  expect(after).toEqual(before);
+  expect(await key(page, 'Teclado').boundingBox()).toEqual(before);
 
   await expect(control(page)).toHaveCSS('opacity', '0.62');
   await expect(control(page)).toHaveCSS('filter', 'grayscale(1)');

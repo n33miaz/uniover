@@ -103,28 +103,25 @@ for (const size of [
   { width: 360, height: 740 },
   { width: 412, height: 915 },
 ]) {
-  test(`no box moves when a notice comes and goes at ${size.width}x${size.height}`, async ({
+  test(`only the strip and the pad give room to a notice, and they come back, at ${size.width}x${size.height}`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
     await openTv(page);
     const notice = page.locator('.tv-notice.shown');
     const quiet = await boxes(page);
+    const row = await page.locator('.aux-row').boundingBox();
     await emitSse(page, 'tv.state', { ...HOT_STATE, wakeHints: ['replug'] });
     await expect(notice).toBeVisible();
-    expect(await boxes(page)).toEqual(quiet);
 
-    // It lies over the header, clear of the strip, of the way back and of the power key.
+    // It lies between the header and the strip, and the row under the pad stays.
     const line = (await notice.boundingBox())!;
     const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
     const head = await box('.head');
-    const back = await box('.head .back');
-    const power = await box('.head .power');
     const tile = (await page.locator('.shortcuts .shortcut').first().boundingBox())!;
-    expect(line.y).toBeLessThan(head.y + head.height);
+    expect(line.y).toBeGreaterThanOrEqual(head.y + head.height);
     expect(line.y + line.height).toBeLessThanOrEqual(tile.y);
-    expect(line.x).toBeGreaterThanOrEqual(back.x + back.width);
-    expect(line.x + line.width).toBeLessThanOrEqual(power.x);
+    expect(await page.locator('.aux-row').boundingBox()).toEqual(row);
 
     await emitSse(page, 'tv.state', HOT_STATE);
     await expect(notice).toHaveCount(0);
