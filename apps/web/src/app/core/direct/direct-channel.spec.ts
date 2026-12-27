@@ -6,6 +6,7 @@ import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import {
   DIRECT_BACKOFF_MS,
   DirectChannel,
+  DirectNotSent,
   DirectSignaling,
   PC_RTC_CAPABILITY,
   PC_RTC_FACTORY,
@@ -14,6 +15,7 @@ import {
   STALL_CONFIRMATIONS,
   STALL_LIMIT_MS as IMAGE_LIMIT_MS,
   STALL_MS,
+  type DirectAbsoluteTarget,
   type DirectOwner,
   type DirectScope,
 } from './direct-channel';
@@ -325,5 +327,51 @@ describe('LinkCloser with a bye on a slow path', () => {
     expect(close).toHaveBeenCalledTimes(1);
     closer.flush();
     expect(close).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('DirectChannel refusals and guards', () => {
+  it('sendPointer throws DirectNotSent without the pc scope', async () => {
+    const { channel } = await open(['tv']);
+    expect(() => channel.sendPointer(1, 0, 0, 0)).toThrow(DirectNotSent);
+  });
+
+  it('sendPointer throws DirectNotSent after the channel is closed', async () => {
+    const { channel } = await open(['pc']);
+    channel.stop('pc');
+    expect(() => channel.sendPointer(1, 0, 0, 0)).toThrow(DirectNotSent);
+  });
+
+  it('sendAbsolute throws DirectNotSent when the agent did not declare absolute touch', async () => {
+    const { channel } = await open(['pc']);
+    expect(() =>
+      channel.sendAbsolute({ m: 0, u: 0, v: 0, w: 0, h: 0 } as DirectAbsoluteTarget),
+    ).toThrow(DirectNotSent);
+  });
+
+  it('pc.tap carries the last absolute position', async () => {
+    const { channel, input } = await open(['pc']);
+    const settled = vi.fn();
+    const p = channel.command('pc.tap.v1', { x: 100, y: 200 });
+    p.then(settled, settled);
+    const cmd = input.all('cmd')[0];
+    expect(cmd['a']).toBe(0);
+    expect(cmd['p']).toBeDefined();
+    p.catch(() => undefined);
+  });
+
+  it('pcSessionId is null when the channel has no pc scope', async () => {
+    const { channel } = await open(['tv']);
+    expect(channel.pcSessionId()).toBeNull();
+  });
+
+  it('retryNow does nothing when there is no pc owner', async () => {
+    const { channel, signaling, connections } = await open(['tv']);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveLength(1);
+    channel.retryNow();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveLength(1);
   });
 });
