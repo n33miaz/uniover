@@ -20,7 +20,10 @@ from uniover_agent.adapters.power_countdown_file import (
     POWER_COUNTDOWN_FILE,
     PowerCountdownFile,
 )
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES, declarable_capabilities
+from uniover_agent.composition.connection_capabilities import (
+    API_LISTED_CAPABILITIES,
+    declarable_capabilities,
+)
 from uniover_agent.composition.pc import build_pc
 from uniover_agent.config import Settings
 from uniover_agent.contracts.registry import MESSAGE_MODELS

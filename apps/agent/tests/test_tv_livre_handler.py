@@ -14,7 +14,7 @@ import pytest
 
 from uniover_agent.adapters.diagnostics_file import component_of
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
-from uniover_agent.composition.connection import declarable_capabilities
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, Handler, ResultStatus
 from uniover_agent.core.tv import livre as livre_module
 from uniover_agent.core.tv import livre_photo as photo_module

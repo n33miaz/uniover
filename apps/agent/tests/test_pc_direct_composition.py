@@ -7,7 +7,7 @@ import pytest
 
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
-from uniover_agent.composition.connection import declarable_capabilities
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
 from uniover_agent.core import (

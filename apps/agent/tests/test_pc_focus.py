@@ -7,7 +7,7 @@ import pytest
 
 from tests.test_pc_handlers import APPS, FakeInput, FakeLauncher, FakePower
 from uniover_agent.adapters.pc_windows import WindowsPcForeground
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES
+from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.core import Command, Handler, ResultStatus
 from uniover_agent.core.domain import CommandResult
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate

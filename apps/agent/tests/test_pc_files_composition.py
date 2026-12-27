@@ -20,7 +20,7 @@ from uniover_agent.adapters.pc_dialog import Dialog
 from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits, PcFilesStore, system_places
 from uniover_agent.adapters.pc_files_worker import OwnRoots
 from uniover_agent.composition import pc as pc_module
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES
+from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.composition.pc import (
     FilesApprovalPrompt,
     FilesReady,
