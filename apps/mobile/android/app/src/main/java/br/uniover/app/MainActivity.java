@@ -7,8 +7,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -17,6 +20,9 @@ import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.ViewModel;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -41,8 +47,23 @@ public class MainActivity extends BridgeActivity {
     /** How long the page has to answer the back gesture. */
     private static final long BACK_ANSWER_MS = 300;
 
+    /** The only thing of the page that Android keeps for the app: the address to open again. */
+    private static final String SAVED_PAGE = "page";
+
+    /** A second crash within this time opens the offline page, and not again the page that crashes. */
+    private static final long CRASH_LOOP_MS = 60_000;
+
     /** Android is rebuilding the activity, and hands it again the intent that first opened it. */
     private boolean restoring;
+
+    /** The last page of the site, as {@link #pageToSave} gives it; {@code null} while there was none. */
+    private String page;
+
+    /** The renderer ended and took the WebView with it: the activity has to be rebuilt. */
+    private boolean pageGone;
+
+    /** The offline page is there because the page crashed twice. Read also on the thread that serves the files. */
+    private volatile boolean crashedAgain;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +77,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);
         registerPlugin(UniOverRest.class);
         restoring = savedInstanceState != null;
+        page = restoring ? savedInstanceState.getString(SAVED_PAGE) : null;
         super.onCreate(savedInstanceState);
         restoring = false;
         EdgeToEdge.enable(this);
@@ -68,6 +90,20 @@ public class MainActivity extends BridgeActivity {
             // White by default, which flashes between the splash and the first paint of the site.
             bridge.getWebView().setBackgroundColor(getColor(R.color.page_background));
             enablePasskeys(bridge.getWebView().getSettings());
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(SAVED_PAGE, page);
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (pageGone) {
+            recreate();
         }
     }
 
@@ -114,9 +150,20 @@ public class MainActivity extends BridgeActivity {
         if (bridge == null || intent == null) {
             return;
         }
+        if (restoring) {
+            // The state comes from outside the process, so its address passes the same check again.
+            page = pageToSave(bridge.getServerUrl(), page);
+            String next = recovery().next == null ? page : recovery().next;
+            recovery().next = null;
+            if (next != null) {
+                crashedAgain = next.equals(bridge.getErrorUrl());
+                open(next);
+                return;
+            }
+        }
         String shareUrl = restoring ? null : ShareRules.shareUrl(bridge.getServerUrl(), intent);
         if (shareUrl != null) {
-            bridge.getWebView().loadUrl(shareUrl);
+            open(shareUrl);
             return;
         }
         if (UniOverRest.OPEN.equals(intent.getAction()) && !restoring) {
@@ -130,17 +177,80 @@ public class MainActivity extends BridgeActivity {
         Uri link = intent.getData();
         Uri site = Uri.parse(bridge.getServerUrl());
         if (link != null && "https".equals(link.getScheme()) && site.getHost().equalsIgnoreCase(link.getHost())) {
-            bridge.getWebView().loadUrl(link.toString());
+            open(link.toString());
         }
     }
 
     /** A workout already open stays as it is, with what the person typed and did not save yet. */
     private void openWorkout(Bridge bridge) {
         String workout = bridge.getServerUrl() + UniOverRest.WORKOUT;
-        String page = String.valueOf(bridge.getWebView().getUrl());
-        if (!page.equals(workout) && !page.startsWith(workout + "/") && !page.startsWith(workout + "?")) {
-            bridge.getWebView().loadUrl(workout);
+        String current = String.valueOf(pageGone ? page : bridge.getWebView().getUrl());
+        if (!current.equals(workout) && !current.startsWith(workout + "/") && !current.startsWith(workout + "?")) {
+            open(workout);
         }
+    }
+
+    /** Without a WebView, the address waits for the activity that is rebuilt. */
+    private void open(String url) {
+        if (pageGone) {
+            recovery().next = url;
+        } else {
+            getBridge().getWebView().loadUrl(url);
+        }
+    }
+
+    /**
+     * The address of a page of the site without its fragment, which may carry a secret, and without its query.
+     * {@code null} for any other address.
+     */
+    private static String pageToSave(String site, String url) {
+        if (url == null || !isSite(site, Uri.parse(url))) {
+            return null;
+        }
+        return Uri.parse(url).buildUpon().clearQuery().fragment(null).build().toString();
+    }
+
+    private static boolean isSite(String site, Uri url) {
+        Uri origin = Uri.parse(site);
+        return origin.getScheme().equals(url.getScheme()) && origin.getAuthority().equals(url.getAuthority());
+    }
+
+    private void remember(String url) {
+        String found = pageToSave(getBridge().getServerUrl(), url);
+        if (found != null) {
+            page = found;
+        }
+    }
+
+    /** The WebView is of no use after this. With the app out of the screen, the rebuild waits for the return: see onStart. */
+    private void rendererGone(WebView view, boolean crashed) {
+        pageGone = true;
+        ((ViewGroup) view.getParent()).removeView(view);
+        // Destroys the WebView, and keeps the bridge from doing it a second time when the activity ends.
+        getBridge().onDetachedFromWindow();
+        if (crashed) {
+            long now = SystemClock.elapsedRealtime();
+            Long last = recovery().lastCrash;
+            recovery().lastCrash = now;
+            if (last != null && now - last < CRASH_LOOP_MS) {
+                recovery().next = getBridge().getErrorUrl();
+            }
+        }
+        if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
+            recreate();
+        }
+    }
+
+    private Recovery recovery() {
+        return new ViewModelProvider(this).get(Recovery.class);
+    }
+
+    /** What passes from the activity that lost its page to the one that is rebuilt. It is only in memory. */
+    public static class Recovery extends ViewModel {
+
+        /** What to open instead of the saved page. */
+        private String next;
+        private Long lastCrash;
     }
 
     /**
@@ -219,7 +329,7 @@ public class MainActivity extends BridgeActivity {
 
         private void answered(boolean hadDialog) {
             noAnswer = null;
-            if (hadDialog) {
+            if (hadDialog || pageGone) {
                 return;
             }
             if (page.canGoBack()) {
@@ -260,6 +370,10 @@ public class MainActivity extends BridgeActivity {
      */
     private class OfflinePageClient extends BridgeWebViewClient {
 
+        /** A page that crashes would open again and again if the offline page went back to it by itself. */
+        private static final String ONLY_THE_BUTTON =
+            "window.setInterval = function () {}; document.getElementById('status').hidden = true;";
+
         private final Bridge bridge;
         /** The page of the site that did not open. Written on the main thread, read on the one that serves the files. */
         private volatile String sitePage;
@@ -270,7 +384,7 @@ public class MainActivity extends BridgeActivity {
             super(bridge);
             this.bridge = bridge;
             this.back = back;
-            this.sitePage = bridge.getServerUrl();
+            this.sitePage = page == null ? bridge.getServerUrl() : page;
         }
 
         // The rest of the site stays in the page, and other hosts go to the browser.
@@ -295,6 +409,7 @@ public class MainActivity extends BridgeActivity {
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             super.doUpdateVisitedHistory(view, url, isReload);
             CookieSaver.save();
+            remember(url);
             // Going back to the page that failed, or to the offline page, would open the offline page again and again.
             boolean wasOffline = offline;
             offline = url.equals(bridge.getErrorUrl());
@@ -319,14 +434,19 @@ public class MainActivity extends BridgeActivity {
 
         private void rememberPage(WebResourceRequest request) {
             Uri url = request.getUrl();
-            Uri site = Uri.parse(bridge.getServerUrl());
-            if (
-                request.isForMainFrame() &&
-                site.getScheme().equals(url.getScheme()) &&
-                site.getAuthority().equals(url.getAuthority())
-            ) {
+            if (request.isForMainFrame() && isSite(bridge.getServerUrl(), url)) {
                 sitePage = url.toString();
+                remember(sitePage);
+                crashedAgain = false;
             }
+        }
+
+        // Without an answer of true, Android ends the app together with the renderer.
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            super.onRenderProcessGone(view, detail);
+            rendererGone(view, detail.didCrash());
+            return true;
         }
 
         @Override
@@ -339,7 +459,8 @@ public class MainActivity extends BridgeActivity {
                     case "/offline-config.js":
                         String script =
                             "window.SITE_ORIGIN = " + JSONObject.quote(bridge.getServerUrl()) + ";" +
-                            "window.SITE_PAGE = " + JSONObject.quote(sitePage) + ";";
+                            "window.SITE_PAGE = " + JSONObject.quote(sitePage) + ";" +
+                            (crashedAgain ? ONLY_THE_BUTTON : "");
                         WebResourceResponse config = new WebResourceResponse(
                             "application/javascript",
                             "UTF-8",

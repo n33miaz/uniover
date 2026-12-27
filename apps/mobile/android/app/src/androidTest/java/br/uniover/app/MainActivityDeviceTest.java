@@ -15,6 +15,7 @@ import android.net.ConnectivityManager;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,7 +30,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-/** The first opening of the app on a device without network, and the back button of the system. */
+/** The first opening of the app on a device without network, the back button of the system and the end of the renderer. */
 public class MainActivityDeviceTest {
 
     /** Generous: the WebView of an emulator without a graphics card starts slowly. */
@@ -91,12 +92,7 @@ public class MainActivityDeviceTest {
     @Test
     public void backClosesTheSheetThenOpensThePageBeforeThenLeaves() {
         openThePackagedPage();
-        instrumentation.runOnMainSync(() -> {
-            WebView page = page();
-            String site = ((MainActivity) activity).getBridge().getServerUrl();
-            page.setWebViewClient(new SiteClient(site, page.getWebViewClient()));
-            page.loadUrl(site + "/");
-        });
+        openTheSite("/");
         assertShows("/");
         tap();
         assertShows("/tv/");
@@ -108,6 +104,32 @@ public class MainActivityDeviceTest {
         assertShows("/");
         back();
         assertLeft();
+    }
+
+    @Test
+    public void survivesTheEndOfTheRendererAndReopensTheWorkout() {
+        openThePackagedPage();
+        openTheSite("/treino/sessao");
+        assertShows("/treino/sessao");
+        assertAnswers("\"kept\"", "localStorage.setItem('workout', 'kept'), localStorage.getItem('workout')");
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(MainActivity.class.getName(), null, false);
+        instrumentation.runOnMainSync(() -> page().loadUrl("chrome://crash"));
+        activity = instrumentation.waitForMonitorWithTimeout(monitor, PAGE_MS);
+        assertNotNull("the activity was not rebuilt", activity);
+        // Without network the page that opens again fails, and the packaged page tells which one it was.
+        assertAnswers("\"/treino/sessao\"", "window.SITE_PAGE ? new URL(window.SITE_PAGE).pathname : ''");
+        openTheSite("/treino/sessao");
+        assertShows("/treino/sessao");
+        assertAnswers("\"kept\"", "localStorage.getItem('workout')");
+    }
+
+    private void openTheSite(String path) {
+        instrumentation.runOnMainSync(() -> {
+            WebView page = page();
+            String site = ((MainActivity) activity).getBridge().getServerUrl();
+            page.setWebViewClient(new SiteClient(site, page.getWebViewClient()));
+            page.loadUrl(site + path);
+        });
     }
 
     private void openThePackagedPage() {
@@ -227,6 +249,11 @@ public class MainActivityDeviceTest {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             app.onReceivedError(view, request, error);
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            return app.onRenderProcessGone(view, detail);
         }
     }
 }
