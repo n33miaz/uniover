@@ -94,8 +94,20 @@ describe('FoodDiaryPage', () => {
     return found;
   }
 
+  /** O formulário mora na folha que o botão do dia abre. */
+  async function openForm(saved: (typeof entry)[] = []) {
+    const fixture = await open(saved);
+    add(fixture);
+    return fixture;
+  }
+
+  function add(fixture: ComponentFixture<FoodDiaryPage>): void {
+    button(fixture, 'Adicionar Refeição').click();
+    fixture.detectChanges();
+  }
+
   it('does not repeat remote search when applying results increments the food revision', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     const input = fixture.nativeElement.querySelector('#food-search') as HTMLInputElement;
     input.value = 'iogurte';
     input.dispatchEvent(new Event('input'));
@@ -113,7 +125,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('clears the remote search warning and shows the result when retrying the same query', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     const root = fixture.nativeElement as HTMLElement;
     const input = root.querySelector('#food-search') as HTMLInputElement;
     const query = 'iogurte';
@@ -156,6 +168,7 @@ describe('FoodDiaryPage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    add(fixture);
     const input = fixture.nativeElement.querySelector('#food-search') as HTMLInputElement;
     input.value = 'iogurte';
     input.dispatchEvent(new Event('input'));
@@ -170,7 +183,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('selects the own food just saved even when saving it bumps the food revision with an empty search', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     const own = food;
     foods.saveOwn.mockImplementation(async () => {
       foodRevision.update((value) => value + 1);
@@ -198,7 +211,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('ignores an older search response after the query changes', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     let finishOld!: (value: { status: 'ok'; foods: (typeof food)[] }) => void;
     foods.searchOnline.mockImplementationOnce(
       () =>
@@ -230,7 +243,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('keeps the online results when local and online searches finish in either order', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     const delayedLocal = localFood('local-delayed', { name: 'Resultado local atrasado' });
     const firstRemote = localFood('remote-first', { name: 'Resultado online imediato' });
     let finishLocal!: (value: (typeof food)[]) => void;
@@ -304,7 +317,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('rejects a free-form entry with a blank nutrient instead of treating it as zero', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     meals.addEntry.mockResolvedValue({ status: 'invalid' });
     button(fixture, 'Lançamento Livre').click();
     fixture.detectChanges();
@@ -345,7 +358,7 @@ describe('FoodDiaryPage', () => {
   });
 
   it('shows save and own-food failures and clears the busy state', async () => {
-    const fixture = await open();
+    const fixture = await openForm();
     meals.addEntry.mockRejectedValue(new Error('storage unavailable'));
     foods.saveOwn.mockRejectedValue(new Error('storage unavailable'));
     const free = button(fixture, 'Lançamento Livre');
@@ -394,7 +407,7 @@ describe('FoodDiaryPage', () => {
     mealRevision.update((value) => value + 1);
     await fixture.whenStable();
     fixture.detectChanges();
-    fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
+    fixture.nativeElement.querySelector('.entry').click();
     await fixture.whenStable();
     fixture.detectChanges();
     meals.editEntry.mockRejectedValue(new Error('storage unavailable'));
@@ -406,7 +419,8 @@ describe('FoodDiaryPage', () => {
     );
     expect(fixture.nativeElement.textContent).toContain('Iogurte natural');
 
-    fixture.nativeElement.querySelector('.entry-actions .danger')?.click();
+    meals.softDelete.mockRejectedValue(new Error('storage unavailable'));
+    button(fixture, 'Apagar Refeição').click();
     fixture.detectChanges();
     button(fixture, 'Confirmar').click();
     await fixture.whenStable();
@@ -424,7 +438,7 @@ describe('FoodDiaryPage', () => {
     mealRevision.update((value) => value + 1);
     await fixture.whenStable();
     fixture.detectChanges();
-    fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
+    fixture.nativeElement.querySelector('.entry').click();
     await fixture.whenStable();
     fixture.detectChanges();
     const note = fixture.nativeElement.querySelector('#entry-note') as HTMLInputElement;
@@ -493,7 +507,7 @@ describe('FoodDiaryPage', () => {
     }
 
     it('is clean when untouched, dirty once a note is typed, and clean again after cancelling', async () => {
-      const fixture = await open();
+      const fixture = await openForm();
       const unsaved = TestBed.inject(UnsavedWork);
       expect(unsaved.hasUnsaved()).toBe(false);
 
@@ -523,13 +537,13 @@ describe('FoodDiaryPage', () => {
     it('does not count opening "Editar" on an existing entry as unsaved work, but counts a change to it', async () => {
       const fixture = await openWithEntry();
       const unsaved = TestBed.inject(UnsavedWork);
-      fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
+      fixture.nativeElement.querySelector('.entry').click();
       await fixture.whenStable();
       fixture.detectChanges();
       await vi.waitFor(() => expect(foods.get).toHaveBeenCalled());
       await fixture.whenStable();
       fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector('#entry-title')?.textContent).toContain('Editar');
+      expect(fixture.nativeElement.querySelector('.sheet-title')?.textContent).toContain('Editar');
       expect(unsaved.hasUnsaved()).toBe(false);
 
       type(fixture, '#entry-note', 'mudei');
@@ -543,7 +557,7 @@ describe('FoodDiaryPage', () => {
     it('is clean again after an edited entry is saved', async () => {
       const fixture = await openWithEntry();
       const unsaved = TestBed.inject(UnsavedWork);
-      fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
+      fixture.nativeElement.querySelector('.entry').click();
       await fixture.whenStable();
       fixture.detectChanges();
       type(fixture, '#entry-note', 'mudei');
@@ -557,7 +571,7 @@ describe('FoodDiaryPage', () => {
     });
 
     it('counts a food picked from the results as unsaved, and the own-food fields typed in the details', async () => {
-      const fixture = await open();
+      const fixture = await openForm();
       const unsaved = TestBed.inject(UnsavedWork);
       (fixture.nativeElement.querySelector('.own-food summary') as HTMLElement).click();
       fixture.detectChanges();
@@ -607,6 +621,7 @@ describe('FoodDiaryPage', () => {
     }
 
     async function saveFreeEntry(fixture: ComponentFixture<FoodDiaryPage>) {
+      if (!fixture.nativeElement.querySelector('.sheet')) add(fixture);
       button(fixture, 'Lançamento Livre').click();
       fixture.detectChanges();
       type(fixture, '#free-name', 'Café');
@@ -667,7 +682,7 @@ describe('FoodDiaryPage', () => {
     });
 
     it('keeps the day and the text while a meal is being typed, and moves once it is saved', async () => {
-      const fixture = await open();
+      const fixture = await openForm();
       type(fixture, '#entry-note', 'sem açúcar');
 
       await resumeNextMorning(fixture);
@@ -683,7 +698,7 @@ describe('FoodDiaryPage', () => {
     });
 
     it('keeps the day while a food is being searched or an entry is open for editing', async () => {
-      const fixture = await open();
+      const fixture = await openForm();
       type(fixture, '#food-search', 'iogurte');
       await resumeNextMorning(fixture);
       expect(dayField(fixture).value).toBe('2026-10-23');
@@ -695,7 +710,7 @@ describe('FoodDiaryPage', () => {
       meals.entriesOf.mockResolvedValue([entry]);
       mealRevision.update((value) => value + 1);
       await settle(fixture);
-      fixture.nativeElement.querySelector('.entry-actions .text-button').click();
+      fixture.nativeElement.querySelector('.entry').click();
       await settle(fixture);
       await resumeNextMorning(fixture, 24);
       expect(dayField(fixture).value).toBe('2026-10-24');

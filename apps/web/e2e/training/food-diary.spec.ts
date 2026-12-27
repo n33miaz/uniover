@@ -134,6 +134,12 @@ async function setDay(page: Page, value: string): Promise<void> {
   await day.blur();
 }
 
+/** O formulário mora na folha que o botão do dia abre. */
+async function addMeal(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Adicionar Refeição' }).click();
+  await expect(page.getByRole('dialog', { name: 'Adicionar Refeição' })).toBeVisible();
+}
+
 async function useOffFixture(page: Page, foods = [sampleOffFood]): Promise<() => string[]> {
   const queries: string[] = [];
   await page.route('**/api/v1/training/foods/off/search**', (route) => {
@@ -152,6 +158,7 @@ test('a busca sem resultados termina sem mostrar aviso de erro', async ({ page, 
   const offSearchQueries = await useOffFixture(page, []);
   await openTraining(page, '/treino/alimentacao');
 
+  await addMeal(page);
   const query = 'alimento inexistente de demonstração';
   const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
   await page.getByRole('searchbox', { name: 'Buscar alimento' }).fill(query);
@@ -185,6 +192,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText('Nada Registrado Neste Dia')).toBeVisible();
 
       // Lançamento livre aceita zeros reais; valores não são inferidos.
+      await addMeal(page);
       await page.getByRole('button', { name: 'Lançamento Livre' }).click();
       await page.getByLabel('Descrição do lançamento').fill('Registro de demonstração');
       await page.locator('#free-kcal').fill('0');
@@ -192,7 +200,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.locator('#free-carbs').fill('0');
       await page.locator('#free-fat').fill('0');
       await page.getByRole('button', { name: 'Registrar Refeição' }).click();
-      await expect(page.locator('.entry-main strong')).toHaveText(['Registro de demonstração']);
+      await expect(page.locator('.entry .food-name')).toHaveText(['Registro de demonstração']);
       expect(cspViolations).toEqual([]);
       // A faixa "Sincronizar Agora" aparece enquanto o envio está pendente e empurra a tela: quem toca nesse meio tempo
       // erra o alvo. Cada passo espera o aparelho voltar a "em dia" antes do toque seguinte.
@@ -208,16 +216,17 @@ for (const scheme of ['light', 'dark'] as const) {
       await setDay(page, yesterday);
       await expect(page.getByText('Nada Registrado Neste Dia')).toBeVisible();
       await setDay(page, today);
-      await expect(page.locator('.entry-main strong')).toHaveText(['Registro de demonstração']);
+      await expect(page.locator('.entry .food-name')).toHaveText(['Registro de demonstração']);
       await expect(page.getByRole('status', { name: 'Carregando lançamentos…' })).toBeHidden();
 
       await page.getByRole('button', { name: 'Editar Registro de demonstração' }).click();
       await page.getByLabel('Descrição do lançamento').fill('Registro revisado');
       await page.getByRole('button', { name: 'Salvar Alterações' }).click();
-      await expect(page.locator('.entry-main strong')).toHaveText(['Registro revisado']);
+      await expect(page.locator('.entry .food-name')).toHaveText(['Registro revisado']);
       await expectSynced(page, SYNC_WAIT);
       // O vermelho de apagar vem do tema (o mesmo do resto do app), não de uma cor fixa que ignora o escuro.
-      const remove = page.getByRole('button', { name: 'Apagar Registro revisado' });
+      await page.getByRole('button', { name: 'Editar Registro revisado' }).click();
+      const remove = page.getByRole('button', { name: 'Apagar Refeição' });
       const themed = await page.evaluate(() => {
         const probe = document.createElement('span');
         probe.style.color = 'var(--a-bad-ink)';
@@ -235,6 +244,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectSynced(page, SYNC_WAIT);
 
       // Alimento próprio fica disponível na busca local mesmo sem consultar o catálogo externo.
+      await addMeal(page);
       await page.locator('.own-food summary').click();
       await page.locator('#own-name').fill('Aveia de demonstração');
       await page.locator('#own-kcal').fill('389');
@@ -244,22 +254,25 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Salvar Alimento' }).click();
       await expect(page.locator('.selected-food strong')).toHaveText('Aveia de demonstração');
       await page.getByRole('button', { name: 'Registrar Refeição' }).click();
-      await expect(page.locator('.entry-main strong')).toHaveText(['Aveia de demonstração']);
+      await expect(page.locator('.entry .food-name')).toHaveText(['Aveia de demonstração']);
       await expectSynced(page, SYNC_WAIT);
 
       // Resultado do catálogo externo mantém a atribuição junto ao alimento.
+      await addMeal(page);
       const search = page.getByRole('searchbox', { name: 'Buscar alimento' });
       await search.fill('banana');
       await expect(search).toHaveValue('banana');
       await page.getByRole('button', { name: 'Buscar' }).click();
       await expect.poll(() => offSearchQueries()).toContain('banana');
-      const banana = page.getByRole('button', { name: /Banana de demonstração/ });
+      const banana = page
+        .locator('.food-results')
+        .getByRole('button', { name: /Banana de demonstração/ });
       await expect(banana).toBeVisible();
       await expect(page.getByText('Open Food Facts, ODbL')).toBeVisible();
       await banana.click();
       await page.getByLabel('Quantidade em gramas').fill('120');
       await page.getByRole('button', { name: 'Registrar Refeição' }).click();
-      await expect(page.locator('.entry-main strong')).toHaveText([
+      await expect(page.locator('.entry .food-name')).toHaveText([
         'Aveia de demonstração',
         'Banana de demonstração',
       ]);
@@ -268,6 +281,7 @@ for (const scheme of ['light', 'dark'] as const) {
       // Sem rede, a cópia local continua pesquisável e o registro fica no aparelho.
       server.offline = true;
       await context.setOffline(true);
+      await addMeal(page);
       await search.fill('aveia');
       const localOats = page.locator('.food-results .food-result').filter({
         hasText: 'Aveia de demonstração',
@@ -281,7 +295,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await localOats.click();
       await page.getByLabel('Quantidade em gramas').fill('50');
       await page.getByRole('button', { name: 'Registrar Refeição' }).click();
-      await expect(page.locator('.entry-main strong')).toHaveText([
+      await expect(page.locator('.entry .food-name')).toHaveText([
         'Aveia de demonstração',
         'Banana de demonstração',
         'Aveia de demonstração',
@@ -299,6 +313,7 @@ test('o diário mostra um aviso quando a busca remota falha', async ({ page, con
   await page.route(searchRoute, (route) => route.fulfill({ status: 500 }));
   await openTraining(page, '/treino/alimentacao');
 
+  await addMeal(page);
   const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
   await page.getByRole('searchbox', { name: 'Buscar alimento' }).fill('banana');
   const [response] = await Promise.all([page.waitForResponse(searchRoute), searchButton.click()]);

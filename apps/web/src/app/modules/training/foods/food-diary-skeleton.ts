@@ -3,11 +3,9 @@ import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /**
- * O esqueleto do diário enquanto os lançamentos do dia são lidos: um grupo de refeição, com o título e a soma na ponta e
- * uma linha de lançamento (nome, gramas e calorias, e a faixa das ações). Um só, de propósito: o dia que mais se abre é o
- * que ainda não tem lançamento (só o recado), e um esqueleto maior que isso faria a lista pular para cima. O dia e o formulário de baixo já são
- * os reais; só a lista espera. Com `page` (a espera pelo banco antes de a tela existir) o esqueleto também desenha o que a
- * tela traz em volta: o título, o cartão do dia, o recado e o formulário.
+ * O esqueleto do diário enquanto os lançamentos do dia são lidos: o cartão do total com o botão de adicionar (`sk-editor`), nas mesmas
+ * alturas da tela pronta. As refeições não têm forma de espera, de propósito: o dia que mais se abre ainda não tem nenhuma.
+ * Com `page` (a espera pelo banco antes de a tela existir) o esqueleto também desenha a pílula do dia.
  */
 @Component({
   selector: 'app-food-diary-skeleton',
@@ -15,128 +13,47 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
   template: `
     <app-loading-frame [label]="label">
       @if (page()) {
-        <span appSkeleton class="sk-page-title"></span>
         <span appSkeleton class="sk-day-card"></span>
-        <span appSkeleton class="sk-note"></span>
-        <span appSkeleton class="sk-editor"></span>
-      } @else {
-        <div class="sk-groups">
-          @for (group of groups; track group) {
-            <div class="sk-group">
-              <div class="sk-heading">
-                <span appSkeleton class="sk-title"></span>
-                <span appSkeleton class="sk-total"></span>
-              </div>
-              <div class="sk-entry">
-                <span appSkeleton class="sk-name"></span>
-                <span appSkeleton class="sk-detail"></span>
-                <span appSkeleton class="sk-actions"></span>
-              </div>
-            </div>
-          }
-        </div>
       }
+      <div class="sk-editor ui-card">
+        <span appSkeleton class="sk-kcal"></span>
+        <span appSkeleton class="sk-go"></span>
+      </div>
     </app-loading-frame>
   `,
   styles: `
     :host {
       display: block;
     }
-    .sk-groups {
-      display: grid;
-      gap: var(--space-3);
-    }
-    /* As medidas da tela pronta (o título, o cartão do dia, o recado e o formulário). */
-    .sk-page-title {
-      display: block;
-      width: 40%;
-      height: 24px;
-      min-height: 0;
-      margin-bottom: var(--space-3);
-    }
     .sk-day-card {
       display: block;
-      height: 74px;
-      min-height: 0;
+      height: 54px;
       margin-bottom: var(--space-3);
-      border-radius: var(--radius-lg);
-    }
-    /* O recado (ou a lista de lançamentos) que a tela traz entre o cartão do dia e o formulário. */
-    .sk-note {
-      display: block;
-      height: 72px;
-      min-height: 0;
-      margin-bottom: var(--space-3);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-pill);
     }
     .sk-editor {
-      display: block;
-      height: 640px;
-      min-height: 0;
-      margin-top: var(--space-3);
-      border-radius: var(--radius-lg);
-    }
-    /* A caixa é a do grupo de refeição da tela pronta (a mesma borda e o mesmo respiro), para nada pular na troca. */
-    .sk-group {
       display: grid;
-      gap: var(--space-2);
-      padding: var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-lg);
-      background: var(--a-surface);
+      gap: var(--space-3);
+      padding: var(--space-4);
     }
-    .sk-heading {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-    }
-    .sk-title {
+    .sk-kcal {
       display: block;
-      width: 36%;
-      height: 18px;
-      min-height: 0;
+      width: 44%;
+      height: 36px;
+      margin-block: 4px;
     }
-    .sk-total {
+    .sk-go {
       display: block;
-      width: 18%;
-      height: 14px;
-      min-height: 0;
-    }
-    .sk-entry {
-      display: grid;
-      gap: var(--space-1);
-      padding-top: var(--space-2);
-      border-top: 1px solid var(--a-line);
-    }
-    .sk-name {
-      display: block;
-      width: 55%;
-      height: 16px;
-      min-height: 0;
-    }
-    .sk-detail {
-      display: block;
-      width: 40%;
-      height: 12px;
-      min-height: 0;
-    }
-    .sk-actions {
-      display: block;
-      justify-self: end;
-      width: 38%;
-      height: 14px;
-      min-height: 0;
-      margin-block: var(--space-1);
+      height: 60px;
+      border-radius: var(--radius);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FoodDiarySkeleton {
-  /** A tela ainda nem existe: desenha também o título, o cartão do dia e o formulário. */
+  /** A tela ainda nem existe: desenha também a pílula do dia. */
   readonly page = input(false);
   protected readonly label = $localize`:@@training.food.loading:Carregando lançamentos…`;
-  protected readonly groups = [1];
 }
 
 /** Os resultados da busca de alimentos enquanto a consulta volta: as mesmas linhas de 52 px da lista de resultados. */
