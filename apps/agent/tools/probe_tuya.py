@@ -1,16 +1,18 @@
-"""Names the Tuya devices of the home network: no key, no account and no internet.
+"""Names the Tuya and eWeLink devices of the home network: no key, no account and no internet.
 
 Run by hand; it is no part of the agent nor of its installer. A robot vacuum, a relay and a lamp of
-this platform announce themselves by UDP. The tool listens, asks once on each home network, and says
-which version of the protocol each device speaks and which product it is.
+Tuya announce themselves by UDP, and a relay of eWeLink by mDNS. The tool listens, asks on each home
+network, and says the platform of each device, which version of the protocol it speaks and which
+product it is. It never reads the state of a device.
 
   uv run python tools/probe_tuya.py                 one line for each device
-  uv run python tools/probe_tuya.py --listen-only   sends nothing
+  uv run python tools/probe_tuya.py --listen-only   asks nothing: sends no message
   uv run python tools/probe_tuya.py --json          the same, as one JSON document
   uv run python tools/probe_tuya.py --full          with the whole id and the address, both private
 
 The computer has to be in the network of the devices, and its firewall has to let UDP 6666, 6667 and
-7000 in. It opens no TCP connection, and drops what comes from outside the home network.
+7000 in, and 5353 for eWeLink. It opens no TCP connection, and drops what is outside the home
+network. To hear mDNS the system joins its group, and may tell the network so, in every mode.
 
 It ends with 0 when a device was found, 1 when none was, and 2 when it could not listen.
 """
@@ -42,7 +44,9 @@ It ends with 0 when a device was found, 1 when none was, and 2 when it could not
 # SOFTWARE.
 
 import argparse
+import asyncio
 import binascii
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -54,6 +58,7 @@ import struct
 import sys
 import time
 from collections.abc import Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -61,8 +66,17 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from zeroconf import (
+    Error,
+    IPVersion,
+    RecordUpdateListener,
+    ServiceInfo,
+    ServiceListener,
+    Zeroconf,
+)
+from zeroconf.asyncio import AsyncServiceInfo
 
-from uniover_agent.adapters.tv_discovery import scan_targets
+from uniover_agent.adapters.tv_discovery import MDNS_MAX_WAITING, scan_targets
 from uniover_agent.core.pc.lan import is_rfc1918_or_ula
 
 ASK_PORT: Final = 7000
@@ -70,6 +84,8 @@ PORTS: Final = (6666, 6667, ASK_PORT)
 LISTEN_SECONDS: Final = 20.0
 MAX_LISTEN_SECONDS: Final = 3600.0
 MAX_MESSAGE_BYTES: Final = 65535
+MDNS_PORT: Final = 5353
+EWELINK_SERVICE: Final = "_ewelink._tcp.local."
 
 # The same for every device and published: it hides nothing, it only is the format.
 ANNOUNCEMENT_KEY: Final = hashlib.md5(b"yGAdlopoPVldABfn", usedforsecurity=False).digest()
@@ -90,6 +106,9 @@ KNOWN_PRODUCTS: Final = {
     "7vx4ulan46paequq": "Smart 900",
 }
 
+# The name that each platform gives to the product in its announcement.
+PRODUCT_FIELDS: Final = {"tuya": "productKey", "ewelink": "type"}
+
 
 class ProbeError(Exception):
     """The probe cannot go on; the message is for the person."""
@@ -100,7 +119,8 @@ class Device:
     id: str
     address: str
     version: str | None
-    product_key: str | None
+    product: str | None
+    platform: str = "tuya"
 
 
 # --- messages ---
@@ -154,23 +174,37 @@ def read_message(message: bytes) -> dict[str, Any] | None:
     return fields if isinstance(fields, dict) else None
 
 
+def plain(value: object) -> str | None:
+    # What came from the network goes to the terminal: nothing but letters, digits and marks.
+    return (
+        value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value) else None
+    )
+
+
+def plain_id(value: object) -> str | None:
+    device_id = plain(value)
+    # The last four characters are shown: of a shorter id they would tell too much.
+    return device_id if device_id and len(device_id) >= 8 else None  # noqa: PLR2004
+
+
 def announced_device(fields: dict[str, Any], address: str) -> Device | None:
     """The device of an announcement; `None` for the question of an app, which has no id."""
-
-    def plain(name: str) -> str | None:
-        # What came from the network goes to the terminal: nothing but letters, digits and marks.
-        value = fields.get(name)
-        return (
-            value
-            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value)
-            else None
-        )
-
-    device_id = plain("gwId")
-    # The last four characters are shown: of a shorter id they would tell too much.
-    if device_id is None or len(device_id) < 8:  # noqa: PLR2004
+    device_id = plain_id(fields.get("gwId"))
+    if device_id is None:
         return None
-    return Device(device_id, address, plain("version"), plain("productKey"))
+    return Device(device_id, address, plain(fields.get("version")), plain(fields.get("productKey")))
+
+
+def announced_relay(info: ServiceInfo, address: str) -> Device | None:
+    """The eWeLink device of an announcement; its state, in `data1` to `data4`, is not looked at."""
+
+    def field(name: bytes) -> str:
+        return (info.properties.get(name) or b"").decode("latin-1")
+
+    device_id = plain_id(field(b"id"))
+    if device_id is None:
+        return None
+    return Device(device_id, address, plain(field(b"apivers")), plain(field(b"type")), "ewelink")
 
 
 # --- network ---
@@ -245,22 +279,99 @@ def listen(
     return list(devices.values()), unread
 
 
+class Relays(RecordUpdateListener, ServiceListener):
+    """The eWeLink devices heard by mDNS. As a record listener it only hears; `zeroconf` asks only
+    when this is also given to it as a service listener."""
+
+    def __init__(self, networks: Sequence[ipaddress.IPv4Interface], seconds: float) -> None:
+        self.devices: dict[str, Device] = {}
+        self._networks = networks
+        self._end = time.monotonic() + seconds
+        self._waiting: set[str] = set()  # announced, and not whole yet
+        self._zeroconf: Zeroconf | None = None
+        self._requests: list[Future[bool]] = []
+
+    def async_update_records(self, zc: Zeroconf, now: float, records: list[Any]) -> None:
+        self._zeroconf = zc
+        for update in records:
+            # The pointer of the service carries the name of the device; the other records have it.
+            name = getattr(update.new, "alias", update.new.name)
+            if name.endswith(f".{EWELINK_SERVICE}") and len(self._waiting) < MDNS_MAX_WAITING:
+                self._waiting.add(name)
+
+    def async_update_records_complete(self) -> None:
+        self._waiting = {name for name in self._waiting if not self._read(name)}
+
+    def _read(self, name: str) -> bool:
+        """Says if the announcement is whole, of use or not."""
+        try:
+            info = ServiceInfo(EWELINK_SERVICE, name)
+        except Error:
+            return True  # no name of a device: nothing more will come
+        if not info.load_from_cache(self._zeroconf):
+            return False
+        for address in info.parsed_addresses(IPVersion.V4Only):
+            if at_home(address, self._networks) and (device := announced_relay(info, address)):
+                self.devices.setdefault(device.id, device)
+        return True
+
+    def add_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+        """Asks for what the announcement left out; the answer comes as any other record."""
+        if name in self._waiting:
+            left = max(0.0, self._end - time.monotonic())
+            request = AsyncServiceInfo(type_, name).async_request(zc, left * 1000)
+            self._requests.append(asyncio.run_coroutine_threadsafe(request, zc.loop))
+
+    def update_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+        """Every record already comes to `async_update_records`."""
+
+    def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+        """A device that left was heard all the same."""
+
+    def stop(self) -> None:
+        for request in self._requests:
+            request.cancel()
+
+
+def open_mdns(
+    networks: Sequence[ipaddress.IPv4Interface], relays: Relays, asking: bool
+) -> Zeroconf | None:
+    """`None` when this computer or its network has no mDNS."""
+    try:
+        opened = Zeroconf([str(card.ip) for card in networks], ip_version=IPVersion.V4Only)
+    except OSError, RuntimeError, Error:
+        return None
+    if not opened.engine.senders:  # no card could join the group: nothing would be heard
+        opened.close()
+        return None
+    opened.add_listener(relays, None)
+    if asking:
+        opened.add_service_listener(EWELINK_SERVICE, relays)
+    return opened
+
+
 # --- output ---
 
 
 def report(device: Device, full: bool) -> dict[str, str | None]:
     shown = {
+        "platform": device.platform,
         "version": device.version,
-        "productKey": device.product_key,
+        PRODUCT_FIELDS[device.platform]: device.product,
         "id_end": device.id[-4:],
-        "known": KNOWN_PRODUCTS.get(device.product_key or ""),
+        "known": KNOWN_PRODUCTS.get(device.product or ""),
     }
     return shown | ({"id": device.id, "address": device.address} if full else {})
 
 
 def line(device: Device, full: bool) -> str:
     shown = report(device, full)
-    parts = [f"version {shown['version'] or '?'}", f"productKey {shown['productKey'] or '?'}"]
+    product = PRODUCT_FIELDS[device.platform]
+    parts = [
+        device.platform,
+        f"version {device.version or '?'}",
+        f"{product} {device.product or '?'}",
+    ]
     if full:
         parts += [f"id {device.id}", f"address {device.address}"]
     else:
@@ -274,29 +385,13 @@ def note(text: str) -> None:
     print(f"probe_tuya: {text}", file=sys.stderr)
 
 
-def probe(options: argparse.Namespace) -> int:
-    networks = home_networks()
-    if not networks:
-        raise ProbeError("this computer is in no home network")
-    opened: dict[int, socket.socket] = {}
-    not_heard: list[int] = []
-    try:
-        for port in PORTS:
-            try:
-                opened[port] = open_port(port)
-            except OSError:
-                not_heard.append(port)
-                note(f"port {port} is taken by another program, and is not listened to")
-        if not opened:
-            raise ProbeError("no port is left to listen to")
-        # The answer comes to the same port: with it taken, asking would be of no use.
-        asked = not options.listen_only and ASK_PORT in opened and ask(networks, ASK_PORT)
-        if not asked and not options.listen_only:
-            note("the question was not sent; only devices that announce themselves will appear")
-        devices, unread = listen(list(opened.values()), networks, options.seconds)
-    finally:
-        for listener in opened.values():
-            listener.close()
+def show(
+    options: argparse.Namespace,
+    devices: list[Device],
+    asked: bool,
+    not_heard: list[int],
+    unread: int,
+) -> None:
     if options.json:
         document = {
             "devices": [report(device, options.full) for device in devices],
@@ -309,9 +404,46 @@ def probe(options: argparse.Namespace) -> int:
         for device in devices:
             print(line(device, options.full))
     if unread:
-        note(f"{unread} messages of the home network are broken or not of this protocol")
+        note(f"{unread} messages of the home network are broken or not of the Tuya protocol")
     if not devices:
         note("no device was heard")
+
+
+def probe(options: argparse.Namespace) -> int:
+    networks = home_networks()
+    if not networks:
+        raise ProbeError("this computer is in no home network")
+    opened: dict[int, socket.socket] = {}
+    not_heard: list[int] = []
+    relays = Relays(networks, options.seconds)
+    mdns: Zeroconf | None = None
+    try:
+        for port in PORTS:
+            try:
+                opened[port] = open_port(port)
+            except OSError:
+                not_heard.append(port)
+                note(f"port {port} is taken by another program, and is not listened to")
+        if not opened:
+            raise ProbeError("no port is left to listen to")
+        mdns = open_mdns(networks, relays, asking=not options.listen_only)
+        if mdns is None:
+            not_heard.append(MDNS_PORT)
+            note("mDNS is not available, and eWeLink devices are not listened to")
+        # The answer comes to the same port: with it taken, asking would be of no use.
+        asked = not options.listen_only and ASK_PORT in opened and ask(networks, ASK_PORT)
+        if not asked and not options.listen_only:
+            note("Tuya was not asked; only its devices that announce themselves will appear")
+        devices, unread = listen(list(opened.values()), networks, options.seconds)
+    finally:
+        for listener in opened.values():
+            listener.close()
+        if mdns is not None:
+            relays.stop()
+            with contextlib.suppress(Error):  # what was heard is still shown
+                mdns.close()
+    devices += relays.devices.values()
+    show(options, devices, asked, not_heard, unread)
     return 0 if devices else 1
 
 
@@ -329,7 +461,7 @@ def parse(arguments: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--seconds", type=seconds_value, default=LISTEN_SECONDS, help="how long (default: 20)"
     )
-    parser.add_argument("--listen-only", action="store_true", help="do not ask")
+    parser.add_argument("--listen-only", action="store_true", help="ask nothing, only hear")
     parser.add_argument("--json", action="store_true", help="print one JSON document")
     parser.add_argument("--full", action="store_true", help="show the whole id and the address")
     return parser.parse_args(arguments)

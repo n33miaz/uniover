@@ -1,5 +1,10 @@
-"""The Tuya probe, against announcements made up here and sent on loopback (synthetic data only)."""
+"""The probe of the home network, against announcements made up here (synthetic data only).
 
+Those of Tuya go through loopback; those of eWeLink are handed to `zeroconf`, whose questions are
+kept here instead of being sent.
+"""
+
+import asyncio
 import binascii
 import hashlib
 import importlib.util
@@ -8,6 +13,7 @@ import json
 import socket
 import struct
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
@@ -150,7 +156,7 @@ def test_a_field_that_is_missing_or_not_plain_text_is_unknown() -> None:
     device = read(message, "192.168.0.77")
 
     assert device == tool.Device(DEVICE_ID, "192.168.0.77", None, None)
-    assert tool.line(device, full=False) == "version ?  productKey ?  id ...a1b2"
+    assert tool.line(device, full=False) == "tuya  version ?  productKey ?  id ...a1b2"
 
 
 @pytest.mark.parametrize(
@@ -211,8 +217,71 @@ def test_a_question_that_cannot_leave_is_said() -> None:
 Run = Callable[..., tuple[int, str, str]]
 
 
+class Mdns:
+    """`zeroconf` on loopback: what it would send is kept, and what arrives is given here."""
+
+    def __init__(self) -> None:
+        self.arrivals: list[bytes] = []
+        self.sent: list[bytes] = []
+        self.answers: dict[bytes, bytes] = {}
+        self.answered = threading.Event()
+        self.opened: list[Any] = []
+
+    def send(self, zeroconf: Any, out: Any) -> None:
+        for packet in out.packets():
+            self.sent.append(packet)
+            for asked, answer in self.answers.items():
+                if asked in packet:
+                    zeroconf.loop.call_soon(self.receive, zeroconf, answer)
+                    zeroconf.loop.call_soon(self.answered.set)
+
+    @staticmethod
+    def receive(zeroconf: Any, packet: bytes) -> None:
+        zeroconf.engine.protocols[0].datagram_received(packet, ("192.168.0.80", 5353))
+
+    def deliver(self) -> None:
+        for packet in self.arrivals if self.opened else []:
+            self.on_loop(self.opened[-1], packet)
+        if self.opened and self.answers:
+            assert self.answered.wait(10)
+            self.on_loop(self.opened[-1], b"")
+
+    def on_loop(self, zeroconf: Any, packet: bytes) -> None:
+        done = threading.Event()
+        zeroconf.loop.call_soon_threadsafe(self.receive, zeroconf, packet)
+        zeroconf.loop.call_soon_threadsafe(done.set)
+        assert done.wait(10)
+
+
 @pytest.fixture
-def run(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Run:
+def mdns(monkeypatch: pytest.MonkeyPatch) -> Mdns:
+    fake = Mdns()
+
+    def sockets(*_: Any, **__: Any) -> tuple[socket.socket, list[socket.socket]]:
+        return tool.open_port(0), [tool.open_port(0)]
+
+    start, listen = tool.Zeroconf.start, tool.listen
+
+    def started(zeroconf: Any) -> None:
+        start(zeroconf)
+        fake.opened.append(zeroconf)
+
+    def send(zeroconf: Any, out: Any, *_: Any, **__: Any) -> None:
+        fake.send(zeroconf, out)
+
+    def heard(*arguments: Any) -> Any:
+        fake.deliver()
+        return listen(*arguments)
+
+    monkeypatch.setattr("zeroconf._core.create_sockets", sockets)
+    monkeypatch.setattr(tool.Zeroconf, "start", started)
+    monkeypatch.setattr(tool.Zeroconf, "async_send", send)
+    monkeypatch.setattr(tool, "listen", heard)
+    return fake
+
+
+@pytest.fixture
+def run(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mdns: Mdns) -> Run:
     """Runs the tool on free ports; the devices of the test answer its question."""
 
     def start(*arguments: str, answers: tuple[bytes, ...] = ()) -> tuple[int, str, str]:
@@ -240,15 +309,17 @@ def test_one_line_for_each_device_without_the_id_or_the_address(run: Run) -> Non
 
     assert code == 0
     assert out.splitlines() == [
-        f"version 3.3  productKey {KNOWN_KEY}  id ...a1b2  known: Smart 900",
-        f"version 3.5  productKey {UNKNOWN_KEY}  id ...c3d4",
+        f"tuya  version 3.3  productKey {KNOWN_KEY}  id ...a1b2  known: Smart 900",
+        f"tuya  version 3.5  productKey {UNKNOWN_KEY}  id ...c3d4",
     ]
 
 
 def test_full_shows_the_id_and_the_address(run: Run) -> None:
     _, out, _ = run("--full", answers=(announcement("3.4"),))
 
-    assert out == (f"version 3.4  productKey {UNKNOWN_KEY}  id {DEVICE_ID}  address 127.0.0.1\n")
+    assert out == (
+        f"tuya  version 3.4  productKey {UNKNOWN_KEY}  id {DEVICE_ID}  address 127.0.0.1\n"
+    )
 
 
 def test_json_is_one_document_with_the_same(run: Run) -> None:
@@ -257,7 +328,12 @@ def test_json_is_one_document_with_the_same(run: Run) -> None:
     _, out, _ = run("--json", answers=(known, b"broken"))
     _, full, _ = run("--json", "--full", answers=(known,))
 
-    device: dict[str, Any] = {"version": "3.3", "productKey": KNOWN_KEY, "known": "Smart 900"}
+    device: dict[str, Any] = {
+        "platform": "tuya",
+        "version": "3.3",
+        "productKey": KNOWN_KEY,
+        "known": "Smart 900",
+    }
     assert json.loads(out) == {
         "devices": [device | {"id_end": "a1b2"}],
         "asked": True,
@@ -324,3 +400,225 @@ def test_a_time_out_of_range_is_refused(seconds: str) -> None:
         tool.main(["--seconds", seconds])
 
     assert stopped.value.code == 2
+
+
+# --- eWeLink ---
+
+RELAY_ID = "1000abc123"
+OTHER_RELAY_ID = "1000abc456"
+SERVICE = "_ewelink._tcp.local"
+STATE = '{"switch":"on","private":"synthetic-state"}'
+
+
+def dns_name(name: str) -> bytes:
+    return b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\x00"
+
+
+def record(name: str, kind: int, data: bytes) -> bytes:
+    return dns_name(name) + struct.pack(">HHIH", kind, 1, 120, len(data)) + data
+
+
+def dns_answer(*records: bytes) -> bytes:
+    return struct.pack(">6H", 0, 0x8400, 0, len(records), 0, 0) + b"".join(records)
+
+
+def pointer(device: str = RELAY_ID) -> bytes:
+    return record(SERVICE, 12, dns_name(f"eWeLink_{device}.{SERVICE}"))
+
+
+def text(fields: dict[str, str]) -> bytes:
+    pairs = [f"{name}={value}".encode() for name, value in fields.items()]
+    return b"".join(bytes([len(pair)]) + pair for pair in pairs)
+
+
+def relay(
+    device: str = RELAY_ID, *, address: str = "127.0.0.1", raw: bytes | None = None, **fields: str
+) -> bytes:
+    """One whole announcement, as one message; a field given here replaces that of the relay."""
+    host = f"eWeLink_{device}.local"
+    name = f"eWeLink_{device}.{SERVICE}"
+    known = {"txtvers": "1", "id": device, "type": "diy_plug", "apivers": "1", "seq": "1"}
+    return dns_answer(
+        pointer(device),
+        record(name, 33, struct.pack(">3H", 0, 0, 8081) + dns_name(host)),
+        record(name, 16, text(known | {"data1": STATE} | fields) if raw is None else raw),
+        record(host, 1, socket.inet_aton(address)),
+    )
+
+
+ENCRYPTED: dict[str, Any] = {
+    "type": "plug",
+    "encrypt": "true",
+    "iv": "c3ludGhldGljLWl2",
+    "data1": "c3ludGhldGlj",
+}
+
+
+def test_a_relay_in_the_clear_and_an_encrypted_one(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [relay(), relay(OTHER_RELAY_ID, **ENCRYPTED)]
+
+    code, out, _ = run()
+
+    assert code == 0
+    assert out.splitlines() == [
+        "ewelink  version 1  type diy_plug  id ...c123",
+        "ewelink  version 1  type plug  id ...c456",
+    ]
+
+
+def test_both_platforms_in_one_run(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [relay()]
+
+    code, out, _ = run(answers=(announcement("3.3"),))
+
+    assert code == 0
+    assert out.splitlines() == [
+        f"tuya  version 3.3  productKey {UNKNOWN_KEY}  id ...a1b2",
+        "ewelink  version 1  type diy_plug  id ...c123",
+    ]
+
+
+def test_the_document_has_the_platform_and_never_the_state_of_a_relay(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [relay(), relay(OTHER_RELAY_ID, **ENCRYPTED)]
+
+    _, out, err = run("--json")
+    _, full, full_err = run("--json", "--full")
+
+    shown = {"platform": "ewelink", "version": "1", "type": "diy_plug", "known": None}
+    assert json.loads(out)["devices"][0] == shown | {"id_end": "c123"}
+    assert json.loads(full)["devices"][0] == (
+        shown | {"id_end": "c123", "id": RELAY_ID, "address": "127.0.0.1"}
+    )
+    assert RELAY_ID not in out
+    for private in ("synthetic-state", "switch", ENCRYPTED["iv"], ENCRYPTED["data1"]):
+        assert private not in out + err + full + full_err
+
+
+def test_a_relay_announced_again_is_one(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [relay(), relay(seq="2"), relay(seq="3")]
+
+    _, out, _ = run()
+
+    assert out == "ewelink  version 1  type diy_plug  id ...c123\n"
+
+
+def test_a_relay_announced_in_parts_in_any_order_is_read(run: Run, mdns: Mdns) -> None:
+    name, host = f"eWeLink_{RELAY_ID}.{SERVICE}", "relay.local"
+    mdns.arrivals = [
+        dns_answer(record(name, 16, text({"id": RELAY_ID, "type": "strip", "apivers": "1"}))),
+        dns_answer(record(name, 33, struct.pack(">3H", 0, 0, 8081) + dns_name(host))),
+        dns_answer(record(host, 1, socket.inet_aton("127.0.0.1"))),
+    ]
+
+    _, out, _ = run("--listen-only")
+
+    assert out == "ewelink  version 1  type strip  id ...c123\n"
+
+
+def test_an_announcement_cut_anywhere_does_not_stop_the_next(run: Run, mdns: Mdns) -> None:
+    whole = relay()
+    mdns.arrivals = [whole[:size] for size in range(len(whole))]
+    mdns.arrivals.append(relay(OTHER_RELAY_ID))
+
+    code, out, err = run()
+
+    # Cut in the last record, the address: the relay is known only when it is whole.
+    assert (code, out) == (0, "ewelink  version 1  type diy_plug  id ...c456\n")
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(b"\xff" * 9000, id="noise"),
+        pytest.param(relay(raw=b""), id="no fields"),
+        pytest.param(relay(raw=b"\xffid=1000"), id="field longer than the text"),
+        pytest.param(relay(raw=b"\x02id"), id="id without a value"),
+        pytest.param(relay(raw=b"\x06id=\xff\xfe\xfd"), id="id that is no text"),
+        pytest.param(relay(id="a1b2"), id="id that four characters show whole"),
+        pytest.param(relay(id="1000abc\x1b[2J"), id="id with a terminal code"),
+        pytest.param(relay(address="203.0.113.5"), id="outside the home network"),
+        pytest.param(dns_answer(record(SERVICE, 12, dns_name(SERVICE))), id="points to itself"),
+        pytest.param(dns_answer(record(SERVICE, 12, dns_name("a.local"))), id="other name"),
+        pytest.param(
+            dns_answer(record(f"\x1b.{SERVICE}", 16, text({"id": RELAY_ID}))), id="odd name"
+        ),
+    ],
+)
+def test_what_is_no_relay_of_the_home_is_ignored(run: Run, mdns: Mdns, message: bytes) -> None:
+    mdns.arrivals = [message]
+
+    code, out, err = run()
+
+    assert (code, out) == (1, "")
+    assert err == "probe_tuya: no device was heard\n"
+
+
+def test_a_field_of_a_relay_that_is_not_plain_text_is_unknown(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [relay(type="\x1b[2J", apivers="x" * 100)]
+
+    _, out, _ = run()
+
+    assert out == "ewelink  version ?  type ?  id ...c123\n"
+
+
+def test_asks_for_what_an_announcement_left_out(run: Run, mdns: Mdns) -> None:
+    mdns.arrivals = [dns_answer(pointer())]
+    mdns.answers = {dns_name(f"eWeLink_{RELAY_ID}")[:-1]: relay()}
+
+    _, out, _ = run()
+
+    assert out == "ewelink  version 1  type diy_plug  id ...c123\n"
+
+
+def test_listen_only_sends_nothing_and_still_hears_a_relay(run: Run, mdns: Mdns) -> None:
+    # The second one is not whole: the way that asks would ask for the rest.
+    mdns.arrivals = [relay(), dns_answer(pointer(OTHER_RELAY_ID))]
+
+    code, out, _ = run("--listen-only")
+
+    assert (code, out) == (0, "ewelink  version 1  type diy_plug  id ...c123\n")
+    assert mdns.sent == []
+
+
+@pytest.mark.parametrize("no_card", [False, True])
+def test_without_mdns_the_other_platform_goes_on(
+    run: Run, monkeypatch: pytest.MonkeyPatch, no_card: bool
+) -> None:
+    def sockets(*_: Any, **__: Any) -> tuple[socket.socket, list[socket.socket]]:
+        if no_card:
+            return tool.open_port(0), []
+        raise OSError("taken")
+
+    monkeypatch.setattr("zeroconf._core.create_sockets", sockets)
+
+    code, out, err = run(answers=(announcement("3.3"),))
+    _, document, _ = run("--json")
+
+    assert (code, len(out.splitlines())) == (0, 1)
+    assert err == "probe_tuya: mDNS is not available, and eWeLink devices are not listened to\n"
+    assert json.loads(document)["ports_not_heard"] == [5353]
+
+
+def test_mdns_is_closed_at_the_end(run: Run, mdns: Mdns) -> None:
+    run()
+
+    assert [zeroconf.done for zeroconf in mdns.opened] == [True]
+
+
+def test_stopping_by_hand_leaves_no_question_behind(
+    run: Run, mdns: Mdns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(*_: Any) -> None:
+        mdns.deliver()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tool, "listen", interrupted)
+    mdns.arrivals = [dns_answer(pointer())]
+    mdns.answers = {dns_name(f"eWeLink_{RELAY_ID}")[:-1]: b""}
+
+    code, out, err = run("--seconds", "60")
+
+    assert (code, out, err) == (2, "", "probe_tuya: stopped before the end\n")
+    assert asyncio.all_tasks(mdns.opened[-1].loop) == set()
