@@ -9,13 +9,13 @@ import { RoutineRepository } from '../data/routines/routine-repository';
 import { RestTimerService } from '../data/session-live/rest-timer.service';
 import type { LocalSession, LocalSet } from '../data/sessions/session';
 import { SessionRepository } from '../data/sessions/session-repository';
-import { type SessionSummary, sessionSummary } from '../domain/session/session-plan';
 import { isWorkingSet } from '../domain/session/session-model';
 import { coalesced, quiet } from './coalesce';
 import { ExerciseHistory } from './exercise-history';
 import { type LiveFocus, type LivePlan, buildLivePlan, extraKey } from './live-plan';
-import { LiveRecordState, type RecordLine, recordLines, toProgress } from './live-record-state';
+import { LiveRecordState, type RecordLine, toProgress } from './live-record-state';
 import { canSwapEntry, choiceIsOver, closesExercise, isInPlan } from './live-store-rules';
+import { type SummaryData, exercisesById, readSummary } from './live-summary';
 import { type FocusInfo, type SetCardDefaults, setCardDefaults } from './set-card-defaults';
 import { type SetFields, toRepositoryDraft } from './set-draft';
 import { SwapStore } from './swap-store';
@@ -40,18 +40,7 @@ export interface Notice {
 /** Por que uma troca de exercício foi recusada. */
 export type SwapOutcome = 'swapped' | 'restored' | 'in-routine' | 'not-allowed';
 
-export type { RecordLine };
-
-/** O resumo ao terminar: tudo o que a tela mostra, lido do banco local. */
-export interface SummaryData {
-  readonly session: LocalSession;
-  /** Nome da rotina; `null` no treino livre. */
-  readonly routineName: string | null;
-  readonly summary: SessionSummary;
-  readonly records: readonly RecordLine[];
-  readonly sets: readonly LocalSet[];
-  readonly exercises: ReadonlyMap<string, LocalExercise>;
-}
+export type { RecordLine, SummaryData };
 
 /**
  * O treino ao vivo: lê do banco local o treino aberto, as séries, o plano e o exercício em foco, e faz as escritas
@@ -220,7 +209,7 @@ export class LiveStore {
       ...sets.map((set) => set.exerciseId),
       ...this.extras.keys(),
     ]);
-    const exercises = new Map([...this.extras, ...(await this.exercisesById(ids))]);
+    const exercises = new Map([...this.extras, ...(await exercisesById(this.catalog, ids))]);
 
     this.session.set(session);
     this.routine.set(routine);
@@ -495,28 +484,16 @@ export class LiveStore {
   }
 
   /** Lê o resumo de um treino encerrado: números, recordes (com o valor de antes) e séries. */
-  async loadSummary(sessionId: string): Promise<SummaryData | null> {
-    const session = await this.sessions.get(sessionId);
-    if (session === undefined || session.finishedAt === null) return null;
-    const [sets, routine] = await Promise.all([
-      this.sessions.setsOfSession(sessionId),
-      session.routineId === null ? undefined : this.routines.readRaw(session.routineId),
-    ]);
-    const ids = new Set(sets.map((set) => set.exerciseId));
-    const [exercises, past] = await Promise.all([
-      this.exercisesById(ids),
-      this.history.before([...ids], sessionId),
-    ]);
-
-    const records = recordLines(past, sets, exercises);
-    return {
-      session,
-      routineName: routine?.name ?? null,
-      summary: sessionSummary(sets, exercises, session),
-      records,
-      sets,
-      exercises,
-    };
+  loadSummary(sessionId: string): Promise<SummaryData | null> {
+    return readSummary(
+      {
+        sessions: this.sessions,
+        routines: this.routines,
+        catalog: this.catalog,
+        history: this.history,
+      },
+      sessionId,
+    );
   }
 
   /** Dispensa o aviso de recorde. */
@@ -560,15 +537,6 @@ export class LiveStore {
   private remember(exercise: LocalExercise): void {
     this.extras.set(exercise.id, exercise);
     this.exercises.update((current) => new Map(current).set(exercise.id, exercise));
-  }
-
-  private async exercisesById(ids: ReadonlySet<string>): Promise<Map<string, LocalExercise>> {
-    const found = new Map<string, LocalExercise>();
-    for (const id of ids) {
-      const exercise = await this.catalog.get(id);
-      if (exercise !== undefined) found.set(id, exercise);
-    }
-    return found;
   }
 
   private async loadInfo(
