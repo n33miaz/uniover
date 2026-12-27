@@ -59,7 +59,7 @@ export {
   tvStateCacheKey,
 } from './tv-state-cache';
 export { QUIET_SHORTCUTS_REFRESH_MS } from './tv-store-shortcuts';
-export { type TvStatus, appOnlyText } from './tv-store-status';
+export { type TvStatus, appOnlyText, tvOffText } from './tv-store-status';
 export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
 
 export type TvLink = 'ok' | 'waking' | 'offline';
@@ -212,6 +212,7 @@ export class TvStore {
   private readonly failures = new TvStoreFailures({
     started: () => this.started,
     status: () => this.status(),
+    byPhone: () => this.byPhone(),
     canSend: () => this.canSend(),
     offline: () => this.link() === 'offline',
     disabledReason: () => this.disabledReason(),
@@ -307,7 +308,10 @@ export class TvStore {
    */
   readonly otherTv = computed<TvSummary | null>(() => {
     const status = this.status();
-    if (status !== 'agent-off' && status !== 'pc-off' && status !== 'tv-unreachable') return null;
+    const away = status === 'tv-off' && !this.screen.offWithinReach();
+    if (status !== 'agent-off' && status !== 'pc-off' && status !== 'tv-unreachable' && !away) {
+      return null;
+    }
     const current = this.selection.selected()?.id;
     if (current === undefined) return null;
     return this.tvs()?.find((tv) => tv.id !== current && controllableTv(tv)) ?? null;
@@ -341,6 +345,12 @@ export class TvStore {
   readonly pcOff = this.screen.pcOff;
   readonly canSend = this.screen.canSend;
   readonly keysLive = this.screen.keysLive;
+  readonly tapRetries = this.screen.tapRetries;
+  readonly offWithinReach = this.screen.offWithinReach;
+  /** The phone controls the TV in use: no text may blame the PC. */
+  readonly byPhone = this.phone.controls;
+  /** "Turn on" may turn the TV in use on. */
+  readonly canTurnOn = computed(() => !this.phone.controls() || this.phone.turnsOn());
   readonly disabledReason = this.screen.disabledReason;
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
@@ -820,7 +830,7 @@ export class TvStore {
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
-        help: 'pc-off',
+        help: this.byPhone() ? 'unknown' : 'pc-off',
       };
     }
     if (!isValidTvText(text)) {
@@ -867,7 +877,7 @@ export class TvStore {
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
-        help: 'pc-off',
+        help: this.byPhone() ? 'unknown' : 'pc-off',
       };
     }
     const safe = this.safePowerOff();

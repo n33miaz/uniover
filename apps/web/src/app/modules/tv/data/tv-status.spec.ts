@@ -30,6 +30,7 @@ const INDICATORS: TvIndicator[] = [
   'connecting',
   'waking',
   'unresponsive',
+  'tv-off',
   'tv-unreachable',
   'permission-needed',
   'agent-off',
@@ -81,6 +82,7 @@ describe('deriveIndicator', () => {
     ['unconfigured', 'not-configured'],
     ['not-paired', 'not-paired'],
     ['offline', 'offline'],
+    ['tv-off', 'tv-off'],
     ['tv-unreachable', 'tv-unreachable'],
     ['permission-needed', 'permission-needed'],
   ])('%s becomes %s when the watchdog has nothing to say', (status, expected) => {
@@ -117,6 +119,7 @@ describe('indicatorPhase', () => {
       connecting: 'connecting',
       waking: 'connecting',
       unresponsive: 'no-reply',
+      'tv-off': 'no-reply',
       'tv-unreachable': 'no-reply',
       'permission-needed': 'attention',
       'agent-off': 'agent-off',
@@ -131,6 +134,17 @@ describe('indicatorPhase', () => {
 });
 
 describe('indicatorText', () => {
+  it('says that the TV is off, and turns it on only where that works', () => {
+    expect(statusLabel('tv-off')).toBe('TV desligada');
+    expect(indicatorText('tv-off', 5)).toMatchObject({
+      title: 'TV desligada',
+      action: 'wake',
+      actionLabel: 'Ligar a TV',
+    });
+    expect(indicatorText('tv-off', 5, true, null, false).action).toBe('retry');
+    expect(indicatorText('tv-off', 5, false).action).toBe('retry');
+  });
+
   it('names every state in plain language, with a sentence and no empty text', () => {
     for (const indicator of INDICATORS) {
       const text = indicatorText(indicator, 5);
@@ -236,8 +250,8 @@ describe('indicatorText', () => {
     }
   });
 
-  it('never says the TV is switched off', () => {
-    for (const indicator of INDICATORS) {
+  it('never says the TV is switched off, but when it is', () => {
+    for (const indicator of INDICATORS.filter((item) => item !== 'tv-off')) {
       const text = indicatorText(indicator, 5);
       expect(`${text.title} ${text.meaning}`, indicator).not.toMatch(/tv desligada/i);
     }

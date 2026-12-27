@@ -89,6 +89,30 @@ describe('TvTransport', () => {
     },
   );
 
+  it.each([true, false])(
+    'tells that the TV did not answer, and not that its PC is off (phone reaching it: %s)',
+    async (reachable) => {
+      await setUp({ reachable });
+      plugin.key.mockRejectedValue(nativeError('unreachable'));
+      const sent = failure(transport.send({ kind: 'key', key: 'OK' }));
+      await settle();
+      http.expectOne(KEYS).flush(null, { status: 503, statusText: 'off' });
+      expect(await sent).toEqual([502, 'TV_UNREACHABLE']);
+    },
+  );
+
+  it('keeps the word of the PC on what only the PC does', async () => {
+    await setUp();
+    const sent = failure(transport.send({ kind: 'settings', screen: 'WIFI' }));
+    http
+      .expectOne((request) => request.url.includes('/settings'))
+      .flush(null, {
+        status: 503,
+        statusText: 'off',
+      });
+    expect(await sent).toEqual([503, undefined]);
+  });
+
   it.each([
     ['uncertain', 504, undefined],
     ['expired', 502, 'expired'],

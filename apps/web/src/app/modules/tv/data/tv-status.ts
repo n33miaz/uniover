@@ -1,5 +1,5 @@
 import type { TvPhase } from '../../../shared/ui/status-phase';
-import type { TvStatus } from './tv-store';
+import { type TvStatus, tvOffText } from './tv-store-status';
 import type { TvLinkState } from './tv-types';
 
 /**
@@ -24,6 +24,8 @@ export function statusLabel(status: TvStatus): string {
       return $localize`:@@tv.status.offline:sem rede`;
     case 'pc-off':
       return $localize`:@@tv.status.pc-off:PC desligado`;
+    case 'tv-off':
+      return linkLabel('tv_off');
     case 'unresponsive':
       return $localize`:@@tv.status.unresponsive:sem resposta`;
     case 'tv-unreachable':
@@ -57,6 +59,11 @@ export function stripText(status: TvStatus, seenAt: string | null): string | nul
   }
 }
 
+/** What the button that turns the TV on does. */
+export function turnOnText(): string {
+  return $localize`:@@tv.apps-why.fix-wake:Ligar a TV`;
+}
+
 /** A frase do elo entre a tela, o PC e a TV; sem um valor que se conheça, diz que não há confirmação. */
 export function linkLabel(state: TvLinkState | null): string {
   switch (state) {
@@ -83,6 +90,7 @@ export function linkLabel(state: TvLinkState | null): string {
  *   `waking` (a TV está ligando: o agente abre a sessão e ela ainda não respondeu; não é erro) ·
  *   `agent-off` · `pc-off` (o computador do agente, confirmado desligado) · `unresponsive` (a leitura passou do prazo
  *   sem resposta) · `offline` (o aparelho está sem rede);
+ * - `tv-off`: a TV está desligada (ou não responde ao celular que a controla);
  * - `permission-needed`: o PC achou a TV, mas ninguém escolheu "Permitir" na tela dela;
  * - `not-configured` e `repair-failed` são os casos de **atenção**: pedem uma providência de quem cuida da casa.
  *   O store não tem uma fase de erro própria, então ela é derivada destes dois fatos concretos: nenhum agente foi
@@ -94,6 +102,7 @@ export type TvIndicator =
   | 'connecting'
   | 'waking'
   | 'unresponsive'
+  | 'tv-off'
   | 'tv-unreachable'
   | 'permission-needed'
   | 'agent-off'
@@ -119,6 +128,8 @@ export function deriveIndicator(status: TvStatus, watchdogKind: string | null): 
       return 'offline';
     case 'unresponsive':
       return 'unresponsive';
+    case 'tv-off':
+      return 'tv-off';
     case 'tv-unreachable':
       return 'tv-unreachable';
     case 'permission-needed':
@@ -154,6 +165,7 @@ export function indicatorPhase(indicator: TvIndicator): TvPhase {
     case 'waking':
       return 'connecting';
     case 'unresponsive':
+    case 'tv-off':
     case 'tv-unreachable':
       return 'no-reply';
     case 'agent-off':
@@ -246,6 +258,7 @@ export function indicatorText(
   hibernateMinutes: number,
   canControl = true,
   agentOffText: string | null = null,
+  canTurnOn = true,
 ): TvIndicatorText {
   const retry = $localize`:@@tv.indicator.retry:Tentar de Novo`;
   switch (indicator) {
@@ -295,6 +308,14 @@ export function indicatorText(
         meaning: $localize`:@@tv.indicator.unresponsive.meaning:O controle não recebeu resposta a tempo. Tente de novo.`,
         action: 'retry',
         actionLabel: retry,
+        hints: NO_HINTS,
+      };
+    case 'tv-off':
+      return {
+        title: linkLabel('tv_off'),
+        meaning: tvOffText(),
+        action: canControl && canTurnOn ? 'wake' : 'retry',
+        actionLabel: canControl && canTurnOn ? turnOnText() : retry,
         hints: NO_HINTS,
       };
     case 'tv-unreachable':

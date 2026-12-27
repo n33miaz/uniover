@@ -13,6 +13,14 @@ const state = (overrides: Partial<TvState> = {}): TvState => ({
 });
 
 describe('appsAvailability', () => {
+  it('never blames the PC of a TV the phone controls', () => {
+    const byPhone = { shortcuts: [], tv: makeTv('a'), byPhone: true };
+    expect(appsAvailability({ ...byPhone, state: state({ agentOnline: false }) })).toBe('unlisted');
+    const noAdb = makeTv('a', { capabilities: ['tv.remote'] });
+    expect(appsAvailability({ ...byPhone, tv: noAdb, state: state({}) })).toBe('unlisted');
+    expect(appsAvailability({ ...byPhone, state: null, off: true })).toBe('tv-off');
+  });
+
   const android = makeTv('a');
   const noAdb = makeTv('a', { capabilities: ['tv.remote', 'tv.kind.android'] });
 

@@ -255,6 +255,14 @@ export class PhoneTvs {
     return this.tvs().find((tv) => tv.tvId === tvId) ?? null;
   }
 
+  /**
+   * Who controls the TV `tvId`: this phone (`true`), because it paired the TV or only a phone reaches it, or the PC of the
+   * TV. The one rule for every text that says why the TV does not answer.
+   */
+  controls(tvId: string | null | undefined): boolean {
+    return isPhoneTv(tvId) || this.find(tvId)?.status.needsPairing === false;
+  }
+
   /** The TV of the account that a TV of the app is; `null` when it is only of this phone. */
   linkedTo(nativeId: string): string | null {
     return this.links()[nativeId] ?? null;

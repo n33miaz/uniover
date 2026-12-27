@@ -16,7 +16,7 @@ import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { TvPage } from '../tv-page';
 import { type PairPhase, PairSheet } from '../ui/pair-sheet';
 import { TvAddFlow } from '../ui/tv-add-flow';
-import { type FakeTvPlugin, createFakeTvPlugin } from './transport/fake-tv-plugin';
+import { type FakeTvPlugin, createFakeTvPlugin, nativeError } from './transport/fake-tv-plugin';
 import { PhoneTvs } from './transport/phone-tvs';
 import { type AdbSheetPhase, TvAdbPermission } from './tv-adb-permission';
 import type { AddFailure } from './tv-add-failure';
@@ -390,7 +390,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
           world.phone({ velha: 'casa' }).wake.mockImplementation(silent);
         },
         reach: nothing,
-        wait: waits(40 * SECOND, 'status:tv-unreachable'),
+        wait: waits(40 * SECOND, 'status:tv-off'),
       },
     ],
   },
@@ -454,6 +454,25 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         how: 'the TV is turning on and never answers',
         reach: (tv) => tv.told({ connection: 'waking' }),
         wait: waits(60 * SECOND, 'status:unresponsive'),
+      },
+    ],
+  },
+  'status:tv-off': {
+    shows: 'TV desligada',
+    tap: 'Ligar a TV',
+    ways: [
+      {
+        how: 'the TV does not answer the phone that controls it, and its PC is off',
+        given: (world) => {
+          world.routes['GET /state'] = { ...AWAY, agentOnline: false };
+          world.phone({ velha: 'casa' }).wake.mockRejectedValue(nativeError('unreachable'));
+        },
+        reach: nothing,
+      },
+      {
+        how: 'the PC says that the TV is off',
+        given: answers({ 'GET /state': { ...HOT, power: 'off' } }),
+        reach: nothing,
       },
     ],
   },

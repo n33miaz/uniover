@@ -10,6 +10,16 @@
   align-items: center;
   min-height: var(--tv-top);
 }
+.top[hidden] {
+  display: none;
+}
+/* Com a TV desligada os atalhos ficam, cinza e esmaecidos; onde a tela já apaga o controle inteiro, não se soma. */
+.top.tv-off {
+  --tile-fallback-bg: var(--a-surface);
+  --tile-fallback-ink: var(--a-ink-max);
+  opacity: var(--tv-off-dim, 0.62);
+  filter: grayscale(1);
+}
 
 button {
   font: inherit;

@@ -42,6 +42,8 @@ describe('TvStoreStatus', () => {
     accepts: boolean;
     needsPermission: boolean;
     unread: boolean;
+    paired: boolean;
+    saysOff: boolean;
     unreached: TvStatus | null;
   };
 
@@ -55,6 +57,8 @@ describe('TvStoreStatus', () => {
     accepts: () => world.accepts,
     needsPermission: () => world.needsPermission,
     unread: () => world.unread,
+    paired: () => world.paired,
+    saysOff: () => world.saysOff,
     unreachedStatus,
   } as unknown as TvStorePhone;
 
@@ -98,6 +102,8 @@ describe('TvStoreStatus', () => {
       accepts: false,
       needsPermission: false,
       unread: false,
+      paired: false,
+      saysOff: false,
       unreached: null,
     };
     TestBed.configureTestingModule({
@@ -195,7 +201,41 @@ describe('TvStoreStatus', () => {
     ])('tells the phone that the agent is online: %s', (online, state) => {
       make({ state }).status();
 
-      expect(unreachedStatus).toHaveBeenCalledWith(online);
+      expect(unreachedStatus).toHaveBeenCalledWith(online, false);
+    });
+
+    it.each<[string, Parameters<typeof make>[0]]>([
+      ['is off', { state: agentOff(SINCE) }],
+      ['does not answer the server', { agentUnavailable: true }],
+      ['was never chosen', { notConfigured: true, state: null }],
+      ['does not reach the TV', { state: tvState({ connection: 'disconnected' }) }],
+      ['is not paired with the TV', { state: tvState({ connection: 'not_paired' }) }],
+    ])('leaves the TV to the phone that paired it when the PC %s', (_, over) => {
+      const online = over?.state?.agentOnline ?? world.state!.agentOnline;
+      const asked = over?.state === null ? false : online;
+      expect(make({ ...over, paired: true, unreached: 'tv-off' }).status()).toBe('tv-off');
+      expect(unreachedStatus).toHaveBeenCalledWith(asked, true);
+    });
+
+    it.each([
+      [undefined, 'tv-off'],
+      [null, 'tv-off'],
+      ['tv_off', 'tv-off'],
+      ['tv_standby', 'hot'],
+      ['tv_sleep', 'hot'],
+      ['ready', 'hot'],
+    ] as const)('with the power off and the link %s is "%s"', (link, expected) => {
+      const store = make({ state: tvState({ power: 'off', link }) });
+      expect(store.status()).toBe(expected);
+      expect(store.canSend()).toBe(true);
+      expect(store.offWithinReach()).toBe(expected === 'tv-off');
+    });
+
+    it('is off when the TV tells the phone so, and the keys still leave', () => {
+      const store = make({ carries: true, saysOff: true, state: agentOff(SINCE) });
+      expect(store.status()).toBe('tv-off');
+      expect(store.canSend()).toBe(true);
+      expect(store.offWithinReach()).toBe(true);
     });
 
     it('lets the phone speak before the server', () => {
@@ -330,6 +370,15 @@ describe('TvStoreStatus', () => {
 
       expect(store.canSend()).toBe(false);
       expect(store.disabledReason()).toContain(text);
+    });
+
+    it('says that the TV is off, and nothing about the PC, when the phone controls it', () => {
+      const store = make({ state: agentOff(SINCE), paired: true, unreached: 'tv-off' });
+      expect(store.disabledReason()).toBe('A TV está desligada ou fora da rede.');
+      expect(store.pcOff()).toBe(false);
+      expect(store.tapRetries()).toBe(true);
+      expect(store.keysLive()).toBe(true);
+      expect(make({ unreached: 'loading' }).disabledReason()).toBeNull();
     });
 
     it('says since when the PC is off', () => {

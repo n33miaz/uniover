@@ -34,6 +34,13 @@ export class NativeCarrier implements TvCarrier {
     );
   }
 
+  /** The phone is the one that controls this TV and has this command, even when it does not reach the TV now. */
+  owns(kind: TvCommandKind, tvId: string | null): boolean {
+    return (
+      this.phones.controls(tvId) && !!this.phones.find(tvId)?.features.includes(FEATURES[kind])
+    );
+  }
+
   async send(command: TvCommand, tvId: string | null): Promise<TvPowerOffOutcome | null> {
     const tv = this.phones.find(tvId);
     if (!tv) throw new TvNotSent(phoneCommandFailure('unknown_tv'));

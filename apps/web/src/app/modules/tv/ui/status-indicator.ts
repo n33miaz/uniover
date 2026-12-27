@@ -82,6 +82,7 @@ export class StatusIndicator {
       this.store.hibernateMinutes,
       this.access.control(),
       this.store.agentOffText(),
+      this.store.canTurnOn(),
     ),
   );
 

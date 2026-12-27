@@ -12,8 +12,8 @@
   [attr.data-screen-skeleton]="store.loading() ? 'tv' : null"
   [attr.data-screen-ready]="store.loading() ? null : 'tv'"
   [class.typing]="typing()"
-  [class.pc-off]="store.pcOff()"
-  [class.waiting]="strip() !== null && !store.pcOff()"
+  [class.pc-off]="store.tapRetries()"
+  [class.waiting]="strip() !== null && !store.tapRetries()"
   [class.no-network]="store.status() === 'offline'"
   [class.not-paired]="notPaired()"
   (mousedown)="keepTyping($event)"
@@ -116,10 +116,12 @@
     </div>
   </header>
 
-  @if (access.view() && !needsSetup) {
-    <!-- O lugar da linha de aviso (no fim deste arquivo), guardado com ou sem aviso: o controle nunca pula. -->
-    <div class="notice-room" aria-hidden="true"></div>
-  }
+  <!-- O aviso tem o lugar dele, entre o cabeçalho e o controle: nunca fica por cima de um nome nem de um botão. -->
+  <app-tv-notice-line
+    class="in-page"
+    [class.notice-room]="access.view() && !needsSetup"
+    [class.below-bar]="typing()"
+  />
   <!-- O que deu certo a pessoa já vê: só o leitor de tela ouve. -->
   <p class="ui-visually-hidden" role="status">{{ spoken() }}</p>
 
@@ -206,7 +208,6 @@
     }
   }
 </div>
-<app-tv-notice-line [class.below-bar]="typing()" />
 
 @if (access.launch()) {
   <!-- Só quem pode pedir a permissão (o pedido é o de Atualizar lista, de quem abre apps) recebe os avisos dela. -->

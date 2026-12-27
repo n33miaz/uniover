@@ -13,6 +13,8 @@ import { type TvState, dayClockText } from './tv-types';
  * `permission-needed` é o PC no ar e a TV achada, sem o "Permitir" de ninguém na tela dela.
  * `app-unpaired` e `app-only` são de uma TV da conta sem PC, que só o app alcança: este celular ainda pode parear com ela, ou
  * a página não está num app que a controle.
+ * `tv-off` é a TV desligada: ela mesma diz isso ou não responde ao celular que a controla. `tv-unreachable` é o PC no ar sem a
+ * TV, onde só ele a controla.
  * `tv-waking` é a TV ligando: o agente abre a sessão e ela ainda não respondeu (não é erro: o comando espera).
  */
 export type TvStatus =
@@ -23,6 +25,7 @@ export type TvStatus =
   | 'unresponsive'
   | 'pc-off'
   | 'agent-off'
+  | 'tv-off'
   | 'tv-unreachable'
   | 'permission-needed'
   | 'hot'
@@ -34,6 +37,11 @@ export type TvStatus =
 /** Where a TV without a PC works, for who is not there. */
 export function appOnlyText(): string {
   return $localize`:@@tv.reason.app-only:Esta TV funciona só pelo app Android, num celular na mesma rede que ela.`;
+}
+
+/** What a TV that is off means, for the panel of the status, the help sheet and a screen reader. */
+export function tvOffText(): string {
+  return $localize`:@@tv.reason.tv-off:A TV está desligada ou fora da rede.`;
 }
 
 /** What the status needs from the store that owns it. */
@@ -111,10 +119,13 @@ export class TvStoreStatus {
    * (`unresponsive`). O servidor acordando não prova falha nenhuma: fica verde até a resposta.
    */
   readonly status = computed<TvStatus>(() => {
-    if (this.host.phone.carries()) return 'hot';
-    if (this.host.link() === 'offline')
-      return this.host.phone.unreachedStatus(false, true) ?? 'offline';
-    const unreached = this.host.phone.unreachedStatus(this.host.state()?.agentOnline === true);
+    const phone = this.host.phone;
+    if (phone.carries()) return phone.saysOff() ? 'tv-off' : 'hot';
+    if (this.host.link() === 'offline') return phone.unreachedStatus(false, true) ?? 'offline';
+    const unreached = phone.unreachedStatus(
+      this.host.state()?.agentOnline === true,
+      this.pcWithoutTv() && phone.paired(),
+    );
     if (unreached) return unreached;
     if (this.host.currentAccount() && this.host.notConfigured()) return 'unconfigured';
     if (this.host.link() === 'waking') return 'loading';
@@ -125,9 +136,34 @@ export class TvStoreStatus {
       return this.host.currentAccount() && this.host.readTimedOut() ? 'unresponsive' : 'loading';
     }
     if (known === 'tv-waking' && this.host.wakingTimedOut()) return 'unresponsive';
+    if (this.saysOff()) return 'tv-off';
     // Sessão dormindo é só o controle poupando a TV: o primeiro toque acorda. Pedido do dono: verde, como ligado.
     return known === 'hibernating' ? 'hot' : known;
   });
+
+  /** The PC of the TV cannot take a command to it now, for whatever reason. */
+  private readonly pcWithoutTv = computed(() => {
+    const state = this.host.state();
+    return (
+      this.host.notConfigured() ||
+      this.host.agentUnavailable() ||
+      (state !== null &&
+        (!state.agentOnline ||
+          state.connection === 'disconnected' ||
+          state.connection === 'not_paired'))
+    );
+  });
+  /** The PC reaches the TV, which says that it is off (standby and the Sleep Mode are not that). */
+  private readonly saysOff = computed(() => {
+    const state = this.host.state();
+    return state?.power === 'off' && (state.link ?? 'tv_off') === 'tv_off';
+  });
+  /** The TV is off but still takes commands: the phone or the PC has the session with it. */
+  readonly offWithinReach = computed(
+    () =>
+      this.status() === 'tv-off' &&
+      (this.host.phone.carries() || (this.saysOff() && !this.pcWithoutTv())),
+  );
 
   /** O PC do agente está confirmado desligado: a API deu o agente como fora da graça e disse desde quando. */
   private readonly pcOffConfirmed = computed(() => {
@@ -157,16 +193,27 @@ export class TvStoreStatus {
     );
   });
 
-  /** Os botões respondem ao toque: mandam o comando ou, com o PC desligado, pedem para tentar de novo. */
-  readonly keysLive = computed(() => this.canSend() || this.pcOff());
+  /** No key has a way out now, so a tap on any of them is a new try: the PC is off, or the TV does not answer the phone. */
+  readonly tapRetries = computed(
+    () => this.pcOff() || (!this.canSend() && this.host.phone.paired()),
+  );
+  /** Os botões respondem ao toque: mandam o comando ou pedem para tentar de novo. */
+  readonly keysLive = computed(() => this.canSend() || this.tapRetries());
 
   /**
    * Por que os botões estão desabilitados (sem falsa promessa); `null` quando estão ativos. A leitura sem resposta é a
    * exceção: os botões seguem ativos, mas a linha de aviso oferece tentar de novo.
    */
   readonly disabledReason = computed<string | null>(() => {
+    const status = this.status();
+    if (status === 'tv-off') return tvOffText();
+    if (this.host.phone.needsPermission() && !this.canSend()) {
+      return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
+    }
+    // The phone is still trying its TV.
+    if (status === 'loading' && this.tapRetries()) return null;
     if (this.canSend()) {
-      switch (this.status()) {
+      switch (status) {
         case 'unresponsive':
           return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
         case 'tv-waking':
@@ -185,17 +232,14 @@ export class TvStoreStatus {
         ? $localize`:@@tv.reason.offline-seen:Sem rede: o controle precisa de internet. Estado visto às ${seen}:time:.`
         : $localize`:@@tv.reason.offline:Sem rede: o controle precisa de internet.`;
     }
-    if (this.status() === 'app-only') return appOnlyText();
-    if (this.status() === 'app-unpaired') {
+    if (status === 'app-only') return appOnlyText();
+    if (status === 'app-unpaired') {
       return $localize`:@@tv.reason.app-unpaired:Este celular ainda não foi pareado com esta TV.`;
     }
-    if (this.host.phone.needsPermission()) {
-      return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
-    }
-    if (this.host.phone.unread() || this.status() === 'unresponsive') {
+    if (this.host.phone.unread() || status === 'unresponsive') {
       return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
     }
-    if (this.lastKnownStatus() === 'not-paired' || this.status() === 'not-paired') {
+    if (this.lastKnownStatus() === 'not-paired' || status === 'not-paired') {
       return $localize`:@@tv.reason.not-paired:A TV não está pareada.`;
     }
     return this.host.currentAccount() && this.host.notConfigured()
