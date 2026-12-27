@@ -101,7 +101,18 @@ public class TvLinkWatcherTests
 
     private static IDictionary WatchedEntries(TvLinkWatcher watcher) => IndexDictionary(watcher, "_byAgent");
 
-    private static IDictionary WatchedAgentEntries(TvLinkWatcher watcher) => IndexDictionary(watcher, "_agentByTv");
+    private static Dictionary<Guid, string> WatchedAgentEntries(TvLinkWatcher watcher)
+    {
+        // A única fonte de verdade é o dicionário por agente; a visão TV para agente se deriva dele.
+        var agentByTv = new Dictionary<Guid, string>();
+        foreach (DictionaryEntry entry in WatchedEntries(watcher))
+        {
+            var watched = (TvWatchIndex.Entry)entry.Value!;
+            agentByTv[watched.TvId] = (string)entry.Key!;
+        }
+
+        return agentByTv;
+    }
 
     private static IDictionary IndexDictionary(TvLinkWatcher watcher, string field)
     {
@@ -276,7 +287,7 @@ public class TvLinkWatcherTests
         watcher.Check();
 
         WatchedEntries(watcher).Contains(_agent).Should().BeFalse("o vínculo antigo foi desfeito ao transferir o agente");
-        WatchedAgentEntries(watcher).Contains(_tvId).Should().BeFalse();
+        WatchedAgentEntries(watcher).ContainsKey(_tvId).Should().BeFalse();
         stream.Published.Should().BeEmpty("a TV anterior não pode mais receber mudanças do agente transferido");
     }
 
@@ -294,7 +305,7 @@ public class TvLinkWatcherTests
         watcher.Check();
 
         WatchedEntries(watcher).Contains(_agent).Should().BeFalse("a remoção invalida o agente vigiado da TV removida");
-        WatchedAgentEntries(watcher).Contains(_tvId).Should().BeFalse();
+        WatchedAgentEntries(watcher).ContainsKey(_tvId).Should().BeFalse();
         var (publishedTvId, state) = stream.Published.Should().ContainSingle().Subject;
         publishedTvId.Should().Be(otherTv);
         state.Link!.State.Should().Be(TvLinkText.PcOffline);
@@ -315,7 +326,7 @@ public class TvLinkWatcherTests
         await watcher.SynchronizeBindingAsync(unconfiguredDb, saved, new FixedAgentResolver(_agent), _ => { });
 
         WatchedEntries(watcher).Contains(_agent).Should().BeFalse("a perda de confirmação do vínculo invalida o item vigiado");
-        WatchedAgentEntries(watcher).Contains(saved.Id).Should().BeFalse();
+        WatchedAgentEntries(watcher).ContainsKey(saved.Id).Should().BeFalse();
         presence.Fresh = false;
         watcher.Check();
         stream.Published.Should().BeEmpty();
@@ -545,6 +556,56 @@ public class TvLinkWatcherTests
         watcher.Check();
 
         stream.Published.Should().ContainSingle("a leitura já publicou o elo e a passada não repete");
+    }
+
+    [Fact]
+    public void AnObservedReadThatChangesNothing_StartsWatchingTheAgentWithoutPublishing()
+    {
+        var store = new InMemoryTvStateStore();
+        store.Apply(_agent, new TvStateSnapshot(TvStateText.PowerOn, 10, null, TvStateText.ConnectionHot, DateTimeOffset.UtcNow));
+        store.NoteOnline(_agent, true);
+        var presence = new Presence();
+        var stream = new Stream();
+        var watcher = new TvLinkWatcher(store, presence, stream, Options.Create(new TvModuleOptions()), NullLogger<TvLinkWatcher>.Instance);
+
+        watcher.ObserveRead(_tvId, _agent, ReadyView(), online: true);
+
+        stream.Published.Should().BeEmpty("a leitura sem mudança não publica");
+        WatchedEntries(watcher).Contains(_agent).Should().BeTrue("a leitura passa a vigiar o agente");
+
+        // O elo anotado pela leitura é a linha de base: a passada seguinte não repete nada.
+        watcher.Check();
+        stream.Published.Should().BeEmpty();
+        WatchedEntries(watcher).Contains(_agent).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnObservedReadThatSeesTheAgentComeBack_PublishesOnce_AndTheNextPassWithTheSameStateDoesNotRepeat()
+    {
+        var store = new InMemoryTvStateStore();
+        store.Apply(_agent, new TvStateSnapshot(TvStateText.PowerOn, 10, null, TvStateText.ConnectionHot, DateTimeOffset.UtcNow));
+        var presence = new Presence { Fresh = false };
+        var stream = new Stream();
+        var watcher = new TvLinkWatcher(store, presence, stream, Options.Create(new TvModuleOptions()), NullLogger<TvLinkWatcher>.Instance);
+
+        // O agente volta a falar: o relato de presença muda e publica o elo da leitura exatamente uma vez.
+        watcher.ObserveRead(_tvId, _agent, ReadyView(), online: true);
+
+        var (publishedTvId, publishedState) = stream.Published.Should().ContainSingle().Subject;
+        publishedTvId.Should().Be(_tvId);
+        publishedState.Link!.State.Should().Be(TvLinkText.Ready);
+        WatchedEntries(watcher).Contains(_agent).Should().BeTrue("a leitura começa a vigiar o agente");
+
+        // A passada seguinte enxerga o agente realmente fora da janela de relato: o elo mudou de verdade em relação ao
+        // anotado pela leitura, então publica de novo.
+        watcher.Check();
+        stream.Published.Select(p => p.State.Link!.State).Should().Equal(TvLinkText.Ready, TvLinkText.PcOffline);
+
+        // O agente volta a ficar recente: publica de novo.
+        presence.Fresh = true;
+        watcher.Check();
+
+        stream.Published.Select(p => p.State.Link!.State).Should().Equal(TvLinkText.Ready, TvLinkText.PcOffline, TvLinkText.Ready);
     }
 
     [Theory]
