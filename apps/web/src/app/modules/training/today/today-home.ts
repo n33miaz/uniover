@@ -40,9 +40,9 @@ import { TodaySkeleton } from './today-skeleton';
 import { WeekCalendar } from './week-calendar';
 
 /**
- * A aba Hoje antes (e fora) do treino ao vivo, na versão "começar sem procurar": a data, o cartão da rotina do dia com a
- * ação principal ("Iniciar Treino") e os três pontos da configuração no canto, a semana com meta para confirmar o
- * contexto e dois atalhos (o programa da semana e o treino de ontem). Também é onde se continua um treino aberto, se configura a rotina (trocar de ficha, meta, ausência e
+ * A aba Hoje antes (e fora) do treino ao vivo, na versão "começar sem procurar": a semana com meta, sempre no alto,
+ * o cartão da rotina do dia com a ação principal ("Iniciar Treino") e os três pontos da configuração no canto, e
+ * dois atalhos (o programa da semana e o treino de ontem). Também é onde se continua um treino aberto, se configura a rotina (trocar de ficha, meta, ausência e
  * nota), se começa um treino livre e onde aparecem os avisos que importam (treino aberto em outro aparelho, treino
  * recusado pelo servidor).
  * Lê tudo do banco local: sem rede não há erro, só o que está guardado no aparelho.

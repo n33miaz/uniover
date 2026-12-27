@@ -1,6 +1,9 @@
 <h2 class="ui-visually-hidden" i18n="@@training.home.title">Treino</h2>
 
 <div class="home">
+  <!-- A semana é sempre o primeiro bloco, em qualquer estado do dia. -->
+  <app-week-calendar (routineChosen)="store.chooseRoutine($event)" />
+
   @if (message(); as note) {
     <p
       class="ui-notice"
@@ -29,7 +32,7 @@
   }
 
   @if (!store.ready() || !store.homeReady() || store.pullUnknown()) {
-    <!-- A forma do cartão do dia: a tela não pula quando a leitura local termina. A semana abaixo já aparece com as datas. -->
+    <!-- A forma do cartão do dia: a tela não pula quando a leitura local termina. A semana acima já aparece com as datas. -->
     <app-today-skeleton />
   } @else if (store.active(); as running) {
     <!-- Treino aberto neste aparelho: a ação é continuar. -->
@@ -232,18 +235,6 @@
     </section>
   }
 
-  <!-- A semana confirma o contexto, depois do que há para fazer hoje e antes da sugestão de programa, que chega
-       depois e não pode empurrá-la. -->
-  <app-week-calendar (routineChosen)="store.chooseRoutine($event)" />
-
-  <!-- Sem catálogo no aparelho nenhum programa pode ser escolhido: só o aviso do catálogo fala, com o botão dele. -->
-  @if (store.suggestProgram() && !catalogMissing()) {
-    <app-program-suggestion
-      [dismissible]="store.entries().length > 0"
-      (dismissed)="store.dismissSuggestion()"
-    />
-  }
-
   @if (showLinks()) {
     <!-- Atalhos de uma linha: o programa ativo (e a troca por outro modelo) e o resumo do treino anterior. -->
     <ul class="links ui-group ui-plain">
@@ -301,6 +292,14 @@
         <app-training-glyph name="info" />
       </a>
     </div>
+  }
+
+  <!-- A sugestão chega depois: fica por último para não empurrar nada. Sem catálogo no aparelho nenhum programa pode ser escolhido: só o aviso do catálogo fala, com o botão dele. -->
+  @if (store.suggestProgram() && !catalogMissing()) {
+    <app-program-suggestion
+      [dismissible]="store.entries().length > 0"
+      (dismissed)="store.dismissSuggestion()"
+    />
   }
 </div>
 

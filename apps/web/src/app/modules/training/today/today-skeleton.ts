@@ -3,7 +3,7 @@ import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /**
- * O esqueleto da aba Hoje segue a ordem da tela pronta: rotina do dia, semana e ação de baixo.
+ * O esqueleto da aba Hoje segue a ordem da tela pronta: semana, rotina do dia e ação de baixo.
  * `label` troca o que o leitor de tela ouve (a entrada do módulo diz que confirma a conta).
  *
  * As classes levam o prefixo `sk-` de propósito: nenhuma repete o nome de uma classe da tela pronta, para que quem procura
@@ -16,14 +16,6 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
   template: `
     <app-loading-frame [label]="label()">
       <div class="sk-home">
-        <div class="sk-card ui-card">
-          <div class="sk-top">
-            <span appSkeleton class="sk-name"></span>
-            <span appSkeleton class="sk-dots"></span>
-          </div>
-          <span appSkeleton class="sk-meta"></span>
-          <span appSkeleton class="sk-go"></span>
-        </div>
         @if (withWeek()) {
           <div class="sk-week ui-card">
             <div class="sk-week-head">
@@ -42,6 +34,16 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
               }
             </div>
           </div>
+        }
+        <div class="sk-card ui-card">
+          <div class="sk-top">
+            <span appSkeleton class="sk-name"></span>
+            <span appSkeleton class="sk-dots"></span>
+          </div>
+          <span appSkeleton class="sk-meta"></span>
+          <span appSkeleton class="sk-go"></span>
+        </div>
+        @if (withWeek()) {
           <span appSkeleton class="sk-free"></span>
         }
       </div>
@@ -58,12 +60,10 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       gap: var(--space-3);
       max-width: 40rem;
       margin-inline: auto;
-      padding-block-start: var(--space-2);
     }
     /* Só o cartão do dia já vive dentro do contêiner da tela pronta, que dá a margem e a largura: aqui não se repete. */
     :host(.inside) .sk-home {
       max-width: none;
-      padding-block-start: 0;
     }
     .sk-card {
       display: flex;
@@ -97,6 +97,11 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       width: 55%;
       height: 14px;
       min-height: 0;
+      /* A linha de texto é mais alta que a barra que a representa. */
+      margin-block: 3px;
+    }
+    .sk-week .sk-meta {
+      margin-block: 5px;
     }
     .sk-go {
       display: block;
@@ -144,6 +149,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: var(--space-2);
+      padding-top: var(--space-2);
+      border-top: 1px solid var(--a-line);
     }
     .sk-stat {
       display: block;
