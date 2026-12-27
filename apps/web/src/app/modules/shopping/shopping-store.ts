@@ -10,6 +10,7 @@ import {
 } from '../../core/offline-queue/classify-result';
 import type { LockResult } from '../../core/offline-queue/queue-ports';
 import type { ShoppingDb, StoredEntity } from './shopping-db';
+import { LastPrices } from './shopping-last-prices';
 import {
   PURCHASE_ALREADY_OPEN,
   alignLines,
@@ -18,8 +19,6 @@ import {
   classifyResult,
   emptySnapshot,
   isEntityType,
-  marketRows,
-  openPurchase,
   project,
   settleQueue,
   withEntity,
@@ -141,8 +140,9 @@ export class ShoppingStore {
   readonly state = signal<SyncState>('synced');
   /** O banco do aparelho já foi lido (a tela pode mostrar a lista, mesmo sem rede). */
   readonly ready = signal(false);
+  private readonly lastPricesHelper = new LastPrices();
   /** O preço pago da última vez, por produto, para a compra aberta. */
-  readonly lastPrices = signal<ReadonlyMap<string, number>>(new Map());
+  readonly lastPrices = this.lastPricesHelper.prices;
   /** Há outra pessoa neste grupo (alguém que pode estar mexendo na lista agora). */
   readonly shared = signal(false);
   /**
@@ -162,8 +162,6 @@ export class ShoppingStore {
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
-  private pricedPurchase: string | null = null;
-  private readonly priced = new Set<string>();
 
   constructor(
     private readonly db: ShoppingDb,
@@ -331,6 +329,7 @@ export class ShoppingStore {
   /** Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho. */
   close(): void {
     this.closed = true;
+    this.lastPricesHelper.close();
     this.ports.retry?.close();
     this.db.close();
   }
@@ -356,7 +355,7 @@ export class ShoppingStore {
       retry?.stop();
       const sent = !turn.ran || turn.value;
       this.state.set(sent && this.pending.length === 0 ? 'synced' : 'attention');
-      void this.loadLastPrices();
+      void this.lastPricesHelper.refresh(this.snapshot(), (id) => this.transport.lastPrice(id));
     } catch (error) {
       if (this.closed) return;
       const online = this.ports.online();
@@ -670,37 +669,8 @@ export class ShoppingStore {
     this.server = emptySnapshot();
     this.cursor = 0;
     this.groupId = groupId;
-    this.priced.clear();
-    this.lastPrices.set(new Map());
+    this.lastPricesHelper.reset();
     this.publish();
-  }
-
-  /** "Da última vez": uma consulta por produto da compra aberta, uma vez só por compra. Falhar aqui não atrapalha nada. */
-  private async loadLastPrices(): Promise<void> {
-    const snapshot = this.snapshot();
-    const purchase = openPurchase(snapshot);
-    if (!purchase) return;
-    if (this.pricedPurchase !== purchase.id) {
-      this.pricedPurchase = purchase.id;
-      this.priced.clear();
-      this.lastPrices.set(new Map());
-    }
-    const wanted = marketRows(snapshot, purchase)
-      .map((row) => row.product.id)
-      .filter((id) => !this.priced.has(id));
-    for (const id of wanted) this.priced.add(id);
-    await Promise.all(
-      wanted.map(async (id) => {
-        try {
-          const price = await this.transport.lastPrice(id);
-          if (price !== null && !this.closed) {
-            this.lastPrices.update((prices) => new Map(prices).set(id, price));
-          }
-        } catch {
-          this.priced.delete(id);
-        }
-      }),
-    );
   }
 
   private publish(): void {
