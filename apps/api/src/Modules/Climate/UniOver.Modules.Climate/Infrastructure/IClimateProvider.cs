@@ -37,8 +37,8 @@ internal interface IClimateProvider
 
     Task<ClimateFetch<ClimateProfile>> ProfileAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken);
 
-    Task<ClimateFetch<ClimateState>> StateAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken);
+    Task<ClimateFetch<ClimateState>> StateAsync(
+        ClimateAccount account, string makerId, ClimateProfile profile, CancellationToken cancellationToken);
 
-    Task<ClimateStatus> SendAsync(
-        ClimateAccount account, string makerId, ClimateProfile profile, ClimateOrder order, CancellationToken cancellationToken);
+    Task<ClimateStatus> SendAsync(ClimateAccount account, string makerId, ClimateOrder order, CancellationToken cancellationToken);
 }

@@ -25,6 +25,15 @@ internal sealed class FakeMaker : HttpMessageHandler
 
     public ConcurrentQueue<MakerCall> Calls { get; } = new();
 
+    /// <summary>Deixa na conta só este aparelho, com o perfil (as propriedades) e o estado que o teste escreveu.</summary>
+    public static FakeMaker With(string alias, string properties, string state)
+    {
+        var maker = new FakeMaker();
+        maker._units.Clear();
+        maker._units["FAKE-UNIT-0003"] = (alias, new JsonObject { ["property"] = JsonNode.Parse(properties) }, JsonNode.Parse(state)!.AsObject());
+        return maker;
+    }
+
     /// <summary>Responde no lugar da nuvem (nulo: a resposta normal). Recebe o caminho da chamada.</summary>
     public Func<MakerCall, HttpResponseMessage?>? Instead { get; set; }
 

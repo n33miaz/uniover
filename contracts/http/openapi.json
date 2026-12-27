@@ -2726,6 +2726,20 @@
               "boolean"
             ]
           },
+          "set": {
+            "additionalProperties": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string"
+              ]
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "target": {
             "format": "double",
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
@@ -2761,6 +2775,79 @@
         },
         "type": "object"
       },
+      "ClimateControlResponse": {
+        "properties": {
+          "blocked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "max": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "min": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ClimateOptionResponse"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "place": {
+            "type": "string"
+          },
+          "step": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {}
+        },
+        "required": [
+          "id",
+          "kind",
+          "place",
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
       "ClimateOffTimerRequest": {
         "properties": {
           "minutes": {
@@ -2774,6 +2861,21 @@
         },
         "required": [
           "minutes"
+        ],
+        "type": "object"
+      },
+      "ClimateOptionResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
         ],
         "type": "object"
       },
@@ -2842,6 +2944,12 @@
           "can": {
             "$ref": "#/components/schemas/ClimateAbilitiesResponse"
           },
+          "controls": {
+            "items": {
+              "$ref": "#/components/schemas/ClimateControlResponse"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -2860,7 +2968,8 @@
           "name",
           "online",
           "state",
-          "can"
+          "can",
+          "controls"
         ],
         "type": "object"
       },

@@ -31,6 +31,9 @@ internal sealed class ClimateService(
     IOptions<ClimateModuleOptions> options,
     TimeProvider time)
 {
+    /// <summary>O tempo que o aparelho leva para aceitar outra mudança depois de ligar, o mesmo da integração oficial.</summary>
+    private static readonly TimeSpan AfterPowerOn = TimeSpan.FromSeconds(2);
+
     public async Task<ClimateUnitsResponse> ReadAsync(Guid userId, CancellationToken cancellationToken)
     {
         var memory = accounts.Of(userId);
@@ -87,9 +90,9 @@ internal sealed class ClimateService(
         memory.Forget();
     }
 
-    /// <param name="plan">Os comandos para o perfil e o estado do aparelho; nulo quando ele não aceita o pedido.</param>
+    /// <param name="changes">O valor novo de cada controle, pelo id. O pedido vale inteiro ou é recusado antes de qualquer comando.</param>
     public async Task<ClimateResult> CommandAsync(
-        Guid userId, Guid unitId, Func<ClimateProfile, ClimateState, IReadOnlyList<ClimateOrder>?> plan, CancellationToken cancellationToken)
+        Guid userId, Guid unitId, IReadOnlyDictionary<string, object?> changes, CancellationToken cancellationToken)
     {
         var memory = accounts.Of(userId);
         using var turn = await memory.EnterAsync(cancellationToken);
@@ -134,7 +137,7 @@ internal sealed class ClimateService(
             }
         }
 
-        if (unit.Profile is not { } profile || plan(profile, unit.State) is not { } orders)
+        if (unit.Profile is not { } profile || ClimateRules.Plan(profile, unit.State, changes) is not { } orders)
         {
             return new(ClimateOutcome.NotSupported);
         }
@@ -144,14 +147,19 @@ internal sealed class ClimateService(
         memory.FreshUntil = default;
         foreach (var order in orders)
         {
-            var sent = await provider.SendAsync(account, unit.MakerId, profile, order, cancellationToken);
+            var sent = await provider.SendAsync(account, unit.MakerId, order, cancellationToken);
             if (sent != ClimateStatus.Ok)
             {
                 return Refusal(memory, sent);
             }
+
+            if (order.TurnsOn && orders.Count > 1)
+            {
+                await Task.Delay(AfterPowerOn, time, cancellationToken);
+            }
         }
 
-        var read = await provider.StateAsync(account, unit.MakerId, cancellationToken);
+        var read = await provider.StateAsync(account, unit.MakerId, profile, cancellationToken);
         if (read.Value is not { } state)
         {
             return Refusal(memory, read.Status);
@@ -228,8 +236,8 @@ internal sealed class ClimateService(
             (status, profile) = await provider.ProfileAsync(account, listed.MakerId, cancellationToken);
         }
 
-        var state = status == ClimateStatus.Ok
-            ? await provider.StateAsync(account, listed.MakerId, cancellationToken)
+        var state = profile is not null
+            ? await provider.StateAsync(account, listed.MakerId, profile, cancellationToken)
             : new ClimateFetch<ClimateState>(status);
         return (state.Status, new KnownUnit(
             id,

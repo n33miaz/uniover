@@ -7,7 +7,7 @@ public enum ClimateProviderKind
     /// <summary>A nuvem oficial do fabricante (ThinQ Connect).</summary>
     Official = 0,
 
-    /// <summary>Três aparelhos de mentira em memória, para desenvolver a tela. Recusado fora de Development e Testing.</summary>
+    /// <summary>Aparelhos de mentira em memória, para desenvolver a tela. Recusado fora de Development e Testing.</summary>
     Simulated = 1,
 }
 
