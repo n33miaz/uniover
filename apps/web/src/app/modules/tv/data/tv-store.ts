@@ -28,8 +28,8 @@ import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
-import { TvStateCache } from './tv-state-cache';
 import { TvStoreFailures } from './tv-store-failures';
+import { TvStorePersistence } from './tv-store-persistence';
 import { TvStoreNotices, isUnsupportedKey } from './tv-store-notices';
 import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
@@ -170,7 +170,19 @@ export class TvStore {
   private readonly _cleaning = signal(false);
   private readonly _lastCleanup = signal<TvLastCleanup | null>(null);
   /** O último estado visto e os ícones dos apps, guardados no aparelho para abrir a tela sem rede. */
-  private readonly cache = new TvStateCache(this.doc);
+  private readonly persistence = new TvStorePersistence({
+    account: () => this.account,
+    scope: () => this.selection.scope(),
+    state: () => this._state(),
+    setState: (state) => this._state.set(state),
+    seenAt: () => this._seenAt(),
+    setSeenAt: (seenAt) => this._seenAt.set(seenAt),
+    shortcuts: () => this.shortcutList.known(),
+    restoreShortcuts: (list) => this.shortcutList.restore(list),
+    linkOffline: () => this.link() === 'offline',
+    watchWaking: (waking) => this.watchWaking(waking),
+    stateCleared: () => this._agentUnavailable.set(false),
+  });
 
   /** Invalida os sinais públicos quando a referência de conta em memória muda. */
   private readonly accountEpoch = signal(0);
@@ -460,10 +472,10 @@ export class TvStore {
     this.syncAccount();
     this.started = true;
     this._streamStatus.set('connecting');
-    this.discardLegacyCaches();
+    this.persistence.discardLegacy(this.account);
     this.resolvedId = this.selection.tvId();
-    this.forgetOldState();
-    this.hydrate();
+    this.persistence.forgetOldState();
+    this.persistence.hydrate();
     this.direct.start();
     this.doc.addEventListener('visibilitychange', this.onVisibility);
     this.doc.defaultView?.addEventListener('online', this.onOnline);
@@ -571,8 +583,8 @@ export class TvStore {
       this.reconcile();
     }
     if (this.account === null || !this.phone.tv() || this.shortcutList.known() !== null) return;
-    const seen = this.cache.load(this.account, this.selection.scope());
-    if (seen?.shortcuts) this.shortcutList.restore(seen.shortcuts);
+    const seen = this.persistence.loadShortcuts(this.account, this.selection.scope());
+    if (seen) this.shortcutList.restore(seen);
   }
 
   /** Abre o fluxo da TV em uso no lugar do que estiver aberto; o que já está na tela fica. */
@@ -1128,7 +1140,7 @@ export class TvStore {
     this._seenAt.set(Date.now());
     if (state.agentOnline) this._notConfigured.set(false);
     this.watchPermission();
-    this.persist();
+    this.persistence.persist();
   }
 
   /** Conta o tempo de "TV ligando"; passado o teto, só outro estado ou o pedido da pessoa (`wake`) recomeça a conta. */
@@ -1151,8 +1163,8 @@ export class TvStore {
 
   private saveShortcuts(list: TvShortcut[]): void {
     // Os ícones antes: o estado leva a marca deles.
-    if (this.account !== null) this.cache.saveIcons(this.account, list);
-    this.persist();
+    if (this.account !== null) this.persistence.saveIcons(this.account, list);
+    this.persistence.persist();
   }
 
   /**
@@ -1204,7 +1216,7 @@ export class TvStore {
     if (target === this.resolvedId) return;
     if (this.phone.entered(this.resolvedId, target)) {
       this.resolvedId = target;
-      this.persist();
+      this.persistence.persist();
     } else this.switchTo(target);
   }
 
@@ -1258,15 +1270,15 @@ export class TvStore {
     this.accountEpoch.update((value) => value + 1);
     this.forget();
     this.resolvedId = null;
-    this.cache.reset();
+    this.persistence.reset();
     this.listing = false;
     // A primeira conta de uma página que nasce já identificada não espera: não havia nada de outra para esquecer.
     this.listFirst.set(next !== null && this.served);
     this.disconnect();
     this._streamStatus.set('connecting');
-    this.discardLegacyCaches();
+    this.persistence.discardLegacy(this.account);
     if (this.started) {
-      this.hydrate();
+      this.persistence.hydrate();
       this.connect();
     }
     return true;
@@ -1286,11 +1298,6 @@ export class TvStore {
   private live(epoch: number): boolean {
     this.syncAccount();
     return epoch === this.epoch;
-  }
-
-  /** As chaves sem conta, de antes, não dizem de quem é o que guardam: ninguém as lê, e a primeira partida com conta as apaga. */
-  private discardLegacyCaches(): void {
-    if (this.account !== null) this.cache.discardLegacy();
   }
 
   /**
@@ -1343,37 +1350,6 @@ export class TvStore {
     this.wakeTimer = undefined;
   }
 
-  /** O estado de uma visita antiga não volta à tela como se fosse o de agora: a primeira leitura é esperada de novo. */
-  private forgetOldState(): void {
-    const seenAt = this._seenAt();
-    if (seenAt === null || Date.now() - seenAt <= this.config.stateFreshMs) return;
-    this._state.set(null);
-    this._seenAt.set(null);
-    this._agentUnavailable.set(false);
-  }
-
-  private hydrate(): void {
-    // Só vale como "último estado visto" quando não há rede: com rede, o estado novo chega em instantes e um
-    // estado antigo, mesmo por um segundo, contaria uma história velha.
-    if (this._state() || this.link() !== 'offline' || this.account === null) return;
-    const seen = this.cache.load(this.account, this.selection.scope());
-    if (!seen) return;
-    this._state.set(seen.state);
-    this.watchWaking(seen.state.connection === 'waking');
-    this._seenAt.set(seen.seenAt);
-    this.shortcutList.restore(seen.shortcuts);
-  }
-
-  private persist(): void {
-    const state = this._state();
-    const seenAt = this._seenAt();
-    if (this.account === null || !state || seenAt === null) return;
-    this.cache.save(this.account, this.selection.scope(), {
-      state,
-      seenAt,
-      shortcuts: this.shortcutList.known(),
-    });
-  }
 }
 
 /** A conta não tem a permissão do comando (a tela não o oferece; isto cobre a troca de permissões com a tela aberta). */
