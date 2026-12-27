@@ -5,10 +5,10 @@ import { PcAvailability } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
+import { DirectAcks } from './direct-acks';
 import {
   DirectNotSent,
   directOpenCauseOf,
-  failureFor,
   isDirectRevoked,
   offerRefusalOf,
   type DirectOfferRefusal,
@@ -17,7 +17,6 @@ import {
 } from './direct-failure';
 import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
 import {
-  ACK_TIMEOUT_MS,
   AT_ONCE_RETRY_GAP_MS,
   DIRECT_BACKOFF_MS,
   DIRECT_HIDDEN_GRACE_MS,
@@ -50,6 +49,7 @@ import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
 import { PcReturn } from './pc-return';
 
+export { DirectRetryCloud } from './direct-acks';
 export {
   CLOCK_TIMEOUT_MS,
   PING_MS,
@@ -94,21 +94,6 @@ export type { DirectAnswer, DirectOfferRequest } from './direct-signaling';
 
 /** The ends that are a drop, not an order: the PC keeps the screen for the next channel. */
 const DROP_REASONS: ReadonlySet<string> = new Set(['closed', 'stalled', 'failed', 'idle', 'cloud']);
-
-/** O agente recusou a tecla da TV antes de entregá-la (fila cheia ou limite). A nuvem pode repetir sem duplicar. */
-export class DirectRetryCloud extends Error {}
-
-interface Pending {
-  readonly resolve: () => void;
-  readonly reject: (error: unknown) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
-  /**
-   * Uma recusa de antes da entrega (`busy`, `rate_limited`) pode ser repetida pela nuvem sem duplicar a ação. Só a TV: as teclas dela
-   * não têm o código de operação que a nuvem usa para não repetir. No PC a mesma recusa segue como o 429 de sempre: repetir um
-   * comando de entrada pela nuvem fecharia o canal.
-   */
-  readonly retryByCloud: boolean;
-}
 
 /**
  * O canal direto (WebRTC) entre o app e o computador: um acelerador OPCIONAL, do APARELHO (não só do PC). Um canal só leva o PC
@@ -202,7 +187,7 @@ export class DirectChannel {
   /** As mensagens v2 que o agente deste canal listou no `ready` (vazio até ele responder, e com um agente anterior). */
   private channelTypes: ReadonlySet<string> = new Set();
   private readyWaiter: (() => void) | null = null;
-  private readonly pending = new Map<string, Pending>();
+  private readonly acks = new DirectAcks();
   private commandCount = 0;
   private readonly cloud = new DirectCloudTraffic();
   readonly cloudEpoch = this.cloud.epoch;
@@ -278,7 +263,7 @@ export class DirectChannel {
     // Comando em voo ou algo segurado no PC (botão, tecla): uma recarga o cortaria no meio.
     // The PC page on show, or away for a moment, is in use too: a reload would close the channel and the screen with it.
     registerUnsavedWork(
-      () => this.pending.size > 0 || this.busyProbe?.() === true || this.pcInUse(),
+      () => this.acks.size > 0 || this.busyProbe?.() === true || this.pcInUse(),
       'live',
     );
   }
@@ -570,25 +555,18 @@ export class DirectChannel {
     if (type.startsWith('pc.')) {
       message['p'] = this.pointer.snapshot();
     }
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new HttpErrorResponse({ status: 504 }));
-      }, ACK_TIMEOUT_MS);
-      this.pending.set(id, { resolve, reject, timer, retryByCloud: type.startsWith('tv.') });
+    return this.acks.send(id, type.startsWith('tv.'), () => {
       try {
         link.input.send(JSON.stringify(message));
         this.usage.note(link.sessionId);
       } catch {
-        clearTimeout(timer);
-        this.pending.delete(id);
         // O comando não saiu, mas o canal ainda se diz aberto: quem chama vai recuar para a nuvem. O canal deixa de ser o dono da
         // entrada até a nuvem terminar o que ela vai levar, senão o próximo comando sairia por ele e passaria na frente deste.
         // A nuvem também deixa de estar "quieta" a partir de agora: entre esta recusa e o pedido dela entrar em voo há passos
         // assíncronos, e um comando já à espera readotaria o canal nesse meio. A folga máxima vale até a nuvem terminar.
         this.adopted = false;
         this.cloud.expectRequest();
-        reject(new DirectNotSent());
+        throw new DirectNotSent();
       }
     });
   }
@@ -838,7 +816,7 @@ export class DirectChannel {
 
   /** Something the PC has not answered yet, or holds: the channel cannot be replaced now. */
   private inFlight(): boolean {
-    return this.pending.size > 0 || this.busyProbe?.() === true;
+    return this.acks.size > 0 || this.busyProbe?.() === true;
   }
 
   /** The channel in use ended while its replacement opens: not a drop, unless the replacement takes too long. */
@@ -961,19 +939,7 @@ export class DirectChannel {
       if (expected) this.endLink('bye');
       else this.onBye(reason);
     } else if (message?.['k'] === 'ack' && typeof message['i'] === 'string') {
-      const waiting = this.pending.get(message['i']);
-      if (!waiting) return;
-      this.pending.delete(message['i']);
-      clearTimeout(waiting.timer);
-      if (message['ok'] === true) waiting.resolve();
-      else {
-        const code = typeof message['c'] === 'string' ? message['c'] : undefined;
-        // Na TV, estes dois códigos são recusas ANTES de a ponte entregar a tecla (fila cheia, limite): a nuvem repete sem duplicar.
-        // Diferem de uma falha ou do silêncio depois da entrega, que seguem como resultado incerto.
-        if (waiting.retryByCloud && (code === 'busy' || code === 'rate_limited')) {
-          waiting.reject(new DirectRetryCloud());
-        } else waiting.reject(failureFor(code));
-      }
+      this.acks.answer(message['i'], message);
     }
   }
 
@@ -1180,11 +1146,7 @@ export class DirectChannel {
     this.unwatchNetwork?.();
     this.unwatchNetwork = null;
     this.pointer.stop();
-    for (const [, waiting] of this.pending) {
-      clearTimeout(waiting.timer);
-      waiting.reject(new HttpErrorResponse({ status: 504 }));
-    }
-    this.pending.clear();
+    this.acks.failAll();
   }
 
   private discard(link: Link, keepalive = false, said = false): void {
