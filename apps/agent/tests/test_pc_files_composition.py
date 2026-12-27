@@ -19,8 +19,7 @@ from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_dialog import Dialog
 from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits, PcFilesStore, system_places
 from uniover_agent.adapters.pc_files_worker import OwnRoots
-from uniover_agent.composition import pc as pc_module
-from uniover_agent.composition import pc_files_approval
+from uniover_agent.composition import pc_files_approval, pc_files_setup
 from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.composition.pc import (
     PcSetup,
@@ -92,7 +91,7 @@ def test_turned_off_or_without_the_direct_channel_nothing_about_files_exists(
 def test_the_capability_waits_for_the_api_even_if_nobody_binds_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: pytest.fail("opened"))
+    monkeypatch.setattr(pc_files_setup, "open_own_inbox", lambda _: pytest.fail("opened"))
     built = setup()
     assert PC_FILES_CAPABILITY in built.capabilities
     assert "pc.files.put.begin.v1" in built.handlers
@@ -239,7 +238,7 @@ class Desk:
         self.runtime = folder / "home" / "runtime"
         self.stores: dict[str, FolderStore] = {}
         monkeypatch.setenv("UNIOVER_HOME", str(folder / "home"))
-        monkeypatch.setattr(pc_module, "FilesApprovalPrompt", self.owner.prompt)
+        monkeypatch.setattr(pc_files_setup, "FilesApprovalPrompt", self.owner.prompt)
         self.opened: list[str] = []
         if not real:
             for name in ("inbox", "documents"):
@@ -247,13 +246,13 @@ class Desk:
                 self.stores[name] = FolderStore(folder / name)
             disk = FolderDisk(self.stores, folder / "bin")
             roots = tuple(Root(name, name, store) for name, store in self.stores.items())
-            monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: self.stores["inbox"])
+            monkeypatch.setattr(pc_files_setup, "open_own_inbox", lambda _: self.stores["inbox"])
 
             def open_manager(*_: object) -> Manager:
                 self.opened.append("manager")
                 return Manager(roots, disk)
 
-            monkeypatch.setattr(pc_module, "open_manager", open_manager)
+            monkeypatch.setattr(pc_files_setup, "open_manager", open_manager)
 
     def start(self, **settings: Any) -> Agent:
         return Agent(Settings(**settings))
@@ -598,8 +597,8 @@ async def test_the_real_hello_offers_the_files_only_to_an_api_that_lists_them(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     store = FolderStore(tmp_path / "inbox")
-    monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: store)
-    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    monkeypatch.setattr(pc_files_setup, "open_own_inbox", lambda _: store)
+    monkeypatch.setattr(pc_files_setup, "runs_privileged", lambda: False)
     assert PC_FILES_CAPABILITY not in await hello_capabilities(monkeypatch, OLDER_API)
     assert store.cleanings == 0
     listed = OLDER_API | {PC_FILES_CAPABILITY}
@@ -619,8 +618,8 @@ async def test_the_real_hello_leaves_out_files_that_this_pc_cannot_serve(
             raise FileRefusedError("place")
         return FolderStore(tmp_path / "inbox")
 
-    monkeypatch.setattr(pc_module, "open_own_inbox", open_store)
-    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    monkeypatch.setattr(pc_files_setup, "open_own_inbox", open_store)
+    monkeypatch.setattr(pc_files_setup, "runs_privileged", lambda: False)
     if reason == "turned off":
         monkeypatch.setenv("UNIOVER_PC_FILES", "0")
     listed = OLDER_API | {PC_FILES_CAPABILITY}

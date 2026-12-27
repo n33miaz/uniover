@@ -19,6 +19,7 @@ from uniover_agent.adapters import pairing_http
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition import pc as pc_module
+from uniover_agent.composition import pc_files_setup
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.config import Settings
@@ -365,8 +366,8 @@ async def test_the_files_are_offered_in_the_open_connection_once_the_api_lists_t
     # reiniciar o agente, passa a declarar os arquivos.
     hello_read = asyncio.Event()
     store = FolderStore(tmp_path / "inbox")
-    monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: store)
-    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    monkeypatch.setattr(pc_files_setup, "open_own_inbox", lambda _: store)
+    monkeypatch.setattr(pc_files_setup, "runs_privileged", lambda: False)
     monkeypatch.setattr(
         connection_module,
         "build_pc",
