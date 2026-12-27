@@ -7,14 +7,12 @@ drive to the root is opened the same way when the root is accepted.
 """
 
 import ctypes
-import errno
 import hashlib
 import os
 import re
 import shutil
 import stat
 import struct
-import sys
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -22,9 +20,19 @@ from contextlib import ExitStack, contextmanager, suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal, NamedTuple
+from typing import Final, NamedTuple
 
 from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.pc_files_win32 import (
+    _ERRORS,
+    _HIDDEN,
+    _discard,
+    _kernel,
+)
+from uniover_agent.adapters.pc_files_win32 import apart as apart  # noqa: PLC0414 - re-export
+from uniover_agent.adapters.pc_files_win32 import is_link as is_link  # noqa: PLC0414 - re-export
+from uniover_agent.adapters.pc_files_win32 import refusal_of as refusal_of  # noqa: PLC0414 - re-export
+from uniover_agent.adapters.pc_files_win32 import rename_handle as rename_handle  # noqa: PLC0414 - re-export
 from uniover_agent.core.pc.files import frames
 from uniover_agent.core.pc.files.changes import MAX_NUMBER
 from uniover_agent.core.pc.files.paths import (
@@ -32,7 +40,6 @@ from uniover_agent.core.pc.files.paths import (
     PARTS_FOLDER,
     FileRefusedError,
     Places,
-    RefusalReason,
     check_path,
     numbered_name,
     root_refused,
@@ -56,29 +63,12 @@ _CREATE_NEW: Final = 1
 _OPEN_FLAGS: Final = 0x02000000 | 0x00200000 | 0x00100000
 _INVALID_HANDLE: Final = ctypes.c_void_p(-1).value
 _BASIC_INFO: Final = 0
-_RENAME_INFO: Final = 3
-_DISPOSITION_INFO: Final = 4
 _STREAM_INFO: Final = 7
 _ATTRIBUTE_TAG_INFO: Final = 9
-_ALREADY_EXISTS: Final = frozenset({80, 183})
 _FIXED_DRIVE: Final = 3
 _LONG_PATH: Final = 32768
 LONG_PREFIX: Final = "\\\\?\\"
 _KEEP_PATH: Final = 0x4000  # KF_FLAG_DONT_VERIFY: answers even if the folder does not exist
-_HIDDEN: Final = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
-# OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS: the content is not on this disk.
-_AWAY: Final = 0x1000 | 0x40000 | 0x400000
-_CLOUD_TAG: Final = 0x9000001A
-_CLOUD_TAG_MASK: Final = 0xFFFF0FFF
-_ERRORS: Final[dict[int, RefusalReason]] = {
-    2: "missing",
-    3: "missing",
-    32: "busy",
-    33: "busy",
-    39: "no_space",
-    80: "exists",
-    112: "no_space",
-}
 _PART: Final = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part")
 # The mark that makes Windows warn before running a file that came from another computer.
 _MARK_STREAM: Final = ":Zone.Identifier"
@@ -172,37 +162,6 @@ class Entry:
 class Page:
     entries: tuple[Entry, ...]
     next: int | None
-
-
-def _kernel() -> Any:
-    if sys.platform != "win32":
-        raise OSError("the file store only exists on Windows")
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.argtypes = (
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    )
-    kernel.CreateFileW.restype = wintypes.HANDLE
-    kernel.GetFinalPathNameByHandleW.argtypes = (
-        wintypes.HANDLE,
-        wintypes.LPWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-    )
-    kernel.GetFileInformationByHandleEx.argtypes = (
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-    )
-    kernel.SetFileInformationByHandle.argtypes = kernel.GetFileInformationByHandleEx.argtypes
-    kernel.SetFileAttributesW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
-    return kernel
 
 
 def _known_folder(identifier: str) -> str:
@@ -300,22 +259,6 @@ def _create(path: str, mode: Mode) -> int:
     return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
 
 
-def apart(attributes: int, tag: int) -> Literal["hidden", "cloud", "link"] | None:
-    """Why an item is not a plain one, if it is not."""
-    if attributes & _HIDDEN:
-        return "hidden"
-    if attributes & _AWAY or tag & _CLOUD_TAG_MASK == _CLOUD_TAG:
-        return "cloud"
-    return "link" if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT else None
-
-
-def is_link(attributes: int, tag: int) -> bool:
-    """Whether an item leads somewhere else; a folder of the cloud has a tag, but does not."""
-    return bool(
-        attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and tag & _CLOUD_TAG_MASK != _CLOUD_TAG
-    )
-
-
 def _judge(descriptor: int, mode: Mode, hidden: bool) -> str:
     """Where an open item really is; refuses anything but a plain visible file or folder."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
@@ -379,43 +322,10 @@ def _reached(folder: Path, *, create: bool = False) -> Iterator[str]:
         yield path
 
 
-def _discard(descriptor: int) -> bool:
-    """Removes the open file itself once it is closed, whatever its name is now."""
-    import msvcrt  # noqa: PLC0415 - only exists on Windows
-
-    info = struct.pack("?", True)
-    handle = msvcrt.get_osfhandle(descriptor)
-    return bool(_kernel().SetFileInformationByHandle(handle, _DISPOSITION_INFO, info, len(info)))
-
-
-def rename_handle(descriptor: int, target: str) -> bool:
-    """Moves the open file itself, whatever its name is now; `False` if `target` is taken: a
-    renaming never destroys the file there."""
-    import msvcrt  # noqa: PLC0415 - only exists on Windows
-
-    name = target.encode("utf-16-le")
-    # FILE_RENAME_INFO: replace, no root handle, length in bytes and the name.
-    info = struct.pack("@iPI", False, 0, len(name)) + name + bytes(4)
-    handle = msvcrt.get_osfhandle(descriptor)
-    if _kernel().SetFileInformationByHandle(handle, _RENAME_INFO, info, len(info)):
-        return True
-    error = ctypes.get_last_error()
-    if error in _ALREADY_EXISTS:
-        return False
-    raise FileRefusedError(_ERRORS.get(error, "denied"))
-
-
 def make_way(target: str, recycle: Recycle) -> None:
     """Frees a name to be replaced: what is there goes to the bin, or stays and is refused."""
     if os.path.lexists(target):
         recycle(target)
-
-
-def refusal_of(error: OSError) -> FileRefusedError:
-    """The fixed reason of a failure of Windows, whose text may hold a path."""
-    if error.errno == errno.ENOSPC:
-        return FileRefusedError("no_space")
-    return FileRefusedError(_ERRORS.get(getattr(error, "winerror", None) or 0, "denied"))
 
 
 def read_mark(file: str) -> bytes:
