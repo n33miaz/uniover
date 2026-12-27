@@ -56,6 +56,7 @@ import { MediaPage } from './pages/media.page';
 import type { MousePage } from './pages/mouse.page';
 import { PcPowerWindow } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
+import { guardPcPage } from './pc-page-guards';
 import { landscapeWatch } from './pc-landscape';
 import { PcPageOutlet } from './pc-page-outlet';
 import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
@@ -69,10 +70,6 @@ const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
 /** How many rows a page of the control draws while the first answer has not arrived. */
 const SUB_PAGE_ROWS = 4;
-/** The page that stays with the owner of a computer, whatever was shared. */
-const FILES_PAGE = '/pc/arquivos';
-/** The address that opens the power window. */
-const POWER_PAGE = '/pc/energia';
 import { PcSwitchAway } from './input/switch-away';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
@@ -667,47 +664,15 @@ export class PcPage {
       this.watch = watch;
       destroy.onDestroy(() => watch.stop());
     });
-    // The PC lost the screen (capability withdrawn or permission revoked) while it stays connected: back to the mouse,
-    // as when the route is entered without access.
-    effect(() => {
-      if (this.onScreen() && this.store.phase() === 'ready' && !this.access.allowed()) {
-        untracked(() => {
-          this.sharing.screenEnded();
-          void this.router.navigateByUrl('/pc');
-        });
-      }
-    });
-    // The access to somebody else's PC ended: back to the remote, whatever was open.
-    effect(() => {
-      if (this.sharing.ended()?.what !== 'pc') return;
-      untracked(() => {
-        if (this.path() !== '/pc') void this.router.navigateByUrl('/pc');
-      });
-    });
-    // Nor does a page stay open for what was not shared.
-    effect(() => {
-      if (this.sharing.inUse() === null) return;
-      const path = this.path();
-      const power = this.sharing.can('power');
-      untracked(() => {
-        if (!power) this.powerOpen.set(false);
-        if (!power && path === POWER_PAGE) {
-          void this.router.navigateByUrl('/pc', { replaceUrl: true });
-        } else if (path === FILES_PAGE) void this.router.navigateByUrl('/pc');
-      });
-    });
-    // Between the two tabs a button held on the PC stays held (the shortcuts of both let go of it); any other page lets go.
-    effect(() => {
-      if (this.remote() && this.store.phase() === 'ready') return;
-      untracked(() => void this.store.release({ persistent: true }));
-    });
-    // A refusal on somebody else's PC may be its owner changing the access: the state is read again now, not at the next poll.
-    effect(() => {
-      const kind = this.store.notice()?.kind;
-      if (kind !== 'forbidden' && kind !== 'not-found' && kind !== 'unavailable') return;
-      untracked(() => {
-        if (this.sharing.inUse() !== null) void this.store.refresh();
-      });
+    guardPcPage({
+      store: this.store,
+      sharing: this.sharing,
+      access: this.access,
+      router: this.router,
+      path: this.path,
+      onScreen: this.onScreen,
+      remote: this.remote,
+      powerOpen: this.powerOpen,
     });
     effect(() => {
       const needed = this.switchNeeded();
