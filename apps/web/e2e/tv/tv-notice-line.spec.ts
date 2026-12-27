@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle } from '../screens/screen-helpers';
@@ -40,6 +40,21 @@ const send = async (page: Page, state: Partial<MockTvState> & { wakeHints?: stri
   await emitSse(page, 'tv.state', tv.state);
 };
 const line = (page: Page) => page.locator('.tv-notice.shown');
+
+/**
+ * Quanto do texto fica de fora, em px: o que a caixa cresce sem o limite de linhas, ou o que passa da largura dela. O
+ * `scrollHeight` não serve: há WebKit em que ele não conta as linhas que o limite esconde.
+ */
+const cutOf = (label: Locator) =>
+  label.evaluate((el: HTMLElement) => {
+    const shown = el.getBoundingClientRect().height;
+    const before = el.style.webkitLineClamp;
+    el.style.webkitLineClamp = 'none';
+    const taller = el.getBoundingClientRect().height - shown;
+    const wider = el.scrollWidth - el.clientWidth;
+    el.style.webkitLineClamp = before;
+    return Math.max(taller, wider);
+  });
 
 /** O aviso, o que o botão dele diz e como ele aparece. */
 const CASES: readonly {
@@ -100,19 +115,16 @@ for (const width of [320, 360, 390]) {
       for (const { label, button, raise } of CASES) {
         await raise(page);
         await expect(line(page).locator('.label'), label).toHaveText(label);
-        const text = await line(page)
+        const lines = await line(page)
           .locator('.label')
           .evaluate((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);
             const { height } = range.getBoundingClientRect();
-            return {
-              lines: Math.round(height / parseFloat(getComputedStyle(el).lineHeight)),
-              cut: Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
-            };
+            return Math.round(height / parseFloat(getComputedStyle(el).lineHeight));
           });
-        expect(text.lines, label).toBeLessThanOrEqual(2);
-        expect(text.cut, label).toBeLessThanOrEqual(0);
+        expect(lines, label).toBeLessThanOrEqual(2);
+        expect(await cutOf(line(page).locator('.label')), label).toBeLessThanOrEqual(0);
 
         const box = (await line(page).boundingBox())!;
         // Na altura do cabeçalho, entre o voltar e o ponto de estado, e sem tocar nos atalhos.
@@ -179,12 +191,7 @@ const WIDE_LABEL_PX = 156;
 for (const width of [320, 360, 390]) {
   test(`"Falha ao Conectar" com dois botões também cabe em ${width} px`, async ({ page }) => {
     await raiseFailureWithTwoButtons(page, width);
-    const cut = await line(page)
-      .locator('.label')
-      .evaluate((el) =>
-        Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
-      );
-    expect(cut).toBeLessThanOrEqual(0);
+    expect(await cutOf(line(page).locator('.label'))).toBeLessThanOrEqual(0);
   });
 
   test(`com uma letra de sistema larga os dois botões ainda deixam o texto inteiro em ${width} px`, async ({
@@ -192,7 +199,7 @@ for (const width of [320, 360, 390]) {
   }) => {
     await raiseFailureWithTwoButtons(page, width);
     // A letra depende da máquina: o espaço entre as letras leva o texto e o botão à largura da letra larga em qualquer uma.
-    const cut = await line(page).evaluate((notice, wide) => {
+    await line(page).evaluate((notice, wide) => {
       const label = notice.querySelector<HTMLElement>('.label')!;
       const range = document.createRange();
       range.selectNodeContents(label);
@@ -204,12 +211,8 @@ for (const width of [320, 360, 390]) {
       const spacing = `${Math.max(0, missing / label.textContent!.length)}px`;
       label.style.letterSpacing = spacing;
       notice.querySelector<HTMLElement>('.act')!.style.letterSpacing = spacing;
-      return Math.max(
-        label.scrollWidth - label.clientWidth,
-        label.scrollHeight - label.clientHeight,
-      );
     }, WIDE_LABEL_PX);
-    expect(cut).toBeLessThanOrEqual(0);
+    expect(await cutOf(line(page).locator('.label'))).toBeLessThanOrEqual(0);
     for (const button of await line(page).getByRole('button').all()) {
       const target = (await button.boundingBox())!;
       expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
@@ -270,12 +273,7 @@ for (const width of [320, 390]) {
     }).toPass();
     await expect(line(page).getByRole('status')).toContainText('nada foi apagado');
     await expect(strip(page)).toHaveCount(0);
-    const cut = await line(page)
-      .locator('.label')
-      .evaluate((el) =>
-        Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
-      );
-    expect(cut).toBeLessThanOrEqual(0);
+    expect(await cutOf(line(page).locator('.label'))).toBeLessThanOrEqual(0);
     await expectNoHorizontalScroll(page);
 
     // Sem rede os dois teriam o que dizer: só o mais urgente aparece.
