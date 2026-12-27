@@ -1,0 +1,119 @@
+<!-- O que se digitou no PC nesta sessão, só na memória (pode ser uma senha), com o cursor no fim; sai pouco depois da
+  última tecla. O leitor de tela não lê o texto (o campo já fala com ele). -->
+@if (floating()) {
+  @if (lingering() && prefs.showTyped()) {
+    <div
+      class="echo floating"
+      aria-hidden="true"
+      [class.with-paste]="canRead"
+      [style.--covered.px]="covered()"
+    >
+      <ng-container [ngTemplateOutlet]="line" />
+    </div>
+  }
+  @if (typingMode() && keysArrow()) {
+    <!-- The arrow of the bottom keys, which are away while the phone types, in its own place above the keyboard. -->
+    <div class="keys-back" [style.--covered.px]="covered()" (pointerdown)="holdForKeys($event)">
+      <app-pc-bottom-keys
+        [arrowOnly]="true"
+        [collapsible]="true"
+        [collapsed]="true"
+        [keys]="[]"
+        (called)="callKeys()"
+      />
+    </div>
+  }
+  @if (typingMode()) {
+    <!-- Apart from the line, which is only there for a moment after each key: this one stays, in one place. -->
+    <ng-container [ngTemplateOutlet]="paste" />
+  }
+} @else if (typingMode()) {
+  <!-- No Mouse a fileira fica à vista o tempo todo no modo teclado (vazia, diz onde as letras vão aparecer; escondida, diz
+    que está escondida). Tocar no botão de esconder não fecha o teclado do celular. -->
+  <div class="echo">
+    @if (!prefs.showTyped()) {
+      <p class="echo-hint" i18n="@@pc.echo.hidden">Texto escondido</p>
+    } @else if (lingering() && echo().length > 0) {
+      <ng-container [ngTemplateOutlet]="line" />
+    } @else {
+      <p class="echo-hint" i18n="@@pc.echo.empty">O que você digitar aparece aqui</p>
+    }
+    <ng-container [ngTemplateOutlet]="paste" />
+    <button
+      type="button"
+      class="echo-toggle"
+      appPressFx
+      [pressHoldMs]="0"
+      [attr.aria-label]="prefs.showTyped() ? hideTypedLabel : showTypedLabel"
+      [attr.aria-pressed]="prefs.showTyped()"
+      (pointerdown)="holdFocus()"
+      (click)="toggleTyped()"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path [attr.d]="'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z'" />
+        <circle cx="12" cy="12" r="3" />
+        @if (prefs.showTyped()) {
+          <path [attr.d]="'M4 4l16 16'" />
+        }
+      </svg>
+    </button>
+  </div>
+}
+<!-- Depois do botão do eco: do campo, Shift+Tab chega nele, e das teclas da tela volta ao campo. -->
+<!-- O texto vai ao PC enquanto é digitado e o campo fica sempre na tela: o que sobra nele já chegou e não conta como
+  trabalho (data-live-work="off"). O que ainda não saiu conta pela fila (PcInput) e pela composição em curso. -->
+<textarea
+  #field
+  rows="1"
+  class="field"
+  [attr.data-live-work]="'off'"
+  autocomplete="off"
+  [attr.autocapitalize]="'off'"
+  [attr.autocorrect]="'off'"
+  spellcheck="false"
+  [attr.enterkeyhint]="'enter'"
+  aria-label="Digitar no PC"
+  i18n-aria-label="@@pc.live.field"
+  [disabled]="disabled()"
+  (input)="onInput($event)"
+  (keydown)="onKeydown($event)"
+  (beforeinput)="onBeforeInput($event)"
+  (compositionstart)="composing = true"
+  (compositionend)="onCompositionEnd()"
+  (focus)="onFocus()"
+  (blur)="onBlur()"
+></textarea>
+<ng-template #paste>
+  @if (canRead) {
+    <!-- The field takes no touch, so the paste menu of the phone does not open on it: this is the way to paste here. -->
+    <button
+      type="button"
+      class="echo-paste"
+      [class.floating]="floating()"
+      [style.--covered.px]="covered()"
+      appPressFx
+      [disabled]="disabled()"
+      aria-label="Colar no PC"
+      i18n-aria-label="@@pc.live.paste"
+      (pointerdown)="holdFocus()"
+      (click)="pasteFromPhone()"
+    >
+      <app-pc-icon name="clipboard" />
+    </button>
+  }
+</ng-template>
+<ng-template #line>
+  <!-- A linha mostra sempre o fim: o que não cabe sai pela esquerda, e a última letra fica à vista. -->
+  <p class="echo-line" aria-hidden="true">
+    <span class="echo-track">
+      @for (segment of echo(); track $index) {
+        @if (segment.kind === 'key') {
+          <span class="echo-key">{{ segment.value }}</span>
+        } @else {
+          <span class="echo-text">{{ segment.value }}</span>
+        }
+      }
+      <span class="echo-caret"></span>
+    </span>
+  </p>
+</ng-template>
