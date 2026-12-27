@@ -1,3 +1,4 @@
+import { answerBackGesture } from './back-gesture';
 import { type UniOverPhoneFile, type UniOverPhonePlugin, readUniOverPhone } from './native-plugins';
 
 // The app has the same limits, in ShareRequest.java; apps/mobile/tests/phone-rules.test.mjs compares them.
@@ -27,8 +28,10 @@ interface Shareable {
  * Completes, inside the Android app, the standard functions that a phone browser has and the WebView does not do, so the
  * screens keep one code: `navigator.share`, `canShare`, `wakeLock` and `clipboard.readText`. What the WebView does stays
  * its own; a function that it has and refuses goes to the app. A browser and an app without the plugin stay as they are.
+ * The back gesture is answered from here too, with no plugin.
  */
 export function completePhoneFunctions(win: Window | null): void {
+  if (win) answerBackGesture(win);
   const plugin = win && readUniOverPhone(win);
   if (!plugin) return;
   const nav = win.navigator;

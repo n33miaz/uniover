@@ -4,26 +4,57 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-/** The first opening of the app on a device without network. */
+/** The first opening of the app on a device without network, and the back button of the system. */
 public class MainActivityDeviceTest {
 
     /** Generous: the WebView of an emulator without a graphics card starts slowly. */
     private static final long PAGE_MS = 60_000;
     private static final String TITLE = "\"Sem conexão com o UniOver\"";
+    /** Stands for the site: a tap opens the TV area from the start page, and a sheet from the TV area. */
+    private static final String SITE_PAGE = """
+        <!doctype html>
+        <style>html, body, button { width: 100%; height: 100%; margin: 0; }</style>
+        <button>Tap</button>
+        <dialog>Sheet</dialog>
+        <script>
+          var sheet = document.querySelector('dialog');
+          document.querySelector('button').onclick = function () {
+            if (location.pathname === '/') history.pushState(null, '', '/tv/');
+            else sheet.showModal();
+          };
+          window.uniOverCloseDialog = function () {
+            if (!sheet.open) return false;
+            sheet.close();
+            return true;
+          };
+        </script>
+        """;
+    private static final String WHERE = "location.pathname + (sheet.open ? ' sheet' : '')";
 
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
@@ -43,6 +74,43 @@ public class MainActivityDeviceTest {
 
     @Test
     public void opensThePackagedPageWithoutNetwork() {
+        openThePackagedPage();
+        // The style and the scripts of the page come from the app too.
+        assertEquals("\"function\"", ask("typeof openSite"));
+        assertEquals("true", ask("document.styleSheets.length === 1 && document.styleSheets[0].cssRules.length > 0"));
+        assertFalse(activity.isFinishing());
+    }
+
+    @Test
+    public void backLeavesFromThePackagedPage() {
+        openThePackagedPage();
+        back();
+        assertLeft();
+    }
+
+    @Test
+    public void backClosesTheSheetThenOpensThePageBeforeThenLeaves() {
+        openThePackagedPage();
+        instrumentation.runOnMainSync(() -> {
+            WebView page = page();
+            String site = ((MainActivity) activity).getBridge().getServerUrl();
+            page.setWebViewClient(new SiteClient(site, page.getWebViewClient()));
+            page.loadUrl(site + "/");
+        });
+        assertShows("/");
+        tap();
+        assertShows("/tv/");
+        tap();
+        assertShows("/tv/ sheet");
+        back();
+        assertShows("/tv/");
+        back();
+        assertShows("/");
+        back();
+        assertLeft();
+    }
+
+    private void openThePackagedPage() {
         Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(MainActivity.class.getName(), null, false);
         context.startActivity(
             new Intent(Intent.ACTION_MAIN)
@@ -52,33 +120,113 @@ public class MainActivityDeviceTest {
         );
         activity = instrumentation.waitForMonitorWithTimeout(monitor, PAGE_MS);
         assertNotNull("the activity did not start", activity);
-        String title = null;
+        // The heading is there before the script of the page has run.
+        assertAnswers(
+            TITLE,
+            "document.readyState === 'complete' && document.querySelector('h1') ? document.querySelector('h1').textContent : ''"
+        );
+        assertTrue("the app is not in front", waitUntil(activity::hasWindowFocus));
+    }
+
+    private void tap() {
+        int[] corner = new int[2];
+        int[] size = new int[2];
+        instrumentation.runOnMainSync(() -> {
+            page().getLocationOnScreen(corner);
+            size[0] = page().getWidth();
+            size[1] = page().getHeight();
+        });
+        float x = corner[0] + size[0] / 2f;
+        float y = corner[1] + size[1] / 2f;
+        long now = SystemClock.uptimeMillis();
+        instrumentation.sendPointerSync(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0));
+        instrumentation.sendPointerSync(MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0));
+    }
+
+    private void back() {
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    }
+
+    private void assertShows(String where) {
+        assertAnswers('"' + where + '"', WHERE);
+        assertTrue("the app left", activity.hasWindowFocus());
+    }
+
+    /** Android ends the activity, or from Android 12 on only hides it. */
+    private void assertLeft() {
+        assertTrue("the app did not leave", waitUntil(() -> !activity.hasWindowFocus()));
+    }
+
+    private void assertAnswers(String expected, String script) {
+        AtomicReference<String> last = new AtomicReference<>();
+        waitUntil(() -> {
+            last.set(ask(script));
+            return expected.equals(last.get());
+        });
+        assertEquals(expected, last.get());
+    }
+
+    private static boolean waitUntil(BooleanSupplier done) {
         long end = SystemClock.elapsedRealtime() + PAGE_MS;
-        while (!TITLE.equals(title) && SystemClock.elapsedRealtime() < end) {
-            SystemClock.sleep(250);
-            // The heading is there before the script of the page has run.
-            title = ask(
-                "document.readyState === 'complete' && document.querySelector('h1') ? document.querySelector('h1').textContent : ''"
-            );
+        while (!done.getAsBoolean()) {
+            if (SystemClock.elapsedRealtime() > end) {
+                return false;
+            }
+            SystemClock.sleep(100);
         }
-        assertEquals(TITLE, title);
-        // The style and the scripts of the page come from the app too.
-        assertEquals("\"function\"", ask("typeof openSite"));
-        assertEquals("true", ask("document.styleSheets.length === 1 && document.styleSheets[0].cssRules.length > 0"));
-        assertFalse(activity.isFinishing());
+        return true;
+    }
+
+    private WebView page() {
+        return ((MainActivity) activity).getBridge().getWebView();
     }
 
     /** What the page answers, as JSON, or {@code null} while there is no page to answer. */
     private String ask(String script) {
         AtomicReference<String> answer = new AtomicReference<>();
         instrumentation.runOnMainSync(() -> {
-            WebView page = ((MainActivity) activity).getBridge().getWebView();
-            page.evaluateJavascript(script, answer::set);
+            page().evaluateJavascript(script, answer::set);
         });
         long end = SystemClock.elapsedRealtime() + 2_000;
         while (answer.get() == null && SystemClock.elapsedRealtime() < end) {
             SystemClock.sleep(20);
         }
         return answer.get();
+    }
+
+    /** Answers the pages of the site without network; the client of the app does all the rest. */
+    private static final class SiteClient extends WebViewClient {
+
+        private final String site;
+        private final WebViewClient app;
+
+        SiteClient(String site, WebViewClient app) {
+            this.site = site;
+            this.app = app;
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() && request.getUrl().toString().startsWith(site + "/")) {
+                byte[] html = SITE_PAGE.getBytes(StandardCharsets.UTF_8);
+                return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(html));
+            }
+            return app.shouldInterceptRequest(view, request);
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            app.onPageStarted(view, url, favicon);
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            app.doUpdateVisitedHistory(view, url, isReload);
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            app.onReceivedError(view, request, error);
+        }
     }
 }
