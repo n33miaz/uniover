@@ -5,19 +5,15 @@ import {
   type PcModifier,
   type PcTextEdit,
 } from '../data/pc-types';
+import { LiveTyper, MAX_TEXT, RATE_RETRY_MS, editRequests, textSteps } from './live-typing';
 import {
-  LiveTyper,
-  MAX_TEXT,
-  RATE_RETRY_MS,
   PADDING_CHAR,
   diffText,
-  editRequests,
   fieldDiff,
   fieldState,
   isLongPaste,
   mergeDiff,
-  textSteps,
-} from './live-typing';
+} from './live-typing-diff';
 
 describe('diffText', () => {
   it('typing at the end only adds', () => {
