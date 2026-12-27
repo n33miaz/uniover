@@ -59,9 +59,9 @@ type Sheet = 'menu' | 'plan' | 'swap' | 'add' | 'steps' | 'edit' | null;
 
 /**
  * O treino ao vivo, na tela do celular de quem está em pé na academia: o exercício em foco, o descanso, a série atual
- * com − e + grandes e UMA ação principal ("Concluir série") sempre ao alcance do polegar. O interruptor da tela acesa fica
- * no topo da tela; o resto (pular, substituir, a lista de exercícios, terminar e cancelar) fica atrás do menu, e o que é
- * secundário na série (última vez, esforço, anotação, aquecimento) vem abaixo do cartão. O estado todo vem do `LiveStore`:
+ * com − e + grandes e UMA ação principal ("Concluir série") sempre ao alcance do polegar. O nome do exercício e a série
+ * ficam no alto também com a tela rolada. O resto (tela acesa, pular, substituir, a lista de exercícios, terminar e cancelar)
+ * fica atrás dos três pontos, e o que é secundário na série (última vez, esforço, anotação, aquecimento) vem abaixo do cartão. O estado todo vem do `LiveStore`:
  * recarregar a página volta à mesma série e ao mesmo descanso.
  */
 @Component({
@@ -84,7 +84,7 @@ type Sheet = 'menu' | 'plan' | 'swap' | 'add' | 'steps' | 'edit' | null;
     ExerciseIllustration,
   ],
   templateUrl: './live-session.html',
-  styleUrl: './live-session.css',
+  styleUrls: ['../shell/empty-card.css', './live-session.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveSession {
@@ -116,6 +116,8 @@ export class LiveSession {
 
   protected readonly screenSupported = this.wake.supported;
   protected readonly screenOn = this.wake.active;
+  /** O aparelho recusou a tela acesa agora: a folha diz por quê. */
+  protected readonly screenRefused = signal(false);
   /** O aparelho vibra? O iPhone não: o aviso do fim do descanso fica só na tela. */
   protected readonly canVibrate = typeof this.win?.navigator.vibrate === 'function';
 
@@ -125,6 +127,13 @@ export class LiveSession {
   protected readonly heading = this.live.workoutName;
 
   protected readonly setTitle = computed(() => setTitleText(this.focus()));
+
+  /** Uma posição por série prevista, `true` nas feitas; vazio na série a mais e fora da rotina, que não têm meta. */
+  protected readonly steps = computed<readonly boolean[]>(() => {
+    const focus = this.focus();
+    if (focus === null || focus.extra || focus.targetSets === null) return [];
+    return Array.from({ length: focus.targetSets }, (_, index) => index < focus.setNumber - 1);
+  });
 
   protected readonly repsRange = computed(() => {
     const focus = this.focus();
@@ -224,11 +233,6 @@ export class LiveSession {
 
   protected readonly swapHeading = $localize`:@@training.live.swap-title:Substituir Exercício`;
   protected readonly addHeading = $localize`:@@training.live.add-title:Adicionar Exercício`;
-  protected readonly screenLabel = computed(() =>
-    this.screenSupported()
-      ? $localize`:@@training.live.screen-label:Manter a Tela Acesa`
-      : $localize`:@@training.live.screen-unsupported:Manter a Tela Acesa (indisponível neste navegador)`,
-  );
   protected readonly menuLabel = $localize`:@@training.live.menu:Opções do treino`;
 
   constructor() {
@@ -281,6 +285,7 @@ export class LiveSession {
     const removeMenu = this.headerActions.register({
       id: 'live-menu',
       label: this.menuLabel,
+      opensSheet: true,
       run: () => this.sheet.set('menu'),
     });
     inject(DestroyRef).onDestroy(() => {
@@ -356,22 +361,12 @@ export class LiveSession {
     }
   }
 
-  protected async onScreen(toggle: HTMLInputElement): Promise<void> {
-    if (!toggle.checked) {
-      await this.wake.release();
-      return;
-    }
-    const granted = await this.wake.request();
-    if (granted) return;
-    // Sem suporte ou recusado: o interruptor volta a desligado e o aviso diz por quê.
+  protected async onScreen(on: boolean): Promise<void> {
+    this.screenRefused.set(false);
+    if (on && (await this.wake.request())) return;
+    // Desligado pela pessoa, sem suporte ou recusado pelo aparelho: o interruptor fica desligado.
     await this.wake.release();
-    toggle.checked = false;
-    if (this.wake.supported()) {
-      this.live.say(
-        $localize`:@@training.live.screen-refused:O aparelho recusou agora (bateria baixa ou economia de energia).`,
-        'warn',
-      );
-    }
+    this.screenRefused.set(on && this.wake.supported());
   }
 
   protected async finishExerciseFromRest(): Promise<void> {

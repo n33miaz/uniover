@@ -289,6 +289,7 @@ export class WorkoutDay {
     const removeMenu = this.headerActions.register({
       id: 'workout-menu',
       label: this.menuLabel,
+      opensSheet: true,
       run: () => this.menuOpen.set(true),
     });
     const tick = this.runtime.setInterval(() => {

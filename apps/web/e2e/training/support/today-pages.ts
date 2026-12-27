@@ -81,13 +81,9 @@ export async function concludeSet(page: Page): Promise<void> {
   await expect.poll(() => countRows(page, 'sets')).toBe(before + 1);
 }
 
-/** O menu do treino mora no topo da casca: os três pontos abrem a lista de ações e "Opções do treino" abre a folha dele. */
+/** O menu do treino mora no topo da casca: os três pontos abrem direto a folha dele. */
 export async function openSessionMenu(page: Page): Promise<void> {
   await page.locator('app-page-top-bar').getByRole('button', { name: 'Mais opções' }).click();
-  await page
-    .getByRole('dialog', { name: 'Opções' })
-    .getByRole('button', { name: 'Opções do treino' })
-    .click();
 }
 
 /** Abre o menu do treino ("Opções do Treino") e toca numa linha dele. */

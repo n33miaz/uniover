@@ -1,11 +1,20 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  output,
+} from '@angular/core';
 import { RestTimerService } from '../data/session-live/rest-timer.service';
 import { LiveStore } from './live-store';
 import { clockText } from './today-text';
 
 /**
- * O descanso entre as séries: o relógio grande, "+15 s" e os atalhos para encerrar. Quando acaba, o cartão vira o aviso
- * do fim (cor cheia e o texto "Descanso terminou"): o iPhone não vibra, então a tela é o aviso. O app só vibra; não toca som.
+ * O descanso entre as séries: o anel irmão do direcional da TV, que se esvazia com o tempo dentro, e na barra de baixo "+15 s"
+ * e a saída. Quando acaba, o disco vira o aviso do fim (cor cheia e o texto "Descanso terminou"): o iPhone não vibra, então a
+ * tela é o aviso. O app só vibra; não toca som.
  *
  * O recorde que acabou de sair aparece aqui e só aqui: durante o descanso a tela não repete o aviso próprio dele.
  *
@@ -14,9 +23,9 @@ import { clockText } from './today-text';
 @Component({
   selector: 'app-rest-card',
   template: `
-    <section class="rest ui-rise" [class.over]="timer.over()" aria-labelledby="rest-title">
-      <div class="readout">
-        <div>
+    <section class="rest" [class.over]="timer.over()" aria-labelledby="rest-title">
+      <div class="ring ui-rise" [style.--left]="left()">
+        <div class="disk">
           <h3 id="rest-title" class="title">
             @if (timer.over()) {
               <span i18n="@@training.live.rest-over">Descanso terminou</span>
@@ -24,6 +33,12 @@ import { clockText } from './today-text';
               <span i18n="@@training.live.rest">Descanso</span>
             }
           </h3>
+          <p class="clock">
+            <span class="time">{{ clock() }}</span>
+          </p>
+          @if (goal(); as meta) {
+            <p class="goal" i18n="@@training.live.rest-goal">meta {{ meta }}</p>
+          }
           @if (!timer.over()) {
             @if (canVibrate()) {
               <p class="note" i18n="@@training.live.rest-vibrate">Vibra no fim.</p>
@@ -32,28 +47,6 @@ import { clockText } from './today-text';
             }
           }
         </div>
-        <div class="clock-group">
-          <p class="clock">
-            <span class="time">{{ clock() }}</span>
-          </p>
-          @if (goal(); as meta) {
-            <p class="goal" i18n="@@training.live.rest-goal">meta {{ meta }}</p>
-          }
-        </div>
-      </div>
-      <div class="actions">
-        @if (!timer.over()) {
-          <button type="button" class="secondary ui-btn add" (click)="timer.add()">
-            <span i18n="@@training.live.rest-add">+15 s</span>
-          </button>
-        }
-        <button type="button" class="primary ui-btn skip" (click)="timer.skip()">
-          @if (timer.over()) {
-            <span i18n="@@training.live.rest-close">Fechar</span>
-          } @else {
-            <span i18n="@@training.live.rest-skip">Pular Descanso</span>
-          }
-        </button>
       </div>
       <div class="finish">
         <button type="button" class="ghost ui-btn" (click)="finishExercise.emit()">
@@ -94,6 +87,23 @@ import { clockText } from './today-text';
           </div>
         </details>
       }
+      <!-- A ação principal do descanso fica onde estava "Concluir Série": na barra fixa de baixo, sob o polegar. -->
+      <div class="ui-action-bar">
+        <div class="actions">
+          @if (!timer.over()) {
+            <button type="button" class="secondary ui-btn add" (click)="timer.add()">
+              <span i18n="@@training.live.rest-add">+15 s</span>
+            </button>
+          }
+          <button type="button" class="primary ui-btn skip" (click)="timer.skip()">
+            @if (timer.over()) {
+              <span i18n="@@training.live.rest-close">Fechar</span>
+            } @else {
+              <span i18n="@@training.live.rest-skip">Pular Descanso</span>
+            }
+          </button>
+        </div>
+      </div>
     </section>
   `,
   styleUrls: ['../shell/training-fold.css', './rest-card.css'],
@@ -117,4 +127,14 @@ export class RestCard {
     const seconds = this.live.restGoalS();
     return seconds === null ? null : clockText(seconds * 1000);
   });
+  /** O anel cheio: a meta do descanso ou, com tempo somado, o maior tempo que já faltou. */
+  private readonly full = linkedSignal<number, number>({
+    source: () => this.timer.remaining(),
+    computation: (remaining, previous) =>
+      Math.max(remaining, previous?.value ?? (this.live.restGoalS() ?? 0) * 1000),
+  });
+  /** Quanto do anel ainda falta, de 1 a 0. */
+  protected readonly left = computed(() =>
+    this.full() > 0 ? this.timer.remaining() / this.full() : 0,
+  );
 }

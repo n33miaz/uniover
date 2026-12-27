@@ -130,6 +130,6 @@ test.describe('os botões de voltar do treino', () => {
     await expect(page.locator('app-page-top-bar [aria-label="Mais opções"]')).toHaveCount(1);
     await expect(page.locator('app-live-session header')).toHaveCount(0);
     await page.locator('app-page-top-bar [aria-label="Mais opções"]').click();
-    await expect(page.getByRole('button', { name: 'Opções do treino' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Opções do Treino' })).toBeVisible();
   });
 });

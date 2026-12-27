@@ -80,10 +80,14 @@ for (const width of [360, 412]) {
           steppers.map((stepper) => {
             const range = document.createRange();
             range.selectNodeContents(stepper.querySelector('.label')!);
-            const minus = stepper.querySelector('.step')!.getBoundingClientRect();
+            const [minus, plus] = Array.from(stepper.querySelectorAll('.step'), (button) =>
+              button.getBoundingClientRect(),
+            );
             const field = stepper.querySelector('input')!;
+            const name = range.getBoundingClientRect();
             return {
-              gap: minus.left - range.getBoundingClientRect().right,
+              // O nome fica entre os dois botões, em cima do valor.
+              gap: Math.min(name.left - minus.right, plus.left - name.right),
               cut: field.scrollWidth - field.clientWidth,
             };
           }),

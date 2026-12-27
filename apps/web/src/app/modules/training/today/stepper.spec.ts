@@ -193,4 +193,51 @@ describe('LiveStepper', () => {
 
     expect(field.value).toBe('7');
   });
+
+  describe('holding a button', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const press = (button: HTMLElement, type: string) =>
+      button.dispatchEvent(
+        Object.assign(new MouseEvent(type, { button: 0 }), { pointerType: 'touch' }),
+      );
+    /** The click a finger leaves behind, with the count of the browser (0 is only the keyboard). */
+    const release = (button: HTMLElement) => {
+      press(button, 'pointerup');
+      button.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+    };
+
+    it('repeats after a moment, and the click of letting go adds nothing', () => {
+      const { more, emitted, setValue, fixture } = stepper({ value: 10 });
+      fixture.componentInstance.valueChange.subscribe((value) => setValue(value));
+      press(more, 'pointerdown');
+      expect(emitted).toEqual([]);
+      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(250);
+      expect(emitted).toEqual([11, 12]);
+      release(more);
+      vi.advanceTimersByTime(2000);
+      expect(emitted).toEqual([11, 12]);
+
+      press(more, 'pointerdown');
+      release(more);
+      expect(emitted).toEqual([11, 12, 13]);
+    });
+
+    it('stops when the finger leaves the button or the page scrolls, and the keyboard still works', () => {
+      const { less, emitted } = stepper({ value: 10 });
+      for (const end of ['pointerleave', 'pointercancel']) {
+        press(less, 'pointerdown');
+        press(less, end);
+        vi.advanceTimersByTime(2000);
+      }
+      expect(emitted).toEqual([]);
+      press(less, 'pointerdown');
+      vi.advanceTimersByTime(400);
+      press(less, 'pointerleave');
+      less.click();
+      expect(emitted).toEqual([9, 9]);
+    });
+  });
 });

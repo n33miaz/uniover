@@ -107,31 +107,23 @@ export class WorkoutDaySkeleton {
   protected readonly cards = [1, 2, 3, 4];
 }
 
-/** O registro de uma série: a linha da tela acesa, o nome e a série, a ilustração, os campos e o botão fixo de baixo. */
+/** O registro de uma série: o nome e a série, a ilustração, os campos e o botão fixo de baixo. */
 @Component({
   selector: 'app-live-session-skeleton',
   imports: [LoadingFrame, Skeleton],
   template: `
     <app-loading-frame [label]="label">
       <div class="sk-page">
-        <div class="sk-tools">
-          <span appSkeleton class="sk-switch"></span>
-        </div>
-        <div class="sk-first">
-          <div class="sk-top">
-            <span appSkeleton class="sk-name"></span>
-            <span appSkeleton class="sk-sub"></span>
-            <div class="sk-chips">
-              <span appSkeleton class="sk-chip"></span>
-              <span appSkeleton class="sk-chip"></span>
-            </div>
-          </div>
+        <div class="sk-now">
+          <span appSkeleton class="sk-name"></span>
           <div class="sk-focus">
             <span appSkeleton class="sk-set-title"></span>
             <span appSkeleton class="sk-chip"></span>
           </div>
+        </div>
+        <div class="sk-first">
           <span appSkeleton class="sk-art"></span>
-          <div class="sk-fields ui-card">
+          <div class="sk-fields">
             <span appSkeleton class="sk-field"></span>
             <span appSkeleton class="sk-field"></span>
           </div>
@@ -154,49 +146,29 @@ export class WorkoutDaySkeleton {
       margin-inline: auto;
       padding-bottom: 96px;
     }
-    .sk-tools {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      min-height: var(--tap);
-    }
-    .sk-switch {
-      display: block;
-      width: 44px;
-      height: 26px;
-      min-height: 0;
-      border-radius: var(--radius-pill);
-    }
-    /* A mesma altura mínima da tela pronta: a ilustração toma o que sobra, como lá. */
-    .sk-first {
-      --sk-top-offset: calc(
-        var(--module-top) + var(--tap) + var(--space-3) + var(--tap) + var(--space-2)
-      );
+    .sk-now {
       display: flex;
       flex-direction: column;
       gap: var(--space-2);
-      min-height: calc(100svh - var(--sk-top-offset) - 96px - var(--safe-bottom));
+      height: 5rem;
     }
-    .sk-top {
+    /* A mesma altura mínima da tela pronta: a ilustração toma o que sobra, como lá. */
+    .sk-first {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: var(--space-3);
+      min-height: calc(
+        100svh -
+          (var(--module-top) + var(--tap) + var(--space-3) + 5rem + var(--space-2) + 96px) - var(
+            --safe-bottom
+          )
+      );
     }
     .sk-name {
       display: block;
       width: 65%;
       height: 26px;
       min-height: 0;
-    }
-    .sk-sub {
-      display: block;
-      width: 45%;
-      height: 14px;
-      min-height: 0;
-    }
-    .sk-chips {
-      display: flex;
-      gap: var(--space-2);
     }
     .sk-chip {
       display: block;
@@ -225,15 +197,14 @@ export class WorkoutDaySkeleton {
     }
     .sk-fields {
       display: flex;
+      flex-direction: column;
       gap: var(--space-2);
-      padding: var(--space-3);
     }
     .sk-field {
       display: block;
-      flex: 1 1 0;
-      height: 64px;
+      height: 70px;
       min-height: 0;
-      border-radius: var(--radius-sm);
+      border-radius: var(--radius-pill);
     }
     .sk-go {
       display: block;

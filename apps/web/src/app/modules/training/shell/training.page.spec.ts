@@ -146,6 +146,29 @@ describe('TrainingPage: the install sheet and the open workout', () => {
     );
   });
 
+  it('goes straight to the sheet of the screen when it is the only action, and lists them otherwise', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const run = vi.fn();
+    const actions = TestBed.inject(TrainingHeaderActions);
+    const remove = [actions.register({ id: 'session', label: 'Opções', opensSheet: true, run })];
+    await eventually(fixture, () =>
+      expect(el.querySelector('[aria-label="Mais opções"]')).not.toBeNull(),
+    );
+    const more = el.querySelector<HTMLButtonElement>('[aria-label="Mais opções"]')!;
+    more.click();
+    fixture.detectChanges();
+    expect(run).toHaveBeenCalledOnce();
+    expect(el.querySelector('.menu-actions')).toBeNull();
+
+    remove.push(actions.register({ id: 'tour', label: 'Ver o Tour', run: vi.fn() }));
+    more.click();
+    fixture.detectChanges();
+    expect(run).toHaveBeenCalledOnce();
+    expect(el.querySelectorAll('.menu-actions button')).toHaveLength(2);
+    remove.forEach((drop) => drop());
+  });
+
   it('sends the single top back to the screen handler when there is one, and to the logical parent otherwise', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;

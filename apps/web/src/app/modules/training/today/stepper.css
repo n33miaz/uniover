@@ -2,92 +2,69 @@
   display: block;
 }
 
-/* Nome e apoio à esquerda, depois − valor +. Os botões têm 56 px: o toque é com a mão suada, em pé. */
+/*
+ * A pílula deitada do volume da TV: menos, o valor e mais no mesmo contorno, com o nome em cima do valor. Cada botão tem no
+ * mínimo 64 px de largura: o toque é com a mão suada, em pé.
+ */
 .stepper {
   display: grid;
-  /* O campo encolhe com a tela: em 360 px "Repetições" tem folga até o botão e "1.002,5" cabe, mesmo com letra larga. */
-  grid-template-columns: minmax(0, 1fr) 56px min(24vw, 100px) 56px;
-  align-items: center;
-  gap: var(--space-1);
+  grid-template-columns: clamp(64px, 20vw, 88px) minmax(0, 1fr) clamp(64px, 20vw, 88px);
+  overflow: hidden;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 1px 0 var(--a-highlight);
+}
+
+.stepper.invalid {
+  border-color: var(--a-bad);
+}
+
+.text,
+.value {
+  grid-column: 2;
 }
 
 .text {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  grid-row: 1;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-1);
   min-width: 0;
+  padding-top: 6px;
+  font-size: var(--fs-label);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .label {
   font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
 .hint {
+  overflow: hidden;
   color: var(--a-ink2);
-  font-size: var(--fs-label);
-  line-height: 1.25;
-}
-
-.step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  box-shadow: var(--shadow-1);
-  cursor: pointer;
-}
-
-.step app-training-glyph {
-  --glyph-size: 26px;
-}
-
-/*
- * A resposta ao toque dos botões − e + é a cor e o ícone, não o botão inteiro encolhendo: o alvo tem 56 px e não pode
- * medir menos enquanto o dedo (suado, na academia) o aperta ou o solta. O encolher de .ui-tap fica de fora aqui.
- */
-.step:active:not(:disabled) {
-  background: var(--a-elev);
-  transform: none;
-}
-
-.step app-training-glyph {
-  transition: scale var(--dur-fast) var(--ease-out);
-}
-
-.step:active:not(:disabled) app-training-glyph {
-  scale: 0.86;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .step app-training-glyph {
-    transition: none;
-  }
-
-  .step:active:not(:disabled) app-training-glyph {
-    scale: 1;
-  }
+  text-overflow: ellipsis;
 }
 
 .value {
+  grid-row: 2;
   width: 100%;
   min-width: 0;
-  height: 56px;
+  height: var(--tap);
   padding: 0;
-  border: 1px solid var(--a-ink3);
-  border-radius: var(--radius);
-  background: var(--a-surface-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--a-ink);
   font: inherit;
-  font-size: clamp(1.25rem, 5.6vw, 1.5rem);
+  font-size: 1.625rem;
   font-weight: 750;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
+  line-height: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -97,34 +74,85 @@
   font-weight: 500;
 }
 
-.value:focus-visible {
-  border-color: var(--a-accent);
-  box-shadow: var(--a-ring);
+/* O contorno da pílula corta o que passa dela: o anel do foco fica por dentro, no campo e nos botões. */
+.value:focus-visible,
+.step:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: -3px;
 }
 
-.value[aria-invalid='true'] {
-  border-color: var(--a-bad);
+.step {
+  position: relative;
+  display: grid;
+  grid-row: 1 / span 2;
+  place-items: center;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--a-ink);
+  isolation: isolate;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
 }
 
-/* Telefone pequeno: o nome sobe para a linha de cima e o campo fica com a largura que sobra entre os botões. */
-@media (max-width: 359px) {
-  .stepper {
-    grid-template-columns: 56px minmax(0, 1fr) 56px;
+.less {
+  grid-column: 1;
+}
+
+.more {
+  grid-column: 3;
+}
+
+.step app-training-glyph {
+  --glyph-size: 28px;
+}
+
+/*
+ * A luz do toque, como na pílula da TV: a cor acende ao encostar e esmaece depois (`lit`, de `appPressFx`). O alvo não
+ * encolhe: só o ícone se mexe.
+ */
+.step::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--a-accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.step:is(.lit, :active)::after {
+  opacity: 1;
+}
+
+.step:active:not(:disabled) {
+  filter: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step::after {
+    transition: opacity var(--dur-slow) var(--ease-out);
   }
 
-  .text {
-    grid-column: 1 / -1;
+  .step:is(.lit, :active)::after {
+    transition-duration: var(--dur-fast);
+  }
+
+  .step app-training-glyph {
+    transition: scale var(--dur-fast) var(--ease-out);
+  }
+
+  .step:active:not(:disabled) app-training-glyph {
+    scale: 0.86;
   }
 }
 
 @media (hover: hover) {
   .step:hover {
-    background: var(--a-elev);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .step {
-    transition: none;
+    color: var(--a-accent-ink);
   }
 }

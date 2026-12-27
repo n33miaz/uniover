@@ -35,7 +35,7 @@ export function setTitleText(focus: LiveFocus | null): string {
 
 /**
  * Só o que foge do normal aparece junto ao nome (trocado, supersérie, extra): músculo e equipamento estão no detalhe do
- * exercício, e a tela acesa tem o próprio interruptor no topo.
+ * exercício, e a tela acesa, nas opções do treino.
  */
 export function focusTags(focus: LiveFocus | null, hasRoutine: boolean): string[] {
   if (focus === null) return [];
