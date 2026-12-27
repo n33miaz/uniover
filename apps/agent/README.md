@@ -521,7 +521,7 @@ também usa e organiza as pastas do usuário. A API só leva os pedidos (listar,
 - **Uma lista fechada de raízes.** `inbox` é a pasta de entrada. Com o gerenciador vêm também Área de trabalho, Documentos,
   Downloads, Imagens, Músicas e Vídeos; a que falta, não é permitida ou repete o lugar de outra fica de fora. Com ele desligado só
   `inbox` é listada, servida e aceita pelo processo dos arquivos, e as mudanças respondem `unsupported`. Nenhuma mensagem muda a
-  lista. Quem abre os arquivos é `adapters/pc_files_store.py`, que recusa links, itens ocultos e qualquer nome que saia da raiz.
+  lista. Quem abre os arquivos é `adapters/pc_files_open.py`, usado por `adapters/pc_files_store.py`, que recusa links, itens ocultos e qualquer nome que saia da raiz.
 - **As mudanças.** Criar pasta, renomear, copiar, mover e mandar para a Lixeira (`core/pc/files/changes.py` decide,
   `adapters/pc_files_changes.py` mexe no disco), uma por vez. Tudo o que pode ser recusado é conferido antes do primeiro item, e
   nada é apagado de vez: o que a Lixeira não guardaria fica onde está (`denied`).

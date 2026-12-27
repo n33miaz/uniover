@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import pc_files_store
+from uniover_agent.adapters import pc_files_open, pc_files_store
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.pc_files_changes import recycle_file
 from uniover_agent.adapters.pc_files_store import (
@@ -128,7 +128,7 @@ def test_a_protected_place_is_refused_as_a_root(home: Path) -> None:
 def test_a_drive_root_and_a_network_path_are_refused_without_being_opened(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pc_files_store, "_open", lambda *_, **__: pytest.fail("opened"))
+    monkeypatch.setattr(pc_files_open, "_open", lambda *_, **__: pytest.fail("opened"))
     for text in (home.anchor, r"\\server\share\folder", r"\\?\UNC\server\share\folder"):
         refused("place", partial(PcFilesStore, Path(text), places(home), Limits()))
 
@@ -271,7 +271,7 @@ def test_a_folder_cannot_be_swapped_while_a_file_in_it_is_being_opened(
     (root / "sub").mkdir()
     (root / "sub" / "file.txt").write_bytes(b"inside")
     store = open_store(root)
-    real = pc_files_store._create
+    real = pc_files_open._create
     tried: list[str] = []
 
     def swap_first(path: str, mode: pc_files_store.Mode) -> int:
@@ -282,7 +282,7 @@ def test_a_folder_cannot_be_swapped_while_a_file_in_it_is_being_opened(
                 tried.append(folder.name)
         return real(path, mode)
 
-    monkeypatch.setattr(pc_files_store, "_create", swap_first)
+    monkeypatch.setattr(pc_files_open, "_create", swap_first)
     assert read(store, "sub", "file.txt") == b"inside"
     assert tried == ["sub", "Documents"]
 
@@ -292,12 +292,12 @@ def test_a_handle_that_ends_up_outside_the_root_is_refused(
 ) -> None:
     (root / "file.txt").write_bytes(b"inside")
     store = open_store(root)
-    real = pc_files_store._create
+    real = pc_files_open._create
 
     def swapped(path: str, mode: pc_files_store.Mode) -> int:
         return real(str(outside / "file.txt") if path.endswith("file.txt") else path, mode)
 
-    monkeypatch.setattr(pc_files_store, "_create", swapped)
+    monkeypatch.setattr(pc_files_open, "_create", swapped)
     refused("link", lambda: read(store, "file.txt"))
 
 
