@@ -56,6 +56,8 @@ CHOICES: Final = frozenset({LidAction.NOTHING, LidAction.SLEEP, LidAction.HIBERN
 # bateria. O texto em volta muda com o idioma do Windows e não é lido.
 _CURRENT_VALUE: Final = re.compile(r"\b0x([0-9a-fA-F]{8})\b")
 _SIDES: Final = 2
+# O primeiro identificador da saída é o do plano ativo.
+_GUID: Final = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 # Roda um comando sem janela e devolve o código de saída (o adaptador trata o tempo-limite).
 Runner = Callable[[Sequence[str]], int]
@@ -123,6 +125,15 @@ def parse_lid_state(output: str) -> LidState | None:
         return None
     ac, dc = values
     return LidState(ac, dc) if ac is not None and dc is not None else None
+
+
+def parse_lid_values(output: str) -> tuple[str, int, int] | None:
+    """O plano ativo e os números da tomada e da bateria, para guardar antes de uma troca."""
+    scheme = _GUID.search(output)
+    values = [int(found, 16) for found in _CURRENT_VALUE.findall(output)]
+    if scheme is None or len(values) != _SIDES:
+        return None
+    return scheme.group(), values[0], values[1]
 
 
 def lid_query(powercfg: str) -> list[str]:

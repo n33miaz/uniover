@@ -1,15 +1,18 @@
 """A escolha da tampa: lida do Windows, trocada só a pedido, com o valor certo do `powercfg`."""
 
+import json
 import subprocess
 import sys
 import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import pc_windows
+from uniover_agent.adapters import installation, pc_windows
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_windows import WindowsPcLid
 from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
@@ -42,6 +45,7 @@ from .support import AGENT_ID, FakeAudio, dump, envelope
 from .test_pc_composition import FakeInput, FakeLauncher, FakePower
 
 POWERCFG = "C:/Windows/System32/powercfg.exe"
+SCHEME = "381b4222-f694-41f0-9685-ff5bb260df2e"
 NOW = datetime(2026, 11, 14, 14, tzinfo=UTC)
 REQUEST = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f"
 
@@ -322,6 +326,32 @@ def test_the_adapter_reads_and_changes_through_powercfg_without_asking_for_admin
     assert [argv[1] for argv in calls[1:]] == ["/setdcvalueindex", "/setactive"]
     assert all(argv[0].endswith("powercfg.exe") for argv in calls)
     assert WindowsPcLid(run=lambda _: (1, ENGLISH)).read() is None
+
+
+def test_the_lid_of_before_is_kept_for_the_removal(tmp_path: Path) -> None:
+    now = {"ac": 1, "dc": 1}
+
+    def run(argv: Sequence[str]) -> tuple[int, str]:
+        if argv[1] == "/qh":
+            return 0, f"GUID: {SCHEME}\n AC: 0x{now['ac']:08x}\n DC: 0x{now['dc']:08x}\n"
+        if argv[1] in ("/setacvalueindex", "/setdcvalueindex"):
+            now[argv[1][4:6]] = int(argv[-1])
+        return 0, ""
+
+    def saved() -> object:
+        return json.loads((tmp_path / "power-previous.json").read_text(encoding="utf-8"))["lid"]
+
+    lid = WindowsPcLid(run=run, keep=partial(installation.save_lid_power, tmp_path))
+
+    lid.apply(LidAction.NOTHING, None)
+    assert saved() == {f"{SCHEME}/ac": {"before": 1, "set": 0}}
+    # A second request keeps the value from before the first one.
+    lid.apply(LidAction.HIBERNATE, None)
+    assert saved() == {f"{SCHEME}/ac": {"before": 1, "set": 2}}
+    # A value changed in Windows becomes the one to give back.
+    now["ac"] = 3
+    lid.apply(LidAction.NOTHING, None)
+    assert saved() == {f"{SCHEME}/ac": {"before": 3, "set": 0}}
 
 
 def test_a_powercfg_that_hangs_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
