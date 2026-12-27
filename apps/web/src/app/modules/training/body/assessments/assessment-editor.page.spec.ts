@@ -374,4 +374,61 @@ describe('PhysicalAssessmentEditorPage', () => {
     );
     expect(saveButton(el).disabled).toBe(true);
   });
+
+  async function openStored() {
+    const kit = await setupScreen([
+      { path: 'treino', data: { title: 'Treino' }, children: TRAINING_ROUTES },
+    ]);
+    const stored = TestBed.inject(PhysicalAssessmentRepository);
+    const row = await stored.save({
+      assessedOn: '2026-01-12',
+      origin: 'Clínica sintética',
+      measurements: [{ type: 'calf', reportedValue: '39', unit: 'cm', kind: 'measured' }],
+    });
+    const harness = await kit.harness();
+    await harness.navigateByUrl(`/treino/corpo/avaliacoes/${row.id}/editar`);
+    const el = harness.routeNativeElement as HTMLElement;
+    const view = { detectChanges: () => harness.detectChanges() };
+    await eventually(view, () =>
+      expect(el.querySelector('app-assessment-form-skeleton')).toBeNull(),
+    );
+    return { el, view, stored, row };
+  }
+
+  it('keeps the stored assessment when it could not be read', async () => {
+    vi.spyOn(repository, 'get').mockRejectedValueOnce(new Error('synthetic'));
+    const { el, view, stored, row } = await openStored();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    // The person fills in whatever form is on screen and saves it.
+    if (el.querySelector('form')) {
+      type(el, '#notes', 'Observação nova');
+      view.detectChanges();
+      saveButton(el).click();
+      await eventually(view, () => expect(navigate).toHaveBeenCalled());
+    }
+
+    expect(await stored.get(row.id)).toEqual(row);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não foi possível ler esta avaliação neste aparelho.',
+    );
+    expect(saveButton(el)).toBeUndefined();
+  });
+
+  it.each(['get', 'documents'] as const)(
+    'opens the assessment on a new try after "%s" failed',
+    async (method) => {
+      vi.spyOn(repository, method).mockRejectedValueOnce(new Error('synthetic'));
+      const { el, view } = await openStored();
+      expect(el.querySelector('form')).toBeNull();
+
+      button(el, 'Tentar de Novo').click();
+
+      await eventually(view, () =>
+        expect(el.querySelector<HTMLInputElement>('#origin')?.value).toBe('Clínica sintética'),
+      );
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(saveButton(el).disabled).toBe(true);
+    },
+  );
 });

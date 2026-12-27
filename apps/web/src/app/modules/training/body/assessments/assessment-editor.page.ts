@@ -30,6 +30,20 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
       <h1 id="title">{{ editing() ? editTitle : newTitle }}</h1>
       @if (recordLoading()) {
         <app-assessment-form-skeleton />
+      } @else if (failed()) {
+        <section class="failed ui-notice bad" role="alert">
+          <p i18n="@@training.assessments.detail-failed">
+            Não foi possível ler esta avaliação neste aparelho.
+          </p>
+          <button
+            type="button"
+            class="secondary ui-btn"
+            (click)="load()"
+            i18n="@@training.assessments.retry"
+          >
+            Tentar de Novo
+          </button>
+        </section>
       } @else {
         <form class="ui-has-action-bar" (ngSubmit)="save()" (input)="touch()" (change)="touch()">
           <fieldset>
@@ -280,6 +294,9 @@ import { AssessmentFormSkeleton } from './assessment-skeletons';
   `,
   styleUrls: ['./assessments.css', '../fold.css'],
   styles: `
+    .failed {
+      flex-direction: column;
+    }
     .measure-row {
       display: grid;
       gap: var(--space-2);
@@ -318,6 +335,8 @@ export class PhysicalAssessmentEditorPage {
   protected readonly editing = signal(false);
   /** Editar um registro existente espera a leitura dele: o formulário vazio não aparece antes para ser preenchido depois. */
   protected readonly recordLoading = signal(false);
+  /** The stored record could not be read: the form stays off the screen, so nothing is saved over it. */
+  protected readonly failed = signal(false);
   protected readonly measures = signal<PhysicalAssessmentMeasure[]>([]);
   protected readonly documents = signal(0);
   protected readonly pendingDocuments = signal<File[]>([]);
@@ -384,8 +403,7 @@ export class PhysicalAssessmentEditorPage {
     if (id) {
       this.persistedId = id;
       this.editing.set(true);
-      this.recordLoading.set(true);
-      void this.load(id);
+      void this.load();
     }
   }
 
@@ -511,16 +529,25 @@ export class PhysicalAssessmentEditorPage {
     return row.id;
   }
 
-  private async load(id: string): Promise<void> {
+  protected async load(): Promise<void> {
+    const id = this.persistedId;
+    if (!id) return;
+    this.recordLoading.set(true);
+    this.failed.set(false);
     try {
       await this.loadRecord(id);
+    } catch {
+      this.failed.set(true);
     } finally {
       this.recordLoading.set(false);
     }
   }
 
   private async loadRecord(id: string): Promise<void> {
-    const row = await this.repository.get(id);
+    const [row, documents] = await Promise.all([
+      this.repository.get(id),
+      this.repository.documents(id),
+    ]);
     if (!row) {
       this.status.set($localize`:@@training.assessments.not-found:Avaliação Não Encontrada.`);
       return;
@@ -532,7 +559,7 @@ export class PhysicalAssessmentEditorPage {
     );
     this.baseline.set(this.snapshot());
     this.touch();
-    this.documents.set((await this.repository.documents(id)).length);
+    this.documents.set(documents.length);
   }
 
   private snapshot(): string {
