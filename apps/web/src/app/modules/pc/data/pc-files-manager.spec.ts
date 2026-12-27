@@ -499,6 +499,49 @@ describe('PcFilesManager', () => {
     });
   });
 
+  describe('a change that does not end', () => {
+    async function pasting(limits: Record<string, unknown> = {}) {
+      const world = await setup(limits);
+      await world.open('Documentos');
+      world.manager.select(world.row('a.txt'));
+      world.manager.take('copy');
+      await world.open('Fotos');
+      return world;
+    }
+
+    it('keeps the items to paste elsewhere when the PC refuses the place', async () => {
+      const { pc, manager, settled } = await pasting();
+      pc.changeAnswers.push(fails(refusedBy('denied')));
+      await manager.paste();
+      await settled();
+      expect(manager.problem()).toBe('Este lugar não pode ser aberto pelo uniover.');
+      expect(manager.clipboard()).toMatchObject({ kind: 'copy', names: ['a.txt'] });
+    });
+
+    it('does not offer the items again while the PC may still be working', async () => {
+      const { pc, manager, settled } = await pasting({ changeRetryMs: [0] });
+      pc.changeAnswers.push(fails(tooLate()), fails(tooLate()));
+      await manager.paste();
+      await settled();
+      expect(manager.problem()).toBe('O PC ainda não terminou. Confira a pasta daqui a pouco.');
+      expect(manager.clipboard()).toBeNull();
+    });
+
+    it('says nothing when the account it was for is no longer in use', async () => {
+      const { pc, manager, open, row } = await setup();
+      await open('Documentos');
+      const answer = held();
+      pc.changeAnswers.push(() => answer.promise);
+      const told = manager.rename(row('a.txt'), 'c.txt');
+      await vi.waitFor(() => expect(pc.changes).toHaveLength(1));
+      TestBed.inject(SessionState).setUser({ ...PERSON, id: 'other' });
+      TestBed.tick();
+      answer.reject(refusedBy('denied'));
+      expect(await told).toBeNull();
+      expect(manager.problem()).toBeNull();
+    });
+  });
+
   describe('a list that does not come', () => {
     it('a lost connection keeps the list, says so, and goes on when it returns', async () => {
       const { pc, manager, open, settled, serverState } = await setup();
@@ -531,6 +574,21 @@ describe('PcFilesManager', () => {
       second.resolve();
       await settled();
       expect(manager.trouble()).toBeNull();
+      expect(manager.rows()).toHaveLength(4);
+    });
+
+    it('a folder that is gone when read again no longer shows what was in it', async () => {
+      const { pc, files, manager, open, settled } = await setup();
+      await open('Documentos');
+      pc.listAnswers.push(fails(refusedBy('missing')));
+      files.landed.set([{ root: 'docs', path: [] }]);
+      TestBed.tick();
+      await vi.waitFor(() =>
+        expect(manager.trouble()?.text).toBe('Não está mais nesta pasta do PC.'),
+      );
+      expect(manager.rows()).toBeNull();
+      manager.retry();
+      await settled();
       expect(manager.rows()).toHaveLength(4);
     });
 
