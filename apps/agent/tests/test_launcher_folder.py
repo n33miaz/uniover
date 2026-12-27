@@ -16,7 +16,6 @@ import pytest
 from . import test_install_folder as installer
 from .launcher_isolation import isolated_launcher
 from .support import powershell_write_atomic, read_text_retrying
-from .support_install_folders import cloud_folder
 
 TASKKILL = installer.SYSTEM32 / "taskkill.exe"
 pytestmark = installer.pytestmark
@@ -68,6 +67,7 @@ def start(short: Path, chosen: Path, override: str = "") -> tuple[int | None, st
         env=os.environ
         | {
             "LOCALAPPDATA": str(short / "l"),
+            "APPDATA": str(short / "a"),
             "UNIOVER_TEST_MARKER": str(marker),
             "UNIOVER_TEST_EXISTING": str(chosen),
         },
@@ -214,27 +214,6 @@ def test_nothing_starts_below_a_link_from_a_folder_that_is_refused(
     point_to(short, chosen)
     assert_refused(short, chosen, start(short, chosen, override))
     assert "e um link" not in log(anchor_of(short))
-
-
-@pytest.mark.parametrize("cloud", ["Nuvem", "Nuvem/UniOver"], ids=["above", "itself"])
-def test_a_cloud_folder_is_closed_and_starts(short: Path, cloud: str) -> None:
-    chosen = short / "Nuvem" / "UniOver"
-    with cloud_folder(short / cloud):
-        install(chosen)
-        point_to(short, chosen)
-        powershell(short, installer.OPEN_FOLDER, chosen)
-        assert start(short, chosen) == (None, CONFIGURED)
-        assert log(chosen) == ""
-        installer.protected_only_for_the_owner(short, chosen)
-
-
-def test_nothing_starts_from_a_cloud_folder_of_another_account(short: Path) -> None:
-    chosen = short / "Nuvem" / "UniOver"
-    with cloud_folder(chosen):
-        install(chosen)
-        point_to(short, chosen)
-        assert_refused(short, chosen, start(short, chosen, installer.FOREIGN_OWNER))
-    assert "pertence a outra conta" in log(anchor_of(short))
 
 
 def test_an_open_folder_above_a_closed_one_starts_and_is_in_the_log(short: Path) -> None:

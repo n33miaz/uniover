@@ -476,7 +476,7 @@ function Stop-Agent {
             return ($Package -or $Uninstall) -and ([string]$_.CommandLine -match '\s--run(\s|$)')
         }
         (Test-OwnProcess $_ $base) -or (($Package -or $Uninstall) -and (Test-OwnProcess $_ $anchor)) -or
-            ($Uninstall -and $existingBase -and (Test-OwnProcess $_ $existingBase))
+            ($existingBase -and (Test-OwnProcess $_ $existingBase))
     }
     foreach ($process in $mine) {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
@@ -1481,6 +1481,44 @@ function Protect-InstallFolder([string]$Path, [switch]$OnlyOpen) {
     if ($OnlyOpen -and (-not (Test-BroadAccess $Path -1 (@(Get-FolderAccounts) + 'S-1-3-4')) -or $belowLink)) { return }
     (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
+
+function Test-SyncedFolder([string]$Path) {
+    # Uma pasta que um cliente de nuvem sincroniza, ou dentro de uma: quem pode gravar nela por outro aparelho troca os arquivos
+    # daqui, e a ACL deste computador nao impede. Nada do UniOver roda de la. O Windows responde pela pasta de verdade (tambem
+    # atras de um link) quando o cliente a registrou; sem registro, vale o atributo que o cliente deixa, sem ser um link.
+    $levels = @(@($Path) + @(Get-InputAncestors $Path) | Where-Object { Test-Path -LiteralPath $_ })
+    if ($levels.Count -eq 0) { return $false }
+    try {
+        if (-not ('UniOverInstall.SyncRoot' -as [type])) {
+            Add-Type -Namespace UniOverInstall -Name SyncRoot -ErrorAction Stop -MemberDefinition @'
+[DllImport("cldapi.dll", CharSet = CharSet.Unicode)] public static extern int CfGetSyncRootInfoByPath(string path, int kind, byte[] data, int size, out int used);
+'@
+        }
+        # CF_SYNC_ROOT_INFO_BASIC (0): 8 bytes. Fora de uma pasta sincronizada a resposta e um erro (0x80070186).
+        $used = 0
+        if ([UniOverInstall.SyncRoot]::CfGetSyncRootInfoByPath($levels[0], 0, (New-Object byte[] 8), 8, [ref]$used) -eq 0) { return $true }
+    } catch { }
+    foreach ($level in $levels) {
+        try { $marked = [System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint } catch { continue }
+        if ($marked -and -not (Test-FolderLink $level)) { return $true }
+    }
+    return $false
+}
+
+function Remove-FolderShortcuts([string]$Root) {
+    # Os atalhos do menu Iniciar e da inicializacao que abrem, pelo wscript.exe, o tray-open.vbs de dentro desta pasta.
+    try {
+        $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($file in @(Get-ChildItem -Path "$programs\*.lnk", "$programs\Startup\*.lnk" -File -ErrorAction SilentlyContinue)) {
+            try {
+                $link = $shell.CreateShortcut($file.FullName)
+                if ([System.IO.Path]::GetFileName([string]$link.TargetPath) -ine 'wscript.exe' -or $link.Arguments -notmatch '^"([^"]+\\tray-open\.vbs)"$') { continue }
+                if (Test-InsideRoot $Matches[1] $Root) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+            } catch { }
+        }
+    } catch { }
+}
 # --- install-windows.ps1: end ---
 
 function Test-AdministratorsPath([string]$Path, [string]$Root) {
@@ -2182,6 +2220,11 @@ function Resolve-InstallFolder([string]$Path) {
     $full = [System.IO.Path]::GetFullPath($Path.Trim().Trim('"'))
     if ((Split-Path $full -Leaf) -ne 'UniOver') { $full = Join-Path $full 'UniOver' }
     if ($full -ieq $anchor) { return $anchor }
+    # Uma pasta de rede fica para a recusa de Test-InstallFolder.
+    if (-not $full.StartsWith('\\') -and (Test-SyncedFolder $full)) {
+        Write-SyncedFolder
+        return $anchor
+    }
     Test-InstallFolder $full
     return $full
 }
@@ -2193,10 +2236,33 @@ function Assert-FreeFolder([string]$Path) {
     if (@(Get-ChildItem -LiteralPath $Path -Force).Count -gt 0) { throw 'Essa pasta ja tem arquivos. Escolha uma pasta nova ou vazia.' }
 }
 
+function Write-SyncedFolder {
+    $said = "A pasta escolhida esta sincronizada com a nuvem, e o UniOver nao pode funcionar nela. Ele vai ficar em $anchor."
+    Write-Host $said
+    Write-InstallLog $said
+}
+
+function Exit-SyncedFolder {
+    # A instalacao atual esta numa pasta sincronizada: o agente dela para e nada de la volta a abrir. A pasta fica como esta, e
+    # nada dela e copiado: a configuracao tambem pode ter sido trocada. O PC pede para ser ligado a conta de novo.
+    Set-Layout $anchor
+    Write-SyncedFolder
+    Stop-Agent
+    Remove-Item -LiteralPath $pointerFile -Force
+    Remove-FolderShortcuts $existingBase
+    $script:existingBase = Get-ExistingBase
+}
+
 function Initialize-InstallFolder {
     # Primeira instalacao: usa -InstallDir ou a pasta padrao. Reinstalacao: mantem a pasta que ja existe (mudar de
     # pasta exige remover antes; mover um programa em uso e pareamento no meio de uma atualizacao nao vale o risco).
     New-Item -ItemType Directory -Path $anchor -Force | Out-Null
+    if (Test-SyncedFolder $anchor) {
+        $script:folderRefused = $true
+        Set-Layout $anchor
+        throw "A pasta $anchor esta sincronizada com a nuvem, e o UniOver nao pode funcionar nela. Desligue a sincronizacao dela e tente de novo."
+    }
+    if ($existingBase -and $existingBase -ne $anchor -and (Test-SyncedFolder $existingBase)) { Exit-SyncedFolder }
     if ($existingBase) {
         # Uma pasta escolhida por uma versao antiga pode ter ficado aberta a outros usuarios: a reinstalacao a fecha.
         if ($existingBase -ne $anchor) {

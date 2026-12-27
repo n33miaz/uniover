@@ -39,6 +39,12 @@ FUNCTIONS = (
     "Test-OpenToOthers",
     "Get-InputAncestors",
     "Test-FolderLink",
+    "Get-FullPath",
+    "Test-InsideRoot",
+    "Test-SyncedFolder",
+    "Remove-FolderShortcuts",
+    "Write-SyncedFolder",
+    "Exit-SyncedFolder",
     "Assert-ClosedPath",
     "Assert-FreeFolder",
     "New-InstallAcl",
@@ -584,22 +590,6 @@ Out-Result ([string]$attribute + '|' + (Test-FolderLink $env:UNIOVER_TEST_PATH))
         done, out = run(short, body, path=str(folder))
     assert done.returncode == 0, done.stderr
     assert result(out) == f"{attribute}|{link}"
-
-
-@pytest.mark.parametrize("reinstall", [False, True], ids=["first", "reinstall"])
-@pytest.mark.parametrize("cloud", ["Nuvem", "Nuvem/UniOver"], ids=["above", "itself"])
-def test_a_cloud_folder_is_accepted_and_closed(short: Path, cloud: str, reinstall: bool) -> None:
-    final = short / "Nuvem" / "UniOver"
-    with cloud_folder(short / cloud):
-        if reinstall:
-            final.mkdir(exist_ok=True)
-            done, out = run(short, "Set-Layout $existingBase\n" + ATTEMPT, existing=final)
-        else:
-            done, out = run(short, ATTEMPT, install_dir=str(final.parent))
-        assert done.returncode == 0, done.stderr
-        assert result(out) == "seguiu"
-        protected_only_for_the_owner(short, final)
-    assert not (final / "logs" / "instalacao.log").exists()
 
 
 @pytest.mark.parametrize("kind", ["junction", "symbolic"])
