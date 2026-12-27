@@ -311,7 +311,8 @@ Everything was tested with a fake unit made from public descriptions of the prot
 ## Robot vacuum without a PC
 
 `UniOverVacuum` (package `vacuum`) lets the site find, connect and control a robot vacuum of the current network from the phone,
-with every computer off. No screen of the site uses it yet, and the person has to have the key of the robot already.
+with every computer off. No screen of the site uses it yet. The person gives the key of the robot, or the access of their own free
+project at the maker of the platform, with which the app fetches the key.
 
 `VacuumFamily` is the interface of one protocol: search, connect, prove, identity, read, command, forget. There is one family,
 `tuya`. What it has in common with the air conditioner is in `HomeUnits` (ids, limits, one thing at a time, the encrypted list) and
@@ -325,6 +326,11 @@ with every computer off. No screen of the site uses it yet, and the person has t
   to it. The same number starts one product and pauses another, so there is no profile by default.
 - **The key.** `connect` takes the 16 characters of the local key, reads the robot once with it, and only then keeps it. A key that
   the robot refused is not used again by itself while the app is open, because a robot may stop answering after many wrong ones.
+- **The key by a project.** `connectByProject` asks the cloud of the maker for a token and then for that one device, whose answer
+  has the key, and goes on as `connect`. The access id and the access secret live only in that call: they are not kept, and the
+  secret only signs, so it is not sent. Each `region` is one fixed `https` host in `TuyaCloud`. Redirects are not followed, an
+  answer has 10 s and 64 KB, one request goes at a time and none goes again by itself. A robot that the app does not control is
+  not asked about.
 - **A command goes once.** The robot is read, the command is sent and the robot is read again. Without an answer it is
   `uncertain`, and nothing sends it again. A robot that does not answer the reading, or that has another key, gets no
   command; its announcement is looked for once, because its address may have changed.
@@ -336,6 +342,7 @@ with every computer off. No screen of the site uses it yet, and the person has t
 | `list` | The connected `units`: `id`, `family`, `name` |
 | `discover` | Searches: `units` with the same fields, `version` (of the protocol) and `known`. It asks for the local network permission, which the page explains first |
 | `connect` | Connects a robot of the search by its `id` and its `key`, and answers the `unit` |
+| `connectByProject` | As `connect`, with `accessId`, `accessSecret` and `region` in the place of the `key`: `us` (Western America), `us-e` (Eastern America), `eu` (Central Europe), `eu-w` (Western Europe), `in`, `sg`, `cn`. Since `version` 2 |
 | `state` | Reads a robot: `controls` |
 | `command` | Sends one `control` with its `value`; answers as `state`, with what the robot says after it |
 | `accountHash` | The `hash` of a robot in an `account`, as for a TV |
@@ -362,9 +369,17 @@ The codes are the ones of the air conditioner, except the ones of its Wi-Fi and 
 | `not_known` | The version or the product is not one that the app controls. Nothing was sent |
 | `not_paired` | The key is not the one of the robot: it was mistyped, or the robot was paired again, which changes it |
 | `unreachable` | No answer that can be read, and no command was sent |
+| `project_refused` | The maker does not take the access id or the access secret |
+| `wrong_region` | The project is of another data center, or did not turn this one on |
+| `not_linked` | The project does not see this robot: the account of the app is not linked to it |
+| `project_ended` | The trial of the project ended, or the project may not make this call |
+| `offline` | The cloud of the maker did not answer in time, or the answer was cut |
+| `failed` | Also an answer of the maker that the app does not know, or without a key |
 
 Still to see with a real robot: everything above was tested with a fake one, made from public descriptions of the protocol. How a
-robot answers a wrong key matters most: one that closes the connection without a word is `unreachable`, not `not_paired`.
+robot answers a wrong key matters most: one that closes the connection without a word is `unreachable`, not `not_paired`. The
+cloud of the maker was a fake one too, and the meaning of its numbers comes from public reports: some say that 28841107, here
+`wrong_region`, also comes when the trial ended.
 
 ## Turning the TV off at a time
 

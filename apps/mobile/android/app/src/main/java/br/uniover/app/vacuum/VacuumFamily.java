@@ -19,6 +19,12 @@ public interface VacuumFamily extends UnitFamily {
     /** Proves the key with one reading. {@link TvError#NOT_PAIRED}: the robot has another one. The answer has no id yet. */
     PairedTv connect(PairedTv found, String key) throws TvError;
 
+    /**
+     * Asks the maker of the platform for the key of this robot, with the access of the project of the person, which is not kept.
+     * {@code region}: a word of the list of the family. Any refusal is a code of {@link VacuumCodes} or {@link TvError}.
+     */
+    String fetchKey(PairedTv found, String region, String accessId, String accessSecret) throws TvError;
+
     List<Control> read(PairedTv robot) throws TvError;
 
     /**

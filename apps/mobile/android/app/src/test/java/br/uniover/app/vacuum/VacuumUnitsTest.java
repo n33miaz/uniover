@@ -12,6 +12,7 @@ import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.vacuum.tuya.FakeTuya;
 import br.uniover.app.vacuum.tuya.FakeTuya.Fault;
+import br.uniover.app.vacuum.tuya.FakeTuyaCloud;
 import br.uniover.app.vacuum.tuya.TuyaFamily;
 import br.uniover.app.vacuum.tuya.TuyaFamilyTest;
 import java.io.File;
@@ -20,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -42,6 +44,7 @@ public class VacuumUnitsTest {
     private final MemoryVault vault = new MemoryVault();
     private final AtomicLong now = new AtomicLong(1_000_000);
     private FakeTuya robot;
+    private FakeTuyaCloud cloud;
     private VacuumUnits units;
 
     @Before
@@ -51,6 +54,7 @@ public class VacuumUnitsTest {
         limits.answerMs = 300;
         robot = new FakeTuya(limits.tuyaHeard[1]);
         limits.tuyaPort = robot.port();
+        cloud = new FakeTuyaCloud();
         units = open();
     }
 
@@ -58,11 +62,19 @@ public class VacuumUnitsTest {
     public void tearDown() throws Exception {
         units.close();
         robot.close();
+        cloud.close();
     }
 
     private VacuumUnits open() {
         return new VacuumUnits(
-            new TuyaFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, () -> () -> {}, limits),
+            new TuyaFamily(
+                network,
+                InetAddress::isLoopbackAddress,
+                InetAddress::isLoopbackAddress,
+                () -> () -> {},
+                limits,
+                cloud.cloud(limits)
+            ),
             new PairedTvs(new File(folder.getRoot(), "vacuum"), vault),
             network,
             limits,
@@ -120,6 +132,63 @@ public class VacuumUnitsTest {
         assertTrue(units.list().isEmpty());
         assertFalse(new File(folder.getRoot(), "vacuum").exists());
         assertEquals(1, robot.connections.size());
+    }
+
+    private CompletableFuture<?> byProject(String id) {
+        return units.connectByProject(id, "us", FakeTuyaCloud.ID, FakeTuyaCloud.SECRET);
+    }
+
+    @Test
+    public void aRobotIsConnectedWithTheKeyThatItsProjectGives() throws Exception {
+        assertEquals("ok", refusal(byProject(found().id())));
+        assertEquals("one reading, as with the key typed", 1, robot.connections.size());
+        assertEquals(List.of(FakeTuyaCloud.TOKEN_PATH, FakeTuyaCloud.DEVICE_PATH), cloud.paths);
+        assertEquals(87, battery(done(units.read(units.list().get(0).id()))));
+        for (var kept : new PairedTvs(new File(folder.getRoot(), "vacuum"), vault).all()) {
+            assertEquals(FakeTuya.KEY, kept.data().get("key"));
+            assertFalse(kept.data().containsValue(FakeTuyaCloud.ID) || kept.data().containsValue(FakeTuyaCloud.SECRET));
+        }
+    }
+
+    @Test
+    public void nothingIsKeptWithoutAKeyThatTheRobotTakes() throws Exception {
+        String id = found().id();
+        cloud.key = "Another+Key#0001";
+        assertEquals(TvError.NOT_PAIRED, refusal(byProject(id)));
+        assertEquals("one attempt", 1, robot.connections.size());
+        cloud.key = "";
+        assertEquals("a device without a key", TvError.FAILED, refusal(byProject(id)));
+        cloud.answers.put(FakeTuyaCloud.DEVICE_PATH, FakeTuyaCloud.refusal(1106));
+        assertEquals(VacuumCodes.NOT_LINKED, refusal(byProject(id)));
+        assertEquals("only a key goes to the robot", 1, robot.connections.size());
+        assertTrue(units.list().isEmpty());
+        assertFalse(new File(folder.getRoot(), "vacuum").exists());
+    }
+
+    @Test
+    public void theProjectIsAskedOnlyAboutAFoundRobotThatTheAppControls() throws Exception {
+        assertEquals(TvError.NOT_FOUND, refusal(byProject("another")));
+        assertEquals(TvError.NOT_FOUND, refusal(byProject(null)));
+        robot.announceAs("3.5", FakeTuya.KNOWN);
+        assertEquals(VacuumCodes.NOT_KNOWN, refusal(byProject(found().id())));
+        assertTrue(cloud.paths.isEmpty() && robot.connections.isEmpty());
+    }
+
+    @Test
+    public void aSecondRequestIsRefusedWhileOneIsWaiting() throws Exception {
+        String id = found().id();
+        String again = found().id();
+        assertNotEquals("two ids of one robot", id, again);
+        cloud.gate = new CountDownLatch(1);
+        CompletableFuture<?> first = byProject(id);
+        while (cloud.paths.isEmpty() && !first.isDone()) {
+            Thread.onSpinWait();
+        }
+        assertEquals(TvError.BUSY, refusal(byProject(id)));
+        assertEquals(TvError.BUSY, refusal(byProject(again)));
+        cloud.gate.countDown();
+        assertEquals("ok", refusal(first));
+        assertEquals(2, cloud.paths.size());
     }
 
     @Test

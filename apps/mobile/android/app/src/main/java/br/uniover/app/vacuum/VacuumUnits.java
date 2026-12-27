@@ -41,6 +41,14 @@ final class VacuumUnits extends HomeUnits {
         return connect(foundId, seen -> family.connect(robot(seen), key));
     }
 
+    /** As {@link #connect(String, String)}, with the key that the maker of the platform gives to the project of the person. */
+    CompletableFuture<PairedTv> connectByProject(String foundId, String region, String accessId, String accessSecret) {
+        return connect(foundId, seen -> {
+            PairedTv found = robot(seen);
+            return family.connect(found, family.fetchKey(found, region, accessId, accessSecret));
+        });
+    }
+
     CompletableFuture<List<Control>> read(String id) {
         return reach(id, family::read);
     }
