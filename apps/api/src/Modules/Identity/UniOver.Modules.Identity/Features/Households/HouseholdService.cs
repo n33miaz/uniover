@@ -325,8 +325,9 @@ internal sealed class HouseholdService(
     /// Spends the invite and puts the account in the household, with what the invite says. Runs inside the caller's transaction, which
     /// already holds the account row, or creates it, and is saved by it.
     /// </summary>
+    /// <param name="createdAt">The instant of an account that the invite creates, which is also the one of its use; null = it existed.</param>
     public async Task<(HouseholdStatus Status, Household? Household)> JoinAsync(
-        Guid userId, byte[]? tokenHash, ClientInfo client, CancellationToken ct)
+        Guid userId, byte[]? tokenHash, ClientInfo client, CancellationToken ct, DateTimeOffset? createdAt = null)
     {
         if (tokenHash is null
             || await db.HouseholdInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == tokenHash, ct) is not { } invite
@@ -337,7 +338,7 @@ internal sealed class HouseholdService(
 
         // Read under the household lock: a membership that ended after this invite was created needs a newer one.
         // The invite stays valid for anybody else.
-        var now = time.GetUtcNow();
+        var now = createdAt ?? time.GetUtcNow();
         var member = await db.HouseholdMembers.SingleOrDefaultAsync(m => m.HouseholdId == household.Id && m.UserId == userId, ct);
         var endedAt = member?.RemovedAt ?? (member?.HasEnded(now) == true ? member.Until : null);
         if (endedAt >= invite.CreatedAt)
