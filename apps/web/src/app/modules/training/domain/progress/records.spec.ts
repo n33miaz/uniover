@@ -72,6 +72,38 @@ describe('personalRecords', () => {
     expect(records.maxSessionVolume?.sessionId).toBe('velho');
   });
 
+  it('holds the volume record of the session that ended first when tied sessions overlap', () => {
+    const records = personalRecords([
+      pset({ sessionId: 'longa', weightKg: 40, reps: 5, completedAt: at('2026-10-02', 9) }),
+      pset({ sessionId: 'curta', weightKg: 40, reps: 10, completedAt: at('2026-10-02', 10) }),
+      pset({ sessionId: 'longa', weightKg: 40, reps: 5, completedAt: at('2026-10-02', 11) }),
+    ]);
+
+    expect(records.maxSessionVolume).toEqual({
+      volumeKg: 400,
+      sessionId: 'curta',
+      completedAt: at('2026-10-02', 10),
+      sets: 1,
+    });
+  });
+
+  it('leaves sets without load or repetitions out of the session volume', () => {
+    const records = personalRecords([
+      pset({ weightKg: 40, reps: 10, completedAt: at('2026-10-10', 9) }),
+      pset({ weightKg: null, reps: 10, completedAt: at('2026-10-10', 10) }),
+      pset({ weightKg: 40, reps: null, completedAt: at('2026-10-10', 11) }),
+      pset({ weightKg: 0, reps: 10, completedAt: at('2026-10-10', 12) }),
+      pset({ weightKg: 40, reps: 0, completedAt: at('2026-10-10', 13) }),
+    ]);
+
+    expect(records.maxSessionVolume).toEqual({
+      volumeKg: 400,
+      sessionId: 's1',
+      completedAt: at('2026-10-10', 9),
+      sets: 1,
+    });
+  });
+
   it('does not give a 1RM to a history made only of sets above 10 repetitions, but keeps the load', () => {
     const records = personalRecords([
       pset({ weightKg: 30, reps: 15 }),

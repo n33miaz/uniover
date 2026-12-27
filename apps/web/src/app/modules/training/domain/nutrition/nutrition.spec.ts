@@ -26,4 +26,23 @@ describe('nutrition calculations', () => {
   it('uses the requested civil time zone for a day key', () => {
     expect(dayKey(Date.parse('2026-01-01T02:30:00Z'), 'America/Sao_Paulo')).toBe('2025-12-31');
   });
+
+  it('refuses a target or an eaten amount that is negative or not a number', () => {
+    for (const invalid of [-1, NaN, Infinity]) {
+      expect(() => remaining(invalid, 0)).toThrow(RangeError);
+      expect(() => remaining(2000, invalid)).toThrow(RangeError);
+    }
+  });
+
+  it('gives the same day key for a date object and its timestamp', () => {
+    const date = new Date('2026-01-01T02:30:00Z');
+
+    expect(dayKey(date, 'America/Sao_Paulo')).toBe('2025-12-31');
+    expect(dayKey(date.getTime(), 'America/Sao_Paulo')).toBe('2025-12-31');
+  });
+
+  it('refuses an invalid date, naming the argument', () => {
+    expect(() => dayKey(NaN, 'UTC')).toThrow(new RangeError('date'));
+    expect(() => dayKey(new Date('invalid'), 'UTC')).toThrow(new RangeError('date'));
+  });
 });
