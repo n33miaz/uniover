@@ -6,6 +6,7 @@ import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { DirectAcks } from './direct-acks';
+import { DirectBackoff } from './direct-backoff';
 import {
   DirectNotSent,
   directOpenCauseOf,
@@ -17,15 +18,12 @@ import {
 } from './direct-failure';
 import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
 import {
-  AT_ONCE_RETRY_GAP_MS,
-  DIRECT_BACKOFF_MS,
   DIRECT_HIDDEN_GRACE_MS,
   DIRECT_TV_MAX_RTT_MS,
   RENEW_MARGIN_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   STABLE_MS,
-  STALLED_FIRST_RETRY_MS,
 } from './direct-channel-timing';
 import { DirectCloudTraffic } from './direct-cloud-traffic';
 import { describeDrop, type DirectDrop, type DirectDropEvent } from './direct-drop';
@@ -171,15 +169,11 @@ export class DirectChannel {
   private swapTimer: ReturnType<typeof setTimeout> | null = null;
   /** Closes the channel when the page stays hidden longer than {@link DIRECT_HIDDEN_GRACE_MS}. */
   private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
-  private attempts = 0;
   /** The last offer got no answer from the server: the first state read after it opens the channel without the wait. */
   private serverAway = false;
   private lastRead = 0;
-  private backoffTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly backoff = new DirectBackoff(() => this.evaluate());
   private readonly clock = new DirectClock();
-  /** Quando foi a última reabertura rápida depois de um canal parado (para não repeti-la em laço). */
-  private lastStalledRetryAt = Number.NEGATIVE_INFINITY;
-  private lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
   /** The end of the channel in use while its replacement opened, in case the replacement does not come. */
   private endedAs: DirectDrop | null = null;
   /** The last unexpected end of a channel, and the PC it was with: the next channel with it tells the agent. */
@@ -245,8 +239,8 @@ export class DirectChannel {
           this.lastRead = read;
           if (this.serverAway) {
             this.serverAway = false;
-            this.attempts = 0;
-            this.clearBackoff();
+            this.backoff.restart();
+            this.backoff.clear();
           }
         }
         this.evaluate();
@@ -280,11 +274,8 @@ export class DirectChannel {
     this.revoked = false;
     this.takePendingRetry(this.account, this.link);
     this.refused = false;
-    this.attempts = 0;
-    this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
-    this.lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
+    this.backoff.forget();
     this.lastDrop = null;
-    this.clearBackoff();
     this.offerRefusal.set(null);
     this.openFailure.set(null);
     this.teardown(reason, { quiet: true });
@@ -429,7 +420,7 @@ export class DirectChannel {
           this.resumedAt = performance.now();
         }
         // A pessoa voltou: tenta já, sem esperar o recuo de uma tentativa de antes de esconder.
-        this.clearBackoff();
+        this.backoff.clear();
         this.evaluate();
       }
     };
@@ -470,8 +461,8 @@ export class DirectChannel {
     this.cleanup?.();
     this.cleanup = null;
     this.resumedAt = null;
-    this.clearBackoff();
-    this.attempts = 0;
+    this.backoff.clear();
+    this.backoff.restart();
     this.teardown('stopped', {});
   }
 
@@ -491,8 +482,8 @@ export class DirectChannel {
       return;
     }
     this.refused = false;
-    this.attempts = 0;
-    this.clearBackoff();
+    this.backoff.restart();
+    this.backoff.clear();
     // Uma oferta conjunta pode ter aberto só a TV enquanto o aparelho ainda aguardava aprovação.
     if (this.open() && this.desiredScopes().has('pc') && !this.grantedScopes().includes('pc')) {
       this.teardown('rescope', {});
@@ -628,13 +619,13 @@ export class DirectChannel {
       const tvMoved = desired.has('tv') && link.tvId !== (this.tvTarget()?.tvId ?? null);
       if (tvMoved || [...desired].some((scope) => !link.requested.has(scope))) {
         this.teardown('rescope', {});
-        this.attempts = 0;
-        this.clearBackoff();
+        this.backoff.restart();
+        this.backoff.clear();
         queueMicrotask(() => this.evaluate());
       }
       return;
     }
-    if (this.backoffTimer !== null) return;
+    if (this.backoff.pending) return;
     void this.connect(this.factory, desired);
   }
 
@@ -837,7 +828,7 @@ export class DirectChannel {
     this.standby = null;
     this.endRenewal();
     this.link = next;
-    this.attempts = 0;
+    this.backoff.restart();
     this.stopServing();
     if (old === null) return;
     // The image goes on under the new channel: the PC takes the offer of the same phone as no end of it.
@@ -1100,10 +1091,10 @@ export class DirectChannel {
     // A queda que a tela não pediu volta a tentar com recuo (5, 15, 60 s), tenha o canal chegado a abrir ou não. Um canal que
     // durou o bastante provou que funciona e zera o recuo; um que caiu logo (dois aparelhos disputando) o faz crescer.
     if (options.unexpected === true) {
-      if (lived >= STABLE_MS) this.attempts = 0;
+      if (lived >= STABLE_MS) this.backoff.restart();
       if (options.renew === true) {
-        this.attempts = 0;
-        this.clearBackoff();
+        this.backoff.restart();
+        this.backoff.clear();
         queueMicrotask(() => this.evaluate());
       } else {
         this.scheduleRetry(reason, imageStays);
@@ -1166,29 +1157,7 @@ export class DirectChannel {
   }
 
   private scheduleRetry(reason?: string, imageStays = false): void {
-    if (!this.wanted || this.suspended || this.revoked || this.backoffTimer !== null) return;
-    const now = Date.now();
-    // O canal que PAROU (não o que falhou ao abrir) volta logo, uma vez por vida estável: não conta no recuo.
-    const quick =
-      reason === 'stalled' && this.attempts === 0 && now - this.lastStalledRetryAt >= STABLE_MS;
-    let wait = STALLED_FIRST_RETRY_MS;
-    if (imageStays && now - this.lastAtOnceRetryAt >= AT_ONCE_RETRY_GAP_MS) {
-      this.lastAtOnceRetryAt = now;
-      wait = 0;
-    } else if (quick) {
-      this.lastStalledRetryAt = now;
-    } else {
-      wait = DIRECT_BACKOFF_MS[Math.min(this.attempts, DIRECT_BACKOFF_MS.length - 1)] ?? 60_000;
-      this.attempts++;
-    }
-    this.backoffTimer = setTimeout(() => {
-      this.backoffTimer = null;
-      this.evaluate();
-    }, wait);
-  }
-
-  private clearBackoff(): void {
-    if (this.backoffTimer !== null) clearTimeout(this.backoffTimer);
-    this.backoffTimer = null;
+    if (!this.wanted || this.suspended || this.revoked) return;
+    this.backoff.schedule(reason, imageStays);
   }
 }
