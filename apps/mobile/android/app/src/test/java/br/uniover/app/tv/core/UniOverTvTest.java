@@ -438,6 +438,16 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void aMistypedCodeKeepsThePairingOnlyWhenThePageAsksForIt() throws Exception {
+        String id = found();
+        assertEquals("ok", call(plugin::pairStart, "pairStart", "id", id).outcome());
+        FakeCall mistyped = call(plugin::pairFinish, "pairFinish", "id", id, "code", "000000", "retry", true);
+        assertEquals(TvError.CODE_MISMATCH, mistyped.outcome());
+        assertEquals(TvError.WRONG_CODE, call(plugin::pairFinish, "pairFinish", "id", id, "code", "000000").outcome());
+        assertEquals(TvError.PAIR_CLOSED, call(plugin::pairFinish, "pairFinish", "id", id, "code", "A3F09C").outcome());
+    }
+
+    @Test
     public void aReloadEndsThePairing() throws Exception {
         String id = found();
         assertEquals("ok", call(plugin::pairStart, "pairStart", "id", id).outcome());

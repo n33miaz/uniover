@@ -70,13 +70,16 @@ final class CodePairing implements TvPairing {
     }
 
     @Override
+    public boolean matches(String code) throws TvError {
+        return (secret(code)[0] & 0xff) == Integer.parseInt(code.substring(0, 2), 16);
+    }
+
+    @Override
     public PairedTv finish(String code) throws TvError {
-        int check = Integer.parseInt(code.substring(0, 2), 16);
-        byte[] nonce = { (byte) Integer.parseInt(code.substring(2, 4), 16), (byte) Integer.parseInt(code.substring(4), 16) };
-        byte[] secret = secret(nonce);
-        if ((secret[0] & 0xff) != check) {
+        if (!matches(code)) {
             throw new TvError(TvError.WRONG_CODE);
         }
+        byte[] secret = secret(code);
         try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
             exchange(PairingMessages.secret(secret), 41);
         } catch (IOException e) {
@@ -93,7 +96,8 @@ final class CodePairing implements TvPairing {
         );
     }
 
-    private byte[] secret(byte[] nonce) throws TvError {
+    private byte[] secret(String code) throws TvError {
+        byte[] nonce = { (byte) Integer.parseInt(code.substring(2, 4), 16), (byte) Integer.parseInt(code.substring(4), 16) };
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (X509Certificate certificate : new X509Certificate[] { own, peer }) {

@@ -111,7 +111,7 @@ describe('TvAddFlowState in the app', () => {
     expect(flow.phase()).toBe('code');
     flow.typeCode('a3f09c');
     await flow.pair(true);
-    expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C' });
+    expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C', retry: true });
     expect(flow.step()).toBe('done');
     expect(flow.code()).toBe('');
     expect(phones.find('phone:n1')).not.toBeNull();
@@ -173,6 +173,75 @@ describe('TvAddFlowState in the app', () => {
     expect(flow.phase()).toBe('failed');
     expect(flow.failure()).toBe(failure);
     expect(phones.any()).toBe(false);
+  });
+
+  describe('a mistyped code', () => {
+    const mistype = async () => {
+      plugin.pairFinish.mockRejectedValueOnce(nativeError('code_mismatch'));
+      flow.typeCode('000000');
+      await flow.pair(true);
+    };
+
+    it('stays on the code, empty, and takes the right one without asking the TV for another', async () => {
+      await mount();
+      await toCode();
+      expect(flow.mistyped()).toBe(false);
+      await mistype();
+      expect(flow.phase()).toBe('code');
+      expect(flow.code()).toBe('');
+      expect(flow.mistyped()).toBe(true);
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      expect(flow.step()).toBe('done');
+      expect(plugin.pairStart).toHaveBeenCalledTimes(1);
+      expect(plugin.pairFinish).toHaveBeenCalledTimes(2);
+      expect(plugin.pairCancel).not.toHaveBeenCalled();
+    });
+
+    it('does not give the code more time', async () => {
+      await mount();
+      vi.useFakeTimers();
+      await toCode();
+      await vi.advanceTimersByTimeAsync(flow.codeMs - 1_000);
+      await mistype();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(flow.phase()).toBe('code');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(flow.failure()).toBe('code');
+      expect(flow.phase()).toBe('failed');
+      expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
+    });
+
+    it('is forgotten when the TV shows another code', async () => {
+      await mount();
+      await toCode();
+      await mistype();
+      plugin.pairFinish.mockRejectedValueOnce(nativeError('wrong_code'));
+      flow.typeCode('000000');
+      await flow.pair(true);
+      expect(flow.failure()).toBe('code');
+      await flow.accept();
+      expect(flow.phase()).toBe('code');
+      expect(flow.mistyped()).toBe(false);
+    });
+
+    it('takes the code off the TV when the person leaves before the phone answers', async () => {
+      await mount();
+      await toCode();
+      plugin.pairFinish.mockReturnValue(new Promise(() => undefined));
+      flow.typeCode('000000');
+      void flow.pair(true);
+      flow.back();
+      expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
+    });
+
+    it('takes the code off the TV when the person leaves', async () => {
+      await mount();
+      await toCode();
+      await mistype();
+      flow.ngOnDestroy();
+      expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
+    });
   });
 
   it('gives up the pairing when the person goes back with the code on the TV', async () => {

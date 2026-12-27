@@ -15,6 +15,7 @@ import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
 import { TvAddAccepted } from './tv-add-flow-accepted';
+import { finishWithCode } from './tv-add-flow-code';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import { TvAddLease } from './tv-add-lease';
 import { PcClaims, PcState, bestPc, pcChoosable, pcState } from './tv-add-pc-choice';
@@ -115,6 +116,8 @@ export class TvAddFlowState implements OnDestroy {
   readonly failure = signal<AddFailure>('failed');
   readonly left = signal(0);
   readonly code = signal('');
+  /** The last code did not match, and the TV still shows the right one. */
+  readonly mistyped = signal(false);
   readonly nickname = signal('');
   readonly nameMax = TV_NAME_MAX;
   /** An account that is not the administrator: only its own PCs, and the nickname is only for itself. */
@@ -181,6 +184,7 @@ export class TvAddFlowState implements OnDestroy {
   /** O pedido de código da Android TV (`pair(false)`) ainda sem resposta. */
   private requestingCode = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private codeEnds = 0;
   private codeTimer: ReturnType<typeof setTimeout> | undefined;
   /** O aval do celular (`TvAddLease`). */
   private readonly lease = new TvAddLease(inject(TvPromptLease), inject(WAIT_FOR_PAINT), () =>
@@ -503,8 +507,12 @@ export class TvAddFlowState implements OnDestroy {
     }
     this.phase.set('asking');
     try {
-      const accepted = await this.send(run, () => this.within(this.pairing.finish(tv.id, code)));
-      if (run === this.run) await this.keepOnPhone(accepted);
+      const accepted = await this.send(run, () =>
+        this.within(finishWithCode(this.phones.plugin(), tv.id, code)),
+      );
+      if (run !== this.run) return;
+      if (accepted) await this.keepOnPhone(accepted);
+      else this.waitForCode(true);
     } catch (error) {
       if (run === this.run) this.failPhone(tv, error);
     } finally {
@@ -623,9 +631,11 @@ export class TvAddFlowState implements OnDestroy {
     } else this.waitForCode();
   }
 
-  /** A TV mostra o código: a pessoa tem o tempo dele para digitar. */
-  private waitForCode(): void {
+  /** A TV mostra o código: a pessoa tem o tempo dele para digitar. `again`: é o mesmo código, com o tempo que resta. */
+  private waitForCode(again = false): void {
     this.phase.set('code');
+    this.mistyped.set(again);
+    if (!again) this.codeEnds = Date.now() + this.codeMs;
     const run = this.run;
     clearTimeout(this.codeTimer);
     this.codeTimer = setTimeout(() => {
@@ -635,7 +645,7 @@ export class TvAddFlowState implements OnDestroy {
       this.dropPair();
       this.code.set('');
       this.fail('code');
-    }, this.codeMs);
+    }, this.codeEnds - Date.now());
   }
 
   /** Guarda o código digitado já limpo e devolve o texto que o campo deve mostrar. */
@@ -682,6 +692,9 @@ export class TvAddFlowState implements OnDestroy {
     if (name) this.prefs.set({ name });
     return true;
   }
+
+  /** What the code screen says about a mistyped code. */
+  readonly mistypedText = addFailureText('code').title;
 
   readonly failureText = computed(() => addFailureText(this.failure()));
 
@@ -789,7 +802,9 @@ export class TvAddFlowState implements OnDestroy {
     this.requestingCode = false;
     const tv = this.tv();
     if (this.byPhone()) {
-      if (this.step() === 'accept' && tv && (asked || this.phase() === 'waiting')) {
+      // A full code may be on its way, and a mistyped one leaves the TV waiting.
+      const open = asked || this.phase() === 'waiting' || this.codeOk();
+      if (this.step() === 'accept' && tv && open) {
         this.pairing.cancel(tv.id);
       }
       return;

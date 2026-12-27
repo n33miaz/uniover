@@ -13,6 +13,7 @@ final class PairingAttempt {
     private final TvFamily family;
     private TvPairing open;
     private String ended;
+    private int mistyped;
 
     PairingAttempt(TvSessions sessions, String foundId, TvSessions.Seen tv, TvFamily family) {
         this.sessions = sessions;
@@ -58,6 +59,16 @@ final class PairingAttempt {
 
     synchronized boolean waitsCode() {
         return open != null && ended == null && open.method() == TvPairing.Method.CODE;
+    }
+
+    /** The code was mistyped and there are tries left: the pairing stays as it is. */
+    synchronized boolean triesAgain(String code) {
+        try {
+            return !open.matches(code) && ++mistyped < sessions.limits.pairTries;
+        } catch (TvError e) {
+            // The same error ends the pairing in finish.
+            return false;
+        }
     }
 
     void finish(String code, CompletableFuture<PairedTv> answer) {

@@ -25,6 +25,7 @@ import org.junit.rules.TemporaryFolder;
 public class PairingAttemptTest {
 
     private static final String CODE = "A3F09C";
+    private static final String MISTYPED = "000000";
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -63,6 +64,11 @@ public class PairingAttemptTest {
                 @Override
                 public Method method() {
                     return real.method();
+                }
+
+                @Override
+                public boolean matches(String code) throws TvError {
+                    return real.matches(code);
                 }
 
                 @Override
@@ -276,6 +282,60 @@ public class PairingAttemptTest {
         release.countDown();
         assertEquals("ok", outcome(first));
         assertEquals(1, tvs.all().size());
+    }
+
+    @Test
+    public void aMistypedCodeKeepsTheSameConnectionForTheRightOne() throws Exception {
+        String id = found();
+        sessions.pairStart(id).get(5, TimeUnit.SECONDS);
+        assertEquals(TvError.CODE_MISMATCH, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        assertEquals(TvError.CODE_MISMATCH, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        assertEquals(0, family.pairingsClosed);
+        assertEquals("ok", outcome(sessions.pairFinish(id, CODE, true)));
+        assertEquals(1, family.pairings);
+        assertEquals(1, tvs.all().size());
+        awaitClosed();
+    }
+
+    @Test
+    public void theThirdMistypedCodeEndsThePairing() throws Exception {
+        String id = found();
+        sessions.pairStart(id).get(5, TimeUnit.SECONDS);
+        assertEquals(TvError.CODE_MISMATCH, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        assertEquals(TvError.CODE_MISMATCH, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        assertEquals(TvError.WRONG_CODE, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        awaitClosed();
+        assertEquals(TvError.PAIR_CLOSED, outcome(sessions.pairFinish(id, CODE, true)));
+        assertTrue(tvs.all().isEmpty());
+    }
+
+    @Test
+    public void aCodeTheTvRefusesEndsThePairingEvenWithTriesLeft() throws Exception {
+        family.finishError = new TvError(TvError.WRONG_CODE);
+        String id = found();
+        sessions.pairStart(id).get(5, TimeUnit.SECONDS);
+        assertEquals(TvError.WRONG_CODE, outcome(sessions.pairFinish(id, CODE, true)));
+        awaitClosed();
+        assertEquals(TvError.PAIR_CLOSED, outcome(sessions.pairFinish(id, CODE, true)));
+    }
+
+    @Test
+    public void withoutTheOptionAMistypedCodeEndsThePairing() throws Exception {
+        String id = found();
+        sessions.pairStart(id).get(5, TimeUnit.SECONDS);
+        assertEquals(TvError.WRONG_CODE, outcome(sessions.pairFinish(id, MISTYPED, false)));
+        awaitClosed();
+        assertEquals(TvError.PAIR_CLOSED, outcome(sessions.pairFinish(id, CODE, true)));
+    }
+
+    @Test
+    public void leavingAfterAMistypedCodeTakesTheCodeOffTheTv() throws Exception {
+        String id = found();
+        sessions.pairStart(id).get(5, TimeUnit.SECONDS);
+        assertEquals(TvError.CODE_MISMATCH, outcome(sessions.pairFinish(id, MISTYPED, true)));
+        sessions.pairCancel(id);
+        awaitClosed();
+        assertEquals(TvError.PAIR_CLOSED, outcome(sessions.pairFinish(id, CODE, true)));
     }
 
     @Test
