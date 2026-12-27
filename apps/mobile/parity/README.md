@@ -65,7 +65,7 @@ They use sample data. There is no account, no secret and no write to the live se
   the ones of `apps/web/e2e`, imported and never copied, plus the few reads of `samples.json`.
 - **A call without a sample** fails the run and names the method and the path. So does an error answer, a call the
   interception did not see, or a write to any other address. Only `/health/version` is read from the live site, to compare
-  the versions.
+  the versions. A test names each module of the API that the site calls and that has no sample.
 - **Service worker.** These setups run without it, on both sides: the one the first opening installed is unregistered, its
   caches are deleted, and none is installed after that. A worker can fetch by itself, and it serves the files of the
   site from its cache, where the interception does not see them. The `public` setup keeps it.

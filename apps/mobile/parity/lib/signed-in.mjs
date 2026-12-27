@@ -187,6 +187,7 @@ export async function prepareSignedIn(page) {
   const pc = await samples.mockPcApi(context, identity);
   const shopping = await samples.mockShoppingApi(context, identity);
   const training = await samples.mockTrainingApi(context);
+  await samples.mockClimateApi(context);
   // Reads that the web tests answer only inside one test.
   for (const [path, json] of Object.entries(JSON.parse(readFileSync(here('../samples.json'))))) {
     await context.route(

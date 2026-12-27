@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, beforeEach, afterEach, test } from 'node:test';
 import { chromium } from 'playwright';
@@ -76,6 +76,24 @@ test('a call without a sample answer fails the run by name', async () => {
   await page.goto(origin);
   assert.equal((await call('/api/v1/new-module/things?page=1')).status, 0);
   await assert.rejects(samples.assertAnswered(page), /GET \/api\/v1\/new-module\/things/);
+  assert.deepEqual(live, []);
+});
+
+test('there is a sample for each module of the API that the site calls', async () => {
+  const web = new URL('../../../web/src/app/', import.meta.url);
+  const sources = globSync('**/*.ts', { cwd: web }).filter((path) => !path.endsWith('.spec.ts'));
+  const paths = sources.flatMap((path) =>
+    [...readFileSync(new URL(path, web), 'utf8').matchAll(/apiBase\}(\/v1\/[\w-]+)([\w/-]*)/g)].map(
+      ([, module, rest]) => `/api${module}${rest || '/any'}`,
+    ),
+  );
+  assert.ok(paths.length >= 5);
+  const samples = await prepareSignedIn(page);
+  await page.goto(origin);
+  for (const path of new Set(paths)) await call(path);
+  // The paths are not whole, so a known module may refuse them: only a call that no sample takes counts.
+  const problems = await samples.assertAnswered(page).catch((error) => error.message);
+  assert.deepEqual(problems?.match(/no sample answer: .+/g) ?? [], []);
   assert.deepEqual(live, []);
 });
 

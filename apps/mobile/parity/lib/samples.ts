@@ -1,6 +1,7 @@
 // The sample answers of the web end-to-end tests, read here and never copied. `loadSamples` in signed-in.mjs bundles this.
 export { mockIdentityApi } from '../../../web/e2e/auth/identity-mock';
 export { seedSettings } from '../../../web/e2e/catalog/catalog-seed';
+export { mockClimateApi } from '../../../web/e2e/climate-mock';
 export { mockDevicesApi } from '../../../web/e2e/devices/devices-mock';
 export { mockPcApi } from '../../../web/e2e/pc/pc-mock';
 export { mockAuditApi } from '../../../web/e2e/settings/audit-mock';
