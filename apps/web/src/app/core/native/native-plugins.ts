@@ -242,8 +242,64 @@ export interface UniOverRestPlugin {
   cancel(): Promise<unknown>;
 }
 
+/** A robot vacuum this phone connected; `id` is opaque. */
+export interface UniOverVacuumRef {
+  readonly id: string;
+  readonly family: string;
+  readonly name?: string | null;
+}
+
+/** What a search saw, which may be another device of the same platform. Its `id` expires in minutes. */
+export type UniOverVacuumFound = UniOverVacuumRef & {
+  /** The version of the protocol the device speaks. */
+  readonly version?: string | null;
+  /** The app can control it. */
+  readonly known: boolean;
+};
+
+/** One function of a robot, as the app describes it. `value` is `null` when the robot does not tell it. */
+export interface UniOverVacuumControl {
+  readonly id: string;
+  /** `switch`, `choice`, `info` (only read) or `action` (only done, without a value). */
+  readonly kind: string;
+  readonly place: string;
+  readonly label: string;
+  readonly value?: boolean | string | number | null;
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  readonly unit?: string;
+}
+
+/** Where the project of the person is, in the words of the app. */
+export type UniOverVacuumRegion = 'us' | 'us-e' | 'eu' | 'eu-w' | 'cn' | 'in' | 'sg';
+
+/** The app controls the robot vacuums of the current network. Every method rejects with a closed `code`. */
+export interface UniOverVacuumPlugin {
+  info(): Promise<{ readonly version: number; readonly needsPermission: boolean }>;
+  list(): Promise<{ readonly units: readonly UniOverVacuumRef[] }>;
+  /** Listens for 20 seconds and answers once, at the end. */
+  discover(): Promise<{ readonly units: readonly UniOverVacuumFound[] }>;
+  /** `key`: the local key of the robot. The app keeps it, and never gives it back. */
+  connect(options: { id: string; key: string }): Promise<{ readonly unit: UniOverVacuumRef }>;
+  /** The app fetches the key by the project of the person and forgets the access. An older app does not have it. */
+  connectByProject?(options: {
+    id: string;
+    accessId: string;
+    accessSecret: string;
+    region: UniOverVacuumRegion;
+  }): Promise<{ readonly unit: UniOverVacuumRef }>;
+  state(options: { id: string }): Promise<{ readonly controls: readonly UniOverVacuumControl[] }>;
+  /** Sent once; answers with what the robot says after it. */
+  command(options: {
+    id: string;
+    control: string;
+    value?: boolean | string;
+  }): Promise<{ readonly controls: readonly UniOverVacuumControl[] }>;
+  forget(options: { id: string }): Promise<unknown>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverVacuum?: UniOverVacuumPlugin;
     readonly UniOverRest?: UniOverRestPlugin;
     readonly UniOverPhone?: UniOverPhonePlugin;
     readonly UniOverSchedule?: UniOverSchedulePlugin;
@@ -304,4 +360,10 @@ export function readUniOverSchedule(win: Window): UniOverSchedulePlugin | null {
 export function readUniOverRest(win: Window): UniOverRestPlugin | null {
   const plugin = plugins(win)?.UniOverRest;
   return typeof plugin?.set === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not control robot vacuums. */
+export function readUniOverVacuum(win: Window): UniOverVacuumPlugin | null {
+  const plugin = plugins(win)?.UniOverVacuum;
+  return typeof plugin?.command === 'function' ? plugin : null;
 }

@@ -1,0 +1,189 @@
+<!-- This address opens under the skeleton of Início, which leaves when it finds the mark of Início. -->
+<section
+  class="vacuum"
+  [class.free]="connecting()"
+  [class.long]="inSight().length > 0"
+  [attr.data-screen-ready]="'home'"
+>
+  <header class="head">
+    <div class="lead">
+      <a
+        routerLink="/"
+        class="circle back"
+        appPressFx="back"
+        aria-label="Voltar ao Início"
+        i18n-aria-label="@@vacuum.header.back"
+      >
+        <app-tv-icon name="arrow-back" />
+      </a>
+      @if (shown()) {
+        <button
+          type="button"
+          class="circle bare"
+          appPressFx="more"
+          [attr.aria-haspopup]="'dialog'"
+          aria-label="Mais opções"
+          i18n-aria-label="@@vacuum.more.open"
+          (click)="moreOpen.set(true)"
+        >
+          <app-tv-icon name="more" />
+        </button>
+      }
+    </div>
+    <div class="name" [attr.data-size]="nameSize()">
+      <h1>
+        <!-- With more than one robot the name is the switch; the arrow does not count in its width. -->
+        @if (several()) {
+          <button
+            type="button"
+            class="title switcher"
+            [attr.aria-haspopup]="'dialog'"
+            [attr.aria-label]="switchLabel()"
+            (click)="switching.set(true)"
+          >
+            <span class="label">
+              <span class="title-text">{{ name() }}</span>
+              <app-tv-icon class="chevron" name="down" />
+            </span>
+          </button>
+        } @else {
+          <span class="title plain"
+            ><span class="label"
+              ><span class="title-text">{{ name() }}</span></span
+            ></span
+          >
+        }
+      </h1>
+    </div>
+    @if (shown(); as unit) {
+      <div class="actions">
+        <span class="status">
+          <app-status-dot [phase]="phase()" />
+          @if (!waiting()) {
+            <span class="ui-visually-hidden">{{ stateText(unit) }}</span>
+          }
+        </span>
+      </div>
+    }
+  </header>
+
+  @if (connecting()) {
+    <app-vacuum-connect (left)="connecting.set(false)" (connected)="open($event)" />
+  } @else if (waiting()) {
+    <app-loading-frame [label]="loading" [reload]="false" (retried)="again()">
+      <div class="remote wait">
+        <div class="strip"></div>
+        <div class="stage"><span appSkeleton class="wait-ring"></span></div>
+        <div class="keys">
+          <span appSkeleton class="wait-key"></span>
+          <span appSkeleton class="wait-key"></span>
+        </div>
+        <span appSkeleton class="wait-rows"></span>
+      </div>
+    </app-loading-frame>
+  } @else if (blank(); as blank) {
+    <div class="empty ui-rise">
+      <app-vacuum-icon />
+      <h2>{{ blank.title }}</h2>
+      <p>{{ blank.text }}</p>
+      <button type="button" class="ui-btn primary" (click)="leave(blank)">
+        {{ blank.action }}
+      </button>
+    </div>
+  } @else if (unit(); as unit) {
+    <div class="remote">
+      <!-- The place of the notices, and of the line that says what happens to a command: nothing moves when they come or go. -->
+      <div class="strip">
+        @if (notice(); as notice) {
+          <div class="notice" [class.warn]="notice.warn">
+            <app-tv-icon name="info" />
+            <p role="alert">{{ notice.text }}</p>
+            @if (notice.again) {
+              <button type="button" class="ui-btn" (click)="again()" i18n="@@vacuum.read-again">
+                Ler de Novo
+              </button>
+            }
+          </div>
+        }
+        <p role="status" [class.ui-visually-hidden]="notice()">{{ progress() }}</p>
+      </div>
+      <div class="stage"><app-vacuum-ring [unit]="unit" /></div>
+      @if (cleaning() || dock()) {
+        <div class="keys">
+          @if (cleaning(); as cleaning) {
+            <button
+              type="button"
+              class="key"
+              appPressFx
+              (click)="
+                store.command(unit.id, { control: cleaning.id, value: cleaning.value !== true })
+              "
+            >
+              @if (cleaning.value === true) {
+                <app-tv-icon name="media-pause" />
+                <ng-container i18n="@@vacuum.pause">Pausar</ng-container>
+              } @else {
+                <app-tv-icon name="media-play" />
+                <ng-container i18n="@@vacuum.clean">Limpar</ng-container>
+              }
+            </button>
+          }
+          @if (dock(); as dock) {
+            <button
+              type="button"
+              class="key"
+              appPressFx="home"
+              (click)="store.command(unit.id, { control: dock.id })"
+            >
+              <app-tv-icon name="home" />
+              <ng-container i18n="@@vacuum.dock">Voltar à Base</ng-container>
+            </button>
+          }
+        </div>
+      }
+      @if (inSight().length > 0) {
+        <app-vacuum-rows class="air" [unit]="unit" [controls]="inSight()" />
+      }
+    </div>
+  }
+
+  @if (switching() && unit(); as unit) {
+    <app-vacuum-switch-sheet
+      [units]="store.units() ?? []"
+      [current]="unit.id"
+      (picked)="chosen.set($event)"
+      (closed)="switching.set(false)"
+    />
+  }
+  @if (moreOpen() && shown(); as unit) {
+    <app-card-sheet #sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
+      <div class="more">
+        @if (more().length > 0) {
+          <app-vacuum-rows [unit]="unit" [controls]="more()" [inSheet]="true" />
+        }
+        <ul class="ui-group">
+          <li>
+            <button type="button" class="ui-row" (click)="sheet.close(); connecting.set(true)">
+              <span class="ui-row-title" i18n="@@vacuum.more.connect">Conectar Outro Robô</span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="ui-row forget"
+              (click)="sheet.close(); forgetting.set(unit)"
+            >
+              <span class="ui-row-title" i18n="@@vacuum.more.forget">Esquecer Este Robô</span>
+            </button>
+          </li>
+        </ul>
+        @if (more().length > 0) {
+          <p role="status">{{ progress() }}</p>
+        }
+      </div>
+    </app-card-sheet>
+  }
+  @if (forgetting(); as unit) {
+    <app-vacuum-forget [unit]="unit" (closed)="forgetting.set(null)" />
+  }
+</section>

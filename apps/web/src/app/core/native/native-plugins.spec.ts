@@ -4,6 +4,7 @@ import {
   readUniOverRest,
   readUniOverSchedule,
   readUniOverTv,
+  readUniOverVacuum,
   readUniOverVolume,
   readUniOverWake,
   savesInPieces,
@@ -112,5 +113,18 @@ describe('readUniOverRest', () => {
     ['the app', { Capacitor: { Plugins: { UniOverRest: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverRest(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverVacuum', () => {
+  const plugin = { command: () => Promise.resolve({}) };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    ['a plugin without the method', { Capacitor: { Plugins: { UniOverVacuum: {} } } }, null],
+    ['the app', { Capacitor: { Plugins: { UniOverVacuum: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverVacuum(win as Window)).toBe(expected);
   });
 });

@@ -1,0 +1,234 @@
+/*
+ * The box of the TV remote (`tv-page.css`): the height the shell leaves, down to a minimum from which the page scrolls, and
+ * the same gap between the blocks.
+ */
+.vacuum {
+  --min: 400px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: var(--col-control);
+  height: max(var(--min), 100dvh - var(--gutter) - var(--module-top) - var(--safe-bottom));
+  margin-inline: auto;
+}
+.vacuum.long {
+  --min: 520px;
+}
+/* The steps to connect are read from the top, and as long as they need. */
+.vacuum.free {
+  gap: var(--space-4);
+  height: auto;
+  min-height: calc(100dvh - var(--gutter) - var(--module-top) - var(--safe-bottom));
+}
+p {
+  margin: 0;
+}
+
+/* The arrow by the name belongs to the button, which grows to the right only: the name stays in the middle. */
+.title.switcher {
+  --arrow: 0.95rem;
+  width: calc(100% + var(--arrow));
+  min-width: calc(var(--tap) + var(--arrow));
+  margin-right: calc(-1 * var(--arrow));
+  padding-right: calc(var(--arrow) + 2px);
+}
+.status {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.remote {
+  --ring-max: min(100vw - var(--module-left) - var(--module-right) - 4px, 480px);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+app-loading-frame {
+  position: relative;
+  flex: 1 1 0;
+}
+.wait {
+  position: absolute;
+  inset: 0;
+}
+/* An open sheet is on the top layer: it takes no gap of the column. */
+app-vacuum-switch-sheet,
+app-card-sheet,
+app-vacuum-forget {
+  position: absolute;
+}
+
+/* The room between the header and the ring. What is left over in height goes to the gaps around the ring, as in the TV. */
+.strip {
+  display: grid;
+  flex: 1 0 48px;
+  align-content: center;
+  justify-items: center;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+.notice {
+  --level: var(--a-bad);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--a-line);
+  border-left: 4px solid var(--level);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.notice.warn {
+  --level: var(--a-warn);
+}
+.notice p {
+  flex: 1 1 auto;
+  text-wrap: balance;
+}
+.notice app-tv-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--level);
+}
+/* The button has the whole height of the notice and takes none of its own. */
+.notice .ui-btn {
+  flex: none;
+  margin-right: calc(-1 * var(--space-2));
+  padding: 0 var(--space-3);
+  border-color: transparent;
+  background: none;
+  color: var(--a-accent-ink);
+}
+
+.stage {
+  display: grid;
+  flex: 2 1 var(--ring-max);
+  place-items: center;
+  min-height: 176px;
+  container-type: size;
+  /* The rule of the TV: the largest circle that fits, up to a ceiling. */
+  --ring: min(100cqi - 4px, 100cqb, 480px);
+}
+@media (min-width: 640px) {
+  .remote {
+    --ring-max: 360px;
+  }
+  .stage {
+    --ring: min(100cqi - 4px, 100cqb, 360px);
+  }
+}
+
+.air {
+  flex: none;
+  margin-top: 6px;
+}
+
+.more {
+  display: grid;
+  gap: var(--space-3);
+}
+.more p {
+  min-height: 1.5em;
+  margin-bottom: calc(-1 * var(--space-3));
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+.more .ui-row:focus-visible {
+  outline-offset: -3px;
+}
+.forget {
+  color: var(--a-bad-ink);
+}
+
+.empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-6);
+  text-align: center;
+  text-wrap: balance;
+}
+.empty app-vacuum-icon {
+  --glyph-size: 3.5rem;
+}
+.empty :is(app-vacuum-icon, p) {
+  color: var(--a-ink2);
+}
+.empty h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 5.4vw, 1.5rem);
+  white-space: nowrap;
+}
+
+.wait-ring {
+  width: var(--ring);
+  height: var(--ring);
+  border-radius: 50%;
+}
+.wait-rows {
+  flex: none;
+  height: 122px;
+  margin-top: 6px;
+  border-radius: var(--radius-lg);
+}
+
+/* Lying down: the ring on the left and the rest on the right, as in the TV. */
+@media (min-aspect-ratio: 6/5) {
+  .vacuum,
+  .vacuum.long {
+    --min: 300px;
+  }
+  .vacuum:not(.free) {
+    max-width: 60rem;
+  }
+  .remote {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: var(--space-4);
+  }
+  .strip {
+    grid-area: 1 / 2;
+    align-content: end;
+    padding-bottom: var(--space-2);
+  }
+  .stage {
+    grid-area: 1 / 1 / 5;
+  }
+  .keys {
+    grid-area: 2 / 2;
+  }
+  .air,
+  .wait-rows {
+    grid-area: 3 / 2;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice {
+    animation: notice-in var(--dur-base) var(--ease-out);
+  }
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}

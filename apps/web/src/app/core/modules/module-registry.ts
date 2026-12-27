@@ -1,4 +1,5 @@
-import { Injectable, inject } from '@angular/core';
+import { DOCUMENT, Injectable, inject } from '@angular/core';
+import { readUniOverVacuum } from '../native/native-plugins';
 import { ClimateAvailability } from './climate-availability';
 import { PcAvailability } from './pc-availability';
 import { ScopedModuleSlug } from './module-slugs';
@@ -62,6 +63,22 @@ function climateModule(climate: ClimateAvailability): ModuleDefinition {
   };
 }
 
+/** The robot vacuums exist only where the app controls them by itself: neither the API nor a browser reaches one. */
+function vacuumModule(win: Window | null): ModuleDefinition {
+  return {
+    id: 'vacuum',
+    route: '/aspirador',
+    title: $localize`:@@module.vacuum.title:Aspirador`,
+    description: $localize`:@@home.module.vacuum-hint:Limpar, voltar à base e bateria`,
+    actionLabel: $localize`:@@module.vacuum.action:Abrir controle`,
+    icon: 'launcher',
+    get status() {
+      return win && readUniOverVacuum(win) ? 'available' : 'off';
+    },
+    defaultSize: 'small',
+  };
+}
+
 /**
  * Catálogo dos módulos do app. Cada módulo novo entra aqui; a Início e os ajustes leem daqui, e o service worker
  * lê só `module-slugs.ts` (que lista os módulos que já têm tela). A ordem é a padrão da Início: o que já abre
@@ -114,6 +131,7 @@ export class ModuleRegistry {
       defaultSize: 'small',
     },
     climateModule(inject(ClimateAvailability)),
+    vacuumModule(inject(DOCUMENT).defaultView),
     {
       id: 'health',
       title: $localize`:@@module.health.title:Saúde e Eventos`,

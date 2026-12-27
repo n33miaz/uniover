@@ -8,13 +8,14 @@ import { SCOPED_MODULE_SLUGS } from './module-slugs';
 describe('ModuleRegistry', () => {
   const registry = () => TestBed.inject(ModuleRegistry);
 
-  it('lists TV, Treino, Compras and Vídeos first, Ar by what the API says, then the planned modules in order', () => {
+  it('lists TV, Treino, Compras and Vídeos first, Ar by what the API says, Aspirador by the app, then the planned modules in order', () => {
     expect(registry().modules.map((m) => [m.id, m.status])).toEqual([
       ['tv', 'available'],
       ['training', 'available'],
       ['shopping', 'available'],
       ['videos', 'available'],
       ['climate', 'off'],
+      ['vacuum', 'off'],
       ['health', 'soon'],
       ['monitor', 'soon'],
       ['network', 'soon'],
@@ -27,7 +28,7 @@ describe('ModuleRegistry', () => {
   it('titles the planned modules in pt-BR', () => {
     expect(
       registry()
-        .modules.slice(5)
+        .modules.slice(6)
         .map((m) => m.title),
     ).toEqual([
       'Saúde e Eventos',
@@ -53,6 +54,10 @@ describe('ModuleRegistry', () => {
       }
       if (planned.id === 'climate') {
         expect(planned.route).toBe('/ar');
+        continue;
+      }
+      if (planned.id === 'vacuum') {
+        expect(planned.route).toBe('/aspirador');
         continue;
       }
       if (planned.id === 'pc') {
@@ -107,6 +112,22 @@ describe('ModuleRegistry', () => {
     expect([registry().statusOf(climate), registry().path(climate)]).toEqual(['off', null]);
     available.set(true);
     expect(registry().path(climate)).toBe('/ar');
+  });
+
+  it('opens the robot vacuums only in an app that controls them', () => {
+    const vacuum = registry().find('vacuum')!;
+    expect([vacuum.title, registry().statusOf(vacuum), registry().path(vacuum)]).toEqual([
+      'Aspirador',
+      'off',
+      null,
+    ]);
+    const app = window as { Capacitor?: unknown };
+    app.Capacitor = { Plugins: { UniOverVacuum: { command: () => undefined } } };
+    try {
+      expect(registry().path(vacuum)).toBe('/aspirador');
+    } finally {
+      delete app.Capacitor;
+    }
   });
 
   describe('the PC control card', () => {

@@ -1,0 +1,87 @@
+:host,
+form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+:host {
+  flex: 1 1 auto;
+}
+h2,
+p {
+  margin: 0;
+  text-align: center;
+}
+.count,
+.text,
+.searching :is(p, app-vacuum-icon) {
+  color: var(--a-ink2);
+}
+.count {
+  margin-bottom: calc(-1 * var(--space-3));
+  font-size: var(--fs-small);
+}
+.text,
+.searching p {
+  text-wrap: balance;
+}
+.ui-notice {
+  text-align: left;
+}
+.ui-notice:focus {
+  outline: none;
+}
+.searching {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-6);
+}
+.searching app-vacuum-icon {
+  --glyph-size: 3.5rem;
+}
+.left {
+  font-variant-numeric: tabular-nums;
+}
+.ui-tile {
+  font-weight: 700;
+}
+.unknown {
+  color: var(--a-ink2);
+}
+.unknown .ui-tile {
+  background: var(--a-elev);
+  color: var(--a-ink2);
+}
+.value {
+  flex: none;
+  font-weight: 650;
+}
+.go {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--a-ink3);
+}
+.ui-row:focus-visible {
+  outline-offset: -3px;
+}
+a strong {
+  color: var(--a-accent-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .searching app-vacuum-icon {
+    animation: look 2.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes look {
+  from {
+    transform: rotate(-35deg);
+  }
+  to {
+    transform: rotate(35deg);
+  }
+}
