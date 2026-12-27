@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
-import { InstallHintAnswer, InstallHintAnswers, PreferencesApi } from '../modules/preferences-api';
+import { PreferencesApi } from '../modules/preferences-api';
 import {
   isAndroid,
   iosBrowser,
@@ -11,27 +11,13 @@ import {
   isStandalone,
   readInstallEnv,
 } from './install-env';
-import {
-  HintMemory,
-  InstallScope,
-  accountPart,
-  markAdopter,
-  mergeMemory,
-  readAdopter,
-  readMemory,
-  readRemoteMemory,
-  sameAccountPart,
-  sameMemory,
-  sane,
-  writeMemory,
-} from './install-hint-memory';
+import { InstallHintAccountMemory } from './install-hint-account-memory';
+import { InstallScope, mergeMemory } from './install-hint-memory';
 import { readNativeShell } from '../native/native-shell';
 import {
-  ALL_SCOPES,
   INSTALL_ENV,
   INSTALL_HINT_SESSION_KEY,
   INSTALL_HINT_SNOOZE_MS,
-  INSTALL_HINT_SYNC_TIMEOUT_MS,
   INSTALL_OFFER_WAIT_MS,
   INSTALL_NAVIGATE,
   isStartPath,
@@ -96,7 +82,9 @@ export class InstallHintService {
   private readonly router = inject(Router, { optional: true });
   private readonly navigate = inject(INSTALL_NAVIGATE);
   // Sem HttpClient (teste isolado) toda chamada falha, e a resposta fica só no aparelho.
-  private readonly api = inject(PreferencesApi);
+  private readonly answers = new InstallHintAccountMemory(inject(PreferencesApi));
+  /** Quem hospeda a folha espera isto ser a conta da sessão antes de abrir sozinha, para não perguntar o que a conta já sabe. */
+  readonly syncedFor = this.answers.syncedFor;
 
   /**
    * De qual app é este documento: o escopo do endereço com que ele foi CARREGADO (o servidor escolhe o manifest pelo
@@ -124,14 +112,8 @@ export class InstallHintService {
   private readonly standalone = signal(isStandalone(this.env));
   /** Resultado verificável do Chrome Android para o manifest deste documento. */
   private readonly installedRelated = signal<boolean | null>(null);
-  private readonly memories = signal<Readonly<Partial<Record<InstallScope, HintMemory>>>>({});
-  /**
-   * De quem é a memória local: a da conta da sessão depois de `syncAccount`; antes disso (ou sem sessão) é a do aparelho,
-   * que `syncAccount` entrega à primeira conta que se confirmar e esvazia.
-   */
-  private readonly account = signal<string | null>(null);
   /** A memória do escopo aberto. */
-  private readonly memory = computed(() => this.recall(this.scope()));
+  private readonly memory = computed(() => this.answers.recall(this.scope()));
   /**
    * A tela aberta é de outro app que não o do documento carregado: o pedido guardado (se houver) é do app errado e a
    * instalação só dá certo depois de uma carga completa no escopo certo.
@@ -142,31 +124,6 @@ export class InstallHintService {
    * sessão do navegador e, sem ela (armazenamento bloqueado), pelo menos nesta página.
    */
   private readonly autoShown = signal(readSessionShown(this.win));
-  /** A conta cuja resposta já foi casada com a do aparelho (ou que não respondeu a tempo): ver `syncAccount`. */
-  private readonly _syncedFor = signal<string | null>(null);
-  private syncingAccount: string | null = null;
-  /** A conta cuja resposta foi lida de verdade (sem falha nem prazo): enquanto não for, uma nova chamada tenta de novo. */
-  private syncedOk: string | null = null;
-  /**
-   * O que foi dito antes de se saber de que conta é (a janela instalada que se reconhece ao abrir, uma resposta durante a
-   * troca de conta): fica só aqui e entra na memória da conta que se confirmar. Nunca vai para o balde do aparelho.
-   */
-  private pending: Partial<Record<InstallScope, HintMemory>> = {};
-  /** Uma troca de conta está em curso (a anterior saiu, a nova ainda não foi confirmada): nada vai para o balde do aparelho. */
-  private buffering = false;
-  private accountGuard: () => boolean = () => true;
-  /** Quem hospeda a folha espera isto ser a conta da sessão antes de abrir sozinha, para não perguntar o que a conta já sabe. */
-  readonly syncedFor = this._syncedFor.asReadonly();
-  /**
-   * O último "Agora não" (ou abertura automática) de QUALQUER app: o prazo de 30 dias vale para a folha automática de todos
-   * juntos, para ela não pedir uma vez por app. "Instalado" e "nunca" seguem por app (cada módulo é outro app).
-   */
-  private readonly lastDismissedAt = computed(() =>
-    ALL_SCOPES.reduce<number | undefined>(
-      (latest, scope) => mergeMemory({ dismissedAt: latest }, this.recall(scope)).dismissedAt,
-      undefined,
-    ),
-  );
   /** Quantas telas pediram para a folha automática esperar (o treino ao vivo, por exemplo). */
   private readonly holds = signal(0);
   private readonly _sheet = signal<'auto' | 'manual' | null>(null);
@@ -352,7 +309,7 @@ export class InstallHintService {
   autoOpenAllowed(now: number = Date.now()): boolean {
     if (!this.autoEligible()) return false;
     if (isStandalone(readInstallEnv(this.win))) return false;
-    const dismissedAt = this.lastDismissedAt();
+    const dismissedAt = this.answers.lastDismissedAt();
     if (dismissedAt === undefined) return true;
     // Relógio que andou para trás: na dúvida, não insiste.
     return now - dismissedAt >= INSTALL_HINT_SNOOZE_MS;
@@ -389,7 +346,7 @@ export class InstallHintService {
   openAuto(now: number = Date.now()): void {
     if (this._sheet() !== null) return;
     this.markShown();
-    this.remember(this.scope(), { ...this.memory(), dismissedAt: now });
+    this.answers.remember(this.scope(), { ...this.memory(), dismissedAt: now });
     this._sheet.set('auto');
   }
 
@@ -410,12 +367,12 @@ export class InstallHintService {
 
   /** "Agora não" (ou Esc): não volta sozinha por 30 dias. */
   dismiss(now: number = Date.now()): void {
-    this.remember(this.scope(), { ...this.memory(), dismissedAt: now });
+    this.answers.remember(this.scope(), { ...this.memory(), dismissedAt: now });
   }
 
   /** "Não mostrar de novo": a folha nunca mais abre sozinha (as linhas de Ajustes e Personalizar continuam). */
   never(): void {
-    this.remember(this.scope(), { ...this.memory(), never: true });
+    this.answers.remember(this.scope(), { ...this.memory(), never: true });
   }
 
   /**
@@ -429,7 +386,7 @@ export class InstallHintService {
       this.capture.promptEvent.set(null);
     }
     this.ackedScopes.update((acked) => new Set(acked).add(scope));
-    this.remember(scope, mergeMemory(this.recall(scope), { installed: true }));
+    this.answers.remember(scope, mergeMemory(this.answers.recall(scope), { installed: true }));
   }
 
   /**
@@ -472,109 +429,9 @@ export class InstallHintService {
     return 'reloading';
   }
 
-  private remember(scope: InstallScope, memory: HintMemory): void {
-    const clean = { ...memory, dismissedAt: sane(memory.dismissedAt) };
-    this.storeLocal(scope, clean);
-    this.pushToAccount({ [scope]: clean });
-  }
-
-  /**
-   * Grava no balde da conta. Sem conta conhecida: antes de qualquer sessão (a janela instalada se reconhece ao abrir) vai
-   * para o balde do aparelho, que a primeira conta herda; entre trocar de conta e a resposta da nova chegar nada vai para
-   * o armazenamento, fica na página (`pending`) até a conta se confirmar, para uma conta nunca escrever no balde de outra.
-   */
-  private storeLocal(scope: InstallScope, memory: HintMemory): void {
-    const clean = { ...memory, dismissedAt: sane(memory.dismissedAt) };
-    this.memories.update((all) => ({ ...all, [scope]: clean }));
-    const account = this.account();
-    if (account !== null) writeMemory(scope, clean, account);
-    else if (this.buffering) this.pending = { ...this.pending, [scope]: clean };
-    else writeMemory(scope, clean, null); // sem sessão ainda (a janela instalada se reconhece ao abrir): fato do aparelho
-  }
-
-  /** Só sobe o que a conta guarda ("Agora não" e "nunca"), nunca "instalado", e só o que não está vazio. */
-  private pushToAccount(answers: Partial<Record<InstallScope, HintMemory>>): void {
-    if (this._syncedFor() === null || this.buffering || !this.accountGuard()) return;
-    const body: Record<string, InstallHintAnswer> = {};
-    for (const [scope, memory] of Object.entries(answers)) {
-      const part = accountPart(memory);
-      if (part.dismissedAt !== undefined || part.never) body[scope] = part;
-    }
-    if (Object.keys(body).length === 0) return;
-    // Melhoria, nunca obrigação: sem rede a resposta fica no aparelho e sobe na próxima leitura bem-sucedida da conta.
-    this.api.saveInstallHint(body).catch(() => undefined);
-  }
-
-  /**
-   * Casa a memória do aparelho com a da conta. A conta vale como a memória de qualquer aparelho (o "Agora não" e o "nunca"
-   * dados no iPhone valem no Safari, mesmo que o Safari tenha apagado o que guardava), e o que o aparelho sabe e a conta
-   * não sobe. "Instalado" nunca passa pela conta: é do aparelho. Quem hospeda a folha espera até isto acabar
-   * (`syncedFor`), com um prazo: se a conta não responde, segue só com o aparelho, e uma chamada seguinte tenta de novo
-   * (e então sobe o que ficou para trás). `isCurrent` diz se a sessão ainda é desta conta quando a resposta chega.
-   */
-  async syncAccount(accountId: string, isCurrent: () => boolean = () => true): Promise<void> {
-    if (this.syncedOk === accountId || this.syncingAccount === accountId) return;
-    this.syncingAccount = accountId;
-    // Outra conta no mesmo aparelho: o que a anterior respondeu não é lido nem enviado por esta.
-    if (this.account() !== null && this.account() !== accountId) {
-      this.buffering = true;
-      this.switchAccount(null);
-    }
-    try {
-      const remote = await this.fetchRemote();
-      if (!isCurrent()) return;
-      this.accountGuard = isCurrent;
-      if (this.account() !== accountId) this.adoptDeviceMemory(accountId);
-      this._syncedFor.set(accountId);
-      this.correctInstalledMemory();
-      if (remote === null) return;
-      this.syncedOk = accountId;
-      const ahead: Partial<Record<InstallScope, HintMemory>> = {};
-      for (const scope of ALL_SCOPES) {
-        const local = this.recall(scope);
-        const theirs = readRemoteMemory(remote[scope]);
-        const merged = mergeMemory(local, theirs);
-        if (!sameMemory(merged, local)) this.storeLocal(scope, merged);
-        if (!sameAccountPart(accountPart(merged), theirs)) ahead[scope] = merged;
-      }
-      if (Object.keys(ahead).length > 0) this.pushToAccount(ahead);
-    } finally {
-      if (this.syncingAccount === accountId) this.syncingAccount = null;
-    }
-  }
-
-  /** A memória de um escopo no balde atual; lê o armazenamento só na primeira vez de cada escopo. */
-  private recall(scope: InstallScope): HintMemory {
-    const cached = this.memories()[scope];
-    if (cached) return cached;
-    const account = this.account();
-    const stored = readMemory(scope, account);
-    return account === null ? mergeMemory(stored, this.pending[scope] ?? {}) : stored;
-  }
-
-  private switchAccount(accountId: string | null): void {
-    this.account.set(accountId);
-    this.memories.set({});
-  }
-
-  /**
-   * A conta que se confirma passa a ter o seu balde. A primeira conta neste aparelho herda, uma vez, o que o aparelho
-   * sabia sem conta (as chaves `v1`, que ficam onde estão para um pacote antigo ainda as achar) e todas herdam o que a
-   * página guardou em `pending` antes de saber quem era. Uma conta que entra depois não herda as chaves `v1`.
-   */
-  private adoptDeviceMemory(accountId: string): void {
-    const firstAccount = readAdopter() === null;
-    for (const scope of ALL_SCOPES) {
-      const own = readMemory(scope, accountId);
-      let merged = mergeMemory(own, this.pending[scope] ?? {});
-      if (firstAccount) merged = mergeMemory(merged, readMemory(scope, null));
-      if (!sameMemory(merged, {}) && !sameMemory(merged, own))
-        writeMemory(scope, merged, accountId);
-    }
-    if (firstAccount) markAdopter(accountId);
-    this.pending = {};
-    this.buffering = false;
-    this.switchAccount(accountId);
+  /** Casa a memória do aparelho com a da conta: ver `InstallHintAccountMemory.syncAccount`. */
+  syncAccount(accountId: string, isCurrent: () => boolean = () => true): Promise<void> {
+    return this.answers.syncAccount(accountId, isCurrent, () => this.correctInstalledMemory());
   }
 
   /**
@@ -583,24 +440,9 @@ export class InstallHintService {
    * da conta já é a lida e quando a consulta termina, o que vier por último.
    */
   private correctInstalledMemory(): void {
-    if (this.installedRelated() !== false || this.account() === null) return;
+    if (this.installedRelated() !== false || this.answers.account() === null) return;
     if (this.ackedScopes().has(this.loadScope)) return;
-    const old = this.recall(this.loadScope);
-    if (old.installed) this.storeLocal(this.loadScope, { ...old, installed: undefined });
-  }
-
-  /** A resposta da conta, ou nulo se a API não respondeu a tempo ou falhou (a dica segue com a memória do aparelho). */
-  private async fetchRemote(): Promise<InstallHintAnswers | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const timeout = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), INSTALL_HINT_SYNC_TIMEOUT_MS);
-      });
-      return await Promise.race([this.api.getInstallHint(), timeout]);
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
+    const old = this.answers.recall(this.loadScope);
+    if (old.installed) this.answers.storeLocal(this.loadScope, { ...old, installed: undefined });
   }
 }
