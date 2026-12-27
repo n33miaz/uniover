@@ -136,6 +136,9 @@ export class ShoppingMarketPage {
         : null;
     return row ?? null;
   });
+  protected readonly sheetLastPrice = computed(
+    () => this.lastPrices().get(this.sheetItem()?.product.id ?? '') ?? null,
+  );
   protected readonly sheetPrice = computed(() => this.open()?.price ?? false);
 
   constructor() {

@@ -103,7 +103,22 @@
             placeholder="0,00"
             [value]="price()"
             (input)="price.set($any($event.target).value)"
+            [attr.aria-describedby]="lastPrice() ? 'shopping-sheet-last-price' : null"
           />
+          @if (lastPrice(); as last) {
+            <p id="shopping-sheet-last-price" class="hint last-price">
+              @if (last.store) {
+                <ng-container i18n="@@shopping.sheet.last-price-store"
+                  >Último preço: {{ money(last.unitPrice) }} em {{ day(last.paidAt) }},
+                  {{ last.store }}</ng-container
+                >
+              } @else {
+                <ng-container i18n="@@shopping.sheet.last-price"
+                  >Último preço: {{ money(last.unitPrice) }} em {{ day(last.paidAt) }}</ng-container
+                >
+              }
+            </p>
+          }
           <div class="chips">
             <button
               type="button"

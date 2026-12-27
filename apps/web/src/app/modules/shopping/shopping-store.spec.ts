@@ -62,10 +62,6 @@ class FakeServer implements ShoppingTransport {
       hasMore: this.feed.some((change) => change.sequence > nextCursor),
     };
   }
-
-  async lastPrice(): Promise<number | null> {
-    return null;
-  }
 }
 
 describe('ShoppingStore', () => {

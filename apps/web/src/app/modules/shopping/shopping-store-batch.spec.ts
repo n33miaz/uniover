@@ -62,10 +62,6 @@ class StrictServer implements ShoppingTransport {
     this.changesCalls++;
     return { groupId: 'group-1', items: [], nextCursor: after, hasMore: false };
   }
-
-  async lastPrice(): Promise<number | null> {
-    return null;
-  }
 }
 
 describe('ShoppingStore: a batch the server does not take', () => {

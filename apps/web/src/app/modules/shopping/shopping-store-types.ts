@@ -34,8 +34,6 @@ export interface ChangesPage {
 export interface ShoppingTransport {
   send(operations: readonly PendingOperation[]): Promise<readonly OperationResult[]>;
   changes(after: number): Promise<ChangesPage>;
-  /** O preço pago da última vez por um produto, ou `null` se ele nunca foi comprado. */
-  lastPrice(productId: string): Promise<number | null>;
 }
 
 export interface StorePorts {

@@ -68,10 +68,6 @@ export class MarketServer implements ShoppingTransport {
     };
   }
 
-  async lastPrice(): Promise<number | null> {
-    return null;
-  }
-
   private alive(type: string, id: string, same: (row: Row) => boolean): Row | undefined {
     return this.rowsOf(type).find(
       (row) => row.id !== id && row.payload['deleted'] !== true && same(row),

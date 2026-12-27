@@ -456,6 +456,74 @@ describe('Compras: the item sheet', () => {
     });
   });
 
+  describe('the last price paid', () => {
+    const line = (): HTMLElement | null => dialog().querySelector('#shopping-sheet-last-price');
+    const said = (): string | undefined => line()?.textContent?.replace(/\s+/g, ' ').trim();
+
+    /** A past purchase of the milk; the year is always written, because it is never the current one. */
+    async function paidBefore(purchase: Record<string, unknown> = {}): Promise<void> {
+      bench.server.put('purchase', 'past', {
+        status: 'closed',
+        store: 'Mercado A',
+        closedAt: '2025-11-10T12:00:00',
+        deleted: false,
+        ...purchase,
+      });
+      bench.server.put('purchaseItem', 'past-milk', {
+        purchaseId: 'past',
+        productId: 'milk',
+        quantity: 1,
+        unitPrice: 5.49,
+        picked: true,
+        deleted: false,
+      });
+      await store.sync();
+      await store.settled();
+    }
+
+    it('says the price, the day and the store, and describes the price field', async () => {
+      await paidBefore();
+      await openMarketSheet();
+
+      expect(said()).toBe('Último preço: R$ 5,49 em 10 de nov. de 2025, Mercado A');
+      expect(field('#shopping-sheet-price').getAttribute('aria-describedby')).toBe(line()!.id);
+    });
+
+    it.each([null, ''])('says only the price and the day when the store is %j', async (place) => {
+      await paidBefore({ store: place });
+      await openMarketSheet();
+
+      expect(said()).toBe('Último preço: R$ 5,49 em 10 de nov. de 2025');
+    });
+
+    it('says nothing about a product never bought', async () => {
+      await openMarketSheet();
+
+      expect(line()).toBeNull();
+      expect(dialog().textContent).not.toContain('Último preço');
+      expect(field('#shopping-sheet-price').hasAttribute('aria-describedby')).toBe(false);
+    });
+
+    // The instant is built from the local clock and sent in UTC, as the server writes it.
+    it.each([
+      [new Date(2025, 10, 10, 23, 59, 59), '10 de nov. de 2025'],
+      [new Date(2025, 10, 11, 0, 0, 0), '11 de nov. de 2025'],
+    ])('gives the day of the device near midnight (%s)', async (closedAt, day) => {
+      await paidBefore({ closedAt: closedAt.toISOString() });
+      await openMarketSheet();
+
+      expect(said()).toContain(`em ${day}, Mercado A`);
+    });
+
+    it('keeps a long store name whole', async () => {
+      const place = 'M'.repeat(80);
+      await paidBefore({ store: place });
+      await openMarketSheet();
+
+      expect(said()).toContain(place);
+    });
+  });
+
   describe('leaving the sheet', () => {
     it('takes the item out of the purchase and closes', async () => {
       await openMarketSheet();

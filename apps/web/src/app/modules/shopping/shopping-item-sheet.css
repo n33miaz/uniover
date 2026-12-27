@@ -42,6 +42,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* O nome da loja é livre: sem espaços, ele quebra em vez de alargar a folha. */
+.last-price {
+  overflow-wrap: anywhere;
+}
+
 .sheet-bar .ui-btn {
   padding-inline: var(--space-2);
 }

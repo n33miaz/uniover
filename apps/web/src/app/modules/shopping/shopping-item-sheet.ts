@@ -24,8 +24,8 @@ import {
 } from './shopping-categories';
 import { categoryDrawing, ShoppingItemIcon } from './shopping-item-icon';
 import { takePayPrice } from './shopping-entry';
-import { formatMoney, moneyField } from './shopping-format';
-import { parseMoney, type Product } from './shopping-model';
+import { formatDay, formatMoney, moneyField } from './shopping-format';
+import { parseMoney, type LastPrice, type Product } from './shopping-model';
 
 /** O item aberto na folha: o produto e o que a linha (da lista ou da compra) tem agora. */
 export interface SheetItem {
@@ -68,6 +68,8 @@ const TAKE_PAY: Record<'3x2' | '2x1', { take: number; pay: number; note: string 
 export class ShoppingItemSheet {
   readonly item = input<SheetItem | null>(null);
   readonly mode = input<'list' | 'market'>('list');
+  /** O último preço pago pelo produto, que a página já tem. Só aparece no mercado. */
+  readonly lastPrice = input<LastPrice | null>(null);
   /** A pessoa escolheu outra categoria (vale na hora). */
   readonly category = output<CategoryKey>();
   /** A pessoa escolheu um tipo ("integral"): o item passa a ser outro, e a folha fecha. */
@@ -85,6 +87,8 @@ export class ShoppingItemSheet {
   protected readonly categories = CATEGORY_KEYS;
   /** Símbolo da unidade (não se traduz). */
   protected readonly kg = 'kg';
+  protected readonly money = formatMoney;
+  protected readonly day = formatDay;
   protected readonly quantity = signal('1');
   protected readonly price = signal('');
   protected readonly regular = signal('');
