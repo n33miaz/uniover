@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { eventually, setupScreen } from '../shell/screen-test-kit';
 import { setupTraining } from '../data/sync/training-test-kit';
 import { BodyRepository } from '../data/body/body-repository';
+import { ProfileRepository } from '../data/body/profile-repository';
 import { BodyPage } from './body.page';
 
 describe('BodyPage painel de sinais', () => {
@@ -146,5 +147,100 @@ describe('BodyPage painel de sinais', () => {
 
     expect(content.classList.contains('forward')).toBe(false);
     expect(content.classList.contains('backward')).toBe(false);
+  });
+});
+
+describe('BodyPage with a profile that could not be read', () => {
+  const PROFILE = {
+    heightCm: 180,
+    birthDate: '1995-06-15',
+    sex: 'female',
+    activityFactor: 1.2,
+  } as const;
+  const READ_ERROR = 'Não foi possível ler seus dados do Corpo neste aparelho.';
+
+  async function open(failFirstRead: boolean) {
+    await setupScreen();
+    const profiles = TestBed.inject(ProfileRepository);
+    await profiles.save(PROFILE);
+    const stored = await profiles.get();
+    const read = vi.spyOn(profiles, 'get');
+    if (failFirstRead) read.mockRejectedValueOnce(new Error('synthetic'));
+    const fixture = TestBed.createComponent(BodyPage);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    await eventually(fixture, () => expect(el.querySelector('app-body-skeleton')).toBeNull());
+    const button = (label: string) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+        (node) => node.textContent?.trim() === label,
+      );
+    button('Registros')!.click();
+    fixture.detectChanges();
+    const type = (selector: string, value: string) => {
+      const input = el.querySelector<HTMLInputElement>(`app-body-profile-sheet ${selector}`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    return { fixture, el, profiles, stored, read, button, type };
+  }
+
+  it('keeps the stored profile when it could not be read', async () => {
+    const { fixture, el, profiles, stored, button, type } = await open(true);
+
+    // The person fills in whatever profile form the screen offers and saves it.
+    if (button('Preencher Perfil')) {
+      button('Preencher Perfil')!.click();
+      fixture.detectChanges();
+      type('input[inputmode="decimal"]', '165');
+      type('input[type="date"]', '1990-01-01');
+      button('Salvar Perfil')!.click();
+      await eventually(fixture, () =>
+        expect(el.querySelector('app-body-profile-sheet')).toBeNull(),
+      );
+    }
+
+    expect(await profiles.get()).toEqual(stored);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(READ_ERROR);
+  });
+
+  it('shows the profile on a new try after the read failed', async () => {
+    const { fixture, el, button } = await open(true);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(READ_ERROR);
+
+    button('Tentar de Novo')!.click();
+
+    await eventually(fixture, () => expect(el.textContent).toContain('180 cm'));
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('holds the save of an open profile sheet until a failed read works again', async () => {
+    const { fixture, el, profiles, read, button, type } = await open(false);
+    // The section of a filled profile starts closed.
+    Array.from(el.querySelectorAll<HTMLButtonElement>('app-body-section .toggle'))
+      .find((node) => node.textContent?.includes('Perfil'))!
+      .click();
+    fixture.detectChanges();
+    button('Editar Perfil')!.click();
+    fixture.detectChanges();
+    type('input[inputmode="decimal"]', '181');
+
+    // Another write makes the screen read again, and this read fails.
+    read.mockRejectedValueOnce(new Error('synthetic'));
+    await TestBed.inject(BodyRepository).saveEntry({ measuredOn: '2025-10-09', weightKg: 80 });
+    const sheet = () => el.querySelector('app-body-profile-sheet')!;
+    await eventually(fixture, () =>
+      expect(sheet().querySelector('[role="alert"]')?.textContent).toContain(READ_ERROR),
+    );
+    expect(button('Salvar Perfil')).toBeUndefined();
+
+    Array.from(sheet().querySelectorAll('button'))
+      .find((node) => node.textContent?.trim() === 'Tentar de Novo')!
+      .click();
+    await eventually(fixture, () => expect(button('Salvar Perfil')).toBeDefined());
+    button('Salvar Perfil')!.click();
+    await eventually(fixture, () => expect(el.querySelector('app-body-profile-sheet')).toBeNull());
+
+    expect(await profiles.get()).toMatchObject({ ...PROFILE, heightCm: 181 });
   });
 });

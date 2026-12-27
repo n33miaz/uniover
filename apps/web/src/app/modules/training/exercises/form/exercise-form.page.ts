@@ -65,8 +65,8 @@ export class ExerciseFormPage {
 
   protected readonly form = signal<ExerciseForm>(EMPTY_EXERCISE_FORM);
   private readonly initial = signal<ExerciseForm>(EMPTY_EXERCISE_FORM);
-  /** `loading`: lendo o exercício a editar · `missing`: não existe, foi apagado ou não é próprio · `ready`. */
-  protected readonly state = signal<'loading' | 'missing' | 'ready'>(
+  /** `loading`: lendo o exercício a editar · `missing`: não existe, foi apagado ou não é próprio · `failed`: a leitura falhou · `ready`. */
+  protected readonly state = signal<'loading' | 'missing' | 'failed' | 'ready'>(
     this.editing ? 'loading' : 'ready',
   );
 
@@ -142,7 +142,7 @@ export class ExerciseFormPage {
     // Editor sujo: a recarga automática de atualização espera.
     registerUnsavedWork(() => this.dirty());
     inject(DestroyRef).onDestroy(this.headerActions.registerBack(() => this.cancel()));
-    if (this.editing) void this.loadExisting();
+    if (this.editing) void this.load();
     else {
       // "Criar “x”", da busca sem resultado, chega com o nome sugerido.
       const suggested = (this.route.snapshot.queryParamMap.get('nome') ?? '').trim().slice(0, 120);
@@ -257,6 +257,15 @@ export class ExerciseFormPage {
     this.form.set(form);
     this.initial.set(form);
     this.stepsOpen.set(form.steps.trim() !== '');
+  }
+
+  protected async load(): Promise<void> {
+    this.state.set('loading');
+    try {
+      await this.loadExisting();
+    } catch {
+      this.state.set('failed');
+    }
   }
 
   private async loadExisting(): Promise<void> {

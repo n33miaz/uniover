@@ -207,3 +207,7 @@ h2 {
     animation: none;
   }
 }
+
+.failed {
+  flex-direction: column;
+}

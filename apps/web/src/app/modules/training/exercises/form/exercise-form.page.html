@@ -12,6 +12,17 @@
       <span i18n="@@training.form.missing-back">Abrir Exercícios</span>
     </button>
   </section>
+} @else if (state() === 'failed') {
+  <section class="ui-notice bad" role="alert">
+    <div class="confirm-text">
+      <span i18n="@@training.library.read-failed-text"
+        >O aparelho não conseguiu ler o catálogo.</span
+      >
+      <button type="button" class="secondary ui-btn" (click)="load()">
+        <span i18n="@@training.library.read-retry">Tentar de Novo</span>
+      </button>
+    </div>
+  </section>
 } @else if (state() === 'ready') {
   <form class="form ui-has-action-bar" novalidate (submit)="$event.preventDefault(); save()">
     <h2 class="title">{{ title }}</h2>

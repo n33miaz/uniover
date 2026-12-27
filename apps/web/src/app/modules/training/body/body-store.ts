@@ -35,7 +35,7 @@ export type EnergyState =
 /**
  * Os dados da tela Corpo, lidos do banco local (nunca esperam a rede) e refeitos a cada gravação neste aparelho ou
  * a cada leitura do servidor. Fica no injetor da tela: as seções leem o mesmo resultado, e a leitura se faz uma vez.
- * Dado de saúde nunca vai para log: a falha de leitura só deixa a tela no estado vazio.
+ * Dado de saúde nunca vai para log: a falha de leitura só liga `failed`, e os sinais ficam com a última leitura que deu certo.
  */
 @Injectable()
 export class BodyStore {
@@ -44,6 +44,7 @@ export class BodyStore {
   private readonly goals = inject(GoalRepository);
 
   private readonly _ready = signal(false);
+  private readonly _failed = signal(false);
   private readonly _entries = signal<readonly LocalBodyEntry[]>([]);
   private readonly _latest = signal<LatestMeasurements>({});
   private readonly _profile = signal<LocalBodyProfile | null>(null);
@@ -52,6 +53,8 @@ export class BodyStore {
 
   /** As primeiras leituras terminaram (o estado vazio só vale depois disto). */
   readonly ready = this._ready.asReadonly();
+  /** A última leitura falhou: `profile` nulo aqui quer dizer "não foi lido", e não "não há perfil". */
+  readonly failed = this._failed.asReadonly();
   readonly entries = this._entries.asReadonly();
   readonly latest = this._latest.asReadonly();
   readonly profile = this._profile.asReadonly();
@@ -134,13 +137,11 @@ export class BodyStore {
       this._latest.set(latest);
       this._profile.set(profile ?? null);
       this._goal.set(goal);
+      this._failed.set(false);
     } catch {
-      // Banco que não abre = estado vazio, nunca uma rejeição solta.
+      // Banco que não abre = erro na tela, nunca uma rejeição solta.
       if (ticket !== this.ticket) return;
-      this._entries.set([]);
-      this._latest.set({});
-      this._profile.set(null);
-      this._goal.set(null);
+      this._failed.set(true);
     }
     this._ready.set(true);
   }

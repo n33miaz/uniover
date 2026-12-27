@@ -195,33 +195,41 @@ describe('BodyStore', () => {
     expect(store.entries()).toEqual([]);
   });
 
-  it('falls back to the empty state when a read fails and recovers on the next one', async () => {
+  it('keeps what was read when a later read fails, says so, and recovers on the next one', async () => {
     const { repository, profiles, goals } = setup();
     await profiles.save(PROFILE);
     await repository.saveEntry({ measuredOn: TODAY, weightKg: 80 });
     await goals.set('daily_kcal', 2200);
     const store = await open();
+    expect(store.failed()).toBe(false);
 
     vi.spyOn(repository, 'entries').mockRejectedValueOnce(new Error('closed'));
     await expect(store.refresh()).resolves.toBeUndefined();
 
     expect(store.ready()).toBe(true);
-    expect(store.entries()).toEqual([]);
-    expect(store.latest()).toEqual({});
-    expect(store.profile()).toBeNull();
-    expect(store.energy()).toEqual({ kind: 'no-profile' });
+    expect(store.failed()).toBe(true);
+    expect(store.entries()).toHaveLength(1);
+    expect(store.latest().weightKg?.value).toBe(80);
+    expect(store.profile()?.heightCm).toBe(180);
 
     await store.refresh();
+    expect(store.failed()).toBe(false);
     expect(store.energy()).toMatchObject({ kind: 'ready', chosen: 2200 });
   });
 
-  it('becomes ready even when the very first read fails', async () => {
+  it('becomes ready even when the very first read fails, apart from having no profile', async () => {
     const { repository } = setup();
-    vi.spyOn(repository, 'entries').mockRejectedValue(new Error('closed'));
+    vi.spyOn(repository, 'entries').mockRejectedValueOnce(new Error('closed'));
 
     const store = await open();
 
+    expect(store.failed()).toBe(true);
     expect(store.entries()).toEqual([]);
+    expect(store.profile()).toBeNull();
+
+    await store.refresh();
+    expect(store.failed()).toBe(false);
+    expect(store.profile()).toBeNull();
     expect(store.energy()).toEqual({ kind: 'no-profile' });
   });
 
