@@ -3,7 +3,7 @@ import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /**
- * O esqueleto da lista de rotinas, com a forma do que vem depois: o cartão da próxima rotina (letra, nome e resumo, e o
+ * O esqueleto da lista de rotinas, com a forma do que vem depois: o cartão da próxima rotina (letra e nome, resumo, e o
  * botão de iniciar) e o botão "Ver todas" embaixo.
  */
 @Component({
@@ -18,11 +18,9 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
         <div class="sk-next-card ui-card">
           <div class="sk-main">
             <span appSkeleton class="sk-tile"></span>
-            <span class="sk-text">
-              <span appSkeleton class="sk-name"></span>
-              <span appSkeleton class="sk-sub"></span>
-            </span>
+            <span appSkeleton class="sk-name"></span>
           </div>
+          <span appSkeleton class="sk-sub"></span>
           <span appSkeleton class="sk-start"></span>
         </div>
         <span appSkeleton class="sk-more"></span>
@@ -59,35 +57,29 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-tile {
       display: block;
       flex: none;
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border-radius: var(--radius-sm);
-    }
-    .sk-text {
-      display: flex;
-      flex: 1 1 auto;
-      flex-direction: column;
-      gap: var(--space-2);
     }
     .sk-name {
       display: block;
       width: 55%;
-      height: 16px;
+      height: 24px;
     }
     .sk-sub {
       display: block;
       width: 80%;
-      height: 12px;
+      height: 20px;
     }
     .sk-start {
       display: block;
-      height: 56px;
+      height: 60px;
       border-radius: var(--radius);
     }
     .sk-switch {
       display: block;
-      height: 52px;
-      border-radius: var(--radius);
+      height: 54px;
+      border-radius: var(--radius-pill);
     }
     .sk-actions {
       display: grid;
@@ -95,7 +87,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       gap: var(--space-2);
     }
     .sk-actions .sk-start {
-      height: 52px;
+      height: var(--tap);
     }
     .sk-more {
       display: block;

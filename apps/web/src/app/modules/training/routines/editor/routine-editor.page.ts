@@ -44,29 +44,25 @@ import {
   isDraftDirty,
   newDraftItem,
   removeItem,
+  setItemField,
   shiftItem,
-  stepItem,
   toSaveDraft,
   toggleLink,
   validateDraft,
 } from './routine-draft';
-import {
-  fieldValueOf,
-  isLinkedToNext,
-  routineItemFields,
-  summaryOfItem,
-} from './routine-item-view';
+import { isLinkedToNext, routineItemFields, summaryOfItem } from './routine-item-view';
+import { LiveStepper } from '../../today/stepper';
 import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
 
 /**
  * Editor de rotina. Trabalha numa cópia: nada é gravado até "Salvar rotina". Cada exercício é uma linha curta (nome e a
- * meta resumida); um toque nela abre os ajustes (séries, repetições, descanso, supersérie, remover). A ordem muda por
- * Subir e Descer (o caminho principal, que o teclado e o leitor de tela alcançam) ou arrastando pela alça (um extra,
- * por eventos de ponteiro). Sem a barra de abas: sair com alterações pede confirmação ali mesmo.
+ * meta resumida); um toque nela abre os ajustes (séries, repetições, descanso, supersérie, ordem, remover). A ordem muda
+ * arrastando pela alça, do lado do polegar, ou por Subir e Descer no exercício aberto (o caminho do teclado e do leitor de
+ * tela). Sem a barra de abas: sair com alterações pede confirmação ali mesmo.
  */
 @Component({
   selector: 'app-routine-editor-page',
-  imports: [TrainingGlyph, ExercisePickerSheet, TrainingFormSkeleton],
+  imports: [TrainingGlyph, LiveStepper, ExercisePickerSheet, TrainingFormSkeleton],
   templateUrl: './routine-editor.page.html',
   styleUrls: ['../../shell/form-parts.css', './routine-editor.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -136,7 +132,6 @@ export class RoutineEditorPage {
 
   protected readonly fields = routineItemFields();
   protected readonly summaryOf = summaryOfItem;
-  protected readonly fieldValue = fieldValueOf;
 
   /** Verdadeiro depois que o editor abriu a rotina: as releituras seguintes não mexem mais no que a pessoa editou. */
   private opened = false;
@@ -231,10 +226,12 @@ export class RoutineEditorPage {
     );
   }
 
-  protected step(id: string, field: ItemField, direction: -1 | 1): void {
+  /** O campo vazio, no meio da digitação, ainda não é uma meta: vale a anterior. */
+  protected setField(id: string, field: ItemField, value: number | null): void {
+    if (value === null) return;
     this.draft.update((draft) => ({
       ...draft,
-      items: stepItem(draft.items, id, field, direction),
+      items: setItemField(draft.items, id, field, value),
     }));
   }
 
@@ -256,7 +253,7 @@ export class RoutineEditorPage {
     this.expandedId.set(null);
   }
 
-  // ---- arrastar (extra) ----
+  // ---- arrastar ----
 
   protected dragOver(event: PointerEvent): void {
     const move = this.drag.over(event);

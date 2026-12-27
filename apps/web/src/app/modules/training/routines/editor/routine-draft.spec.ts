@@ -7,8 +7,8 @@ import {
   isDraftDirty,
   newDraftItem,
   removeItem,
+  setItemField,
   shiftItem,
-  stepItem,
   toSaveDraft,
   toggleLink,
   validateDraft,
@@ -82,21 +82,20 @@ describe('routine draft', () => {
     expect(rest.map((entry) => entry.position)).toEqual([0, 1]);
   });
 
-  it('steps sets, repetitions and rest within the limits, resting in steps of 15 s', () => {
+  it('sets sets, repetitions and rest within the limits, leaving the other items alone', () => {
     let items = draft().items;
-    items = stepItem(items, 'a', 'targetSets', 1);
-    items = stepItem(items, 'a', 'restSeconds', 1);
-    items = stepItem(items, 'a', 'repMax', -1);
+    items = setItemField(items, 'a', 'targetSets', 4);
+    items = setItemField(items, 'a', 'restSeconds', 105);
+    items = setItemField(items, 'a', 'repMax', 11);
     expect(items[0]).toMatchObject({ targetSets: 4, restSeconds: 105, repMax: 11 });
+    expect(items.slice(1)).toEqual(draft().items.slice(1));
     // It does not pass the limits.
-    const low = [item('x', 'e', 0, { targetSets: 1, repMin: 1, restSeconds: 0 })];
-    expect(stepItem(low, 'x', 'targetSets', -1)[0].targetSets).toBe(1);
-    expect(stepItem(low, 'x', 'repMin', -1)[0].repMin).toBe(1);
-    expect(stepItem(low, 'x', 'restSeconds', -1)[0].restSeconds).toBe(0);
-    const high = [item('x', 'e', 0, { targetSets: 20, repMax: 100, restSeconds: 1800 })];
-    expect(stepItem(high, 'x', 'targetSets', 1)[0].targetSets).toBe(20);
-    expect(stepItem(high, 'x', 'repMax', 1)[0].repMax).toBe(100);
-    expect(stepItem(high, 'x', 'restSeconds', 1)[0].restSeconds).toBe(1800);
+    expect(setItemField(items, 'a', 'targetSets', 0)[0].targetSets).toBe(1);
+    expect(setItemField(items, 'a', 'repMin', 0)[0].repMin).toBe(1);
+    expect(setItemField(items, 'a', 'restSeconds', -15)[0].restSeconds).toBe(0);
+    expect(setItemField(items, 'a', 'targetSets', 99)[0].targetSets).toBe(20);
+    expect(setItemField(items, 'a', 'repMax', 101)[0].repMax).toBe(100);
+    expect(setItemField(items, 'a', 'restSeconds', 1815)[0].restSeconds).toBe(1800);
   });
 
   describe('validation', () => {

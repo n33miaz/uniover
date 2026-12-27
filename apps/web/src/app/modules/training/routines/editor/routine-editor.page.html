@@ -77,12 +77,6 @@
             [class.invalid]="errors().reps.has(item.id)"
           >
             <div class="top">
-              <span
-                class="grip"
-                aria-hidden="true"
-                (pointerdown)="drag.start($event, item.id, list)"
-                ><app-training-glyph name="grip"
-              /></span>
               <button
                 type="button"
                 class="summary"
@@ -96,54 +90,31 @@
                   <span class="meta">{{ summaryOf(item) }}</span>
                 </span>
               </button>
-              <button
-                type="button"
-                class="move up ui-tap"
-                [disabled]="first"
-                [attr.aria-label]="upLabel(item)"
-                (click)="shift(item.id, -1)"
-              >
-                <app-training-glyph name="up" />
-              </button>
-              <button
-                type="button"
-                class="move down ui-tap"
-                [disabled]="last"
-                [attr.aria-label]="downLabel(item)"
-                (click)="shift(item.id, 1)"
-              >
-                <app-training-glyph name="down" />
-              </button>
+              <!-- A alça fica do lado do polegar; Subir e Descer, no exercício aberto, fazem o mesmo pelo teclado. -->
+              <span
+                class="grip"
+                aria-hidden="true"
+                (pointerdown)="drag.start($event, item.id, list)"
+                ><app-training-glyph name="grip"
+              /></span>
             </div>
 
             @if (expandedId() === item.id) {
               <div class="panel ui-rise" [id]="'item-panel-' + item.id">
-                <div class="fields">
-                  @for (field of fields; track field.key) {
-                    <div class="field" role="group" [attr.aria-label]="field.label">
-                      <span class="lbl" aria-hidden="true">{{ field.label }}</span>
-                      <div class="stepper">
-                        <button
-                          type="button"
-                          class="sb ui-tap"
-                          [attr.aria-label]="field.less"
-                          (click)="step(item.id, field.key, -1)"
-                        >
-                          <app-training-glyph name="minus" />
-                        </button>
-                        <output class="val">{{ fieldValue(item, field) }}</output>
-                        <button
-                          type="button"
-                          class="sb ui-tap"
-                          [attr.aria-label]="field.more"
-                          (click)="step(item.id, field.key, 1)"
-                        >
-                          <app-training-glyph name="plus" />
-                        </button>
-                      </div>
-                    </div>
-                  }
-                </div>
+                @for (field of fields; track field.key) {
+                  <app-live-stepper
+                    [label]="field.label"
+                    [hint]="field.hint"
+                    [value]="item[field.key]"
+                    [step]="field.step"
+                    [min]="field.min"
+                    [max]="field.max"
+                    [lessLabel]="field.less"
+                    [moreLabel]="field.more"
+                    [invalid]="field.reps && errors().reps.has(item.id)"
+                    (valueChange)="setField(item.id, field.key, $event)"
+                  />
+                }
                 @if (errors().reps.has(item.id)) {
                   <p class="error" role="alert" i18n="@@training.editor.reps-invalid">
                     A repetição mínima não pode passar da máxima.
@@ -160,6 +131,28 @@
                     (change)="link(item.id)"
                   />
                 </label>
+                <div class="pair">
+                  <button
+                    type="button"
+                    class="move up secondary ui-btn"
+                    [disabled]="first"
+                    [attr.aria-label]="upLabel(item)"
+                    (click)="shift(item.id, -1)"
+                  >
+                    <app-training-glyph name="up" />
+                    <span i18n="@@training.editor.up-short">Subir</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="move down secondary ui-btn"
+                    [disabled]="last"
+                    [attr.aria-label]="downLabel(item)"
+                    (click)="shift(item.id, 1)"
+                  >
+                    <app-training-glyph name="down" />
+                    <span i18n="@@training.editor.down-short">Descer</span>
+                  </button>
+                </div>
                 @if (removingId() === item.id) {
                   <div class="ui-notice bad confirm ui-rise" role="alert">
                     <span class="confirm-text">
@@ -284,31 +277,29 @@
         }
 
         @if (confirmingLeave()) {
-          <div class="ui-notice warn ui-rise" role="alert">
-            <span class="confirm-text">
-              <span i18n="@@training.editor.leave-ask"
-                >Sair sem salvar? O que você mudou aqui será perdido.</span
-              >
-              <span class="pair">
-                <button type="button" class="secondary ui-btn" (click)="leave()">
-                  <span i18n="@@training.editor.leave-yes">Sair sem Salvar</span>
-                </button>
-                <button type="button" class="primary ui-btn" (click)="keepEditing()">
-                  <span i18n="@@training.editor.leave-no">Continuar Editando</span>
-                </button>
-              </span>
+          <div class="leave ui-rise" role="alert">
+            <span i18n="@@training.editor.leave-ask"
+              >Sair sem salvar? O que você mudou aqui será perdido.</span
+            >
+            <span class="pair">
+              <button type="button" class="secondary ui-btn" (click)="leave()">
+                <span i18n="@@training.editor.leave-yes">Sair sem Salvar</span>
+              </button>
+              <button type="button" class="primary ui-btn" (click)="keepEditing()">
+                <span i18n="@@training.editor.leave-no">Continuar Editando</span>
+              </button>
             </span>
           </div>
+        } @else {
+          <div class="actions">
+            <button type="button" class="secondary ui-btn" (click)="cancel()">
+              <span i18n="@@training.editor.cancel">Cancelar</span>
+            </button>
+            <button type="submit" class="primary ui-btn" [disabled]="saveDisabled()">
+              <span i18n="@@training.editor.save">Salvar Rotina</span>
+            </button>
+          </div>
         }
-
-        <div class="actions">
-          <button type="button" class="secondary ui-btn" (click)="cancel()">
-            <span i18n="@@training.editor.cancel">Cancelar</span>
-          </button>
-          <button type="submit" class="primary ui-btn" [disabled]="saveDisabled()">
-            <span i18n="@@training.editor.save">Salvar Rotina</span>
-          </button>
-        </div>
       </div>
     </div>
   </form>

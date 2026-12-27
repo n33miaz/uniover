@@ -51,6 +51,11 @@ describe('RoutineEditorPage', () => {
         'Agachamento livre',
       ]),
     );
+  /** Abre os ajustes do exercício, onde moram Subir e Descer. */
+  const openItem = (fixture: { detectChanges(): void }, el: HTMLElement, index: number) => {
+    entry(el, index).querySelector<HTMLButtonElement>('.summary')!.click();
+    fixture.detectChanges();
+  };
   const setName = (el: HTMLElement, value: string) => {
     const input = el.querySelector<HTMLInputElement>('#routine-name')!;
     input.value = value;
@@ -120,17 +125,20 @@ describe('RoutineEditorPage', () => {
   );
 
   describe('order', () => {
-    it('has Subir and Descer on every exercise, off at the ends, each named after the exercise', async () => {
+    it('has Subir and Descer in every open exercise, off at the ends, each named after the exercise', async () => {
       const { fixture, el } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);
+      openItem(fixture, el, 0);
       expect(byLabel(el, 'Subir Supino reto com barra').disabled).toBe(true);
       expect(byLabel(el, 'Descer Supino reto com barra').disabled).toBe(false);
+      openItem(fixture, el, 2);
       expect(byLabel(el, 'Descer Agachamento livre').disabled).toBe(true);
     });
 
     it('moves an exercise up and down by the buttons', async () => {
       const { fixture, el } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);
+      openItem(fixture, el, 2);
       byLabel(el, 'Subir Agachamento livre').click();
       fixture.detectChanges();
       expect(names(el)).toEqual([
@@ -138,6 +146,7 @@ describe('RoutineEditorPage', () => {
         'Agachamento livre',
         'Supino inclinado com halteres',
       ]);
+      openItem(fixture, el, 0);
       byLabel(el, 'Descer Supino reto com barra').click();
       fixture.detectChanges();
       expect(names(el)).toEqual([
@@ -168,6 +177,7 @@ describe('RoutineEditorPage', () => {
         const { fixture, el } = await open('/treino/rotinas/:id');
         await loaded(fixture, el);
         document.body.append(el);
+        openItem(fixture, el, 2);
         byLabel(el, 'Subir Agachamento livre').click();
         fixture.detectChanges();
         expect(slid).toEqual(moved);
@@ -306,6 +316,7 @@ describe('RoutineEditorPage', () => {
       const { fixture, el, router, routineId } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);
       const before = (await TestBed.inject(OfflineQueue).items()).length;
+      openItem(fixture, el, 2);
       byLabel(el, 'Subir Agachamento livre').click();
       setName(el, 'Treino A · Pernas');
       fixture.detectChanges();
@@ -338,8 +349,10 @@ describe('RoutineEditorPage', () => {
       await loaded(fixture, el);
       entry(el, 1).querySelector<HTMLButtonElement>('.summary')!.click();
       fixture.detectChanges();
-      for (let n = 0; n < 6; n++) byLabel(el, 'Aumentar repetições mínimas').click();
-      fixture.detectChanges();
+      for (let n = 0; n < 6; n++) {
+        byLabel(el, 'Aumentar repetições mínimas').click();
+        fixture.detectChanges();
+      }
       expect(button(el, 'Salvar Rotina').disabled).toBe(true);
       await eventually(fixture, () =>
         expect(text(el)).toContain('A repetição mínima não pode passar da máxima.'),
@@ -379,6 +392,7 @@ describe('RoutineEditorPage', () => {
       const bar = el.querySelector('.ui-action-bar')!;
       expect(bar.contains(button(el, 'Salvar Rotina'))).toBe(true);
       expect(bar.contains(button(el, 'Cancelar'))).toBe(true);
+      openItem(fixture, el, 2);
       byLabel(el, 'Subir Agachamento livre').click();
       button(el, 'Cancelar').click();
       fixture.detectChanges();
@@ -457,6 +471,7 @@ describe('RoutineEditorPage', () => {
     it('asks before leaving with changes, and "Continuar Editando" keeps them', async () => {
       const { fixture, el, router } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);
+      openItem(fixture, el, 2);
       byLabel(el, 'Subir Agachamento livre').click();
       const navigate = vi.spyOn(router, 'navigateByUrl');
       button(el, 'Cancelar').click();

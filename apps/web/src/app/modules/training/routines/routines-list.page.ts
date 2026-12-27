@@ -16,6 +16,7 @@ import { ExercisesSwitch } from '../shell/exercises-switch';
 import { FIRST_PULL_NEEDS, awaitingFirstPull, settledAfterFirstPull } from '../shell/first-pull';
 import { TrainingGlyph } from '../shell/training-glyph';
 import { SwapStore } from '../today/swap-store';
+import { TodayGlyph } from '../today/today-glyph';
 import { TrainingSync } from '../data/sync/training-sync';
 import { RoutineEntry, buildRoutineEntries } from './routine-stats';
 import { TemplateCreated, TemplatesSheet } from './templates-sheet';
@@ -27,7 +28,14 @@ import { RoutinesListSkeleton } from './routines-list-skeleton';
  */
 @Component({
   selector: 'app-routines-list-page',
-  imports: [RouterLink, ExercisesSwitch, TrainingGlyph, TemplatesSheet, RoutinesListSkeleton],
+  imports: [
+    RouterLink,
+    ExercisesSwitch,
+    TodayGlyph,
+    TrainingGlyph,
+    TemplatesSheet,
+    RoutinesListSkeleton,
+  ],
   templateUrl: './routines-list.page.html',
   styleUrls: ['../shell/empty-card.css', './routines-list.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

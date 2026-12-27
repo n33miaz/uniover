@@ -77,14 +77,14 @@ describe('TemplatesSheet', () => {
 
     expect(el.querySelector('app-training-rows-skeleton')).not.toBeNull();
     expect(rows(el)).toHaveLength(0);
-    expect(el.querySelector('.note')).toBeNull();
+    expect(el.querySelector('.sheet-note')).toBeNull();
 
     answer(TEMPLATES_DTO);
 
     await eventually(fixture, () => {
       expect(el.querySelector('app-training-rows-skeleton')).toBeNull();
       expect(rows(el)).toHaveLength(1);
-      expect(el.querySelector('.note')).not.toBeNull();
+      expect(el.querySelector('.sheet-note')).not.toBeNull();
     });
   });
 

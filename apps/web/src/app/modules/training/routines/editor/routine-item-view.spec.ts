@@ -1,10 +1,5 @@
 import { newDraftItem } from './routine-draft';
-import {
-  fieldValueOf,
-  isLinkedToNext,
-  routineItemFields,
-  summaryOfItem,
-} from './routine-item-view';
+import { isLinkedToNext, routineItemFields, summaryOfItem } from './routine-item-view';
 
 const item = { ...newDraftItem('a', 'bench', 0), targetSets: 3, repMin: 8, repMax: 12 };
 
@@ -16,20 +11,14 @@ describe('routine item view', () => {
     expect(summaryOfItem({ ...item, targetSets: 1 })).toBe(`1 série · 8–12 reps · ${rest} s`);
   });
 
-  it('lists the fields in order, with seconds only on the rest value', () => {
-    const fields = routineItemFields();
-
-    expect(fields.map((field) => field.key)).toEqual([
-      'targetSets',
-      'restSeconds',
-      'repMin',
-      'repMax',
-    ]);
-    expect(fields.map((field) => fieldValueOf(item, field))).toEqual([
-      '3',
-      `${item.restSeconds} s`,
-      '8',
-      '12',
+  it('lists the fields in the order of the set, each with its step, limits and unit', () => {
+    expect(
+      routineItemFields().map(({ key, step, min, max, hint }) => [key, step, min, max, hint]),
+    ).toEqual([
+      ['targetSets', 1, 1, 20, ''],
+      ['repMin', 1, 1, 100, ''],
+      ['repMax', 1, 1, 100, ''],
+      ['restSeconds', 15, 0, 1800, 'segundos'],
     ]);
   });
 

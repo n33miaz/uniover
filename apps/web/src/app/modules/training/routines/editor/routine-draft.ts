@@ -92,27 +92,26 @@ export function removeItem(items: readonly RoutineItemModel[], itemId: string): 
 
 export type ItemField = 'targetSets' | 'repMin' | 'repMax' | 'restSeconds';
 
-const FIELD_RANGE: Record<ItemField, readonly [number, number]> = {
+/** Os limites de cada campo, os mesmos da rotina. */
+export const FIELD_RANGE: Record<ItemField, readonly [number, number]> = {
   targetSets: [ROUTINE_LIMITS.setsMin, ROUTINE_LIMITS.setsMax],
   repMin: [ROUTINE_LIMITS.repsMin, ROUTINE_LIMITS.repsMax],
   repMax: [ROUTINE_LIMITS.repsMin, ROUTINE_LIMITS.repsMax],
   restSeconds: [0, ROUTINE_LIMITS.restMax],
 };
 
-/** Soma `delta` ao campo, sem passar dos limites da rotina. O descanso anda de 15 em 15 segundos. */
-export function stepItem(
+/** Põe o valor no campo, sem passar dos limites da rotina. */
+export function setItemField(
   items: readonly RoutineItemModel[],
   itemId: string,
   field: ItemField,
-  direction: -1 | 1,
+  value: number,
 ): RoutineItemModel[] {
   const [min, max] = FIELD_RANGE[field];
-  const amount = field === 'restSeconds' ? REST_STEP_SECONDS * direction : direction;
-  return items.map((item) => {
-    if (item.id !== itemId) return item;
-    const next = Math.min(max, Math.max(min, item[field] + amount));
-    return next === item[field] ? item : { ...item, [field]: next };
-  });
+  const next = Math.min(max, Math.max(min, value));
+  return items.map((item) =>
+    item.id !== itemId || item[field] === next ? item : { ...item, [field]: next },
+  );
 }
 
 /** O que está errado numa rotina, por campo, sem texto (a tela escolhe a mensagem). */
