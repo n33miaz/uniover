@@ -29,6 +29,7 @@ import {
 } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { PcLidLine } from './pc-lid-line';
+import { powerCountdownTexts } from './power-countdown-texts';
 import {
   type Action,
   type Confirmed,
@@ -204,33 +205,10 @@ export class PcPowerWindow {
     ),
   );
 
-  private readonly shutdownCounting = $localize`:@@pc.power.counting:O PC vai desligar. O aviso aparece na tela dele.`;
-  private readonly restartCounting = $localize`:@@pc.power.restart-counting:O PC vai reiniciar. O aviso aparece na tela dele.`;
-  /** A primeira linha: desligar ou, com a contagem correndo, cancelá-la. */
-  protected readonly mainLabel = computed(() => {
-    switch (this.countdown()) {
-      case 'RESTART':
-        return $localize`:@@pc.power.cancel-restart:Cancelar reinício`;
-      case 'SHUTDOWN':
-        return $localize`:@@pc.power.cancel:Cancelar desligamento`;
-      default:
-        return $localize`:@@pc.power.shutdown:Desligar`;
-    }
-  });
-  /** O mesmo aviso, curto, embaixo do nome da linha. */
-  protected readonly countingHint = computed(() => {
-    const kind = this.countdown();
-    if (kind === null) return null;
-    return kind === 'RESTART'
-      ? $localize`:@@pc.power.restart-counting-short:O PC vai reiniciar`
-      : $localize`:@@pc.power.counting-short:O PC vai desligar`;
-  });
-  /** O aviso inteiro, para o leitor de tela. */
-  protected readonly counting = computed(() => {
-    const kind = this.countdown();
-    if (kind === null) return null;
-    return kind === 'RESTART' ? this.restartCounting : this.shutdownCounting;
-  });
+  private readonly countdownTexts = powerCountdownTexts(this.countdown);
+  protected readonly mainLabel = this.countdownTexts.mainLabel;
+  protected readonly countingHint = this.countdownTexts.countingHint;
+  protected readonly counting = this.countdownTexts.counting;
 
   protected readonly sheets = powerSheets();
 
