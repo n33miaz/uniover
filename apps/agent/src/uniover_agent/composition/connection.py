@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import random
-import shutil
 import sys
 import time
 import uuid
@@ -61,8 +60,6 @@ from uniover_agent.adapters.tv_discovery import (
 from uniover_agent.adapters.tv_locate import build_locator, probe_roku, probe_samsung
 from uniover_agent.adapters.tv_remote_v2 import AndroidTvRemoteV2
 from uniover_agent.adapters.tv_state_files import remember_same_tv
-from uniover_agent.adapters.tv_use_marker import MARKER_FILE as TV_USE_MARKER_FILE
-from uniover_agent.adapters.tv_use_marker import PC_MARKER_FILE as PC_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import TvUseMarker
 from uniover_agent.adapters.update_status import FileUpdateStatus, default_status_path
 from uniover_agent.adapters.wol import send_wake_to_local_networks
@@ -91,6 +88,7 @@ from uniover_agent.composition.connection_handover import (
     handover_takeover_budget,
 )
 from uniover_agent.composition.connection_hello import HelloAnnouncer
+from uniover_agent.composition.connection_jobs import background_jobs
 from uniover_agent.composition.connection_shared_state import SharedStateOpener
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pairing import StoreFactory
@@ -179,7 +177,6 @@ from uniover_agent.core.diagnostics import (
     DiagnosticsRecorder,
     DiagnosticsShipper,
 )
-from uniover_agent.core.disk_alarm import DiskAlarm
 from uniover_agent.core.envelope_gate import warm_up_models
 from uniover_agent.core.loop_progress import LoopProgress
 from uniover_agent.core.net_wake import (
@@ -1404,8 +1401,6 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     # O sinal de vida do agente reflete o laço de conexão: preso, ele deixa de ser dado.
     diary.require_healthy(lambda: not supervisor.is_stalled())
     _log.info("agente %s iniciando (api %s)", agent_id, api_url)
-    # As tarefas de fundo da TV quando ela tem laço próprio (sobem nele, em `start_background`).
-    tv_jobs: list[Callable[[], Coroutine[Any, Any, None]]] = []
     jobs: list[Callable[[], Coroutine[Any, Any, None]]] = [
         UpdateStatusWatcher(update_source, transport, envelopes, clock).run,
         diary.run,
@@ -1414,41 +1409,19 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         LoopWatchdog(installation_base() / "logs").run,
         main_loop_lag.run,
     ]
-    # O disco da instalação: um diagnóstico quando o espaço piora de nível e outro quando volta.
-    root = installation_base()
-    jobs = [
-        *jobs,
-        DiskAlarm(
-            lambda: shutil.disk_usage(root).free,
-            kit.recorder,
-            clock,
-            warn_bytes=settings.disk_warn_mb * 1024 * 1024,
-            critical_bytes=settings.disk_critical_mb * 1024 * 1024,
-        ).run,
-    ]
-    if tv is not None:
-        # A atualização do agente espera a TV ficar parada: a marca de último uso é o que ela lê.
-        marker = TvUseMarker(
-            root / "runtime" / TV_USE_MARKER_FILE, tv.manager.seconds_since_use, clock
-        )
-        jobs = [*jobs, marker.run]
-        if tv_hop.host is None:
-            jobs = [*jobs, tv.manager.watch, *tv.background]
-        else:
-            # A sessão e as tarefas da TV rodam no laço da faixa; aqui fica só o relógio das
-            # paradas deste laço, que a idade das teclas da nuvem também desconta.
-            tv_jobs = [tv.manager.watch, *tv.background]
-            if arrival_progress is not None:
-                jobs = [*jobs, arrival_progress.run]
-    if pc is not None:
-        # Uma sessão do touchpad também adia a atualização: reiniciar o agente a cortaria no meio.
-        pc_marker = TvUseMarker(
-            root / "runtime" / PC_USE_MARKER_FILE, pc.use.seconds_since_use, clock
-        )
-        jobs = [*jobs, pc_marker.run]
-        if pc.volume is not None:
-            # A leitura periódica: o volume que mudou por fora (o teclado do PC) chega à API.
-            jobs = [*jobs, pc.volume.run]
+    # As da TV vêm à parte quando ela tem laço próprio (sobem nele, em `start_background`).
+    device_jobs, tv_jobs = background_jobs(
+        settings,
+        installation_base(),
+        kit.recorder,
+        clock,
+        tv=tv,
+        tv_hop=tv_hop,
+        arrival_progress=arrival_progress,
+        pc=pc,
+        use_marker=TvUseMarker,
+    )
+    jobs = [*jobs, *device_jobs]
     if settings.self_care:
         care = SelfCare(
             build_checks(
