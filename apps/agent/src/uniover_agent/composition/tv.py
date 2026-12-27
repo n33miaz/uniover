@@ -4,7 +4,7 @@ import asyncio
 import logging
 import sys
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from uniover_agent.adapters.adb_authorization import AdbAuthorization, AdbKeys, resolve_tv_mac
@@ -60,7 +60,6 @@ from uniover_agent.adapters.tv_state_files import (
     livre_state_path,
 )
 from uniover_agent.adapters.tv_volume_check import check_volume
-from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_access import (
     resolve_samsung_client_name,
     samsung_cert_check,
@@ -93,7 +92,13 @@ from uniover_agent.composition.system import (
     EXIT_OK,
     EXIT_TV_CODE_ON_PHONE,
     EXIT_TV_PERMISSION_ON_PHONE,
-    agent_version,
+)
+from uniover_agent.composition.tv_controls import (
+    input_handlers,
+    key_capabilities,
+    timed_keys,
+    volume_reader_when_push_is_silent,
+    wake_known,
 )
 from uniover_agent.composition.tv_light_settings import compose_light_settings
 from uniover_agent.composition.tv_search import ask_line, attach_discovery, search_and_save
@@ -144,25 +149,18 @@ from uniover_agent.core import (
     tv_apps_refresh_handler,
     tv_cleanup_handler,
     tv_cleanup_skipped_handler,
-    tv_key_handler,
     tv_power_off_handler,
     tv_presence_handler,
     tv_settings_open_handler,
     tv_text_handler,
-    tv_wake_handler,
     unsupported_handler,
     user_initiated,
 )
-from uniover_agent.core.handle_command import Handler
-from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
+from uniover_agent.core.loop_progress import LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbFailures, AdbPermissionTracker
-from uniover_agent.core.tv.handlers import LoopElapsed
 from uniover_agent.core.tv.inputs import (
     INPUTS_CAPABILITY,
-    tv_input_select_handler,
-    tv_inputs_refresh_handler,
 )
-from uniover_agent.core.tv.key_timing import KeyTimings
 from uniover_agent.core.tv.livre import CAPABILITY as LIVRE_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
 from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABILITY
@@ -191,7 +189,6 @@ from uniover_agent.ports import (
     SecretStore,
     Transport,
 )
-from uniover_agent.ports.tv_inputs import TvInputDriver
 
 __all__ = [
     "TvSetup",
@@ -390,35 +387,6 @@ def build_driver_setup(  # noqa: PLR0913, PLR0917 - idem `build_tv`
     return setup
 
 
-async def wake_known(known: TvKnown, host: str) -> bool:
-    # O MAC vem do arquivo ou é aprendido na primeira conexão; sem ele não há pacote mágico.
-    return known.mac is not None and await send_wake_on_lan(known.mac, host)
-
-
-def timed_keys(
-    manager: TvSessionManager, driver: str, arrival_progress: LoopProgress | None
-) -> tuple[dict[str, Handler], KeyTimings, LoopProgress]:
-    """As teclas e o "ligar", iguais para toda TV, com os tempos das teclas e o relógio do laço."""
-    timings = KeyTimings(version=agent_version(), driver=driver)
-    # A parada do laço do próprio agente não envelhece a tecla (até o teto da idade inteira).
-    loop_progress = LoopProgress()
-    keys = tv_key_handler(
-        manager,
-        timings=timings,
-        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
-        direct_elapsed=loop_progress.elapsed_since,
-    )
-    handlers = dict.fromkeys(("tv.key.v1", "tv.key.v2", "tv.key.v3"), keys)
-    return {**handlers, "tv.wake.v1": tv_wake_handler(manager)}, timings, loop_progress
-
-
-def key_elapsed(loop_progress: LoopProgress, arrival_progress: LoopProgress | None) -> LoopElapsed:
-    """O relógio da idade das teclas: o do laço da TV e, se for outro, o do laço que as recebe."""
-    if arrival_progress is None:
-        return loop_progress.elapsed_since
-    return LeastElapsed(loop_progress, arrival_progress)
-
-
 def attach_pairing(  # noqa: PLR0913, PLR0917 - a montagem e o que ela liga
     setup: TvSetup,
     settings: Settings,
@@ -448,47 +416,6 @@ def attach_pairing(  # noqa: PLR0913, PLR0917 - a montagem e o que ela liga
     setup.background_commands.add("tv.pair.v1")
     setup.capabilities.append(PAIR_CAPABILITY)
     setup.closers.append(pairing.aclose)
-
-
-def volume_reader_when_push_is_silent(
-    manager: TvSessionManager, adb: AdbTv
-) -> Callable[[], Awaitable[int | None]]:
-    """Reserva do volume da Android TV: lê pelo shell se não houve push após a última tecla.
-
-    O canal remoto da Android TV avisa o volume sozinho (de graça); ler pelo `adb` a cada tecla
-    seria carga a mais numa TV que já engasgou com ela. Por isso o `adb` só entra enquanto o estado
-    não atualizou o nível após a tecla, como em algumas soundbars por HDMI-ARC/CEC.
-    """
-
-    async def read() -> int | None:
-        if manager.remote_volume_seen:
-            return None
-        level = await adb.read_volume()
-        # Um push durante a consulta é mais recente que a resposta do shell.
-        return None if manager.remote_volume_seen else level
-
-    return read
-
-
-def input_handlers(
-    manager: TvSessionManager,
-    driver: TvInputDriver,
-    transport: Transport,
-    envelopes: EnvelopeFactory,
-) -> dict[str, Handler]:
-    """A lista de entradas e a troca, iguais para toda TV que as lista."""
-    return {
-        "tv.inputs.refresh.v1": tv_inputs_refresh_handler(manager, driver, transport, envelopes),
-        "tv.input.select.v1": tv_input_select_handler(manager, driver),
-    }
-
-
-def key_capabilities(keys: Sequence[str]) -> list[str]:
-    """Capacidades de teclas: a versão da mensagem e uma por tecla opcional que a TV tem.
-
-    O app usa esta lista para oferecer os botões extras; tecla que a TV não tem não é declarada.
-    """
-    return ["tv.key.v3", *(f"tv.key.{key}" for key in keys)]
 
 
 def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
