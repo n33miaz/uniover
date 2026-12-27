@@ -27,6 +27,8 @@ export function calendarDay(date: CivilDate): CalendarDay {
   return { ...date, key: dateKeyOf(date) };
 }
 
+export const dateAt = (day: CalendarDay) => new Date(Date.UTC(day.year, day.month - 1, day.day));
+
 /**
  * A semana de todo o Treino vai de domingo a sábado, por decisão do dono, e vem de uma função só (`weekRange`): o mesmo
  * treino cai na mesma semana em Hoje e no Progresso, e os totais batem. Vale também quando a semana atravessa o mês ou
