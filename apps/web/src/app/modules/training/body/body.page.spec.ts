@@ -42,9 +42,9 @@ describe('BodyPage painel de sinais', () => {
   it('mostra os sinais na ordem de consulta e mantém o peso como ação principal', async () => {
     const { el } = await open();
     const panel = el.querySelector('.section-content')!;
-    const labels = Array.from(
-      panel.querySelectorAll('.weight-card, .signal-card, .signal-row'),
-    ).map((element) => element.textContent?.replace(/\s+/g, ' ').trim());
+    const labels = Array.from(panel.querySelectorAll('.weight-card, .signal')).map((element) =>
+      element.textContent?.replace(/\s+/g, ' ').trim(),
+    );
 
     expect(labels).toEqual([
       expect.stringContaining('Peso'),
@@ -58,11 +58,11 @@ describe('BodyPage painel de sinais', () => {
     expect(panel.querySelector('button.ui-btn.block')?.textContent).toContain('Registrar Peso');
   });
 
-  it('puts the weighing button inside the weight card, before the chart', async () => {
+  it('puts the weighing button with the present weight, before the chart', async () => {
     const { el } = await open([['2025-10-09', 82.4]]);
     const card = el.querySelector('.weight-card')!;
     const button = card.querySelector('.ui-btn.primary');
-    const chart = card.querySelector('app-progress-line-chart')!;
+    const chart = el.querySelector('.chart-card app-progress-line-chart')!;
 
     expect(button?.textContent).toContain('Registrar Peso');
     expect(button!.compareDocumentPosition(chart)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -75,15 +75,15 @@ describe('BodyPage painel de sinais', () => {
     ]);
 
     expect(el.querySelector('.weight-meta strong')?.textContent).toMatch(/· 1 dia$/);
-    const days = Array.from(el.querySelectorAll('.fold .entry strong')).map((node) =>
+    const days = Array.from(el.querySelectorAll('.training-fold .entry strong')).map((node) =>
       node.textContent?.replace(/\s/g, ' ').trim(),
     );
     expect(days).toEqual(['82,4 kg', '83,0 kg']);
   });
 
-  it('deixa o texto visível como nome acessível dos cartões de sinal', async () => {
+  it('deixa o texto visível como nome acessível dos linhas de sinal', async () => {
     const { el } = await open();
-    const cards = Array.from(el.querySelectorAll<HTMLButtonElement>('.signal-card'));
+    const cards = Array.from(el.querySelectorAll<HTMLButtonElement>('button.signal'));
 
     // Um aria-label que não contém o texto visível quebra o acesso por voz (regra label-content-name-mismatch do axe).
     expect(cards).toHaveLength(2);

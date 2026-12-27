@@ -16,16 +16,17 @@ import { formatFactor, formatKcalNumber, parseDecimal } from './body-text';
 import { MealRepository } from '../data/meals/meal-repository';
 import { RouterLink } from '@angular/router';
 import { CurrentDay } from '../shell/current-day';
-import { TrainingGlyph } from '../shell/training-glyph';
 import { BodyMealsSkeleton } from './body-skeleton';
 
 @Component({
   selector: 'app-body-energy-panel',
-  imports: [RouterLink, BodyMealsSkeleton, TrainingGlyph],
+  imports: [RouterLink, BodyMealsSkeleton],
   template: `
     <section class="energy" aria-labelledby="energy-title">
-      <h2 id="energy-title" i18n="@@training.body.energy.title">Meta de Calorias</h2>
-      <section class="consumption" aria-labelledby="consumption-title">
+      <h2 id="energy-title" class="ui-section-label" i18n="@@training.body.energy.title">
+        Meta de Calorias
+      </h2>
+      <section class="consumption ui-card" aria-labelledby="consumption-title">
         <div class="consumption-head">
           <h3 id="consumption-title" i18n="@@training.body.energy.consumed-title">
             Consumo de Hoje
@@ -80,127 +81,128 @@ import { BodyMealsSkeleton } from './body-skeleton';
           <app-body-meals-skeleton />
         }
       </section>
-      @switch (state().kind) {
-        @case ('no-profile') {
-          <p class="muted" i18n="@@training.body.energy.no-profile">
-            Preencha seu perfil para estimar a taxa basal e o gasto diário.
-          </p>
-        }
-        @case ('minor') {
-          <p class="muted" role="status" i18n="@@training.body.energy.minor">
-            As estimativas de calorias ficam indisponíveis para menores de 18 anos.
-          </p>
-        }
-        @case ('no-weight') {
-          <p class="muted" i18n="@@training.body.energy.no-weight">
-            Registre um peso para calcular a taxa basal estimada.
-          </p>
-        }
-        @case ('ready') {
-          @if (readyState(); as ready) {
-            <p class="target">
-              <strong>{{ formatKcalNumber(ready.target) }}</strong>
-              <span i18n="@@training.body.energy.kcal">kcal</span>
+      <div class="goal ui-card">
+        @switch (state().kind) {
+          @case ('no-profile') {
+            <p class="muted" i18n="@@training.body.energy.no-profile">
+              Preencha seu perfil para estimar a taxa basal e o gasto diário.
             </p>
-            <p class="muted" i18n="@@training.body.energy.goal-caption">
-              Meta diária escolhida · estimativa, não uma recomendação
+          }
+          @case ('minor') {
+            <p class="muted" role="status" i18n="@@training.body.energy.minor">
+              As estimativas de calorias ficam indisponíveis para menores de 18 anos.
             </p>
-            @if (ready.clamped) {
-              <p class="ui-notice warn" role="status">{{ belowText(ready.bmr) }}</p>
-            }
-            <details class="fold">
-              <summary>
-                <span i18n="@@training.body.energy.calculation">Como a Meta Foi Calculada</span>
-                <app-training-glyph name="down" />
-              </summary>
-              <dl>
-                <div>
-                  <dt i18n="@@training.body.energy.bmr">Taxa Basal Estimada</dt>
-                  <dd i18n="@@training.body.energy.kcal-value">
-                    {{ formatKcalNumber(ready.bmr) }} kcal
-                  </dd>
-                </div>
-                <div>
-                  <dt i18n="@@training.body.energy.factor">Fator de Atividade</dt>
-                  <dd>{{ formatFactor(ready.factor) }}</dd>
-                </div>
-                <div>
-                  <dt i18n="@@training.body.energy.expenditure">Gasto Diário Estimado</dt>
-                  <dd i18n="@@training.body.energy.kcal-value">
-                    {{ formatKcalNumber(ready.expenditure) }} kcal
-                  </dd>
-                </div>
-              </dl>
-              <p class="muted" i18n="@@training.body.energy.factor-note">
-                Fatores de atividade são uma convenção e podem errar para quem treina.
+          }
+          @case ('no-weight') {
+            <p class="muted" i18n="@@training.body.energy.no-weight">
+              Registre um peso para calcular a taxa basal estimada.
+            </p>
+          }
+          @case ('ready') {
+            @if (readyState(); as ready) {
+              <p class="target">
+                <strong>{{ formatKcalNumber(ready.target) }}</strong>
+                <span i18n="@@training.body.energy.kcal">kcal</span>
               </p>
-              <button
-                class="edit-factor secondary ui-btn"
-                type="button"
-                (click)="editProfile.emit()"
-                i18n="@@training.body.energy.edit-factor"
-              >
-                Editar Fator
-              </button>
-            </details>
-            @if (editing()) {
-              <div class="ui-field">
-                <label for="body-daily-goal" i18n="@@training.body.energy.edit-label"
-                  >Sua Meta Diária (kcal)</label
-                >
-                <input
-                  id="body-daily-goal"
-                  class="ui-input"
-                  inputmode="numeric"
-                  i18n-inputmode="@@common.input.numeric"
-                  [value]="draft()"
-                  (input)="draft.set($any($event.target).value)"
-                />
-                @if (error(); as message) {
-                  <p class="error" role="alert">{{ message }}</p>
-                } @else {
-                  <p class="muted" i18n="@@training.body.energy.goal-floor">
-                    A meta nunca fica abaixo da taxa basal estimada ({{
-                      formatKcalNumber(ready.bmr)
-                    }}
-                    kcal).
-                  </p>
-                }
-              </div>
-              <div class="actions">
+              <p class="muted" i18n="@@training.body.energy.goal-caption">
+                Meta diária escolhida · estimativa, não uma recomendação
+              </p>
+              @if (ready.clamped) {
+                <p class="ui-notice warn" role="status">{{ belowText(ready.bmr) }}</p>
+              }
+              <details class="training-fold">
+                <summary>
+                  <span i18n="@@training.body.energy.calculation">Como a Meta Foi Calculada</span>
+                </summary>
+                <dl>
+                  <div>
+                    <dt i18n="@@training.body.energy.bmr">Taxa Basal Estimada</dt>
+                    <dd i18n="@@training.body.energy.kcal-value">
+                      {{ formatKcalNumber(ready.bmr) }} kcal
+                    </dd>
+                  </div>
+                  <div>
+                    <dt i18n="@@training.body.energy.factor">Fator de Atividade</dt>
+                    <dd>{{ formatFactor(ready.factor) }}</dd>
+                  </div>
+                  <div>
+                    <dt i18n="@@training.body.energy.expenditure">Gasto Diário Estimado</dt>
+                    <dd i18n="@@training.body.energy.kcal-value">
+                      {{ formatKcalNumber(ready.expenditure) }} kcal
+                    </dd>
+                  </div>
+                </dl>
+                <p class="muted" i18n="@@training.body.energy.factor-note">
+                  Fatores de atividade são uma convenção e podem errar para quem treina.
+                </p>
                 <button
-                  class="primary ui-btn"
+                  class="edit-factor secondary ui-btn"
                   type="button"
-                  (click)="save(ready)"
-                  i18n="@@training.body.energy.save"
+                  (click)="editProfile.emit()"
+                  i18n="@@training.body.energy.edit-factor"
                 >
-                  Salvar Meta
+                  Editar Fator
                 </button>
+              </details>
+              @if (editing()) {
+                <div class="ui-field">
+                  <label for="body-daily-goal" i18n="@@training.body.energy.edit-label"
+                    >Sua Meta Diária (kcal)</label
+                  >
+                  <input
+                    id="body-daily-goal"
+                    class="ui-input"
+                    inputmode="numeric"
+                    i18n-inputmode="@@common.input.numeric"
+                    [value]="draft()"
+                    (input)="draft.set($any($event.target).value)"
+                  />
+                  @if (error(); as message) {
+                    <p class="error" role="alert">{{ message }}</p>
+                  } @else {
+                    <p class="muted" i18n="@@training.body.energy.goal-floor">
+                      A meta nunca fica abaixo da taxa basal estimada ({{
+                        formatKcalNumber(ready.bmr)
+                      }}
+                      kcal).
+                    </p>
+                  }
+                </div>
+                <div class="actions">
+                  <button
+                    class="primary ui-btn"
+                    type="button"
+                    (click)="save(ready)"
+                    i18n="@@training.body.energy.save"
+                  >
+                    Salvar Meta
+                  </button>
+                  <button
+                    class="secondary ui-btn"
+                    type="button"
+                    (click)="editing.set(false)"
+                    i18n="@@training.body.energy.cancel"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              } @else {
                 <button
                   class="secondary ui-btn"
                   type="button"
-                  (click)="editing.set(false)"
-                  i18n="@@training.body.energy.cancel"
+                  (click)="begin(ready)"
+                  i18n="@@training.body.energy.choose"
                 >
-                  Cancelar
+                  Escolher Meta
                 </button>
-              </div>
-            } @else {
-              <button
-                class="secondary ui-btn"
-                type="button"
-                (click)="begin(ready)"
-                i18n="@@training.body.energy.choose"
-              >
-                Escolher Meta
-              </button>
+              }
             }
           }
         }
-      }
+      </div>
     </section>
   `,
-  styleUrls: ['./energy-panel.css', './fold.css'],
+  styleUrls: ['./energy-panel.css', '../shell/training-fold.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyEnergyPanel {

@@ -109,7 +109,7 @@ test('o período fica junto do gráfico e muda os dados dele; em Registros não 
   await addWeight(page, '83,2', 40);
   await addWeight(page, '82,4', 0);
 
-  const card = page.locator('.weight-card');
+  const card = page.locator('.chart-card');
   await card.getByText('Ver Dados do Período').click();
   await expect(card.locator('.entry')).toHaveCount(2);
   await card.getByRole('button', { name: '30 dias' }).click();

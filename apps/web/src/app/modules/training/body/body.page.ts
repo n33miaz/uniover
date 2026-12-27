@@ -2,9 +2,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { ProgressLineChart } from '../progress/charts/line-chart';
-import { ProgressSeg, type SegOption } from '../progress/progress-seg';
 import { CurrentDay } from '../shell/current-day';
 import { TrainingGlyph } from '../shell/training-glyph';
+import { BodyGlyph } from './body-glyph';
+import { type Choice, ChoiceSwitch } from './choice-switch';
 import { fatMethodLabel, readMeasures } from './body-measures';
 import { BodyMeasurementsSheet } from './measurements-sheet';
 import { BodyProfileSheet } from './profile-sheet';
@@ -36,7 +37,8 @@ type BodyView = 'summary' | 'records' | 'photos';
     BodyProfileSheet,
     BodyMeasurementsSheet,
     ProgressLineChart,
-    ProgressSeg,
+    ChoiceSwitch,
+    BodyGlyph,
     TrainingGlyph,
     HealthNotice,
     BodyEnergyPanel,
@@ -47,34 +49,14 @@ type BodyView = 'summary' | 'records' | 'photos';
   ],
   template: `
     <div class="page" aria-labelledby="body-title">
-      <header class="intro"><h1 id="body-title" i18n="@@training.body.title">Corpo</h1></header>
-      <div class="tabs" role="group" [attr.aria-label]="viewLabel">
-        <span class="tab-indicator" aria-hidden="true"></span>
-        <button
-          type="button"
-          [attr.aria-pressed]="view() === 'summary'"
-          (click)="selectView('summary')"
-          i18n="@@training.body.tab.summary"
-        >
-          Resumo
-        </button>
-        <button
-          type="button"
-          [attr.aria-pressed]="view() === 'records'"
-          (click)="selectView('records')"
-          i18n="@@training.body.tab.records"
-        >
-          Registros
-        </button>
-        <button
-          type="button"
-          [attr.aria-pressed]="view() === 'photos'"
-          (click)="selectView('photos')"
-          i18n="@@training.body.tab.photos"
-        >
-          Fotos
-        </button>
-      </div>
+      <h2 id="body-title" class="ui-visually-hidden" i18n="@@training.body.title">Corpo</h2>
+      <app-choice-switch
+        class="tabs"
+        [options]="views"
+        [selected]="view()"
+        [label]="viewLabel"
+        (picked)="selectView($event)"
+      />
       <div
         class="section-content"
         [class.forward]="viewDirection() === 'forward'"
@@ -94,30 +76,107 @@ type BodyView = 'summary' | 'records' | 'photos';
           </section>
         } @else if (view() === 'summary') {
           <section class="weight-card ui-card" aria-labelledby="weight-panel-title">
-            <div class="card-heading">
-              <h2 id="weight-panel-title" class="eyebrow" i18n="@@training.body.weight.title">
-                Peso
-              </h2>
-              @if (store.weight(); as weight) {
-                <p class="weight-value">{{ formatWeight(weight.latest.weightKg) }}</p>
-              }
-            </div>
+            <h3 id="weight-panel-title" class="eyebrow" i18n="@@training.body.weight.title">
+              Peso
+            </h3>
             @if (store.weight(); as weight) {
-              <div class="weight-meta">
+              <p class="weight-value">{{ formatWeight(weight.latest.weightKg) }}</p>
+              <p class="weight-meta">
                 <span>{{ weight.isToday ? todayLabel : formatDate(weight.latest.date) }}</span>
                 @if (weight.delta; as delta) {
                   <strong i18n="@@training.body.weight.delta"
                     >{{ signedWeight(delta.deltaKg) }} · {{ daysText(delta.spanDays) }}</strong
                   >
                 }
-              </div>
+              </p>
             } @else {
-              <p class="muted" i18n="@@training.body.weight.empty">Registre seu primeiro peso.</p>
+              <p class="weight-value none" aria-hidden="true">—</p>
+              <p class="weight-meta" i18n="@@training.body.weight.empty">
+                Registre seu primeiro peso.
+              </p>
             }
-            <button type="button" class="primary ui-btn block" (click)="editing.set('new')">
+            <button type="button" class="primary ui-btn block go" (click)="editing.set('new')">
+              <app-training-glyph name="plus" />
               <span i18n="@@training.body.weight.add">Registrar Peso</span>
             </button>
-            @if (store.weight()) {
+          </section>
+
+          <div class="signals ui-group" role="group" [attr.aria-label]="signalsLabel">
+            <button type="button" class="signal ui-row" (click)="measureSheetOpen.set(true)">
+              <span class="ui-tile"><app-body-glyph name="ruler" /></span>
+              @if (primaryMeasure(); as measure) {
+                <span class="ui-row-text"
+                  ><span class="ui-row-title" i18n="@@training.body.summary.measurements"
+                    >Medidas</span
+                  >
+                  <span class="ui-row-sub" i18n="@@training.body.summary.measure-date"
+                    >{{ measure.label }} · {{ formatDate(measure.date) }}</span
+                  ></span
+                >
+                <strong>{{ measure.value }}</strong>
+              } @else {
+                <span class="ui-row-text"
+                  ><span class="ui-row-title" i18n="@@training.body.summary.measurements"
+                    >Medidas</span
+                  >
+                  <span class="ui-row-sub" i18n="@@training.body.summary.none"
+                    >Sem Registros</span
+                  ></span
+                >
+              }
+              <span class="ui-visually-hidden" i18n="@@training.body.summary.measurements-help"
+                >Registrar Medidas</span
+              >
+              <app-training-glyph name="plus" />
+            </button>
+            <button type="button" class="signal ui-row" (click)="measureSheetOpen.set(true)">
+              <span class="ui-tile"><app-body-glyph name="drop" /></span>
+              @if (store.latest().bodyFatPct; as fat) {
+                <span class="ui-row-text"
+                  ><span class="ui-row-title" i18n="@@training.body.summary.fat"
+                    >Gordura Corporal</span
+                  >
+                  <span class="ui-row-sub">{{ fatMethodLabel(fat.fatMethod) }}</span></span
+                >
+                <strong>{{ formatPercent(fat.value) }}</strong>
+              } @else {
+                <span class="ui-row-text"
+                  ><span class="ui-row-title" i18n="@@training.body.summary.fat"
+                    >Gordura Corporal</span
+                  >
+                  <span class="ui-row-sub" i18n="@@training.body.summary.none"
+                    >Sem Registros</span
+                  ></span
+                >
+              }
+              <span class="ui-visually-hidden" i18n="@@training.body.summary.fat-help"
+                >Registrar Percentual</span
+              >
+              <app-training-glyph name="plus" />
+            </button>
+            <a class="signal ui-row" routerLink="/treino/corpo/avaliacoes">
+              <span class="ui-tile"><app-training-glyph name="list" /></span>
+              <span class="ui-row-text"
+                ><span class="ui-row-title" i18n="@@training.body.summary.assessments"
+                  >Avaliações Físicas</span
+                >
+                <span class="ui-row-sub" i18n="@@training.body.summary.assessments-action"
+                  >Ver Histórico</span
+                ></span
+              >
+              <app-training-glyph name="next" />
+            </a>
+          </div>
+
+          @if (store.weight()) {
+            <section class="chart-card ui-card" aria-labelledby="weight-chart-title">
+              <h3 id="weight-chart-title" i18n="@@training.body.chart.title">Evolução do Peso</h3>
+              <app-choice-switch
+                [options]="periods"
+                [selected]="period()"
+                [label]="periodLabel"
+                (picked)="selectPeriod($event)"
+              />
               @if (chart(); as spec) {
                 <app-progress-line-chart
                   [spec]="spec"
@@ -130,95 +189,45 @@ type BodyView = 'summary' | 'records' | 'photos';
                     Registros.
                   </p>
                 }
-                <p class="chart-caption" i18n="@@training.body.chart.caption">
-                  Pontos: pesagens · linha: tendência
-                </p>
-                <details class="fold">
+                @if (selectedPoint(); as point) {
+                  <p class="chart-detail" aria-live="polite" i18n-aria-live="@@common.aria.polite">
+                    {{ chartPointText(point.date, point.weightKg, point.trendKg) }}
+                  </p>
+                } @else {
+                  <p class="chart-caption" i18n="@@training.body.chart.caption">
+                    Pontos: pesagens · linha: tendência
+                  </p>
+                }
+                <details class="training-fold">
                   <summary>
                     <span i18n="@@training.body.chart.table">Ver Dados do Período</span>
-                    <app-training-glyph name="down" />
                   </summary>
                   <p class="entry-head" aria-hidden="true">
                     <span i18n="@@training.body.chart.table-day">Dia</span
                     ><span i18n="@@training.body.chart.table-weight">Pesagem</span
                     ><span i18n="@@training.body.trend">Tendência</span>
                   </p>
-                  @for (row of tableRows(); track row.id) {
-                    <button type="button" class="entry" (click)="editing.set(row.id)">
-                      <span
-                        ><span class="ui-visually-hidden">{{ editPrefix }}</span
-                        >{{ formatDate(row.date) }}</span
-                      ><strong>{{ formatWeight(row.weightKg) }}</strong
-                      ><span>{{ formatWeight(row.trendKg) }}</span>
-                    </button>
-                  }
+                  <div class="entries">
+                    @for (row of tableRows(); track row.id) {
+                      <button type="button" class="entry ui-row" (click)="editing.set(row.id)">
+                        <span
+                          ><span class="ui-visually-hidden">{{ editPrefix }}</span
+                          >{{ formatDate(row.date) }}</span
+                        ><strong>{{ formatWeight(row.weightKg) }}</strong
+                        ><span>{{ formatWeight(row.trendKg) }}</span>
+                      </button>
+                    }
+                  </div>
                 </details>
-                @if (selectedPoint(); as point) {
-                  <p class="chart-detail" aria-live="polite" i18n-aria-live="@@common.aria.polite">
-                    {{ chartPointText(point.date, point.weightKg, point.trendKg) }}
-                  </p>
-                }
               } @else {
                 <p class="muted" i18n="@@training.body.chart.period-empty">
                   Nenhuma pesagem neste período.
                 </p>
               }
-              <app-progress-seg
-                [options]="periods"
-                [selected]="period()"
-                [label]="periodLabel"
-                (selectedChange)="selectPeriod($event)"
-              />
-            }
-          </section>
-
-          <div class="signal-grid" aria-label="{{ signalsLabel }}">
-            <button
-              type="button"
-              class="signal-card ui-card ui-press"
-              (click)="measureSheetOpen.set(true)"
-            >
-              <span class="eyebrow" i18n="@@training.body.summary.measurements">Medidas</span>
-              @if (primaryMeasure(); as measure) {
-                <strong>{{ measure.value }}</strong><small
-                  i18n="@@training.body.summary.measure-date"
-                  >{{ measure.label }} · {{ formatDate(measure.date) }}</small
-                >
-              } @else {
-                <strong class="none" i18n="@@training.body.summary.none">Sem Registros</strong
-                ><small i18n="@@training.body.summary.measurements-help">Registrar Medidas</small>
-              }
-            </button>
-            <button
-              type="button"
-              class="signal-card ui-card ui-press"
-              (click)="measureSheetOpen.set(true)"
-            >
-              <span class="eyebrow" i18n="@@training.body.summary.fat">Gordura Corporal</span>
-              @if (store.latest().bodyFatPct; as fat) {
-                <strong>{{ formatPercent(fat.value) }}</strong><small>{{
-                  fatMethodLabel(fat.fatMethod)
-                }}</small>
-              } @else {
-                <strong class="none" i18n="@@training.body.summary.none">Sem Registros</strong
-                ><small i18n="@@training.body.summary.fat-help">Registrar Percentual</small>
-              }
-            </button>
-          </div>
+            </section>
+          }
 
           <app-body-map-panel [entries]="store.entries()" (history)="historyRegion.set($event)" />
-
-          <div class="ui-group">
-            <a class="signal-row ui-row" routerLink="/treino/corpo/avaliacoes"
-              ><span class="ui-row-text"
-                ><span class="ui-row-title" i18n="@@training.body.summary.assessments"
-                  >Avaliações Físicas</span
-                ><span class="ui-row-sub" i18n="@@training.body.summary.assessments-action"
-                  >Ver Histórico</span
-                ></span
-              ><app-training-glyph name="next"
-            /></a>
-          </div>
         } @else if (view() === 'records') {
           <div class="ui-group">
             <app-body-section
@@ -227,23 +236,27 @@ type BodyView = 'summary' | 'records' | 'photos';
               [summary]="weightSummary()"
               [open]="true"
             >
+              <button type="button" class="primary ui-btn block" (click)="editing.set('new')">
+                <app-training-glyph name="plus" />
+                <span i18n="@@training.body.weight.add">Registrar Peso</span>
+              </button>
               @if (store.weight()) {
-                <div class="entries" [attr.aria-label]="historyLabel">
+                <div class="entries" role="group" [attr.aria-label]="historyLabel">
                   @for (row of visibleRows(); track row.id) {
-                    <button type="button" class="entry" (click)="editing.set(row.id)">
-                      <span
-                        ><span class="ui-visually-hidden">{{ editPrefix }}</span
-                        >{{ formatDate(row.date) }}</span
-                      ><strong>{{ formatWeight(row.weightKg) }}</strong>
+                    <button type="button" class="entry ui-row" (click)="editing.set(row.id)">
+                      <span class="ui-row-text"
+                        ><span
+                          ><span class="ui-visually-hidden">{{ editPrefix }}</span
+                          >{{ formatDate(row.date) }}</span
+                        ></span
+                      ><strong>{{ formatWeight(row.weightKg) }}</strong
+                      ><app-training-glyph name="next" />
                     </button>
                   }
                 </div>
               } @else {
                 <p class="muted" i18n="@@training.body.weight.empty">Registre seu primeiro peso.</p>
               }
-              <button type="button" class="primary ui-btn block" (click)="editing.set('new')">
-                <span i18n="@@training.body.weight.add">Registrar Peso</span>
-              </button>
             </app-body-section>
 
             <app-body-section
@@ -320,6 +333,7 @@ type BodyView = 'summary' | 'records' | 'photos';
         <app-weight-sheet
           [today]="store.today()"
           [entry]="target === 'new' ? null : entry(target)"
+          [lastKg]="store.weight()?.latest?.weightKg ?? null"
           (closed)="editing.set(null)"
         />
       }
@@ -350,7 +364,7 @@ type BodyView = 'summary' | 'records' | 'photos';
       }
     </div>
   `,
-  styleUrls: ['./body.page.css', './fold.css'],
+  styleUrls: ['./body.page.css', '../shell/training-fold.css'],
   providers: [CurrentDay, BodyStore, BodyNoticeStore, WEIGHT_CHART_PROVIDER],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -381,6 +395,11 @@ export class BodyPage {
   }
   protected readonly view = signal<BodyView>('summary');
   protected readonly viewDirection = signal<'forward' | 'backward' | null>(null);
+  protected readonly views: readonly Choice<BodyView>[] = [
+    { id: 'summary', label: $localize`:@@training.body.tab.summary:Resumo` },
+    { id: 'records', label: $localize`:@@training.body.tab.records:Registros` },
+    { id: 'photos', label: $localize`:@@training.body.tab.photos:Fotos` },
+  ];
   protected readonly period = signal<WeightPeriod>('6m');
   protected readonly selected = signal<number | null>(null);
   protected readonly chartFailed = signal(false);
@@ -401,7 +420,7 @@ export class BodyPage {
   protected readonly historyLabel = $localize`:@@training.body.weight.history:Pesagens recentes`;
   protected readonly editProfileLabel = $localize`:@@training.body.profile.edit:Editar Perfil`;
   protected readonly addProfileLabel = $localize`:@@training.body.profile.complete:Preencher Perfil`;
-  protected readonly periods: readonly SegOption<WeightPeriod>[] = [
+  protected readonly periods: readonly Choice<WeightPeriod>[] = [
     { id: '30d', label: $localize`:@@training.body.period.30d:30 dias` },
     { id: '6m', label: $localize`:@@training.body.period.6m:6 meses` },
     { id: 'all', label: $localize`:@@training.body.period.all:Tudo` },
@@ -478,8 +497,8 @@ export class BodyPage {
   protected clearViewDirection(event: AnimationEvent): void {
     if (event.target === event.currentTarget) this.viewDirection.set(null);
   }
-  protected selectPeriod(period: string): void {
-    this.period.set(period as WeightPeriod);
+  protected selectPeriod(period: WeightPeriod): void {
+    this.period.set(period);
     // O índice do ponto escolhido é do período anterior.
     this.selected.set(null);
   }

@@ -11,7 +11,8 @@ import {
   type BodyMapRegion,
   type BodyMapSignal,
 } from '../domain/body/body-map-signals';
-import { ProgressSeg, type SegOption } from '../progress/progress-seg';
+import { TrainingGlyph } from '../shell/training-glyph';
+import { type Choice, ChoiceSwitch } from './choice-switch';
 import { formatCm, toFieldText } from './body-text';
 
 type MeasureKey = keyof LocalBodyEntry;
@@ -56,21 +57,21 @@ const LEVEL: Readonly<Record<BodyMapChange, 0 | 1 | 2 | 3>> = {
 
 /**
  * O Mapa do Corpo dentro da tela Corpo: a silhueta pintada pela evolução de cada região desde a medição anterior e, logo
- * abaixo, a simetria entre o lado direito e o esquerdo. Tocar numa região (na figura ou no cartão de simetria) pede o
+ * abaixo, uma linha por região com o valor e os dois lados. Tocar numa região (na figura ou na linha) pede o
  * histórico dela. Com uma medição só, o mapa fica neutro e diz o que falta; nunca desenha evolução que não existe.
  */
 @Component({
   selector: 'app-body-map-panel',
-  imports: [BodyFigure, ProgressSeg],
+  imports: [BodyFigure, ChoiceSwitch, TrainingGlyph],
   template: `
     <section class="map ui-card" aria-labelledby="body-map-title">
       <div class="heading">
         <h2 id="body-map-title" i18n="@@training.body.map.title">Mapa do Corpo</h2>
-        <app-progress-seg
+        <app-choice-switch
           [options]="faces"
           [selected]="face()"
           [label]="faceLabel"
-          (selectedChange)="showFace($event)"
+          (picked)="face.set($event)"
         />
       </div>
       <app-body-figure
@@ -79,18 +80,6 @@ const LEVEL: Readonly<Record<BodyMapChange, 0 | 1 | 2 | 3>> = {
         [label]="figureLabel()"
         (picked)="pick($event)"
       />
-      <div class="map-values" [attr.aria-label]="valuesLabel">
-        @for (item of values(); track item.region) {
-          <button type="button" (click)="history.emit(item.region)">
-            <span>{{ regionLabel(item.region) }}</span>
-            @if (item.value === null) {
-              <small i18n="@@training.body.map.no-measurement">Sem medida</small>
-            } @else {
-              <strong>{{ valueText(item) }}</strong>
-            }
-          </button>
-        }
-      </div>
       @if (hasEvolution()) {
         <ul
           class="legend"
@@ -115,38 +104,42 @@ const LEVEL: Readonly<Record<BodyMapChange, 0 | 1 | 2 | 3>> = {
           Sem comparação ainda. Registre outra medição para ver a evolução.
         </p>
       }
-      @if (sidedSignals().length > 0) {
-        <h3 class="sub" i18n="@@training.body.map.symmetry">Direito × Esquerdo</h3>
-        <div class="symmetry">
-          @for (item of sidedSignals(); track item.region) {
-            <button
-              type="button"
-              class="side-card"
-              [class.relevant]="isRelevant(item)"
-              (click)="history.emit(item.region)"
-            >
-              <span class="side-name">{{ regionLabel(item.region) }}</span>
-              @if (item.symmetry; as pair) {
-                <span class="side-values" aria-hidden="true">
+    </section>
+    <div class="regions ui-group" role="group" [attr.aria-label]="valuesLabel">
+      @for (item of values(); track item.region) {
+        <button type="button" class="region ui-row" (click)="history.emit(item.region)">
+          <span class="ui-row-text">
+            <span class="ui-row-title">{{ regionLabel(item.region) }}</span>
+            @if (sides(item.region); as signal) {
+              @if (signal.symmetry; as pair) {
+                <span class="side-values ui-row-sub" aria-hidden="true">
                   <span i18n="@@training.body.map.side-right-short"
                     >D {{ number(pair.rightCm) }}</span
                   >
                   <span i18n="@@training.body.map.side-left-short"
                     >E {{ number(pair.leftCm) }}</span
                   >
+                  <span class="side-note" [class.relevant]="isRelevant(signal)">{{
+                    differenceText(signal)
+                  }}</span>
                 </span>
-                <small class="side-note" aria-hidden="true">{{ differenceText(item) }}</small>
-                <span class="ui-visually-hidden">{{ spokenSymmetry(item) }}</span>
+                <span class="ui-visually-hidden">{{ spokenSymmetry(signal) }}</span>
               } @else {
-                <small class="side-note" i18n="@@training.body.map.side-missing"
-                  >Registre os dois lados</small
+                <span class="side-note ui-row-sub" i18n="@@training.body.map.side-missing"
+                  >Registre os dois lados</span
                 >
               }
-            </button>
+            }
+          </span>
+          @if (item.value === null) {
+            <small i18n="@@training.body.map.no-measurement">Sem medida</small>
+          } @else {
+            <strong>{{ valueText(item) }}</strong>
           }
-        </div>
+          <app-training-glyph name="next" />
+        </button>
       }
-    </section>
+    </div>
   `,
   styleUrl: './body-map-panel.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -158,7 +151,7 @@ export class BodyMapPanel {
   readonly history = output<BodyMapRegion>();
   protected readonly face = signal<BodyFace>('front');
   protected readonly faceLabel = $localize`:@@training.body.map.face-label:Face da silhueta`;
-  protected readonly faces: readonly SegOption<BodyFace>[] = [
+  protected readonly faces: readonly Choice<BodyFace>[] = [
     { id: 'front', label: $localize`:@@training.body.map.front:Frente` },
     { id: 'back', label: $localize`:@@training.body.map.back:Costas` },
   ];
@@ -169,7 +162,6 @@ export class BodyMapPanel {
   protected readonly hasEvolution = computed(() =>
     this.signals().some((item) => item.change !== 'neutral'),
   );
-  protected readonly sidedSignals = computed(() => this.signals().filter((item) => item.hasSides));
   protected readonly figureLabel = computed(() =>
     this.face() === 'front'
       ? $localize`:@@training.body.map.figure-front:Mapa do corpo, de frente`
@@ -194,8 +186,9 @@ export class BodyMapPanel {
     }),
   );
 
-  protected showFace(face: string): void {
-    this.face.set(face as BodyFace);
+  /** A leitura dos dois lados de uma região medida por lado; as outras não têm. */
+  protected sides(region: BodyMapRegion): BodyMapSignal | undefined {
+    return this.signals().find((item) => item.region === region && item.hasSides);
   }
 
   protected pick(muscle: MuscleId): void {

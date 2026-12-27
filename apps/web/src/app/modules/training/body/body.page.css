@@ -12,57 +12,9 @@
   max-width: var(--col-read);
   margin-inline: auto;
 }
-.intro h1,
-h2,
+h3,
 p {
   margin: 0;
-}
-.intro h1 {
-  font-size: var(--fs-title);
-}
-.tabs {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--a-elev);
-}
-.tab-indicator {
-  position: absolute;
-  z-index: -1;
-  inset-block: 3px;
-  left: 3px;
-  width: calc((100% - 12px) / 3);
-  border-radius: inherit;
-  background: var(--a-surface);
-  box-shadow: var(--shadow-1);
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.tabs:has(button:nth-of-type(2)[aria-pressed='true']) .tab-indicator {
-  transform: translateX(calc(100% + 3px));
-}
-.tabs:has(button:nth-of-type(3)[aria-pressed='true']) .tab-indicator {
-  transform: translateX(calc(200% + 6px));
-}
-.tabs button {
-  flex: 1;
-  min-height: var(--tap);
-  border: 0;
-  border-radius: inherit;
-  color: var(--a-ink2);
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-/* O fundo do botão ligado é o indicador, que desliza até ele. */
-.tabs button[aria-pressed='true'] {
-  color: var(--a-ink);
-}
-.tabs button:focus-visible {
-  outline-offset: -3px;
 }
 .section-content.forward,
 .section-content.backward {
@@ -80,21 +32,28 @@ p {
     transform: translateX(var(--from));
   }
 }
-.weight-card {
+/* O peso de agora e a ação que se repete: o mesmo cartão da rotina do dia, com o botão da mesma altura. */
+.weight-card,
+.chart-card {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-3);
+  padding: var(--space-4);
 }
-.card-heading,
-.weight-meta,
-.fat-value {
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  gap: var(--space-3);
+.weight-card {
+  gap: var(--space-1);
 }
-h2 {
-  font-size: clamp(1.1rem, 4.8vw, 1.25rem);
+.go {
+  min-height: 60px;
+  margin-top: var(--space-2);
+  font-size: 1.125rem;
+}
+.chart-card h3 {
+  font-size: var(--fs-title);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+.weight-card .eyebrow {
+  font-weight: 400;
 }
 .eyebrow,
 .muted,
@@ -104,24 +63,31 @@ h2 {
 .entry-head,
 .profile-line,
 .measure-row small,
-.fat-value span,
-.signal-card small {
+.fat-value span {
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
 .weight-value {
-  margin: 0;
-  font-size: clamp(2rem, 10vw, 2.75rem);
+  font-size: clamp(2.25rem, 11vw, 2.75rem);
   font-weight: 750;
   letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.weight-value.none {
+  color: var(--a-ink2);
 }
 .weight-value,
 .weight-meta strong,
+.signal > strong,
 .entry strong {
   font-variant-numeric: tabular-nums;
 }
-.weight-meta {
-  align-items: center;
+.weight-meta,
+.fat-value {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 .weight-meta strong {
   color: var(--a-ink);
@@ -131,64 +97,53 @@ h2 {
 .chart-detail {
   text-align: center;
 }
-.signal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+.signal > strong {
+  font-size: 1.125rem;
+  font-weight: 750;
+  white-space: nowrap;
 }
-.signal-card {
-  display: grid;
-  min-width: 0;
-  min-height: 104px;
-  align-content: start;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  color: var(--a-ink);
-  font: inherit;
-  text-align: left;
-}
-.signal-card strong {
+.signal .ui-row-sub {
   overflow: hidden;
-  font-size: clamp(1.25rem, 6vw, 1.5rem);
-  letter-spacing: -0.03em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.signal-card strong.none {
-  font-size: var(--fs-body);
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--a-ink2);
-}
-.signal-row app-training-glyph {
+.signal > app-training-glyph,
+.entry > app-training-glyph {
   color: var(--a-ink3);
 }
-.ui-group > * + * {
-  border-top: 1px solid var(--a-line);
+/* O grupo e o cartão cortam o que passa da borda: o anel do foco fica por dentro. */
+.signal:focus-visible,
+.entry:focus-visible {
+  outline-offset: -3px;
 }
-.entry-head,
-.entry {
+/* As linhas de pesagem vão de borda a borda do cartão que as guarda. */
+.entries {
+  margin-inline: calc(-1 * var(--space-4));
+}
+.entry,
+.entry-head {
   display: flex;
-  min-height: var(--tap);
+  min-height: 48px;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
 }
 .entry {
-  width: 100%;
-  padding: 0;
-  border: 0;
+  padding-block: var(--space-2);
   border-top: 1px solid var(--a-line);
-  color: inherit;
-  background: none;
-  font: inherit;
-  text-align: left;
+}
+.section-content app-body-section .entries {
+  margin-bottom: calc(-1 * var(--space-4));
 }
 /* Três colunas iguais: o dia, a pesagem e a tendência alinhados com o cabeçalho. */
-.fold :is(.entry, .entry-head) > * {
+.training-fold :is(.entry, .entry-head) > * {
   flex: 1;
 }
-.fold :is(.entry, .entry-head) > * + * {
+.training-fold :is(.entry, .entry-head) > * + * {
   text-align: right;
+}
+.training-fold > summary {
+  font-weight: 650;
 }
 .measure-row {
   display: grid;
@@ -198,10 +153,10 @@ h2 {
   min-height: var(--tap);
   border-bottom: 1px solid var(--a-line);
 }
+.ui-group > * + * {
+  border-top: 1px solid var(--a-line);
+}
 @media (prefers-reduced-motion: reduce) {
-  .tab-indicator {
-    transition: none;
-  }
   .section-content.forward,
   .section-content.backward {
     animation: none;

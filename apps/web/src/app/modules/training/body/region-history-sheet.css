@@ -5,22 +5,8 @@
   text-align: center;
 }
 
-.rows {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--a-line);
-}
-
 .row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--tap);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--a-line);
+  justify-content: space-between;
 }
 
 .date {

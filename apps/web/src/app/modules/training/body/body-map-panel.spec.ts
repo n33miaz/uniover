@@ -43,9 +43,9 @@ describe('BodyMapPanel', () => {
 
     expect(el.querySelector('h2')?.textContent).toContain('Mapa do Corpo');
     expect(el.querySelector('.hint')?.textContent).toContain('Sem comparação ainda');
-    expect(el.querySelector('.map-values')?.textContent).toContain('Sem medida');
+    expect(el.querySelector('.regions')?.textContent).toContain('Sem medida');
     expect(el.querySelector('.legend')).toBeNull();
-    expect(el.querySelector('.symmetry')).toBeNull();
+    expect(el.querySelector('.side-note')).toBeNull();
     expect(
       Array.from(el.querySelectorAll('.zone')).every(
         (node) => node.getAttribute('data-level') === '0',
@@ -73,8 +73,8 @@ describe('BodyMapPanel', () => {
     expect(zone('quadriceps')?.getAttribute('data-level')).toBe('1');
     expect(zone('quadriceps')?.getAttribute('aria-label')).toBe('Coxas: diminuiu');
     expect(zone('abdominals')?.getAttribute('aria-label')).toBe('Abdômen: sem comparação');
-    expect(el.querySelector('.map-values')?.textContent).toContain('Tórax');
-    expect(el.querySelector('.map-values')?.textContent).toContain('+2,0');
+    expect(el.querySelector('.regions')?.textContent).toContain('Tórax');
+    expect(el.querySelector('.regions')?.textContent).toContain('+2,0');
   });
 
   it('draws only the regions that have a measurement, never an unlabelled zone', async () => {
@@ -99,7 +99,7 @@ describe('BodyMapPanel', () => {
   it('switches to the back face, where arm and thigh circumferences also paint', async () => {
     await show([entry('2026-10-01', { calfRightCm: 38 })]);
 
-    Array.from(el.querySelectorAll<HTMLButtonElement>('app-progress-seg button'))
+    Array.from(el.querySelectorAll<HTMLButtonElement>('app-choice-switch button'))
       .find((b) => b.textContent?.includes('Costas'))!
       .click();
     fixture.detectChanges();
@@ -120,22 +120,22 @@ describe('BodyMapPanel', () => {
     expect(opened).toEqual(['chest', 'arm']);
   });
 
-  it('shows the right x left card with the larger side and highlights only relevant differences', async () => {
+  it('shows the right x left row with the larger side and highlights only relevant differences', async () => {
     await show([
       entry('2026-10-01', { armRightCm: 35, armLeftCm: 33.5, calfRightCm: 38, calfLeftCm: 38.3 }),
     ]);
 
-    const cards = Array.from(el.querySelectorAll<HTMLButtonElement>('.side-card'));
+    const cards = Array.from(el.querySelectorAll<HTMLButtonElement>('.region'));
     const arm = cards.find((card) => card.textContent?.includes('Braços'))!;
     const calf = cards.find((card) => card.textContent?.includes('Panturrilhas'))!;
-    expect(arm.classList.contains('relevant')).toBe(true);
+    expect(arm.querySelector('.side-note')?.classList).toContain('relevant');
     expect(arm.querySelector('.side-note')?.textContent).toContain('D maior');
     expect(arm.querySelector('.side-note')?.textContent).toContain('1,5');
     // Falado por extenso em texto escondido (e não em aria-label), para o nome do botão conter o que se vê.
     expect(arm.hasAttribute('aria-label')).toBe(false);
     expect(arm.querySelector('.ui-visually-hidden')?.textContent).toContain('direito 35,0');
     expect(arm.querySelector('.ui-visually-hidden')?.textContent).toContain('direito maior em');
-    expect(calf.classList.contains('relevant')).toBe(false);
+    expect(calf.querySelector('.side-note')?.classList).not.toContain('relevant');
     expect(calf.querySelector('.side-note')?.textContent).toContain('Lados próximos');
 
     arm.click();
@@ -145,7 +145,9 @@ describe('BodyMapPanel', () => {
   it('asks for the other side instead of inventing a difference', async () => {
     await show([entry('2026-10-01', { forearmRightCm: 28 })]);
 
-    const card = el.querySelector<HTMLButtonElement>('.side-card')!;
+    const card = Array.from(el.querySelectorAll('.region')).find((row) =>
+      row.textContent?.includes('Antebraços'),
+    )!;
     expect(card.textContent).toContain('Registre os dois lados');
     expect(card.querySelector('.side-values')).toBeNull();
   });

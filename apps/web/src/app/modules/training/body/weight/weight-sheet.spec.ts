@@ -38,6 +38,20 @@ describe('WeightSheet', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('starts a new weighing on the last weight, and only a change counts as work', async () => {
+    await open();
+    fixture.componentRef.setInput('lastKg', 82.4);
+    fixture.detectChanges();
+    const field = el.querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(field.value).toBe('82,4');
+    expect(TestBed.inject(UnsavedWork).hasUnsaved()).toBe(false);
+
+    el.querySelector<HTMLButtonElement>('.step.more')!.click();
+    fixture.detectChanges();
+    expect(field.value).toBe('82,5');
+    expect(TestBed.inject(UnsavedWork).hasUnsaved()).toBe(true);
+  });
+
   it('stops holding the reload once the sheet is gone', async () => {
     await open();
     typeWeight('80');

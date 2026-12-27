@@ -12,14 +12,17 @@ import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import type { LocalBodyProfile } from '../data/body/body-profile';
 import { ProfileRepository } from '../data/body/profile-repository';
 import type { BodyProfileIssue } from '../domain/body/body-limits';
+import { SlideSwitch } from '../../../shared/ui/slide-switch';
 import { TrainingSheet } from '../shell/training-sheet';
+import { ChoiceRow } from './choice-row';
+import { type Choice, SlideRelease } from './choice-switch';
 import { formatFactor, parseDecimal, toFieldText } from './body-text';
 
 let nextProfileId = 0;
 
 @Component({
   selector: 'app-body-profile-sheet',
-  imports: [TrainingSheet],
+  imports: [TrainingSheet, ChoiceRow, SlideRelease, SlideSwitch],
   template: `
     <app-training-sheet [heading]="heading" [dismissLabel]="cancelLabel" (closed)="closed.emit()">
       <p class="explanation" i18n="@@training.body.profile.explanation">
@@ -47,51 +50,35 @@ let nextProfileId = 0;
           (input)="birthDraft.set($any($event.target).value)"
         />
       </div>
-      <fieldset class="choice-group">
-        <legend i18n="@@training.body.profile.sex">Sexo usado nas fórmulas</legend>
-        <div class="choices">
-          <label class="choice" [for]="sexMaleId">
-            <input
-              type="radio"
-              [id]="sexMaleId"
-              [name]="sexName"
-              value="male"
-              [checked]="(sexDraft() ?? profile()?.sex ?? 'male') === 'male'"
-              (change)="sexDraft.set('male')"
-            />
-            <span i18n="@@training.body.profile.sex.male">Masculino</span>
-          </label>
-          <label class="choice" [for]="sexFemaleId">
-            <input
-              type="radio"
-              [id]="sexFemaleId"
-              [name]="sexName"
-              value="female"
-              [checked]="(sexDraft() ?? profile()?.sex ?? 'male') === 'female'"
-              (change)="sexDraft.set('female')"
-            />
-            <span i18n="@@training.body.profile.sex.female">Feminino</span>
-          </label>
-        </div>
-      </fieldset>
-      <fieldset class="choice-group">
-        <legend i18n="@@training.body.profile.factor">Fator de Atividade</legend>
-        <div class="choices factors">
-          @for (factor of factors; track factor.value) {
-            <label class="choice" [for]="factor.id">
+      <div class="ui-field">
+        <span class="choice-title" aria-hidden="true">{{ sexLabel }}</span>
+        <div
+          role="radiogroup"
+          [attr.aria-label]="sexLabel"
+          [appSlideSwitch]="sexIndex()"
+          [slideCount]="sexes.length"
+          (slidePicked)="sexDraft.set(sexes[$event].id)"
+        >
+          @for (option of sexes; track option.id) {
+            <label class="choice">
               <input
                 type="radio"
-                [id]="factor.id"
-                [name]="factorName"
-                [value]="factor.value"
-                [checked]="(factorDraft() ?? profile()?.activityFactor ?? 1.55) === factor.value"
-                (change)="factorDraft.set(factor.value)"
+                [name]="sexName"
+                [value]="option.id"
+                [checked]="$index === sexIndex()"
+                (change)="sexDraft.set(option.id)"
               />
-              <span>{{ factor.label }}</span>
+              <span>{{ option.label }}</span>
             </label>
           }
         </div>
-      </fieldset>
+      </div>
+      <app-choice-row
+        [options]="factors"
+        [selected]="factorId()"
+        [label]="factorLabel"
+        (picked)="factorDraft.set(+$event)"
+      />
       @if (minor()) {
         <p class="minor" role="status" i18n="@@training.body.profile.minor">
           Você pode guardar o perfil, mas os cálculos de saúde ficam indisponíveis para menores de
@@ -117,7 +104,7 @@ let nextProfileId = 0;
       }
     </app-training-sheet>
   `,
-  styleUrls: ['./choice.css', './profile-sheet.css'],
+  styleUrls: ['../../../shared/ui/slide-switch.css', './choice.css', './profile-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyProfileSheet {
@@ -133,21 +120,29 @@ export class BodyProfileSheet {
   protected readonly cancelLabel = $localize`:@@training.body.profile.cancel:Cancelar`;
   protected readonly heightId = `body-height-${nextProfileId}`;
   protected readonly birthId = `body-birth-${nextProfileId}`;
-  protected readonly sexMaleId = `body-sex-male-${nextProfileId}`;
-  protected readonly sexFemaleId = `body-sex-female-${nextProfileId}`;
-  protected readonly sexName = `body-sex-${nextProfileId}`;
-  protected readonly factorName = `body-factor-${nextProfileId}`;
   protected readonly errorId = `body-profile-error-${nextProfileId++}`;
   protected readonly heightDraft = signal<string | null>(null);
   protected readonly birthDraft = signal<string | null>(null);
   protected readonly sexDraft = signal<'male' | 'female' | null>(null);
   protected readonly factorDraft = signal<number | null>(null);
   protected readonly error = signal('');
-  protected readonly factors = [1.2, 1.38, 1.55, 1.73, 1.9].map((value, index) => ({
-    value,
+  protected readonly sexLabel = $localize`:@@training.body.profile.sex:Sexo usado nas fórmulas`;
+  protected readonly factorLabel = $localize`:@@training.body.profile.factor:Fator de Atividade`;
+  protected readonly sexes: readonly Choice<'male' | 'female'>[] = [
+    { id: 'male', label: $localize`:@@training.body.profile.sex.male:Masculino` },
+    { id: 'female', label: $localize`:@@training.body.profile.sex.female:Feminino` },
+  ];
+  protected readonly sexName = `body-sex-${nextProfileId}`;
+  protected readonly sexIndex = computed(() =>
+    (this.sexDraft() ?? this.profile()?.sex) === 'female' ? 1 : 0,
+  );
+  protected readonly factors: readonly Choice[] = [1.2, 1.38, 1.55, 1.73, 1.9].map((value) => ({
+    id: String(value),
     label: formatFactor(value),
-    id: `body-factor-${nextProfileId}-${index}`,
   }));
+  protected readonly factorId = computed(() =>
+    String(this.factorDraft() ?? this.profile()?.activityFactor ?? 1.55),
+  );
   protected readonly minor = computed(() => {
     const birth = this.birthDraft() ?? this.profile()?.birthDate;
     if (!birth || !this.today()) return false;

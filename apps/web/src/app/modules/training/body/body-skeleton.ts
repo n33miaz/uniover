@@ -5,10 +5,10 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 /**
  * O esqueleto do Corpo enquanto os registros são lidos do aparelho, na forma da aba aberta. Sem ele os cartões "Sem
  * Registros" e a frase de "registre seu primeiro peso" apareciam por um instante como se não houvesse dado nenhum.
- * - `summary`: o cartão do peso (valor, linha de variação, botão de registrar, gráfico e legenda), os dois cartões de medidas, o cartão do mapa
- *   e o atalho das avaliações;
+ * - `summary`: o cartão do peso (valor, dia e botão de registrar), as três linhas (medidas, gordura e avaliações), o cartão do
+ *   gráfico e o do mapa;
  * - `records`: as três seções que se abrem (peso, perfil, medidas) e o cartão de energia.
- * As abas e o título são os reais; só o conteúdo espera.
+ * As abas são as reais; só o conteúdo espera.
  */
 @Component({
   selector: 'app-body-skeleton',
@@ -16,30 +16,37 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
   template: `
     <app-loading-frame [label]="label">
       @if (withHead()) {
-        <!-- O título e as abas da tela, quando ela inteira ainda não existe (o banco abre). -->
+        <!-- As abas da tela, quando ela inteira ainda não existe (o banco abre). -->
         <div class="sk-head">
-          <span appSkeleton class="sk-title"></span>
           <span appSkeleton class="sk-tabs"></span>
         </div>
       }
       @if (view() === 'summary') {
         <div class="sk-stack">
           <div class="sk-weight ui-card">
-            <div class="sk-heading">
-              <span appSkeleton class="sk-eyebrow"></span>
-              <span appSkeleton class="sk-value"></span>
-            </div>
+            <span appSkeleton class="sk-eyebrow"></span>
+            <span appSkeleton class="sk-value"></span>
             <span appSkeleton class="sk-meta"></span>
             <span appSkeleton class="sk-action"></span>
+          </div>
+          <ul class="ui-group ui-plain">
+            @for (row of sections; track row) {
+              <li class="sk-row" [class.sk-signal]="row < 3">
+                <span appSkeleton class="sk-tile"></span>
+                <span class="sk-text">
+                  <span appSkeleton class="sk-name"></span>
+                  <span appSkeleton class="sk-sub"></span>
+                </span>
+              </li>
+            }
+          </ul>
+          <div class="sk-chart ui-card">
+            <span appSkeleton class="sk-name"></span>
+            <span appSkeleton class="sk-tabs"></span>
             <span appSkeleton class="sk-plot"></span>
             <span appSkeleton class="sk-caption"></span>
           </div>
-          <div class="sk-signals">
-            <span appSkeleton class="sk-signal"></span>
-            <span appSkeleton class="sk-signal"></span>
-          </div>
           <span appSkeleton class="sk-map"></span>
-          <span appSkeleton class="sk-link"></span>
         </div>
       } @else {
         <div class="sk-stack">
@@ -69,14 +76,9 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       gap: var(--space-3);
       margin-bottom: var(--space-3);
     }
-    .sk-title {
-      display: block;
-      width: 28%;
-      height: 32px;
-    }
     .sk-tabs {
       display: block;
-      height: 50px;
+      height: 54px;
       border-radius: var(--radius-pill);
     }
     .sk-stack {
@@ -84,37 +86,36 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       flex-direction: column;
       gap: var(--space-3);
     }
-    .sk-weight {
+    .sk-weight,
+    .sk-chart {
       display: grid;
       gap: var(--space-3);
-      padding: var(--space-3);
+      padding: var(--space-4);
     }
-    .sk-heading {
-      display: flex;
-      align-items: end;
-      justify-content: space-between;
-      gap: var(--space-3);
+    /* As linhas do cartão do peso: o rótulo (20 px), o número (47), o dia (20) e o botão (60), com 4 px entre elas. */
+    .sk-weight {
+      gap: var(--space-1);
     }
-    .sk-eyebrow {
+    .sk-eyebrow,
+    .sk-meta {
       display: block;
       width: 20%;
       height: 14px;
       min-height: 0;
+      margin-block: 3px;
+    }
+    .sk-meta {
+      width: 45%;
     }
     .sk-value {
       display: block;
-      width: 36%;
-      height: 40px;
-    }
-    .sk-meta {
-      display: block;
-      width: 45%;
-      height: 14px;
-      min-height: 0;
+      width: 46%;
+      height: 41px;
+      margin-block: 3px;
     }
     .sk-plot {
       display: block;
-      height: 172px;
+      height: 180px;
       border-radius: var(--radius);
     }
     .sk-caption {
@@ -123,29 +124,15 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       height: 12px;
       min-height: 0;
     }
-    .sk-signals {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-2);
-    }
-    .sk-signal {
-      display: block;
-      height: 104px;
-      border-radius: var(--radius-lg);
-    }
     .sk-map {
       display: block;
-      height: 520px;
-      border-radius: var(--radius-lg);
-    }
-    .sk-link {
-      display: block;
-      height: 60px;
+      height: 340px;
       border-radius: var(--radius-lg);
     }
     .sk-action {
       display: block;
-      height: var(--tap);
+      height: 60px;
+      margin-top: var(--space-2);
       border-radius: var(--radius);
     }
     ul {
@@ -155,14 +142,17 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       display: flex;
       align-items: center;
       gap: var(--space-3);
-      min-height: 60px;
+      min-height: 68px;
       padding: var(--space-3) var(--space-4);
+    }
+    .sk-row + .sk-row {
+      border-top: 1px solid var(--a-line);
     }
     .sk-tile {
       display: block;
       flex: none;
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border-radius: var(--radius-sm);
     }
     .sk-text {
@@ -193,7 +183,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 })
 export class BodySkeleton {
   readonly view = input<'summary' | 'records'>('summary');
-  /** Com o título e as abas: a tela inteira ainda não existe. */
+  /** Com as abas: a tela inteira ainda não existe. */
   readonly withHead = input(false);
 
   protected readonly label = $localize`:@@training.body.loading:Carregando seus registros…`;
@@ -208,7 +198,7 @@ export class BodySkeleton {
     <app-loading-frame [label]="label">
       <div class="sk-grid">
         @for (card of cards; track card) {
-          <div class="sk-card">
+          <div class="sk-card ui-card">
             <span appSkeleton class="sk-image"></span>
             <span appSkeleton class="sk-date"></span>
           </div>
@@ -229,8 +219,6 @@ export class BodySkeleton {
       display: grid;
       gap: var(--space-1);
       padding: var(--space-2);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm);
     }
     .sk-image {
       display: block;

@@ -34,10 +34,8 @@ interface FullPhoto extends PhotoInfo {
       <h2 id="photos-title" class="ui-visually-hidden" i18n="@@training.body.photos.title">
         Fotos de Progresso
       </h2>
-      <p class="ui-notice" i18n="@@training.body.photos.retention">
-        Se o navegador apagar os dados do site, as fotos somem. Salve uma cópia.
-      </p>
-      <label class="primary ui-btn add-photo">
+      <label class="primary ui-btn go add-photo">
+        <app-body-glyph name="camera" />
         <span i18n="@@training.body.photos.add">Tirar ou Escolher Foto</span>
         <input
           type="file"
@@ -46,6 +44,9 @@ interface FullPhoto extends PhotoInfo {
           (change)="add($event)"
         />
       </label>
+      <p class="ui-notice" i18n="@@training.body.photos.retention">
+        Se o navegador apagar os dados do site, as fotos somem. Salve uma cópia.
+      </p>
       @if (error(); as message) {
         <p class="ui-notice bad" role="alert">{{ message }}</p>
       }
@@ -57,7 +58,7 @@ interface FullPhoto extends PhotoInfo {
       } @else if (photos().length) {
         <div class="grid">
           @for (photo of photos(); track photo.id) {
-            <article class="photo-card">
+            <article class="photo-card ui-card">
               <button
                 class="image-button"
                 type="button"
@@ -71,7 +72,18 @@ interface FullPhoto extends PhotoInfo {
                   [attr.decoding]="'async'"
                 />
               </button>
-              <time>{{ formatDate(photo.takenOn) }}</time>
+              <div class="photo-line">
+                <time>{{ formatDate(photo.takenOn) }}</time>
+                <button
+                  class="photo-more"
+                  type="button"
+                  [attr.aria-haspopup]="'dialog'"
+                  [attr.aria-label]="optionsLabel(photo.takenOn)"
+                  (click)="options.set(photo)"
+                >
+                  <app-training-glyph name="dots" />
+                </button>
+              </div>
               <button
                 class="compare-choice secondary ui-btn"
                 type="button"
@@ -83,47 +95,6 @@ interface FullPhoto extends PhotoInfo {
                 }
                 <span i18n="@@training.body.photos.compare-select">Comparar</span>
               </button>
-              @if (confirmingId() === photo.id) {
-                <div class="confirm" role="group" [attr.aria-label]="deleteLabel(photo.takenOn)">
-                  <button
-                    class="danger ui-btn"
-                    type="button"
-                    (click)="remove(photo.id)"
-                    i18n="@@training.body.photos.confirm-delete"
-                  >
-                    Apagar Foto
-                  </button>
-                  <button
-                    class="secondary ui-btn"
-                    type="button"
-                    (click)="confirmingId.set(null)"
-                    i18n="@@training.body.photos.cancel"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              } @else {
-                <div class="photo-actions">
-                  <button
-                    class="secondary ui-btn"
-                    type="button"
-                    (click)="confirmingId.set(photo.id)"
-                    [attr.aria-label]="deleteLabel(photo.takenOn)"
-                    i18n="@@training.body.photos.delete"
-                  >
-                    Apagar
-                  </button>
-                  <button
-                    class="secondary ui-btn"
-                    type="button"
-                    (click)="share(photo.id)"
-                    [attr.aria-label]="shareLabel(photo.takenOn)"
-                    i18n="@@training.body.photos.share"
-                  >
-                    Salvar
-                  </button>
-                </div>
-              }
             </article>
           }
         </div>
@@ -137,7 +108,7 @@ interface FullPhoto extends PhotoInfo {
           }
         </p>
       } @else {
-        <div class="empty">
+        <div class="empty ui-card calm">
           <span class="ui-tile lg"><app-body-glyph name="camera" /></span>
           <h3 i18n="@@training.body.photos.empty">Nenhuma Foto Ainda</h3>
         </div>
@@ -153,6 +124,68 @@ interface FullPhoto extends PhotoInfo {
           }
         </section>
       }
+      @if (options(); as photo) {
+        <app-training-sheet
+          #sheet
+          [heading]="photoAlt(photo.takenOn)"
+          (closed)="options.set(null); confirmingId.set(null)"
+        >
+          <ul class="photo-actions ui-group ui-plain">
+            <li>
+              <button
+                class="ui-row"
+                type="button"
+                (click)="share(photo.id); sheet.close()"
+                [attr.aria-label]="shareLabel(photo.takenOn)"
+              >
+                <span class="ui-row-text"
+                  ><span class="ui-row-title" i18n="@@training.body.photos.share"
+                    >Salvar</span
+                  ></span
+                >
+                <app-body-glyph name="share" />
+              </button>
+            </li>
+            @if (confirmingId() !== photo.id) {
+              <li>
+                <button
+                  class="ui-row delete"
+                  type="button"
+                  (click)="confirmingId.set(photo.id)"
+                  [attr.aria-label]="deleteLabel(photo.takenOn)"
+                >
+                  <span class="ui-row-text"
+                    ><span class="ui-row-title" i18n="@@training.body.photos.delete"
+                      >Apagar</span
+                    ></span
+                  >
+                  <app-training-glyph name="trash" />
+                </button>
+              </li>
+            }
+          </ul>
+          @if (confirmingId() === photo.id) {
+            <div class="confirm" role="group" [attr.aria-label]="deleteLabel(photo.takenOn)">
+              <button
+                class="danger ui-btn"
+                type="button"
+                (click)="remove(photo.id); sheet.close()"
+                i18n="@@training.body.photos.confirm-delete"
+              >
+                Apagar Foto
+              </button>
+              <button
+                class="secondary ui-btn"
+                type="button"
+                (click)="confirmingId.set(null)"
+                i18n="@@training.body.photos.cancel"
+              >
+                Cancelar
+              </button>
+            </div>
+          }
+        </app-training-sheet>
+      }
       @if (viewing(); as photo) {
         <app-training-sheet [heading]="photoAlt(photo.takenOn)" (closed)="viewing.set(null)">
           <img class="large" [src]="photo.src" [alt]="photoAlt(photo.takenOn)" />
@@ -160,7 +193,7 @@ interface FullPhoto extends PhotoInfo {
       }
     </section>
   `,
-  styleUrl: './photo-panel.css',
+  styleUrls: ['../shell/empty-card.css', './photo-panel.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyPhotoPanel {
@@ -172,6 +205,8 @@ export class BodyPhotoPanel {
   protected readonly usage = signal<PhotoUsage | null>(null);
   protected readonly selected = signal<readonly string[]>([]);
   protected readonly confirmingId = signal<string | null>(null);
+  /** A foto cujas opções (salvar e apagar) estão abertas. */
+  protected readonly options = signal<DisplayPhoto | null>(null);
   protected readonly viewing = signal<FullPhoto | null>(null);
   protected readonly error = signal('');
   protected readonly message = signal('');
@@ -255,7 +290,6 @@ export class BodyPhotoPanel {
 
   protected async remove(id: string): Promise<void> {
     await this.store.remove(id);
-    this.confirmingId.set(null);
     this.selected.set(this.selected().filter((value) => value !== id));
     this.comparison.set([]);
     await this.load();
@@ -286,6 +320,9 @@ export class BodyPhotoPanel {
   }
   protected viewLabel(date: string): string {
     return $localize`:@@training.body.photos.view:Ver foto de ${formatFullDate(date)}:date:`;
+  }
+  protected optionsLabel(date: string): string {
+    return $localize`:@@training.body.photos.options:Opções da foto de ${formatFullDate(date)}:date:`;
   }
   protected deleteLabel(date: string): string {
     return $localize`:@@training.body.photos.delete-label:Apagar foto de ${formatFullDate(date)}:date:`;

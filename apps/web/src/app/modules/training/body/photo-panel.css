@@ -6,7 +6,7 @@
   gap: var(--space-3);
 }
 h3,
-p {
+.usage {
   margin: 0;
 }
 .usage {
@@ -44,12 +44,6 @@ p {
     visibility: hidden;
   }
 }
-.empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-}
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -61,8 +55,6 @@ p {
   gap: var(--space-1);
   min-width: 0;
   padding: var(--space-2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-sm);
 }
 .image-button {
   display: block;
@@ -89,16 +81,42 @@ time {
   border-color: var(--a-accent);
   background: var(--a-accent-soft);
 }
-.photo-actions,
+.photo-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: var(--space-1);
+}
+.photo-more {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--a-ink2);
+}
+.photo-more:active {
+  background: var(--a-elev);
+}
+.photo-actions .ui-row:focus-visible {
+  outline-offset: -3px;
+}
+.photo-actions .delete {
+  color: var(--a-bad-ink);
+}
 .confirm {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
-.photo-actions .ui-btn,
 .confirm .ui-btn {
   flex: 1;
-  padding-inline: var(--space-1);
-  font-size: var(--fs-small);
+}
+.go {
+  min-height: 60px;
+  font-size: 1.125rem;
 }
 .comparison {
   /* Acima da barra de abas, que cobre o fim da tela. */

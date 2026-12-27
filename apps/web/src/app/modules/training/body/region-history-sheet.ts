@@ -18,12 +18,12 @@ import { formatCm, formatFullDate } from './body-text';
         <p class="empty" i18n="@@training.body.history.empty">Ainda não há medidas desta região.</p>
       } @else {
         <ol
-          class="rows"
+          class="rows ui-group"
           i18n-aria-label="@@training.body.history.list"
           aria-label="Medições da região"
         >
           @for (row of rows(); track row.id) {
-            <li class="row">
+            <li class="row ui-row">
               <span class="date">{{ date(row.measuredOn) }}</span>
               <span class="cells">
                 @for (cell of row.cells; track cell.field) {

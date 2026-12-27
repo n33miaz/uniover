@@ -16,31 +16,21 @@
   color: var(--a-bad-ink);
 }
 
-@supports not selector(:has(*)) {
-  .choice input:focus-visible {
-    outline: 2px solid var(--a-accent);
-    outline-offset: 2px;
-  }
-}
-
-/* Os cinco fatores numa linha só, sem um sozinho na segunda. */
-.factors {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-1);
-}
-
-.factors .choice {
-  justify-content: center;
-  gap: var(--space-1);
-  padding: 0;
-  font-size: var(--fs-small);
-}
-
 .failed p {
   margin: 0;
 }
 
 .failed {
   flex-direction: column;
+}
+
+/* Sem `:has` o contorno do foco vai na própria opção, que cobre o lado inteiro. */
+@supports not selector(:has(*)) {
+  .choice input:focus-visible {
+    appearance: none;
+    opacity: 1;
+    outline: 3px solid var(--a-accent);
+    outline-offset: 2px;
+    border-radius: inherit;
+  }
 }
