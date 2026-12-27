@@ -175,6 +175,28 @@ describe('SlideSwitch', () => {
     expect(host.picked).toEqual([1]);
   });
 
+  it('ends a press that leaves the track without a drag and accepts the next click', async () => {
+    const { host, track, button, point, dragging } = await render();
+    const leave = (pointerId: number) =>
+      track.dispatchEvent(new PointerEvent('pointerleave', { pointerId }));
+    point('pointerdown', 154);
+    leave(2);
+    point('pointermove', 254);
+    expect(dragging()).toBe(true);
+    point('pointercancel', 254);
+
+    // The mouse jumps out still pressed: its release never reaches the track.
+    point('pointerdown', 154);
+    leave(1);
+    point('pointermove', 354);
+    expect(dragging()).toBe(false);
+    point('pointerdown', 354);
+    point('pointerup', 354);
+    button.click();
+    expect(host.picked).toEqual([]);
+    expect(host.clicks).toBe(1);
+  });
+
   it('swallows only the click that comes with the drag', async () => {
     const { host, button, drag } = await render();
     vi.useFakeTimers();

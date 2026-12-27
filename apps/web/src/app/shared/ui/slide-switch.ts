@@ -20,6 +20,7 @@ const INSET = 4;
     '(pointermove)': 'move($event)',
     '(pointerup)': 'end($event)',
     '(pointercancel)': 'reset()',
+    '(pointerleave)': 'leave($event)',
   },
 })
 export class SlideSwitch {
@@ -72,6 +73,11 @@ export class SlideSwitch {
       setTimeout(() => (this.swallowClick = false));
     }
     this.reset();
+  }
+
+  /** O mouse que sai ainda apertado, sem arrasto, não avisa a trilha quando solta: o toque acaba aqui. */
+  protected leave(event: PointerEvent): void {
+    if (event.pointerId === this.pointer) this.reset();
   }
 
   protected reset(): void {

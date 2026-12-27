@@ -1,13 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  Directive,
-  ElementRef,
-  computed,
-  inject,
-  input,
-  output,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { SlideSwitch } from '../../../shared/ui/slide-switch';
 
 export interface Choice<T extends string = string> {
@@ -16,28 +7,12 @@ export interface Choice<T extends string = string> {
 }
 
 /**
- * O mouse que sai da trilha num salto só, ainda apertado, não avisa que soltou: sem isto o seletor segue à espera dele e engole o
- * próximo clique.
- */
-@Directive({
-  selector: '[appSlideSwitch]',
-  host: { '(pointerleave)': 'release()' },
-})
-export class SlideRelease {
-  private readonly track = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
-  protected release(): void {
-    this.track.dispatchEvent(new Event('pointercancel'));
-  }
-}
-
-/**
  * Escolha única de duas a quatro opções numa linha, sobre a pílula que desliza do app (`shared/ui/slide-switch`). Troca o que a
  * tela mostra; num formulário o seletor leva botões de opção de verdade (`choice.css`).
  */
 @Component({
   selector: 'app-choice-switch',
-  imports: [SlideRelease, SlideSwitch],
+  imports: [SlideSwitch],
   template: `
     <div
       role="group"

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
@@ -210,6 +212,61 @@ test('a forma de espera do Corpo tem a ordem e as alturas da tela', async ({ pag
     expect(Math.abs(height - waiting[index][1])).toBeLessThanOrEqual(2);
   }
 });
+
+for (const [path, variant, pairs] of [
+  [
+    '/treino/corpo',
+    'training-body',
+    [
+      ['.bs-body-tabs', '.tabs'],
+      ['.bs-weight-card', '.weight-card'],
+      ['.bs-weight-card .bs-cta', '.weight-card .go'],
+      ['.bs-body-signals', '.signals'],
+      ['.bs-map-panel', '.map'],
+    ],
+  ],
+  [
+    '/treino/alimentacao',
+    'training-food',
+    [
+      ['.bs-route-head', '.day-card'],
+      ['.bs-route-hero', '.total'],
+      ['.bs-route-art', '.total .go'],
+    ],
+  ],
+] as const) {
+  test(`o desenho de abertura de ${path} tem a ordem e as alturas da tela`, async ({
+    page,
+    context,
+  }) => {
+    const size = { width: 390, height: 664 };
+    await page.setViewportSize(size);
+    await startTraining(context, page);
+    await openTraining(page, path);
+    await expect(page.locator(pairs[0][1]).first()).toBeVisible();
+    await expect(page.locator('app-loading-frame')).toHaveCount(0);
+    await settle(page);
+
+    // Em outra aba: no WebKit, o about:blank desta herda a CSP do site, que recusa as folhas em linha do teste.
+    const drawing = await context.newPage();
+    const source = (file: string) => readFileSync(resolve(process.cwd(), 'src', file), 'utf8');
+    await drawing.setViewportSize(size);
+    await drawing.setContent(
+      source('index.html').replace('<script src="boot-skeleton.js" defer></script>', ''),
+    );
+    await drawing.addStyleTag({ content: source('styles.css') });
+    await drawing.addStyleTag({ content: source('boot-skeleton.css') });
+    await drawing.evaluate((name) => {
+      document.documentElement.setAttribute('data-boot', name);
+    }, variant);
+    for (const [bone, block] of pairs) {
+      const drawn = (await drawing.locator(`.bs-training ${bone}`).first().boundingBox())!;
+      const real = (await page.locator(block).first().boundingBox())!;
+      for (const side of ['x', 'y', 'width', 'height'] as const)
+        expect(Math.abs(drawn[side] - real[side]), `${block}: ${side}`).toBeLessThanOrEqual(4);
+    }
+  });
+}
 
 test('o que não cabe numa linha é uma linha que abre a folha, e o foco volta a ela', async ({
   page,
