@@ -15,11 +15,8 @@ from tests.test_unlock_client import Helper, _prove
 from uniover_agent.adapters import secure_desktop_client as bridge
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
-from uniover_agent.composition.connection import (
-    build_handler,
-    declarable_capabilities,
-    lane_detached_types,
-)
+from uniover_agent.composition.connection import build_handler, lane_detached_types
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate

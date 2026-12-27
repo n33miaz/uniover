@@ -11,7 +11,8 @@ import pytest
 from uniover_agent.adapters import wol
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.local_networks import LocalInterface
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES, build_remote_care
+from uniover_agent.composition.connection import build_remote_care
+from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.config import Settings
 from uniover_agent.core import Accepted, Command, EnvelopeFactory, EnvelopeGate, ResultStatus
 from uniover_agent.core.net_wake import (

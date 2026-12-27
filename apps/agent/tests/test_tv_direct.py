@@ -11,7 +11,7 @@ import pytest
 
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_input_thread import MainLoopCaller, PcInputThread
-from uniover_agent.composition.connection import declarable_capabilities
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.pc import build_pc
 from uniover_agent.config import Settings
 from uniover_agent.core import (

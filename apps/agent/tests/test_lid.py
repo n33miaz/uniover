@@ -12,7 +12,7 @@ import pytest
 from uniover_agent.adapters import pc_windows
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_windows import WindowsPcLid
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES
+from uniover_agent.composition.connection_capabilities import API_LISTED_CAPABILITIES
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus

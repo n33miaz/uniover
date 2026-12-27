@@ -9,7 +9,10 @@ import pytest
 from uniover_agent.adapters.fakes import FakeClock, FakeTvAdb, FakeTvRemote
 from uniover_agent.adapters.tv_adb import AdbTv
 from uniover_agent.adapters.tv_adb_parsing import SETTINGS_ACTIONS
-from uniover_agent.composition.connection import API_LISTED_CAPABILITIES, declarable_capabilities
+from uniover_agent.composition.connection_capabilities import (
+    API_LISTED_CAPABILITIES,
+    declarable_capabilities,
+)
 from uniover_agent.core import (
     SETTINGS_OPEN_CAPABILITY,
     Command,

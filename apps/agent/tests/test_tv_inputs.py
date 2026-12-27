@@ -14,7 +14,7 @@ from uniover_agent.adapters.fakes import FakeClock, FakeTransport, FakeTvAdb, Fa
 from uniover_agent.adapters.tv_adb import AdbTv
 from uniover_agent.adapters.tv_adb_inputs import INPUTS_COMMAND, parse_inputs
 from uniover_agent.adapters.tv_roku import RokuDriver
-from uniover_agent.composition.connection import declarable_capabilities
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.tv import build_tv
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, ResultStatus

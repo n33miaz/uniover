@@ -19,7 +19,7 @@ from uniover_agent.adapters.adb_authorization import (
     VERIFIED,
 )
 from uniover_agent.adapters.fakes import FakeTvAdb
-from uniover_agent.composition.connection import declarable_capabilities
+from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.core import Command, ResultStatus, tv_adb_rebind_handler
 from uniover_agent.ports import (
     AdbDeviceChanged,
