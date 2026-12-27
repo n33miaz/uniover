@@ -18,6 +18,12 @@ import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { AccountScope } from '../../../../core/session/account-scope';
 import { TRAINING_DB } from '../training-db';
 import { CURSOR_REWIND_MS, rewindCursor } from './cursor';
+import {
+  FIRST_PULL_BOOT_MAX_MS,
+  FIRST_PULL_WAIT_MS,
+  FIRST_PULL_WRITE_STALL_MS,
+  FirstPullWait,
+} from './first-pull-wait';
 import { PullApi, PullTimeoutError } from './pull-api';
 import {
   DEFAULT_PULL_PAGE_SIZE,
@@ -27,35 +33,14 @@ import {
 } from './resource-sync';
 import { requeueUnsent } from './unsent-writes';
 
+export { FIRST_PULL_BOOT_MAX_MS, FIRST_PULL_WAIT_MS, FIRST_PULL_WRITE_STALL_MS };
+
 /**
  * Por que o último puxar falhou, sem texto: a tela escolhe a mensagem ("usando o que está no aparelho desde
  * HH:MM"). `network`: sem resposta · `server`: 5xx, 408 ou 429 (servidor acordando ou ocupado) · `unexpected`:
  * qualquer outra coisa.
  */
 export type TrainingSyncError = 'network' | 'server' | 'unexpected';
-
-/**
- * Quanto quem espera a primeira passada do servidor (Hoje, Rotinas, Progresso, Corpo...) espera no máximo **sem notícia da
- * rede**: o prazo corre da hora em que a passada pode começar (banco lido, fila hidratada, com rede) e volta a zero a cada
- * resposta recebida; passado o prazo em silêncio, o que o banco local tem vale, mesmo com a requisição pendurada (portal
- * cativo, TCP sem resposta). Enquanto o aparelho grava o que chegou (a escrita local) o prazo de silêncio não corre: uma
- * gravação lenta não é silêncio da rede (o que a limita é `FIRST_PULL_WRITE_STALL_MS`). Não há teto no tempo total: uma
- * passada lenta mas viva nunca é cortada. É o único lugar deste número.
- */
-export const FIRST_PULL_WAIT_MS = new InjectionToken<number>('FIRST_PULL_WAIT_MS', {
-  providedIn: 'root',
-  factory: () => 8_000,
-});
-
-/**
- * Quanto a gravação local pode ficar **sem andar** antes de a espera acabar: o prazo de silêncio não corre enquanto o
- * aparelho grava o que chegou, mas um banco pendurado numa gravação não pode deixar o esqueleto para sempre. Conta da
- * última prova de vida (página gravada, cursor guardado), então uma passada lenta que segue gravando nunca o atinge.
- */
-export const FIRST_PULL_WRITE_STALL_MS = new InjectionToken<number>('FIRST_PULL_WRITE_STALL_MS', {
-  providedIn: 'root',
-  factory: () => 45_000,
-});
 
 /**
  * Quanto um pedido de página ao servidor pode ficar sem resposta antes de ser abandonado (e cancelado): portal cativo ou TCP
@@ -66,16 +51,6 @@ export const FIRST_PULL_WRITE_STALL_MS = new InjectionToken<number>('FIRST_PULL_
 export const PULL_REQUEST_TIMEOUT_MS = new InjectionToken<number>('PULL_REQUEST_TIMEOUT_MS', {
   providedIn: 'root',
   factory: () => 20_000,
-});
-
-/**
- * Teto de segurança, contado da criação do puxador: vale quando a passada nem chega a poder começar (o banco ou a fila
- * pendurados na hidratação). É maior que `FIRST_PULL_WAIT_MS` de propósito: uma hidratação lenta não gasta o prazo da
- * passada, mas também não deixa o esqueleto durar para sempre.
- */
-export const FIRST_PULL_BOOT_MAX_MS = new InjectionToken<number>('FIRST_PULL_BOOT_MAX_MS', {
-  providedIn: 'root',
-  factory: () => 30_000,
 });
 
 function classify(error: unknown): TrainingSyncError {
@@ -118,9 +93,12 @@ export class TrainingSync {
   private readonly _pulling = signal(false);
   private readonly _lastPullAt = signal<number | null>(null);
   private readonly _error = signal<TrainingSyncError | null>(null);
-  private readonly _firstPassSettled = signal(false);
-  private readonly _firstPullWaitExpired = signal(false);
   private readonly _pulledResources = signal<ReadonlySet<string>>(new Set());
+  private readonly firstPullWait = new FirstPullWait(
+    inject(FIRST_PULL_WAIT_MS),
+    inject(FIRST_PULL_WRITE_STALL_MS),
+    inject(FIRST_PULL_BOOT_MAX_MS),
+  );
 
   /** Há um puxar em andamento. */
   readonly pulling = this._pulling.asReadonly();
@@ -133,13 +111,13 @@ export class TrainingSync {
    * pendente, conta sem dono, nada a puxar). Quem espera "o primeiro puxar" para não mostrar um vazio falso para de
    * esperar aqui, em vez de ficar num esqueleto que nunca acaba; o banco local passa a valer.
    */
-  readonly firstPassSettled = this._firstPassSettled.asReadonly();
+  readonly firstPassSettled = this.firstPullWait.settled;
   /**
    * O prazo da espera acabou sem a primeira passada decidir (ver `FIRST_PULL_WAIT_MS`): quem espera deixa de esperar.
    * O prazo corre da hora em que a passada pode começar, não da criação: hidratação lenta não o consome; se nem assim ela
    * começa, vale o teto `FIRST_PULL_BOOT_MAX_MS`.
    */
-  readonly firstPullWaitExpired = this._firstPullWaitExpired.asReadonly();
+  readonly firstPullWaitExpired = this.firstPullWait.expired;
   private readonly _lastPullKnown = signal(false);
   /**
    * O instante do último puxar já foi lido do banco (mesmo que seja "nunca"). Antes disso `lastPullAt` vale `null` para
@@ -152,21 +130,13 @@ export class TrainingSync {
   private running: Promise<void> | null = null;
   private requested = false;
   private seenSyncAt: number | null = null;
-  private readonly waitMs = inject(FIRST_PULL_WAIT_MS);
-  private readonly stallMs = inject(FIRST_PULL_WRITE_STALL_MS);
   private readonly requestMs = inject(PULL_REQUEST_TIMEOUT_MS);
-  private waitTimer: ReturnType<typeof setTimeout> | null = null;
-  private waitArmed = false;
   private priority: readonly string[] = [];
   private readonly retry = new AutoRetry(this.resumeGrace, () => void this.request());
 
   constructor() {
-    this.waitTimer = setTimeout(
-      () => this._firstPullWaitExpired.set(true),
-      inject(FIRST_PULL_BOOT_MAX_MS),
-    );
     inject(DestroyRef).onDestroy(() => {
-      this.clearWaitTimer();
+      this.firstPullWait.clearTimer();
       this.retry.close();
     });
     const win = this.doc.defaultView;
@@ -263,54 +233,6 @@ export class TrainingSync {
     return oldest;
   }
 
-  private clearWaitTimer(): void {
-    if (this.waitTimer !== null) clearTimeout(this.waitTimer);
-    this.waitTimer = null;
-  }
-
-  /** A primeira passada decidiu: nenhum prazo da espera é mais necessário. */
-  private settle(): void {
-    this._firstPassSettled.set(true);
-    this.clearWaitTimer();
-  }
-
-  private expireWait(): void {
-    this._firstPullWaitExpired.set(true);
-    this.clearWaitTimer();
-  }
-
-  /**
-   * Troca o teto de partida pelo prazo da passada, uma vez, quando ela pode de fato começar (rede, banco e fila prontos): o
-   * prazo de silêncio (`FIRST_PULL_WAIT_MS`, renovado a cada prova de vida). Não há teto no tempo total.
-   */
-  private armWaitDeadline(): void {
-    if (this.waitArmed || this._firstPassSettled()) return;
-    this.waitArmed = true;
-    this.clearWaitTimer();
-    this.waitTimer = setTimeout(() => this.expireWait(), this.waitMs);
-  }
-
-  /**
-   * Vai esperar a rede (um pedido ao servidor): o prazo de silêncio começa de novo. Não faz nada antes de a passada poder
-   * começar nem depois de ela decidir ou de o prazo acabar.
-   */
-  private awaitNetwork(): void {
-    if (!this.waitArmed || this._firstPassSettled() || this._firstPullWaitExpired()) return;
-    this.clearWaitTimer();
-    this.waitTimer = setTimeout(() => this.expireWait(), this.waitMs);
-  }
-
-  /**
-   * A rede respondeu e o resto é trabalho do aparelho (gravar a página no banco): o prazo de silêncio da rede para, e a
-   * gravação ganha o seu, bem mais largo (`FIRST_PULL_WRITE_STALL_MS`), que volta a zero a cada passo que andou. Uma
-   * gravação lenta (o catálogo, num aparelho lento) não é rede muda e nunca é cortada enquanto avança; só um banco parado.
-   */
-  private workLocally(): void {
-    if (!this.waitArmed || this._firstPassSettled() || this._firstPullWaitExpired()) return;
-    this.clearWaitTimer();
-    this.waitTimer = setTimeout(() => this.expireWait(), this.stallMs);
-  }
-
   /**
    * Um pedido de página com prazo de silêncio: se o servidor não responde em `PULL_REQUEST_TIMEOUT_MS` (portal cativo, TCP
    * sem resposta), o pedido é cancelado e abandonado, a passada falha como erro de rede e `pulling()` desliga. A corrida
@@ -364,21 +286,21 @@ export class TrainingSync {
     // Sem rede não há o que tentar (o evento `online` volta aqui) e isso não é erro. Com envio pendente, a fila
     // sobe primeiro; o fim do envio chama de novo.
     if (this.resources.length === 0) {
-      this.settle();
+      this.firstPullWait.settle();
       return;
     }
     if (!this.connectivity.online()) return;
     // A partir daqui a passada pode começar: só agora o prazo da espera corre.
-    this.armWaitDeadline();
+    this.firstPullWait.armDeadline();
     if (this.queue.pendingCount() > 0) {
-      this.settle();
+      this.firstPullWait.settle();
       return;
     }
     // Só com a sessão da conta dona deste banco: o token de outra conta traria os dados dela para cá.
     const accountId = this.queue.accountId;
     if (accountId === null || !this.account.isSessionOf(accountId)) {
       // Sem a resposta do `/me` a passada ainda vai acontecer; com ela e sem ser a dona, nunca vai.
-      if (this.account.sessionAccount() !== null) this.settle();
+      if (this.account.sessionAccount() !== null) this.firstPullWait.settle();
       return;
     }
 
@@ -399,7 +321,7 @@ export class TrainingSync {
       const held = this.retry.failed(kind === 'network' ? networkProblem() : error);
       if (!held) this._error.set(kind);
     } finally {
-      this.settle();
+      this.firstPullWait.settle();
       this._pulling.set(false);
     }
   }
@@ -423,14 +345,14 @@ export class TrainingSync {
     let after = stored === null ? null : rewindCursor(stored, CURSOR_REWIND_MS);
 
     for (;;) {
-      this.awaitNetwork();
+      this.firstPullWait.awaitNetwork();
       const page = await this.fetchWithTimeout(resource, after, limit, accountId);
-      this.workLocally();
+      this.firstPullWait.workLocally();
 
       // Página vazia devolve o cursor que recebeu (recuado): guardá-lo faria o cursor andar para trás a cada puxar.
       if (page.items.length > 0) {
         await resource.merge(page.items);
-        this.workLocally();
+        this.firstPullWait.workLocally();
         if (page.nextCursor !== null) {
           stored = page.nextCursor;
           // Guardado a cada página: um puxar interrompido continua de onde parou.
@@ -439,7 +361,7 @@ export class TrainingSync {
             cursor: stored,
             lastPullAt: previous?.lastPullAt ?? null,
           });
-          this.workLocally();
+          this.firstPullWait.workLocally();
         }
       }
 
@@ -450,7 +372,7 @@ export class TrainingSync {
     }
 
     await this.db.syncState.put({ resource: name, cursor: stored, lastPullAt: this.runtime.now() });
-    this.workLocally();
+    this.firstPullWait.workLocally();
     this._pulledResources.update((pulled) => new Set(pulled).add(name));
   }
 }
