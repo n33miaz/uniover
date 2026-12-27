@@ -1,3 +1,4 @@
+import { safeNextUrl } from '../auth/next-url';
 import { differsOnlyInFragment } from './pwa-update-helpers';
 import { HELD_NAVIGATION_RESUME_MS } from './pwa-update-options';
 import { withScopeSlash } from './scope-location.strategy';
@@ -11,12 +12,12 @@ export interface HeldDestination {
 /** Como a recarga chega ao destino. `replace`: o endereço que entra no histórico antes de recarregar. */
 export type ReloadPlan = { how: 'reload'; replace?: string } | { how: 'assign'; url: string };
 
-/** O destino a guardar de uma navegação que falhou. Só caminhos do próprio app: nada de `//host` nem de esquema. */
+/** O destino a guardar de uma navegação que falhou: só o endereço do app que também serve de retorno depois de entrar. */
 export function holdDestination(
   target: string | undefined,
   now: number,
 ): HeldDestination | undefined {
-  if (!target?.startsWith('/') || target.startsWith('//')) return undefined;
+  if (!target || safeNextUrl(target, window.origin) === null) return undefined;
   return { url: withScopeSlash(target), at: now };
 }
 

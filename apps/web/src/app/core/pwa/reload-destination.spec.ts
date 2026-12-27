@@ -8,7 +8,24 @@ describe('holdDestination', () => {
     expect(holdDestination('/tv', NOW)).toEqual({ url: '/tv/', at: NOW });
   });
 
-  it.each([undefined, '', 'tv', '//host/tv', 'https://host/tv'])('ignores %s', (target) => {
+  it('keeps the query and the fragment of an app path', () => {
+    expect(holdDestination('/ajustes?aba=conta#senha', NOW)).toEqual({
+      url: '/ajustes?aba=conta#senha',
+      at: NOW,
+    });
+  });
+
+  it.each([
+    undefined,
+    '',
+    'tv',
+    '//host/tv',
+    'https://host/tv',
+    '/\\host/tv',
+    '/\t/host/tv',
+    '/\n/host/tv',
+    '/entrar',
+  ])('ignores %j', (target) => {
     expect(holdDestination(target, NOW)).toBeUndefined();
   });
 });
