@@ -325,21 +325,6 @@ internal sealed partial class ManageTvsHandler(
         await db.TvShareLinks.Where(link => link.TvId == id).ExecuteDeleteAsync(cancellationToken);
     }
 
-    /// <summary>As últimas limpezas desta TV, da mais nova para a mais antiga; <c>null</c> se a TV não existe.</summary>
-    public async Task<TvCleanupReportsResponse?> CleanupReportsAsync(Guid id, CancellationToken cancellationToken)
-    {
-        if (!await db.Tvs.AnyAsync(t => t.Id == id, cancellationToken))
-        {
-            return null;
-        }
-
-        var rows = await db.CleanupReports.AsNoTracking().Where(r => r.TvId == id)
-            .OrderByDescending(r => r.StartedAt).Take(_cleanupReportsShown).ToListAsync(cancellationToken);
-        return new TvCleanupReportsResponse([.. rows.Select(r => new TvCleanupReportItem(
-            r.Kind, r.Trigger, r.StartedAt, r.DurationMs, r.MemoryBeforeMb, r.MemoryAfterMb, r.ClosedApps,
-            PackagesOf(r.AppsClosed), r.BackgroundProcesses, r.SessionOpenMs, r.Result, r.Reason))]);
-    }
-
     /// <summary>
     /// Só o <c>true</c> é recusado, e só quando o agente já se apresentou sem a capacidade. Agente que nunca se conectou desde
     /// que a API subiu não é conhecido: a preferência fica guardada e só chega a quem a anunciar.
@@ -356,37 +341,7 @@ internal sealed partial class ManageTvsHandler(
         request.FocusPackages is not null && info is not null
         && !info.Capabilities.Contains(Cleanup.CleanupSettingsPublisher.FocusCatalogCapability, StringComparer.Ordinal);
 
-    public async Task<TvFocusCatalogResponse?> FocusCatalogAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var tv = await db.Tvs.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
-        return tv is null ? null : new TvFocusCatalogResponse(tv.FocusCatalog(), ConfiguredTv.DefaultFocusPackages, tv.FocusPackages is not null);
-    }
-
-    public async Task<TvAppsResponse?> AppsAsync(Guid id, CancellationToken cancellationToken)
-    {
-        if (!await db.Tvs.AnyAsync(t => t.Id == id, cancellationToken)) return null;
-        var apps = await db.Shortcuts.AsNoTracking().Where(s => s.TvId == id && s.Installed)
-            .OrderBy(s => s.CustomLabel ?? s.TvLabel ?? s.Package)
-            .Select(s => new TvAppOption(s.Package, s.CustomLabel ?? s.TvLabel ?? s.Package)).ToListAsync(cancellationToken);
-        // A lista de bloqueio é a mesma que SetLightSettings aplica: o que não pode ser restringido nem é oferecido.
-        return new TvAppsResponse([.. apps.Where(a => ConfiguredTv.CanRestrictInBackground(a.Package))]);
-    }
-
     internal const string ConfirmationMissing = "confirmation";
-
-    private const int _cleanupReportsShown = 10;
-
-    private static string[] PackagesOf(string json)
-    {
-        try
-        {
-            return System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [];
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return [];
-        }
-    }
 
     /// <summary>Publica na outbox (sem salvar: o commit é o da mudança) que pessoas perderam a TV deste computador no canal direto.</summary>
     private async Task PublishAccessRemovedAsync(string? agentSlug, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken)
