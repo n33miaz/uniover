@@ -24,7 +24,7 @@ from typing import Final
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import HandleCommand
-from uniover_agent.core.pc.absolute import ABS_POINTER_TYPE, DIRECT_ONLY_TYPES, TAP_TYPE
+from uniover_agent.core.pc.absolute import DIRECT_ONLY_TYPES, TAP_TYPE
 from uniover_agent.core.pc.devices import (
     DEVICE_DENIED,
     DEVICE_PENDING,
@@ -33,7 +33,8 @@ from uniover_agent.core.pc.devices import (
     DeviceDecision,
 )
 from uniover_agent.core.pc.files.messages import FILES_PREFIX
-from uniover_agent.core.pc.handlers import POINTER_TYPE, merge_pointer_commands
+from uniover_agent.core.pc.handlers import POINTER_TYPE
+from uniover_agent.core.pc.lane_backlog import PointerBacklog
 from uniover_agent.core.pc.lid import PC_LID_TYPE
 from uniover_agent.core.pc.pointer_order import PointerSequence
 from uniover_agent.ports import Sender, TransportError
@@ -62,9 +63,6 @@ LATE_POINTER_WARNING: Final = 20
 # pode acumular tarefas sem fim: acima disto o resultado mais antigo é abandonado (a API o dá como
 # sem resposta pelo prazo dela).
 MAX_PENDING_RESULTS: Final = 64
-# Movimentos atrasados somados num só que merecem uma linha de registro (uma parada curta do
-# laço soma dois ou três; quarenta é uma parada séria).
-COALESCE_WARNING: Final = 20
 
 
 def is_release(command: Command) -> bool:
@@ -144,9 +142,6 @@ class PcLane:
         # O canal direto tem um par autenticado em uso (então o que o PC segura é dele, e uma queda
         # da conexão com a API não o solta).
         self._direct_active = direct_active or (lambda: False)
-        # O movimento já velho demais para valer (o handler o descarta) não entra na soma. Sem este
-        # predicado a faixa não soma movimentos vizinhos ao executar (só quando a fila enche).
-        self._pointer_stale = pointer_stale
         self._spread = spread
         # A aprovação de aparelho novo: todo comando passa por ela; sem `deviceId` só passa com uma
         # API que, confirmadamente, não a oferece (ver `DeviceApprovals.check`).
@@ -167,7 +162,6 @@ class PcLane:
         self._queue: deque[tuple[Command, float]] = deque()
         self._wakeup = asyncio.Event()
         self._consumer: asyncio.Task[None] | None = None
-        self._overflowing = False
         # Movimentos numerados chegam em pedidos paralelos; a ordem só alimenta o diagnóstico.
         self._pointer_order = PointerSequence()
         self._late_pointers = 0
@@ -180,6 +174,14 @@ class PcLane:
         # Os ids de TODO comando do canal direto ainda na fila (inclusive o movimento, que não tem
         # quem espere resposta): o que sai da fila quando o canal fecha, e que nunca vai à API.
         self._direct_ids: set[str] = set()
+        # Soma ou descarta o ponteiro atrasado, nesta mesma fila e nestes mesmos ids.
+        self._backlog = PointerBacklog(
+            self._queue,
+            self._direct_ids,
+            silent_types=self._silent_types,
+            pointer_stale=pointer_stale,
+            limit=MAX_PENDING_PC,
+        )
 
     # ---- entrada ------------------------------------------------------------------------------
 
@@ -428,7 +430,7 @@ class PcLane:
         if self._on_release_queued is not None and is_release(command):
             self._on_release_queued()
         if len(self._queue) > MAX_PENDING_PC:
-            self._shrink()
+            self._backlog.shrink()
         self._ensure_consumer()
         self._wakeup.set()
 
@@ -438,107 +440,17 @@ class PcLane:
             self._tasks.add(self._consumer)
             self._consumer.add_done_callback(self._tasks.discard)
 
-    def _shrink(self) -> None:
-        """Tira uma vaga da fila: soma o par de movimentos vizinhos mais novo que se possa somar.
-
-        Só vizinhos: entre dois movimentos não há clique, tecla nem texto, então somar não muda o
-        que acontece antes de nenhum deles. Se nenhum par se soma, descarta o movimento mais
-        antigo; se nem movimento há (a fila só tem comandos com resposta), passa do teto por
-        esta vez.
-        """
-        queue = self._queue
-        silent = self._silent_types
-        for index in range(len(queue) - 2, -1, -1):
-            (older, older_at), (newer, _) = queue[index], queue[index + 1]
-            if older.type == ABS_POINTER_TYPE == newer.type:
-                # Posição absoluta: a mais nova vale pelas duas (nada fica entre elas).
-                del queue[index]
-                self._direct_ids.discard(older.id)
-                self._warn_overflow("somando")
-                return
-            if older.type == POINTER_TYPE == newer.type and older.type in silent:
-                merged = merge_pointer_commands(older, newer)
-                if merged is not None:
-                    # O movimento somado conta desde o mais antigo (é o que esperou mais).
-                    queue[index + 1] = (merged, older_at)
-                    del queue[index]
-                    self._direct_ids.discard(older.id)
-                    self._warn_overflow("somando")
-                    return
-        for index, (queued, _) in enumerate(queue):
-            if queued.type in silent:
-                del queue[index]
-                self._direct_ids.discard(queued.id)
-                self._warn_overflow("descartando")
-                return
-
-    def _warn_overflow(self, action: str) -> None:
-        if not self._overflowing:
-            self._overflowing = True
-            _log.warning(
-                "faixa do PC cheia (%d comandos esperando): %s movimentos do mouse",
-                MAX_PENDING_PC,
-                action,
-            )
-
     async def _consume(self) -> None:
         # Um único consumidor: a ordem da faixa não depende de tarefas encadeadas, e cancelar este
         # (queda da conexão, encerramento) interrompe tudo de uma vez.
         while True:
             while not self._queue:
-                self._overflowing = False
+                self._backlog.emptied()
                 self._wakeup.clear()
                 await self._wakeup.wait()
             command, queued_at = self._queue.popleft()
-            command = self._coalesce(command)
+            command = self._backlog.coalesce(command)
             await self._execute(command, queued_at)
-
-    def _coalesce(self, first: Command) -> Command:
-        """Soma ao movimento que vai sair os movimentos vizinhos que já esperam atrás dele.
-
-        Depois de uma parada (a fila encheu enquanto o laço do agente ou a rede engasgou), o
-        deslocamento atrasado não se perde nem sai em mil passinhos: vira um só, o mesmo caminho
-        (o movimento é relativo). Só o que ainda vale entra na soma (o que passou do prazo o
-        handler descarta, calado), só vizinhos do mesmo tipo e da mesma origem (nunca atravessa
-        um clique ou tecla) e o resultado leva o `id` e o `ts` do mais novo.
-        """
-        if first.type == ABS_POINTER_TYPE:
-            return self._newest_position(first)
-        stale = self._pointer_stale
-        if stale is None or first.type != POINTER_TYPE or stale(first):
-            return first
-        merged, count = first, 1
-        from_direct = first.id in self._direct_ids
-        while self._queue:
-            candidate, _ = self._queue[0]
-            if (
-                candidate.type != POINTER_TYPE
-                or (candidate.id in self._direct_ids) != from_direct
-                or stale(candidate)
-            ):
-                break
-            combined = merge_pointer_commands(merged, candidate)
-            if combined is None:
-                break
-            self._queue.popleft()
-            self._direct_ids.discard(merged.id)
-            merged, count = combined, count + 1
-        if count >= COALESCE_WARNING:
-            _log.info("faixa do PC: %d movimentos atrasados somados num só", count)
-        return merged
-
-    def _newest_position(self, first: Command) -> Command:
-        """Das posições absolutas vizinhas que já esperam, só a mais nova sai: o ponteiro vai ao
-        último ponto do dedo de uma vez (nunca atravessa um toque, que leva o ponto dele)."""
-        newest = first
-        while self._queue:
-            candidate, _ = self._queue[0]
-            if candidate.type != ABS_POINTER_TYPE:
-                break
-            self._queue.popleft()
-            self._direct_ids.discard(newest.id)
-            newest = candidate
-        return newest
 
     async def _execute(self, command: Command, queued_at: float) -> None:
         """Executa um comando da faixa e responde SEM prender a faixa: o envio do resultado (rede)
