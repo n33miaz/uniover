@@ -68,6 +68,32 @@ describe('RestCard', () => {
     expect(button('Fechar')).toBeDefined();
   });
 
+  it('empties the ring with the time, from the goal of the rest', () => {
+    const { fixture, el, timer } = restCard({ remaining: 120_000, goalS: 120 });
+    const left = () =>
+      Number(el.querySelector<HTMLElement>('.ring')!.style.getPropertyValue('--left'));
+    expect(left()).toBe(1);
+    timer.remaining.set(30_000);
+    fixture.detectChanges();
+    expect(left()).toBe(0.25);
+    timer.remaining.set(0);
+    fixture.detectChanges();
+    expect(left()).toBe(0);
+  });
+
+  it('comes back from a reload with the ring as empty as it was, and grows with the added time', () => {
+    const { fixture, el, timer } = restCard({ remaining: 60_000, goalS: 120 });
+    const left = () =>
+      Number(el.querySelector<HTMLElement>('.ring')!.style.getPropertyValue('--left'));
+    expect(left()).toBe(0.5);
+    timer.remaining.set(150_000);
+    fixture.detectChanges();
+    expect(left()).toBe(1);
+    timer.remaining.set(75_000);
+    fixture.detectChanges();
+    expect(left()).toBe(0.5);
+  });
+
   it('says whether the device vibrates at the end', () => {
     const { fixture, text } = restCard();
     expect(text('.note')).toBe('Sem vibração: olhe a tela.');

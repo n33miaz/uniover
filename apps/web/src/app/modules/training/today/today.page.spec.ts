@@ -898,21 +898,17 @@ describe('TodayPage', () => {
       }
     });
 
-    it('puts the keep-screen-on switch on the workout screen, and disables it with the reason when the browser cannot', async () => {
+    it('keeps the screen switch one touch away, in the workout options, and disables it with the reason when the browser cannot', async () => {
       const { el, fixture } = await started();
       await eventually(fixture, () => expect(text(el)).toContain('Última Vez e Sugestão'));
+      expect(el.querySelector('input[role="switch"]:not(.warm input)')).toBeNull();
 
-      const toggle = el.querySelector<HTMLInputElement>('.tools input[role="switch"]')!;
-      expect(toggle.checked).toBe(false);
-      expect(toggle.disabled).toBe(true);
-      expect(toggle.getAttribute('aria-label')).toBe(
-        'Manter a Tela Acesa (indisponível neste navegador)',
-      );
-
-      // O menu do treino não repete o interruptor.
       openHeaderMenu('live-menu');
       await eventually(fixture, () => expect(button(el, 'Cancelar Treino')).toBeDefined());
-      expect(el.querySelector('dialog input[role="switch"]')).toBeNull();
+      const toggle = el.querySelector<HTMLInputElement>('dialog input[role="switch"]')!;
+      expect(toggle.checked).toBe(false);
+      expect(toggle.disabled).toBe(true);
+      expect(text(toggle.closest('label')!)).toContain('Este navegador não permite.');
     });
 
     it('says how many sets still wait to be sent, and reads "rest is over" in a polite region', async () => {

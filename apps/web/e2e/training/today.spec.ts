@@ -431,9 +431,11 @@ test.describe('treino ao vivo', () => {
     await expect(page.locator('.rest')).toBeVisible();
     await page.clock.fastForward(125_000);
     await expect(page.getByRole('heading', { name: 'Descanso terminou' })).toBeVisible();
-    // O pulso é do ::after do cartão: anima só opacity e transform, sem repintar a sombra.
+    // O pulso é do ::after do anel: anima só opacity e transform, sem repintar a sombra.
     const animation = () =>
-      page.locator('.rest').evaluate((node) => getComputedStyle(node, '::after').animationName);
+      page
+        .locator('.rest .ring')
+        .evaluate((node) => getComputedStyle(node, '::after').animationName);
     await expect.poll(animation).toBe('none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect.poll(animation).not.toBe('none');
@@ -524,14 +526,13 @@ test.describe('treino ao vivo', () => {
     await expect(page.getByText('Fechou o topo da faixa')).toBeHidden();
     await page.getByRole('button', { name: 'Por que esta sugestão?' }).click();
     await expect(page.getByText('Fechou o topo da faixa')).toBeVisible();
-    // O esforço (RPE) é opcional e nasce recolhido; a tela acesa nasce desligada.
+    // O esforço (RPE) é opcional e nasce recolhido.
     await expect(page.getByRole('button', { name: '8', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /Esforço \(RPE\)/ }).click();
     await expect(page.getByRole('button', { name: '8', exact: true })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    await expect(page.getByRole('switch', { name: 'Manter a Tela Acesa' })).not.toBeChecked();
   });
 
   test('o histórico que chega do servidor depois de iniciar entra no cartão que ainda ninguém mexeu', async ({
@@ -686,13 +687,12 @@ test.describe('treino ao vivo', () => {
 
     // Iniciar o treino NÃO pede a tela acesa.
     expect((await deviceLog(page)).wakeRequests).toBe(0);
-    // O interruptor está no topo da tela do treino, e o menu não o repete.
-    const toggle = page.getByRole('switch', { name: 'Manter a Tela Acesa' });
-    await expect(toggle).not.toBeChecked();
+    // O interruptor fica a um toque: é a primeira linha das opções do treino.
     await openSessionMenu(page);
-    const dialog = page.getByRole('dialog', { name: 'Opções do Treino' });
-    await expect(dialog.getByRole('switch')).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
+    const toggle = page
+      .getByRole('dialog', { name: 'Opções do Treino' })
+      .getByRole('switch', { name: /^Manter a Tela Acesa/ });
+    await expect(toggle).not.toBeChecked();
 
     await toggle.check();
     await expect(toggle).toBeChecked();
@@ -716,7 +716,7 @@ test.describe('treino ao vivo', () => {
     await expect.poll(async () => (await deviceLog(page)).wakeActive).toBe(0);
   });
 
-  test('sem suporte à tela acesa, o interruptor do topo fica desabilitado e o nome diz por quê', async ({
+  test('sem suporte à tela acesa, o interruptor das opções fica desabilitado e a linha diz por quê', async ({
     page,
     context,
   }) => {
@@ -724,8 +724,9 @@ test.describe('treino ao vivo', () => {
     await openToday(page);
     await beginWorkout(page);
 
+    await openSessionMenu(page);
     await expect(
-      page.getByRole('switch', { name: 'Manter a Tela Acesa (indisponível neste navegador)' }),
+      page.getByRole('switch', { name: /Manter a Tela Acesa.*Este navegador não permite\./ }),
     ).toBeDisabled();
   });
 

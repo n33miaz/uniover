@@ -222,7 +222,7 @@ export class LiveSetFields {
           }
         </div>
       } @else if (!collapsible()) {
-        <button type="button" class="note-open" (click)="openNote()">
+        <button type="button" class="note-open ui-btn" (click)="openNote()">
           <app-training-glyph name="pencil" />
           <span i18n="@@training.live.note-open">Anotação</span>
         </button>

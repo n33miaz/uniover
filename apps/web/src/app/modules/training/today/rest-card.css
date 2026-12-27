@@ -3,77 +3,81 @@
 }
 
 .rest {
-  align-items: center;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  text-align: center;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface);
+}
+
+/*
+ * O irmão do anel direcional da TV: a borda de 5 px em `--a-ring-rim` em volta do disco. Aqui a borda é o tempo: ela se apaga,
+ * no sentido do relógio, até sobrar só o trilho. O tamanho segue a altura da tela, para os atalhos caberem sem rolar.
+ */
+.ring {
+  --size: clamp(176px, calc(100svh - 30.75rem), 260px);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--a-line);
   box-shadow: var(--shadow-1);
 }
 
-.readout {
+.ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--a-ring-rim);
+  mask-image: conic-gradient(transparent calc((1 - var(--left, 1)) * 360deg), var(--a-ink) 0);
+}
+
+.disk {
+  position: absolute;
+  inset: 5px;
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  text-align: start;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 var(--space-3);
+  border-radius: 50%;
+  background: var(--a-surface);
+  text-align: center;
+}
+
+.title,
+.goal,
+.note,
+.clock {
+  margin: 0;
 }
 
 .title {
-  margin: 0;
   color: var(--a-ink2);
   font-size: var(--fs-small);
   font-weight: 700;
 }
 
 .clock {
-  margin: 0;
-  font-size: clamp(2.25rem, 11vw, 3rem);
+  font-size: clamp(2.5rem, 12vw, 3.25rem);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1.05;
 }
 
-.clock-group {
-  flex: none;
-  text-align: end;
-}
-
-.goal {
-  margin: 0;
+.goal,
+.note {
+  color: var(--a-ink2);
   font-size: var(--fs-label);
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
-.references {
-  width: 100%;
-  font-size: var(--fs-small);
-  font-weight: 650;
-  text-align: start;
-}
-
-/* A ação principal do descanso é seguir: pular o que falta ou fechar o aviso. "+15 s" fica ao lado, secundário. */
-.actions {
-  display: flex;
-  width: 100%;
-  gap: var(--space-2);
-}
-
-.actions .skip {
-  flex: 1 1 auto;
-  min-height: 52px;
-}
-
-.actions .add {
-  flex: none;
-  min-height: 52px;
-}
-
-/* Encerrar o exercício ou o treino é secundário: duas linhas de texto lado a lado, sem peso de botão. */
+/* Encerrar o exercício ou o treino é secundário: dois botões lado a lado, sem peso. */
 .finish {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -82,31 +86,33 @@
 }
 
 .ghost {
-  min-height: var(--tap);
   padding: 0 var(--space-2);
-  border-color: var(--a-line);
   background: transparent;
   color: var(--a-ink2);
   font-size: var(--fs-small);
   white-space: nowrap;
 }
 
+.references {
+  width: 100%;
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+
 /* Recorde, última carga e próxima série: cada linha vai até a outra ponta; um item sozinho ocupa a linha toda. */
 .details {
   display: flex;
   flex-wrap: wrap;
-  width: 100%;
   gap: var(--space-2);
 }
 
 .details p {
   flex: 1 1 calc(50% - var(--space-2));
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
-  background: var(--a-surface-2);
+  background: var(--a-elev);
   color: var(--a-ink2);
-  font-size: var(--fs-small);
 }
 
 .details .wide {
@@ -120,33 +126,32 @@
   font-weight: 700;
 }
 
-.note {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  max-width: var(--col-read);
+  margin-inline: auto;
 }
 
-/* Terminou: o cartão ganha a cor cheia do acento, um pulso curto e o texto "Descanso terminou". */
-/* O pulso é o ::after: cresce atrás do texto e à frente do fundo de quem contém o cartão. */
-.over {
-  position: relative;
-  isolation: isolate;
-  border-color: var(--a-accent);
+.actions > * {
+  min-height: 64px;
+  font-size: 1.125rem;
+}
+
+.skip {
+  flex: 1 1 auto;
+}
+
+/* Terminou: o disco ganha a cor cheia do acento, um pulso curto e o texto "Descanso terminou". */
+.over .ring,
+.over .disk {
   background: var(--a-accent);
-  color: var(--a-on-accent);
 }
 
+.over .disk,
 .over .title,
-.over .note,
-.over .ghost {
-  color: inherit;
-}
-
-/* O cartão já é a cor cheia: o botão de fechar vira o claro, para continuar sendo o principal. */
-.over .skip {
-  border-color: var(--a-surface);
-  background: var(--a-surface);
-  color: var(--a-ink);
+.over .goal {
+  color: var(--a-on-accent);
 }
 
 @keyframes done {
@@ -155,12 +160,12 @@
   }
   to {
     opacity: 0;
-    transform: scale(1.06, 1.12);
+    transform: scale(1.12);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .over::after {
+  .over .ring::after {
     content: '';
     position: absolute;
     inset: 0;

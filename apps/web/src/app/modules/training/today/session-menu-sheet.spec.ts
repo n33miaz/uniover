@@ -92,10 +92,10 @@ describe('SessionMenuSheet', () => {
     expect(actions).toEqual([]);
   });
 
-  it('has no screen switch where the screen already offers it', () => {
-    const { toggle, element } = open({ showScreen: false });
-    expect(toggle()).toBeNull();
-    expect(element.textContent).not.toContain('Com a tela bloqueada');
+  it('opens with the screen switch, before every other option', () => {
+    const { toggle, element } = open(everything);
+    expect(element.querySelector('.ui-row')?.contains(toggle())).toBe(true);
+    expect(element.textContent).toContain('Com a tela bloqueada');
   });
 
   it('disables the switch where the browser cannot keep the screen on', () => {

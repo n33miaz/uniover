@@ -11,7 +11,7 @@
 .fields {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 /* Esforço percebido: uma linha de cinco botões do mesmo tamanho, sem nada marcado até a pessoa tocar. */
@@ -98,21 +98,9 @@
   background: var(--a-elev);
 }
 
-/* Anotação: um botão tracejado que se abre num campo; fica fora do caminho de quem não anota. */
+/* Anotação: um botão que se abre num campo; fica fora do caminho de quem não anota. */
 .note-open {
-  display: inline-flex;
-  align-items: center;
   align-self: flex-start;
-  gap: var(--space-2);
-  min-height: var(--tap);
-  padding: 0 var(--space-4);
-  border: 1px dashed var(--a-ink3);
-  border-radius: var(--radius-pill);
-  background: none;
-  color: var(--a-ink);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
 }
 
 .note {

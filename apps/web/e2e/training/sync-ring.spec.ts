@@ -7,7 +7,7 @@ import { chooseMuscle, openTraining, startTraining } from './support/training-pa
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
 
-test('o anel fica colado à esquerda dos três pontos, na mesma pílula, e cada um tem o seu toque', async ({
+test('o ponto de sincronização fica à esquerda dos três pontos, e cada um tem o seu toque', async ({
   page,
   context,
 }) => {
@@ -52,7 +52,7 @@ test('o anel fica colado à esquerda dos três pontos, na mesma pílula, e cada 
 
   // O menu é outro toque, e os problemas de sincronização não moram mais nele.
   await menu.click();
-  const options = page.getByRole('dialog', { name: 'Opções' });
+  const options = page.getByRole('dialog', { name: 'Opções do Treino' });
   await expect(options).toBeVisible();
   await expect(options.getByRole('button', { name: /Sincroniza/ })).toHaveCount(0);
 });

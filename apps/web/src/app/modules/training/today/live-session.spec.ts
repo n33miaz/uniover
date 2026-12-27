@@ -43,13 +43,14 @@ interface View {
   awaitingText(): string | null;
   canSwitch(): boolean;
   hasSteps(): boolean;
-  screenLabel(): string;
   setWarmup(checked: boolean): void;
   complete(): Promise<void>;
   primary(): Promise<void>;
   openEdit(set: LocalSet): void;
   onMenu(action: string): Promise<void>;
-  onScreen(toggle: HTMLInputElement): Promise<void>;
+  onScreen(on: boolean): Promise<void>;
+  screenRefused(): boolean;
+  steps(): readonly boolean[];
   finishExerciseFromRest(): Promise<void>;
   returnAfterExercise(): Promise<void>;
   chooseEntry(key: string): Promise<void>;
@@ -425,17 +426,14 @@ describe('LiveSession', () => {
       );
     });
 
-    it('announces the end of rest, pending sets and the screen switch', () => {
+    it('announces the end of rest and the pending sets', () => {
       open();
       expect(view.restOverText()).toBe('');
       expect(view.awaitingText()).toBeNull();
-      expect(view.screenLabel()).toBe('Manter a Tela Acesa');
       stubs.timer.over.set(true);
       stubs.today.awaitingSets.set(1);
-      stubs.wake.supported.set(false);
       expect(view.restOverText()).toBe('Descanso terminou');
       expect(view.awaitingText()).toBe('1 série aguardando envio');
-      expect(view.screenLabel()).toContain('indisponível');
       stubs.today.awaitingSets.set(3);
       expect(view.awaitingText()).toBe('3 séries aguardando envio');
     });
@@ -634,37 +632,43 @@ describe('LiveSession', () => {
   });
 
   describe('keep the screen on', () => {
-    const toggle = (checked: boolean) => {
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.checked = checked;
-      return input;
-    };
-
     it('releases when switched off', async () => {
-      await open().onScreen(toggle(false));
+      await open().onScreen(false);
       expect(stubs.wake.release).toHaveBeenCalledOnce();
       expect(stubs.wake.request).not.toHaveBeenCalled();
+      expect(view.screenRefused()).toBe(false);
     });
 
     it('stays on when granted', async () => {
-      const input = toggle(true);
-      await open().onScreen(input);
-      expect(input.checked).toBe(true);
+      await open().onScreen(true);
       expect(stubs.wake.release).not.toHaveBeenCalled();
+      expect(view.screenRefused()).toBe(false);
     });
 
-    it.each([
-      [true, 1],
-      [false, 0],
-    ])('turns back off when refused (supported: %s)', async (supported, warnings) => {
+    it.each([true, false])('turns back off when refused (supported: %s)', async (supported) => {
       stubs.wake.supported.set(supported);
       stubs.wake.request.mockResolvedValue(false);
-      const input = toggle(true);
-      await open().onScreen(input);
-      expect(input.checked).toBe(false);
+      await open().onScreen(true);
       expect(stubs.wake.release).toHaveBeenCalledOnce();
-      expect(stubs.live.say).toHaveBeenCalledTimes(warnings);
+      expect(view.screenRefused()).toBe(supported);
+    });
+  });
+
+  describe('the bars of the sets', () => {
+    it('has one per planned set, filled up to the one before the current', () => {
+      stubs.live.focus.set(focusOf({ setNumber: 3, targetSets: 4 }));
+      open();
+      expect(view.steps()).toEqual([true, true, false, false]);
+    });
+
+    it('has none without a goal, or past it', () => {
+      stubs.live.focus.set(focusOf({ setNumber: 1, targetSets: null, extra: true }));
+      open();
+      expect(view.steps()).toEqual([]);
+      stubs.live.focus.set(focusOf({ setNumber: 5, targetSets: 4, extra: true }));
+      expect(view.steps()).toEqual([]);
+      stubs.live.focus.set(null);
+      expect(view.steps()).toEqual([]);
     });
   });
 

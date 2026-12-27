@@ -6,6 +6,8 @@ export interface TrainingHeaderAction {
   readonly run: () => void;
   /** The action shows something on the screen already open: the menu leaves first and gives the focus back. */
   readonly onScreen?: boolean;
+  /** The action opens a sheet of its own: alone in the menu, the three dots go straight to it. */
+  readonly opensSheet?: boolean;
   /** Read each time the menu opens: a dot on the line while there is something the person has not seen. */
   readonly unseen?: () => boolean;
 }

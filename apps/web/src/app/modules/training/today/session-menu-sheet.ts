@@ -20,36 +20,33 @@ export type MenuAction =
 /**
  * Folha "Opções do treino": o que não precisa estar sempre na tela. Separa o que é do exercício em foco (como fazer,
  * pular, substituir) do que é do treino (lista dos exercícios, acrescentar, terminar, cancelar). O interruptor da tela acesa
- * (que nasce desligado) só aparece aqui quando `showScreen` está ligado, como na tela do dia; o registro ao vivo o tem no
- * topo da própria tela. Cancelar o treino pede confirmação aqui mesmo.
+ * (que nasce desligado) vem primeiro. Cancelar o treino pede confirmação aqui mesmo.
  */
 @Component({
   selector: 'app-session-menu-sheet',
   imports: [TrainingSheet, TrainingGlyph, TodayGlyph],
   template: `
     <app-training-sheet [heading]="heading" (closed)="closed.emit()">
-      @if (showScreen()) {
-        <div class="ui-group screen">
-          <label class="ui-row">
-            <span class="ui-tile"><app-today-glyph name="screen" /></span>
-            <span class="ui-row-text">
-              <span class="ui-row-title" i18n="@@training.menu.screen">Manter a Tela Acesa</span>
-              <span class="ui-row-sub">{{ screenHint() }}</span>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="ui-switch"
-              #toggle
-              [disabled]="!screenSupported()"
-              (change)="onScreen($event)"
-            />
-          </label>
-        </div>
-        <p class="platform" i18n="@@training.menu.platform">
-          Com a tela bloqueada o descanso conta, mas não avisa.
-        </p>
-      }
+      <div class="ui-group screen">
+        <label class="ui-row">
+          <span class="ui-tile"><app-today-glyph name="screen" /></span>
+          <span class="ui-row-text">
+            <span class="ui-row-title" i18n="@@training.menu.screen">Manter a Tela Acesa</span>
+            <span class="ui-row-sub">{{ screenHint() }}</span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            class="ui-switch"
+            #toggle
+            [disabled]="!screenSupported()"
+            (change)="onScreen($event)"
+          />
+        </label>
+      </div>
+      <p class="platform" i18n="@@training.menu.platform">
+        Com a tela bloqueada o descanso conta, mas não avisa.
+      </p>
 
       @if (hasFocus()) {
         <h3 class="ui-section-label" i18n="@@training.menu.exercise">Este Exercício</h3>
@@ -184,8 +181,6 @@ export class SessionMenuSheet {
   readonly showPlan = input(true);
   /** Só se termina um treino que tem série gravada; sem série, o caminho é cancelar. */
   readonly canFinish = input(false);
-  /** O interruptor da tela acesa na folha; o registro ao vivo o traz no topo da tela e esconde esta linha. */
-  readonly showScreen = input(true);
   readonly screenSupported = input(false);
   readonly screenOn = input(false);
   /** O aparelho recusou a tela acesa (bateria baixa, economia de energia). */

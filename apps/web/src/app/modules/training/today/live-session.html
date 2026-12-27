@@ -8,22 +8,6 @@
   >
     Treino
   </h2>
-  @if (live.session() !== undefined) {
-    <div class="tools">
-      <label class="screen">
-        <app-today-glyph name="screen" />
-        <input
-          type="checkbox"
-          role="switch"
-          class="ui-switch"
-          [attr.aria-label]="screenLabel()"
-          [checked]="screenOn()"
-          [disabled]="!screenSupported()"
-          (change)="onScreen($any($event.target))"
-        />
-      </label>
-    </div>
-  }
   @if (awaitingText(); as waiting) {
     <p class="sending">
       <app-training-glyph name="hourglass" />
@@ -37,7 +21,7 @@
     @if (!live.ready()) {
       <app-live-session-skeleton />
     } @else if (!leaving()) {
-      <section class="calm ui-card" aria-labelledby="gone-title">
+      <section class="empty ui-card" aria-labelledby="gone-title">
         <span class="ui-tile lg"><app-training-glyph name="info" /></span>
         <h2 id="gone-title" i18n="@@training.live.gone-title">Este Treino Foi Encerrado</h2>
         <p i18n="@@training.live.gone-text">
@@ -51,12 +35,8 @@
   } @else {
     <div class="body" [class.resting]="timer.active()">
       @if (focus(); as current) {
-        <!--
-          A primeira parte: nome, série, ilustração e os campos. A ilustração toma o que sobra da altura da tela; tudo o que
-          é secundário (última vez, esforço, anotação, aquecimento, séries feitas) fica logo abaixo, atrás de um toque ou de
-          uma rolagem curta.
-        -->
-        <div class="first">
+        <!-- O exercício e a série ficam à vista também com a tela rolada. -->
+        <div class="now">
           @if (exercise(); as ex) {
             <div class="top">
               <h2 class="name" [attr.title]="ex.name">{{ ex.name }}</h2>
@@ -64,7 +44,10 @@
           }
 
           <div class="focus">
-            <h3 id="set-title" class="set-title">{{ setTitle() }}</h3>
+            <!-- Recriado a cada série: o título da seguinte entra deslizando. -->
+            @for (key of [extrasKey()]; track key) {
+              <h3 id="set-title" class="set-title ui-rise">{{ setTitle() }}</h3>
+            }
             @if (draft().warmup) {
               <span class="goal ui-chip warn" i18n="@@training.live.warmup-chip">Aquecimento</span>
             } @else if (current.targetSets !== null) {
@@ -73,7 +56,22 @@
               >
             }
           </div>
+          @if (steps().length > 0) {
+            <!-- As séries do exercício, uma faixa cada: a feita se enche. O título já diz o número em texto. -->
+            <div class="steps" aria-hidden="true">
+              @for (done of steps(); track $index) {
+                <span class="step" [class.done]="done"></span>
+              }
+            </div>
+          }
+        </div>
 
+        <!--
+          A primeira parte: a ilustração (ou o descanso) e os campos. A ilustração toma o que sobra da altura da tela; tudo o
+          que é secundário (última vez, esforço, anotação, aquecimento, séries feitas) fica logo abaixo, atrás de um toque ou
+          de uma rolagem curta.
+        -->
+        <div class="first">
           @if (thumb() !== null || timer.active()) {
             <div class="media">
               @if (exercise(); as ex) {
@@ -97,7 +95,7 @@
           }
 
           @if (exercise(); as ex) {
-            <section class="setcard ui-card" aria-labelledby="set-title">
+            <section class="setcard" aria-labelledby="set-title">
               <app-live-set-fields
                 [exercise]="ex"
                 [(value)]="draft"
@@ -191,7 +189,7 @@
           }
         </div>
       } @else if (live.plan().planDone) {
-        <section class="calm ui-card" aria-labelledby="calm-title">
+        <section class="empty ui-card" aria-labelledby="calm-title">
           <span class="ui-tile ok lg"><app-training-glyph name="check" /></span>
           <h2 id="calm-title" i18n="@@training.live.plan-done-title">A Rotina de Hoje Acabou</h2>
           <p i18n="@@training.live.plan-done-text">
@@ -209,14 +207,14 @@
           </div>
         </section>
       } @else {
-        <section class="calm ui-card" aria-labelledby="calm-title">
+        <section class="empty ui-card" aria-labelledby="calm-title">
           <span class="ui-tile lg"><app-training-glyph name="dumbbell" /></span>
           <h2 id="calm-title" i18n="@@training.live.free-title">Escolha o Primeiro Exercício</h2>
         </section>
       }
     </div>
 
-    <div class="dock" [class.resting]="timer.active()">
+    <div class="dock ui-action-bar" [class.resting]="timer.active()">
       @if (live.notice(); as note) {
         <p class="notice ui-notice ui-rise" role="status" [class.warn]="note.tone === 'warn'">
           <app-training-glyph [name]="note.tone === 'warn' ? 'alert' : 'check'" />
@@ -253,8 +251,11 @@
       [canSwitch]="canSwitch()"
       [chosen]="focus()?.chosen === true"
       [canFinish]="live.workingSets() > 0"
-      [showScreen]="false"
+      [screenSupported]="screenSupported()"
+      [screenOn]="screenOn()"
+      [screenRefused]="screenRefused()"
       (action)="onMenu($event)"
+      (screen)="onScreen($event)"
       (closed)="sheet.set(null)"
     />
   }

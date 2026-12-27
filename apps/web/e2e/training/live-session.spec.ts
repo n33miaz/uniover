@@ -74,7 +74,7 @@ test.describe('primeira parte do exercício', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
   });
 
-  test('o topo é o do controle da TV: um voltar só, "Treino" e o interruptor da tela acesa', async ({
+  test('o topo é o do controle da TV: um voltar só, "Treino" e os três pontos', async ({
     page,
     context,
   }) => {
@@ -91,7 +91,6 @@ test.describe('primeira parte do exercício', () => {
     await expect(
       page.locator('app-page-top-bar').getByRole('button', { name: 'Mais opções' }),
     ).toHaveCount(1);
-    await expect(page.getByRole('switch', { name: 'Manter a Tela Acesa' })).toBeVisible();
 
     // O título fica no centro da tela, com ou sem o botão a mais de um dos lados.
     const title = (await box(page, 'app-page-top-bar h1'))!;
@@ -136,7 +135,7 @@ test.describe('primeira parte do exercício', () => {
     const fields = (await box(page, '.setcard'))!;
     const dock = (await box(page, '.dock'))!;
 
-    // Bem maior que a miniatura de 136 px de antes, mesmo com o topo da casca e a fileira do interruptor acima dela.
+    // Bem maior que a miniatura de 136 px de antes, mesmo com o topo da casca e a faixa do exercício acima dela.
     expect(art.height).toBeGreaterThan(180);
     // Tudo o que importa está na primeira tela, acima do botão fixo de baixo.
     expect(name.y).toBeGreaterThanOrEqual(0);
@@ -275,16 +274,20 @@ test.describe('primeira parte do exercício', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
-  test('a tela acesa liga e desliga no topo, sem ir ao menu', async ({ page, context }) => {
+  test('os três pontos abrem direto as opções do treino, com a tela acesa na primeira linha', async ({
+    page,
+    context,
+  }) => {
     await launch(context, page);
     await openToday(page);
     await beginWorkout(page);
 
-    const toggle = page.getByRole('switch', { name: 'Manter a Tela Acesa' });
-    await expect(toggle).not.toBeChecked();
+    // Durante a série a tela não mostra o interruptor.
+    await expect(page.getByRole('switch', { name: /^Manter a Tela Acesa/ })).toHaveCount(0);
     await openSessionMenu(page);
     const menu = page.getByRole('dialog', { name: 'Opções do Treino' });
-    await expect(menu.getByRole('switch')).toHaveCount(0);
+    const first = menu.locator('.ui-row').first();
+    await expect(first.getByRole('switch', { name: /^Manter a Tela Acesa/ })).toBeVisible();
     await expect(menu.getByText(/iOS 18/)).toHaveCount(0);
   });
 

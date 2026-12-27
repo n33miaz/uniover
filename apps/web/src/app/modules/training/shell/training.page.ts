@@ -17,6 +17,7 @@ import { SessionRepository } from '../data/sessions/session-repository';
 import { TrainingSync } from '../data/sync/training-sync';
 import { BackNavigation, injectTrainingBackLabel, trainingParent } from './back-navigation';
 import { type SectionLink, SectionSwitch } from './section-switch';
+import { slideIn } from './slide-in';
 import { SyncIssuesSheet } from './sync-issues-sheet';
 import { TrainingSyncIndicator } from './training-sync-indicator';
 import { TrainingSyncLine } from './training-sync-line';
@@ -74,7 +75,7 @@ function isWithin(path: string, section: string): boolean {
               [attr.aria-haspopup]="'dialog'"
               aria-label="Mais opções"
               i18n-aria-label="@@training.shell.more-options"
-              (click)="menuOpen.set(true)"
+              (click)="openMenu()"
             >
               <app-training-glyph name="dots" />
             </button>
@@ -233,6 +234,13 @@ export class TrainingPage {
     else this.navigation.back(parent);
   }
 
+  /** Com uma só ação que já abre a própria folha, os três pontos vão direto a ela: no treino, tudo fica a um toque. */
+  protected openMenu(): void {
+    const actions = this.menuActions();
+    if (actions.length === 1 && actions[0].opensSheet) actions[0].run();
+    else this.menuOpen.set(true);
+  }
+
   protected runMenuAction(action: TrainingHeaderAction, menu: TrainingSheet): void {
     if (action.onScreen) menu.close();
     else this.menuOpen.set(false);
@@ -258,7 +266,7 @@ export class TrainingPage {
     const switchingExercisePage = previousExercisePage !== null && nextExercisePage !== null;
     if (!switchingExercisePage && (previous === null || previous === area || previousPath === null))
       return;
-    const page = this.host.nativeElement.querySelector('router-outlet + *');
+    const page = this.host.nativeElement.querySelector<HTMLElement>('router-outlet + *');
     if (!page) return;
 
     // A rota remove o link que iniciou a navegação. Devolve o foco ao seletor equivalente da tela nova.
@@ -268,18 +276,10 @@ export class TrainingPage {
         ?.focus({ preventScroll: true });
     }
 
-    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const backwards = switchingExercisePage
       ? previousExercisePage === 'routines'
       : previous! > area;
-    page.animate(
-      [
-        { opacity: 0.65, transform: `translateX(${backwards ? -18 : 18}px)` },
-        { opacity: 1, transform: 'translateX(0)' },
-      ],
-      // Os valores de `--dur-base` e `--ease-out`.
-      { duration: 200, easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)' },
-    );
+    slideIn(page, backwards ? -18 : 18, 'X');
   }
 
   private exercisePage(path: string | null): 'catalog' | 'routines' | null {
