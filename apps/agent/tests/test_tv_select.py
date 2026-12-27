@@ -8,7 +8,7 @@ Nothing of the TV's address or MAC goes back to the API.
 import asyncio
 import json
 import tomllib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -599,3 +599,60 @@ async def test_one_tv_answering_by_two_protocols_at_one_address_can_be_chosen(
 
     assert ambiguous_ids(await scan()) == frozenset()
     assert await (await _selector(config, []))(opaque_id(OTHER)) == "switched"
+
+
+# A TV with no identifier, and one elsewhere whose identifier is the text of that address.
+BARE = DiscoveredTv("192.168.0.77", "android", (), "Quarto")
+NAMED = DiscoveredTv("192.168.0.90", "android", (BARE.host,), "Sala")
+OTHER_ADDRESS = DiscoveredTv("192.168.0.91", "android")
+
+
+def _scan_of(found: list[DiscoveredTv]) -> Callable[[], Awaitable[list[DiscoveredTv]]]:
+    async def scan() -> list[DiscoveredTv]:
+        return found
+
+    return scan
+
+
+@pytest.mark.parametrize("order", [(BARE, NAMED), (NAMED, BARE)], ids=["bare-first", "named-first"])
+@pytest.mark.parametrize("chosen", [BARE, NAMED], ids=["bare", "named"])
+async def test_an_identifier_with_the_text_of_an_address_is_another_tv(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Path,
+    order: tuple[DiscoveredTv, ...],
+    chosen: DiscoveredTv,
+) -> None:
+    found = [CURRENT, *order]
+
+    assert opaque_id(BARE) != opaque_id(NAMED)
+    assert ambiguous_ids(found) == frozenset()
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", _scan_of(found))
+    assert await (await _selector(config, []))(opaque_id(chosen)) == "switched"
+    assert tomllib.loads(_text(config))["tv_host"] == chosen.host
+
+
+def test_the_id_made_from_an_identifier_keeps_its_value() -> None:
+    """Saved names (`tv-<id>`) carry it: another value would lose the pairing of the TV."""
+    assert opaque_id(CURRENT) == "138b941b1d55c61e"
+    assert opaque_id(OTHER) == "afdc495573bc6117"
+
+
+async def test_one_opaque_id_at_two_addresses_is_ambiguous(
+    monkeypatch: pytest.MonkeyPatch, config: Path
+) -> None:
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby._ID_LENGTH", 0)  # every id is the same
+    before = _text(config)
+    restarts: list[str] = []
+    found = [BARE, OTHER_ADDRESS]
+
+    assert ambiguous_ids(found) == {opaque_id(BARE)}
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", _scan_of(found))
+    assert await (await _selector(config, restarts))(opaque_id(BARE)) == "not_found"
+    assert (_text(config), restarts) == (before, [])
+
+
+def test_one_opaque_id_from_two_kinds_at_one_address_is_a_single_tv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby._ID_LENGTH", 0)
+    assert ambiguous_ids([BARE, DiscoveredTv(BARE.host, "samsung", ("duid-x",))]) == frozenset()

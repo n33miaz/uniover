@@ -292,3 +292,36 @@ async def test_a_known_tv_answering_by_two_protocols_at_one_address_is_found(
     assert await tv_find(find=finder(android, samsung), interactive=False) == EXIT_OK
     slot = saved(isolated_env)
     assert (slot["tv_kind"], slot["tv_host"]) == ("samsung", "192.168.0.55")
+
+
+BY_ID = DiscoveredTv("192.168.18.3", "roku", ("X00400FY4JAY",))
+BY_MAC = DiscoveredTv("192.168.18.9", "roku", ("20:EF:BD:F6:8F:1D",))
+
+
+@pytest.mark.parametrize("found", [(BY_ID, BY_MAC), (BY_MAC, BY_ID)], ids=["id-first", "mac-first"])
+async def test_a_known_tv_matched_by_two_unrelated_addresses_is_not_chosen_alone(
+    isolated_env: Path, found: tuple[DiscoveredTv, ...]
+) -> None:
+    """One has its identifier, the other its MAC; the next known TV is not taken instead."""
+    seed(isolated_env)
+    remember_tvs(
+        isolated_env,
+        {"tv_kind": "samsung", "tv_host": RAPHAEL.host, "tv_id_hint": RAPHAEL.ids[0]},
+    )
+    before = saved(isolated_env)
+    assert await tv_find(find=finder(*found, RAPHAEL), interactive=False) == EXIT_FAILURE
+    assert saved(isolated_env) == before
+
+
+async def test_a_known_tv_without_a_kind_matched_twice_at_one_address_is_found(
+    isolated_env: Path,
+) -> None:
+    seed(
+        isolated_env,
+        f'tv_host = "192.168.0.12"\ntv_id_hint = "duid-1"\ntv_mac = "{SHARED_MAC}"\n',
+    )
+    android = DiscoveredTv("192.168.0.55", "android", (SHARED_MAC,))
+    samsung = DiscoveredTv("192.168.0.55", "samsung", ("duid-1",))
+    found = finder(NEIGHBOUR, android, samsung)
+    assert await tv_find(find=found, interactive=False) == EXIT_OK
+    assert saved(isolated_env)["tv_host"] == "192.168.0.55"
