@@ -94,6 +94,11 @@ from uniover_agent.core.tv.text_edit_records import (
     _ImeSequence,
     _TextDoubt,
 )
+from uniover_agent.core.tv.text_edit_recovery import (
+    RESYNC_ABANDONED,
+    RESYNC_INCOMPLETE,
+    _TextResync,
+)
 from uniover_agent.core.tv.text_edit_state import _FieldState
 from uniover_agent.core.tv.text_edit_trace import _Trace
 from uniover_agent.ports import (
@@ -105,6 +110,8 @@ __all__ = [
     "CHANNEL_ADB",
     "CHANNEL_KEYS",
     "CHANNEL_REMOTE",
+    "RESYNC_ABANDONED",
+    "RESYNC_INCOMPLETE",
     "TYPING_KEYS",
     "AdbTyping",
     "TextControl",
@@ -125,11 +132,9 @@ DELETE_KEY: Final = "DEL"
 ADB_GROUP_CHARS: Final = 80
 # A partir de tantas teclas seguidas pelo Remote, o ADB espera a acomodação (ver o módulo).
 SETTLE_KEY_RUN: Final = 8
-RESYNC_INCOMPLETE: Final = "text_resync_incomplete"
-RESYNC_ABANDONED: Final = "text_resync_abandoned"
 
 
-class TextReconciler(_ChannelTyping):
+class TextReconciler(_TextResync, _ChannelTyping):
     """Leva o campo em foco da TV até o texto pedido, aplicando só a diferença."""
 
     def __init__(  # noqa: PLR0913 - todas são ajustes independentes, com padrão seguro
@@ -566,108 +571,6 @@ class TextReconciler(_ChannelTyping):
         self._clear_doubt()
         self._f.echo = None
         return True
-
-    async def _resync(self, target: str, doubt: _TextDoubt, trace: _Trace) -> None:
-        """Sem eco que prove o campo: usa o limite seguro para a posse e redigita tudo.
-
-        `last_text` só é zerado quando todos os `DEL` saíram: no meio, o que sai primeiro é o trecho
-        desconhecido, então o confirmado não encurta passo a passo como num apagar comum. Em vez
-        disso o registro da limpeza (`_ErasePlan`) conta os `DEL` que ainda faltam e anda a cada um
-        que saiu. O teto de `MAX_DELETIONS` por mensagem continua do ponto onde parou na próxima,
-        se a conexão é a mesma.
-
-        Uma queda ou uma reconexão é diferente: o `await` só prova que o `DEL` entrou no socket, e
-        os que ficaram nele se perdem. O que falta é a faixa do registro, e a retomada
-        (`_resume_erase`) não segue o saldo descontado: confere um relato fresco do campo, ou
-        recomeça a limpeza inteira se a dúvida tinha a posse; sem posse, apaga no máximo o mínimo
-        que pode faltar (sobrar texto é melhor que apagar o do dono). O mesmo registro segue para a
-        redigitação: se ela cai, os `DEL` desta limpeza continuam sem confirmação.
-        """
-        link, counter, generation = self._link, self._edit_counter, self._focus_generation
-        upstream = self._validate
-        owned = self._f.doubt_owns_field
-
-        def focus_moved() -> bool:
-            return self._focus_changed(counter, generation)
-
-        def validate_focus() -> None:
-            if focus_moved() or self._link != link:
-                raise TvSessionError(RESYNC_ABANDONED, "o campo da TV mudou no refazer")
-            if upstream is not None:
-                upstream()
-
-        def validate_erase() -> None:
-            if self._f.uncertain is None:
-                raise TvSessionError(RESYNC_ABANDONED, "o campo da TV mudou no refazer")
-            validate_focus()
-
-        self._f.echo = None  # um eco de antes do refazer não prova nada do que vem agora
-        started = self._monotonic()
-        await self._effect().wake()
-        trace.wake = self._monotonic() - started
-        # Um relato fresco do mesmo campo identifica onde a limpeza interrompida pode continuar.
-        if self._f.erase_report is not None:
-            link = self._link
-        validate_erase()
-        plan = self._f.erase
-        if plan is None:
-            plan = _ErasePlan(doubt.ceiling if owned else doubt.floor, doubt.ceiling, self._link)
-        elif plan.link != self._link:
-            plan = self._resume_erase(plan)
-        self._f.erase = plan
-        trace.previous, trace.delete, trace.insert = len(self._f.last), plan.floor, len(target)
-        started = self._monotonic()
-        try:
-            await self._erase_resync(plan, validate_erase)
-        finally:
-            trace.erase = self._monotonic() - started
-        if plan.floor > 0:
-            raise TvSessionError(RESYNC_INCOMPLETE, "o campo da TV é grande demais para refazer")
-        self._f.last = ""
-        # O campo só está vazio de fato se a dúvida tinha a posse: o máximo dela era exato. Sem
-        # ela, pode ter sobrado à esquerda um texto que o agente não conhece.
-        self._f.owns_field = owned
-        self._clear_doubt()
-        self._f.last_at = self._monotonic()
-        if target:
-            await self._retype_resync(
-                target,
-                trace,
-                plan=plan,
-                owned=owned,
-                validate=validate_focus,
-                focus_moved=focus_moved,
-            )
-        self._f.last_at = self._monotonic()
-
-    async def _retype_resync(  # noqa: PLR0913 - a limpeza e as verificações do campo que a originou
-        self,
-        target: str,
-        trace: _Trace,
-        *,
-        plan: _ErasePlan,
-        owned: bool,
-        validate: Callable[[], None],
-        focus_moved: Callable[[], bool],
-    ) -> None:
-        started = self._monotonic()
-        upstream, self._validate = self._validate, validate
-        # Ecos dos DEL (ou atrasados) podem igualar o prefixo redigitado sem provar nada.
-        self._f.echo = None
-        self._resyncing = True
-        try:
-            await self._type(target, trace)
-            validate()
-        except TvSessionError, asyncio.CancelledError:
-            if focus_moved():
-                raise  # outro app ou outro campo: a recuperação era do campo antigo
-            self._doubt_retype(plan.ceiling, owned=owned)
-            raise
-        finally:
-            self._validate = upstream
-            self._resyncing = False
-            self._f.echo = None
-            trace.typing = self._monotonic() - started
 
     def _doubt_retype(self, ceiling: int, *, owned: bool) -> None:
         """A redigitação do refazer caiu: vira uma limpeza interrompida, com a mesma faixa.
