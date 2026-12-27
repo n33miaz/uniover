@@ -2,7 +2,7 @@ import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ShoppingActions, PROMO_NOTE } from './shopping-actions';
 import { parseEntry } from './shopping-entry';
-import { listSections } from './shopping-model';
+import { listSections, type MarketRow } from './shopping-model';
 import { ShoppingSession } from './shopping-session';
 import type { ShoppingStore } from './shopping-store';
 import { storeBench, type StoreBench } from './shopping-test-kit';
@@ -97,6 +97,96 @@ describe('ShoppingActions', () => {
 
       expect(await sentBy(() => actions.addToList('leite'))).toEqual([]);
       expect(await sentBy(() => actions.addToList('leite', 1))).toEqual([]);
+    });
+
+    describe('a past purchase put back', () => {
+      const past = (name: string, quantity = 1, unit: string | null = null): MarketRow => ({
+        lineId: `line-${name}`,
+        product: { id: `past-${name}`, name, section: '', unit, deleted: false },
+        quantity,
+        unitPrice: 4,
+        regularPrice: null,
+        promoNote: null,
+        picked: true,
+      });
+      const listed = () =>
+        listSections(actions.snapshot())
+          .flatMap((section) => section.rows)
+          .map((entry) => [entry.product.name, entry.item.quantity])
+          .sort();
+
+      it('fills an empty list with the quantities of the purchase', async () => {
+        const result = await actions.buyAgain([past('Arroz', 2), past('Leite', 6)]);
+
+        expect(result.added).toHaveLength(2);
+        expect(result.already).toBe(0);
+        expect(listed()).toEqual([
+          ['Arroz', 2],
+          ['Leite', 6],
+        ]);
+      });
+
+      it('leaves what is already on the list as it is', async () => {
+        await actions.addToList('Leite', 3);
+
+        const result = await actions.buyAgain([past('Arroz', 2), past('leite', 6)]);
+
+        expect(result.added).toHaveLength(1);
+        expect(result.already).toBe(1);
+        expect(listed()).toEqual([
+          ['Arroz', 2],
+          ['Leite', 3],
+        ]);
+        expect(items()).toHaveLength(2);
+      });
+
+      it('gives a weighed product no quantity of its own', async () => {
+        await actions.ensureProduct('Banana', 'kg');
+        await actions.addToList('Queijo', 2);
+        await actions.dropFromList(listRow());
+
+        await actions.buyAgain([past('Banana', 1.37, 'kg'), past('Queijo', 0.4, 'kg')]);
+
+        expect(listed()).toEqual([
+          ['Banana', 1],
+          ['Queijo', 2],
+        ]);
+      });
+
+      it('takes back only what entered, even after it was sent', async () => {
+        await actions.addToList('Leite', 3);
+        const { added } = await actions.buyAgain([past('Arroz', 2), past('Leite', 6)]);
+        await store.settled();
+        expect(listed()).toHaveLength(2);
+
+        await actions.undoBuyAgain(added);
+        await store.settled();
+
+        expect(listed()).toEqual([['Leite', 3]]);
+        expect(
+          bench.server.rowsOf('listItem').filter((item) => item.payload['needed'] === true),
+        ).toHaveLength(1);
+      });
+
+      it('writes nothing for an item that already left the list', async () => {
+        const { added } = await actions.buyAgain([past('Arroz')]);
+        await actions.dropFromList(listRow());
+
+        expect(await sentBy(() => actions.undoBuyAgain(added))).toEqual([]);
+      });
+
+      it('waits for the signal and then sends each item once', async () => {
+        bench.online = false;
+        await actions.buyAgain([past('Arroz', 2), past('Leite')]);
+        expect(listed()).toHaveLength(2);
+        expect(bench.server.batches).toEqual([]);
+
+        bench.online = true;
+        await store.sync();
+
+        expect(bench.server.rowsOf('listItem')).toHaveLength(2);
+        expect(store.pendingCount()).toBe(0);
+      });
     });
 
     it('brings a dropped item back with the quantity it had', async () => {

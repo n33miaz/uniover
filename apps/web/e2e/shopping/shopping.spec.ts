@@ -214,6 +214,77 @@ test.describe('Compras: da lista ao mercado', () => {
   });
 });
 
+test('sem sinal, a compra passada volta para a lista; com o sinal de volta, cada item está lá uma vez', async ({
+  context,
+  page,
+}, testInfo) => {
+  const bought = [
+    { name: 'Arroz', unit: null, quantity: 2 },
+    { name: 'Leite', unit: null, quantity: 6 },
+    { name: 'Banana', unit: 'kg', quantity: 1.37 },
+  ];
+  shopping.put('purchase', 'past', {
+    status: 'closed',
+    store: 'Mercado da esquina',
+    totalPaid: 40,
+    closedAt: '2026-11-12T13:00:00Z',
+    deleted: false,
+  });
+  bought.forEach(({ name, unit, quantity }, at) => {
+    shopping.put('product', `p${at}`, { name, section: '', unit, deleted: false });
+    shopping.put('purchaseItem', `i${at}`, {
+      purchaseId: 'past',
+      productId: `p${at}`,
+      quantity,
+      unitPrice: 4,
+      picked: true,
+      deleted: false,
+    });
+  });
+  // O leite já está na lista, com a quantidade que a pessoa escolheu.
+  shopping.put('listItem', 'l1', { productId: 'p1', quantity: 1, needed: true, deleted: false });
+  const needed = () =>
+    shopping
+      .rows('listItem')
+      .filter((row) => row.payload['needed'] === true)
+      .map((row) => [row.payload['productId'], row.payload['quantity']])
+      .sort();
+
+  await page.goto('/compras/historico');
+  await page.locator('button.trip').click();
+  const again = page.locator('app-shopping-buy-again');
+  const put = again.getByRole('button', { name: 'Pôr na Lista' });
+  await expect(put).toBeVisible();
+  await synced(page);
+  await context.setOffline(true);
+  identity.offline = true;
+
+  await put.dblclick();
+  await expect(again.getByRole('status')).toHaveText('2 entraram · 1 já estava');
+  await expectNoHorizontalScroll(page);
+  await settle(page);
+  expect(await smallTargets(page)).toEqual([]);
+  await expectNoA11yViolations(page);
+  await shot(page, testInfo, 'historico-na-lista');
+  await again.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(again.getByRole('status')).toBeEmpty();
+  await put.click();
+  await expect(again.getByRole('status')).toHaveText('2 entraram · 1 já estava');
+  expect(shopping.batches).toEqual([]);
+
+  identity.offline = false;
+  await context.setOffline(false);
+  await expect.poll(needed).toEqual([
+    ['p0', 2],
+    ['p1', 1],
+    ['p2', 1],
+  ]);
+  await synced(page);
+  await openList(page);
+  await expect(page.locator('li.item')).toHaveCount(3);
+  expect(shopping.rows('listItem')).toHaveLength(3);
+});
+
 test.describe('Compras: Detalhes', () => {
   test('quem criou o grupo adiciona e tira pessoas e gera o convite com QR', async ({
     page,
