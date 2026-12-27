@@ -35,6 +35,7 @@ import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvStoreShortcuts } from './tv-store-shortcuts';
 import { TvStoreStatus } from './tv-store-status';
+import { TvStoreWatchdog } from './tv-store-watchdog';
 import { TvTransport } from './transport/tv-transport';
 import {
   TV_STREAM_EVENTS,
@@ -44,7 +45,6 @@ import {
   TvShortcut,
   TvState,
   TvSummary,
-  TvWatchdog,
   clockText,
   parseShortcuts,
   parseState,
@@ -76,8 +76,6 @@ export interface TvLastCleanup {
 /** Limite do texto digitado, o mesmo da API (caracteres Unicode, não unidades UTF-16). */
 export const TV_TEXT_MAX = 200;
 
-// O vigia do agente tem 4 min para religar o controle; o aviso dura um pouco mais que isso.
-const REPAIR_NOTE_MAX_MS = 5 * 60_000;
 const STREAM_EVENTS = [
   TV_STREAM_EVENTS.state,
   TV_STREAM_EVENTS.shortcuts,
@@ -148,7 +146,6 @@ export class TvStore {
 
   private readonly _state = signal<TvState | null>(null);
   private readonly _seenAt = signal<number | null>(null);
-  private readonly _watchdog = signal<TvWatchdog | null>(null);
   private readonly _notConfigured = signal(false);
   /** Um comando ou leitura CONFIRMOU o agente fora do ar antes de qualquer estado chegar (sem estado para marcar). */
   private readonly _agentUnavailable = signal(false);
@@ -209,6 +206,8 @@ export class TvStore {
     live: (epoch) => this.live(epoch),
     ticket: () => this.ticket(),
   });
+  /** What the agent last said about repairing the remote. */
+  private readonly repair = new TvStoreWatchdog(this.currentAccount);
   /** The help and permission sheets of an action that failed or could not leave. */
   private readonly failures = new TvStoreFailures({
     started: () => this.started,
@@ -262,7 +261,7 @@ export class TvStore {
   });
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = this.shortcutList.list;
-  readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
+  readonly watchdog = this.repair.entry;
   readonly notConfigured = computed(() => this.currentAccount() && this._notConfigured());
   /** A primeira leitura do estado passou da espera curta: só o que depende dele mostra a forma de espera. */
   readonly stateLoading = computed(
@@ -345,22 +344,7 @@ export class TvStore {
   readonly disabledReason = this.screen.disabledReason;
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
-  readonly watchdogNote = computed<string | null>(() => {
-    const entry = this.watchdog();
-    if (!entry) return null;
-    const time = clockText(entry.at);
-    if (!time) return null;
-    if (entry.kind === 'repaired' || entry.kind === 'recovered') {
-      return $localize`:@@tv.watchdog.repaired:controle religado às ${time}:time:`;
-    }
-    if (entry.kind === 'repair_failed') {
-      return $localize`:@@tv.watchdog.failed:reparo do controle falhou às ${time}:time:`;
-    }
-    if (entry.kind === 'repair_started') {
-      return $localize`:@@tv.watchdog.repairing:Religando o controle da TV (pode levar alguns minutos)`;
-    }
-    return null;
-  });
+  readonly watchdogNote = this.repair.note;
 
   private started = false;
   /** A conta de quem são o estado, a lista de TVs e o fluxo de agora (`null` = nenhuma): é a dona das chaves do aparelho. */
@@ -395,7 +379,6 @@ export class TvStore {
   private readonly rereads = new GrowingRetry(() => void this.rereadState());
   /** The stream was cut: only after the quiet time the screen says that it is reconnecting. */
   private cutTimer: ReturnType<typeof setTimeout> | undefined;
-  private watchdogTimer: ReturnType<typeof setTimeout> | undefined;
   /** Ligado só enquanto o PC está no ar e a TV não: confere se o que falta é a permissão. */
   private permissionTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -500,7 +483,7 @@ export class TvStore {
     this.doc.removeEventListener('keydown', this.onTouch, { capture: true });
     // O prazo que apagaria cada um para aqui, então os dois saem junto: senão voltariam na próxima abertura.
     this.clearNotice();
-    this.clearWatchdog();
+    this.repair.clear();
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
     this.wakingWatch.done();
@@ -1054,22 +1037,6 @@ export class TvStore {
     return this.link() === 'ok' && this.account !== null && !this.listFirst();
   }
 
-  private clearWatchdog(): void {
-    clearTimeout(this.watchdogTimer);
-    this.watchdogTimer = undefined;
-    this._watchdog.set(null);
-  }
-
-  private updateWatchdogTimer(entry: TvWatchdog): void {
-    clearTimeout(this.watchdogTimer);
-    this.watchdogTimer = undefined;
-    if (entry.kind !== 'repair_started') return;
-    this.watchdogTimer = setTimeout(() => {
-      if (this._watchdog()?.kind === 'repair_started') this._watchdog.set(null);
-      this.watchdogTimer = undefined;
-    }, REPAIR_NOTE_MAX_MS);
-  }
-
   private onEvent(event: StreamEvent): void {
     // Um evento do fluxo da conta anterior que ainda chegue depois da troca é dela, não da atual.
     if (this.syncAccount()) return;
@@ -1095,10 +1062,7 @@ export class TvStore {
       }
       case TV_STREAM_EVENTS.watchdog: {
         const entry = parseWatchdog(parse(event.data));
-        if (entry) {
-          this._watchdog.set(entry);
-          this.updateWatchdogTimer(entry);
-        }
+        if (entry) this.repair.receive(entry);
         return;
       }
     }
@@ -1239,7 +1203,7 @@ export class TvStore {
     this._state.set(null);
     this._seenAt.set(null);
     this.shortcutList.forget();
-    this.clearWatchdog();
+    this.repair.clear();
     this._notConfigured.set(false);
     this._agentUnavailable.set(false);
     this.stateWatch.stop();
@@ -1349,7 +1313,6 @@ export class TvStore {
     clearInterval(this.wakeTimer);
     this.wakeTimer = undefined;
   }
-
 }
 
 /** A conta não tem a permissão do comando (a tela não o oferece; isto cobre a troca de permissões com a tela aberta). */
