@@ -1,6 +1,7 @@
 {
   "outdatedLock": true,
   "outdatedLockIos": false,
+  "outdatedPauseDays": 1,
   "android": {
     "latest": "0.89.3",
     "minimum": "0.0.0",

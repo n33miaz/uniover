@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { AppIdentityNotice } from './app-identity-notice';
-import { APP_REVISION } from './app-revision';
+import { APP_IDENTITIES } from './app-identity';
+import { APP_IDENTITY_SEEN_PREFIX, AppIdentityNotice } from './app-identity-notice';
+import { APP_REVISION, installedIsOutdated } from './app-revision';
 import { InstallPromptCapture } from './install-prompt-capture';
 import { LAST_OLD_NAME_BUILD, OutdatedInstall } from './outdated-install';
 import { OutdatedInstallScreen } from './outdated-install-screen';
@@ -121,7 +122,7 @@ describe('OutdatedInstall', () => {
     };
   }
 
-  it('covers an old web installation on Android with the way to the page that replaces it', async () => {
+  it('covers an old web installation on Android with the way to accept the update', async () => {
     const lock = await open(OLD);
     expect(lock.shown()).toEqual({ kind: 'android' });
     expect(TestBed.inject(AppIdentityNotice).locked()).toBe(true);
@@ -129,10 +130,115 @@ describe('OutdatedInstall', () => {
     const { dialog, text, buttons } = await screen();
     expect(dialog?.open).toBe(true);
     expect(text).toContain('nome e ícone novos');
-    expect(text).toContain('desinstale o UniOver antigo');
-    expect(text).toContain('toque e segure o ícone antigo');
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0].getAttribute('href')).toBe('/instalar?trocar');
+    expect(text).toContain('toque em OK ou Atualizar. Nunca toque em Desinstalar.');
+    expect(buttons.map((el) => el.textContent?.trim())).toEqual(['Verificar Agora']);
+  });
+
+  describe('an update accepted in place on Android', () => {
+    it.each<[string, () => void]>([
+      ['Chrome', () => browser()],
+      ['Samsung Internet', () => browser('Samsung Internet')],
+    ])('takes the screen away at the next opening of %s', async (_name, prepare) => {
+      prepare();
+      expect((await open(OLD)).shown()).toEqual({ kind: 'android' });
+      // No event of the browser comes after it: only the start_url of the installed app tells.
+      expect(await openAnother(CURRENT)).toBeNull();
+      expect(await openAnother('/ajustes')).toBeNull();
+    });
+
+    it('takes it away from a window left open, when the person comes back to it', async () => {
+      browser();
+      const lock = await open(OLD);
+      installedIsOutdated(window, 'root', new URL(CURRENT, location.href).href);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(lock.shown()).toBeNull());
+    });
+
+    it('does not leave a card that asks for the same update', async () => {
+      browser();
+      localStorage.setItem(`${APP_IDENTITY_SEEN_PREFIX}root`, 'before');
+      await open(OLD);
+      await openAnother(CURRENT);
+      expect(TestBed.inject(AppIdentityNotice).pending()).toBeNull();
+      // A later change of the name or icon has its card again.
+      localStorage.setItem(`${APP_IDENTITY_SEEN_PREFIX}root`, 'before');
+      await openAnother(CURRENT);
+      expect(TestBed.inject(AppIdentityNotice).pending()).toBe('android');
+    });
+
+    it('is found by a tap too', async () => {
+      browser();
+      const lock = await open(OLD);
+      installedIsOutdated(window, 'root', new URL(CURRENT, location.href).href);
+      await lock.again();
+      expect(lock.shown()).toBeNull();
+    });
+  });
+
+  describe('"Continuar por Agora"', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    let now: number;
+
+    beforeEach(() => {
+      now = Date.UTC(2026, 0, 10, 12);
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+
+    it.each<[string, unknown, number]>([
+      ['one day without the parameter', undefined, 1],
+      ['the days of the parameter', 3, 3],
+      ['one day with a parameter that is not a number of days', 'x', 1],
+      ['one day with a parameter that would never let go', -1, 1],
+    ])('opens the app for %s', async (_name, outdatedPauseDays, days) => {
+      site['/app-shell.json'] = { outdatedPauseDays };
+      const lock = await open(OLD);
+      lock.later();
+      expect(lock.shown()).toBeNull();
+      expect(TestBed.inject(AppIdentityNotice).locked()).toBe(false);
+      await lock.again();
+      expect(lock.shown()).toBeNull();
+
+      now += days * DAY - 1;
+      expect(await openAnother(OLD)).toBeNull();
+      now += 1;
+      expect(await openAnother(OLD)).toEqual({ kind: 'android' });
+    });
+
+    it('leaves no card that asks for the same update in another way', async () => {
+      localStorage.setItem(`${APP_IDENTITY_SEEN_PREFIX}root`, 'before');
+      const lock = await open(OLD);
+      expect(TestBed.inject(AppIdentityNotice).pending()).toBe('android');
+      lock.later();
+      expect(TestBed.inject(AppIdentityNotice).pending()).toBeNull();
+      await openAnother(OLD);
+      expect(TestBed.inject(AppIdentityNotice).pending()).toBeNull();
+    });
+
+    it('frees only the app where it was tapped', async () => {
+      site['/tv/manifest.webmanifest'] = site[APP_IDENTITIES.tv.manifest] = {
+        name: 'UniOver',
+        start_url: `/tv/?uniover_app=tv&uniover_rev=${APP_REVISION}`,
+      };
+      (await open(OLD)).later();
+      expect(await openAnother('/tv/?uniover_app=tv')).toEqual({ kind: 'android' });
+    });
+
+    it('frees the window also when the device cannot keep the answer', async () => {
+      const lock = await open(OLD);
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('full');
+      });
+      lock.later();
+      await lock.again();
+      expect(lock.shown()).toBeNull();
+    });
+
+    it('is not for a computer', async () => {
+      userAgent = DESKTOP;
+      const lock = await open(OLD);
+      lock.later();
+      expect(await openAnother(OLD)).toEqual({ kind: 'computer' });
+    });
   });
 
   it.each<[string, unknown]>([
@@ -217,16 +323,17 @@ describe('OutdatedInstall', () => {
     expect((await screen()).dialog).toBeNull();
   });
 
-  describe('after the proof, in Chrome', () => {
+  describe('after the proof, in Chrome on a computer', () => {
     beforeEach(async () => {
+      userAgent = DESKTOP;
       browser();
       expect((await open(OLD)).shown()).not.toBeNull();
       expect(await openAnother(CURRENT)).not.toBeNull();
     });
 
     it('stays on the next openings, although Chrome already changed the start_url', async () => {
-      expect(await openAnother(CURRENT)).toEqual({ kind: 'android' });
-      expect(await openAnother(CURRENT)).toEqual({ kind: 'android' });
+      expect(await openAnother(CURRENT)).toEqual({ kind: 'computer' });
+      expect(await openAnother(CURRENT)).toEqual({ kind: 'computer' });
     });
 
     it('ends when a tab gets the offer to install, which means that the app is gone', async () => {

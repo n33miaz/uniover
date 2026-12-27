@@ -2,7 +2,12 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { SCOPED_MODULE_SLUGS } from '../modules/module-slugs';
 import { APP_IDENTITIES, AppKey } from './app-identity';
-import { installedIsOutdated, oldInstallationIsGone, proofLasts } from './app-revision';
+import {
+  currentIsKnown,
+  installedIsOutdated,
+  oldInstallationIsGone,
+  proofLasts,
+} from './app-revision';
 import { InstallEnvInput, isAndroid, isStandalone, readInstallEnv } from './install-env';
 import { InstallPromptCapture } from './install-prompt-capture';
 import { moduleScopeOf } from './module-head.service';
@@ -105,7 +110,10 @@ export class AppIdentityNotice {
       if (!app) return;
       this.app = app;
       const launch = launchedAppOf(win.location.href) ? win.location.href : null;
+      const knew = currentIsKnown(win, app);
       installedIsOutdated(win, app, launch, proofLasts(win));
+      // The first opening of the current revision: on Android it comes with the new name and icon already accepted.
+      if (isAndroid(env) && !knew && currentIsKnown(win, app)) return this.remember();
       const current = APP_IDENTITIES[app].identity;
       const seen = win.localStorage.getItem(APP_IDENTITY_SEEN_PREFIX + app);
       const notice = identityNoticeFor({

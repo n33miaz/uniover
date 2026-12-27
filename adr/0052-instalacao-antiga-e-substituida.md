@@ -87,3 +87,35 @@ revogação pode encerrar uma sessão.
   desligada. `outdatedLock` continua valendo para todos: desligada, nenhuma tela aparece.
 - O cartão do `AppIdentityNotice` também não aparece ali, com a chave ligada ou não: ele pedia a mesma remoção.
 - Android, computador e app Android seguem como antes.
+
+## Atualização (27/12/2026)
+
+No Android o app web antigo é atualizado no lugar, sem remover: a pessoa continua com a entrada na conta. O que esta seção
+diz vale no lugar do texto acima para o Android; computador, iPhone e app Android (APK) seguem como antes.
+
+- **O caminho é aceitar a mensagem do navegador.** A tela diz o que tocar: no Chrome, OK na mensagem que começa com
+  "Revisar", nunca "Desinstalar app". Nos outros navegadores as palavras não são conhecidas, e o texto é geral.
+- **O item "Revisar atualização do app" do menu não é citado no Android.** O texto dele não é exportado para o Android, e o
+  código do Android abre a mensagem sozinho tanto no Chrome 143 como no 144 e na versão em desenvolvimento.
+- **A prova acaba na abertura com a revisão atual.** No Android o `start_url` gravado só muda junto com o nome, depois de a
+  pessoa aceitar; nenhum evento avisa. Por isso ali a prova fica só na janela (`proofLasts`), e a próxima abertura do ícone
+  diz de novo o que está instalado. No computador, onde o Chrome troca o `start_url` sozinho, a prova continua durando.
+- **O botão não abre mais o navegador.** Um endereço `intent:` com o pacote do próprio navegador é carregado na mesma janela
+  do app instalado, por baixo da tela: era o toque que parecia não fazer nada. Agora o toque verifica de novo e mostra, na
+  mesma tela, o endereço com um botão que o copia.
+- **A tela não prende.** Depois de uma tentativa, "Continuar por Agora" abre o app e a tela volta depois de
+  `outdatedPauseDays` dias (`app-shell.json`; sem o campo, ou com um valor que não é um número de dias, 1). É preciso: depois
+  do OK o Chrome espera de 1 a 23 horas, com o celular carregando e numa rede sem cobrança por dados, para trocar o app.
+- **A página `/instalar?trocar`** segue o mesmo texto no Android. Se o navegador oferece a instalação, o app não está mais no
+  aparelho, e ela mostra só o botão de instalar.
+- O cartão do `AppIdentityNotice` não aparece enquanto a tela foi adiada nem na primeira abertura depois da troca.
+- Um atalho antigo que não é WebAPK não recebe a mensagem do Chrome: nele a tela volta a cada período, sem prender.
+
+Lido no código do Chromium (143.0.7499.40, 144.0.7559.59 e `main`), sem conferir num aparelho:
+
+- `WebApkIconNameUpdateDialog.java` e `WebApkUpdateManager.java`: OK, Voltar e um toque fora aceitam a troca; "Desinstalar
+  app" a recusa. A procura é feita ao abrir o app, no máximo uma vez por dia (`WebappDataStorage.java`).
+- `WebApkUpdateReportAbuseDialog.java`: a remoção só abre os detalhes do app nas configurações do Android.
+- `ExternalNavigationHandler.java` (`isNavigationToSelf`): um `intent:` para o próprio navegador navega na mesma aba.
+- `generated_resources.grd` e `generated_resources_pt-BR.xtb`: os textos em português.
+- O código do Samsung Internet não é aberto: o texto dele não promete palavras exatas.

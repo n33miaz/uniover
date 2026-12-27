@@ -1,4 +1,5 @@
 import type { AppKey } from './app-identity';
+import { isAndroid, readInstallEnv } from './install-env';
 
 /** The name that every installed app shows. */
 export const APP_NAME = 'UniOver';
@@ -33,17 +34,24 @@ export function isGoogleChrome(win: Window): boolean {
 
 /**
  * Whether the proof may outlive the window. It takes a browser that tells when the app was removed or installed again; if not,
- * a new installation could be locked for good. Only Chrome documents both signs (ADR 0052).
+ * a new installation could be locked for good. Only Chrome documents both signs (ADR 0052). On Android it is not needed: the
+ * `start_url` only changes together with the name that the person accepted, so an opening with the current one is the proof
+ * that the update in place is done, and no event tells of it.
  */
 export function proofLasts(win: Window): boolean {
-  return 'onbeforeinstallprompt' in win && 'onappinstalled' in win && isGoogleChrome(win);
+  return (
+    !isAndroid(readInstallEnv(win)) &&
+    'onbeforeinstallprompt' in win &&
+    'onappinstalled' in win &&
+    isGoogleChrome(win)
+  );
 }
 
 /**
  * Whether there is proof that this window belongs to an older installation of `app`. `launch` is the `start_url` that opened
  * the window, or `null` when the address is already another one. An installation never goes back to an older revision, so a
  * device that already has a current one is not taken for old by a link that somebody copied from an old icon. The opposite
- * does happen: Chrome changes the stored `start_url` and leaves the old name, so a proof that `lasts` is not undone by it.
+ * does happen on a computer: Chrome changes the stored `start_url` and leaves the old name, so a proof that `lasts` is not undone by it.
  */
 export function installedIsOutdated(
   win: Window,
@@ -67,6 +75,31 @@ export function installedIsOutdated(
     );
   } catch {
     return false;
+  }
+}
+
+/** Whether this device already had an installation of the current revision of `app`. */
+export function currentIsKnown(win: Window, app: AppKey): boolean {
+  return win.localStorage.getItem(CURRENT_PREFIX + app) === String(APP_REVISION);
+}
+
+/** In `localStorage`, one per app: when the person chose to go on with the old installation for now. */
+const LATER_PREFIX = 'uniover.app-revision.later.';
+
+/** When the person put the screen of an old installation of `app` off; `null` when never. */
+export function putOffSince(win: Window, app: AppKey): number | null {
+  try {
+    return Number(win.localStorage.getItem(LATER_PREFIX + app)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function putOff(win: Window, app: AppKey, now: number): void {
+  try {
+    win.localStorage.setItem(LATER_PREFIX + app, String(now));
+  } catch {
+    // The window that asked stays free; the next opening asks again.
   }
 }
 

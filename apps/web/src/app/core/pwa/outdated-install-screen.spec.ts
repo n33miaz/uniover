@@ -8,12 +8,16 @@ const APK = 'https://example.com/instalar/uniover.apk';
 describe('OutdatedInstallScreen', () => {
   const shown = signal<OutdatedLock | null>(null);
   const prototype = HTMLDialogElement.prototype;
+  const again = vi.fn();
+  const later = vi.fn();
   let missing: ('showModal' | 'close')[];
   let calls: string[];
   let fixture: ComponentFixture<OutdatedInstallScreen>;
 
   beforeEach(() => {
     shown.set(null);
+    again.mockReset();
+    later.mockReset();
     calls = [];
     // jsdom may not have the modal methods: what is added here is removed after each test.
     missing = (['showModal', 'close'] as const).filter((name) => !(name in prototype));
@@ -33,7 +37,9 @@ describe('OutdatedInstallScreen', () => {
       this.removeAttribute('open');
     });
     TestBed.configureTestingModule({
-      providers: [{ provide: OutdatedInstall, useValue: { shown: shown.asReadonly() } }],
+      providers: [
+        { provide: OutdatedInstall, useValue: { shown: shown.asReadonly(), again, later } },
+      ],
     });
   });
 
@@ -42,6 +48,7 @@ describe('OutdatedInstallScreen', () => {
     document.querySelectorAll('[data-test]').forEach((el) => el.remove());
     vi.restoreAllMocks();
     for (const name of missing) Reflect.deleteProperty(prototype, name);
+    for (const name of ['userAgentData', 'clipboard']) Reflect.deleteProperty(navigator, name);
   });
 
   /** Lets the effects, the rendering and the observer of the document run. */
@@ -59,6 +66,23 @@ describe('OutdatedInstallScreen', () => {
   const host = () => fixture.nativeElement as HTMLElement;
   const dialog = () => host().querySelector('dialog');
   const links = () => [...host().querySelectorAll('a')];
+  const buttons = () => [...host().querySelectorAll('button')];
+  const labels = () => buttons().map((el) => el.textContent?.trim());
+  async function tap(label: string) {
+    buttons()
+      .find((el) => el.textContent?.trim() === label)!
+      .click();
+    await settle();
+  }
+  function browser(userAgent: string, brand: string) {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) ${userAgent} Mobile Safari/537.36`,
+    );
+    Object.defineProperty(navigator, 'userAgentData', {
+      value: { brands: [{ brand: 'Chromium' }, { brand }] },
+      configurable: true,
+    });
+  }
   const text = () => (host().textContent ?? '').replace(/\s+/g, ' ').trim();
 
   function add<K extends keyof HTMLElementTagNameMap>(tag: K) {
@@ -84,7 +108,7 @@ describe('OutdatedInstallScreen', () => {
     const named = (attribute: string) =>
       el.querySelector(`#${el.getAttribute(attribute)}`)?.textContent?.trim();
     expect(named('aria-labelledby')).toBe('O UniOver tem nome e ícone novos');
-    expect(named('aria-describedby')).toContain('desinstale o UniOver antigo');
+    expect(named('aria-describedby')).toContain('Nunca toque em Desinstalar');
   });
 
   it('appears when the lock arrives, leaves with it and opens again when it returns', async () => {
@@ -115,28 +139,75 @@ describe('OutdatedInstallScreen', () => {
     expect(calls).toEqual(['showModal']);
   });
 
-  it('opens the installation page outside the installed app on Android, and never the app file', async () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
-      'Mozilla/5.0 (Linux; Android 14; SM-S711B) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36',
-    );
+  it.each([
+    ['Chrome 143', 'Chrome/143.0.0.0', 'Google Chrome'],
+    ['Chrome 144', 'Chrome/144.0.0.0', 'Google Chrome'],
+  ])('names the message and the button of %s', async (_, userAgent, brand) => {
+    browser(userAgent, brand);
     await open({ kind: 'android' });
-    const [link, ...rest] = links();
-    expect(rest).toEqual([]);
-    expect(link.textContent?.trim()).toBe('Instalar a Versão Nova');
-    expect(link.getAttribute('href')).toMatch(/^intent:\/\/[^/]+\/instalar\?trocar#Intent;/);
-    expect(link.hasAttribute('download')).toBe(false);
-    expect(host().innerHTML).not.toContain('.apk');
+    expect(text()).toContain('Quando o Chrome mostrar a mensagem que começa com "Revisar"');
+    expect(text()).toContain('toque em OK. Nunca toque em Desinstalar app.');
+    // On Android the message opens by itself: the menu of the installed app has no item for it.
+    expect(text()).not.toMatch(/menu|três pontos/);
   });
 
-  it('opens the installation page in a new tab where the Android browser is not known', async () => {
+  it.each([
+    ['Samsung Internet', 'SamsungBrowser/29.0 Chrome/136.0.0.0', 'Samsung Internet'],
+    ['an unknown browser', 'Chrome/150.0.0.0', 'Other'],
+  ])('does not promise the words of Chrome in %s', async (_, userAgent, brand) => {
+    browser(userAgent, brand);
     await open({ kind: 'android' });
-    const [link] = links();
-    expect(link.getAttribute('href')).toBe('/instalar?trocar');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.hasAttribute('download')).toBe(false);
+    expect(text()).toContain('toque em OK ou Atualizar. Nunca toque em Desinstalar.');
+    expect(text()).not.toMatch(/Chrome|Revisar/);
+    await tap('Verificar Agora');
+    expect(labels()).toContain('Continuar por Agora');
   });
 
-  it.each(['android', 'ios', 'computer'] as const)(
+  it('asks nobody on Android to remove the app, and has no link that stays inside it', async () => {
+    await open({ kind: 'android' });
+    expect(links()).toEqual([]);
+    expect(labels()).toEqual(['Verificar Agora']);
+    expect(text()).not.toMatch(/desinstale|remova|instale o novo/i);
+  });
+
+  it('answers every tap on Android, also after the person comes back', async () => {
+    const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await open({ kind: 'android' });
+    await tap('Verificar Agora');
+    expect(again).toHaveBeenCalledOnce();
+    expect(text()).toContain('O app ainda é o antigo');
+    expect(text()).toContain(`${location.host}/instalar?trocar`);
+    expect(labels()).toEqual(['Copiar Endereço', 'Continuar por Agora']);
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    await tap('Copiar Endereço');
+    expect(writeText).toHaveBeenLastCalledWith(`${location.origin}/instalar?trocar`);
+    expect(text()).toContain('Endereço copiado');
+
+    writeText.mockRejectedValue(new Error('denied'));
+    await tap('Copiar Endereço');
+    expect(text()).toContain('Não deu para copiar');
+    expect(text()).not.toContain('Endereço copiado');
+  });
+
+  it('says how to copy by hand where the browser has no clipboard', async () => {
+    await open({ kind: 'android' });
+    await tap('Verificar Agora');
+    await tap('Copiar Endereço');
+    expect(text()).toContain('Não deu para copiar');
+  });
+
+  it('hands "Continuar por Agora" to who decides, only after an attempt', async () => {
+    await open({ kind: 'android' });
+    expect(labels()).not.toContain('Continuar por Agora');
+    await tap('Verificar Agora');
+    await tap('Continuar por Agora');
+    expect(later).toHaveBeenCalledOnce();
+  });
+
+  it.each(['ios', 'computer'] as const)(
     'has the button before the removal, which closes this window (%s)',
     async (kind) => {
       await open({ kind });
