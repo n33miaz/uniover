@@ -1,13 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { StatusDot } from '../../../shared/ui/status-dot';
 import { TrainingSyncIndicator } from './training-sync-indicator';
 
 /**
- * O anel de progresso do topo do Treino, colado à esquerda dos três pontos dentro da mesma pílula. Em dia: anel fechado
- * verde. Sincronizando: arco que gira (com movimento reduzido vira tracejado parado). Pendente: tracejado com o número.
- * Sem rede: anel cinza vazado. Erro: vermelho com "!". Tocar abre a folha com o estado; nunca dispara a sincronização.
+ * O estado da sincronização no topo do Treino, no lugar e no tamanho do ponto de estado da TV e do PC. Aqui cada estado tem
+ * também a sua forma: em dia, o disco verde; sincronizando, o alvo com o arco que gira (parado com movimento reduzido);
+ * pendente, o disco com o número; sem rede, que na academia é o normal, o anel cinza com um traço; erro, o disco vermelho com
+ * "!". Tocar abre a folha com o estado; nunca dispara a sincronização.
  */
 @Component({
   selector: 'app-training-sync-ring',
+  imports: [StatusDot],
   template: `
     <button
       type="button"
@@ -17,15 +20,27 @@ import { TrainingSyncIndicator } from './training-sync-indicator';
       [attr.aria-label]="label()"
       (click)="indicator.sheetOpen.set(true)"
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <circle class="track" [attr.cx]="12" [attr.cy]="12" [attr.r]="9" />
-        <circle class="arc" [attr.cx]="12" [attr.cy]="12" [attr.r]="9" />
-        @if (state() === 'pending') {
-          <text [attr.x]="12" [attr.y]="12.2" class="mark">{{ countText() }}</text>
-        } @else if (state() === 'failed') {
-          <text [attr.x]="12" [attr.y]="12.2" class="mark">!</text>
-        }
-      </svg>
+      @if (state() === 'ok') {
+        <app-status-dot [phase]="'connected'" />
+      } @else {
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          @switch (state()) {
+            @case ('busy') {
+              <circle class="line faint" [attr.cx]="12" [attr.cy]="12" [attr.r]="9" />
+              <circle class="line arc" [attr.cx]="12" [attr.cy]="12" [attr.r]="9" />
+              <circle [attr.cx]="12" [attr.cy]="12" [attr.r]="4.5" />
+            }
+            @case ('offline') {
+              <circle class="line" [attr.cx]="12" [attr.cy]="12" [attr.r]="8" />
+              <path class="line" [attr.d]="'M8 12h8'" />
+            }
+            @default {
+              <circle [attr.cx]="12" [attr.cy]="12" [attr.r]="9" />
+              <text [attr.x]="12" [attr.y]="12.4">{{ mark() }}</text>
+            }
+          }
+        </svg>
+      }
     </button>
   `,
   styles: `
@@ -50,76 +65,52 @@ import { TrainingSyncIndicator } from './training-sync-indicator';
       outline-offset: -3px;
     }
     svg {
-      width: 26px;
-      height: 26px;
-      overflow: visible;
+      width: 1.5rem;
+      height: 1.5rem;
     }
     circle {
+      fill: currentColor;
+    }
+    .line {
       fill: none;
-      stroke-width: 2.4;
+      stroke: currentColor;
+      stroke-width: 3;
       stroke-linecap: round;
     }
-    .track {
-      stroke: currentColor;
-      opacity: 0.2;
+    .faint {
+      opacity: 0.25;
     }
     .arc {
-      stroke: currentColor;
+      stroke-dasharray: 14 43;
       transform-origin: 12px 12px;
     }
-    .mark {
-      fill: currentColor;
-      font: 800 9px/1 sans-serif;
-      text-anchor: middle;
-      dominant-baseline: central;
-    }
-    [data-state='ok'] {
-      color: var(--a-ok);
-    }
-    [data-state='ok'] .track {
-      opacity: 0;
-    }
-    [data-state='busy'] {
-      color: var(--a-accent-ink);
-    }
-    [data-state='busy'] .arc {
-      stroke-dasharray: 16 41;
-      animation: ring-spin 1100ms linear infinite;
-    }
-    [data-state='pending'] {
-      color: var(--a-warn-ink, var(--a-warn));
-    }
-    [data-state='pending'] .arc {
-      stroke-dasharray: 4.5 4.5;
-      stroke-linecap: butt;
-    }
-    [data-state='pending'] .track {
-      opacity: 0;
-    }
-    [data-state='offline'] {
-      color: var(--a-ink2);
-    }
-    [data-state='offline'] .arc {
-      opacity: 0.55;
-    }
-    [data-state='offline'] .track {
-      opacity: 0;
-    }
-    [data-state='failed'] {
-      color: var(--a-bad-ink, var(--a-bad));
+    @media (prefers-reduced-motion: no-preference) {
+      .arc {
+        animation: ring-spin 900ms linear infinite;
+      }
     }
     @keyframes ring-spin {
       to {
         transform: rotate(360deg);
       }
     }
-    /* Sem movimento: o arco para, e o tracejado continua distinguindo "sincronizando" dos outros estados. */
-    @media (prefers-reduced-motion: reduce) {
-      [data-state='busy'] .arc {
-        animation: none;
-        stroke-dasharray: 2.5 3.5;
-        stroke-linecap: butt;
-      }
+    [data-state='busy'] {
+      color: var(--a-ok);
+    }
+    [data-state='offline'] {
+      color: var(--a-ink3);
+    }
+    text {
+      fill: var(--a-surface);
+      font: 800 11px/1 sans-serif;
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+    [data-state='pending'] {
+      color: var(--a-warn);
+    }
+    [data-state='failed'] {
+      color: var(--a-bad);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -128,7 +119,9 @@ export class TrainingSyncRing {
   protected readonly indicator = inject(TrainingSyncIndicator);
   protected readonly state = this.indicator.state;
 
-  protected readonly countText = computed(() => {
+  /** O que vai escrito no disco: o que espera envio, ou o "!" do erro. */
+  protected readonly mark = computed(() => {
+    if (this.state() === 'failed') return '!';
     const count = this.indicator.count();
     return count > 9 ? '9+' : String(count);
   });
