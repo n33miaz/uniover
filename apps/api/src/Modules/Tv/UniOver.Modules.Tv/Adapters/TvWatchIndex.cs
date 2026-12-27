@@ -1,13 +1,13 @@
 namespace UniOver.Modules.Tv.Adapters;
 
 /// <summary>
-/// Índice duplo da vigia de elo: agente para TV e elo visto, e TV para agente vigiado. As duas visões andam juntas;
-/// toda mudança passa por aqui para que nunca divirjam. Sem trava própria: quem chama segura a da vigia.
+/// Fonte única da verdade da vigia de elo: um dicionário do agente para a TV que vigia e o elo visto. A outra direção
+/// (qual agente assiste cada TV) se deriva deste mesmo dicionário, de modo que as duas visões nunca divergem. Sem
+/// trava própria: quem chama segura a da vigia.
 /// </summary>
 internal sealed class TvWatchIndex
 {
     private readonly Dictionary<string, Entry> _byAgent = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, string> _agentByTv = [];
 
     internal sealed record Entry(Guid TvId, string? LinkState);
 
@@ -16,7 +16,7 @@ internal sealed class TvWatchIndex
     public bool TryGet(string agentSlug, out Entry entry) => _byAgent.TryGetValue(agentSlug, out entry!);
 
     public bool IsWatching(Guid tvId, string agentSlug) =>
-        _agentByTv.TryGetValue(tvId, out var current) && string.Equals(current, agentSlug, StringComparison.Ordinal);
+        _byAgent.TryGetValue(agentSlug, out var entry) && entry.TvId == tvId;
 
     public void SetLinkState(string agentSlug, Entry entry, string? linkState) =>
         _byAgent[agentSlug] = entry with { LinkState = linkState };
@@ -42,16 +42,23 @@ internal sealed class TvWatchIndex
         RemoveOtherAgents(tvId, agentSlug);
         DetachOtherTv(tvId, agentSlug);
         _byAgent[agentSlug] = new Entry(tvId, linkState);
-        _agentByTv[tvId] = agentSlug;
     }
 
     // Esquece o agente que a TV vigiava, se for outro que não o informado (null esquece qualquer um).
     public void RemoveOtherAgents(Guid tvId, string? agentSlug)
     {
-        if (_agentByTv.TryGetValue(tvId, out var watchedAgent)
-            && !string.Equals(watchedAgent, agentSlug, StringComparison.Ordinal))
+        var toRemove = new List<string>();
+        foreach (var pair in _byAgent)
         {
-            Unlink(tvId, watchedAgent);
+            if (pair.Value.TvId == tvId && !string.Equals(pair.Key, agentSlug, StringComparison.Ordinal))
+            {
+                toRemove.Add(pair.Key);
+            }
+        }
+
+        foreach (var agent in toRemove)
+        {
+            _byAgent.Remove(agent);
         }
     }
 
@@ -60,14 +67,7 @@ internal sealed class TvWatchIndex
     {
         if (_byAgent.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId)
         {
-            Unlink(previous.TvId, agentSlug);
+            _byAgent.Remove(agentSlug);
         }
-    }
-
-    // Único ponto que remove: apaga as duas visões do par juntas, mantendo uma o inverso exato da outra.
-    private void Unlink(Guid tvId, string agentSlug)
-    {
-        _byAgent.Remove(agentSlug);
-        _agentByTv.Remove(tvId);
     }
 }
