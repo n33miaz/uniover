@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from uniover_agent.adapters import process
+from uniover_agent.adapters import process, supervisor_processes
 from uniover_agent.adapters import self_care_checks as checks
 from uniover_agent.adapters.installation import anchor_dir
 from uniover_agent.core.self_care import CheckResult
@@ -294,9 +294,9 @@ def test_a_powershell_that_only_mentions_the_runner_is_not_a_supervisor(
         fake = f"function Get-CimInstance {{ @({records}) }};"
         return real_run([*args[:-1], fake + args[-1]], **kwargs)
 
-    monkeypatch.setattr(checks, "run_hidden", with_synthetic_processes)
+    monkeypatch.setattr(supervisor_processes, "run_hidden", with_synthetic_processes)
 
-    assert checks.supervisor_pids(runner) == list(installed)
+    assert supervisor_processes.supervisor_pids(runner) == list(installed)
 
 
 async def test_the_write_probe_leaves_an_existing_file_alone(installation_root: Path) -> None:
