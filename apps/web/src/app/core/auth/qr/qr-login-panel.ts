@@ -18,6 +18,13 @@ import { AuthApi, QrLoginStarted } from '../auth-api';
 import { AuthGlyph } from '../auth-glyph';
 import { AuthService } from '../auth.service';
 import { QrCode } from './qr-code';
+import {
+  ShownQr,
+  canStillScan,
+  remainingPercent,
+  remainingSeconds,
+  shownQr,
+} from './qr-login-panel.shown-qr';
 
 /**
  * Em que ponto está a entrada pelo QR: `idle` é fora de jogo (celular, sessão aberta ou início automático desligado).
@@ -70,16 +77,6 @@ export const QR_PANEL_CONFIG = new InjectionToken<QrPanelConfig>('QR_PANEL_CONFI
     confirmWindowMs: 60_000,
   }),
 });
-
-/** Um QR na tela: o link que ele leva, o segredo de consulta e os instantes (relógio deste navegador) que o regem. */
-interface ShownQr {
-  readonly code: string;
-  readonly link: string;
-  readonly secret: string;
-  readonly shownAt: number;
-  readonly renewAt: number;
-  readonly expiresAt: number;
-}
 
 /**
  * Entrada pelo celular, como o WhatsApp Web: o computador mostra um QR, o celular onde a pessoa já entrou o escaneia e
@@ -134,16 +131,9 @@ export class QrLoginPanel {
 
   protected readonly link = computed(() => this.qr()?.link ?? '');
   /** Quanto falta para a troca do QR, de 100 (acabou de chegar) a 0 (vai ser trocado). */
-  protected readonly remaining = computed(() => {
-    const qr = this.qr();
-    if (!qr) return 0;
-    const span = qr.renewAt - qr.shownAt;
-    if (span <= 0) return 0;
-    return Math.round(Math.min(1, Math.max(0, (qr.renewAt - this.now()) / span)) * 100);
-  });
+  protected readonly remaining = computed(() => remainingPercent(this.qr(), this.now()));
   protected readonly remainingText = computed(() => {
-    const qr = this.qr();
-    const seconds = qr ? Math.max(0, Math.ceil((qr.renewAt - this.now()) / 1_000)) : 0;
+    const seconds = remainingSeconds(this.qr(), this.now());
     return $localize`:@@auth.qr.timer-text:Novo QR em ${seconds}:seconds: s`;
   });
 
@@ -335,7 +325,7 @@ export class QrLoginPanel {
     const mine = ++this.generation;
     this.clearTimer();
     this.approver.set(null);
-    if (!this.validQr()) {
+    if (!canStillScan(this.qr())) {
       this.qr.set(null);
       this.stopTicker();
       if (this.phase() !== 'error') this.phase.set('starting');
@@ -364,20 +354,10 @@ export class QrLoginPanel {
     this.failures = 0;
     this.refused.set(refused);
     const origin = this.doc.defaultView?.location.origin ?? '';
-    const now = Date.now();
-    const expiresAt = now + this.lifetimeMs(started);
-    // A margem nunca come mais que um quarto da validade: um QR curto ainda fica um tempo útil na tela.
-    const lead = Math.min(this.config.renewLeadMs, (expiresAt - now) / 4);
+    const qr = shownQr(started, origin, this.config);
     this.copied.set(false);
-    this.qr.set({
-      code: started.code,
-      link: `${origin}/entrar/qr?codigo=${encodeURIComponent(started.code)}`,
-      secret: started.pollSecret,
-      shownAt: now,
-      renewAt: expiresAt - lead,
-      expiresAt,
-    });
-    this.now.set(now);
+    this.qr.set(qr);
+    this.now.set(qr.shownAt);
     this.phase.set('waiting');
     this.startTicker();
     this.schedule(this.config.pollMs);
@@ -389,7 +369,7 @@ export class QrLoginPanel {
    */
   private failed(error: unknown): void {
     this.failures++;
-    if (!this.validQr()) {
+    if (!canStillScan(this.qr())) {
       this.qr.set(null);
       this.stopTicker();
       this.phase.set(this.failures > this.config.quietFailures ? 'error' : 'starting');
@@ -400,21 +380,6 @@ export class QrLoginPanel {
     );
     const calm = error instanceof ApiProblem && error.status === 429 ? this.config.backoffMs : 0;
     this.later(() => void this.renew(), Math.max(backoff, calm));
-  }
-
-  /** Validade do QR em ms: a duração que a API manda; senão o horário de vencimento; senão o valor de reserva. */
-  private lifetimeMs(started: QrLoginStarted): number {
-    const seconds = Number(started.expiresIn);
-    if (Number.isFinite(seconds) && seconds > 0) return seconds * 1_000;
-    const until = Date.parse(started.expiresAt) - Date.now();
-    if (Number.isFinite(until) && until > 0) return until;
-    return this.config.fallbackLifetimeMs;
-  }
-
-  /** O QR na tela ainda pode ser escaneado (não venceu de verdade, mesmo que já passe da hora da troca). */
-  private validQr(): boolean {
-    const qr = this.qr();
-    return !!qr && Date.now() < qr.expiresAt;
   }
 
   /** Próxima consulta em `ms`, ou a troca do QR, o que vier antes. */
