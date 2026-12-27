@@ -8,6 +8,7 @@ pode guardá-la num registro que outras contas leem. O instalador faz o mesmo (`
 
 import contextlib
 import ctypes
+import logging
 import secrets
 import sys
 import threading
@@ -26,6 +27,8 @@ _REJECT_REMOTE_CLIENTS: Final = 0x8
 _ERROR_PIPE_CONNECTED: Final = 535
 _JOIN_SECONDS: Final = 5.0
 _CANCEL_SECONDS: Final = 0.1
+_CANCEL_ATTEMPTS: Final = 2
+_LOG = logging.getLogger(__name__)
 
 
 class PipeHandoffStore:
@@ -33,7 +36,8 @@ class PipeHandoffStore:
     uma vez, que existe até `discard`."""
 
     def __init__(self) -> None:
-        self._serving: dict[Path, tuple[int, threading.Thread]] = {}
+        self._serving: dict[Path, tuple[int, threading.Thread, bytes]] = {}
+        self._pending: dict[Path, tuple[int, threading.Thread, bytes]] = {}
 
     def write(self, blob: bytes) -> Path:
         if sys.platform != "win32":
@@ -46,7 +50,7 @@ class PipeHandoffStore:
             )  # fmt: skip
         thread = threading.Thread(target=_serve, args=(handle, blob), daemon=True)
         path = Path(name)
-        self._serving[path] = (handle, thread)
+        self._serving[path] = (handle, thread, blob)
         thread.start()
         return path
 
@@ -54,25 +58,46 @@ class PipeHandoffStore:
         served = self._serving.pop(path, None)
         if sys.platform != "win32" or served is None:
             return
-        handle, thread = served
+        handle, thread, blob = served
         # Se ninguém leu, a espera pelo leitor termina com esta conexão; se já leram, ela falha.
         with contextlib.suppress(OSError), open(path, "rb"):
             pass
         thread.join(_JOIN_SECONDS)
         # Still alive: a reader is connected and takes nothing. Closing a synchronous handle waits
         # behind that write, so cancel it first, again if the thread had not got there yet.
-        while thread.is_alive():
-            _cancel_io(handle)
+        for _ in range(_CANCEL_ATTEMPTS):
+            if not thread.is_alive():
+                _winapi.CloseHandle(handle)
+                return
+            if not _cancel_io(handle):
+                _LOG.error("could not cancel pending presence pipe I/O")
+                self._defer_close(path, handle, thread, blob)
+                return
             thread.join(_CANCEL_SECONDS)
+        if thread.is_alive():
+            _LOG.error("presence pipe I/O remained pending after cancellation")
+            self._defer_close(path, handle, thread, blob)
+            return
         _winapi.CloseHandle(handle)
 
+    def _defer_close(self, path: Path, handle: int, thread: threading.Thread, blob: bytes) -> None:
+        self._pending[path] = (handle, thread, blob)
+        threading.Thread(target=self._close_after_pending, args=(path,), daemon=True).start()
 
-def _cancel_io(handle: int) -> None:
+    def _close_after_pending(self, path: Path) -> None:
+        handle, thread, _blob = self._pending[path]
+        thread.join()
+        _winapi.CloseHandle(handle)
+        self._pending.pop(path, None)
+
+
+def _cancel_io(handle: int) -> bool:
     if sys.platform != "win32":
-        return
-    cancel = ctypes.WinDLL("kernel32").CancelIoEx
+        return False
+    cancel = ctypes.WinDLL("kernel32", use_last_error=True).CancelIoEx
     cancel.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
-    cancel(handle, None)
+    cancel.restype = ctypes.c_int
+    return bool(cancel(handle, None))
 
 
 def _serve(handle: int, blob: bytes) -> None:
