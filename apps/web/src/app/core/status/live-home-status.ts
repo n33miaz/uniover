@@ -21,6 +21,7 @@ import { canUseModule } from '../auth/guest-home';
 import { SessionState } from '../session/session-state';
 import { StreamEvent, StreamService } from '../sse/stream.service';
 import { ClockService } from '../time/clock.service';
+import { CachedAgent, HomeAgentCache } from './home-agent-cache';
 import { AgentState, HomeStatus, HomeStatusPort, WatcherState } from './home-status.port';
 import { DropWatch, GrowingRetry } from './quiet-drop';
 
@@ -49,13 +50,6 @@ const WATCHDOG_EVENT = 'tv.watchdog';
 const CUT_EVENT = 'error';
 /** A read without an answer for this long is dropped, so the next one can go. */
 const READ_LIMIT_MS = 120_000;
-/**
- * O último estado do agente é lembrado por conta: o estado é o do agente DA TV daquela conta, então uma conta nunca pode
- * pintar a Início da outra no mesmo navegador. "none" lembra que a conta não tem agente (a Início já abre sem ponto).
- * A chave antiga (uma só para todos) é apagada na partida.
- */
-const AGENT_CACHE_PREFIX = 'uniover.home.agent.v2.';
-const LEGACY_AGENT_CACHE_KEY = 'uniover.home.agent.v1';
 const SLOW_RESPONSE_MS = 400;
 /** A espera mostrada nunca passa disto: sem resposta até aqui, o brilho para e a tela segue com o que há (sem laço). */
 const MAX_LOADING_MS = 8_000;
@@ -102,19 +96,6 @@ function parseJson(data: string): unknown {
   }
 }
 
-type CachedAgent = Exclude<AgentState, 'unknown'> | 'none';
-
-/** Só estados afirmativos entram no cache (ou "none"); valor inválido não pode pintar uma casa que não conhecemos. */
-function readCachedAgent(storage: Storage | null, account: string | null): CachedAgent | null {
-  if (account === null) return null;
-  try {
-    const value = storage?.getItem(AGENT_CACHE_PREFIX + account);
-    return value === 'online' || value === 'offline' || value === 'none' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Estado real da casa para a Início: o agente (ligado ou desligado) vem de `GET /api/v1/tv/state`, que já cruza a
  * última leitura com a presença do agente no servidor, e o vigia vem do fluxo `tv.watchdog`, a única porta pela qual
@@ -141,7 +122,7 @@ export class LiveHomeStatus extends HomeStatusPort {
   private readonly clock = inject(ClockService);
   private readonly config = inject(HOME_STATUS_CONFIG);
   private readonly doc = inject(DOCUMENT);
-  private readonly storage = this.openStorage();
+  private readonly agentCache = new HomeAgentCache(this.doc);
   /** A conta a quem pertence o que está em memória; `undefined` até a primeira adoção. */
   private account: string | null | undefined = undefined;
   /** O que se lembrava do agente desta conta ao adotá-la: com ele a Início não mostra espera. */
@@ -193,7 +174,7 @@ export class LiveHomeStatus extends HomeStatusPort {
   private readonly knownUnlinked = computed(
     () =>
       this.session.sessionAccountId() === null &&
-      readCachedAgent(this.storage, this.session.accountId()) === 'none',
+      this.agentCache.read(this.session.accountId()) === 'none',
   );
 
   readonly status = computed<HomeStatus>(() => ({
@@ -215,11 +196,7 @@ export class LiveHomeStatus extends HomeStatusPort {
 
     // O que se lembra da conta atual já é o ponto de partida na criação: a Início pinta sem esperar a rede.
     this.adopt(this.session.sessionAccountId());
-    try {
-      this.storage?.removeItem(LEGACY_AGENT_CACHE_KEY);
-    } catch {
-      // Armazenamento bloqueado: a chave antiga só deixa de ser lida, nada mais depende dela.
-    }
+    this.agentCache.dropLegacy();
 
     // Cada vez que as condições mudam, o que estava em andamento é cancelado e, se ainda valem, recomeça. A conta vem
     // primeiro: ao trocar de conta (mesmo sem passar por "sair") o estado da anterior é descartado antes da nova leitura.
@@ -345,12 +322,12 @@ export class LiveHomeStatus extends HomeStatusPort {
     if (!linked) {
       this.linked.set(false);
       this.agent.set('unknown');
-      this.cache('none');
+      this.agentCache.write(this.account, 'none');
       return;
     }
     if (agent !== 'unknown') this.linked.set(true);
     this.agent.set(agent);
-    this.cache(agent);
+    this.agentCache.write(this.account, agent);
   }
 
   /**
@@ -386,7 +363,7 @@ export class LiveHomeStatus extends HomeStatusPort {
         this.agent.set('unknown');
         this.linked.set(null);
         this.cachedAgent = null;
-        this.forgetCachedAgent();
+        this.agentCache.forget(this.account);
       }
     }
   }
@@ -418,7 +395,7 @@ export class LiveHomeStatus extends HomeStatusPort {
   private adopt(account: string | null): void {
     if (this.account === account) return;
     this.account = account;
-    this.cachedAgent = readCachedAgent(this.storage, account);
+    this.cachedAgent = this.agentCache.read(account);
     this.agent.set(
       this.cachedAgent === null || this.cachedAgent === 'none' ? 'unknown' : this.cachedAgent,
     );
@@ -436,30 +413,5 @@ export class LiveHomeStatus extends HomeStatusPort {
     this.serviceDown.set(false);
     this.verdict.set(null);
     this.loading.set(false);
-  }
-
-  private forgetCachedAgent(): void {
-    try {
-      if (this.account) this.storage?.removeItem(AGENT_CACHE_PREFIX + this.account);
-    } catch {
-      // Armazenamento bloqueado: nada a apagar.
-    }
-  }
-
-  private openStorage(): Storage | null {
-    try {
-      return this.doc.defaultView?.localStorage ?? null;
-    } catch {
-      return null;
-    }
-  }
-
-  private cache(agent: AgentState | 'none'): void {
-    if (agent === 'unknown') return;
-    try {
-      if (this.account) this.storage?.setItem(AGENT_CACHE_PREFIX + this.account, agent);
-    } catch {
-      // Armazenamento pode estar bloqueado: o estado atual ainda continua útil nesta visita.
-    }
   }
 }
