@@ -5,12 +5,20 @@ import type { LocalFood } from '../data/foods/food';
 import { MealRepository } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
 import { PrefersReducedMotion } from '../illustrations/prefers-reduced-motion';
-import { ProgressSeg, type SegOption } from '../progress/progress-seg';
+import { ProgressSeg } from '../progress/progress-seg';
 import { CurrentDay } from '../shell/current-day';
 import { TrainingGlyph } from '../shell/training-glyph';
 import { DiaryDay } from './diary-day';
 import { EntryEdit } from './entry-edit';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
+import {
+  deleteLabel,
+  editLabel,
+  entryModes,
+  foodError,
+  mealError,
+  mealGroups,
+} from './food-diary-text';
 import { FoodSearch } from './food-search';
 import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
 
@@ -479,22 +487,13 @@ export class FoodDiaryPage {
   protected readonly confirmDelete = signal<string | null>(null);
   protected readonly formError = signal('');
   protected readonly savedMessage = signal('');
-  protected readonly groups = [
-    { type: 'breakfast' as const, label: $localize`:@@training.food.breakfast:Café da manhã` },
-    { type: 'lunch' as const, label: $localize`:@@training.food.lunch:Almoço` },
-    { type: 'snack' as const, label: $localize`:@@training.food.snack:Lanche` },
-    { type: 'dinner' as const, label: $localize`:@@training.food.dinner:Jantar` },
-    { type: 'other' as const, label: $localize`:@@training.food.other:Outros` },
-  ];
+  protected readonly groups = mealGroups();
   /** Só as refeições com lançamento: um dia vazio não repete "0 kcal" cinco vezes. */
   protected readonly mealsOfDay = computed(() => {
     const used = new Set(this.entries().map((entry) => entry.mealType));
     return this.groups.filter((group) => used.has(group.type));
   });
-  protected readonly modes: readonly SegOption<'food' | 'free'>[] = [
-    { id: 'food', label: $localize`:@@training.food.mode-food:Alimento` },
-    { id: 'free', label: $localize`:@@training.food.mode-free:Lançamento Livre` },
-  ];
+  protected readonly modes = entryModes();
   protected readonly dayLabel = $localize`:@@training.food.day-label:Lançamentos por dia`;
   protected readonly previousDayLabel = $localize`:@@training.food.previous-day:Dia anterior`;
   protected readonly nextDayLabel = $localize`:@@training.food.next-day:Dia seguinte`;
@@ -504,10 +503,8 @@ export class FoodDiaryPage {
   protected readonly editHeading = $localize`:@@training.food.edit-heading:Editar Refeição`;
   protected readonly saveLabel = $localize`:@@training.food.save-entry:Registrar Refeição`;
   protected readonly saveEditLabel = $localize`:@@training.food.save-edit:Salvar Alterações`;
-  protected readonly editLabel = (name: string) =>
-    $localize`:@@training.food.edit-label:Editar ${name}:name:`;
-  protected readonly deleteLabel = (name: string) =>
-    $localize`:@@training.food.delete-label:Apagar ${name}:name:`;
+  protected readonly editLabel = editLabel;
+  protected readonly deleteLabel = deleteLabel;
   protected readonly saving = signal(false);
   protected readonly savingFood = signal(false);
   protected readonly deletingId = signal<string | null>(null);
@@ -557,7 +554,7 @@ export class FoodDiaryPage {
     try {
       const result = await this.foodRepository.saveOwn(draft);
       if (result.status !== 'saved') {
-        this.formError.set(this.foodError(result.status));
+        this.formError.set(foodError(result.status));
         return;
       }
       this.form.clearOwnFood();
@@ -565,7 +562,7 @@ export class FoodDiaryPage {
       this.form.selectFood(result.food);
       this.savedMessage.set($localize`:@@training.food.food-saved:Alimento salvo neste aparelho.`);
     } catch {
-      this.formError.set(this.foodError('unavailable'));
+      this.formError.set(foodError('unavailable'));
     } finally {
       this.foodSearch.releaseOwnFood();
       this.savingFood.set(false);
@@ -600,9 +597,9 @@ export class FoodDiaryPage {
       if (result.status === 'saved') {
         this.savedMessage.set($localize`:@@training.food.deleted:Refeição apagada.`);
         await this.loadDay();
-      } else this.formError.set(this.mealError(result.status));
+      } else this.formError.set(mealError(result.status));
     } catch {
-      this.formError.set(this.mealError('unavailable'));
+      this.formError.set(mealError('unavailable'));
     } finally {
       this.deletingId.set(null);
     }
@@ -623,7 +620,7 @@ export class FoodDiaryPage {
     try {
       const result = id ? await this.meals.editEntry(id, draft) : await this.meals.addEntry(draft);
       if (result.status !== 'saved') {
-        this.formError.set(this.mealError(result.status));
+        this.formError.set(mealError(result.status));
         return;
       }
       this.resetForm();
@@ -634,7 +631,7 @@ export class FoodDiaryPage {
       );
       await this.loadDay();
     } catch {
-      this.formError.set(this.mealError('unavailable'));
+      this.formError.set(mealError('unavailable'));
     } finally {
       this.saving.set(false);
     }
@@ -646,18 +643,5 @@ export class FoodDiaryPage {
     this.form.reset();
     this.formError.set('');
     this.savedMessage.set('');
-  }
-
-  private mealError(status: string): string {
-    return status === 'storage-full'
-      ? $localize`:@@training.food.storage-full:Sem espaço no aparelho para guardar a alteração. Libere espaço e tente de novo.`
-      : status === 'not-found'
-        ? $localize`:@@training.food.not-found:Este registro não está mais disponível. Atualize a lista e tente de novo.`
-        : $localize`:@@training.food.invalid:Confira os campos e os limites indicados e tente novamente.`;
-  }
-  private foodError(status: string): string {
-    return status === 'storage-full'
-      ? $localize`:@@training.food.storage-full:Sem espaço no aparelho para guardar a alteração. Libere espaço e tente de novo.`
-      : $localize`:@@training.food.invalid:Confira os campos e os limites indicados e tente novamente.`;
   }
 }
