@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import get_args
 
 from uniover_agent.core.tv.presence import TvProbeResult
+from uniover_agent.core.tv.relocator_network import NetworkChangeTracker
 from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import Clock
 
@@ -153,23 +154,19 @@ class TvRelocator:
         self._on_probe = on_probe
         self._on_recovered = on_recovered
         self._is_paused = is_paused
-        self._network_signature = network_signature
+        self._network = NetworkChangeTracker(
+            clock,
+            network_signature,
+            stable_seconds=network_stable_seconds,
+            burst_interval_seconds=network_burst_interval_seconds,
+            memory_seconds=network_memory_seconds,
+            poll_seconds=network_poll_seconds,
+        )
         self._on_network_change = on_network_change
         self._on_not_found = on_not_found
-        self._network_poll_seconds = max(0.1, network_poll_seconds)
         self._network_attempts = network_attempts
         self._not_found_attempts = not_found_attempts
         self._searched = searched
-        self._network_stable_seconds = network_stable_seconds
-        self._network_burst_interval = network_burst_interval_seconds
-        self._network_memory = network_memory_seconds
-        self._last_network: frozenset[str] | None = None
-        self._candidate: tuple[frozenset[str], float] | None = None
-        self._seen: dict[frozenset[str], float] = {}
-        self._last_burst: float | None = None
-        self._burst_is_new = False
-        self._signature_failed = False
-        self._network_changed = False
         self._network_burst = 0
         self._network_changed_in_outage = False
         self._empty_searches = 0
@@ -182,10 +179,6 @@ class TvRelocator:
         self._start_fast_window()
         self._start = start
         self._comeback_report_seconds = comeback_report_seconds
-        # A rede do PC sumiu (nenhuma placa com endereço) e, quando voltar, a TV é conferida já.
-        self._network_lost = False
-        self._network_back = False
-        self._last_network_back: float | None = None
         self._nudge_interval = nudge_interval_seconds
         self._session_epoch = session_epoch
         self._nudged = False
@@ -204,11 +197,11 @@ class TvRelocator:
         """Uma conferência. Devolve o novo endereço quando a TV mudou de lugar."""
         if self._is_paused():
             return None
-        if await self._take_network_change():
+        if await self._network.take_change():
             self._network_burst = self._network_attempts
             self._network_changed_in_outage = True
             self._wake_locator()
-        if self._take_network_back():
+        if self._network.take_back():
             _log.info("a rede do PC voltou; confiro a TV já")
             self._start_fast_window()
         nudged, self._nudged = self._nudged, False
@@ -294,15 +287,15 @@ class TvRelocator:
     async def _wait_next_check(self) -> None:
         """Espera a próxima conferência; com a rede do PC vigiada, acorda antes se ela mudar."""
         interval = self._next_interval()
-        if self._network_signature is None:
+        if not self._network.enabled:
             await self._clock.sleep(interval)
             return
         waited = 0.0
         while waited < interval:
-            slice_seconds = min(self._network_poll_seconds, interval - waited)
+            slice_seconds = min(self._network.poll_seconds, interval - waited)
             await self._clock.sleep(slice_seconds)
             waited += slice_seconds
-            if await self._poll_network() or self._nudged:
+            if await self._network.poll() or self._nudged:
                 return
 
     def _start_fast_window(self) -> None:
@@ -321,89 +314,11 @@ class TvRelocator:
         self._fast_index += 1
         return min(step, self._check_seconds)
 
-    def _take_network_back(self) -> bool:
-        back = self._network_back
-        self._network_back = False
-        return back
-
-    def _note_network_back(self, now: float) -> None:
-        """A rede voltou depois de sumir: vale uma conferência já, no máximo uma por intervalo.
-
-        Placa que cai e volta a noite toda (TV desligada) não vira uma conferência a cada volta.
-        """
-        last = self._last_network_back
-        if last is not None and now - last < self._network_burst_interval:
-            return
-        self._last_network_back = now
-        self._network_back = True
-
-    async def _poll_network(self) -> bool:
-        """Lê as redes do PC; devolve `True` se houve troca estável ou volta da rede não tratada."""
-        if self._network_signature is None:
-            return False
-        try:
-            current = frozenset(await self._network_signature())
-        except Exception:
-            # Uma vez só: a leitura roda a cada poucos segundos e não pode encher o registro.
-            if not self._signature_failed:
-                _log.exception("falha ao ler a rede do PC")
-            self._signature_failed = True
-            return self._network_changed or self._network_back
-        self._signature_failed = False
-        # Sem rede nenhuma a placa está caindo ou subindo: espera a rede voltar para comparar.
-        if not current:
-            self._network_lost = True
-            return self._network_changed or self._network_back
-        now = self._clock.monotonic()
-        if self._network_lost:
-            # O roteador voltou (ou o cabo, ou o Wi-Fi): a TV pode já estar lá.
-            self._network_lost = False
-            self._note_network_back(now)
-        if self._last_network is None:
-            self._accept_network(current, now)  # a primeira leitura é só a base
-        elif current == self._last_network:
-            self._candidate = None  # a oscilação voltou ao que era: não houve troca
-            self._seen[current] = now
-        elif self._candidate is None or self._candidate[0] != current:
-            self._candidate = (current, now)
-        elif now - self._candidate[1] >= self._network_stable_seconds:
-            self._settle_network(current, now)
-        return self._network_changed or self._network_back
-
-    def _accept_network(self, current: frozenset[str], now: float) -> None:
-        self._last_network = current
-        self._candidate = None
-        self._seen[current] = now
-        for network, seen_at in list(self._seen.items()):
-            if now - seen_at > self._network_memory:
-                del self._seen[network]
-
-    def _settle_network(self, current: frozenset[str], now: float) -> None:
-        """A rede nova ficou estável: vale uma rajada, se é nova ou se faz tempo da última."""
-        seen_at = self._seen.get(current)
-        is_new = seen_at is None or now - seen_at > self._network_memory
-        self._accept_network(current, now)
-        recent = (
-            self._last_burst is not None and now - self._last_burst < self._network_burst_interval
-        )
-        if is_new or not recent:
-            self._network_changed = True
-            self._burst_is_new = is_new
-            self._last_burst = now
-
-    async def _take_network_change(self) -> bool:
-        await self._poll_network()
-        changed = self._network_changed  # a volta da mesma rede não é troca (ver `step`)
-        self._network_changed = False
-        if changed:
-            _log.info("o PC mudou de rede; procurando a TV já")
-        return changed
-
     def _wake_locator(self) -> None:
         if self._on_network_change is None:
             return
         try:
-            self._on_network_change(self._burst_is_new)
+            self._on_network_change(self._network.burst_is_new)
         except Exception:
             _log.exception("falha ao reiniciar a procura da TV")
 
