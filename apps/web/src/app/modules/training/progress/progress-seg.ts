@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { SlideSwitch } from '../../../shared/ui/slide-switch';
 
 export interface SegOption<T extends string = string> {
   readonly id: T;
@@ -6,13 +7,21 @@ export interface SegOption<T extends string = string> {
 }
 
 /**
- * Controle segmentado de escolha única (métrica e período do gráfico): uma fileira de botões do mesmo tamanho com
- * `aria-pressed` no que está ligado. O visual é o do seletor do topo da aba Exercícios.
+ * Escolha única de poucas opções numa linha (métrica e período do gráfico, lado do corpo): botões do mesmo tamanho, com
+ * `aria-pressed` no que está ligado, sobre a pílula que desliza do app (`shared/ui/slide-switch`).
  */
 @Component({
   selector: 'app-progress-seg',
+  imports: [SlideSwitch],
   template: `
-    <div class="seg" role="group" [attr.aria-label]="label()">
+    <div
+      class="seg"
+      role="group"
+      [attr.aria-label]="label()"
+      [appSlideSwitch]="side()"
+      [slideCount]="options().length"
+      (slidePicked)="selectedChange.emit(options()[$event].id)"
+    >
       @for (option of options(); track option.id) {
         <button
           type="button"
@@ -24,7 +33,7 @@ export interface SegOption<T extends string = string> {
       }
     </div>
   `,
-  styleUrl: './progress-seg.css',
+  styleUrls: ['../../../shared/ui/slide-switch.css', './progress-seg.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProgressSeg {
@@ -33,4 +42,11 @@ export class ProgressSeg {
   /** O nome do conjunto, lido pelo leitor de tela ("Período do gráfico"). */
   readonly label = input.required<string>();
   readonly selectedChange = output<string>();
+
+  protected readonly side = computed(() =>
+    Math.max(
+      0,
+      this.options().findIndex((option) => option.id === this.selected()),
+    ),
+  );
 }

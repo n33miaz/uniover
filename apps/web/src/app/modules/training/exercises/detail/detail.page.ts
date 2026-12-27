@@ -8,7 +8,7 @@ import {
   untracked,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { ConnectivityService } from '../../../../core/connectivity/connectivity.service';
 import { CatalogRepository } from '../../data/catalog/catalog-repository';
@@ -37,6 +37,7 @@ import { BackNavigation } from '../../shell/back-navigation';
 import { awaitingFirstPull } from '../../shell/first-pull';
 import { formatDayMonth, formatKg } from '../../shell/format';
 import { TrainingGlyph } from '../../shell/training-glyph';
+import { TrainingHeaderActions } from '../../shell/training-header-actions';
 import { TrainingSheet } from '../../shell/training-sheet';
 import { ExerciseMuscles } from './exercise-muscles';
 import { ExerciseDetailSkeleton } from './detail-skeleton';
@@ -72,8 +73,8 @@ export function historyRows(points: readonly DailyPoint[], limit = HISTORY_DAYS)
 
 /**
  * Ficha do exercício. Uma ação principal ("Adicionar a um treino") logo depois do cabeçalho; o resto é leitura:
- * como fazer, o histórico do próprio usuário e, atrás de linhas próprias, o salto de carga e (só no exercício
- * próprio) editar e apagar. Quando a fonte fornece autor e licença, o crédito fica no rodapé. Tudo é lido do
+ * como fazer, o histórico do próprio usuário e, atrás de uma linha, o salto de carga. No exercício próprio, editar e
+ * apagar ficam nos três pontos do cabeçalho. Quando a fonte fornece autor e licença, o crédito fica no rodapé. Tudo é lido do
  * banco local, sem rede.
  */
 @Component({
@@ -97,6 +98,8 @@ export class ExerciseDetailPage {
   private readonly routines = inject(RoutineRepository);
   private readonly back = inject(BackNavigation);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly headerActions = inject(TrainingHeaderActions);
   private readonly sync = inject(TrainingSync);
   private readonly connectivity = inject(ConnectivityService);
 
@@ -195,6 +198,8 @@ export class ExerciseDetailPage {
   protected readonly chipsLabel = $localize`:@@training.detail.chips:Músculos e equipamento`;
   protected readonly addHeading = $localize`:@@training.detail.add-heading:Adicionar a um Treino`;
   protected readonly cancelLabel = $localize`:@@training.detail.add-cancel:Cancelar`;
+  protected readonly deleteHeading = $localize`:@@training.detail.menu-delete:Apagar Exercício`;
+  protected readonly keepLabel = $localize`:@@training.detail.delete-no:Manter`;
 
   private ticket = 0;
 
@@ -204,6 +209,22 @@ export class ExerciseDetailPage {
       this.catalog.revision();
       const waiting = awaitingFirstPull(this.sync, this.connectivity);
       untracked(() => void this.load(id, waiting));
+    });
+    effect((onCleanup) => {
+      if (!this.own()) return;
+      const removers = [
+        this.headerActions.register({
+          id: 'exercise-edit',
+          label: $localize`:@@training.detail.menu-edit:Editar Exercício`,
+          run: () => void this.router.navigate(['/treino/exercicios', this.id(), 'editar']),
+        }),
+        this.headerActions.register({
+          id: 'exercise-delete',
+          label: this.deleteHeading,
+          run: () => this.askDelete(),
+        }),
+      ];
+      onCleanup(() => removers.forEach((remove) => remove()));
     });
   }
 
@@ -324,6 +345,7 @@ export class ExerciseDetailPage {
   // ---- apagar (exercício próprio) ----
 
   protected askDelete(): void {
+    this.saveError.set('');
     this.confirmingDelete.set(true);
   }
 
@@ -339,7 +361,6 @@ export class ExerciseDetailPage {
       this.saveError.set(
         $localize`:@@training.detail.delete-storage:Sem espaço no aparelho para guardar a mudança. Libere espaço e tente de novo.`,
       );
-      this.confirmingDelete.set(false);
       return;
     }
     this.back.back('/treino/exercicios');

@@ -105,7 +105,7 @@ describe('BodyMapPage', () => {
     await eventually(fixture, () => expect(panel(el)).not.toBeNull());
 
     expect(el.querySelector('app-body-panel h3')?.textContent?.trim()).toBe('Peitoral');
-    const rows = Array.from(el.querySelectorAll('app-body-panel .row-name')).map((n) =>
+    const rows = Array.from(el.querySelectorAll('app-body-panel .ui-row-title')).map((n) =>
       n.textContent?.trim(),
     );
     expect(rows).toEqual(['Supino inclinado com halteres', 'Supino reto com barra']);
@@ -251,7 +251,7 @@ describe('BodyMapPage', () => {
         (button) => (button as HTMLElement).dataset['muscle'],
       );
       expect([...ids].sort()).toEqual([...MUSCLE_IDS].sort());
-      const groups = Array.from(el.querySelectorAll('app-muscle-list .group-name')).map((n) =>
+      const groups = Array.from(el.querySelectorAll('app-muscle-list .ui-section-label')).map((n) =>
         n.textContent?.trim(),
       );
       expect(groups).toEqual(['Peito', 'Costas', 'Pernas', 'Ombros', 'Braços', 'Abdômen']);

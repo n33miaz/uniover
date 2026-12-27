@@ -43,7 +43,7 @@ describe('BodyPanel', () => {
     await show(all);
 
     expect(PANEL_ROWS).toBe(3);
-    expect(texts('.row-name')).toEqual(['Exercise d', 'Exercise a', 'Exercise c']);
+    expect(texts('.ui-row-title')).toEqual(['Exercise d', 'Exercise a', 'Exercise c']);
     expect(texts('.foot a')).toEqual(['Ver Todos (4)']);
     expect(requested()).toEqual(['d', 'a', 'c']);
   });
@@ -77,7 +77,7 @@ describe('BodyPanel', () => {
 
   it('adds the last set to a row only when there is a record', async () => {
     await show([exercise('a'), exercise('b', 'dumbbell'), exercise('c')]);
-    const unread = texts('.sub');
+    const unread = texts('.ui-row-sub');
 
     labels.set(
       new Map([
@@ -87,7 +87,11 @@ describe('BodyPanel', () => {
     );
     await fixture.whenStable();
 
-    expect(texts('.sub')).toEqual([`${unread[0]} · seu último: 3 × 10`, unread[1], unread[2]]);
+    expect(texts('.ui-row-sub')).toEqual([
+      `${unread[0]} · seu último: 3 × 10`,
+      unread[1],
+      unread[2],
+    ]);
     expect(unread[1]).not.toBe(unread[0]);
   });
 
@@ -95,7 +99,7 @@ describe('BodyPanel', () => {
     await show([exercise('a', 'unknown-equipment')], 0, 'unknown-muscle');
 
     expect(texts('h3')).toEqual(['unknown-muscle']);
-    expect(texts('.sub')).toEqual(['unknown-equipment']);
+    expect(texts('.ui-row-sub')).toEqual(['unknown-equipment']);
   });
 
   it('follows a change of muscle, updating links and asking for the new rows', async () => {

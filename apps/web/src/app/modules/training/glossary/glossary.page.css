@@ -26,34 +26,13 @@ h2 {
   color: var(--a-ink2);
 }
 
-.terms {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+h3,
+.ui-row-sub {
   margin: 0;
-  padding: 0;
 }
 
-/* O cartão inteiro é o atalho: a pessoa entende o termo e já vai para a tela dele. */
-.term {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  gap: var(--space-3);
-  align-items: center;
-  min-height: var(--tap);
-  padding: var(--space-4);
-  color: inherit;
-  text-decoration: none;
-}
-
-.text h3 {
-  margin: 0 0 2px;
-  font-size: 1rem;
-}
-
-.text p {
-  margin: 0;
-  color: var(--a-ink2);
+h3 {
+  font-size: var(--fs-body);
 }
 
 .chevron {
@@ -61,12 +40,5 @@ h2 {
 }
 
 .order {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--a-accent-soft);
-  color: var(--a-accent-ink);
   font-weight: 750;
 }

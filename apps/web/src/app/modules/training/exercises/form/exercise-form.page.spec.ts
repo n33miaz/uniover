@@ -58,11 +58,20 @@ describe('ExerciseFormPage', () => {
     fixture.detectChanges();
   }
 
+  /** As linhas da folha aberta, e a que está em uso. */
+  const options = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('dialog .ui-row'));
+  const chosen = (el: HTMLElement) =>
+    options(el)
+      .filter((row) => row.getAttribute('aria-pressed') === 'true')
+      .map((row) => row.textContent?.trim());
+
   function chooseEquipment(fixture: { detectChanges(): void }, el: HTMLElement, label: string) {
-    const chip = Array.from(
-      el.querySelectorAll<HTMLButtonElement>('app-training-chips .chip'),
-    ).find((node) => node.textContent?.trim() === label)!;
-    chip.click();
+    field<HTMLButtonElement>(el, '#exercise-equipment').click();
+    fixture.detectChanges();
+    options(el)
+      .find((node) => node.textContent?.trim() === label)!
+      .click();
     fixture.detectChanges();
   }
 
@@ -83,17 +92,24 @@ describe('ExerciseFormPage', () => {
       expect(field(el, '#exercise-muscle').textContent).toContain('Escolha o músculo');
       field<HTMLButtonElement>(el, '#exercise-muscle').click();
       fixture.detectChanges();
-      const groups = Array.from(el.querySelectorAll('dialog .muscle-group h3')).map((h) =>
+      const groups = Array.from(el.querySelectorAll('dialog section h3')).map((h) =>
         h.textContent?.trim(),
       );
       expect(groups).toEqual(['Peito', 'Costas', 'Pernas', 'Ombros', 'Braços', 'Abdômen']);
-      const chest = el.querySelector('dialog .muscle-group')!;
+      const chest = el.querySelector('dialog section')!;
       expect(
         Array.from(chest.querySelectorAll('.ui-row')).map((row) => row.textContent?.trim()),
       ).toEqual(['Peitoral']);
-      // O equipamento são chips de escolha única, com a barra marcada de partida.
-      const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('app-training-chips .chip'));
-      expect(chips.map((chip) => chip.textContent?.trim())).toEqual([
+    });
+
+    it('lists the equipment in a sheet, with the barbell chosen from the start', async () => {
+      const { fixture, el } = await open('/treino/exercicios/novo');
+      fixture.detectChanges();
+      const opener = field<HTMLButtonElement>(el, '#exercise-equipment');
+      expect(opener.getAttribute('aria-label')).toBe('Equipamento: Barra');
+      opener.click();
+      fixture.detectChanges();
+      expect(options(el).map((row) => row.textContent?.trim())).toEqual([
         'Barra',
         'Halteres',
         'Máquina',
@@ -104,17 +120,7 @@ describe('ExerciseFormPage', () => {
         'Cardio',
         'Outro',
       ]);
-      expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual([
-        'true',
-        'false',
-        'false',
-        'false',
-        'false',
-        'false',
-        'false',
-        'false',
-        'false',
-      ]);
+      expect(chosen(el)).toEqual(['Barra']);
     });
 
     it('keeps Save off while nothing changed, and does not scold an untouched form', async () => {
@@ -314,10 +320,7 @@ describe('ExerciseFormPage', () => {
       );
       expect(el.querySelector('h2')?.textContent).toContain('Editar Exercício');
       expect(field(el, '#exercise-muscle').textContent).toContain('Meio das costas');
-      const pressed = Array.from(
-        el.querySelectorAll<HTMLButtonElement>('app-training-chips .chip[aria-pressed="true"]'),
-      );
-      expect(pressed.map((chip) => chip.textContent?.trim())).toEqual(['Máquina']);
+      expect(field(el, '#exercise-equipment').textContent?.trim()).toBe('Máquina');
       expect(field<HTMLTextAreaElement>(el, '#exercise-steps-text').value).toBe('Puxe.\nSolte.');
       expect(
         Array.from(el.querySelectorAll<HTMLInputElement>('input[type="radio"]')).find(

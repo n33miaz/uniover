@@ -8,9 +8,9 @@
       @for (exercise of shown(); track exercise.id) {
         <li>
           <a class="ui-row" [routerLink]="['/treino/exercicios', exercise.id]">
-            <span class="text">
-              <span class="row-name">{{ exercise.name }}</span>
-              <span class="sub">{{ support(exercise) }}</span>
+            <span class="ui-row-text">
+              <span class="ui-row-title">{{ exercise.name }}</span>
+              <span class="ui-row-sub">{{ support(exercise) }}</span>
             </span>
             <app-training-glyph class="chevron" name="next" />
           </a>

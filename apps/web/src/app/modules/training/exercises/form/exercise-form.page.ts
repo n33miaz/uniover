@@ -23,10 +23,9 @@ import {
   recordTypeLabel,
 } from '../../domain/taxonomy';
 import { BackNavigation } from '../../shell/back-navigation';
-import { ChipOption, TrainingChips } from '../../shell/training-chips';
 import { TrainingGlyph } from '../../shell/training-glyph';
 import { TrainingHeaderActions } from '../../shell/training-header-actions';
-import { TrainingSheet } from '../../shell/training-sheet';
+import { type OptionGroup, OptionSheet } from '../option-sheet';
 import {
   EMPTY_EXERCISE_FORM,
   ExerciseForm,
@@ -45,9 +44,13 @@ import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
  */
 @Component({
   selector: 'app-exercise-form-page',
-  imports: [TrainingGlyph, TrainingChips, TrainingSheet, TrainingFormSkeleton],
+  imports: [OptionSheet, TrainingGlyph, TrainingFormSkeleton],
   templateUrl: './exercise-form.page.html',
-  styleUrls: ['../../shell/form-parts.css', './exercise-form.page.css'],
+  styleUrls: [
+    '../../../../shared/ui/slide-switch.css',
+    '../../shell/form-parts.css',
+    './exercise-form.page.css',
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseFormPage {
@@ -106,24 +109,37 @@ export class ExerciseFormPage {
       : '',
   );
 
-  protected readonly muscleGroups = MUSCLE_GROUP_IDS.map((id) => ({
+  protected readonly muscleGroups: readonly OptionGroup[] = MUSCLE_GROUP_IDS.map((id) => ({
     id,
     label: muscleGroupLabel(id),
-    muscles: musclesOfGroup(id).map((muscle) => ({ id: muscle, label: muscleLabel(muscle) })),
+    options: musclesOfGroup(id).map((muscle) => ({ id: muscle, label: muscleLabel(muscle) })),
   }));
-  protected readonly equipments: readonly ChipOption[] = EQUIPMENT_IDS.map((id) => ({
+  protected readonly equipments: readonly OptionGroup[] = [
+    {
+      id: 'equipment',
+      label: '',
+      options: EQUIPMENT_IDS.map((id) => ({ id, label: equipmentLabel(id) })),
+    },
+  ];
+  /** O rótulo comprido encurta para as três opções caberem numa linha em 360 px. */
+  protected readonly recordTypes = RECORD_TYPES.map((id) => ({
     id,
-    label: equipmentLabel(id),
+    label:
+      id === 'weight_reps'
+        ? $localize`:@@training.form.type-load:Carga e reps`
+        : recordTypeLabel(id),
   }));
-  protected readonly recordTypes = RECORD_TYPES.map((id) => ({ id, label: recordTypeLabel(id) }));
+  protected readonly recordTypeIndex = computed(() =>
+    this.recordTypes.findIndex((type) => type.id === this.form().recordType),
+  );
 
   protected readonly title = this.editing
     ? $localize`:@@training.form.title-edit:Editar Exercício`
     : $localize`:@@training.form.title-new:Novo Exercício`;
-  protected readonly muscleOpen = signal(false);
+  /** O campo cuja folha de escolha está aberta. */
+  protected readonly choosing = signal<'muscle' | 'equipment' | null>(null);
   protected readonly muscleHeading = $localize`:@@training.form.muscle-heading:Músculo Principal`;
-  protected readonly cancelLabel = $localize`:@@training.form.muscle-cancel:Cancelar`;
-  protected readonly equipmentGroupLabel = $localize`:@@training.form.equipment-group:Equipamento`;
+  protected readonly equipmentHeading = $localize`:@@training.form.equipment-group:Equipamento`;
   protected readonly muscleShown = computed(() => {
     const muscle = this.form().muscle;
     return muscle
@@ -134,6 +150,12 @@ export class ExerciseFormPage {
   protected readonly muscleButtonLabel = computed(() => {
     const shown = this.muscleShown();
     return $localize`:@@training.form.muscle-button:Músculo principal: ${shown}:shown:`;
+  });
+
+  protected readonly equipmentShown = computed(() => equipmentLabel(this.form().equipment));
+  protected readonly equipmentButtonLabel = computed(() => {
+    const shown = this.equipmentShown();
+    return $localize`:@@training.library.equipment-toggle-on:Equipamento: ${shown}:name:`;
   });
 
   private duplicateTicket = 0;
@@ -162,18 +184,8 @@ export class ExerciseFormPage {
     this.form.update((form) => ({ ...form, name: value }));
   }
 
-  protected openMuscle(): void {
-    this.muscleOpen.set(true);
-  }
-
-  protected closeMuscle(): void {
-    this.muscleOpen.set(false);
-  }
-
-  /** Escolhe o músculo na lista e fecha a folha. */
   protected pickMuscle(value: string): void {
     this.form.update((form) => ({ ...form, muscle: value }));
-    this.muscleOpen.set(false);
   }
 
   protected setEquipment(value: string): void {

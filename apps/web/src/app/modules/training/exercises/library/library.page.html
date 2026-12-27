@@ -21,55 +21,44 @@
         (input)="onSearch($any($event.target).value)"
       />
     </div>
-    <button
-      type="button"
-      class="filters ui-btn secondary"
-      [attr.aria-controls]="'equipment-filter'"
-      [attr.aria-expanded]="equipmentOpen()"
-      [class.on]="equipment() !== ''"
-      [attr.aria-label]="equipmentToggleLabel()"
-      (click)="toggleEquipment()"
-    >
-      <app-training-glyph name="sliders" />
-      @if (equipment() !== '') {
-        <span class="dot ui-dot" aria-hidden="true"></span>
+    <div class="filters">
+      @if (muscle() !== '') {
+        <!-- O músculo que veio do mapa toma o lugar do grupo, que não se soma a ele: um toque o tira. -->
+        <button
+          type="button"
+          class="filter on"
+          [attr.aria-label]="muscleRemoveLabel()"
+          (click)="clearMuscle()"
+        >
+          <span>{{ muscleChipText() }}</span>
+          <app-training-glyph name="close" />
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="filter"
+          [class.on]="group() !== ''"
+          [attr.aria-haspopup]="'dialog'"
+          [attr.aria-label]="groupLabel()"
+          (click)="filterOpen.set('group')"
+        >
+          <span>{{ groupShown() }}</span>
+          <app-training-glyph name="down" />
+        </button>
       }
-    </button>
-  </div>
-
-  <app-training-chips
-    [options]="groupOptions()"
-    [selected]="group()"
-    [label]="groupFilterLabel"
-    (selectedChange)="pickGroup($event)"
-  />
-
-  @if (equipmentOpen()) {
-    <div id="equipment-filter" class="equipment ui-collapse" [animate.leave]="'leaving'">
-      <div class="ui-collapse-inner">
-        <app-training-chips
-          [options]="equipmentOptions()"
-          [selected]="equipment()"
-          [label]="equipmentFilterLabel"
-          (selectedChange)="pickEquipment($event)"
-        />
-      </div>
-    </div>
-  }
-
-  @if (muscle() !== '') {
-    <div class="muscle">
       <button
         type="button"
-        class="muscle-chip"
-        [attr.aria-label]="muscleRemoveLabel()"
-        (click)="clearMuscle()"
+        class="filter"
+        [class.on]="equipment() !== ''"
+        [attr.aria-haspopup]="'dialog'"
+        [attr.aria-label]="equipmentLabel()"
+        (click)="filterOpen.set('equipment')"
       >
-        <span>{{ muscleChipText() }}</span>
-        <app-training-glyph name="close" />
+        <span>{{ equipmentShown() }}</span>
+        <app-training-glyph name="down" />
       </button>
     </div>
-  }
+  </div>
 
   <div class="meta">
     <div class="count" [class.ui-visually-hidden]="results().length === 0">
@@ -177,3 +166,21 @@
     }
   }
 </div>
+
+@if (filterOpen() === 'group') {
+  <app-option-sheet
+    [heading]="groupHeading"
+    [groups]="groupOptions"
+    [selected]="group()"
+    (picked)="pickGroup($event)"
+    (closed)="filterOpen.set(null)"
+  />
+} @else if (filterOpen() === 'equipment') {
+  <app-option-sheet
+    [heading]="equipmentHeading"
+    [groups]="equipmentOptions"
+    [selected]="equipment()"
+    (picked)="pickEquipment($event)"
+    (closed)="filterOpen.set(null)"
+  />
+}

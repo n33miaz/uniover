@@ -6,7 +6,13 @@
 >
   <span class="grabber" aria-hidden="true"></span>
   <div class="credits">
-    <p id="credits-sheet-title" class="title" tabindex="-1" autofocus i18n="@@credits.route.title">
+    <p
+      id="credits-sheet-title"
+      class="sheet-title"
+      tabindex="-1"
+      autofocus
+      i18n="@@credits.route.title"
+    >
       Créditos
     </p>
     <p class="intro" i18n="@@credits.intro">
@@ -16,7 +22,7 @@
     <ul class="list">
       @for (source of sources; track source.id) {
         <li>
-          <details class="item training-fold">
+          <details class="item training-fold ui-card">
             <summary class="head">
               <span class="head-text">
                 <h2>{{ source.title }}</h2>
@@ -59,7 +65,7 @@
 
       @if (wgerLoading()) {
         <!-- Os autores do wger vêm do banco do aparelho: o espaço da seção fica reservado até a leitura terminar. -->
-        <li class="item wger-loading">
+        <li class="item wger-loading ui-card">
           <app-loading-frame
             label="Carregando os autores do wger…"
             i18n-label="@@credits.wger.loading"
@@ -71,7 +77,7 @@
         </li>
       } @else if (wger().length > 0) {
         <li>
-          <details class="item training-fold">
+          <details class="item training-fold ui-card">
             <summary class="head">
               <span class="head-text">
                 <h2 id="wger-title" i18n="@@credits.wger.title">wger: exercícios importados</h2>

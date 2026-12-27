@@ -91,10 +91,8 @@ test.describe('catálogo grande', () => {
     await expect(countLabel(page)).toHaveText(`${TOTAL} exercícios`);
 
     // O filtro por grupo também lê o catálogo inteiro e responde.
-    await page
-      .getByRole('group', { name: 'Filtrar por grupo muscular' })
-      .getByRole('button', { name: 'Peito' })
-      .click();
+    await page.getByRole('button', { name: 'Filtrar por grupo muscular' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Peito' }).click();
     await expect(page.getByRole('status').filter({ hasText: /exercícios/ })).not.toHaveText(
       new RegExp(`^${TOTAL} exercícios$`),
     );

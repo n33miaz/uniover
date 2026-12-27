@@ -59,10 +59,27 @@ describe('ExerciseLibraryPage', () => {
     Array.from(el.querySelectorAll<HTMLAnchorElement>('.list .ui-row'));
   const count = (el: HTMLElement) => el.querySelector('.number')?.textContent?.trim();
   const search = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type="search"]')!;
-  const chip = (el: HTMLElement, label: string) =>
-    Array.from(el.querySelectorAll<HTMLButtonElement>('app-training-chips .chip')).find(
-      (button) => button.textContent?.trim() === label,
+  const filter = (el: HTMLElement, label: string) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('.filter')).find((button) =>
+      button.getAttribute('aria-label')?.startsWith(label),
     )!;
+  const shown = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('.filter')).map((button) => button.textContent?.trim());
+
+  /** Abre a folha de um filtro e toca na opção. */
+  function choose(
+    fixture: { detectChanges(): void },
+    el: HTMLElement,
+    label: string,
+    option: string,
+  ) {
+    filter(el, label).click();
+    fixture.detectChanges();
+    Array.from(el.querySelectorAll<HTMLButtonElement>('dialog .ui-row'))
+      .find((button) => button.textContent?.trim() === option)!
+      .click();
+    fixture.detectChanges();
+  }
 
   function type(el: HTMLElement, value: string) {
     const input = search(el);
@@ -139,13 +156,11 @@ describe('ExerciseLibraryPage', () => {
   it('combines the group and the equipment, both in the address', async () => {
     const { fixture, el } = await open();
     await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
-    chip(el, 'Peito').click();
+    choose(fixture, el, 'Filtrar por grupo muscular', 'Peito');
     await eventually(fixture, () => expect(rows(el)).toHaveLength(2));
-    expect(chip(el, 'Peito').getAttribute('aria-pressed')).toBe('true');
+    expect(shown(el)).toEqual(['Peito', 'Equipamento']);
 
-    el.querySelector<HTMLButtonElement>('button.filters')!.click();
-    fixture.detectChanges();
-    chip(el, 'Halteres').click();
+    choose(fixture, el, 'Equipamento', 'Halteres');
     await eventually(fixture, () => expect(names(el)).toEqual(['Supino inclinado com halteres']));
     await vi.waitFor(() => expect(path()).toMatch(/group=chest.*equipment=dumbbell/), {
       timeout: 2000,
@@ -157,19 +172,18 @@ describe('ExerciseLibraryPage', () => {
     const { fixture, el } = await open('/treino/exercicios?q=supino&group=chest&equipment=barbell');
     await eventually(fixture, () => expect(names(el)).toEqual(['Supino reto com barra']));
     expect(search(el).value).toBe('supino');
-    expect(chip(el, 'Peito').getAttribute('aria-pressed')).toBe('true');
-    expect(el.querySelector('#equipment-filter')).not.toBeNull();
-    expect(chip(el, 'Barra').getAttribute('aria-pressed')).toBe('true');
+    expect(shown(el)).toEqual(['Peito', 'Barra']);
+    expect(filter(el, 'Equipamento').getAttribute('aria-label')).toBe('Equipamento: Barra');
   });
 
   it('shows a muscle from the body map as a chip that one touch takes away', async () => {
     const { fixture, el } = await open('/treino/exercicios?muscle=shoulders');
     await eventually(fixture, () => expect(names(el)).toEqual(['Elevação lateral']));
-    const remove = el.querySelector<HTMLButtonElement>('.muscle-chip')!;
+    const remove = filter(el, 'Tirar o filtro de músculo');
     expect(remove.textContent).toContain('Músculo: Ombros');
     remove.click();
     await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
-    expect(el.querySelector('.muscle-chip')).toBeNull();
+    expect(shown(el)).toEqual(['Grupo muscular', 'Equipamento']);
     await vi.waitFor(() => expect(path()).not.toContain('muscle'), { timeout: 2000 });
   });
 
@@ -292,7 +306,9 @@ describe('ExerciseLibraryPage', () => {
     await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
     expect(el.querySelector('.number')?.getAttribute('role')).toBe('status');
     expect(search(el).labels?.[0]?.textContent).toContain('Buscar exercício');
-    expect(el.querySelector('button.filters')?.getAttribute('aria-label')).toBe('Equipamento');
+    expect(
+      Array.from(el.querySelectorAll('.filter')).map((node) => node.getAttribute('aria-label')),
+    ).toEqual(['Filtrar por grupo muscular', 'Equipamento']);
     expect(el.querySelector('a[href$="/novo"]')?.getAttribute('aria-label')).toBe('Novo exercício');
     expect(el.querySelector('a[href$="/mapa"]')?.getAttribute('aria-label')).toBe('Mapa do Treino');
   });
@@ -303,7 +319,7 @@ describe('ExerciseLibraryPage', () => {
     const write = vi.spyOn(TestBed.inject(Location), 'replaceState');
 
     type(el, 'zzzz');
-    chip(el, 'Peito').click();
+    choose(fixture, el, 'Filtrar por grupo muscular', 'Peito');
     expect(write).toHaveBeenCalledTimes(1);
 
     fixture.destroy();

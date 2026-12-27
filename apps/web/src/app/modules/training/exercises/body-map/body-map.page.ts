@@ -24,6 +24,7 @@ import {
 import { PrefersReducedMotion } from '../../illustrations/prefers-reduced-motion';
 import { BackNavigation } from '../../shell/back-navigation';
 import { awaitingFirstPull } from '../../shell/first-pull';
+import { ProgressSeg, type SegOption } from '../../progress/progress-seg';
 import { TrainingGlyph } from '../../shell/training-glyph';
 import { LastSetLabels } from '../last-set-labels';
 import { BodyFigure, FigureZone } from './body-figure';
@@ -47,7 +48,7 @@ import { BodyMapSkeleton } from './body-map-skeleton';
  */
 @Component({
   selector: 'app-training-body-map-page',
-  imports: [BodyFigure, BodyPanel, MuscleList, TrainingGlyph, BodyMapSkeleton],
+  imports: [BodyFigure, BodyPanel, MuscleList, ProgressSeg, TrainingGlyph, BodyMapSkeleton],
   providers: [BodyMapData, LastSetLabels],
   templateUrl: './body-map.page.html',
   styleUrls: ['../../shell/empty-card.css', './body-map.page.css'],
@@ -80,6 +81,10 @@ export class BodyMapPage {
   /** O catálogo ainda não chegou ao aparelho (primeira abertura sem rede, ou o primeiro puxar em andamento). */
   protected readonly catalogEmpty = computed(() => this.data.ready() && this.data.total() === 0);
 
+  protected readonly faces: readonly SegOption<BodyFace>[] = [
+    { id: 'front', label: $localize`:@@training.map.face-front:Frente` },
+    { id: 'back', label: $localize`:@@training.map.face-back:Costas` },
+  ];
   protected readonly facesLabel = $localize`:@@training.map.faces-label:Lado do corpo`;
   protected readonly legend = legendSteps();
   protected readonly legendLabel = $localize`:@@training.map.legend:Séries na semana`;
@@ -141,8 +146,8 @@ export class BodyMapPage {
     });
   }
 
-  protected showFace(face: BodyFace): void {
-    this.face.set(face);
+  protected showFace(face: string): void {
+    this.face.set(face as BodyFace);
     this.mirror();
   }
 

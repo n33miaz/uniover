@@ -5,7 +5,7 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
 /**
  * O esqueleto da ficha do exercício, na ordem da ficha pronta: as duas figuras (ilustração e músculos), as etiquetas, o
  * nome, "Adicionar a um Treino", o cartão do passo a passo e o do histórico. O voltar é o da barra do topo, que a casca
- * já desenha; o cabeçalho vazio fica só para guardar o mesmo espaço da ficha.
+ * já desenha.
  */
 @Component({
   selector: 'app-exercise-detail-skeleton',
@@ -13,7 +13,6 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
   template: `
     <app-loading-frame [label]="label">
       <div class="sk-detail">
-        <div class="sk-head"></div>
         <div class="sk-visuals">
           <span appSkeleton class="sk-figure"></span>
           <span appSkeleton class="sk-figure"></span>
@@ -73,7 +72,6 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
       display: block;
       width: 60%;
       height: 28px;
-      margin-inline: auto;
     }
     .sk-action {
       display: block;
