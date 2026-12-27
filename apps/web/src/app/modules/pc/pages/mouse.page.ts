@@ -24,7 +24,7 @@ import { PcPrefs } from '../data/pc-prefs';
 import { SessionState } from '../../../core/session/session-state';
 import { PcStore } from '../data/pc-store';
 import { PcSwitcher } from '../data/pc-switcher';
-import { PC_MODIFIERS, type PcClickModifier, type PcKey, type PcModifier } from '../data/pc-types';
+import { PC_MODIFIERS, type PcKey, type PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { PadButton, PadGesture, SwipeDirection } from '../input/pad-gesture';
 import { ScrollInertia } from '../input/scroll-inertia';
@@ -41,6 +41,7 @@ import { PressFx } from '../../../shared/ui/press-fx';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import { keepAboveKeyboard } from './mouse-page-lift';
 import { MousePageHold } from './mouse.page.hold';
+import { MousePageTap } from './mouse.page.tap';
 import { MousePageRings } from './mouse-page-rings';
 
 /** Quanto tempo a falha de uma tecla fica na tela. */
@@ -308,17 +309,13 @@ export class MousePage {
   /** O aviso da casca que já estava lá quando o desta tela entrou (a mesma falha, contada de outro jeito). */
   private noticeAtFail: unknown = null;
   private readonly hold = new MousePageHold(this.store);
+  private readonly taps = new MousePageTap(this.store, this.armed);
   protected readonly draggingLabel = $localize`:@@pc.pad.dragging:Arrastando`;
   protected readonly armedLabel = $localize`:@@pc.pad.armed:Teclas armadas`;
   protected readonly holding = this.hold.holding;
   protected readonly armedList = computed(() =>
     PC_MODIFIERS.filter((modifier) => this.armed.armed().has(modifier)),
   );
-  /** O botão e o que o último toque levou armado: os toques seguintes da sequência levam o mesmo (ver `press`). */
-  private tapSequence: {
-    readonly button: PadButton;
-    readonly modifiers: readonly PcClickModifier[];
-  } | null = null;
   private errorTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Devolve `true` quando já há teclas demais sem resposta (a repetição pula a rodada em vez de empilhar). */
@@ -537,27 +534,8 @@ export class MousePage {
     }
   }
 
-  /**
-   * Um toque. Num PC com `pc.click.v2` o Ctrl, o Shift e o Alt armados valem para ele (Ctrl+clique) e se soltam, e o segundo
-   * toque de um toque duplo leva o intervalo desde o primeiro (`gapMs`). Num agente anterior o toque sai como sempre e o que
-   * está armado segue armado, em vez de se perder sem efeito.
-   */
   protected press(button: PadButton, gapMs?: number): void {
-    tick();
-    if (!this.store.supportsClickV2() || !this.store.canSend()) {
-      this.tapSequence = null;
-      void this.store.click(button);
-      return;
-    }
-    const taken = this.armed.takeForClick();
-    // O Ctrl armado vale para a sequência inteira (o toque duplo, o triplo): um toque que continua a anterior (leva o
-    // intervalo, `gapMs`) e do mesmo botão repete o que o anterior levou, se nada novo foi armado entre eles. Um toque que
-    // começa de novo (sem intervalo) começa só com o que está armado.
-    const carried =
-      gapMs !== undefined && this.tapSequence?.button === button ? this.tapSequence.modifiers : [];
-    const modifiers = taken.length > 0 ? taken : carried;
-    this.tapSequence = { button, modifiers };
-    void this.store.click(button, undefined, { modifiers, gapMs });
+    this.taps.press(button, gapMs);
   }
 
   protected drag(): void {
