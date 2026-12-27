@@ -236,7 +236,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await tap(page, 'Aumentar a carga');
       await tap(page, 'Diminuir as repetições', 2);
       await concludeSet(page);
-      await expect(page.locator('.rest')).toContainText('carga máxima');
+      await expect(page.locator('app-rest-more')).toContainText('carga máxima');
       await expect(page.locator('.rest .time')).toBeVisible();
       await shot(page, info, 'sessao-descanso-recorde', scheme);
 

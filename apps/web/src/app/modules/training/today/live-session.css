@@ -16,7 +16,11 @@
   outline: none;
 }
 
-/* Séries gravadas no aparelho que ainda não chegaram ao servidor (sem rede, é o estado normal). */
+/* Séries gravadas no aparelho que ainda não chegaram ao servidor (sem rede, é o estado normal): a primeira parte desconta a linha. */
+.live:has(> .sending) {
+  --sending-height: 1.75rem;
+}
+
 .sending {
   display: flex;
   align-items: center;
@@ -61,8 +65,8 @@
 .first {
   /* O cabeçalho, o respiro sob ele, a faixa de cima com o vão dela e o botão fixo com o dele. */
   --around: calc(
-    var(--module-top) + var(--tap) + var(--space-3) + var(--now-height) + var(--space-2) + 96px +
-      var(--safe-bottom)
+    var(--module-top) + var(--tap) + var(--space-3) + var(--sending-height, 0px) +
+      var(--now-height) + var(--space-2) + 96px + var(--safe-bottom)
   );
   display: flex;
   flex-direction: column;
@@ -206,6 +210,11 @@
 
 .media:has(app-rest-card) {
   min-height: min-content;
+}
+
+/* No descanso o anel já mede o que sobra: os campos e os botões de encerrar vêm logo abaixo dele. */
+.body.resting .first {
+  min-height: 0;
 }
 
 /* A segunda parte: referência, esforço, anotação, aquecimento e as séries já feitas. */

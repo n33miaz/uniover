@@ -160,12 +160,12 @@ test('as dobras do treino usam a seta do app, e com menos movimento abrem parada
   await openToday(page);
   await beginWorkout(page);
   await concludeSet(page);
-  const summary = page.locator('.rest summary');
+  const summary = page.locator('app-rest-more summary');
   await expect(summary).toHaveCSS('list-style-type', 'none');
   await expect(summary).toHaveCSS('min-height', '44px');
   await summary.click();
   const motion = () =>
-    page.locator('.rest .details').evaluate((node) => getComputedStyle(node).animationName);
+    page.locator('app-rest-more .details').evaluate((node) => getComputedStyle(node).animationName);
   await expect.poll(motion).toBe('ui-rise');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(motion).toBe('none');

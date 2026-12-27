@@ -82,14 +82,7 @@
                 }
               }
               @if (timer.active()) {
-                <app-rest-card
-                  [canVibrate]="canVibrate"
-                  [record]="recordText()"
-                  [last]="lastText()"
-                  [nextSet]="setTitle()"
-                  (finishExercise)="finishExerciseFromRest()"
-                  (finishWorkout)="finish()"
-                />
+                <app-rest-card [canVibrate]="canVibrate" />
               }
             </div>
           }
@@ -107,6 +100,15 @@
         </div>
 
         <div class="more">
+          @if (timer.active()) {
+            <app-rest-more
+              [record]="recordText()"
+              [last]="lastText()"
+              [nextSet]="setTitle()"
+              (finishExercise)="finishExerciseFromRest()"
+              (finishWorkout)="finish()"
+            />
+          }
           <p class="sub">
             <span class="routine">{{ heading() }}</span>
             @if (positionText()) {

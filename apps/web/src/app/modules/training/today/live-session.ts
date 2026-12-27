@@ -41,6 +41,7 @@ import {
 import { registerOpenSessionWork } from './open-session-work';
 import { PlanSheet } from './plan-sheet';
 import { RestCard } from './rest-card';
+import { RestMore } from './rest-more';
 import { EMPTY_FIELDS, type SetFields, sameSetFields } from './set-draft';
 import { SetEditSheet } from './set-edit-sheet';
 import { LiveSetExtras, LiveSetFields } from './set-fields';
@@ -72,6 +73,7 @@ type Sheet = 'menu' | 'plan' | 'swap' | 'add' | 'steps' | 'edit' | null;
     TrainingGlyph,
     TodayGlyph,
     RestCard,
+    RestMore,
     FocusHint,
     LiveRecordBanner,
     LiveSetFields,

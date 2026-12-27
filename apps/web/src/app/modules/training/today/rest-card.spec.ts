@@ -9,9 +9,6 @@ interface Options {
   remaining?: number;
   goalS?: number | null;
   canVibrate?: boolean;
-  record?: string;
-  last?: string;
-  nextSet?: string;
 }
 
 function restCard(options: Options = {}) {
@@ -125,55 +122,5 @@ describe('RestCard', () => {
     fixture.detectChanges();
     button('Fechar')!.click();
     expect(timer.skip).toHaveBeenCalledTimes(2);
-  });
-
-  it('emits the finish actions, resting or not', () => {
-    const { fixture, timer, button } = restCard();
-    const exercise = vi.fn();
-    const workout = vi.fn();
-    fixture.componentInstance.finishExercise.subscribe(exercise);
-    fixture.componentInstance.finishWorkout.subscribe(workout);
-
-    button('Concluir Exercício')!.click();
-    expect(exercise).toHaveBeenCalledTimes(1);
-    expect(workout).not.toHaveBeenCalled();
-
-    timer.over.set(true);
-    fixture.detectChanges();
-    button('Concluir Treino')!.click();
-    expect(workout).toHaveBeenCalledTimes(1);
-    expect(exercise).toHaveBeenCalledTimes(1);
-  });
-
-  it('has no details block without references', () => {
-    const { el } = restCard();
-
-    expect(el.querySelector('details')).toBeNull();
-  });
-
-  it('announces the record in the summary and lists every reference', () => {
-    const { el, text } = restCard({
-      record: '45 kg × 8',
-      last: '42,5 kg × 8',
-      nextSet: 'Série 3',
-    });
-
-    expect(text('summary')).toBe('Ver recorde e detalhes');
-    expect(
-      Array.from(el.querySelectorAll('.details p'), (p) =>
-        p.textContent?.replace(/\s+/g, ' ').trim(),
-      ),
-    ).toEqual(['Recorde 45 kg × 8', 'Última carga 42,5 kg × 8', 'Próxima Série 3']);
-  });
-
-  it.each([
-    [{ last: '42,5 kg × 8' }, 'Última carga 42,5 kg × 8'],
-    [{ nextSet: 'Série 3' }, 'Próxima Série 3'],
-  ])('shows series details without a record: %o', (references, line) => {
-    const { el, text } = restCard(references);
-
-    expect(text('summary')).toBe('Detalhes da série');
-    expect(el.querySelectorAll('.details p')).toHaveLength(1);
-    expect(text('.details p')).toBe(line);
   });
 });

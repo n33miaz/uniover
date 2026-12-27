@@ -8,6 +8,7 @@ import {
   installClock,
   openToday,
   stubDevice,
+  tap,
 } from './support/today-pages';
 import { seedBenchHistory } from './support/today-seed';
 import { startTraining } from './support/training-pages';
@@ -17,12 +18,14 @@ test.use({ serviceWorkers: 'block' });
 
 /** O treino ao vivo com uma mão: a ação principal sob o polegar, a série sempre à vista e o anel do descanso. */
 
-async function launch(context: BrowserContext, page: Page): Promise<void> {
+async function launch(context: BrowserContext, page: Page) {
   await installClock(page);
   await stubDevice(page, { vibrate: true });
-  seedBenchHistory(await startTraining(context, page));
+  const server = await startTraining(context, page);
+  seedBenchHistory(server);
   await openToday(page);
   await beginWorkout(page);
+  return server;
 }
 
 const boxOf = async (page: Page, name: string) =>
@@ -130,6 +133,84 @@ test('o descanso é um anel com o tempo dentro, que se esvazia', async ({ page, 
   expect(before).toBeGreaterThan(0.9);
   await page.clock.fastForward(60_000);
   await expect.poll(left).toBeLessThan(0.55);
+});
+
+for (const [width, height, whole] of [
+  [390, 664, ['Carga', 'Repetições']],
+  [360, 640, ['Carga']],
+] as const) {
+  test(`em ${width} x ${height} o anel e os campos da próxima série ficam inteiros no descanso e no fim dele`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await launch(context, page);
+    const field = (name: string) => page.getByRole('group', { name: new RegExp(`^${name}`) });
+    // Mais carga que na última vez: a série bate o recorde e o descanso o mostra.
+    await tap(page, 'Aumentar a carga');
+    await concludeSet(page);
+    const check = async () => {
+      await settle(page);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      const bar = (await page.locator('.rest .ui-action-bar').boundingBox())!;
+      const now = (await page.locator('.now').boundingBox())!;
+      const ring = (await page.locator('.rest .ring').boundingBox())!;
+      expect(ring.y).toBeGreaterThanOrEqual(now.y + now.height);
+      expect(ring.width).toBeGreaterThanOrEqual(176);
+      let above = ring.y + ring.height;
+      for (const name of whole) {
+        const box = (await field(name).boundingBox())!;
+        expect(box.y, name).toBeGreaterThanOrEqual(above);
+        above = box.y + box.height;
+        expect(above, name).toBeLessThanOrEqual(bar.y);
+      }
+      // Encerrar e os detalhes vêm depois dos campos.
+      const last = (await field('Repetições').boundingBox())!;
+      for (const later of [
+        page.getByRole('button', { name: 'Concluir Exercício' }),
+        page.getByRole('button', { name: 'Concluir Treino' }),
+        page.getByText('Ver recorde e detalhes'),
+      ]) {
+        expect((await later.boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height);
+      }
+      // O tempo é o maior texto da tela.
+      const sizes = await page.locator('app-training-page').evaluate((root) => {
+        const size = (node: Element) => parseFloat(getComputedStyle(node).fontSize);
+        const time = root.querySelector('.rest .time')!;
+        return {
+          time: size(time),
+          others: Math.max(
+            ...Array.from(root.querySelectorAll('*'))
+              .filter((node) => !node.closest('.clock') && node.checkVisibility())
+              .map(size),
+          ),
+        };
+      });
+      expect(sizes.time).toBeGreaterThan(sizes.others);
+    };
+    await check();
+    await page.clock.fastForward(125_000);
+    await expect(page.locator('.rest.over')).toBeVisible();
+    await check();
+  });
+}
+
+test('sem rede, o aviso de série aguardando envio não esconde os campos no descanso', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const server = await launch(context, page);
+  server.offline = true;
+  await concludeSet(page);
+  await expect(page.locator('.sending')).toBeVisible();
+  await expect(page.locator('.rest .ring')).toBeVisible();
+  await settle(page);
+  const bar = (await page.locator('.rest .ui-action-bar').boundingBox())!;
+  const reps = (await page.getByRole('group', { name: /^Repetições/ }).boundingBox())!;
+  expect(reps.y + reps.height).toBeLessThanOrEqual(bar.y);
 });
 
 test('segurar o mais repete a carga e soltar para; o teclado também soma', async ({

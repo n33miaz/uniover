@@ -353,10 +353,11 @@ test.describe('treino ao vivo', () => {
     await concludeSet(page);
     const rest = page.locator('.rest');
     await expect(rest).toBeVisible();
-    await expect(rest.getByRole('button', { name: 'Concluir Exercício' })).toBeVisible();
-    await expect(rest.getByRole('button', { name: 'Concluir Treino' })).toBeVisible();
-    await expect(rest).toContainText('Última carga');
-    await expect(rest).toContainText('Próxima');
+    const more = page.locator('app-rest-more');
+    await expect(more.getByRole('button', { name: 'Concluir Exercício' })).toBeVisible();
+    await expect(more.getByRole('button', { name: 'Concluir Treino' })).toBeVisible();
+    await expect(more).toContainText('Última carga');
+    await expect(more).toContainText('Próxima');
     await rest.getByRole('button', { name: 'Pular Descanso' }).click();
 
     await concludeSet(page);
@@ -453,7 +454,7 @@ test.describe('treino ao vivo', () => {
     await expect(rest).toBeVisible();
     await expect(page.getByRole('button', { name: 'Concluir Série' })).toBeHidden();
     // Nada cobre os atalhos: o clique chega neles.
-    await expect(rest.getByRole('button', { name: 'Concluir Treino' })).toBeInViewport({
+    await expect(page.getByRole('button', { name: 'Concluir Treino' })).toBeInViewport({
       ratio: 1,
     });
     await rest.getByRole('button', { name: 'Pular Descanso' }).click();
@@ -611,8 +612,8 @@ test.describe('treino ao vivo', () => {
     await tap(page, 'Diminuir as repetições', 2);
     await concludeSet(page);
 
-    // No descanso o recorde aparece uma vez só, no cartão do descanso; o aviso próprio sai da tela.
-    const record = page.locator('.rest');
+    // No descanso o recorde aparece uma vez só, nos detalhes do descanso; o aviso próprio sai da tela.
+    const record = page.locator('app-rest-more');
     await expect(record).toContainText('carga máxima 42,5 kg (antes 40 kg)');
     await expect(record).toContainText('1RM estimado 53,8 kg (antes 53,3 kg)');
     await expect(page.getByRole('status').filter({ hasText: 'Recorde!' })).toHaveCount(0);
@@ -627,7 +628,7 @@ test.describe('treino ao vivo', () => {
     await expect(page.getByRole('heading', { name: 'Descanso' })).toBeVisible();
     await expect(restTime(page)).toHaveText(/^(2:00|1:5\d)$/);
     await expect(page.locator('.rest .goal')).toHaveText('meta 2:00');
-    await expect(page.locator('.rest')).toContainText('Recorde');
+    await expect(record).toContainText('Recorde');
     await page.clock.fastForward(30_000);
     await expect(restTime(page)).toHaveText(/^1:[23]\d$/);
     await page.getByRole('button', { name: '+15 s' }).click();

@@ -6,15 +6,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
 }
 
 /*
  * O irmão do anel direcional da TV: a borda de 5 px em `--a-ring-rim` em volta do disco. Aqui a borda é o tempo: ela se apaga,
- * no sentido do relógio, até sobrar só o trilho. O tamanho segue a altura da tela, para os atalhos caberem sem rolar.
+ * no sentido do relógio, até sobrar só o trilho. O tamanho é o que sobra da altura da tela (`--around`, de
+ * live-session.css) depois dos dois campos da próxima série e dos botões de encerrar, que cabem abaixo dele sem rolar.
  */
 .ring {
-  --size: clamp(176px, calc(100svh - 30.75rem), 260px);
+  --size: clamp(176px, calc(100svh - var(--around) - 13.5rem), 20.5rem);
   position: relative;
   isolation: isolate;
   flex: none;
@@ -62,7 +62,7 @@
 }
 
 .clock {
-  font-size: clamp(2.5rem, 12vw, 3.25rem);
+  font-size: max(2.5rem, calc(var(--size) * 0.25));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -75,55 +75,6 @@
   font-size: var(--fs-label);
   line-height: 1.25;
   text-wrap: balance;
-}
-
-/* Encerrar o exercício ou o treino é secundário: dois botões lado a lado, sem peso. */
-.finish {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  gap: var(--space-2);
-}
-
-.ghost {
-  padding: 0 var(--space-2);
-  background: transparent;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
-
-.references {
-  width: 100%;
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-
-/* Recorde, última carga e próxima série: cada linha vai até a outra ponta; um item sozinho ocupa a linha toda. */
-.details {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.details p {
-  flex: 1 1 calc(50% - var(--space-2));
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--a-elev);
-  color: var(--a-ink2);
-}
-
-.details .wide {
-  flex-basis: 100%;
-  white-space: pre-line;
-}
-
-.details span {
-  display: block;
-  font-size: var(--fs-label);
-  font-weight: 700;
 }
 
 .actions {

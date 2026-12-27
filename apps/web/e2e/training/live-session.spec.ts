@@ -262,11 +262,17 @@ test.describe('primeira parte do exercício', () => {
     await concludeSet(page);
 
     const rest = page.locator('.rest');
-    await expect(rest).toContainText('carga máxima 42,5 kg');
-    await expect(rest).toContainText('1RM estimado');
+    const more = page.locator('app-rest-more');
+    await expect(more).toContainText('carga máxima 42,5 kg');
+    await expect(more).toContainText('1RM estimado');
     await expect(page.locator('.art')).toBeHidden();
+    const bar = (await rest.locator('.ui-action-bar').boundingBox())!;
+    for (const name of ['Concluir Exercício', 'Concluir Treino']) {
+      const target = (await more.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(target.y + target.height, name).toBeLessThanOrEqual(bar.y);
+    }
     const viewport = page.viewportSize()!;
-    for (const name of ['Pular Descanso', '+15 s', 'Concluir Exercício', 'Concluir Treino']) {
+    for (const name of ['Pular Descanso', '+15 s']) {
       const target = (await rest.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(target.y, name).toBeGreaterThanOrEqual(0);
       expect(target.y + target.height, name).toBeLessThanOrEqual(viewport.height);
@@ -305,8 +311,8 @@ test.describe('primeira parte do exercício', () => {
 
     await expect(page.locator('.rest .time')).toBeVisible();
     await expect(page.locator('.art')).toBeHidden();
-    // O recorde fica no cartão do descanso; o aviso próprio não repete a informação na mesma tela.
-    await expect(page.locator('.rest')).toContainText('carga máxima 42,5 kg');
+    // O recorde fica nos detalhes do descanso; o aviso próprio não repete a informação na mesma tela.
+    await expect(page.locator('app-rest-more')).toContainText('carga máxima 42,5 kg');
     await expect(page.getByRole('status').filter({ hasText: 'Recorde!' })).toHaveCount(0);
     // A série seguinte já está preparada logo abaixo, e a tela cabe sem rolar na largura.
     await expect(page.locator('.set-title')).toHaveText('Série 2 de 4');
