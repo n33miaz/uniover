@@ -271,6 +271,7 @@ function readParts(
   { chunks, bytes, width, height }: AssembledFrame,
   base: number,
 ): ScreenFramePart[] {
+  if (bytes < PARTS_HEADER_BYTES) throw new Error('retângulos inválidos');
   const body = new Uint8Array(bytes);
   let filled = 0;
   for (const chunk of chunks) {

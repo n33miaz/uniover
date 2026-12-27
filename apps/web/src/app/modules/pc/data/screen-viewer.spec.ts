@@ -418,7 +418,9 @@ describe('ScreenViewerFrameAssembler with the blocks that changed', () => {
     expect(() => push(blocksBytes([]))).toThrow();
     expect(() => push(blocksBytes(one, { count: 256 }))).toThrow();
     expect(() => push(blocksBytes(one, { tail: [0] }))).toThrow();
-    expect(() => push(frameBytes(5, [0, 4, 0], { version: 2 }))).toThrow();
+    for (const cut of [[0], [0, 4], [0, 4, 0]]) {
+      expect(() => push(frameBytes(5, cut, { version: 2 }))).toThrow('retângulos inválidos');
+    }
     expect(() => push(frameBytes(5, [0, 4, 0, 1, 0, 0], { version: 2 }))).toThrow();
   });
 

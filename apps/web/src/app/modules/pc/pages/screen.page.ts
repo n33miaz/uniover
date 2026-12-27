@@ -121,7 +121,7 @@ export class ScreenPage {
   /** O teclado do aparelho está aberto (o campo escondido tem o foco). */
   readonly typing = signal(false);
   /** Draws the frames and tells what the image on show is. */
-  private readonly picture = new ScreenPagePicture({
+  protected readonly picture = new ScreenPagePicture({
     state: this.connectionState,
     canvas: () => this.surface()?.nativeElement,
     shown: (link) => this.frameShown(link),

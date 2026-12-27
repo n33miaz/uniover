@@ -144,12 +144,14 @@ function setup({
   guest,
   connected = true,
   native = false,
+  blocks = false,
 }: {
   authorized?: boolean;
   screenAvailable?: boolean;
   guest?: GuestAccess;
   connected?: boolean;
   native?: boolean;
+  blocks?: boolean;
 } = {}) {
   const allowed = signal(authorized && screenAvailable);
   const accountCanView = signal(authorized);
@@ -219,7 +221,7 @@ function setup({
           ]
         : {
             provide: PcScreenAccess,
-            useValue: { allowed, accountCanView, touch: touchOn, blocks: () => false },
+            useValue: { allowed, accountCanView, touch: touchOn, blocks: () => blocks },
           },
     ].flat(),
   });
@@ -4055,6 +4057,35 @@ describe('Tela do PC (página)', () => {
       document.dispatchEvent(new Event('visibilitychange'));
       await flush(60);
       expect(harness.createPeer).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for a whole image when the canvas loses its content and keeps its size', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { canvas, peer, requests } = await warmLive({ blocks: true });
+      vi.advanceTimersByTime(1_000);
+      expect(requests().at(-1)).toMatchObject({ reset: false, base: 1 });
+
+      // Lost with a request under way: the PC may still answer that nothing changed.
+      canvas().dispatchEvent(new Event('contextlost'));
+      peer.channel.receive(JSON.stringify({ k: 's.same', crc: 1 }));
+      vi.advanceTimersByTime(0);
+      expect(requests()).toHaveLength(3);
+      expect(requests().at(-1)).toMatchObject({ reset: true });
+      expect(requests().at(-1)).not.toHaveProperty('base');
+
+      // What was drawn before the canvas came back is not on it.
+      peer.channel.receive(jpegFrame(2));
+      await flush();
+      canvas().dispatchEvent(new Event('contextrestored'));
+      expect(requests()).toHaveLength(4);
+      expect(requests().at(-1)).toMatchObject({ reset: true });
+      expect(requests().at(-1)).not.toHaveProperty('base');
+
+      peer.channel.receive(jpegFrame(3));
+      await flush();
+      vi.advanceTimersByTime(1_000);
+      expect(requests().at(-1)).toMatchObject({ reset: false, base: 3 });
+      expect([canvas().width, canvas().height]).toEqual([640, 360]);
     });
 
     it('has no tips button between the switch and the screen controls', async () => {

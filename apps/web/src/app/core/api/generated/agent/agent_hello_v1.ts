@@ -61,6 +61,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.rtc.v1'
   | 'pc.rtc.reconcile.v1'
   | 'pc.screen.v1'
+  | 'pc.screen.blocks.v1'
   | 'pc.abs.v1'
   | 'pc.text.v2'
   | 'pc.text.v3'

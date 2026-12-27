@@ -597,11 +597,7 @@ channels:
       Canal de dados WebRTC de rótulo `screen` (ordenado e confiável), direto entre o app e o PC na rede local: não passa
       pela API, pelo WebSocket do agente nem pelo MQTT. Cada mensagem descrita aqui é um texto com o objeto JSON nu,
       identificado por `k`, sem envelope. A autenticação (`k: "auth"`) e os quadros binários (cabeçalho `UOSF`) estão no
-      README. O quadro da versão 1 leva a imagem inteira. O da versão 2 só responde a um `s.get` com `base` e leva os
-      retângulos que mudaram: o mesmo cabeçalho de 16 bytes (largura e altura da imagem inteira, sequência, tamanho do que
-      vem depois), a base e o número de retângulos (1 a 255), em 16 bits cada; para cada um, x, y, largura e altura em 16
-      bits e o tamanho do JPEG em 32; por fim os JPEGs, na mesma ordem. Tudo em big-endian. Todo retângulo cabe na imagem,
-      e a soma dos pixels deles não passa dos dela.
+      README, na seção "Cabeçalho binário `UOSF`", com as versões 1 e 2 do quadro.
     messages:
       pcScreenGet:
         name: pc.screen.get.v1

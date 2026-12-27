@@ -92,6 +92,8 @@
             height="1"
             aria-label="Tela do PC"
             i18n-aria-label="@@pc.screen.canvas"
+            (contextlost)="picture.contentLost()"
+            (contextrestored)="picture.contentLost()"
           ></canvas>
           @if (pointer(); as spot) {
             <svg
