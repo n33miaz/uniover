@@ -1,0 +1,12 @@
+tinytuya (somente o formato das mensagens de anúncio)
+
+Origem:     https://github.com/jasonacox/tinytuya (pacote tinytuya-1.22.0.tar.gz do PyPI)
+Autor:      Jason Cox e colaboradores
+Licença:    MIT; veja o arquivo LICENSE desta pasta, copiado do pacote de origem
+Versão:     1.22.0 (SHA-256 8152f462a2cec2be27e652ef1579277449535edffbf340383134a88ca51ceebe)
+Obtido em:  27/12/2026
+
+Nenhum arquivo de código da origem está nesta pasta nem é instalado. A ferramenta apps/agent/tools/probe_tuya.py adapta
+da origem o formato das mensagens, a chave do anúncio e a pergunta por difusão (tinytuya/core/header.py,
+message_helper.py, udp_helper.py, crypto_helper.py e tinytuya/scanner.py), e traz o mesmo aviso no próprio arquivo,
+porque o pacote do agente não leva esta pasta.

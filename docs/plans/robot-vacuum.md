@@ -64,6 +64,8 @@ recent. Medium certainty at best.
 | What ended with an update | Nothing was found for these robots. On others: a device went [from 3.4 to 3.5](https://github.com/xZetsubou/hass-localtuya/issues/931) and needed the new version set, and one of 3.4 [refused every connection](https://github.com/make-all/tuya-local/issues/5736) until it was turned off [search]. The version is read at each discovery, never fixed |
 | Connections at once | The 900 [accepts more than one](https://github.com/rascalhia/ha-tuya-room-vacuum/blob/2324d87cad0dba170bff8b0e33c166b6b1063a56/docs/PROTOCOL.md) [read]. Other devices [drop a second one](https://github.com/make-all/tuya-local/discussions/4000) while the app of the maker is open [search] |
 
+To list the devices of the network, from `apps/agent`: `uv run python tools/probe_tuya.py` (`--help` tells the options).
+
 How a person gets the key:
 
 | Way | Developer account | State |
