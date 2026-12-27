@@ -10,9 +10,10 @@ descartado em vez de enviado.
 import asyncio
 import logging
 import re
+import unicodedata
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from uniover_agent.core.redaction import redact_line
 from uniover_agent.ports import Clock, Transport, TransportError
@@ -34,8 +35,46 @@ UPDATING_STALE_AFTER: Final = timedelta(minutes=50)
 POLL_SECONDS: Final = 30.0
 STALE_REASON: Final = "a atualização foi interrompida e não terminou"
 
+FailureKind = Literal["no_internet", "disk_full", "file_blocked", "server_busy", "unknown"]
+
 _TIME_LIMIT = 40
 _SHA = re.compile(r"[0-9a-f]{40}")
+# Os grupos de `Get-FailureKind` (`tools/install-windows.ps1`), na mesma ordem, mais o servidor que
+# respondeu com recusa. Os números do sistema vêm como o `uv` (`os error N`) ou o Python
+# (`WinError N`) os escrevem; os nomes entre parênteses são as exceções que o `self-update` grava.
+# O texto chega sem acento: o supervisor grava assim.
+_FAILURE_PATTERNS: Final[tuple[tuple[FailureKind, re.Pattern[str]], ...]] = (
+    (
+        "disk_full",
+        re.compile(
+            r"(?i)(os error |winerror )(112|39)\b|\[errno 28\]|not enough space|no space left"
+            r"|espaco (in)?suficiente|pouco espaco"
+        ),
+    ),
+    (
+        "file_blocked",
+        re.compile(
+            r"(?i)(os error |winerror )(5|32|225|226|577|1260|4551)\b|\[errno 13\]"
+            r"|\(PermissionError\)|contains a virus|contem um virus|access is denied|acesso negado"
+            r"|blocked by|pasta do agente esta em uso"
+        ),
+    ),
+    (
+        "server_busy",
+        re.compile(r"(?i)\(HTTPStatusError\)|HTTP status|conferir a arvore do pacote"),
+    ),
+    (
+        "no_internet",
+        re.compile(
+            r"(?i)(os error |winerror )(100\d\d|110\d\d|12\d\d\d)\b"
+            r"|\(((Connect|Read|Write|Close)(Error|Timeout)|PoolTimeout|ProxyError"
+            r"|RemoteProtocolError)\)|dns error|failed to (lookup|fetch|download)"
+            r"|error sending request|request failed|timed out"
+            r"|connection (refused|reset|closed|error|failed)|connect error|peer certificate"
+            r"|could not be resolved|unable to connect|o download passou de"
+        ),
+    ),
+)
 
 
 def clean_sha(value: object) -> str | None:
@@ -71,6 +110,16 @@ def clean_reason(value: object) -> str | None:
         return None
     text = " ".join(redact_line(value).split())
     return text[:REASON_LIMIT] or None
+
+
+def failure_kind(reason: str | None) -> FailureKind:
+    """O tipo da falha, pelo motivo gravado; o que não se reconhece fica `unknown`."""
+    text = "".join(
+        char
+        for char in unicodedata.normalize("NFD", reason or "")
+        if not unicodedata.combining(char)
+    )
+    return next((kind for kind, pattern in _FAILURE_PATTERNS if pattern.search(text)), "unknown")
 
 
 def build_status(

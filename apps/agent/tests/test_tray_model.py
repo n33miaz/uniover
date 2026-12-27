@@ -325,6 +325,9 @@ def test_the_menu_has_the_five_items_plus_update_now_in_order() -> None:
     assert menu_for(None)[-2] is None
 
 
+RUNNING = "A versão atual segue funcionando; nova tentativa automática."
+
+
 def test_status_summary_is_short_and_has_no_personal_data() -> None:
     current = inputs(power="off", tv_name="Sala", update_outcome="failed", update_checked_at=NOW)
     summary = status_summary(view_of(current), current, "a" * 40)
@@ -332,9 +335,64 @@ def test_status_summary_is_short_and_has_no_personal_data() -> None:
     assert summary.splitlines() == [
         "Agente: conectado",
         "TV: Sala desligada",
-        "Atualização: falhou; veja o registro",
+        'Atualização: falhou; veja o registro em "Ver Registro". Motivo desconhecido. ' + RUNNING,
         "Versão: aaaaaaaaaaaa",
     ]
+
+
+class TestUpdateFailure:
+    REASONS = (
+        ("não consegui consultar as atualizações (ConnectError)", "internet", "Confira"),
+        ("pouco espaço no disco (12 MB livres)", "espaço no disco", "Libere"),
+        ("[WinError 5] Acesso negado: 'C:\\Users\\fulano\\x'", "antivírus", "Reinicie"),
+        ("não consegui baixar o pacote (HTTPStatusError)", "servidor", "Não precisa fazer nada"),
+        ("algo que ninguém previu em C:\\Users\\fulano", "desconhecido", "Ver Registro"),
+    )
+
+    def summary(self, reason: str | None, **changes: object) -> str:
+        current = inputs(
+            update_outcome="failed", update_checked_at=NOW, update_reason=reason, **changes
+        )
+        return status_summary(view_of(current), current, "a" * 40)
+
+    @pytest.mark.parametrize(("reason", "what", "todo"), REASONS)
+    def test_it_says_what_happened_what_to_do_and_that_the_pc_is_fine(
+        self, reason: str, what: str, todo: str
+    ) -> None:
+        (line,) = [
+            line for line in self.summary(reason).splitlines() if line.startswith("Atualização: ")
+        ]
+
+        assert what in line
+        assert todo in line
+        assert line.endswith(RUNNING)
+
+    @pytest.mark.parametrize("reason", [reason for reason, _, _ in REASONS])
+    def test_the_whole_status_fits_the_balloon_without_the_technical_reason(
+        self, reason: str
+    ) -> None:
+        summary = self.summary(
+            reason, power="off", tv_name="N" * 30, screen_session=VIEWING, screen_device_name="X"
+        )
+
+        # O Windows corta o texto do balão em 255 unidades UTF-16.
+        assert len(summary.encode("utf-16-le")) // 2 <= 255
+        assert not any(part in summary for part in ("fulano", "\\", "/", "http", "Error"))
+
+    def test_the_item_it_points_to_exists_in_the_menu(self) -> None:
+        assert "Ver Registro" in {entry.label for entry in MENU if entry}
+
+    @pytest.mark.parametrize("problem", ["no_internet", "api_down", "no_network"])
+    def test_with_the_advice_for_a_lost_connection_the_line_stays_short(self, problem: str) -> None:
+        summary = self.summary(
+            "pouco espaço no disco (12 MB livres)",
+            connected=False,
+            since=NOW - timedelta(minutes=5),
+            net_problem=problem,
+        )
+
+        assert "Atualização: falhou; veja o registro" in summary.splitlines()
+        assert len(summary.encode("utf-16-le")) // 2 <= 255
 
 
 class TestNetProblem:
