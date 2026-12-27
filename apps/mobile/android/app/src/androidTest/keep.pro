@@ -48,9 +48,9 @@
 -keep class br.uniover.app.tv.samsung.SamsungFamily { *; }
 -keep class br.uniover.app.tv.samsung.SamsungOptions { *; }
 
-# How the test of the first opening reads the page.
+# How the tests of the activity reach the page.
 -keep class com.getcapacitor.BridgeActivity { com.getcapacitor.Bridge getBridge(); }
--keep class com.getcapacitor.Bridge { android.webkit.WebView getWebView(); }
+-keep class com.getcapacitor.Bridge { android.webkit.WebView getWebView(); java.lang.String getServerUrl(); }
 
 # Libraries that the test runner shares with the app: the test APK does not carry a second copy.
 -keep class androidx.tracing.** { *; }

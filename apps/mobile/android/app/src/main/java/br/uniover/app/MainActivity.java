@@ -2,8 +2,11 @@ package br.uniover.app;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.webkit.WebResourceError;
@@ -13,7 +16,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.phone.PhoneGuard;
 import br.uniover.app.phone.UniOverPhone;
@@ -32,6 +37,9 @@ public class MainActivity extends BridgeActivity {
 
     /** The file of a new version of this app, as the site serves it. */
     private static final String APP_FILE = "/instalar/uniover.apk";
+
+    /** How long the page has to answer the back gesture. */
+    private static final long BACK_ANSWER_MS = 300;
 
     /** Android is rebuilding the activity, and hands it again the intent that first opened it. */
     private boolean restoring;
@@ -53,7 +61,10 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         Bridge bridge = getBridge();
         if (bridge != null) {
-            bridge.setWebViewClient(new OfflinePageClient(bridge));
+            BackInside back = new BackInside(bridge.getWebView());
+            back.listen(bridge.getServerUrl());
+            getOnBackPressedDispatcher().addCallback(this, back);
+            bridge.setWebViewClient(new OfflinePageClient(bridge, back));
             // White by default, which flashes between the splash and the first paint of the site.
             bridge.getWebView().setBackgroundColor(getColor(R.color.page_background));
             enablePasskeys(bridge.getWebView().getSettings());
@@ -148,6 +159,79 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /**
+     * The back gesture and button: they close the dialog of the page, or else open the page before. With neither it is off,
+     * and Android leaves the app by itself, with its own animation.
+     *
+     * The page has the other half, in core/native/back-gesture.ts, with the same names and messages.
+     */
+    private class BackInside extends OnBackPressedCallback {
+
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private final WebView page;
+        private boolean dialogOpen;
+        /** Runs when the page does not answer in time; {@code null} while nothing was asked. */
+        private Runnable noAnswer;
+
+        BackInside(WebView page) {
+            super(false);
+            this.page = page;
+        }
+
+        /** Without the feature, a dialog closes only when there is also a page before. */
+        void listen(String site) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.addWebMessageListener(page, "uniOverBack", Set.of(site), (view, message, origin, isMainFrame, reply) -> {
+                    if (isMainFrame) {
+                        setDialogOpen("open".equals(message.getData()));
+                    }
+                });
+            }
+        }
+
+        void setDialogOpen(boolean open) {
+            dialogOpen = open;
+            refresh();
+        }
+
+        void refresh() {
+            setEnabled(dialogOpen || page.canGoBack());
+        }
+
+        @Override
+        public void handleOnBackPressed() {
+            if (noAnswer != null) {
+                return;
+            }
+            Runnable late = () -> answered(false);
+            noAnswer = late;
+            main.postDelayed(late, BACK_ANSWER_MS);
+            // A page that was busy does nothing after the time is over.
+            long end = System.currentTimeMillis() + BACK_ANSWER_MS;
+            String ask = "Date.now() < " + end + " && !!window.uniOverCloseDialog && window.uniOverCloseDialog()";
+            page.evaluateJavascript(ask, answer -> {
+                if (noAnswer == late) {
+                    main.removeCallbacks(late);
+                    answered("true".equals(answer));
+                }
+            });
+        }
+
+        private void answered(boolean hadDialog) {
+            noAnswer = null;
+            if (hadDialog) {
+                return;
+            }
+            if (page.canGoBack()) {
+                page.goBack();
+                return;
+            }
+            setEnabled(false);
+            getOnBackPressedDispatcher().onBackPressed();
+            refresh();
+        }
+    }
+
     /** The phone functions check with the same rules as the other plugins. */
     private static class PhoneChecks implements PhoneGuard {
 
@@ -179,10 +263,13 @@ public class MainActivity extends BridgeActivity {
         private final Bridge bridge;
         /** The page of the site that did not open. Written on the main thread, read on the one that serves the files. */
         private volatile String sitePage;
+        private final BackInside back;
+        private boolean offline;
 
-        OfflinePageClient(Bridge bridge) {
+        OfflinePageClient(Bridge bridge, BackInside back) {
             super(bridge);
             this.bridge = bridge;
+            this.back = back;
             this.sitePage = bridge.getServerUrl();
         }
 
@@ -197,11 +284,24 @@ public class MainActivity extends BridgeActivity {
             return super.shouldOverrideUrlLoading(view, request);
         }
 
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            back.setDialogOpen(false);
+        }
+
         // Also runs when the site changes its address without loading a document, as after a sign-in.
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             super.doUpdateVisitedHistory(view, url, isReload);
             CookieSaver.save();
+            // Going back to the page that failed, or to the offline page, would open the offline page again and again.
+            boolean wasOffline = offline;
+            offline = url.equals(bridge.getErrorUrl());
+            if (offline || wasOffline) {
+                view.clearHistory();
+            }
+            back.refresh();
         }
 
         // In both, Capacitor opens the offline page when the request is for the main frame.

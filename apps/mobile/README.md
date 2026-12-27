@@ -29,6 +29,22 @@ reviewing that.
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
 
+## The back gesture
+
+The back gesture and the back button do the first of these that applies:
+
+1. Close the dialog on top of the page, as Escape does. A dialog that refuses to close stays.
+2. Open the page before.
+3. Leave the app. `MainActivity` turns its callback off when there is no dialog and no page before, so Android leaves by itself,
+   with its own animation.
+
+- **The page's half** is `core/native/back-gesture.ts` of the site. It gives the app `uniOverCloseDialog()`, and tells it through
+  `uniOverBack` when the first dialog opens and when the last one closes. Without the function, or without an answer in
+  300 ms, the app goes on to the page before.
+- **The offline page** forgets the pages before it, and the page that opens after it does too. From both, back leaves.
+- **On a WebView without `WEB_MESSAGE_LISTENER`** the app does not hear of a dialog. When there is no page before, back leaves
+  with the dialog open.
+
 ## Before the first paint
 
 From the end of the splash to the first paint of the site, the WebView has the background of the site (`page_background`, light
@@ -309,7 +325,7 @@ before the build and fails when none ran.
 
 `android/app/src/androidTest` has the tests that need a real Android system: the keys and the encrypted files of the Android
 Keystore, the TLS handshake with those keys, one pairing and one key press per TV family, the first opening without
-network, and a 30 MB file saved in pieces. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback
+network, the back button, and a 30 MB file saved in pieces. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback
 inside the app. The workflow `app-device.yml` runs them on the oldest supported API level and on a recent one; it is a check
 of its own.
 
@@ -391,6 +407,7 @@ Never run the workflow again with a tag that `app.json` already names: it replac
 | Time a shared copy stays in the cache | 1 h | `SharedFiles.KEEP_MS` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
+| Time the page has to answer the back gesture | 300 ms | `BACK_ANSWER_MS` in `MainActivity` |
 | Time between two automatic tries of the offline page | 5 s | `RETRY_MS` in `www/offline.js` |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 

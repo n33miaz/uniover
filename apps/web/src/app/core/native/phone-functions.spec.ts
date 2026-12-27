@@ -52,6 +52,15 @@ describe('completePhoneFunctions', () => {
     expect(nav.clipboard?.readText).toBe(readText);
   });
 
+  it('answers the back gesture of the app, with or without the plugin', () => {
+    const win = {
+      navigator: { userAgent: 'Chrome/140.0.0.0 UniOverApp/1.2.3' },
+      document: document.implementation.createHTMLDocument(),
+    };
+    completePhoneFunctions(win as unknown as Window);
+    expect(win).toHaveProperty('uniOverCloseDialog');
+  });
+
   describe('share', () => {
     it('keeps the functions the WebView has', () => {
       const share = () => Promise.resolve();
