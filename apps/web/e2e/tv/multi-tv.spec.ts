@@ -515,6 +515,8 @@ test.describe('duas TVs', () => {
   test('a TV escolhida fica guardada para a próxima vez, e a preferência é de cada TV', async ({
     page,
   }) => {
+    // O que se testa é o que fica guardado: no WebKit a entrada da tela e das folhas, animada, toma boa parte do prazo.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     serve([CASA, RAPHAEL]);
     await openTv(page, 'Casa');
     await pickTv(page, 'Raphael');
