@@ -1,6 +1,7 @@
 import { Injector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ConnectivityService } from '../connectivity/connectivity.service';
+import { AUTO_REQUEST_MAX_AGE_MS, UnsavedWork } from '../pwa/unsaved-work';
 import { OfflineQueue } from './offline-queue';
 import { QUEUE_BOUND_ACCOUNT, QueueAccountError } from './queue-account';
 import { NEW_ITEM, TEST_ACCOUNT, deferred, networkError, setupQueue } from './queue-test-kit';
@@ -412,22 +413,34 @@ describe('the queue of each account', () => {
     const a1 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'A', n: 1 } });
     const a2 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'A', n: 2 } });
     expect(kit.queue().pendingCount()).toBe(2);
-    expect((await kit.queue().items()).map((i) => i.body)).toEqual([{ de: 'A', n: 1 }, { de: 'A', n: 2 }]);
+    expect((await kit.queue().items()).map((i) => i.body)).toEqual([
+      { de: 'A', n: 1 },
+      { de: 'A', n: 2 },
+    ]);
 
     // B enqueues two items while offline (same device, different scope)
     kit.account.signInAs('conta-b');
     const b1 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'B', n: 1 } });
     const b2 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'B', n: 2 } });
     expect(kit.queue().pendingCount()).toBe(2);
-    expect((await kit.queue().items()).map((i) => i.body)).toEqual([{ de: 'B', n: 1 }, { de: 'B', n: 2 }]);
+    expect((await kit.queue().items()).map((i) => i.body)).toEqual([
+      { de: 'B', n: 1 },
+      { de: 'B', n: 2 },
+    ]);
 
     // A's queue is isolated in its own database
     expect(await kit.dbOf('conta-a').outbox.count()).toBe(2);
-    expect((await kit.dbOf('conta-a').outbox.toArray()).map((r) => r.body)).toEqual([{ de: 'A', n: 1 }, { de: 'A', n: 2 }]);
+    expect((await kit.dbOf('conta-a').outbox.toArray()).map((r) => r.body)).toEqual([
+      { de: 'A', n: 1 },
+      { de: 'A', n: 2 },
+    ]);
 
     // B's queue is isolated in its own database
     expect(await kit.dbOf('conta-b').outbox.count()).toBe(2);
-    expect((await kit.dbOf('conta-b').outbox.toArray()).map((r) => r.body)).toEqual([{ de: 'B', n: 1 }, { de: 'B', n: 2 }]);
+    expect((await kit.dbOf('conta-b').outbox.toArray()).map((r) => r.body)).toEqual([
+      { de: 'B', n: 1 },
+      { de: 'B', n: 2 },
+    ]);
 
     // Go online: each scope sends only its own items with its own token
     setOnline(true);
@@ -448,5 +461,134 @@ describe('the queue of each account', () => {
     expect(kit.transport.keys).toEqual([a1, a2, b1, b2]);
     expect(kit.transport.sentAs).toEqual(['conta-a', 'conta-a', 'conta-b', 'conta-b']);
     expect(await kit.dbOf('conta-b').outbox.count()).toBe(0);
+  });
+  describe('the queue kept open', () => {
+    const pendingRow = (id: string) => ({
+      ...NEW_ITEM,
+      id,
+      createdAt: 1,
+      attempts: 0,
+      nextAttemptAt: 0,
+      status: 'pending' as const,
+      lastError: null,
+      revision: 0,
+    });
+
+    it('is reused while the account does not change', () => {
+      const kit = setupQueue();
+      kit.account.signInAs('conta-a');
+
+      const first = kit.scopes().sync();
+
+      expect(kit.scopes().sync()).toBe(first);
+      expect(kit.scopes().active()).toBe(first);
+    });
+
+    it('is not reopened while it is still adopting the old database', async () => {
+      const kit = setupQueue();
+      kit.account.legacyOwner = 'conta-a';
+      kit.account.signInAs('conta-a');
+
+      const first = kit.scopes().sync()!;
+
+      expect(kit.scopes().sync()).toBe(first);
+      await first.ready;
+      expect(kit.scopes().sync()).toBe(first);
+    });
+
+    it('sends what was left pending for whoever enters, only by following the account', async () => {
+      const kit = setupQueue();
+      await kit.dbOf('conta-a').outbox.add(pendingRow('left-by-a'));
+      await kit.dbOf('conta-b').outbox.add(pendingRow('left-by-b'));
+      kit.account.signInAs('conta-a');
+
+      kit.scopes().follow();
+      await vi.waitFor(() => expect(kit.transport.keys).toEqual(['left-by-a']));
+
+      kit.account.signInAs('conta-b');
+      TestBed.tick();
+      await vi.waitFor(() => expect(kit.transport.keys).toEqual(['left-by-a', 'left-by-b']));
+      expect(kit.transport.sentAs).toEqual(['conta-a', 'conta-b']);
+      await kit.scopes().retired();
+    });
+
+    it('adopts and sends the old database when its owner is decided after following started', async () => {
+      const kit = setupQueue();
+      const legacy = kit.legacyDb();
+      await legacy.outbox.add(pendingRow('from-before'));
+      legacy.close();
+      kit.account.legacyDecided.set(false);
+      kit.account.signInAs('conta-a');
+      kit.scopes().follow();
+
+      kit.account.legacyOwner = 'conta-a';
+      kit.account.legacyDecided.set(true);
+      TestBed.tick();
+
+      await vi.waitFor(() => expect(kit.transport.keys).toEqual(['from-before']));
+      await kit.scopes().retired();
+    });
+  });
+
+  describe('a queue that leaves', () => {
+    it('has its database closed once retired', async () => {
+      const kit = setupQueue();
+      kit.account.signInAs('conta-a');
+      const queueOfA = kit.scopes().sync()!;
+      await queueOfA.db.outbox.count();
+      expect(queueOfA.db.isOpen()).toBe(true);
+
+      kit.account.signInAs(null);
+      kit.scopes().sync();
+      await kit.scopes().retired();
+
+      expect(queueOfA.db.isOpen()).toBe(false);
+    });
+
+    it('is still torn down when its engine fails to stop', async () => {
+      const kit = setupQueue();
+      kit.account.signInAs('conta-a');
+      const queueOfA = kit.scopes().sync()!;
+      await queueOfA.db.outbox.count();
+      vi.spyOn(queueOfA.engine, 'stop').mockRejectedValue(new Error('stop failed'));
+
+      kit.account.signInAs('conta-b');
+      kit.scopes().sync();
+
+      await expect(kit.scopes().retired()).resolves.toBeUndefined();
+      expect((queueOfA.injector as unknown as { destroyed: boolean }).destroyed).toBe(true);
+      expect(queueOfA.db.isOpen()).toBe(false);
+    });
+  });
+
+  it('holds the reload again for a new send, however long after the previous one', async () => {
+    const kit = setupQueue();
+    const unsaved = TestBed.inject(UnsavedWork);
+    const first = deferred();
+    kit.transport.gate = first.promise;
+    await kit.queue().enqueue(NEW_ITEM);
+    const run = kit.engine().start();
+    await vi.waitFor(() => expect(unsaved.reasons()).toContain('sync'));
+    first.open();
+    await run;
+    await kit.engine().whenIdle();
+    expect(unsaved.reasons()).not.toContain('sync');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + AUTO_REQUEST_MAX_AGE_MS + 1);
+      const second = deferred();
+      kit.transport.gate = second.promise;
+      await kit.queue().enqueue(NEW_ITEM);
+      void kit.engine().drain({ force: true });
+      await vi.waitFor(() => expect(kit.transport.inFlight).toBe(1));
+
+      expect(unsaved.reasons()).toContain('sync');
+
+      second.open();
+      await kit.engine().whenIdle();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
