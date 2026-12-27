@@ -173,8 +173,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     presence_parser.add_argument(
         "action",
-        choices=("install", "uninstall", "status"),
-        help="`install` instala, `uninstall` tira, `status` mostra",
+        choices=("install", "uninstall", "status", "plan"),
+        help="`install` instala, `uninstall` tira, `status` mostra; `plan` é só do instalador",
     )
     secure_parser = sub.add_parser(
         "secure-desktop",
@@ -441,6 +441,8 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
 
             if args.action == "install":
                 return asyncio.run(presence.install(settings, open_store()))
+            if args.action == "plan":
+                return asyncio.run(presence.plan(settings, open_store()))
             return asyncio.run(presence.uninstall(settings, open_store))
         if command == "tray":
             return _run_tray()

@@ -799,32 +799,39 @@ Para quem não é técnico: abrir **um** link no PC (`/conectar` do app, que bai
 `apps/agent/tools/conectar-uniover.cmd`) e escanear **um** QR com o celular em que já entrou no UniOver. O `.cmd` só
 grava um script do Windows Script Host e sai; o instalador roda sem janela (no Windows 10 2004 em diante, dentro de
 `conhost.exe --headless`, para o Terminal do Windows nunca abrir uma janela para ele) e mostra o andamento numa página
-local (`web\conectar.html`) com as etapas, no visual do app, clara e escura. A única janela é o aviso de permissão do
-Windows (UAC), um só, logo depois de o celular aprovar o PC. O modo automático:
+local (`web\conectar.html`) com as etapas, no visual do app, clara e escura.
+
+**Uma confirmação.** A única janela é o aviso do Windows (UAC), um só, depois de o celular aprovar o PC. Ele concede:
+
+- o PC sem suspender na tomada, a placa de rede ligada e duas regras no Firewall (achar a TV e o canal direto com o celular);
+- o serviço de presença: o app sabe que o PC está ligado, mesmo sem ninguém conectado ao Windows (`-Presence off` tira);
+- o serviço da tela de bloqueio (`-SecureDesktop off` tira).
+
+Na conta, sem pedir: o início com o Windows, o atalho no menu Iniciar e os avisos no ícone perto do relógio. O modo automático:
 
 1. acha o `uv` (PATH, `WinGet\Packages\astral-sh.uv_*`, `%USERPROFILE%\.local\bin`...) ou o instala pelo `winget`
    (sem ele, pelo instalador oficial do uv), relê o PATH do registro e segue sozinho; o caminho achado fica em
    `runtime\uv-path.txt` para o supervisor;
-2. mostra na página a lista do que o Windows vai pedir (energia, rede, regras do Firewall e o serviço da tela de bloqueio)
-   e acha (ou baixa) o Python do agente. A lista e o passo de administrador saem de `tools/windows-permissions.json`, um item por permissão:
+2. mostra na página a lista do que o Windows vai pedir (energia, rede, regras do Firewall e os dois serviços) e, à parte,
+   o que ele cria na conta sem pedir; e acha (ou baixa) o Python do agente. A lista e o passo de administrador saem de `tools/windows-permissions.json`, um item por permissão:
    `id` fixo, `text` (o que é e por quê), `administrator` e `enabled` (padrão `true`; com `false` ela não é listada nem
-   aplicada). O instalador lê o manifesto do pacote que traz ou, no `.cmd`, do ramo `-Ref`. Só os `id` seguem para o passo
-   de administrador, que os confere numa lista fechada; um desconhecido é recusado. Com o manifesto ausente ou quebrado
+   aplicada; os itens da conta, com `administrator` `false`, são sempre criados e não podem ser desligados ali). O instalador lê o manifesto do pacote que traz ou, no `.cmd`, do ramo `-Ref`. Dos ajustes, só os `id` seguem para o passo
+   de administrador, que os confere numa lista fechada; os serviços vão como passos conferidos (item 6); um desconhecido é recusado. Com o manifesto ausente ou quebrado
    valem todas as permissões da lista fechada. Os dois casos ficam em `logs\instalacao.log`. Permissão nova: um item no
-   manifesto e o mesmo `id` no `install-windows.ps1` (um teste falha se divergirem). O serviço da tela de bloqueio não é um
-   item do manifesto: quem o liga é `-SecureDesktop`;
+   manifesto e o mesmo `id` no `install-windows.ps1` (um teste falha se divergirem). `-Presence off` e
+   `-SecureDesktop off` tiram o serviço da lista e do pedido;
 3. baixa o agente (commit exato, com `.version`), prepara e examina a versão;
 4. instala o `adb` se faltar (`winget` `Google.PlatformTools`; sem ele, o pacote oficial da Google em
    `tools\platform-tools`, aceito só com a assinatura digital válida da Google). Sem `adb` a instalação segue: o
    controle funciona e a lista de apps fica para depois;
 5. **liga o PC ao celular**: a página mostra o QR e o código; o celular aprova (já pareado, não repete);
-6. repete a lista na página e abre o **único pedido de administrador**, com os ajustes do Windows e o serviço da tela de
-   bloqueio. Antes dele, `python -m uniover_agent.composition.secure_desktop` confere que nenhuma outra conta comum deste PC
-   pode alterar os scripts que sobem elevados nem as pastas deles; recusado, o pedido leva só os ajustes. Cada parte segue se
+6. repete a lista na página e abre o **único pedido de administrador**, com os ajustes do Windows, o serviço de presença e
+   o da tela de bloqueio. Antes dele, `python -m uniover_agent.composition.secure_desktop` e `uniover-agent presence plan`
+   conferem que nenhuma outra conta comum deste PC pode alterar os scripts que sobem elevados nem as pastas deles; o serviço
+   recusado sai da lista e do pedido. O instalador apaga a passagem do token de presença quando o pedido termina. Cada parte segue se
    a outra falhar, e `logs\instalacao.log` diz qual falhou. Pedido recusado: a instalação termina sem as permissões e não
-   pergunta de novo. Com `-SecureDesktop off` vão só os ajustes; com tudo desligado no manifesto, só o serviço; com os dois
-   desligados não há pedido. A espera pelo passo com o serviço vai até `-AdministratorWaitSeconds` (padrão 1800). O serviço
-   de presença não entra: ele continua no comando próprio;
+   pergunta de novo. Com os dois serviços desligados vão só os ajustes; com os ajustes desligados no manifesto, só os serviços; com
+   tudo desligado não há pedido. A espera pelo passo com um serviço vai até `-AdministratorWaitSeconds` (padrão 1800);
 7. **acha a TV** na rede (`tv-find`). Nada aparece na TV nesta hora: na Samsung o celular abre a tela que avisa do
    "Permitir" e só então a TV pergunta (`tv-pair` devolve o código 9). Na Android TV o código de 6
    caracteres que a TV mostra é digitado **no app do celular** (aviso "TV não pareada" na tela da TV), nunca numa janela
@@ -1505,7 +1512,7 @@ Depois de uma queda de energia, o PC só volta ao app se quatro coisas acontecer
 3. **O agente sobe, mas só depois do logon.**
    - A tarefa `UniOver` é interativa, e o token fica no Cofre de Credenciais da conta (ADR 0017).
    - Sem logon, nada do agente roda.
-   - A peça que conecta antes do logon é o serviço de presença (ADR 0025), opcional: veja
+   - A peça que conecta antes do logon é o serviço de presença (ADR 0025), instalado por padrão: veja
      [Serviço de presença](#serviço-de-presença-antes-do-logon).
    - Logon automático não é suportado, porque guardaria a senha na máquina.
 4. **O app mostra que o PC voltou.**
@@ -1588,8 +1595,9 @@ ligado, se há sessão do usuário (nenhuma, aberta ou bloqueada) e se o agente 
 de Aparelhos mostra "Ligado, sem sessão" depois de uma queda de energia, antes de alguém entrar no Windows. Ele
 não recebe entrada, não captura tela e não executa comando: a API nunca manda nada pelo canal dele.
 
-- **Instalação opcional:** `uniover-agent presence install`. Pede o UAC uma vez. Recusado, nada muda: o agente
-  segue como estava, e o serviço já instalado (se houver) segue com o token dele.
+- **Instalação:** vai no único UAC do instalador automático (`install-windows.ps1 -Presence on`, o padrão). Num PC que já
+  tem o UniOver, `uniover-agent presence install` instala ou refaz o serviço com o mesmo código e um UAC próprio.
+  Recusado, nada muda: o agente segue como estava, e o serviço já instalado (se houver) segue com o token dele.
   - Numa reinstalação, o que já existia (`app`, `python`, `presence.json`, `token.bin`) é renomeado para
     `*.previous` antes de qualquer troca. Se um passo falhar (download, dependências, registro, partida), tudo
     volta ao lugar e o serviço anterior é religado com o caminho de antes. Uma primeira instalação que falha

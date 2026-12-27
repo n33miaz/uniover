@@ -23,6 +23,36 @@
       "text": "deixar o celular falar direto com este PC, para o controle responder mais rápido (uma regra no Firewall para o Python que o UniOver usa, só na sua rede local, privada ou de domínio)",
       "administrator": true,
       "enabled": true
+    },
+    {
+      "id": "presence-service",
+      "text": "informar ao app que o PC está ligado, mesmo sem ninguém conectado ao Windows (não vê tela nem arquivos)",
+      "administrator": true,
+      "enabled": true
+    },
+    {
+      "id": "secure-desktop-service",
+      "text": "mostrar e controlar este PC pelo celular também na tela de bloqueio e nos avisos de administrador (um serviço do UniOver no Windows)",
+      "administrator": true,
+      "enabled": true
+    },
+    {
+      "id": "start-at-sign-in",
+      "text": "iniciar sozinho quando você entra no Windows",
+      "administrator": false,
+      "enabled": true
+    },
+    {
+      "id": "start-menu-entry",
+      "text": "criar o atalho do UniOver no menu Iniciar",
+      "administrator": false,
+      "enabled": true
+    },
+    {
+      "id": "tray-notices",
+      "text": "mostrar os avisos no ícone do UniOver, perto do relógio",
+      "administrator": false,
+      "enabled": true
     }
   ]
 }

@@ -58,6 +58,7 @@ _log = logging.getLogger(__name__)
 
 # Recusar o UAC não é erro: o PC segue como estava. Código próprio para o instalador saber.
 EXIT_DECLINED: Final = 9
+PLAN_PREFIX: Final = "UNIOVER-PRESENCE="
 SCRIPT_NAME: Final = "install-presence.ps1"
 _WINDOWS_ONLY: Final = "O serviço de presença só existe no Windows."
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
@@ -230,16 +231,10 @@ class _Seen:
         return f"{what} não terminou. Veja {_install_log()}."
 
 
-async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
-    settings: Settings,
-    store: SecretStore,
-    *,
-    api: PresenceTokenApi | None = None,
-    elevator: Elevator | None = None,
-    sealer: HandoffSealer | None = None,
-    handoff: HandoffStore | None = None,
-) -> int:
-    """Instala (ou reinstala) o serviço de presença. Um pedido de UAC; recusado, nada muda."""
+def _install_step(
+    settings: Settings, store: SecretStore, api: PresenceTokenApi | None = None
+) -> tuple[ElevatedStep, str, PresenceTokenApi] | int:
+    """O passo com elevação, o token deste PC e a API; sem passo, o código de saída."""
     if not is_windows():
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
@@ -268,17 +263,80 @@ async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
     arguments += ["-InputsDigest", digest]
     if api_url.startswith("http:"):
         arguments.append("-AllowInsecure")
+    step = ElevatedStep(_script(), tuple(arguments))
+    return step, device_token, api or _default_api(api_url, agent_id)
+
+
+async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
+    settings: Settings,
+    store: SecretStore,
+    *,
+    api: PresenceTokenApi | None = None,
+    elevator: Elevator | None = None,
+    sealer: HandoffSealer | None = None,
+    handoff: HandoffStore | None = None,
+) -> int:
+    """Instala (ou reinstala) o serviço de presença. Um pedido de UAC; recusado, nada muda."""
+    ready = _install_step(settings, store, api)
+    if isinstance(ready, int):
+        return ready
+    step, device_token, api = ready
     print("O Windows vai pedir permissão de administrador para instalar o serviço de presença.")
     seen = _Seen(elevator or _default_elevator())
     outcome = await install_presence(
         device_token=device_token,
-        step=ElevatedStep(_script(), tuple(arguments)),
-        api=api or _default_api(api_url, agent_id),
+        step=step,
+        api=api,
         sealer=sealer or DpapiSealer(),
         handoff=handoff or TempHandoffStore(),
         elevator=seen,
     )
     return _report_install(outcome, seen)
+
+
+class _Planner:
+    """No lugar do pedido de UAC, escreve o passo para o instalador. Escrito o passo, quem apaga a
+    passagem do token é o instalador, no fim do pedido dele; sem passo, ela sai aqui."""
+
+    def __init__(self, handoff: HandoffStore) -> None:
+        self._handoff = handoff
+        self._planned = False
+
+    def write(self, blob: bytes) -> Path:
+        return self._handoff.write(blob)
+
+    def discard(self, path: Path) -> None:
+        if not self._planned:
+            self._handoff.discard(path)
+
+    def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+        from uniover_agent.adapters.presence_elevation import scripts_refusal  # noqa: PLC0415
+
+        refusal = scripts_refusal(script)
+        try:
+            data = elevated_inputs.step_data(script, (), arguments)
+        except (OSError, elevated_inputs.InputsError) as exc:
+            refusal = refusal or str(exc)
+        if refusal is not None:
+            print(f"Passo de administrador recusado: {refusal}.", file=sys.stderr)
+            return ElevationResult("failed")
+        print(PLAN_PREFIX + data, flush=True)
+        self._planned = True
+        return ElevationResult("ok", 0)
+
+
+async def plan(settings: Settings, store: SecretStore) -> int:
+    """O passo de `install` para o instalador, sem pedir elevação: uma linha com os valores em JSON
+    e base64. O token fica no arquivo de passagem de sempre; a linha leva só o caminho."""
+    ready = _install_step(settings, store)
+    if isinstance(ready, int):
+        return ready
+    step, token, api = ready
+    planner, sealer = _Planner(TempHandoffStore()), DpapiSealer()
+    outcome = await install_presence(
+        device_token=token, step=step, api=api, sealer=sealer, handoff=planner, elevator=planner
+    )
+    return EXIT_OK if outcome == "installed" else _report_install(outcome, _Seen(planner))
 
 
 def _report_install(outcome: str, seen: _Seen) -> int:

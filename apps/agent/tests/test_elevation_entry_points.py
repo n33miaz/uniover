@@ -271,6 +271,26 @@ def test_every_allowed_python_place_is_still_in_use() -> None:
     assert {key: len(groups.get(key, [])) for key in ALLOWED} == ALLOWED
 
 
+def test_the_installation_opens_exactly_one_request() -> None:
+    text = (AGENT / "tools/install-windows.ps1").read_text(encoding="ascii")
+    code = re.sub(r"(?s)@'\n.*?\n'@", "''", _COMMENTS[".ps1"].sub(lambda m: m["keep"] or "", text))
+    bodies = {
+        part.split("(")[0].split()[0]: part.split("\n}\n")[0]
+        for part in re.split(r"(?m)^function ", code)[1:]
+    }
+    asking = {name for name, body in bodies.items() if _VERB.search(body)}
+    # The other one belongs to the removal.
+    assert asking == {"Set-SystemSettings", "Remove-SystemParts"}
+    assert len(_VERB.findall(bodies["Set-SystemSettings"])) == 1
+    flow = bodies["Invoke-AutomaticInstall"]
+    assert flow.count("Set-SystemSettings") == 1
+    assert "Remove-SystemParts" not in flow
+    assert not _COMMAND_LINE.search(code)
+    # The presence service goes in that request, prepared by a command that asks for nothing.
+    assert "uniover-agent presence plan" in bodies["Get-PresencePlan"]
+    assert flow.index("Get-PresencePlan $uv") < flow.index("Set-SystemSettings")
+
+
 def test_the_scripts_that_start_by_themselves_are_read() -> None:
     names = {path.relative_to(AGENT).as_posix() for path in _shipped(AGENT)}
     assert {"tools/launcher.ps1", "tools/launcher.vbs", "tools/run-agent.ps1"} <= names
