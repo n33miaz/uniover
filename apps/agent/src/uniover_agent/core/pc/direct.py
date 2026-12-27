@@ -81,6 +81,7 @@ from uniover_agent.core.pc import (
     direct_messages,
     direct_pointer,
     direct_protocol,
+    direct_reasons,
     direct_summary,
 )
 from uniover_agent.core.pc.absolute import MAX_ABS_SEQ, TAP_TYPE
@@ -178,49 +179,23 @@ _EPOCH_PATTERN: Final = re.compile(r"[0-9a-f]{16}")
 # O código de um comando do app (`i`): 1 a 40 letras, números, `_` e `-` (a operação do registro).
 _COMMAND_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
-REASON_REQUESTED: Final = "requested"
-REASON_REPLACED: Final = "replaced"
-REASON_SHUTDOWN: Final = "shutdown"
-REASON_DISCONNECTED: Final = "disconnected"
-REASON_FAILED: Final = "failed"
-REASON_IDLE: Final = "idle"
-REASON_CONNECT_TIMEOUT: Final = "connect_timeout"
-REASON_LIFETIME: Final = "lifetime"
-REASON_REVOKED: Final = "revoked"
-REASON_CLOUD: Final = "cloud"
-# A pessoa perdeu um dos escopos (o do PC ou o da TV) mas não o acesso todo: o app abre outro já.
-REASON_RESCOPED: Final = "rescoped"
-# Os motivos que o app diz no `bye` ao fechar o canal por conta própria (a página saiu de vista, a
-# tela fechou, o canal parou de responder...). Só estes viram `peer_<motivo>`; qualquer outro texto
-# vira `peer_other`, para o registro nunca levar o que o par quiser escrever.
-PEER_BYE_REASONS: Final = frozenset(
-    {"hidden", "stopped", "stalled", "closed", "account", "rescope", "renew", "failed"}
-)
-# Destes, os que contam uma queda, e não um pedido de fim: a tela aberta espera o próximo canal.
-PEER_DROP_REASONS: Final = frozenset({"stalled", "closed", "renew", "failed"})
-# Os motivos que o contrato aceita em `pc.rtc.close.v1` (a API manda) e em `pc.rtc.closed.v1`.
-KNOWN_REASONS: Final = frozenset(
-    {
-        REASON_REQUESTED,
-        REASON_REPLACED,
-        REASON_SHUTDOWN,
-        REASON_DISCONNECTED,
-        REASON_FAILED,
-        REASON_IDLE,
-        REASON_CONNECT_TIMEOUT,
-        REASON_LIFETIME,
-        REASON_REVOKED,
-        REASON_CLOUD,
-        REASON_RESCOPED,
-    }
-)
-
-# Recusas da oferta (`command.result.v1`, código estável).
-REFUSED_UNAVAILABLE: Final = "rtc_unavailable"
-REFUSED_FAILED: Final = "rtc_failed"
-# O fechamento daquela sessão chegou antes da oferta (ou durante ela): nenhum canal nasce de uma
-# sessão que a API já mandou fechar.
-REFUSED_CLOSED: Final = "rtc_closed"
+REASON_REQUESTED: Final = direct_reasons.REASON_REQUESTED
+REASON_REPLACED: Final = direct_reasons.REASON_REPLACED
+REASON_SHUTDOWN: Final = direct_reasons.REASON_SHUTDOWN
+REASON_DISCONNECTED: Final = direct_reasons.REASON_DISCONNECTED
+REASON_FAILED: Final = direct_reasons.REASON_FAILED
+REASON_IDLE: Final = direct_reasons.REASON_IDLE
+REASON_CONNECT_TIMEOUT: Final = direct_reasons.REASON_CONNECT_TIMEOUT
+REASON_LIFETIME: Final = direct_reasons.REASON_LIFETIME
+REASON_REVOKED: Final = direct_reasons.REASON_REVOKED
+REASON_CLOUD: Final = direct_reasons.REASON_CLOUD
+REASON_RESCOPED: Final = direct_reasons.REASON_RESCOPED
+PEER_BYE_REASONS: Final = direct_reasons.PEER_BYE_REASONS
+PEER_DROP_REASONS: Final = direct_reasons.PEER_DROP_REASONS
+KNOWN_REASONS: Final = direct_reasons.KNOWN_REASONS
+REFUSED_UNAVAILABLE: Final = direct_reasons.REFUSED_UNAVAILABLE
+REFUSED_FAILED: Final = direct_reasons.REFUSED_FAILED
+REFUSED_CLOSED: Final = direct_reasons.REFUSED_CLOSED
 _DEVICE_REFUSALS: Final = frozenset({DEVICE_DENIED, DEVICE_PENDING, DEVICE_UNKNOWN})
 
 # Quantas sessões fechadas o agente lembra, e por quanto tempo além da vida máxima de um canal.
@@ -751,7 +726,7 @@ class PcDirectService:
         if interrupted:
             reason = self._interrupted_reason(disconnects)
         else:
-            reason = _peer_failure_reason(unavailable, timed_out)
+            reason = direct_reasons.peer_failure_reason(unavailable, timed_out)
         return DirectRefused(REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason)
 
     def _viewer_name(self, parent: _Session) -> str | None:
@@ -1698,10 +1673,3 @@ class PcDirectService:
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-
-
-def _peer_failure_reason(unavailable: bool, timed_out: bool) -> str:
-    """Por que o par da tela não respondeu à oferta, quando ninguém a parou no meio."""
-    if timed_out:
-        return "accept_timeout"
-    return "peer_unavailable" if unavailable else "peer_failed"
