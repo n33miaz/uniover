@@ -19,6 +19,7 @@ on:
       - "apps/agent/src/uniover_agent/adapters/pc_screen*.py"
       - "apps/agent/src/uniover_agent/composition/connection.py"
       - "apps/agent/src/uniover_agent/composition/pc.py"
+      - "apps/agent/src/uniover_agent/composition/pc_direct.py"
       - "apps/agent/src/uniover_agent/core/pc/direct*.py"
       - "apps/agent/src/uniover_agent/core/pc/lan.py"
       - "apps/agent/src/uniover_agent/ports/pc_direct.py"

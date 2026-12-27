@@ -17,7 +17,7 @@ from uniover_agent.adapters.loop_lag import LagRecorder
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
-from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
+from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
 from uniover_agent.adapters.pc_files_changes import open_manager
 from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits
 from uniover_agent.adapters.pc_files_worker import (
@@ -33,8 +33,6 @@ from uniover_agent.adapters.pc_input_thread import (
 )
 from uniover_agent.adapters.pc_media_session import WindowsPcMediaSession
 from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice
-from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
-from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.adapters.pc_windows import (
     WindowsPcForeground,
     WindowsPcInput,
@@ -45,6 +43,10 @@ from uniover_agent.adapters.pc_windows import (
 )
 from uniover_agent.adapters.secure_desktop_client import UnlockSupport
 from uniover_agent.adapters.system_clock import SystemClock
+from uniover_agent.composition.pc_direct import (
+    _build_direct as _build_direct,  # noqa: PLC0414 - reexportado para os testes
+)
+from uniover_agent.composition.pc_direct import _LatestScreen
 from uniover_agent.composition.pc_files_approval import FilesApprovalPrompt, FilesReady
 from uniover_agent.composition.pc_input_isolation import (
     InputIsolation,
@@ -71,7 +73,6 @@ from uniover_agent.core import (
     ClickPacer,
     ClockOffset,
     Command,
-    DirectSettings,
     EnvelopeFactory,
     EnvelopeGate,
     HandleCommand,
@@ -102,7 +103,6 @@ from uniover_agent.core.pc.direct import (
     RTC_SILENT_TYPES,
 )
 from uniover_agent.core.pc.direct_messages import PC_SCREEN_BLOCKS_CAPABILITY
-from uniover_agent.core.pc.direct_types import ReconcileClaim, TvCounts
 from uniover_agent.core.pc.files.changes import Manager
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY, FilesEnvelopes
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
@@ -148,7 +148,6 @@ from uniover_agent.ports import (
     PcPower,
     Sender,
     Transport,
-    TransportError,
 )
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
 from uniover_agent.ports.pc_hotspot import HotspotProbe
@@ -527,20 +526,6 @@ def _reply_handlers(  # noqa: PLR0913 - portas e opção de leitura
             pc_clipboard_query_handler(clipboard, sender, envelopes)
         )
     return handlers
-
-
-class _LatestScreen:
-    """O processo da tela mais novo: cada renovação da tela sobe outro, com outras conexões."""
-
-    def __init__(self) -> None:
-        self.process: ScreenProcess | None = None
-
-    def keeping(self, build: Callable[[], ScreenProcess]) -> Callable[[], ScreenProcess]:
-        def create() -> ScreenProcess:
-            self.process = build()
-            return self.process
-
-        return create
 
 
 PinnedKeys = Callable[[], tuple[int, Sequence[str]]]
@@ -969,74 +954,6 @@ def _older_than(clock: ClockOffset, command: Command, seconds: float) -> bool:
     """O comando passou da validade? Sem referência de relógio (ainda) ele vale como chegou."""
     age = clock.age(command.sent_at)
     return age is not None and age > seconds
-
-
-def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
-    settings: Settings,
-    sender: Sender,
-    fire: Callable[[dict[str, Any]], None] | None,
-    envelopes: EnvelopeFactory,
-    gate: EnvelopeGate,
-    agent_id: str,
-    clock: ClockOffset,
-    factory: DirectPeerFactory | None,
-    record: Callable[[str, str, str], None] | None,
-    devices: DeviceApprovals | None = None,
-    *,
-    absolute: bool = False,
-    screen: _LatestScreen | None = None,
-) -> PcDirectService:
-    async def notify_closed(session_id: str, reason: str, tv: TvCounts | None) -> None:
-        envelope = envelopes.pc_rtc_closed(
-            session_id,
-            reason,
-            tv.keys if tv is not None else None,
-            tv.texts if tv is not None else None,
-        )
-        if fire is not None:
-            fire(envelope)  # o aviso não prende o laço da entrada se o principal estiver parado
-            return
-        try:
-            await sender.send(envelope)
-        except TransportError as exc:
-            _log.debug("aviso de canal direto fechado não enviado (%s)", exc)
-
-    async def announce_reconcile(claim: ReconcileClaim) -> None:
-        envelope = envelopes.pc_rtc_reconcile(claim.session_id, claim.ticket)
-        if fire is not None:
-            fire(envelope)  # como o aviso de fechamento: não prende o laço da entrada
-            return
-        await sender.send(envelope)
-
-    # As faixas extras são validadas uma vez, aqui na montagem; a mesma lista vale para o canal de
-    # controle (serviço e par) e para a tela (o processo filho a recebe na mensagem de início).
-    extra_ranges = require_pc_direct_extra_ranges(settings)
-    screen = screen or _LatestScreen()
-    return PcDirectService(
-        factory=factory or partial(build_peer, extra_ranges=extra_ranges),
-        agent_id=agent_id,
-        gate=gate,
-        api_clock=clock,
-        notify_closed=notify_closed,
-        record=record,
-        settings=DirectSettings(
-            connect_timeout_seconds=settings.pc_direct_connect_timeout_seconds,
-            idle_seconds=settings.pc_direct_idle_seconds,
-            max_lifetime_seconds=settings.pc_direct_max_lifetime_seconds,
-            api_grace_seconds=settings.pc_direct_api_grace_seconds,
-            reconcile_seconds=settings.pc_direct_reconcile_seconds,
-        ),
-        devices=devices,
-        announce_reconcile=announce_reconcile,
-        screen_factory=(
-            screen.keeping(partial(ScreenProcess, record, extra_ranges))
-            if sys.platform == "win32" and devices is not None
-            else None
-        ),
-        absolute=absolute,
-        extra_ranges=extra_ranges,
-        screen_stop_keeper=keep_screen_stop if sys.platform == "win32" else None,
-    )
 
 
 def pc_control(settings: Settings, state: str) -> int:
