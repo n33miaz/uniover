@@ -66,7 +66,7 @@ internal sealed partial class AccessGrantsService(
 
     public async Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default)
     {
-        if (!AccessPermissions.IsKnown(permission))
+        if (!PermissionCatalog.IsKnown(permission))
         {
             return false;
         }
@@ -158,7 +158,7 @@ internal sealed partial class AccessGrantsService(
         // O dono tem tudo e não tem linhas de concessão.
         if (string.Equals(account.Role, AccountRoles.Owner, StringComparison.Ordinal))
         {
-            return new Account(AccessPermissions.All, None, false);
+            return new Account(PermissionCatalog.All, None, false);
         }
 
         if (!string.Equals(account.Role, AccountRoles.Guest, StringComparison.Ordinal))

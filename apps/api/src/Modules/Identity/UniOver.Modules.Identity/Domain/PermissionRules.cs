@@ -9,7 +9,7 @@ public sealed record PermissionValidation(IReadOnlyList<string> Permissions, IRe
 }
 
 /// <summary>
-/// Regras de uma lista de permissões concedidas: só as do catálogo (<see cref="AccessPermissions.Grantable"/>), com ao menos um
+/// Regras de uma lista de permissões concedidas: só as do catálogo (<see cref="PermissionCatalog"/>), com ao menos um
 /// módulo, e toda permissão de ação precisa do módulo dela. Funções puras: a mesma conferência
 /// vale para criar convite, aceitar convite e editar depois.
 /// </summary>
@@ -69,7 +69,7 @@ public static class PermissionRules
         var unknown = false;
         foreach (var item in requested)
         {
-            if (AccessPermissions.IsKnown(item))
+            if (PermissionCatalog.IsKnown(item))
             {
                 chosen.Add(item!);
             }
@@ -85,7 +85,7 @@ public static class PermissionRules
         }
 
         // Lista vazia cai aqui também: sem módulo não há acesso a nada, e retirar todo o acesso é revogar a pessoa.
-        if (!chosen.Any(AccessPermissions.IsModule))
+        if (!chosen.Any(PermissionCatalog.IsModule))
         {
             errors.Add(ErrorNoModule);
         }
@@ -151,10 +151,10 @@ public static class PermissionRules
     {
         ArgumentNullException.ThrowIfNull(stored);
 
-        var known = stored.Where(AccessPermissions.IsKnown).ToHashSet(StringComparer.Ordinal);
+        var known = stored.Where(PermissionCatalog.IsKnown).ToHashSet(StringComparer.Ordinal);
         known.RemoveWhere(p => AccessPermissions.RequiredModule(p) is { } module && !known.Contains(module));
         return InCatalogOrder(known);
     }
 
-    private static string[] InCatalogOrder(HashSet<string> set) => [.. AccessPermissions.All.Where(set.Contains)];
+    private static string[] InCatalogOrder(HashSet<string> set) => [.. PermissionCatalog.All.Where(set.Contains)];
 }

@@ -1,0 +1,111 @@
+using System.Buffers.Text;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniOver.Modules.Climate.Domain;
+
+namespace UniOver.Modules.Climate.Infrastructure;
+
+/// <summary>
+/// A nuvem oficial (ThinQ Connect), com as mesmas chamadas de <c>thinq_api.py</c> do SDK do fabricante. O endereço é fixo e
+/// https; o log leva só o código de erro, nunca o token, o caminho ou a mensagem de lá.
+/// </summary>
+internal sealed partial class ThinqClimateProvider(
+    HttpClient http, IOptions<ClimateModuleOptions> options, ILogger<ThinqClimateProvider> logger) : IClimateProvider
+{
+    /// <summary>O nome do cliente no <c>HttpClientFactory</c> (os testes trocam só o manipulador dele).</summary>
+    public const string Name = "climate-maker";
+
+    private const int MaxResponseBytes = 1024 * 1024;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A nuvem do ar-condicionado recusou a chamada ({Status}, código {Code}).")]
+    private static partial void LogRefused(ILogger logger, ClimateStatus status, int code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A nuvem do ar-condicionado não respondeu ({ErrorType}).")]
+    private static partial void LogUnreachable(ILogger logger, string errorType);
+
+    public static void Configure(HttpClient client)
+    {
+        client.Timeout = TimeSpan.FromSeconds(15);
+        client.MaxResponseContentBufferSize = MaxResponseBytes;
+    }
+
+    public bool CanServe(string country) => options.Value.ApiKey.Length > 0 && ThinqRegions.Of(country) is not null;
+
+    public async Task<ClimateFetch<IReadOnlyList<ListedUnit>>> ListAsync(ClimateAccount account, CancellationToken cancellationToken)
+    {
+        var (status, response) = await CallAsync(account, HttpMethod.Get, "devices", null, cancellationToken);
+        return new(status, status == ClimateStatus.Ok ? ThinqMapping.Units(response) : null);
+    }
+
+    public async Task<ClimateFetch<ClimateProfile>> ProfileAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken)
+    {
+        var (status, response) = await CallAsync(account, HttpMethod.Get, Device(makerId, "profile"), null, cancellationToken);
+        return new(status, status == ClimateStatus.Ok ? ThinqMapping.Profile(response) : null);
+    }
+
+    public async Task<ClimateFetch<ClimateState>> StateAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken)
+    {
+        var (status, response) = await CallAsync(account, HttpMethod.Get, Device(makerId, "state"), null, cancellationToken);
+        return new(status, status == ClimateStatus.Ok ? ThinqMapping.State(response) : null);
+    }
+
+    public async Task<ClimateStatus> SendAsync(
+        ClimateAccount account, string makerId, ClimateProfile profile, ClimateOrder order, CancellationToken cancellationToken) =>
+        (await CallAsync(account, HttpMethod.Post, Device(makerId, "control"), ThinqMapping.Payload(profile, order), cancellationToken)).Status;
+
+    private static string Device(string makerId, string action) => $"devices/{Uri.EscapeDataString(makerId)}/{action}";
+
+    private async Task<(ClimateStatus Status, JsonElement Response)> CallAsync(
+        ClimateAccount account, HttpMethod method, string path, JsonObject? body, CancellationToken cancellationToken)
+    {
+        if (!CanServe(account.Country))
+        {
+            return (ClimateStatus.TokenRefused, default);
+        }
+
+        using var request = new HttpRequestMessage(method, new Uri($"https://api-{ThinqRegions.Of(account.Country)}.lgthinq.com/{path}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", account.Token);
+        request.Headers.Add("x-country", account.Country);
+        request.Headers.Add("x-message-id", Base64Url.EncodeToString(Guid.NewGuid().ToByteArray()));
+        request.Headers.Add("x-client-id", account.ClientId);
+        request.Headers.Add("x-api-key", options.Value.ApiKey);
+        request.Headers.Add("x-service-phase", "OP");
+        if (body is not null)
+        {
+            request.Headers.Add("x-conditional-control", "true");
+            request.Content = JsonContent.Create(body);
+        }
+
+        try
+        {
+            using var response = await http.SendAsync(request, cancellationToken);
+            using var document = await JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            if (response.IsSuccessStatusCode && root.ValueKind == JsonValueKind.Object)
+            {
+                return (ClimateStatus.Ok, root.TryGetProperty("response", out var value) ? value.Clone() : default);
+            }
+
+            var code = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var found) && found.ValueKind == JsonValueKind.String
+                    ? found.GetString()
+                    : null;
+            var status = ThinqMapping.StatusOf(code);
+
+            // Só o número do código chega ao log: o texto que veio de fora fica de fora.
+            LogRefused(logger, status, int.TryParse(code, out var number) ? number : (int)response.StatusCode);
+            return (status, default);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
+            || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            LogUnreachable(logger, ex.GetType().Name);
+            return (ClimateStatus.Failed, default);
+        }
+    }
+}

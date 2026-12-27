@@ -47,7 +47,7 @@ public class MigrationLockRulesTests
     {
         var modules = ModuleMigrations().Select(g => g.Key.Name).ToList();
 
-        modules.Should().Contain(["IdentityDbContext", "DevicesDbContext", "TvDbContext", "TrainingDbContext", "ShoppingDbContext"]);
+        modules.Should().Contain(["IdentityDbContext", "DevicesDbContext", "TvDbContext", "TrainingDbContext", "ShoppingDbContext", "ClimateDbContext"]);
     }
 
     [Fact]

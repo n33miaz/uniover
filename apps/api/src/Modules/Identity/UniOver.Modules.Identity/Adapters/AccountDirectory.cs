@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Adapters;
@@ -12,7 +13,7 @@ internal sealed class AccountDirectory(IdentityDbContext db) : IAccountDirectory
 {
     public async Task<IReadOnlyList<AccountName>> WithPermissionAsync(string permission, CancellationToken cancellationToken = default)
     {
-        if (!AccessPermissions.IsKnown(permission))
+        if (!PermissionCatalog.IsKnown(permission))
         {
             return [];
         }

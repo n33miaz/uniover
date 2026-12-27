@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Climate;
 using UniOver.Modules.Devices;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Transport.WebSocket;
@@ -43,6 +44,8 @@ builder.Services.AddTrainingModule(builder.Configuration);
 // [composição: training]
 builder.Services.AddShoppingModule(builder.Configuration);
 // [composição: shopping]
+builder.Services.AddClimateModule(builder.Configuration);
+// [composição: climate]
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddDevicesModule(builder.Configuration);
 // [composição: devices-transport]
@@ -90,6 +93,7 @@ app.MapDeadLetters().RequireAuthorization(UniOverAuth.OwnerPolicy).RequireRateLi
 app.MapTvEndpoints();
 app.MapTrainingEndpoints();
 app.MapShoppingEndpoints();
+app.MapClimateEndpoints();
 app.MapIdentityEndpoints();
 app.MapDevicesEndpoints();
 app.MapDevicesTransport();

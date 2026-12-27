@@ -17,6 +17,7 @@ using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Climate.Persistence;
 using UniOver.Modules.Identity.Bootstrap;
 using UniOver.Modules.Training.Persistence;
 using UniOver.Modules.Training.Ports;
@@ -66,6 +67,9 @@ internal sealed record TrainingAppOptions
     /// parar um pedido num ponto exato (entre dois comandos) e deixar outro passar, sem espera fixa.
     /// </summary>
     public DbCommandInterceptor? CommandInterceptor { get; init; }
+
+    /// <summary>Configuração a mais (ou no lugar da padrão) para o host de teste.</summary>
+    public IReadOnlyDictionary<string, string?>? Extra { get; init; }
 
     /// <summary>Troca ou acrescenta serviços do host de teste (por exemplo, o contador de comandos do banco).</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
@@ -123,10 +127,10 @@ internal sealed class TrainingApp : IAsyncDisposable
         options ??= new TrainingAppOptions();
 
         // O despachante da outbox do Devices varre o schema dele na partida; migrado, a partida fica sem ruído de erro.
-        // O Host compõe Compras; migrá-lo aqui mantém esta fábrica fiel ao banco real sem iniciar serviço algum.
+        // O Host compõe Compras e Clima; migrá-los aqui mantém esta fábrica fiel ao banco real sem iniciar serviço algum.
         Func<string, DbContext>[] modules = options.MigrateTraining
-            ? [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateContext]
-            : [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext];
+            ? [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext, CreateContext]
+            : [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext];
         var database = await postgres.CreateMigratedDatabaseAsync(modules);
 
         var password = IdentityApp.NewPassword();
@@ -159,6 +163,11 @@ internal sealed class TrainingApp : IAsyncDisposable
         if (options.CaptureSql)
         {
             settings["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "Information";
+        }
+
+        foreach (var (key, value) in options.Extra ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
         }
 
         var root = new EdgeFactory(options.Environment, settings);
@@ -215,6 +224,13 @@ internal sealed class TrainingApp : IAsyncDisposable
         var builder = new DbContextOptionsBuilder<ShoppingDbContext>();
         ModuleDatabase.Configure(builder, connection, ShoppingDbContext.SchemaName, typeof(ShoppingDbContext).Assembly);
         return new ShoppingDbContext(builder.Options);
+    }
+
+    public static ClimateDbContext CreateClimateContext(string connection)
+    {
+        var builder = new DbContextOptionsBuilder<ClimateDbContext>();
+        ModuleDatabase.Configure(builder, connection, ClimateDbContext.SchemaName, typeof(ClimateDbContext).Assembly);
+        return new ClimateDbContext(builder.Options);
     }
 
     /// <summary>Contexto com o papel dono, só para o teste inspecionar o banco.</summary>

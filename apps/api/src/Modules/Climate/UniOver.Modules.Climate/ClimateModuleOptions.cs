@@ -1,0 +1,53 @@
+using Microsoft.Extensions.Hosting;
+
+namespace UniOver.Modules.Climate;
+
+public enum ClimateProviderKind
+{
+    /// <summary>A nuvem oficial do fabricante (ThinQ Connect).</summary>
+    Official = 0,
+
+    /// <summary>Três aparelhos de mentira em memória, para desenvolver a tela. Recusado fora de Development e Testing.</summary>
+    Simulated = 1,
+}
+
+/// <summary>Tudo que é ajustável do módulo, em <c>Modules:Climate</c>.</summary>
+public sealed class ClimateModuleOptions
+{
+    public const string SectionName = "Modules:Climate";
+
+    /// <summary>Desligado por padrão: toda rota responde 404 (ver <c>docs/plans/air-conditioner.md</c>).</summary>
+    public bool Enabled { get; set; }
+
+    public ClimateProviderKind Provider { get; set; }
+
+    /// <summary>O valor do cabeçalho <c>x-api-key</c>. Só da configuração; sem ele ninguém conecta uma conta.</summary>
+    public string ApiKey { get; set; } = string.Empty;
+
+    /// <summary>Chave própria do módulo que cifra os tokens: 32 bytes em base64. Sem ela ninguém conecta uma conta.</summary>
+    public string TokenKey { get; set; } = string.Empty;
+
+    /// <summary>Por quanto tempo uma leitura responde às seguintes, por conta.</summary>
+    public int CacheSeconds { get; set; } = 5;
+
+    /// <summary>Quanto o módulo espera depois de o fabricante recusar por excesso de chamadas.</summary>
+    public int BusySeconds { get; set; } = 60;
+
+    public static bool IsValid(ClimateModuleOptions options, IHostEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(environment);
+        return Enum.IsDefined(options.Provider)
+            && (options.Provider != ClimateProviderKind.Simulated || environment.IsDevelopment() || environment.IsEnvironment("Testing"))
+            && options.ApiKey.All(c => c is > ' ' and <= '~')
+            && (options.TokenKey.Length == 0 || options.TryTokenKey() is not null)
+            && options.CacheSeconds is >= 1 and <= 60
+            && options.BusySeconds is >= 10 and <= 3600;
+    }
+
+    internal byte[]? TryTokenKey()
+    {
+        var key = new byte[32];
+        return Convert.TryFromBase64String(TokenKey, key, out var written) && written == key.Length ? key : null;
+    }
+}

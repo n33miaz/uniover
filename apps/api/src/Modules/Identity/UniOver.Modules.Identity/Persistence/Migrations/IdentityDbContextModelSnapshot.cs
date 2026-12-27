@@ -423,7 +423,7 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
 
                     b.ToTable("guest_invites", "identity", t =>
                         {
-                            t.HasCheckConstraint("ck_guest_invites_permissions", "cardinality(permissions) > 0 AND permissions <@ ARRAY['module:tv', 'tv:control', 'tv:power', 'tv:launch', 'tv:edit-shortcuts', 'tv:history', 'module:training', 'module:shopping', 'module:pc', 'pc:screen', 'pc:files']::text[]");
+                            t.HasCheckConstraint("ck_guest_invites_permissions", "cardinality(permissions) > 0 AND permissions <@ ARRAY['module:tv', 'tv:control', 'tv:power', 'tv:launch', 'tv:edit-shortcuts', 'tv:history', 'module:training', 'module:shopping', 'module:pc', 'pc:screen', 'pc:files', 'module:climate']::text[]");
                         });
                 });
 
@@ -1242,7 +1242,7 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
 
                     b.ToTable("user_grants", "identity", t =>
                         {
-                            t.HasCheckConstraint("ck_user_grants_permission", "permission IN ('module:tv', 'tv:control', 'tv:power', 'tv:launch', 'tv:edit-shortcuts', 'tv:history', 'module:training', 'module:shopping', 'module:pc', 'pc:screen', 'pc:files')");
+                            t.HasCheckConstraint("ck_user_grants_permission", "permission IN ('module:tv', 'tv:control', 'tv:power', 'tv:launch', 'tv:edit-shortcuts', 'tv:history', 'module:training', 'module:shopping', 'module:pc', 'pc:screen', 'pc:files', 'module:climate')");
                         });
                 });
 

@@ -66,7 +66,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     /// migration nova: é assim que "permissão nova entra por migration". O que um convidado pode receber é menos que isso, e quem
     /// decide são as <see cref="PermissionRules"/>, ao gravar e ao ler.
     /// </summary>
-    private static string CatalogSqlList() => string.Join(", ", AccessPermissions.All.Select(p => $"'{p}'"));
+    private static string CatalogSqlList() => string.Join(", ", PermissionCatalog.All.Select(p => $"'{p}'"));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

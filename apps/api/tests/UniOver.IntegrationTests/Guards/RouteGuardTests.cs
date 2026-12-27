@@ -684,6 +684,48 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         violations.Should().Contain(v => v.Contains("/api/v1/training/routines", StringComparison.Ordinal) && v.Contains("fora de Compras", StringComparison.Ordinal));
     }
 
+    // Clima: a tabela é escrita por extenso. Rota nova só passa quando ganhar a sua linha aqui.
+    private static readonly string[] ClimateRoutes =
+    [
+        "GET /api/v1/climate/units",
+        "POST /api/v1/climate/units/{id:guid}/state",
+        "PUT /api/v1/climate/units/{id:guid}/off-timer",
+        "DELETE /api/v1/climate/units/{id:guid}/off-timer",
+        "PUT /api/v1/climate/connection",
+        "DELETE /api/v1/climate/connection",
+    ];
+
+    [Theory]
+    [MemberData(nameof(Environments))]
+    public async Task EveryClimateRoute_DeclaresItsPermission_AndNoOtherRouteCarriesIt(string environment)
+    {
+        await using var factory = await StartAsync(environment);
+        var policies = factory.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        var carrying = new List<string>();
+        foreach (var route in RoutesOf(factory))
+        {
+            var authorize = route.Metadata.GetOrderedMetadata<IAuthorizeData>();
+            var policy = authorize.Count == 0 ? null : await AuthorizationPolicy.CombineAsync(policies, authorize);
+            var permissions = policy?.Requirements.OfType<PermissionRequirement>().Select(r => r.Permission).ToList() ?? [];
+            if (!permissions.Contains("module:climate"))
+            {
+                RouteInspector.Pattern(route).Should().NotStartWith("/api/v1/climate", "toda rota do Clima exige a permissão dele");
+                continue;
+            }
+
+            permissions.Should().Equal("module:climate");
+            policy!.Requirements.OfType<AccountRoleRequirement>().Should().NotBeEmpty();
+            var method = RouteInspector.Methods(route).Single();
+            carrying.Add($"{method} {RouteInspector.Pattern(route)}");
+            if (!HttpMethods.IsGet(method))
+            {
+                route.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName.Should().Be(RateLimitPolicies.Commands);
+            }
+        }
+
+        carrying.Should().BeEquivalentTo(ClimateRoutes);
+    }
+
     [Theory]
     [MemberData(nameof(Environments))]
     public async Task EveryTrainingRoute_DeclaresANamedPolicyAndItsPermission_AsInTheMap(string environment)

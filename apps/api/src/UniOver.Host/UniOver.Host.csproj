@@ -19,5 +19,7 @@
     <ProjectReference Include="..\Modules\Training\UniOver.Modules.Training.Contracts\UniOver.Modules.Training.Contracts.csproj" />
     <ProjectReference Include="..\Modules\Shopping\UniOver.Modules.Shopping\UniOver.Modules.Shopping.csproj" />
     <ProjectReference Include="..\Modules\Shopping\UniOver.Modules.Shopping.Contracts\UniOver.Modules.Shopping.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\Climate\UniOver.Modules.Climate\UniOver.Modules.Climate.csproj" />
+    <ProjectReference Include="..\Modules\Climate\UniOver.Modules.Climate.Contracts\UniOver.Modules.Climate.Contracts.csproj" />
   </ItemGroup>
 </Project>
