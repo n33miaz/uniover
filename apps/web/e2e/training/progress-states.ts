@@ -18,6 +18,18 @@ export interface State {
 export const section = (page: Page, title: RegExp) =>
   page.locator('button.toggle', { hasText: title });
 
+/** Abre a folha de exportar e compartilhar, nos três pontos do cabeçalho. */
+export async function openExportSheet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Mais opções' }).click();
+  await expect(page.getByRole('dialog', { name: 'Exportar e Compartilhar' })).toBeVisible();
+}
+
+/** Abre a folha com os exercícios que têm histórico, pela linha do exercício do gráfico. */
+export async function openExercises(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Exercício do gráfico/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Outro Exercício' })).toBeVisible();
+}
+
 export const STATES: readonly State[] = [
   {
     name: 'gráfico de 1RM com o resumo das seções fechadas',
@@ -100,7 +112,7 @@ export const STATES: readonly State[] = [
         });
       });
       await openProgress(page);
-      await section(page, /^Exportar e Compartilhar/).click();
+      await openExportSheet(page);
       await page.getByRole('button', { name: /^Compartilhar Resumo da Semana/ }).click();
       await expect(
         page.locator('app-progress-export .status', { hasText: 'copiado' }),
@@ -135,8 +147,7 @@ export const STATES: readonly State[] = [
     options: { more: true },
     open: async (page) => {
       await openProgress(page, '/treino/progresso');
-      await page.getByRole('button', { name: 'Outro Exercício', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: 'Outro Exercício' })).toBeVisible();
+      await openExercises(page);
     },
   },
 ];

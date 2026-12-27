@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   inject,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -13,7 +14,7 @@ import { GoalRepository } from '../../data/goals/goal-repository';
 import { ProgressRepository, type WeekSummary } from '../../data/progress/progress-repository';
 import { SessionRepository } from '../../data/sessions/session-repository';
 import { ProgressGlyph, type ProgressGlyphName } from '../progress-glyph';
-import { ProgressSection } from '../progress-section';
+import { TrainingSheet } from '../../shell/training-sheet';
 
 export type ExportAction = 'json' | 'csv' | 'share';
 
@@ -26,14 +27,14 @@ export interface ActionState {
 const IDLE: ActionState = { kind: 'idle', text: '' };
 
 /**
- * Exportar e compartilhar: o JSON com tudo, o CSV das séries (abre em planilha) e o resumo da semana em texto. É o seguro
+ * Folha de exportar e compartilhar, aberta pelos três pontos do cabeçalho: o JSON com tudo, o CSV das séries (abre em planilha) e o resumo da semana em texto. É o seguro
  * extra contra o navegador apagar os dados do site. Cada ação diz o que aconteceu (preparando, pronto, ou o motivo de não ter
  * dado certo): nunca fica em silêncio. O baixar arquivo e o compartilhar dependem do aparelho (o iPhone instalado como
  * app ainda não foi medido), por isso o texto diz o que o app sabe, e não promete o que não conseguiu confirmar.
  */
 @Component({
   selector: 'app-progress-export',
-  imports: [ProgressSection, ProgressGlyph],
+  imports: [TrainingSheet, ProgressGlyph],
   templateUrl: './export-section.html',
   styleUrl: './export-section.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -46,8 +47,7 @@ export class ProgressExport {
   private readonly doc = inject(DOCUMENT);
 
   protected readonly heading = $localize`:@@training.progress.export.title:Exportar e Compartilhar`;
-  protected readonly summary = $localize`:@@training.progress.export.summary:JSON, CSV e resumo da semana`;
-  protected readonly open = signal(false);
+  readonly closed = output<void>();
 
   private readonly states = signal<Record<ExportAction, ActionState>>({
     json: IDLE,
@@ -97,9 +97,8 @@ export class ProgressExport {
   });
 
   constructor() {
-    // Deixa o resumo pronto enquanto a seção está aberta (e quando chegam treinos ou metas novos).
+    // Deixa o resumo pronto enquanto a folha está aberta (e quando chegam treinos ou metas novos).
     effect(() => {
-      if (!this.open()) return;
       this.sessions.revision();
       this.goals.revision();
       untracked(() => void this.prepareWeek());

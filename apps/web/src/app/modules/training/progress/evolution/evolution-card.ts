@@ -1,8 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
-  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -19,9 +17,7 @@ import { SessionRepository } from '../../data/sessions/session-repository';
 import { type ProgressPeriod, deviceTimeZone } from '../../domain/progress/calendar';
 import type { SeriesMetric } from '../../domain/progress/series';
 import { formatDayMonth, formatKg } from '../../shell/format';
-import { type ChipOption, TrainingChips } from '../../shell/training-chips';
 import { TrainingGlyph } from '../../shell/training-glyph';
-import { PrefersReducedMotion } from '../../illustrations/prefers-reduced-motion';
 import { buildChartModel, type ChartRow } from '../charts/chart-model';
 import type { ChartSpec } from '../charts/chart-types';
 import { ProgressLineChart } from '../charts/line-chart';
@@ -38,9 +34,6 @@ import { ProgressGlyph } from '../progress-glyph';
 import { ProgressSeg, type SegOption } from '../progress-seg';
 import { ProgressChartSkeleton } from '../progress-skeleton';
 
-/** O "chip" que abre a lista de todos os exercícios com histórico; nunca fica ligado. */
-export const OTHER_EXERCISE = '__other';
-
 let nextCardId = 0;
 
 interface Loaded {
@@ -56,8 +49,8 @@ interface Loaded {
 type View = 'loading' | 'chart' | 'none' | 'period' | 'estimate';
 
 /**
- * O cartão da evolução: a escolha do exercício (chips), a métrica (1RM estimado ou carga máxima), o gráfico de linha, o
- * período e, atrás de um toque, a tabela dos mesmos dados e a meta de 1RM. Abre em 1RM estimado nas últimas 8 semanas.
+ * O cartão da evolução: o exercício (uma linha que abre a lista), o valor e quanto mudou, o gráfico de linha, o período, a
+ * métrica (1RM estimado ou carga máxima) e, atrás de um toque, a tabela dos mesmos dados e a meta de 1RM. Abre em 1RM estimado nas últimas 8 semanas.
  *
  * Tudo vem do banco local (nada espera a rede). O gráfico é só desenho: o texto equivalente (rótulo falado, valor do ponto
  * escolhido e tabela) sai da mesma lista de linhas que o alimenta. Os quatro estados sem gráfico (carregando, sem
@@ -67,7 +60,6 @@ type View = 'loading' | 'chart' | 'none' | 'period' | 'estimate';
   selector: 'app-progress-evolution',
   imports: [
     RouterLink,
-    TrainingChips,
     TrainingGlyph,
     ProgressGlyph,
     ProgressSeg,
@@ -84,13 +76,10 @@ export class ProgressEvolution {
   private readonly goals = inject(GoalRepository);
   private readonly sessions = inject(SessionRepository);
   private readonly runtime = inject(QUEUE_RUNTIME);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly reducedMotion = inject(PrefersReducedMotion);
 
   /** O exercício do gráfico. */
   readonly exercise = input.required<{ readonly id: string; readonly name: string }>();
-  readonly chips = input.required<readonly ChipOption[]>();
-  readonly exerciseChange = output<string>();
+  /** A pessoa pediu a lista dos exercícios com histórico. */
   readonly pickOther = output<void>();
 
   protected readonly metric = signal<SeriesMetric>('oneRepMax');
@@ -107,7 +96,6 @@ export class ProgressEvolution {
     null,
   );
   private ticket = 0;
-  private readonly exerciseId = computed(() => this.exercise().id);
 
   /** A leitura que vale para o exercício e o período de agora; enquanto a nova não chega, `null`. */
   private readonly loaded = computed(() => {
@@ -120,7 +108,10 @@ export class ProgressEvolution {
   });
 
   protected readonly tableId = `progress-table-${nextCardId++}`;
-  protected readonly chipsLabel = $localize`:@@training.progress.exercise.label:Exercício do gráfico`;
+  protected readonly exerciseLabel = computed(() => {
+    const name = this.exercise().name;
+    return $localize`:@@training.progress.exercise.button:Exercício do gráfico: ${name}:name:`;
+  });
   protected readonly metricLabel = $localize`:@@training.progress.metric.label:Métrica do gráfico`;
   protected readonly periodLabel = $localize`:@@training.progress.period.label:Período do gráfico`;
   protected readonly previousLabel = $localize`:@@training.progress.step.previous:Ponto anterior`;
@@ -317,28 +308,6 @@ export class ProgressEvolution {
       this.goals.revision();
       untracked(() => void this.loadGoal(id));
     });
-    afterRenderEffect(() => {
-      this.exerciseId();
-      untracked(() => this.revealChip());
-    });
-  }
-
-  /** Traz o chip ligado para o meio da fileira: quem chega pela ficha ou pela lista vê de quem é o gráfico. */
-  private revealChip(): void {
-    const chip = this.host.nativeElement.querySelector('app-training-chips [aria-pressed="true"]');
-    const row = chip?.parentElement;
-    if (!chip || !row) return;
-    const chipBox = chip.getBoundingClientRect();
-    const rowBox = row.getBoundingClientRect();
-    row.scrollBy?.({
-      left: chipBox.left + chipBox.width / 2 - (rowBox.left + rowBox.width / 2),
-      behavior: this.reducedMotion.reduced() ? 'auto' : 'smooth',
-    });
-  }
-
-  protected onChip(id: string): void {
-    if (id === OTHER_EXERCISE) this.pickOther.emit();
-    else if (id !== this.exercise().id) this.exerciseChange.emit(id);
   }
 
   protected setMetric(metric: string): void {

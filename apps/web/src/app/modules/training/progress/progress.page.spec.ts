@@ -6,7 +6,8 @@ import { localExercise, setupTraining } from '../data/sync/training-test-kit';
 import { eventually, seedHistory } from '../shell/screen-test-kit';
 import type { TrainingDb } from '../data/training-db';
 import { BENCH_HISTORY, setupProgress } from './progress-test-kit';
-import { CHIP_LIMIT, ProgressPage } from './progress.page';
+import { TrainingHeaderActions } from '../shell/training-header-actions';
+import { ProgressPage } from './progress.page';
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
@@ -45,14 +46,17 @@ describe('ProgressPage', () => {
     });
   });
 
-  const chips = (el: HTMLElement) =>
-    Array.from(el.querySelectorAll('app-training-chips button')).map((chip) => text(chip));
-  const pressedChip = (el: HTMLElement) =>
-    text(el.querySelector('app-training-chips button[aria-pressed="true"]'));
-  const chip = (el: HTMLElement, label: string) =>
-    Array.from(el.querySelectorAll<HTMLButtonElement>('app-training-chips button')).find(
-      (node) => text(node) === label,
-    )!;
+  const shown = (el: HTMLElement) => text(el.querySelector('button.exercise'));
+  const rows = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('app-exercise-history-sheet .list button'));
+  const rowNames = (el: HTMLElement) =>
+    rows(el).map((row) => text(row.querySelector('.ui-row-title')));
+  /** Abre a folha dos exercícios com histórico, pela linha do exercício do gráfico. */
+  async function openExercises(fixture: Parameters<typeof eventually>[0], el: HTMLElement) {
+    await eventually(fixture, () => expect(el.querySelector('button.exercise')).not.toBeNull());
+    el.querySelector<HTMLButtonElement>('button.exercise')!.click();
+    fixture.detectChanges();
+  }
   const sectionTitles = (el: HTMLElement) =>
     Array.from(el.querySelectorAll('.sections button.toggle .ui-row-title')).map((title) =>
       text(title),
@@ -75,13 +79,13 @@ describe('ProgressPage', () => {
     expect(el.querySelector('.sections')).toBeNull();
   });
 
-  it('opens on the exercise trained most recently, with the others as chips in that order', async () => {
+  it('opens on the exercise trained most recently, with the others in the sheet in that order', async () => {
     const { fixture, el } = await open('/treino/progresso', seedTwo);
-    await eventually(fixture, () => expect(chips(el)).toHaveLength(2));
-
-    expect(chips(el)).toEqual(['Agachamento livre', 'Supino reto com barra']);
-    expect(pressedChip(el)).toBe('Agachamento livre');
+    await eventually(fixture, () => expect(shown(el)).toBe('Agachamento livre'));
     await eventually(fixture, () => expect(text(el.querySelector('.value'))).toBe('76 kg'));
+    await openExercises(fixture, el);
+    expect(rowNames(el)).toEqual(['Agachamento livre', 'Supino reto com barra']);
+    expect(rows(el).map((row) => row.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
   });
 
   it('keeps evolution before every secondary progress section', async () => {
@@ -102,13 +106,13 @@ describe('ProgressPage', () => {
 
   it('opens on the exercise of the address, the one the exercise sheet links to', async () => {
     const { fixture, el } = await open('/treino/progresso?exercise=supino-reto', seedTwo);
-    await eventually(fixture, () => expect(pressedChip(el)).toBe('Supino reto com barra'));
+    await eventually(fixture, () => expect(shown(el)).toBe('Supino reto com barra'));
     await eventually(fixture, () => expect(text(el.querySelector('.value'))).toBe('53,8 kg'));
   });
 
   it('ignores an address with an exercise the catalog does not know', async () => {
     const { fixture, el } = await open('/treino/progresso?exercise=nao-existe', seedTwo);
-    await eventually(fixture, () => expect(pressedChip(el)).toBe('Agachamento livre'));
+    await eventually(fixture, () => expect(shown(el)).toBe('Agachamento livre'));
   });
 
   it('shows an exercise with no record yet, when the sheet links to it before the first training', async () => {
@@ -117,25 +121,18 @@ describe('ProgressPage', () => {
       expect(text(el)).toContain('Sem registro deste exercício ainda'),
     );
 
-    // O exercício pedido aparece como chip (aberto), sem tirar os que têm histórico.
-    expect(chips(el)).toEqual(['Agachamento livre', 'Supino reto com barra', 'Elevação lateral']);
-    expect(pressedChip(el)).toBe('Elevação lateral');
+    // O exercício pedido dá nome à linha; a folha segue só com os que têm histórico.
+    expect(shown(el)).toBe('Elevação lateral');
     expect(text(el.querySelector('.sections .ui-row-sub'))).toBe('Sem registro ainda');
   });
 
   it('keeps the sections closed, each with its main number on the row', async () => {
     const { fixture, el } = await open('/treino/progresso?exercise=supino-reto', seedTwo);
-    await eventually(fixture, () => expect(sectionTitles(el)).toHaveLength(4));
+    await eventually(fixture, () => expect(sectionTitles(el)).toHaveLength(3));
 
-    expect(sectionTitles(el)).toEqual([
-      'Recordes',
-      'Semana',
-      'Frequência',
-      'Exportar e Compartilhar',
-    ]);
+    expect(sectionTitles(el)).toEqual(['Recordes', 'Semana', 'Frequência']);
     const toggles = Array.from(el.querySelectorAll('.sections button.toggle'));
     expect(toggles.map((toggle) => toggle.getAttribute('aria-expanded'))).toEqual([
-      'false',
       'false',
       'false',
       'false',
@@ -153,10 +150,11 @@ describe('ProgressPage', () => {
     const { fixture, el } = await open('/treino/progresso', seedTwo);
     await eventually(fixture, () => expect(text(el.querySelector('.value'))).toBe('76 kg'));
 
-    chip(el, 'Supino reto com barra').click();
+    await openExercises(fixture, el);
+    rows(el)[1].click();
 
     await eventually(fixture, () => expect(text(el.querySelector('.value'))).toBe('53,8 kg'));
-    expect(pressedChip(el)).toBe('Supino reto com barra');
+    expect(shown(el)).toBe('Supino reto com barra');
     await eventually(fixture, () =>
       expect(text(el.querySelector('.sections .ui-row-sub'))).toBe(
         'Carga máx. 42,5 kg · 1RM 53,8 kg',
@@ -166,7 +164,26 @@ describe('ProgressPage', () => {
     expect(el.querySelector('app-progress-seg button[aria-pressed="true"]')).not.toBeNull();
   });
 
-  describe('with more exercises than chips', () => {
+  it('offers to export in the menu of the header, only while there is history on the screen', async () => {
+    const actions = () => TestBed.inject(TrainingHeaderActions).actions();
+    const { fixture, el } = await open('/treino/progresso', seedTwo);
+    await eventually(fixture, () => expect(actions()).toHaveLength(1));
+    expect(actions()[0]).toMatchObject({ label: 'Exportar e Compartilhar', opensSheet: true });
+    expect(el.querySelector('app-progress-export')).toBeNull();
+    actions()[0].run();
+    fixture.detectChanges();
+    expect(text(el.querySelector('app-progress-export h2'))).toBe('Exportar e Compartilhar');
+    fixture.destroy();
+    expect(actions()).toEqual([]);
+  });
+
+  it('has nothing to export before the first training', async () => {
+    const { fixture, el } = await open('/treino/progresso');
+    await eventually(fixture, () => expect(el.querySelector('.empty')).not.toBeNull());
+    expect(TestBed.inject(TrainingHeaderActions).actions()).toEqual([]);
+  });
+
+  describe('with many exercises', () => {
     const many = Array.from({ length: 8 }, (_, index) =>
       localExercise(`ex-${index + 1}`, { name: `Exercício ${index + 1}`, slug: `ex-${index + 1}` }),
     );
@@ -177,28 +194,16 @@ describe('ProgressPage', () => {
       }
     };
 
-    it('shows the most recent ones and a chip for all the others', async () => {
+    it('lists them all, from the most recent to the oldest', async () => {
       const { fixture, el } = await open('/treino/progresso', seedMany, many);
-      await eventually(fixture, () => expect(chips(el)).toHaveLength(CHIP_LIMIT + 1));
-
-      expect(chips(el)).toEqual([
-        'Exercício 8',
-        'Exercício 7',
-        'Exercício 6',
-        'Exercício 5',
-        'Exercício 4',
-        'Exercício 3',
-        'Outro Exercício',
-      ]);
-      expect(pressedChip(el)).toBe('Exercício 8');
+      await openExercises(fixture, el);
+      expect(shown(el)).toBe('Exercício 8');
+      expect(rowNames(el)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((n) => `Exercício ${n}`));
     });
 
-    it('lets the owner search every exercise with history and pick one that has no chip', async () => {
+    it('lets the owner search every exercise with history and pick one', async () => {
       const { fixture, el } = await open('/treino/progresso', seedMany, many);
-      await eventually(fixture, () => expect(chips(el)).toHaveLength(CHIP_LIMIT + 1));
-
-      chip(el, 'Outro Exercício').click();
-      fixture.detectChanges();
+      await openExercises(fixture, el);
       const sheet = el.querySelector('app-exercise-history-sheet')!;
       expect(sheet).not.toBeNull();
       expect(text(sheet.querySelector('h2'))).toBe('Outro Exercício');
@@ -216,27 +221,13 @@ describe('ProgressPage', () => {
       (rows[0] as HTMLButtonElement).click();
       await vi.waitFor(() => {
         fixture.detectChanges();
-        expect(pressedChip(el)).toBe('Exercício 1');
+        expect(shown(el)).toBe('Exercício 1');
       });
-      // O escolhido ganha um chip, e os demais ficam onde estavam.
-      expect(chips(el)).toEqual([
-        'Exercício 8',
-        'Exercício 7',
-        'Exercício 6',
-        'Exercício 5',
-        'Exercício 4',
-        'Exercício 3',
-        'Exercício 1',
-        'Outro Exercício',
-      ]);
     });
 
     it('says nothing was found when the search matches no exercise with history', async () => {
       const { fixture, el } = await open('/treino/progresso', seedMany, many);
-      await eventually(fixture, () => expect(chips(el)).toHaveLength(CHIP_LIMIT + 1));
-
-      chip(el, 'Outro Exercício').click();
-      fixture.detectChanges();
+      await openExercises(fixture, el);
       const search = el.querySelector<HTMLInputElement>(
         'app-exercise-history-sheet input[type="search"]',
       )!;

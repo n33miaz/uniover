@@ -58,13 +58,21 @@ export interface HistoryChoice {
         <ul class="list ui-group ui-plain">
           @for (choice of shown(); track choice.id) {
             <li>
-              <button type="button" class="ui-row" (click)="pick(choice.id)">
+              <button
+                type="button"
+                class="ui-row"
+                [attr.aria-pressed]="choice.id === current()"
+                (click)="pick(choice.id)"
+              >
                 <span class="ui-row-text">
                   <span class="ui-row-title">{{ choice.name }}</span>
                   <span class="ui-row-sub" i18n="@@training.progress.pick.last"
                     >último treino em {{ choice.last }}</span
                   >
                 </span>
+                @if (choice.id === current()) {
+                  <app-training-glyph name="check" />
+                }
               </button>
             </li>
           }
@@ -72,13 +80,15 @@ export interface HistoryChoice {
       }
     </app-training-sheet>
   `,
-  styleUrl: './exercise-history-sheet.css',
+  styleUrls: ['../exercises/search-field.css', './exercise-history-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseHistorySheet {
   private readonly sheet = viewChild.required(TrainingSheet);
 
   readonly choices = input.required<readonly HistoryChoice[]>();
+  /** O exercício do gráfico agora: a linha dele vem marcada. */
+  readonly current = input('');
   readonly picked = output<string>();
   readonly closed = output<void>();
 

@@ -5,7 +5,23 @@
 .evo {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
+}
+
+/* O exercício do gráfico: uma linha só, que abre a folha com todos os que têm histórico. */
+.exercise {
+  min-height: 52px;
+  padding-block: var(--space-2);
+}
+
+.exercise .ui-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exercise app-training-glyph {
+  color: var(--a-ink3);
 }
 
 .card {
@@ -16,17 +32,24 @@
 }
 
 /*
- * O ponto em destaque: em cima o valor e quanto mudou no período; embaixo quando foi, com as setas que andam de ponto em
- * ponto à direita. Duas linhas só, para o gráfico e o período caberem na primeira tela do celular.
+ * A resposta da tela: a métrica, o valor e quanto mudou no período; embaixo quando foi, com as setas que andam de ponto em
+ * ponto à direita. Linhas curtas, para o gráfico e o período caberem na primeira tela do celular. O esqueleto do gráfico
+ * (`ProgressChartSkeleton`) guarda a mesma altura.
  */
 .read {
   display: grid;
   grid-template-areas:
+    'metric metric'
     'headline headline'
     'when steps';
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 var(--space-3);
+}
+
+.metric {
+  grid-area: metric;
+  padding: 0;
 }
 
 .headline {
@@ -59,6 +82,7 @@
 
 .step {
   padding: 0;
+  border-radius: 50%;
 }
 
 /* O gráfico é uma figura sem margem do navegador, colada nas bordas internas do cartão. */

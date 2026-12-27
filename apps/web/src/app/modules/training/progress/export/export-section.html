@@ -1,5 +1,5 @@
-<app-progress-section [heading]="heading" [summary]="summary" [glyph]="'download'" [(open)]="open">
-  <ul class="list ui-plain">
+<app-training-sheet [heading]="heading" (closed)="closed.emit()">
+  <ul class="list ui-group ui-plain">
     @for (row of rows(); track row.action) {
       <li>
         <button
@@ -27,8 +27,8 @@
     }
   </ul>
 
-  <p class="note" i18n="@@training.progress.export.note">
+  <p class="sheet-note" i18n="@@training.progress.export.note">
     Seus dados moram no aparelho e sobem para a nuvem quando há internet. A exportação é o seguro
     extra contra o navegador apagar dados de site.
   </p>
-</app-progress-section>
+</app-training-sheet>

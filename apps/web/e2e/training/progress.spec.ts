@@ -9,7 +9,7 @@ import {
   startProgress,
   tableRows,
 } from './progress-support';
-import { section } from './progress-states';
+import { openExercises, section } from './progress-states';
 import { openTraining } from './support/training-pages';
 import { SEED_EXERCISE_IDS } from './support/training-seed';
 
@@ -20,6 +20,7 @@ test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt
 const value = (page: Page) => page.locator('app-progress-evolution .value');
 const when = (page: Page) => page.locator('app-progress-evolution .when');
 const delta = (page: Page) => page.locator('app-progress-evolution .delta');
+const exercise = (page: Page) => page.getByRole('button', { name: /^Exercício do gráfico/ });
 const pressed = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true, pressed: true });
 
@@ -189,7 +190,8 @@ test.describe('gráfico de evolução', () => {
     await sheet.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByRole('button', { name: /^Meta: 55 kg/ })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Agachamento livre com barra', exact: true }).click();
+    await openExercises(page);
+    await page.getByRole('button', { name: /^Agachamento livre com barra/ }).click();
 
     await expect(page.getByRole('button', { name: 'Definir Meta' })).toBeVisible();
     await expect(chart(page)).not.toHaveAttribute('aria-label', /Meta de/);
@@ -254,23 +256,24 @@ test.describe('recordes', () => {
 });
 
 test.describe('exercício, poucos dados e sem dados', () => {
-  test('sem o endereço, abre no exercício treinado mais recentemente, com os outros em chips', async ({
+  test('sem o endereço, abre no exercício treinado mais recentemente, com os outros na folha', async ({
     page,
     context,
   }) => {
     await startProgress(context, page);
     await openProgress(page, '/treino/progresso');
 
-    const chips = page.getByRole('group', { name: 'Exercício do gráfico' }).getByRole('button');
-    await expect(chips).toHaveText([
+    await expect(exercise(page)).toHaveText('Agachamento livre com barra');
+    await openExercises(page);
+    await expect(page.getByRole('dialog').locator('.ui-row-title')).toHaveText([
       'Agachamento livre com barra',
       'Supino reto com barra',
       'Remada sentada na polia',
       'Elevação lateral com halteres',
     ]);
-    await expect(
-      page.getByRole('button', { name: 'Agachamento livre com barra', pressed: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('button', { pressed: true })).toContainText(
+      'Agachamento livre com barra',
+    );
   });
 
   test('um treino só mostra o ponto e diz que faltam dados para uma linha', async ({
@@ -300,9 +303,7 @@ test.describe('exercício, poucos dados e sem dados', () => {
     await expect(page.getByText('Sem registro deste exercício ainda.')).toBeVisible();
     await expect(chart(page)).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Período do gráfico' })).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Prancha isométrica', pressed: true }),
-    ).toBeVisible();
+    await expect(exercise(page)).toHaveText('Prancha isométrica');
     // As seções continuam: a semana e o calendário valem para o exercício que for.
     await expect(section(page, /^Semana/)).toBeVisible();
 

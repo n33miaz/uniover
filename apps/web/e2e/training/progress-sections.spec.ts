@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { expect, test, waitForServiceWorkerControl } from '../fixtures';
+import { openExportSheet } from './progress-states';
 import { expectChartDrawn, openProgress, startProgress, tableRows } from './progress-support';
 import { trainingDbName } from './support/training-pages';
 
@@ -215,12 +216,12 @@ test.describe('calendário de frequência', () => {
 });
 
 /**
- * Abre a seção de exportar já com o histórico no aparelho: a primeira sincronização termina em paralelo com a tela abrir, e
+ * Abre a folha de exportar já com o histórico no aparelho: a primeira sincronização termina em paralelo com a tela abrir, e
  * exportar ou compartilhar no meio dela leria um aparelho ainda vazio (o resumo da semana é o primeiro a mostrar o histórico).
  */
 async function openExport(page: Page) {
   await expect(section(page, /^Semana/)).toContainText('2 treinos · 7 séries');
-  await section(page, /^Exportar e Compartilhar/).click();
+  await openExportSheet(page);
 }
 
 /** Fixa o que o aparelho faz ao compartilhar e ao copiar: o teste lê o que o app mandou, sem abrir folha do sistema. */
