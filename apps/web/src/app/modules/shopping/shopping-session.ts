@@ -165,14 +165,6 @@ export function httpShoppingTransport(http: HttpClient, bearer: AccountBearer): 
       asAccount(bearer, (headers) =>
         http.get<ChangesPage>(`${BASE}/changes`, { params: { after }, headers }),
       ),
-    lastPrice: async (productId: string) => {
-      const found = await asAccount(bearer, (headers) =>
-        http.get<{ unitPrice: number } | null>(`${BASE}/products/${productId}/last-price`, {
-          headers,
-        }),
-      );
-      return found?.unitPrice ?? null;
-    },
   };
 }
 

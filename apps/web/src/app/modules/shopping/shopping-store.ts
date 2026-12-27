@@ -8,7 +8,6 @@ import {
   type ServerErrorCount,
 } from '../../core/offline-queue/classify-result';
 import type { ShoppingDb, StoredEntity } from './shopping-db';
-import { LastPrices } from './shopping-last-prices';
 import {
   applyChanges,
   applyOperation,
@@ -85,9 +84,6 @@ export class ShoppingStore {
   readonly state = signal<SyncState>('synced');
   /** O banco do aparelho já foi lido (a tela pode mostrar a lista, mesmo sem rede). */
   readonly ready = signal(false);
-  private readonly lastPricesHelper = new LastPrices();
-  /** O preço pago da última vez, por produto, para a compra aberta. */
-  readonly lastPrices = this.lastPricesHelper.prices;
   private readonly others = new GroupOthers();
   /** Há outra pessoa neste grupo (alguém que pode estar mexendo na lista agora). */
   readonly shared = this.others.shared;
@@ -269,7 +265,6 @@ export class ShoppingStore {
   /** Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho. */
   close(): void {
     this.closed = true;
-    this.lastPricesHelper.close();
     this.ports.retry?.close();
     this.db.close();
   }
@@ -295,7 +290,6 @@ export class ShoppingStore {
       retry?.stop();
       const sent = !turn.ran || turn.value;
       this.state.set(sent && this.pending.length === 0 ? 'synced' : 'attention');
-      void this.lastPricesHelper.refresh(this.snapshot(), (id) => this.transport.lastPrice(id));
     } catch (error) {
       if (this.closed) return;
       const online = this.ports.online();
@@ -582,7 +576,6 @@ export class ShoppingStore {
     this.server = emptySnapshot();
     this.cursor = 0;
     this.groupId = groupId;
-    this.lastPricesHelper.reset();
     this.publish();
   }
 

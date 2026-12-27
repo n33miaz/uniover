@@ -349,7 +349,6 @@ describe('ShoppingMarketPage', () => {
       ).length;
 
     it('shows without a connection, from what the device already has', async () => {
-      vi.spyOn(bench.server, 'lastPrice').mockRejectedValue(new Error('sem rede'));
       await bringPurchases();
       bench.server.fail = true;
       bench.online = false;
@@ -360,12 +359,12 @@ describe('ShoppingMarketPage', () => {
     });
 
     it('opens the market without a request per product', async () => {
-      const lastPrice = vi.spyOn(bench.server, 'lastPrice');
       await bringPurchases();
+      const asked = [vi.spyOn(bench.server, 'send'), vi.spyOn(bench.server, 'changes')];
       await mount();
 
       expect(shown()).toBe(PRODUCTS);
-      expect(lastPrice).not.toHaveBeenCalled();
+      for (const request of asked) expect(request).not.toHaveBeenCalled();
     });
   });
 });
