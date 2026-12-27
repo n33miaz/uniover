@@ -72,6 +72,7 @@ describe('app routes', () => {
     ['/compras/lista', 'app-shopping-list-page'],
     ['/compras/mercado', 'app-shopping-market-page'],
     ['/compras/historico', 'app-shopping-history-page'],
+    ['/ar', 'app-climate-page'],
     ['/ajustes', 'app-settings-page'],
     ['/ajustes/perfil', 'app-profile-page'],
     ['/ajustes/aparencia', 'app-appearance-page'],

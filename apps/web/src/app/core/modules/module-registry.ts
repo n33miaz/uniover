@@ -1,8 +1,10 @@
 import { Injectable, inject } from '@angular/core';
+import { ClimateAvailability } from './climate-availability';
 import { PcAvailability } from './pc-availability';
 import { ScopedModuleSlug } from './module-slugs';
 
-export type ModuleStatus = 'available' | 'soon';
+/** `off`: a API está com o módulo desligado. Ele não existe para a pessoa, nem como "em breve". */
+export type ModuleStatus = 'available' | 'soon' | 'off';
 export type ModuleIconName =
   | 'tv'
   | 'activity'
@@ -15,6 +17,8 @@ export type ModuleIconName =
   | 'bell'
   | 'desktop'
   | 'video';
+/** Every icon of the catalogue: the ones Configurações draws too, and the ones only Início draws. */
+export type ModuleIcon = ModuleIconName | 'climate';
 export type WidgetSize = 'small' | 'wide';
 
 export interface ModuleDefinition {
@@ -37,9 +41,25 @@ export interface ModuleDefinition {
   readonly description: string;
   /** Ação principal mostrada no bloco da Início; só existe junto com o `slug` ou com a `route`. */
   readonly actionLabel?: string;
-  readonly icon: ModuleIconName;
+  readonly icon: ModuleIcon;
   readonly status: ModuleStatus;
   readonly defaultSize: WidgetSize;
+}
+
+/** O Ar mora no app principal, como as Compras; o `status` acompanha o que a API disse do módulo. */
+function climateModule(climate: ClimateAvailability): ModuleDefinition {
+  return {
+    id: 'climate',
+    route: '/ar',
+    title: $localize`:@@module.climate.title:Ar`,
+    description: $localize`:@@home.module.climate-hint:Temperatura, modo e horário de desligar`,
+    actionLabel: $localize`:@@module.climate.action:Abrir controle`,
+    icon: 'climate',
+    get status() {
+      return climate.available() ? 'available' : 'off';
+    },
+    defaultSize: 'small',
+  };
 }
 
 /**
@@ -93,6 +113,7 @@ export class ModuleRegistry {
       status: 'available',
       defaultSize: 'small',
     },
+    climateModule(inject(ClimateAvailability)),
     {
       id: 'health',
       title: $localize`:@@module.health.title:Saúde e Eventos`,

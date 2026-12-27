@@ -124,6 +124,13 @@ export const routes: Routes = [
           import('./modules/shopping/shopping.routes').then((m) => m.SHOPPING_ROUTES),
       },
       {
+        path: 'ar',
+        canMatch: [moduleGuard('climate')],
+        data: { title: $localize`:@@module.climate.title:Ar` },
+        loadChildren: () =>
+          import('./modules/climate/climate.routes').then((m) => m.CLIMATE_ROUTES),
+      },
+      {
         path: 'videos',
         canMatch: [moduleGuard('videos')],
         data: { title: $localize`:@@module.videos.title:Vídeos` },

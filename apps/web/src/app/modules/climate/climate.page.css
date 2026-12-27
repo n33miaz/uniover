@@ -1,0 +1,161 @@
+.climate {
+  /* One color per mode, all from the tokens of the theme. */
+  --climate-cool: var(--a-ok);
+  --climate-heat: color-mix(in srgb, var(--a-bad) 55%, var(--a-warn));
+  --climate-dry: var(--a-warn);
+  --climate-fan: var(--a-ink2);
+  --climate-auto: var(--a-accent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--col-control);
+  margin-inline: auto;
+}
+p {
+  margin: 0;
+}
+
+.left {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.keys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+}
+.round {
+  display: grid;
+  place-items: center;
+  width: var(--key);
+  height: var(--key);
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font-size: 1.4rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.round.power {
+  width: var(--key-lg);
+  height: var(--key-lg);
+  border-color: var(--a-bad);
+  background: var(--a-bad);
+  color: var(--a-on-accent);
+}
+
+.modes,
+.winds {
+  display: flex;
+  gap: var(--space-2);
+}
+.choice {
+  --mode-tone: var(--tone);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: var(--space-1);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.modes .choice {
+  min-height: 60px;
+}
+.choice[data-mode='cool'] {
+  --mode-tone: var(--climate-cool);
+}
+.choice[data-mode='heat'] {
+  --mode-tone: var(--climate-heat);
+}
+.choice[data-mode='dry'] {
+  --mode-tone: var(--climate-dry);
+}
+.choice[data-mode='fan'] {
+  --mode-tone: var(--climate-fan);
+}
+.choice[data-mode='auto'] {
+  --mode-tone: var(--climate-auto);
+}
+.choice app-climate-icon {
+  color: var(--mode-tone);
+}
+.choice[aria-pressed='true'] {
+  border-color: var(--mode-tone);
+  background: color-mix(in srgb, var(--mode-tone) 14%, var(--a-surface));
+  color: color-mix(in srgb, var(--mode-tone) 60%, var(--a-ink));
+}
+.round:disabled,
+.choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.round:focus-visible,
+.choice:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .round:not(.power, :disabled):hover,
+  .choice:not(:disabled):hover {
+    border-color: var(--a-accent);
+  }
+}
+
+/* The line keeps its height, so nothing moves when it speaks. */
+.note {
+  min-height: 1.5rem;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+.note .ui-notice {
+  justify-content: center;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8) 0;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+.wait-card {
+  width: 100%;
+  height: 76px;
+}
+.wait-dial {
+  width: min(100%, 272px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.wait-keys {
+  width: 100%;
+  height: 60px;
+}

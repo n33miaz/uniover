@@ -1,0 +1,153 @@
+<!-- This address opens under the skeleton of Início, which leaves when it finds the mark of Início. -->
+<section class="climate" [style.--tone]="tone()" [attr.data-screen-ready]="'home'">
+  @if (store.connection() === null) {
+    @if (failure(); as text) {
+      <div class="empty">
+        <p class="ui-notice bad" role="alert">{{ text }}</p>
+        <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
+          Tentar de Novo
+        </button>
+      </div>
+    } @else {
+      <app-loading-frame [label]="loading" [reload]="false" (retried)="store.refresh()">
+        <div class="wait">
+          <span appSkeleton class="wait-card"></span>
+          <span appSkeleton class="wait-dial"></span>
+          <span appSkeleton class="wait-keys"></span>
+        </div>
+      </app-loading-frame>
+    }
+  } @else if (connecting()) {
+    <app-climate-connect />
+  } @else {
+    @if (store.connection() === 'busy' && !failure()) {
+      <p class="ui-notice warn" role="alert" i18n="@@climate.busy">
+        A marca recebeu pedidos demais. Espere alguns minutos e tente de novo.
+      </p>
+    }
+    @if (unit(); as unit) {
+      <app-climate-cards [units]="store.units()" [now]="now()" [(position)]="position" />
+      @if (unit.online) {
+        <app-climate-dial
+          [unit]="unit"
+          [value]="blend().value"
+          [fraction]="blend().fraction"
+          (previewed)="store.preview(unit.id, $event)"
+          (changed)="store.setTarget(unit.id, $event)"
+          (nudged)="nudge($event)"
+        >
+          @if (timeLeft(); as left) {
+            <p class="left">{{ left }}</p>
+          }
+        </app-climate-dial>
+        <div class="keys">
+          @if (!windOnly()) {
+            <button
+              type="button"
+              class="round"
+              aria-label="Menos um grau"
+              i18n-aria-label="@@climate.less"
+              [disabled]="!unit.state.power"
+              (click)="nudge(-1)"
+            >
+              <app-tv-icon name="minus" />
+            </button>
+          }
+          <button
+            type="button"
+            class="round power"
+            [attr.aria-label]="powerLabel()"
+            (click)="power(unit)"
+          >
+            <app-tv-icon name="power" />
+          </button>
+          @if (!windOnly()) {
+            <button
+              type="button"
+              class="round"
+              aria-label="Mais um grau"
+              i18n-aria-label="@@climate.more"
+              [disabled]="!unit.state.power"
+              (click)="nudge(1)"
+            >
+              <app-tv-icon name="plus" />
+            </button>
+          }
+        </div>
+        @if (modes().length > 0) {
+          <div class="modes" role="group" aria-label="Modo" i18n-aria-label="@@climate.modes">
+            @for (mode of modes(); track mode.id) {
+              <button
+                type="button"
+                class="choice"
+                [attr.data-mode]="mode.id"
+                [attr.aria-pressed]="unit.state.mode === mode.id"
+                [disabled]="!unit.state.power"
+                (click)="store.change(unit.id, { mode: mode.id })"
+              >
+                <app-climate-icon [mode]="mode.id" />
+                {{ mode.label }}
+              </button>
+            }
+          </div>
+        }
+        @if (winds().length > 0) {
+          <div class="winds" role="group" aria-label="Vento" i18n-aria-label="@@climate.winds">
+            @for (wind of winds(); track wind.id) {
+              <button
+                type="button"
+                class="choice"
+                [attr.aria-label]="wind.name"
+                [attr.aria-pressed]="unit.state.fan === wind.id"
+                [disabled]="!unit.state.power"
+                (click)="store.change(unit.id, { fan: wind.id })"
+              >
+                {{ wind.label }}
+              </button>
+            }
+          </div>
+        }
+      } @else {
+        <div class="empty offline">
+          <p i18n="@@climate.offline">
+            Este ar está sem conexão. Veja se ele está na tomada e se o Wi-Fi da casa funciona.
+          </p>
+          <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
+            Tentar de Novo
+          </button>
+        </div>
+      }
+    } @else {
+      <div class="empty">
+        @if (store.connection() === 'ok') {
+          <p i18n="@@climate.none">
+            Nenhum ar encontrado nessa conta. Só aparece o ar que tem Wi-Fi e já está no aplicativo
+            da marca.
+          </p>
+        }
+        <button type="button" class="ui-btn" (click)="store.refresh()" i18n="@@climate.retry">
+          Tentar de Novo
+        </button>
+        @if (store.connection() === 'ok') {
+          <button
+            type="button"
+            class="ui-btn"
+            (click)="otherToken.set(true)"
+            i18n="@@climate.other-token"
+          >
+            Usar Outro Token
+          </button>
+        }
+      </div>
+    }
+    <div class="note">
+      <p role="status">{{ progress() }}</p>
+      @if (failure(); as text) {
+        <p class="ui-notice bad" role="alert">{{ text }}</p>
+      }
+    </div>
+  }
+  @if (turningOff(); as unit) {
+    <app-climate-off-sheet [unit]="unit" [now]="now()" (closed)="offSheet.set(null)" />
+  }
+</section>

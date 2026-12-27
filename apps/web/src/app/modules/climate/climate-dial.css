@@ -1,0 +1,177 @@
+:host {
+  position: relative;
+  display: block;
+  width: min(100%, 272px);
+  aspect-ratio: 1;
+  /* The arc is open below: the keys come up into that room. */
+  margin: 0 auto calc(-1 * var(--space-6));
+}
+
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ring circle,
+.ring path {
+  fill: none;
+}
+.track,
+.arc {
+  stroke-width: 10;
+  stroke-linecap: round;
+  transform: rotate(135deg);
+  transform-origin: 100px 100px;
+}
+.track {
+  stroke: var(--a-elev);
+  stroke-dasharray: 270 360;
+}
+.arc {
+  stroke: var(--tone);
+}
+/* A round end of no length would still be a dot. */
+.arc.empty {
+  stroke-linecap: butt;
+}
+.marks {
+  stroke: var(--a-ink3);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+.ring .knob {
+  fill: var(--a-surface);
+  stroke: var(--tone);
+  stroke-width: 4;
+}
+/* Only the ring takes the finger: the page still scrolls from the middle of the dial. */
+.hit {
+  stroke: transparent;
+  stroke-width: 32;
+  pointer-events: stroke;
+  touch-action: none;
+  cursor: grab;
+}
+
+.inside {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.number {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  font-size: 4rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.number:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: 2px;
+}
+.number[aria-disabled] {
+  color: var(--a-ink2);
+}
+.mode {
+  margin: 0;
+  color: var(--a-ink2);
+  font-weight: 650;
+}
+
+/* The light behind the number: its way follows the mode and its pace follows the wind. */
+.air,
+.blades {
+  --pace: 7s;
+}
+[data-wind='low'] {
+  --pace: 10s;
+}
+[data-wind='medium'] {
+  --pace: 5s;
+}
+[data-wind='high'] {
+  --pace: 2.5s;
+}
+.air {
+  position: absolute;
+  inset: 19%;
+}
+.air i {
+  position: absolute;
+  inset: 0;
+  background: var(--tone);
+  mask: radial-gradient(closest-side, rgb(0 0 0 / 0.3), transparent);
+  animation: fall var(--pace) ease-in-out infinite alternate;
+}
+.air[data-mode='heat'] i {
+  animation-name: rise;
+}
+.air[data-mode='dry'] i,
+.air[data-mode='auto'] i {
+  animation-name: breathe;
+}
+.air[data-mode='fan'] i {
+  animation-name: sway;
+}
+.blades {
+  width: 88px;
+  height: 88px;
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  animation: spin var(--pace) linear infinite;
+}
+
+@keyframes fall {
+  from {
+    transform: translateY(-22%);
+  }
+  to {
+    transform: translateY(22%);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(22%);
+  }
+  to {
+    transform: translateY(-22%) scale(1.1);
+  }
+}
+@keyframes breathe {
+  from {
+    transform: scale(0.75);
+  }
+  to {
+    transform: scale(1.1);
+  }
+}
+@keyframes sway {
+  from {
+    transform: translateX(-20%);
+  }
+  to {
+    transform: translateX(20%);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .air i,
+  .blades {
+    animation: none;
+  }
+}

@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { ModuleIconName } from '../../core/modules/module-registry';
+import { ModuleIcon } from '../../core/modules/module-registry';
 import { HomeGlyph, moduleGlyph } from './home-glyph';
 
 /** Uma peça do desenho: `line` é traço, `solid` é mancha cheia; a espessura padrão do traço é a da peça. */
@@ -16,7 +16,7 @@ interface AppIconDefinition {
 
 // Os mesmos desenhos de `design/icons/tv.svg`, `treino.svg`, `pc.svg` e `compras.svg` (grade de 512), só com caminhos: o desenho vem de
 // dados, sem atributo solto no modelo. O fundo quadrado fica por conta do próprio componente.
-const APP_ICONS: Partial<Record<ModuleIconName, AppIconDefinition>> = {
+const APP_ICONS: Partial<Record<ModuleIcon, AppIconDefinition>> = {
   tv: {
     transform: 'translate(-8 -22) rotate(26 256 300)',
     parts: [
@@ -158,7 +158,7 @@ const APP_ICONS: Partial<Record<ModuleIconName, AppIconDefinition>> = {
   `,
 })
 export class ModuleAppIcon {
-  readonly icon = input.required<ModuleIconName>();
+  readonly icon = input.required<ModuleIcon>();
   /** Módulo ainda sem tela ("Em Breve"): o fundo fica em verde-cinza em vez da cor da marca. */
   readonly planned = input(false);
 
