@@ -10,17 +10,20 @@ import json
 import logging
 import ssl
 import threading
+import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from websocket import WebSocket
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import ServerConnection, serve
 
-from uniover_agent.adapters import tv_samsung, tv_samsung_channel
+from uniover_agent.adapters import tv_samsung, tv_samsung_channel, tv_samsung_inputs
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
+from uniover_agent.adapters.tv_samsung import SAMSUNG_TIMEOUT_SECONDS
 from uniover_agent.adapters.tv_samsung_inputs import SamsungInputs, _InputsWs, read_sources
 from uniover_agent.adapters.tv_samsung_pin import open_samsung_tls
 from uniover_agent.composition import samsung_inputs as inputs_module
@@ -43,6 +46,9 @@ REQUEST_ID = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea0"
 COMMAND_ID = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea1"
 REFUSED = "samsung-inputs-refused:tv"
 NAMES = ("Sala TV", "Console Azul", "Caixa Verde")
+# How long the agent listens to a TV that will say nothing. Every other step has the time limit of
+# production: a busy machine may take longer than this to connect or to answer.
+SILENCE_SECONDS = 0.4
 
 
 def fixture(name: str) -> dict[str, Any]:
@@ -61,6 +67,7 @@ class InputsTv:
         self.release = threading.Event()  # the list waits for it when `holds`
         self.holds = False
         self.asked = threading.Event()
+        self.reached = threading.Event()  # the agent knows that the channel of the inputs answered
         self.current: str | None = None
         self.paths: list[str] = []
         self.closed = 0
@@ -80,6 +87,9 @@ class InputsTv:
     @property
     def launches(self) -> list[dict[str, Any]]:
         return [params for name, params in self.requests if name == "launch.extsource"]
+
+    def answer_to(self, request: str) -> str | None:
+        return self.listing if request == "get.extsources" else self.launching
 
     def _attend(self, connection: ServerConnection) -> None:
         assert connection.request is not None
@@ -107,7 +117,7 @@ class InputsTv:
         self.asked.set()
         if self.holds:
             assert self.release.wait(5)
-        name = self.listing if request["id"] == "get.extsources" else self.launching
+        name = self.answer_to(request["id"])
         if request["id"] == "launch.extsource" and self.moves:
             self.current = request["params"]["requestId"]
         if name is None:
@@ -141,12 +151,23 @@ def tv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[InputsTv]:
         assert port == 8002
         return open_samsung_tls("127.0.0.1", local.port, timeout)
 
+    class Client(_InputsWs):
+        """Waits less only for what the TV was told not to say."""
+
+        def _await_connect(self, connection: WebSocket, deadline: float) -> None:
+            local.reached.set()
+            if local.opening is None:
+                deadline = time.monotonic() + SILENCE_SECONDS
+            super()._await_connect(connection, deadline)
+
+        def request(self, name: str, params: dict[str, Any]) -> dict[str, Any] | None:
+            silent = local.answer_to(name) is None
+            self.timeout = SILENCE_SECONDS if silent else SAMSUNG_TIMEOUT_SECONDS
+            return super().request(name, params)
+
     monkeypatch.setattr(tv_samsung_channel, "open_samsung_tls", open_local)
-    monkeypatch.setattr(
-        inputs_module,
-        "SamsungInputs",
-        partial(SamsungInputs, timeout_seconds=0.4, confirm_seconds=0.4),
-    )
+    monkeypatch.setattr(tv_samsung_inputs, "_InputsWs", Client)
+    monkeypatch.setattr(inputs_module, "SamsungInputs", partial(SamsungInputs, confirm_seconds=0.4))
     yield local
     local.close()
 
@@ -484,7 +505,7 @@ async def test_stopping_the_agent_ends_a_pending_opening(tv: InputsTv, start: St
     store = paired(tv)
     agent = start(store)
     await agent.setup.manager.wake()
-    await until(lambda: tv.input_channels == 1)
+    await until(lambda: tv.reached.is_set() and tv.input_channels == 1)
     await agent.close()
     await until(lambda: tv.closed == 1)
     # The TV may already show the prompt: the next start does not open the channel again.
