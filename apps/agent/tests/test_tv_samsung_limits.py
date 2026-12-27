@@ -24,7 +24,9 @@ from uniover_agent.ports import TvUnreachable
 from .test_tv_samsung import FakeSamsungClient, factory, power_on
 
 LIMIT = 4 * 1024 * 1024
-# Far past the limit and past what the sockets of the system hold on their own.
+# The most the library asks of the socket at a time.
+LIBRARY_READ = 16 * 1024
+# Far past the limit.
 FLOOD_BYTES = 64 * 1024 * 1024
 STEP = 64 * 1024
 TIMEOUT = 0.3
@@ -48,13 +50,28 @@ def event(name: str, **more: Any) -> bytes:
 CONNECTED = event("ms.channel.connect", data={})
 
 
+class CountedSocket:
+    """The agent's side of the connection, below its limits, with a count of what it takes."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+        self.taken = 0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
+
+    def recv(self, size: int) -> bytes:
+        data = self._sock.recv(size)
+        self.taken += len(data)
+        return data
+
+
 class Tv:
     """A server that accepts the WebSocket (or not) and then says only what the test tells it."""
 
     def __init__(self) -> None:
         self.handshake: Talk | None = None
         self.after_handshake: Talk = lambda _connection: None
-        self.sent = 0
         self.hung_up = threading.Event()
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port: int = self._listener.getsockname()[1]
@@ -74,22 +91,26 @@ class Tv:
             request += connection.recv(4096)
         if self.handshake is not None:
             self.handshake(connection)
-            return
+        else:
+            self._accept(connection, request)
+            self.after_handshake(connection)
+        while connection.recv(4096):
+            pass
+
+    @staticmethod
+    def _accept(connection: socket.socket, request: bytes) -> None:
         key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
         digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()  # noqa: S324
         connection.sendall(
             b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             b"Sec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n\r\n"
         )
-        self.after_handshake(connection)
-        while connection.recv(4096):
-            pass
 
-    def flood(self, connection: socket.socket, start: bytes, step: bytes = bytes(STEP)) -> None:
+    @staticmethod
+    def flood(connection: socket.socket, start: bytes, step: bytes = bytes(STEP)) -> None:
         connection.sendall(start)
-        while self.sent < FLOOD_BYTES:
+        for _ in range(FLOOD_BYTES // STEP):
             connection.sendall(step)
-            self.sent += len(step)
 
     @staticmethod
     def drip(connection: socket.socket) -> None:
@@ -125,6 +146,27 @@ def tv(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tv]:
     local.close()
 
 
+@pytest.fixture
+def agent_side(monkeypatch: pytest.MonkeyPatch) -> list[CountedSocket]:
+    """The sockets the library opens for the agent, each with its count."""
+    opened: list[CountedSocket] = []
+    connect = websocket._http.connect
+
+    def counted(*args: Any) -> tuple[CountedSocket, Any]:
+        sock, address = connect(*args)
+        opened.append(CountedSocket(sock))
+        return opened[-1], address
+
+    monkeypatch.setattr("websocket._core.connect", counted)
+    return opened
+
+
+def assert_stopped_at_the_limit(agent_side: list[CountedSocket]) -> None:
+    [connection] = agent_side
+    # What came before the message (the handshake, the first event) fits in one read.
+    assert LIMIT <= connection.taken <= LIMIT + LIBRARY_READ
+
+
 def listen(client: _InputsWs) -> None:
     """The wait for an answer to a text, without the look that comes before it."""
     client._listen(TIMEOUT)
@@ -149,7 +191,10 @@ def one_frame(tv: Tv, connection: socket.socket) -> None:
 @pytest.mark.parametrize("flood", [one_frame, fragments])
 @pytest.mark.parametrize("read", READERS)
 def test_a_message_too_large_is_cut_and_the_channel_closed(
-    tv: Tv, read: Read, flood: Callable[[Tv, socket.socket], None]
+    tv: Tv,
+    agent_side: list[CountedSocket],
+    read: Read,
+    flood: Callable[[Tv, socket.socket], None],
 ) -> None:
     def talk(connection: socket.socket) -> None:
         connection.sendall(CONNECTED)
@@ -167,12 +212,12 @@ def test_a_message_too_large_is_cut_and_the_channel_closed(
             read(client)
     assert connection.sock is None
     assert tv.hung_up.wait(5)
-    assert tv.sent < FLOOD_BYTES / 2
+    assert_stopped_at_the_limit(agent_side)
 
 
 @pytest.mark.parametrize("flood", [one_frame, fragments])
 def test_a_message_too_large_ends_the_opening(
-    tv: Tv, flood: Callable[[Tv, socket.socket], None]
+    tv: Tv, agent_side: list[CountedSocket], flood: Callable[[Tv, socket.socket], None]
 ) -> None:
     tv.after_handshake = lambda connection: flood(tv, connection)
     client = tv.client()
@@ -180,10 +225,12 @@ def test_a_message_too_large_ends_the_opening(
     with pytest.raises(websocket.WebSocketConnectionClosedException):
         client.open()
     assert tv.hung_up.wait(5)
-    assert tv.sent < FLOOD_BYTES / 2
+    assert_stopped_at_the_limit(agent_side)
 
 
-def test_a_refused_handshake_with_a_large_page_is_cut(tv: Tv) -> None:
+def test_a_refused_handshake_with_a_large_page_is_cut(
+    tv: Tv, agent_side: list[CountedSocket]
+) -> None:
     head = f"HTTP/1.1 500 Error\r\nContent-Length: {FLOOD_BYTES}\r\n\r\n".encode()
     tv.handshake = lambda connection: tv.flood(connection, head)
     client = tv.client()
@@ -191,7 +238,7 @@ def test_a_refused_handshake_with_a_large_page_is_cut(tv: Tv) -> None:
     with pytest.raises(websocket.WebSocketConnectionClosedException):
         client.open()
     assert tv.hung_up.wait(5)
-    assert tv.sent < FLOOD_BYTES / 2
+    assert_stopped_at_the_limit(agent_side)
 
 
 @pytest.mark.parametrize("read", READERS)
