@@ -50,15 +50,13 @@ import {
   toggleLink,
   validateDraft,
 } from './routine-draft';
+import {
+  fieldValueOf,
+  isLinkedToNext,
+  routineItemFields,
+  summaryOfItem,
+} from './routine-item-view';
 import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
-
-interface FieldConfig {
-  readonly key: ItemField;
-  readonly label: string;
-  readonly less: string;
-  readonly more: string;
-  readonly suffix: string;
-}
 
 /**
  * Editor de rotina. Trabalha numa cópia: nada é gravado até "Salvar rotina". Cada exercício é uma linha curta (nome e a
@@ -136,36 +134,9 @@ export class RoutineEditorPage {
     : $localize`:@@training.editor.title-new:Nova Rotina`;
   protected readonly itemsLabel = $localize`:@@training.editor.items-label:Exercícios da rotina`;
 
-  protected readonly fields: readonly FieldConfig[] = [
-    {
-      key: 'targetSets',
-      label: $localize`:@@training.editor.sets:Séries`,
-      less: $localize`:@@training.editor.sets-less:Diminuir séries`,
-      more: $localize`:@@training.editor.sets-more:Aumentar séries`,
-      suffix: '',
-    },
-    {
-      key: 'restSeconds',
-      label: $localize`:@@training.editor.rest:Descanso`,
-      less: $localize`:@@training.editor.rest-less:Diminuir descanso`,
-      more: $localize`:@@training.editor.rest-more:Aumentar descanso`,
-      suffix: ' s',
-    },
-    {
-      key: 'repMin',
-      label: $localize`:@@training.editor.rep-min:Repetições (mín.)`,
-      less: $localize`:@@training.editor.rep-min-less:Diminuir repetições mínimas`,
-      more: $localize`:@@training.editor.rep-min-more:Aumentar repetições mínimas`,
-      suffix: '',
-    },
-    {
-      key: 'repMax',
-      label: $localize`:@@training.editor.rep-max:Repetições (máx.)`,
-      less: $localize`:@@training.editor.rep-max-less:Diminuir repetições máximas`,
-      more: $localize`:@@training.editor.rep-max-more:Aumentar repetições máximas`,
-      suffix: '',
-    },
-  ];
+  protected readonly fields = routineItemFields();
+  protected readonly summaryOf = summaryOfItem;
+  protected readonly fieldValue = fieldValueOf;
 
   /** Verdadeiro depois que o editor abriu a rotina: as releituras seguintes não mexem mais no que a pessoa editou. */
   private opened = false;
@@ -209,23 +180,8 @@ export class RoutineEditorPage {
     return $localize`:@@training.editor.missing-exercise:Exercício que não existe mais`;
   }
 
-  protected summaryOf(item: RoutineItemModel): string {
-    const sets = item.targetSets;
-    const text =
-      sets === 1
-        ? $localize`:@@training.editor.summary-one:1 série · ${item.repMin}:min:–${item.repMax}:max: reps · ${item.restSeconds}:rest: s`
-        : $localize`:@@training.editor.summary-many:${sets}:sets: séries · ${item.repMin}:min:–${item.repMax}:max: reps · ${item.restSeconds}:rest: s`;
-    return text;
-  }
-
-  protected fieldValue(item: RoutineItemModel, field: FieldConfig): string {
-    return `${item[field.key]}${field.suffix}`;
-  }
-
   protected isLinked(index: number): boolean {
-    const items = this.draft().items;
-    const group = items[index]?.supersetGroup ?? null;
-    return group !== null && items[index + 1]?.supersetGroup === group;
+    return isLinkedToNext(this.draft().items, index);
   }
 
   protected upLabel(item: RoutineItemModel): string {
