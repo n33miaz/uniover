@@ -37,6 +37,7 @@ import {
   LocalFailure,
   StaleRequest,
 } from './livre-store-types';
+import { LivreSupportRetry } from './livre-support-retry';
 
 export type { LivreAction, LivreBlock, LivreNotice } from './livre-store-types';
 
@@ -91,8 +92,16 @@ export class TvLivreStore {
    * nenhuma). Enquanto a publicação for essa (ou desconhecida), a atualização não é oferecida de novo.
    */
   private readonly _staleUpdate = signal<{ readonly published: string | null } | null>(null);
-  private supportRetry: ReturnType<typeof setTimeout> | null = null;
-  private supportAttempts = 0;
+  private readonly supportRetry = new LivreSupportRetry({
+    started: () => this.started,
+    unsupported: () => this._view()?.supported === false,
+    busy: () => this._busy() !== null,
+    epoch: () => this.epoch,
+    check: async (epoch) => {
+      const view = await this.api.refresh();
+      if (this.started && epoch === this.epoch) this.adopt(view, epoch);
+    },
+  });
 
   readonly view = this._view.asReadonly();
   readonly draft = this._draft.asReadonly();
@@ -224,7 +233,7 @@ export class TvLivreStore {
     this.started = true;
     // O aviso é do pedido de antes de sair da tela; o estado e o rascunho ficam (a tela abre já com eles e renova por baixo).
     this._notice.set(null);
-    this.supportAttempts = 0;
+    this.supportRetry.rearm();
     // Esta tela não passa pelo `TvStore`: o toque nela também é o sinal de presença que deixa o agente reconectar o ADB.
     this.doc.addEventListener('pointerdown', this.onTouch, { capture: true, passive: true });
     this.doc.addEventListener('keydown', this.onTouch, { capture: true, passive: true });
@@ -235,7 +244,7 @@ export class TvLivreStore {
     this.started = false;
     this.doc.removeEventListener('pointerdown', this.onTouch, { capture: true });
     this.doc.removeEventListener('keydown', this.onTouch, { capture: true });
-    this.clearSupportRetry();
+    this.supportRetry.clear();
   }
 
   private readonly onTouch = () => {
@@ -568,8 +577,8 @@ export class TvLivreStore {
   private adopt(view: TvLivreView, epoch: number, resync = false): void {
     if (epoch !== this.epoch) throw new StaleRequest();
     this._view.set(view);
-    if (view.supported === false && view.available) this.scheduleSupportRetry();
-    else this.clearSupportRetry();
+    if (view.supported === false && view.available) this.supportRetry.schedule();
+    else this.supportRetry.clear();
     if (this._draft() === null || resync) this._draft.set(normalizeApps(view.config));
     if (!view.hasPhoto) this._photoUrl.set(null);
     else if (this._photoUrl() === null) void this.loadPhoto(epoch);
@@ -639,8 +648,8 @@ export class TvLivreStore {
   }
 
   private reset(): void {
-    this.clearSupportRetry();
-    this.supportAttempts = 0;
+    this.supportRetry.clear();
+    this.supportRetry.rearm();
     this.epoch++;
     this._view.set(null);
     this._shortcuts.set([]);
@@ -654,39 +663,5 @@ export class TvLivreStore {
     this._unapplied.set(false);
     this._showPrompt.set(false);
     this._staleUpdate.set(null);
-  }
-
-  private scheduleSupportRetry(): void {
-    if (!this.started || this.supportRetry !== null || this.supportAttempts >= 8) return;
-    this.supportRetry = setTimeout(() => {
-      this.supportRetry = null;
-      void this.recheckSupport();
-    }, 15_000);
-  }
-
-  private async recheckSupport(): Promise<void> {
-    if (!this.started || this._view()?.supported !== false) return;
-    if (this._busy() !== null) {
-      this.scheduleSupportRetry();
-      return;
-    }
-    this.supportAttempts++;
-    const epoch = this.epoch;
-    try {
-      const view = await this.api.refresh();
-      if (this.started && epoch === this.epoch) this.adopt(view, epoch);
-    } catch {
-      // A TV pode ainda estar inicializando; a próxima tentativa usa o mesmo estado na tela.
-    } finally {
-      if (this.started && epoch === this.epoch && this._view()?.supported === false) {
-        this.scheduleSupportRetry();
-      }
-    }
-  }
-
-  private clearSupportRetry(): void {
-    if (this.supportRetry === null) return;
-    clearTimeout(this.supportRetry);
-    this.supportRetry = null;
   }
 }
