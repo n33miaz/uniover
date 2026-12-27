@@ -41,9 +41,14 @@ final class SamsungApps {
         JSONArray items = data == null ? null : data.optJSONArray("data");
         for (int i = 0; items != null && i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            String id = text(item, "appId");
+            String name = text(item, "name");
             // The id becomes part of a path.
-            if (item != null && ID.matcher(item.optString("appId")).matches() && !item.optString("name").isEmpty()) {
-                apps.add(new TvApp(item.optString("appId"), item.optString("name")));
+            if (ID.matcher(id).matches() && !name.isEmpty()) {
+                apps.add(new TvApp(id, name));
             }
         }
         return apps;
@@ -52,10 +57,15 @@ final class SamsungApps {
     /** The app of an answer of {@link #PATH}, or {@code null} when it is not installed. */
     static TvApp installed(String id, String body) {
         try {
-            String name = body == null ? "" : new JSONObject(body).optString("name");
+            String name = body == null ? "" : text(new JSONObject(body), "name");
             return name.isEmpty() ? null : new TvApp(id, name);
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    /** Empty for a JSON null, which {@code optString} of Android reads as the text "null". */
+    private static String text(JSONObject item, String key) {
+        return item.isNull(key) ? "" : item.optString(key);
     }
 }
