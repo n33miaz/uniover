@@ -50,8 +50,22 @@ async function installed(page: Page) {
   });
 }
 const lock = (page: Page) => page.getByRole('dialog', { name: 'O UniOver tem nome e ícone novos' });
-/** Ends in the install page of the web app, never in a file. */
-const REINSTALL = /\/instalar(\?trocar(#Intent;.*)?)?$/;
+/** Only the iPhone leaves the app for the install page, through Safari. */
+const SAFARI = /^x-safari-https?:\/\/[^/]+\/instalar$/;
+/** Android updates the old web app in place: no link, the screen waits for the message of the browser. */
+const isAndroid = (project: string) => project === 's23-fe';
+const look = (page: Page) => lock(page).getByRole('button', { name: 'Verificar Agora' });
+const later = (page: Page) => lock(page).getByRole('button', { name: 'Continuar por Agora' });
+
+async function expectWayOut(page: Page, project: string) {
+  if (isAndroid(project)) {
+    await expect(look(page)).toBeVisible();
+    await expect(lock(page).getByRole('link')).toHaveCount(0);
+  } else {
+    await expect(lock(page).getByRole('link')).toHaveCount(1);
+    await expect(lock(page).getByRole('link')).toHaveAttribute('href', SAFARI);
+  }
+}
 const settled = (page: Page) =>
   page.waitForFunction(() =>
     [...document.querySelectorAll<HTMLElement>('.bs-root')].every(
@@ -67,13 +81,11 @@ for (const [app, path] of [
 ]) {
   test(`an old installation of ${app} is covered before the sign-in, and a reload does not lift it`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     await installed(page);
     await page.goto(`${path}?uniover_app=${app}`);
     await expect(lock(page)).toBeVisible();
-    await expect(lock(page).getByRole('link')).toHaveCount(1);
-    await expect(lock(page).getByRole('link')).toHaveAttribute('href', REINSTALL);
-    await expect(lock(page).getByRole('link')).not.toHaveAttribute('download');
+    await expectWayOut(page, testInfo.project.name);
     await page.reload();
     await expect(lock(page)).toBeVisible();
   });
@@ -108,7 +120,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('fits a small phone with large text', async ({ page }) => {
+test('fits a small phone with large text', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await installed(page);
   await page.addInitScript(() => {
@@ -118,9 +130,31 @@ test('fits a small phone with large text', async ({ page }) => {
   });
   await page.goto('/?uniover_app=root');
   await expect(lock(page)).toBeVisible();
-  await lock(page).getByRole('link').scrollIntoViewIfNeeded();
-  await expect(lock(page).getByRole('link')).toBeInViewport();
+  let last = lock(page).getByRole('link');
+  if (isAndroid(testInfo.project.name)) {
+    // The screen is at its tallest after an attempt, with the address and the way to go on.
+    await look(page).click();
+    last = later(page);
+  }
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
   await expectNoHorizontalScroll(page);
+});
+
+test('on Android, an attempt shows the address and lets the person go on for now', async ({
+  page,
+}, testInfo) => {
+  test.skip(!isAndroid(testInfo.project.name), 'only Android updates the web app in place');
+  await installed(page);
+  await page.goto('/?uniover_app=root');
+  await look(page).click();
+  await expect(lock(page).locator('code')).toHaveText(/\/instalar\?trocar$/);
+  await expect(lock(page).getByRole('button', { name: 'Copiar Endereço' })).toBeVisible();
+  await later(page).click();
+  await expect(lock(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('app-update-banner')).toHaveCount(1);
+  await expect(lock(page)).toHaveCount(0);
 });
 
 test.describe('in Chrome, which changes the stored start_url by itself', () => {
@@ -143,18 +177,20 @@ test.describe('in Chrome, which changes the stored start_url by itself', () => {
     return page;
   }
 
-  test('the screen is there on the next opening too', async ({ context }) => {
+  test('after an old opening, the current start_url frees only Android', async ({
+    context,
+  }, testInfo) => {
     const first = await open(context, '/?uniover_app=root', true);
     await expect(lock(first)).toBeVisible();
-    // An ordinary link would open the page inside the installed app.
-    if (/Android/.test(await first.evaluate(() => navigator.userAgent))) {
-      await expect(lock(first).getByRole('link')).toHaveAttribute(
-        'href',
-        /^intent:\/\/[^/]+\/instalar\?trocar#Intent;scheme=https;package=com\.android\.chrome;/,
-      );
-    }
     await first.close();
-    await expect(lock(await open(context, CURRENT, true))).toBeVisible();
+    const next = await open(context, CURRENT, true);
+    if (isAndroid(testInfo.project.name)) {
+      // There the start_url only changes with the update the person accepted.
+      await expect(next.locator('app-update-banner')).toHaveCount(1);
+      await expect(lock(next)).toHaveCount(0);
+    } else {
+      await expect(lock(next)).toBeVisible();
+    }
   });
 
   for (const sign of ['beforeinstallprompt', 'appinstalled']) {
