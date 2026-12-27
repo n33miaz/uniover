@@ -208,7 +208,8 @@ internal sealed partial class PcControlHandler(
             ? null
             : [.. candidates.Select(c => new PcSummary(
                 c.AgentId, c.Name, c.Connected, c.AgentId == target?.AgentId, c.Shared is not null, c.OwnerName,
-                PcMemberScopeNames.ToWire(c.Shared ?? PcMemberScopes.All)))];
+                PcMemberScopeNames.ToWire(c.Shared ?? PcMemberScopes.All),
+                c.Until))];
 
         // A energia (o desfecho e o agendamento) só é contada a quem pode mexer nela.
         var power = target?.Allows(PcMemberScopes.Power) == true;
@@ -394,10 +395,11 @@ internal sealed partial class PcControlHandler(
         }
 
         return target.Connected
-            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, null)
+            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, null, target.EndOf(PcMemberScopes.Power))
             : new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, RemoteCareProblems.Offline());
     }
 
     private readonly record struct ReadyTarget(
-        Guid AgentId, string Slug, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, bool IsShared, IResult? Failure);
+        Guid AgentId, string Slug, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, bool IsShared, IResult? Failure,
+        DateTimeOffset? PowerUntil = null);
 }

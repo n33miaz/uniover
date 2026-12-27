@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Identity.Passkeys;
@@ -41,12 +42,13 @@ public sealed class FamilyRoutesTests(PostgresFixture postgres)
         postgres,
         services =>
         {
+            // Only the false modules offer something here.
+            services.RemoveAll<IShareableThings>();
             services.AddScoped<IShareableThings>(_ => new Rooms(_withoutRoom));
             services.AddScoped<IShareableThings>(_ => new FakeThings(Pc));
         },
         database: null,
-        // The list is the example here of a module that offers nothing, so its family switch is off.
-        [("Modules:Shopping:Family", "false"), .. settings]);
+        settings);
 
     private static async Task<(Person Ana, Person Bia)> FamilyAsync(HouseholdKit kit, object? invite = null)
     {

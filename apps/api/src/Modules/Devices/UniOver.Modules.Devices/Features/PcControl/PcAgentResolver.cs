@@ -8,6 +8,7 @@ using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -21,6 +22,11 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// conectado vence; entre os conectados, o do canal que este login tem aberto, depois o da rede de quem pede (a mesma regra da instalação pela
 /// página <c>/conectar</c>), e depois o mais antigo. A rede só ordena os PCs da pessoa: nunca dá acesso a um. Se o pedido nomeou um
 /// (<see cref="PcSelectionFilter"/>), só ele serve, mesmo fora do ar.
+/// <para>
+/// A PC received from a family (ADR 0058) is a shared one like the others, until its end, which every reading compares with the clock. The
+/// permission that comes with it serves only it: this is the one place that keeps an account without its own <c>module:pc</c> away from the
+/// PC it paired and from the one shared by a link.
+/// </para>
 /// </summary>
 internal sealed class PcAgentResolver(
     DevicesDbContext db,
@@ -32,7 +38,8 @@ internal sealed class PcAgentResolver(
     PcRtcSessions? sessions = null,
     TimeProvider? time = null,
     IAccountDirectory? accounts = null,
-    PcMemberUse? use = null)
+    PcMemberUse? use = null,
+    PcFamily? family = null)
 {
     // O resolvedor é da requisição: o PC nomeado, ou o primeiro que ela resolver, vale para tudo o que vier depois, sem nenhuma rota precisar
     // repassá-lo.
@@ -56,7 +63,7 @@ internal sealed class PcAgentResolver(
     /// </summary>
     public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var agents = await AgentsAsync(userId, cancellationToken);
+        var agents = await AgentsAsync(userId, cancellationToken, own => _named is null || own.Id == _named);
         PcTarget? Now() => InUse(Candidates(agents, userId), userId);
         if (connections is not null && Now() is not { Connected: true } && !_refused)
         {
@@ -68,7 +75,8 @@ internal sealed class PcAgentResolver(
 
         var target = Now();
         _named ??= target?.AgentId;
-        if (use is not null && target is { IsShared: true, Connected: true })
+        // Only a link leaves a row where the use is written, and it always has the control.
+        if (use is not null && target is { IsShared: true, Connected: true } && target.Family?.Scopes.HasFlag(PcMemberScopes.Control) != true)
         {
             await use.RecordAsync(db, userId, target.AgentId, cancellationToken);
         }
@@ -92,7 +100,7 @@ internal sealed class PcAgentResolver(
     /// <summary>O pedido, sem nomear um PC, iria a um compartilhado que a rota não serve? Não espera ninguém chegar.</summary>
     public async Task<bool> IsRefusedAsync(Guid userId, CancellationToken cancellationToken)
     {
-        InUse(Candidates(await AgentsAsync(userId, cancellationToken), userId), userId);
+        InUse(Candidates(await AgentsAsync(userId, cancellationToken, _ => true), userId), userId);
         return _refused;
     }
 
@@ -102,14 +110,15 @@ internal sealed class PcAgentResolver(
     /// </summary>
     public async Task<PcAgentRow?> ReachAsync(Guid userId, Guid agentId, CancellationToken cancellationToken)
     {
-        if (cache.TryGet(userId, out var known)
+        if (cache.TryGet(userId, out var known, out var partial)
             && known.FirstOrDefault(a => a.Id == agentId) is { } row
+            && (!partial || row.Shared is null)
             && presence.Get(row.Slug) is { Connected: true, ConnectedSince: not null })
         {
-            return row;
+            return row.At(UtcNow());
         }
 
-        return (await ReadAgentsAsync(userId, cancellationToken)).FirstOrDefault(a => a.Id == agentId);
+        return (await ReadAsync(userId, own => own.Id == agentId, cancellationToken)).FirstOrDefault(a => a.Id == agentId)?.At(UtcNow());
     }
 
     /// <summary>
@@ -117,23 +126,89 @@ internal sealed class PcAgentResolver(
     /// já aberto continua valendo no PC em que abriu, mesmo que outro PC dela passe a ser o escolhido. O que ela pode nele está nos escopos.
     /// </summary>
     public async Task<PcTarget?> ReachBySlugAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>
-        (await CandidatesAsync(userId, cancellationToken)).FirstOrDefault(c => string.Equals(c.Slug, agentSlug, StringComparison.Ordinal)) is { } found
+        Candidates(await AgentsAsync(userId, cancellationToken, own => own.Slug == agentSlug), userId)
+            .FirstOrDefault(c => string.Equals(c.Slug, agentSlug, StringComparison.Ordinal)) is { } found
             ? TargetOf(found)
             : null;
 
     /// <summary>Os PCs que a pessoa pareou ou recebeu, com o controle ligado, do mais antigo ao mais novo (o cabeçalho do controle os lista).</summary>
-    public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken) =>
-        Candidates(await AgentsAsync(userId, cancellationToken), userId);
+    public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var agents = await AgentsAsync(userId, cancellationToken);
 
-    private async Task<IReadOnlyList<PcAgentRow>> AgentsAsync(Guid userId, CancellationToken cancellationToken) =>
-        cache.TryGet(userId, out var agents) ? agents : await ReadAgentsAsync(userId, cancellationToken);
+        // Only the list says whose a PC is: a command never pays for the names.
+        if (accounts is not null && agents.Any(a => a is { Shared: not null, OwnerName: null, OwnerAsked: false }))
+        {
+            var owners = (await accounts.NamesAsync([.. agents.Where(a => a.Shared is not null).Select(a => a.PairedBy).Distinct()], cancellationToken))
+                .ToDictionary(o => o.UserId, o => o.DisplayName);
+            IReadOnlyList<PcAgentRow> named =
+                [.. agents.Select(a => a.Shared is null ? a : a with { OwnerName = owners.GetValueOrDefault(a.PairedBy), OwnerAsked = true })];
+            cache.Replace(userId, agents, named);
+            agents = named;
+        }
+
+        return Candidates(agents, userId);
+    }
+
+    private DateTimeOffset UtcNow() => time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+
+    /// <param name="userId">The account.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    /// <param name="enough">The PCs the account paired that answer this request by themselves; null = it needs the whole list.</param>
+    private async Task<IReadOnlyList<PcAgentRow>> AgentsAsync(
+        Guid userId, CancellationToken cancellationToken, Func<PcAgentRow, bool>? enough = null) =>
+        cache.TryGet(userId, out var agents, out var partial) && (!partial || Answers(agents, enough))
+            ? agents
+            : await ReadAsync(userId, enough, cancellationToken);
+
+    private static bool Answers(IReadOnlyList<PcAgentRow> agents, Func<PcAgentRow, bool>? enough) =>
+        enough is not null && agents.Any(a => a.Shared is null && enough(a));
+
+    /// <summary>
+    /// The list from the database, in one query, with what the family gives. The policy of the route has just read the permissions of
+    /// everybody but the administrator, and what is received comes with them; for the administrator it would be one more query in every
+    /// command, so their own PC answers without it.
+    /// </summary>
+    private async Task<IReadOnlyList<PcAgentRow>> ReadAsync(
+        Guid userId, Func<PcAgentRow, bool>? enough, CancellationToken cancellationToken)
+    {
+        if (family?.IsOn != true)
+        {
+            return await ReadAgentsAsync(userId, [], cancellationToken);
+        }
+
+        if (enough is null || accessor?.HttpContext is not { } http
+            || !string.Equals(AccountRoles.Of(http.User), AccountRoles.Owner, StringComparison.Ordinal))
+        {
+            return await ReadAgentsAsync(userId, await family.ReceivedAsync(userId, cancellationToken), cancellationToken);
+        }
+
+        var readAt = cache.Changes;
+        var agents = await ReadAgentsAsync(userId, [], cancellationToken, partial: true);
+        if (Answers(agents, enough))
+        {
+            return agents;
+        }
+
+        var received = await family.ReceivedAsync(userId, cancellationToken);
+        if (received.Count > 0)
+        {
+            return await ReadAgentsAsync(userId, received, cancellationToken);
+        }
+
+        cache.Set(userId, agents, readAt);
+        return agents;
+    }
 
     private PcCandidate[] Candidates(IReadOnlyList<PcAgentRow> agents, Guid userId)
     {
         _hasOwn = agents.Any(a => a.Shared is null && a.PairedBy == userId);
         var callerIp = accessor?.HttpContext is { } http ? ClientInfo.From(http).Ip : null;
         var channelPc = callerIp is null ? null : ChannelPcOf(userId);
+        var now = UtcNow();
         return [.. agents
+            .Select(a => a.At(now))
+            .OfType<PcAgentRow>()
             .Where(a => a.PairedBy == userId || a.Shared is not null)
             .OrderBy(a => a.CreatedAt)
             .Select(a => (Agent: a, Info: presence.Get(a.Slug)))
@@ -147,7 +222,8 @@ internal sealed class PcAgentResolver(
                 x.Info.Connected && connections?.IsOnSameNetwork(x.Agent.Slug, callerIp) == true,
                 x.Info.Connected && x.Agent.Id == channelPc,
                 x.Agent.Shared,
-                x.Agent.OwnerName))];
+                x.Agent.OwnerName,
+                x.Agent.Family))];
     }
 
     /// <summary>
@@ -168,9 +244,12 @@ internal sealed class PcAgentResolver(
             .MaxBy(s => s.OpenedAt)?.AgentId;
     }
 
-    private async Task<IReadOnlyList<PcAgentRow>> ReadAgentsAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<PcAgentRow>> ReadAgentsAsync(
+        Guid userId, IReadOnlyList<ReceivedAccess> received, CancellationToken cancellationToken, bool partial = false)
     {
         var readAt = cache.Changes;
+        var holders = received.Where(r => r.ItemId is null).Select(r => r.HolderId).Distinct().ToList();
+        var items = received.Select(r => r.ItemId).OfType<Guid>().Distinct().ToList();
         var rows = await db.Agents.AsNoTracking()
             .Where(a => a.RevokedAt == null)
             .Select(a => new
@@ -182,18 +261,42 @@ internal sealed class PcAgentResolver(
                 a.Name,
                 Shared = db.PcMembers.Where(m => m.AgentId == a.Id && m.UserId == userId).Select(m => (PcMemberScopes?)m.Scopes).FirstOrDefault(),
             })
-            .Where(a => a.PairedBy == userId || a.Shared != null)
+            .Where(a => a.PairedBy == userId || a.Shared != null || holders.Contains(a.PairedBy) || items.Contains(a.Id))
             .ToListAsync(cancellationToken);
-        List<PcAgentRow> agents =
-            [.. rows.Select(a => new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt, a.Name, a.PairedBy == userId ? null : a.Shared))];
-        if (accounts is not null && agents.Any(a => a.Shared is not null))
+
+        // With nothing received, the policy of the route has already asked for the permission of the account.
+        var hasOwn = received.Count == 0 || await family!.HasOwnAsync(userId, AccessPermissions.PcModule, cancellationToken);
+        List<PcAgentRow> agents = [];
+        foreach (var a in rows)
         {
-            var owners = (await accounts.NamesAsync([.. agents.Where(a => a.Shared is not null).Select(a => a.PairedBy).Distinct()], cancellationToken))
-                .ToDictionary(o => o.UserId, o => o.DisplayName);
-            agents = [.. agents.Select(a => a.Shared is null ? a : a with { OwnerName = owners.GetValueOrDefault(a.PairedBy) })];
+            var row = new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt, a.Name);
+            if (a.PairedBy == userId)
+            {
+                if (hasOwn)
+                {
+                    agents.Add(row);
+                }
+
+                continue;
+            }
+
+            var byLink = hasOwn ? a.Shared ?? PcMemberScopes.None : PcMemberScopes.None;
+            var share = PcFamily.In(received, a.Id, a.PairedBy);
+            if (share?.Scopes.HasFlag(PcMemberScopes.Screen) == true && byLink.HasFlag(PcMemberScopes.Screen)
+                && !await family!.HasOwnAsync(userId, AccessPermissions.PcScreen, cancellationToken))
+            {
+                // What came by the link does not show the screen to this account; what came from the family may.
+                byLink &= ~PcMemberScopes.Screen;
+            }
+
+            var added = (share?.Scopes ?? PcMemberScopes.None) & ~byLink;
+            if ((byLink | added) != PcMemberScopes.None)
+            {
+                agents.Add(row with { Shared = byLink | added, Family = added == PcMemberScopes.None ? null : share! with { Scopes = added } });
+            }
         }
 
-        cache.Set(userId, agents, readAt);
+        cache.Set(userId, agents, readAt, partial);
         return agents;
     }
 
@@ -235,5 +338,5 @@ internal sealed class PcAgentResolver(
     }
 
     private static PcTarget TargetOf(PcCandidate pc) =>
-        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared);
+        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared, pc.Family);
 }

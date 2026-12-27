@@ -49,8 +49,10 @@ internal static class PcSharingEndpoints
             .ProducesProblem(StatusCodes.Status410Gone);
     }
 
+    /// <summary>The permission that comes with a PC of the family is not enough here: nobody gives or accepts a PC with it.</summary>
     private static RouteHandlerBuilder Protected(this RouteHandlerBuilder route) => route
         .RequireAuthorization(ModulePolicy)
+        .AddEndpointFilter(OnlyWithTheModuleAsync)
         .RequireRateLimiting(RateLimitPolicies.Commands)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -58,6 +60,17 @@ internal static class PcSharingEndpoints
         .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static RouteHandlerBuilder ForOwner(this RouteHandlerBuilder route) => route.Protected().AddEndpointFilter(OnlyOwnerAsync);
+
+    private static async ValueTask<object?> OnlyWithTheModuleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        return http.RequestServices.GetRequiredService<ICurrentUser>().UserId is not { } userId
+            || string.Equals(AccountRoles.Of(http.User), AccountRoles.Owner, StringComparison.Ordinal)
+            || await http.RequestServices.GetRequiredService<IAccessGrants>()
+                .HasOwnAsync(userId, AccessPermissions.PcModule, http.RequestAborted)
+                    ? await next(context)
+                    : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
 
     private static async ValueTask<object?> OnlyOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {

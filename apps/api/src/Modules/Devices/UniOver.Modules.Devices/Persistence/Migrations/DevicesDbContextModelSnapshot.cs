@@ -1125,16 +1125,6 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasConstraintName("fk_pc_members_agents_agent_id");
                 });
 
-            modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcMemberShutdown", b =>
-                {
-                    b.HasOne("UniOver.Modules.Devices.Domain.PcMember", null)
-                        .WithMany()
-                        .HasForeignKey("AgentId", "UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_pc_member_shutdowns_pc_members_agent_id_user_id");
-                });
-
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcPowerOutcomeReceipt", b =>
                 {
                     b.HasOne("UniOver.Modules.Devices.Domain.Agent", null)

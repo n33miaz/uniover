@@ -60,6 +60,7 @@ internal sealed partial class PcRtcHandler
         PcTarget? target = null;
         Guid? tvId = null;
         var allowed = false;
+        var at = UtcNow();
 
         OfferTargetResolution Refused(string reason, IResult problem) =>
             new(null, PcRtcScopes.None, null, RefuseOffer(offer, reason, problem));
@@ -84,15 +85,25 @@ internal sealed partial class PcRtcHandler
         {
             allowed = true;
             var pc = await resolver.ResolveAsync(offer.UserId, cancellationToken);
+            at = UtcNow();
 
             // O PC de outra conta: a tela só com o escopo dela, e os arquivos nunca.
-            if (pc is { IsShared: true }
-                && (offer.Requested.HasFlag(PcRtcScopes.Files) || offer.IsScreen && !pc.Allows(PcMemberScopes.Screen)))
+            if (pc is not null
+                && (offer.Requested.HasFlag(PcRtcScopes.Files) && pc.IsShared
+                    || offer.IsScreen && !await PcRtcRights.SeesTheScreenAsync(grants, offer.UserId, pc, cancellationToken)))
             {
                 return Refused("not_shared", PcProblems.DirectForbidden());
             }
 
-            if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
+            if (pc?.EndOf(NeededIn(offer.IsScreen)) - at < MinAccessLeft)
+            {
+                // The TV, when it comes along, goes by itself.
+                if (target is null)
+                {
+                    return Refused("access_ending", PcProblems.DirectUnavailable());
+                }
+            }
+            else if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
             {
                 target = pc;
                 granted |= offer.Requested == PcRtcScopes.Files ? PcRtcScopes.Files : PcRtcOfferScopes.PcGrant(offer.IsScreen);
@@ -116,7 +127,7 @@ internal sealed partial class PcRtcHandler
             return Refused("pc_unavailable", RemoteCareProblems.Offline());
         }
 
-        return new OfferTargetResolution(target, granted, tvId, null);
+        return new OfferTargetResolution(target, granted, tvId, null, at);
     }
 
     /// <summary>O que impede a tela ou os arquivos antes de olhar o PC, na ordem da conferência; <c>null</c> se nada impede.</summary>

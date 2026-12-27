@@ -173,7 +173,7 @@ public sealed class PcControlTests(PostgresFixture postgres)
         var name = body.GetProperty("name").GetString();
         name.Should().NotBeNullOrWhiteSpace();
         var pc = body.GetProperty("pcs").EnumerateArray().Should().ContainSingle().Subject;
-        pc.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("agentId", "name", "online", "current", "shared", "ownerName", "scopes");
+        pc.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("agentId", "name", "online", "current", "shared", "ownerName", "scopes", "until");
         pc.GetProperty("name").GetString().Should().Be(name);
         pc.GetProperty("online").GetBoolean().Should().BeTrue();
         pc.GetProperty("current").GetBoolean().Should().BeTrue();

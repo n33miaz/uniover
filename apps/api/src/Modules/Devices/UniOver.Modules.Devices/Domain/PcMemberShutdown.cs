@@ -1,7 +1,7 @@
 namespace UniOver.Modules.Devices.Domain;
 
 /// <summary>
-/// A shutdown or restart a member of a shared PC asked for and that may still be counting there: when it happens and the device that asked
+/// A shutdown or restart that a member of a shared PC, or who received it from a family, asked for and that may still be counting there: when it happens and the device that asked
 /// (the PC only accepts the cancellation from it). Kept after the access ends, until the PC confirms that it no longer waits. There is one
 /// row per request, because a request without an answer may have replaced the one before it or not.
 /// </summary>

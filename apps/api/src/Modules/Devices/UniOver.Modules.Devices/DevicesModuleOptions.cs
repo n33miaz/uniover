@@ -109,6 +109,12 @@ public sealed class DevicesModuleOptions
 
     public PcUsageTimeOptions PcUsageTime { get; set; } = new();
 
+    /// <summary>
+    /// The PCs reach the family and the guests of who paired them (ADR 0058). On by default; with <c>false</c> the module does not ask the
+    /// family, offers it no PC, and only what was shared by a link goes on. Read when the API starts.
+    /// </summary>
+    public bool Family { get; set; } = true;
+
     /// <summary>Permite solicitar ao agente uma leitura da área de transferência do PC.</summary>
     public bool PcClipboardRead { get; set; }
 

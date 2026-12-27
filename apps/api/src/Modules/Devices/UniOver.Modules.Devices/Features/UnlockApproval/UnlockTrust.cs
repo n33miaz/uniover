@@ -130,7 +130,7 @@ internal static class UnlockTrustEndpoints
         }
 
         // Antes de procurar o PC: esta recusa é igual para um PC que existe e para um que não existe.
-        if (!await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
+        if (!await grants.HasOwnAsync(userId, AccessPermissions.PcModule, cancellationToken))
         {
             return await PcProblems.RefusedByTimeAsync(grants, userId, cancellationToken)
                 ?? TypedResults.StatusCode(StatusCodes.Status403Forbidden);

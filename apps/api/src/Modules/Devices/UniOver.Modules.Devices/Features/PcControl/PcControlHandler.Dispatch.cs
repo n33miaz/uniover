@@ -75,6 +75,12 @@ internal sealed partial class PcControlHandler
         var countsDown = target.IsShared && (auditEvent is PairingEvents.PcShutdown or PairingEvents.PcRestart);
         if (countsDown)
         {
+            var happensIn = delay ?? PcPowerCountdowns.ImmediateDelay;
+            if (target.PowerUntil <= time.GetUtcNow() + happensIn)
+            {
+                return PcProblems.PowerAfterAccess();
+            }
+
             outbound = outbound with { RequestId = Guid.CreateVersion7() };
             if (!await shutdowns.RememberAsync(userId, target.AgentId, outbound.RequestId!.Value, origin, delay, cancellationToken))
             {

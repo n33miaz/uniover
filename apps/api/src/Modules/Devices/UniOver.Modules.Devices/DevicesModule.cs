@@ -161,6 +161,13 @@ public static class DevicesModule
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PcAgentRevokedInvalidator>();
         services.AddPcSharing();
 
+        // Without the offer the Identity gives nothing of this module by a family, not even the permission.
+        services.AddScoped<PcFamily>();
+        if (configuration.GetSection(DevicesModuleOptions.SectionName).GetValue(nameof(DevicesModuleOptions.Family), true))
+        {
+            services.AddScoped<UniOver.Modules.Identity.Contracts.IShareableThings, PcShareableThings>();
+        }
+
         // The time of use of the PC (ADR 0051): kept in memory, written from time to time and read by the limits of each person.
         services.AddSingleton<PcUsageLedger>();
         services.AddHostedService<PcUsageWriter>();

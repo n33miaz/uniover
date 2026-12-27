@@ -23299,6 +23299,8 @@ export interface components {
       ownerName: null | string;
       scopes: string[];
       shared: boolean;
+      /** Format: date-time */
+      until?: null | string;
     };
     PcTextRequest: {
       epoch?: null | string;

@@ -64,7 +64,7 @@ internal sealed class UnlockApprovalHandler(
         // Vale para toda conta, pelo banco e não pelo token: a política da rota não consulta o banco para o administrador, e o
         // token de uma conta desativada valeria até vencer. Vem antes de procurar o PC, para a recusa não contar se ele existe.
         // O código da linha é o de quando a recusa era por papel: trocá-lo separaria os registros antigos dos novos.
-        if (!await grants.HasAsync(command.UserId, AccessPermissions.PcModule, cancellationToken))
+        if (!await grants.HasOwnAsync(command.UserId, AccessPermissions.PcModule, cancellationToken))
         {
             return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedRole, UnlockProblems.Forbidden());
         }

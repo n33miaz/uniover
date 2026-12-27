@@ -7591,6 +7591,13 @@
           },
           "shared": {
             "type": "boolean"
+          },
+          "until": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

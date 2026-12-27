@@ -8,6 +8,7 @@ using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcSharing;
@@ -21,7 +22,7 @@ namespace UniOver.Modules.Devices.Features.PcSharing;
 /// </summary>
 internal sealed partial class PcMemberShutdowns(
     DevicesDbContext db, IAgentGateway gateway, IAgentPresenceReader presence, PcPowerCountdowns countdowns, IAccessGrants grants,
-    PairingAuditWriter audit, TimeProvider time, ILogger<PcMemberShutdowns> logger)
+    PairingAuditWriter audit, TimeProvider time, PcFamily family, ILogger<PcMemberShutdowns> logger)
 {
     /// <summary>More than a command takes to end, counting the wait for a PC that is reconnecting.</summary>
     internal static readonly TimeSpan StillOnItsWay = TimeSpan.FromMinutes(1);
@@ -37,12 +38,16 @@ internal sealed partial class PcMemberShutdowns(
 
         var now = time.GetUtcNow();
         var due = now + (delay ?? TimeSpan.Zero);
+        var received = await PowerFromFamilyAsync(userId, agentId, due, cancellationToken);
+        var holders = received.Select(r => r.HolderId).Distinct().ToArray();
         return await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO devices.pc_member_shutdowns (id, agent_id, user_id, asked_at, due, device_id, device_name, awaiting_reply)
-            SELECT {countdownId}, agent_id, user_id, {now}, {due}, {origin.DeviceId}::text, {origin.DeviceName}::text, TRUE
-            FROM devices.pc_members
-            WHERE agent_id = {agentId} AND user_id = {userId} AND removed_at IS NULL AND (scopes & {(int)PcMemberScopes.Power}) <> 0
+            SELECT {countdownId}, a.id, {userId}, {now}, {due}, {origin.DeviceId}::text, {origin.DeviceName}::text, TRUE
+            FROM devices.agents a
+            WHERE a.id = {agentId} AND a.revoked_at IS NULL AND (a.paired_by = ANY({holders}) OR EXISTS (
+                SELECT 1 FROM devices.pc_members m
+                WHERE m.agent_id = a.id AND m.user_id = {userId} AND m.removed_at IS NULL AND (m.scopes & {(int)PcMemberScopes.Power}) <> 0))
             """,
             cancellationToken) == 1;
     }
@@ -143,11 +148,20 @@ internal sealed partial class PcMemberShutdowns(
         }
     }
 
-    /// <summary>It was already to be cancelled, or the account can no longer turn the PC off.</summary>
+    /// <summary>It was already to be cancelled, or the account can no longer turn the PC off at that hour.</summary>
     private async Task<bool> IsUnwantedAsync(Pending pending) =>
         pending.CancelRequested
-        || !pending.MayTurnOff
-        || !await grants.HasAsync(pending.UserId, AccessPermissions.PcModule, CancellationToken.None);
+        || pending.PcRemoved
+        || !await grants.HasAsync(pending.UserId, AccessPermissions.PcModule, CancellationToken.None)
+        || !((pending.ByLink && await grants.HasOwnAsync(pending.UserId, AccessPermissions.PcModule, CancellationToken.None))
+            || (await PowerFromFamilyAsync(pending.UserId, pending.AgentId, pending.Due, CancellationToken.None))
+                .Any(r => r.HolderId == pending.HolderId));
+
+    /// <summary>What families give to the account that turns this PC off at that hour. Whose the PC is, the caller confirms.</summary>
+    private async Task<IEnumerable<ReceivedAccess>> PowerFromFamilyAsync(
+        Guid userId, Guid agentId, DateTimeOffset due, CancellationToken cancellationToken) =>
+        (await family.ReceivedAsync(userId, cancellationToken)).Where(r => (r.ItemId is null || r.ItemId == agentId)
+            && !(r.Until <= due) && PcMemberScopeNames.Known(r.Scopes).HasFlag(PcMemberScopes.Power));
 
     private async Task RequestCancelAsync(IReadOnlyList<Pending> unwanted)
     {
@@ -193,17 +207,16 @@ internal sealed partial class PcMemberShutdowns(
             .Where(which)
             .Where(s => s.Due > floor)
             .OrderBy(s => s.AskedAt)
-            .Join(db.PcMembers.IgnoreQueryFilters(), s => new { s.AgentId, s.UserId }, m => new { m.AgentId, m.UserId }, (s, m) => new { s, m })
-            .Join(db.Agents, x => x.s.AgentId, a => a.Id, (x, a) => new Pending(
-                x.s.AgentId, a.Slug, x.s.UserId, x.s.Id, x.s.Due, x.s.DeviceId, x.s.DeviceName,
-                x.m.RemovedAt == null && a.RevokedAt == null && (x.m.Scopes & PcMemberScopes.Power) != 0,
-                x.s.CancelRequestedAt != null, x.s.AwaitingReply && x.s.AskedAt >= sent))
+            .Join(db.Agents, s => s.AgentId, a => a.Id, (s, a) => new Pending(
+                s.AgentId, a.Slug, a.PairedBy, s.UserId, s.Id, s.Due, s.DeviceId, s.DeviceName, a.RevokedAt != null,
+                db.PcMembers.Any(m => m.AgentId == s.AgentId && m.UserId == s.UserId && (m.Scopes & PcMemberScopes.Power) != 0),
+                s.CancelRequestedAt != null, s.AwaitingReply && s.AskedAt >= sent))
             .ToListAsync(CancellationToken.None);
     }
 
     private sealed record Pending(
-        Guid AgentId, string Slug, Guid UserId, Guid CountdownId, DateTimeOffset Due, string? DeviceId, string? DeviceName, bool MayTurnOff,
-        bool CancelRequested, bool OnItsWay);
+        Guid AgentId, string Slug, Guid HolderId, Guid UserId, Guid CountdownId, DateTimeOffset Due, string? DeviceId, string? DeviceName,
+        bool PcRemoved, bool ByLink, bool CancelRequested, bool OnItsWay);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "O desligamento deixado por quem perdeu o acesso ao PC não foi cancelado agora ({Error}).")]
     private partial void LogNotCancelled(string error);
