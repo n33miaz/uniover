@@ -131,6 +131,8 @@ if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
+    from uniover_agent.adapters import pc_native_inputs
+    from uniover_agent.adapters.pc_native_inputs import _Input
     from uniover_agent.adapters.pc_window_probes import (
         ERROR_ACCESS_DENIED,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -145,46 +147,8 @@ if sys.platform == "win32":
     _foreground_integrity = foreground_integrity
     _input_desktop_name = input_desktop_name
     _process_integrity = process_integrity
-
-    class _MouseInput(ctypes.Structure):
-        _fields_ = (
-            ("dx", wintypes.LONG),
-            ("dy", wintypes.LONG),
-            ("mouseData", wintypes.DWORD),
-            ("dwFlags", wintypes.DWORD),
-            ("time", wintypes.DWORD),
-            ("dwExtraInfo", ctypes.c_size_t),
-        )
-
-    class _KeyboardInput(ctypes.Structure):
-        _fields_ = (
-            ("wVk", wintypes.WORD),
-            ("wScan", wintypes.WORD),
-            ("dwFlags", wintypes.DWORD),
-            ("time", wintypes.DWORD),
-            ("dwExtraInfo", ctypes.c_size_t),
-        )
-
-    class _InputUnion(ctypes.Union):
-        # `mi` define o tamanho da união (é a maior): sem ela o `sizeof(INPUT)` sai errado.
-        _fields_ = (("mi", _MouseInput), ("ki", _KeyboardInput))
-
-    class _Input(ctypes.Structure):
-        _fields_ = (("type", wintypes.DWORD), ("union", _InputUnion))
-
-    _INPUT_MOUSE = 0
-    _INPUT_KEYBOARD = 1
-
-    def to_native(raw: RawInput) -> _Input:
-        """Um evento no formato do Windows (separado do envio, para ser conferido sem enviar)."""
-        if raw.kind == "mouse":
-            mouse = _MouseInput(raw.dx, raw.dy, raw.data & 0xFFFFFFFF, raw.flags, 0, 0)
-            return _Input(_INPUT_MOUSE, _InputUnion(mi=mouse))
-        keyboard = _KeyboardInput(raw.vk, raw.scan, raw.flags, 0, 0)
-        return _Input(_INPUT_KEYBOARD, _InputUnion(ki=keyboard))
-
-    def native_size() -> int:
-        return ctypes.sizeof(_Input)
+    native_size = pc_native_inputs.native_size
+    to_native = pc_native_inputs.to_native
 
     # `use_last_error`: o código de erro do Windows é guardado por thread, logo depois da chamada,
     # e lido por `get_last_error` na MESMA thread (a da faixa do PC).
