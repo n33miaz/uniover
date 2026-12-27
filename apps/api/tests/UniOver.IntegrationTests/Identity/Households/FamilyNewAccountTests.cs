@@ -2,9 +2,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Tests.Support;
 
 namespace UniOver.IntegrationTests.Identity.Households;
 
@@ -85,6 +88,35 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TheLimitOfNewAccounts_HoldsWithAClockThatMovesAtEachReading()
+    {
+        await using var kit = await HouseholdKit.StartAsync(
+            postgres,
+            services =>
+            {
+                var time = (FakeTimeProvider)services.Last(s => s.ServiceType == typeof(TimeProvider)).ImplementationInstance!;
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new MovingClock(time)));
+            },
+            database: null,
+            ("Modules:Identity:Households:MaxNewAccounts", "2"));
+        var bia = await kit.GuestAsync();
+        await kit.ConfirmAsync(bia);
+        await kit.CreateAsync(bia);
+
+        // An account that was created by other means while the link waited is not one of the link.
+        var (_, waiting) = await kit.InviteAsync(bia);
+        (await kit.AcceptAsync(await kit.GuestAsync(), waiting)).Should().Be(200);
+
+        List<int> answers = [];
+        for (var i = 0; i < 3; i++)
+        {
+            answers.Add((await NewAsync(kit, (await kit.InviteAsync(bia)).Token)).Status);
+        }
+
+        answers.Should().Equal(200, 200, 409);
+    }
+
+    [Fact]
     public async Task WithTheOptionAtZero_OnlyTheOwnerAndWhoManagesPeopleCreateAccounts()
     {
         await using var kit = await HouseholdKit.StartAsync(postgres, ("Modules:Identity:Households:MaxNewAccounts", "0"));
@@ -111,5 +143,18 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
         await db.Users.Where(u => u.Id == bia.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.PausedAt, kit.App.Time.GetUtcNow()), Ct);
 
         (await NewAsync(kit, token)).Status.Should().Be(410);
+    }
+
+    /// <summary>The clock of the test, a millisecond later at each reading, as no two readings of a real one are the same.</summary>
+    private sealed class MovingClock(FakeTimeProvider time) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            time.Jump(TimeSpan.FromMilliseconds(1));
+            return time.GetUtcNow();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            time.CreateTimer(callback, state, dueTime, period);
     }
 }

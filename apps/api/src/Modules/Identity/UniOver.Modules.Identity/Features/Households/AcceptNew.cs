@@ -45,14 +45,14 @@ internal sealed class AcceptNewHandler(
 
         // Leaving early undoes it all, so a refused person does not spend the invite.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (status, household) = await households.JoinAsync(user.Id, hash, client, ct);
+        var (status, household) = await households.JoinAsync(user.Id, hash, client, ct, createdAt: now);
         if (status != HouseholdStatus.Done)
         {
             return (status, null);
         }
 
         // Counted under the lock of the household, the only one the holder has: two links at the same time cannot pass the limit. An
-        // account created by a link has the instant in which the link was used.
+        // account created by a link has the instant in which the link was used: one reading of the clock is given to both.
         var holder = await db.Users.AsNoTracking().SingleAsync(u => u.Id == household!.OwnerUserId, ct);
         if (holder.IsBlocked)
         {
