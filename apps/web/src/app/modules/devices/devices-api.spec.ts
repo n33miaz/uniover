@@ -202,4 +202,54 @@ describe('DevicesApi', () => {
     request.flush({ action, accepted: true });
     await done;
   });
+
+  it('keeps only the TVs in shape, and takes a TV as offline unless told otherwise', async () => {
+    const read = api.tvs();
+    http.expectOne('/api/v1/tv/tvs').flush({
+      items: [
+        { id: 't1', name: 'TV da sala', agentSlug: 'agent:pc', online: true },
+        { id: 't2', name: 'TV do quarto', agentSlug: 7, online: 'yes' },
+        { id: 3, name: 'TV sem id' },
+        { id: 't4' },
+        null,
+        'TV',
+      ],
+    });
+    expect(await read).toEqual([
+      { id: 't1', name: 'TV da sala', agentSlug: 'agent:pc', online: true },
+      { id: 't2', name: 'TV do quarto', agentSlug: null, online: false },
+    ]);
+  });
+
+  it.each([[null], [{}], [{ items: 'x' }]])('reads no TV from %j', async (answer) => {
+    const read = api.tvs();
+    http.expectOne('/api/v1/tv/tvs').flush(answer);
+    expect(await read).toEqual([]);
+  });
+
+  it('answers no computer in use when the account has none', async () => {
+    const read = api.currentPc();
+    http.expectOne('/api/v1/pc/status').flush({ agentId: null, online: false });
+    expect(await read).toBeNull();
+  });
+
+  it('reads no code without the control of the computer, and passes other failures on', async () => {
+    const url = '/api/v1/devices/agents/a1/unlock-trust';
+    const refused = api.unlockTrustCode('a1');
+    http.expectOne(url).flush(null, { status: 403, statusText: 'Forbidden' });
+    expect(await refused).toBeNull();
+
+    const failed = api.unlockTrustCode('a1');
+    http.expectOne(url).flush(null, { status: 500, statusText: 'Server Error' });
+    await expect(failed).rejects.toMatchObject({ status: 500 });
+  });
+
+  it.each([[null], [{}], [{ opened: '1' }], [{ opened: 1.5 }], [{ opened: 0 }]])(
+    'does not take %j as an approval',
+    async (answer) => {
+      const approved = api.approveUnlock('a1');
+      http.expectOne('/api/v1/devices/agents/a1/unlock-approval').flush(answer);
+      await expect(approved).rejects.toThrow();
+    },
+  );
 });
