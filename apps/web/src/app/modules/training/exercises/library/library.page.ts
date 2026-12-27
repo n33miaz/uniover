@@ -23,10 +23,10 @@ import {
 } from '../../domain/taxonomy';
 import { awaitingFirstPull } from '../../shell/first-pull';
 import { ExercisesSwitch } from '../../shell/exercises-switch';
-import { ChipOption, TrainingChips } from '../../shell/training-chips';
 import { TrainingGlyph } from '../../shell/training-glyph';
 import { ExerciseRowBody } from '../exercise-row-body';
 import { LastSetLabels } from '../last-set-labels';
+import { type OptionGroup, OptionSheet } from '../option-sheet';
 import {
   LibraryParams,
   isFiltered,
@@ -54,14 +54,14 @@ export const SEARCH_QUERY_DELAY_MS = 150;
   imports: [
     RouterLink,
     ExercisesSwitch,
-    TrainingChips,
+    OptionSheet,
     TrainingGlyph,
     ExerciseRowBody,
     TrainingRowsSkeleton,
   ],
   providers: [LastSetLabels],
   templateUrl: './library.page.html',
-  styleUrls: ['../../shell/empty-card.css', './library.page.css'],
+  styleUrls: ['../../shell/empty-card.css', '../search-field.css', './library.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseLibraryPage {
@@ -77,8 +77,8 @@ export class ExerciseLibraryPage {
   protected readonly group = signal('');
   protected readonly muscle = signal('');
   protected readonly equipment = signal('');
-  /** O bloco de equipamento abre sozinho quando já há um equipamento escolhido (vindo do endereço). */
-  protected readonly equipmentOpen = signal(false);
+  /** O filtro cuja folha está aberta. */
+  protected readonly filterOpen = signal<'group' | 'equipment' | null>(null);
   private readonly limit = signal(PAGE_SIZE);
   /** O texto que a lista de fato usa: acompanha `text` com a espera da digitação (o campo mostra `text` na hora). */
   private readonly searched = signal('');
@@ -104,17 +104,29 @@ export class ExerciseLibraryPage {
   protected readonly shown = computed(() => this.results().slice(0, this.limit()));
   protected readonly hidden = computed(() => this.results().length - this.shown().length);
 
-  protected readonly groupOptions = computed<readonly ChipOption[]>(() => [
-    { id: '', label: $localize`:@@training.filter.all:Todos` },
-    ...MUSCLE_GROUP_IDS.map((id) => ({ id, label: muscleGroupLabel(id) })),
-  ]);
-  protected readonly equipmentOptions = computed<readonly ChipOption[]>(() => [
-    { id: '', label: $localize`:@@training.filter.all:Todos` },
-    ...EQUIPMENT_IDS.filter((id) => id !== 'other').map((id) => ({
-      id,
-      label: equipmentLabel(id),
-    })),
-  ]);
+  protected readonly groupOptions: readonly OptionGroup[] = [
+    {
+      id: 'group',
+      label: '',
+      options: [
+        { id: '', label: $localize`:@@training.filter.all:Todos` },
+        ...MUSCLE_GROUP_IDS.map((id) => ({ id, label: muscleGroupLabel(id) })),
+      ],
+    },
+  ];
+  protected readonly equipmentOptions: readonly OptionGroup[] = [
+    {
+      id: 'equipment',
+      label: '',
+      options: [
+        { id: '', label: $localize`:@@training.filter.all:Todos` },
+        ...EQUIPMENT_IDS.filter((id) => id !== 'other').map((id) => ({
+          id,
+          label: equipmentLabel(id),
+        })),
+      ],
+    },
+  ];
 
   protected readonly muscleChipText = computed(() => {
     const name = muscleLabel(this.muscle());
@@ -124,14 +136,32 @@ export class ExerciseLibraryPage {
     const name = muscleLabel(this.muscle());
     return $localize`:@@training.filter.muscle-remove:Tirar o filtro de músculo: ${name}:name:`;
   });
-  protected readonly equipmentToggleLabel = computed(() => {
+  /** O que cada filtro mostra: o valor em uso, ou o nome dele. */
+  protected readonly groupShown = computed(() =>
+    this.group()
+      ? muscleGroupLabel(this.group())
+      : $localize`:@@training.filter.group-short:Grupo muscular`,
+  );
+  protected readonly equipmentShown = computed(() =>
+    this.equipment()
+      ? equipmentLabel(this.equipment())
+      : $localize`:@@training.library.equipment-toggle:Equipamento`,
+  );
+  protected readonly groupLabel = computed(() => {
+    const name = this.group() ? muscleGroupLabel(this.group()) : '';
+    return name
+      ? $localize`:@@training.filter.group-on:Filtrar por grupo muscular: ${name}:name:`
+      : this.groupFilterLabel;
+  });
+  protected readonly equipmentLabel = computed(() => {
     const name = this.equipment() ? equipmentLabel(this.equipment()) : '';
     return name
       ? $localize`:@@training.library.equipment-toggle-on:Equipamento: ${name}:name:`
       : $localize`:@@training.library.equipment-toggle:Equipamento`;
   });
   protected readonly groupFilterLabel = $localize`:@@training.filter.group:Filtrar por grupo muscular`;
-  protected readonly equipmentFilterLabel = $localize`:@@training.filter.equipment:Filtrar por equipamento`;
+  protected readonly groupHeading = $localize`:@@training.filter.group-heading:Grupo Muscular`;
+  protected readonly equipmentHeading = $localize`:@@training.library.equipment-toggle:Equipamento`;
 
   protected readonly countText = computed(() => {
     const count = this.filtered() ? this.results().length : this.total();
@@ -160,7 +190,6 @@ export class ExerciseLibraryPage {
       this.group.set(incoming.group);
       this.muscle.set(incoming.muscle);
       this.equipment.set(incoming.equipment);
-      if (incoming.equipment) this.equipmentOpen.set(true);
     });
 
     // Tela -> banco local: cada mudança de filtro relê a lista, e a lista volta à primeira página.
@@ -218,10 +247,6 @@ export class ExerciseLibraryPage {
     this.muscle.set('');
     this.equipment.set('');
     this.mirror();
-  }
-
-  protected toggleEquipment(): void {
-    this.equipmentOpen.update((open) => !open);
   }
 
   /** Troca o texto da busca sem espera (endereço, limpar filtros): só a digitação é que espera. */

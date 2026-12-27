@@ -38,14 +38,14 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
     }
     .sk-title {
       display: block;
-      width: 46%;
+      width: 40%;
       height: 32px;
     }
     .sk-faces {
       display: block;
-      width: 46%;
-      height: 52px;
-      border-radius: var(--radius);
+      width: 10rem;
+      height: 54px;
+      border-radius: var(--radius-pill);
     }
     .sk-stage {
       display: flex;

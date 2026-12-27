@@ -188,40 +188,6 @@
           </div>
         }
       </div>
-
-      @if (own()) {
-        @if (confirmingDelete()) {
-          <div class="ui-notice bad confirm ui-rise" role="alert">
-            <span class="confirm-text">
-              <span i18n="@@training.detail.delete-ask"
-                >Apagar este exercício? Ele some da lista de todos os seus aparelhos.</span
-              >
-              <span class="pair">
-                <button type="button" class="danger ui-btn" (click)="deleteExercise()">
-                  <span i18n="@@training.detail.delete-yes">Apagar</span>
-                </button>
-                <button type="button" class="secondary ui-btn" (click)="keepExercise()">
-                  <span i18n="@@training.detail.delete-no">Manter</span>
-                </button>
-              </span>
-            </span>
-          </div>
-        } @else {
-          <div class="pair">
-            <a class="secondary ui-btn" [routerLink]="['/treino/exercicios', ex.id, 'editar']">
-              <app-training-glyph name="pencil" />
-              <span i18n="@@training.detail.edit">Editar</span>
-            </a>
-            <button type="button" class="destructive secondary ui-btn" (click)="askDelete()">
-              <app-training-glyph name="trash" />
-              <span i18n="@@training.detail.delete">Apagar</span>
-            </button>
-          </div>
-        }
-        @if (saveError(); as message) {
-          <p class="error" role="alert">{{ message }}</p>
-        }
-      }
     </section>
 
     @if (credit(); as credit) {
@@ -274,4 +240,22 @@
       </a>
     </app-training-sheet>
   }
+}
+
+@if (confirmingDelete()) {
+  <app-training-sheet
+    [heading]="deleteHeading"
+    [dismissLabel]="keepLabel"
+    (closed)="keepExercise()"
+  >
+    <p class="ask" i18n="@@training.detail.delete-ask">
+      Apagar este exercício? Ele some da lista de todos os seus aparelhos.
+    </p>
+    @if (saveError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    <button sheetAction type="button" class="danger ui-btn" (click)="deleteExercise()">
+      <span i18n="@@training.detail.delete-yes">Apagar</span>
+    </button>
+  </app-training-sheet>
 }

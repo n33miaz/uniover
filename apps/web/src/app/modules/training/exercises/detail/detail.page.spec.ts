@@ -14,6 +14,7 @@ import {
   seedHistory,
   setupScreen,
 } from '../../shell/screen-test-kit';
+import { TrainingHeaderActions } from '../../shell/training-header-actions';
 import { ExerciseDetailPage, historyRows } from './detail.page';
 
 describe('ExerciseDetailPage', () => {
@@ -162,60 +163,50 @@ describe('ExerciseDetailPage', () => {
       instructions: [],
     });
 
-    it('is marked as yours and offers Editar and Apagar', async () => {
+    const actions = () => TestBed.inject(TrainingHeaderActions).actions();
+    const askDelete = async (fixture: Parameters<typeof eventually>[0]) => {
+      await eventually(fixture, () => expect(actions()).toHaveLength(2));
+      actions()[1].run();
+      fixture.detectChanges();
+    };
+
+    it('is marked as yours and offers editing and deleting in the menu of the header', async () => {
       const { fixture, el } = await open('meu', [own]);
       await eventually(fixture, () =>
         expect(el.querySelector('h2')?.textContent).toContain('Remada'),
       );
       expect(chips(el)).toContain('Própria');
-      expect(el.querySelector('a[href$="/editar"]')?.getAttribute('href')).toBe(
-        '/treino/exercicios/meu/editar',
-      );
+      expect(actions().map((action) => action.label)).toEqual([
+        'Editar Exercício',
+        'Apagar Exercício',
+      ]);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      actions()[0].run();
+      expect(navigate).toHaveBeenCalledWith(['/treino/exercicios', 'meu', 'editar']);
       expect(text(el)).toContain('Este exercício ainda não tem passo a passo.');
+      fixture.destroy();
+      expect(actions()).toEqual([]);
     });
 
-    it('trades Editar and Apagar for the question, so "Apagar" is never there twice', async () => {
-      const { fixture, el } = await open('meu', [own]);
-      const deletes = () =>
-        Array.from(el.querySelectorAll('button')).filter(
-          (node) => node.textContent?.trim() === 'Apagar',
-        );
-      await eventually(fixture, () => expect(deletes()).toHaveLength(1));
-      deletes()[0].click();
-      fixture.detectChanges();
-      expect(text(el)).toContain('Apagar este exercício?');
-      expect(deletes()).toHaveLength(1);
-      expect(el.querySelector('a[href$="/editar"]')).toBeNull();
-      button(el, 'Manter').click();
-      fixture.detectChanges();
-      expect(el.querySelector('a[href$="/editar"]')).not.toBeNull();
-    });
-
-    it('does not offer Editar or Apagar for a catalog exercise', async () => {
+    it('does not offer editing or deleting for a catalog exercise', async () => {
       const { fixture, el } = await open('supino-reto');
       await eventually(fixture, () => expect(chips(el).length).toBeGreaterThan(0));
-      expect(el.querySelector('a[href$="/editar"]')).toBeNull();
-      expect(button(el, /^\s*Apagar\s*$/)).toBeUndefined();
+      expect(actions()).toEqual([]);
     });
 
     it('asks before deleting, and "Manter" gives up', async () => {
       const { fixture, el, trainingDb } = await open('meu', [own]);
-      await eventually(fixture, () => expect(button(el, /^\s*Apagar\s*$/)).toBeDefined());
-      button(el, /^\s*Apagar\s*$/).click();
-      fixture.detectChanges();
-      expect(text(el)).toContain('Apagar este exercício?');
+      await askDelete(fixture);
+      expect(text(el.querySelector('dialog')!)).toContain('Apagar este exercício?');
       button(el, 'Manter').click();
-      fixture.detectChanges();
-      expect(el.querySelector('.confirm')).toBeNull();
+      await eventually(fixture, () => expect(el.querySelector('dialog')).toBeNull());
       expect((await trainingDb.exercises.get('meu'))?.deletedAt).toBeNull();
     });
 
     it('deletes by a tombstone and queues the write once, after the confirmation', async () => {
       const { fixture, el, trainingDb } = await open('meu', [own]);
-      await eventually(fixture, () => expect(button(el, /^\s*Apagar\s*$/)).toBeDefined());
-      button(el, /^\s*Apagar\s*$/).click();
-      fixture.detectChanges();
-      el.querySelector<HTMLButtonElement>('.confirm button.danger')!.click();
+      await askDelete(fixture);
+      el.querySelector<HTMLButtonElement>('dialog button.danger')!.click();
       await vi.waitFor(async () =>
         expect((await trainingDb.exercises.get('meu'))?.deletedAt).not.toBeNull(),
       );

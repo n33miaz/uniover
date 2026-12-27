@@ -92,7 +92,7 @@ export const PICKER_SEARCH_DELAY_MS = 150;
       }
     </app-training-sheet>
   `,
-  styleUrl: './exercise-picker-sheet.css',
+  styleUrls: ['../search-field.css', './exercise-picker-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExercisePickerSheet {

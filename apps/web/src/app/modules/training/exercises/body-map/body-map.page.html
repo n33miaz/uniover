@@ -2,24 +2,13 @@
   <header class="head">
     <h2 class="title" i18n="@@training.map.title">Mapa do Treino</h2>
     @if (!catalogEmpty()) {
-      <div class="faces" role="group" [attr.aria-label]="facesLabel" [attr.data-face]="face()">
-        <button
-          type="button"
-          [attr.aria-pressed]="face() === 'front'"
-          (click)="showFace('front')"
-          i18n="@@training.map.face-front"
-        >
-          Frente
-        </button>
-        <button
-          type="button"
-          [attr.aria-pressed]="face() === 'back'"
-          (click)="showFace('back')"
-          i18n="@@training.map.face-back"
-        >
-          Costas
-        </button>
-      </div>
+      <app-progress-seg
+        class="faces"
+        [options]="faces"
+        [selected]="face()"
+        [label]="facesLabel"
+        (selectedChange)="showFace($event)"
+      />
     }
   </header>
 

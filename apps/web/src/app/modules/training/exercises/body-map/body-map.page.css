@@ -39,53 +39,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Controle segmentado, no mesmo desenho do "Catálogo | Rotinas" (aqui são botões: a face é estado da tela, não rota). */
+/* Folga curta: o seletor segue na linha do título num telefone de 360 px com fonte mais larga. */
 .faces {
-  position: relative;
-  isolation: isolate;
-  display: grid;
   flex: none;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
+  width: 10rem;
   margin-left: auto;
-  padding: var(--space-1);
-  border-radius: var(--radius);
-  background: var(--a-elev);
-}
-
-.faces::before {
-  position: absolute;
-  z-index: -1;
-  inset: var(--space-1) auto var(--space-1) var(--space-1);
-  width: calc((100% - 3 * var(--space-1)) / 2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-sm);
-  background: var(--a-surface);
-  box-shadow: var(--shadow-1);
-  content: '';
-  transition: transform var(--dur-base) var(--ease-out);
-}
-
-.faces[data-face='back']::before {
-  transform: translateX(calc(100% + var(--space-1)));
-}
-
-.faces button {
-  min-height: var(--tap);
-  /* Folga curta: o seletor segue na linha do título num telefone de 360 px com fonte mais larga. */
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--a-ink2);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  transition: color var(--dur-fast) linear;
-}
-
-.faces button[aria-pressed='true'] {
-  color: var(--a-ink);
 }
 
 /* O cartão da figura: o desenho e, embaixo, a legenda das cores. */
@@ -160,11 +118,4 @@ app-body-panel {
 
 .hint app-training-glyph {
   flex: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .faces button,
-  .faces::before {
-    transition: none;
-  }
 }

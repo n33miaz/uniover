@@ -6,9 +6,6 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-4);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
 }
 
 /* Cada grupo ocupa uma faixa. Os botões seguem a mesma grade, mesmo quando os nomes têm tamanhos diferentes. */
@@ -20,13 +17,6 @@
 .group + .group {
   padding-top: var(--space-3);
   border-top: 1px solid var(--a-line);
-}
-
-.group-name {
-  color: var(--a-ink2);
-  font-size: var(--fs-label);
-  font-weight: 750;
-  letter-spacing: 0.04em;
 }
 
 .chips {

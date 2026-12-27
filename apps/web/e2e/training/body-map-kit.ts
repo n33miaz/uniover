@@ -105,7 +105,7 @@ export async function showFace(page: Page, face: 'Frente' | 'Costas'): Promise<v
 }
 
 /** Os exercícios do painel, na ordem. */
-export const panelRows = (page: Page) => page.locator('app-body-panel .row-name');
+export const panelRows = (page: Page) => page.locator('app-body-panel .ui-row-title');
 
 export interface TileBox {
   readonly muscle: string;

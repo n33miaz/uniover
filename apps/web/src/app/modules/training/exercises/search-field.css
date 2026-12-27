@@ -1,0 +1,22 @@
+/* O campo de busca do módulo, com a lupa dentro (catálogo, escolha de exercício e histórico). */
+.search {
+  position: relative;
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-3);
+  translate: 0 -50%;
+  color: var(--a-ink2);
+  pointer-events: none;
+}
+
+.search .ui-input {
+  padding-left: calc(var(--space-3) + 20px + var(--space-2));
+}
+
+/* O "x" de limpar do Chrome é azul. */
+[type='search']::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}

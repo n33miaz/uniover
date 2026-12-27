@@ -7,7 +7,6 @@ import {
   startTraining,
   waitForCatalog,
   chooseMuscle,
-  chooseEquipment,
 } from './support/training-pages';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -17,6 +16,16 @@ test.use({ serviceWorkers: 'block' });
 const PUSH = { timeout: 25_000 };
 
 const rows = (page: import('@playwright/test').Page) => page.locator('.list .ui-row .name');
+
+/** Escolhe a opção na folha do filtro, ou do campo do formulário, com este nome. */
+async function choose(page: import('@playwright/test').Page, opener: RegExp, option: string) {
+  await page.getByRole('button', { name: opener }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: option, exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+}
+const GROUP = /^Filtrar por grupo muscular/;
+const EQUIPMENT = /^Equipamento/;
 
 async function expectCenteredComposition(page: import('@playwright/test').Page) {
   const layout = await page.locator('.hero').evaluate((hero) => {
@@ -81,14 +90,13 @@ test.describe('exercícios: lista, busca e ficha', () => {
       .poll(() => support.evaluate((node) => node.scrollWidth <= node.clientWidth))
       .toBe(true);
 
-    await page.getByRole('button', { name: 'Equipamento' }).click();
-    await page.getByRole('button', { name: 'Halteres', exact: true }).click();
+    await choose(page, EQUIPMENT, 'Halteres');
     await expect(rows(page)).toHaveText([
       'Supino inclinado com halteres',
       'Supino reto com halteres',
     ]);
 
-    await page.getByRole('button', { name: 'Costas', exact: true }).click();
+    await choose(page, GROUP, 'Costas');
     await expect(page.getByText('Nenhum Exercício Achado')).toBeVisible();
     await page.getByRole('button', { name: 'Limpar Filtros' }).click();
     await expect(page.getByText('16 exercícios')).toBeVisible();
@@ -101,7 +109,7 @@ test.describe('exercícios: lista, busca e ficha', () => {
     await startTraining(context, page);
     await openTraining(page, '/treino/exercicios');
     await waitForCatalog(page);
-    await page.getByRole('button', { name: 'Peito', exact: true }).click();
+    await choose(page, GROUP, 'Peito');
     await page.getByRole('searchbox', { name: 'Buscar exercício' }).fill('halteres');
     await expect(rows(page)).toHaveText([
       'Crucifixo reto com halteres',
@@ -115,10 +123,7 @@ test.describe('exercícios: lista, busca e ficha', () => {
     await page.goBack();
     await expect(page).toHaveURL(/q=halteres/);
     await expect(page.getByRole('searchbox', { name: 'Buscar exercício' })).toHaveValue('halteres');
-    await expect(page.getByRole('button', { name: 'Peito', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(page.getByRole('button', { name: GROUP })).toHaveText('Peito');
     await expect(rows(page)).toHaveCount(3);
   });
 
@@ -323,12 +328,11 @@ test.describe('exercícios: lista, busca e ficha', () => {
     await openTraining(page, '/treino/exercicios');
     await waitForCatalog(page);
 
-    await page.getByRole('button', { name: 'Equipamento' }).click();
-    await chooseEquipment(page, 'Kettlebell');
+    await choose(page, EQUIPMENT, 'Kettlebell');
     await expect(rows(page)).toHaveText(['Balanço com Kettlebell (Swing)']);
-    await chooseEquipment(page, 'Elástico');
+    await choose(page, EQUIPMENT, 'Elástico');
     await expect(rows(page)).toHaveText(['Remada Sentada com Elástico']);
-    await chooseEquipment(page, 'Cardio');
+    await choose(page, EQUIPMENT, 'Cardio');
     await expect(rows(page)).toHaveText(['Esteira']);
     const thumb = page.locator('.list .ui-row .thumb img').first();
     await expect(thumb).toHaveAttribute('src', '/exercise-art/oea-treadmill-incline-walk.webp');
@@ -489,7 +493,7 @@ test.describe('exercício próprio', () => {
     await openTraining(page, '/treino/exercicios/novo');
     await page.getByLabel('Nome').fill('Remada na máquina articulada');
     await chooseMuscle(page, 'Meio das costas');
-    await chooseEquipment(page, 'Máquina');
+    await choose(page, EQUIPMENT, 'Máquina');
     await page.getByRole('button', { name: 'Instruções (opcional)' }).click();
     await page.getByLabel('Instruções do exercício').fill('Ajuste o banco.\nPuxe as alças.');
     await page.getByRole('button', { name: 'Salvar Exercício' }).click();
@@ -504,7 +508,8 @@ test.describe('exercício próprio', () => {
     await expect.poll(() => server.writes('exercises'), PUSH).toBe(1);
 
     await rows(page).first().click();
-    await page.getByRole('link', { name: 'Editar', exact: true }).click();
+    await page.getByRole('button', { name: 'Mais opções' }).click();
+    await page.getByRole('button', { name: 'Editar Exercício' }).click();
     await page.getByLabel('Nome').fill('Remada articulada');
     await page.getByRole('button', { name: 'Salvar Exercício' }).click();
     await expect(page.getByRole('heading', { name: 'Remada articulada' })).toBeVisible();
@@ -515,8 +520,9 @@ test.describe('exercício próprio', () => {
       )
       .toBe('Remada articulada');
 
-    await page.getByRole('button', { name: 'Apagar', exact: true }).click();
-    await page.locator('.confirm').getByRole('button', { name: 'Apagar', exact: true }).click();
+    await page.getByRole('button', { name: 'Mais opções' }).click();
+    await page.getByRole('button', { name: 'Apagar Exercício' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Apagar', exact: true }).click();
     await expect(page).toHaveURL(/\/treino\/exercicios/);
     await expect(page.getByRole('heading', { name: 'Remada articulada' })).toHaveCount(0);
     await expect

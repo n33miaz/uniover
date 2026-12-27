@@ -66,7 +66,7 @@
         [attr.aria-label]="muscleButtonLabel()"
         [attr.aria-invalid]="muscleError() ? 'true' : null"
         [attr.aria-describedby]="muscleError() ? 'exercise-muscle-error' : null"
-        (click)="openMuscle()"
+        (click)="choosing.set('muscle')"
       >
         <span [class.placeholder]="!form().muscle">{{ muscleShown() }}</span>
         <app-training-glyph name="next" />
@@ -77,22 +77,29 @@
     </div>
 
     <div class="ui-field">
-      <span class="field-label" aria-hidden="true" i18n="@@training.form.equipment"
-        >Equipamento</span
+      <label for="exercise-equipment" i18n="@@training.form.equipment">Equipamento</label>
+      <button
+        id="exercise-equipment"
+        type="button"
+        class="picker ui-input"
+        [attr.aria-haspopup]="'dialog'"
+        [attr.aria-label]="equipmentButtonLabel()"
+        (click)="choosing.set('equipment')"
       >
-      <app-training-chips
-        [options]="equipments"
-        [selected]="form().equipment"
-        [label]="equipmentGroupLabel"
-        (selectedChange)="setEquipment($event)"
-      />
+        <span>{{ equipmentShown() }}</span>
+        <app-training-glyph name="next" />
+      </button>
     </div>
 
     <fieldset class="ui-field kind">
       <legend i18n="@@training.form.type">Tipo de registro</legend>
-      <div class="radios">
+      <div
+        class="slide-switch"
+        [style.--slide-count]="recordTypes.length"
+        [style.--slide-index]="recordTypeIndex()"
+      >
         @for (type of recordTypes; track type.id) {
-          <label class="radio" [class.on]="form().recordType === type.id">
+          <label class="option">
             <input
               type="radio"
               name="record-type"
@@ -100,7 +107,7 @@
               [checked]="form().recordType === type.id"
               (change)="setRecordType(type.id)"
             />
-            <span>{{ type.label }}</span>
+            <span class="option-label">{{ type.label }}</span>
           </label>
         }
       </div>
@@ -153,65 +160,48 @@
         }
 
         @if (confirmingLeave()) {
-          <div class="ui-notice warn ui-rise" role="alert">
-            <span class="confirm-text">
-              <span i18n="@@training.form.leave-ask"
-                >Sair sem salvar? O que você digitou aqui será perdido.</span
-              >
-              <span class="pair">
-                <button type="button" class="secondary ui-btn" (click)="leave()">
-                  <span i18n="@@training.form.leave-yes">Sair sem Salvar</span>
-                </button>
-                <button type="button" class="primary ui-btn" (click)="keepEditing()">
-                  <span i18n="@@training.form.leave-no">Continuar Editando</span>
-                </button>
-              </span>
+          <div class="leave ui-rise" role="alert">
+            <span i18n="@@training.form.leave-ask"
+              >Sair sem salvar? O que você digitou aqui será perdido.</span
+            >
+            <span class="pair">
+              <button type="button" class="secondary ui-btn" (click)="leave()">
+                <span i18n="@@training.form.leave-yes">Sair sem Salvar</span>
+              </button>
+              <button type="button" class="primary ui-btn" (click)="keepEditing()">
+                <span i18n="@@training.form.leave-no">Continuar Editando</span>
+              </button>
             </span>
           </div>
+        } @else {
+          <div class="actions">
+            <button type="button" class="secondary ui-btn" (click)="cancel()">
+              <span i18n="@@training.form.cancel">Cancelar</span>
+            </button>
+            <button type="submit" class="primary ui-btn" [disabled]="saveDisabled()">
+              <span i18n="@@training.form.save">Salvar Exercício</span>
+            </button>
+          </div>
         }
-
-        <div class="actions">
-          <button type="button" class="secondary ui-btn" (click)="cancel()">
-            <span i18n="@@training.form.cancel">Cancelar</span>
-          </button>
-          <button type="submit" class="primary ui-btn" [disabled]="saveDisabled()">
-            <span i18n="@@training.form.save">Salvar Exercício</span>
-          </button>
-        </div>
       </div>
     </div>
   </form>
 
-  @if (muscleOpen()) {
-    <app-training-sheet
+  @if (choosing() === 'muscle') {
+    <app-option-sheet
       [heading]="muscleHeading"
-      [dismissLabel]="cancelLabel"
-      (closed)="closeMuscle()"
-    >
-      @for (group of muscleGroups; track group.id) {
-        <section class="muscle-group" [attr.aria-labelledby]="'muscle-group-' + group.id">
-          <h3 class="ui-section-label" [id]="'muscle-group-' + group.id">{{ group.label }}</h3>
-          <ul class="ui-group ui-plain">
-            @for (muscle of group.muscles; track muscle.id) {
-              <li>
-                <button
-                  type="button"
-                  class="ui-row"
-                  [attr.aria-pressed]="form().muscle === muscle.id"
-                  (click)="pickMuscle(muscle.id)"
-                >
-                  <span class="ui-row-text">
-                    <span class="ui-row-title">{{ muscle.label }}</span>
-                  </span>
-                  @if (form().muscle === muscle.id) {
-                    <app-training-glyph class="chosen" name="check" />
-                  }
-                </button>
-              </li>
-            }
-          </ul>
-        </section>
-      }
-    </app-training-sheet>
+      [groups]="muscleGroups"
+      [selected]="form().muscle"
+      (picked)="pickMuscle($event)"
+      (closed)="choosing.set(null)"
+    />
+  } @else if (choosing() === 'equipment') {
+    <app-option-sheet
+      [heading]="equipmentHeading"
+      [groups]="equipments"
+      [selected]="form().equipment"
+      (picked)="setEquipment($event)"
+      (closed)="choosing.set(null)"
+    />
   }
 }
