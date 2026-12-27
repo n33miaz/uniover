@@ -752,7 +752,7 @@ class TvSessionManager:
         return await self._network_wake.off_the_network(self._liveness)
 
     async def _power_by_wake_on_lan(self) -> None:
-        """Manda o pacote mágico e devolve na hora; a TV é acompanhada em segundo plano.
+        """Manda o pacote mágico e devolve na hora; em segundo plano ele se repete até ela atender.
 
         Esperar a TV subir aqui seguraria a fila de comandos (a execução é em série) por até
         `WAKE_ON_LAN_WAIT_SECONDS`. A tecla `POWER` nunca é enviada depois: ela é um interruptor.
@@ -762,7 +762,9 @@ class TvSessionManager:
         self.touch()
         await self._network_wake.send(self._wake_on_lan)
         self._expect_off = False
-        self._spawn(self._network_wake.follow(self._liveness, self._open_after_wake))
+        self._spawn(
+            self._network_wake.follow(self._wake_on_lan, self._liveness, self._open_after_wake)
+        )
 
     async def _open_after_wake(self) -> None:
         self._reset_backoff()

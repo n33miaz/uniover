@@ -43,6 +43,8 @@ public class TvWakeTest {
     private final TvLimits limits = new TvLimits();
     private final StartingTv family = new StartingTv();
     private final List<String> packets = Collections.synchronizedList(new ArrayList<>());
+    /** When each of {@link #packets} left. */
+    private final List<Long> sentAt = Collections.synchronizedList(new ArrayList<>());
     private volatile LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
     private PairedTvs tvs;
     private TvSessions sessions;
@@ -162,6 +164,7 @@ public class TvWakeTest {
                     throw new SocketException("no route");
                 }
                 packets.add(target + ":" + packet.getPort());
+                sentAt.add(now.get());
             }
         };
     }
@@ -229,6 +232,60 @@ public class TvWakeTest {
         assertTrue(now.get() - start >= limits.wakeWaitMs);
     }
 
+    /** When each wake packet left; one goes to two addresses, on two ports. */
+    private List<Long> wakes() {
+        assertEquals(0, sentAt.size() % 4);
+        List<Long> wakes = new ArrayList<>();
+        for (int i = 0; i < sentAt.size(); i += 4) {
+            wakes.add(sentAt.get(i));
+        }
+        return wakes;
+    }
+
+    private void atMostOneASecond(List<Long> wakes) {
+        for (int i = 1; i < wakes.size(); i++) {
+            assertTrue(wakes.toString(), wakes.get(i) - wakes.get(i - 1) >= 1_000);
+        }
+    }
+
+    @Test
+    public void thePacketIsRepeatedUntilTheTvAnswers() throws Exception {
+        step = 100;
+        family.startsAt = now.get() + 10_000;
+        assertEquals("ok", code(sessions.wake(TV, true)));
+        List<Long> wakes = wakes();
+        assertTrue(wakes.toString(), wakes.size() >= 5);
+        atMostOneASecond(wakes);
+        assertTrue(wakes.toString(), wakes.get(wakes.size() - 1) < family.startsAt + limits.wakeRetryMs);
+        assertEquals(List.of("POWER"), family.pressed);
+    }
+
+    @Test
+    public void noPacketLeavesAfterTheLimit() throws Exception {
+        long start = now.get();
+        family.startsAt = Long.MAX_VALUE;
+        assertEquals(TvError.UNREACHABLE, code(sessions.wake(TV, true)));
+        List<Long> wakes = wakes();
+        assertTrue(wakes.toString(), wakes.size() >= 10);
+        atMostOneASecond(wakes);
+        // The time moves at each look, so the wait starts a little after the request.
+        assertTrue(wakes.toString(), wakes.get(wakes.size() - 1) - start <= limits.wakeWaitMs + 2_000);
+    }
+
+    @Test
+    public void aPacketThatFailsDoesNotEndTheWait() throws Exception {
+        family.startsAt = now.get() + 10_000;
+        AtomicInteger opened = new AtomicInteger();
+        sessions.wakeSockets = () -> {
+            if (opened.incrementAndGet() > 1) {
+                throw new SocketException("no network");
+            }
+            return capture(null);
+        };
+        assertEquals("ok", code(sessions.wake(TV, true)));
+        assertTrue(opened.get() > 2);
+    }
+
     @Test
     public void onlyATvThatIsNotThereYetIsWaitedFor() throws Exception {
         family.startsAt = Long.MAX_VALUE;
@@ -289,8 +346,11 @@ public class TvWakeTest {
     private void endsTheWait(Runnable leave) throws Exception {
         CompletableFuture<TvStatus> wake = waiting();
         leave.run();
+        // Long enough for another packet, if somebody still waited.
+        step = 250;
         assertNotEquals("ok", code(wake));
         assertTrue(family.pressed.isEmpty());
+        assertEquals("only the first packet", 1, wakes().size());
     }
 
     @Test

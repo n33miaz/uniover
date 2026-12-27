@@ -143,7 +143,7 @@ async def test_off_the_network_sends_one_wake_and_no_key_and_answers_at_once() -
     # Só a repetição do teste de vida: a espera pela TV corre fora da fila de comandos.
     assert rig.clock.monotonic() - before <= 2
     await rig.manager.settle()
-    assert rig.sent == (1, [])
+    assert rig.remote.keys == []
 
 
 async def test_on_the_network_and_off_sends_one_key_and_waits_for_the_tv_to_say_on() -> None:

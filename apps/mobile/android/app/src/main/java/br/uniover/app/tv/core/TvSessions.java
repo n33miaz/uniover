@@ -1074,12 +1074,14 @@ public final class TvSessions implements AutoCloseable {
         }
 
         /**
-         * Opens the session of a TV that got the wake packet. Only a TV that is not there yet is tried again. One that takes
+         * Opens the session of a TV that got the wake packet. Only a TV that is not there yet is tried again, and gets the
+         * packet again: one may be lost, and some TVs obey it only some time after they were turned off. One that takes
          * long is also looked for at another address, once: not at the first failure, when it may only be starting, and
          * still with time for another try after it.
          */
         void awaitStart() throws TvError {
-            long until = clock.getAsLong() + limits.wakeWaitMs;
+            long sentAt = clock.getAsLong();
+            long until = sentAt + limits.wakeWaitMs;
             long seekAt = until - limits.searchMs - limits.wakeRetryMs - limits.connectMs;
             boolean sought = false;
             while (true) {
@@ -1096,7 +1098,13 @@ public final class TvSessions implements AutoCloseable {
                             continue;
                         }
                     }
-                    if (clock.getAsLong() >= until || !rest()) {
+                    long now = clock.getAsLong();
+                    if (now < until && now - sentAt >= limits.wakeRetryMs && awaited()) {
+                        // One that fails does not end the wait: the next one may leave.
+                        sendWakePacket(id);
+                        sentAt = now;
+                    }
+                    if (now >= until || !rest()) {
                         throw e;
                     }
                 }

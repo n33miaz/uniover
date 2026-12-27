@@ -60,8 +60,11 @@ public final class TvLimits {
     /** How long a TV has to tell its volume before it is asked. */
     public long volumeWaitMs = 2_000;
     public int[] wakePorts = { 9, 7 };
-    /** After the wake packet, how long a TV has to answer, and the rest between two tries. */
-    public long wakeWaitMs = 20_000;
+    /**
+     * After the first wake packet, how long a TV has to answer, and the rest between two tries, which is also the least time
+     * between two packets. With the last try to connect, the wait has to fit in the time that the page gives to a wake.
+     */
+    public long wakeWaitMs = 30_000;
     public long wakeRetryMs = 1_000;
     /** Between two searches for a paired TV that left its address, so a TV that is off is not searched for on each tap. */
     public long findAgainGapMs = 30_000;

@@ -533,6 +533,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Rest after each start that did not help; the last one repeats | 1, 2, 5, 10 min | `restartRestMs` |
 | Wait for the TV to tell its volume before ADB asks | 2 s | `volumeWaitMs` |
 | UDP ports of the wake packet | 9, 7 | `wakePorts` |
+| Turning a TV on: whole wait, rest between tries and least time between two wake packets | 30 s, 1 s | `wakeWaitMs`, `wakeRetryMs` |
 
 The ports, times and sizes of one family are in `Ports` (Android TV), `SamsungOptions` and `RokuOptions`.
 

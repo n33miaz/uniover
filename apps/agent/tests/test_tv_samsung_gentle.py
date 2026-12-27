@@ -185,7 +185,7 @@ async def test_power_with_the_tv_off_the_network_sends_the_magic_packet_to_the_s
     setup, _ = compose_samsung(monkeypatch, client, tv_mac=MAC)
     await setup.manager.send_key("POWER")  # devolve na hora; a TV é acompanhada ao fundo
     await setup.manager.settle()
-    assert sent == [(MAC, HOST)]
+    assert set(sent) == {(MAC, HOST)}  # repetido enquanto a TV não atende, sempre ao mesmo MAC
     assert client.keys == []  # nunca a tecla (é um interruptor)
 
 
