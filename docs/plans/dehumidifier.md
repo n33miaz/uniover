@@ -223,6 +223,9 @@ carries the commands of the others. The order is that of [robot-vacuum.md](robot
 
 **1. Say which platform the relay is**
 
+Built: from `apps/agent`, `uv run python tools/probe_tuya.py` names the devices of both platforms, one line each. With `--listen-only`
+it asks nothing, and hears only the relays that announce themselves. The proof with a real relay is still to be made.
+
 > Build request 1 of [robot-vacuum.md](robot-vacuum.md), `apps/agent/tools/probe_tuya.py`, and add to it the mDNS service `_ewelink._tcp`,
 > with `zeroconf`, which the agent already has. It sends no command and asks for no key. One line per thing: platform, version of the
 > protocol, the last four characters of its id. Tests first, with fakes on loopback: one of each platform, a broken announcement ignored,

@@ -65,6 +65,7 @@ recent. Medium certainty at best.
 | Connections at once | The 900 [accepts more than one](https://github.com/rascalhia/ha-tuya-room-vacuum/blob/2324d87cad0dba170bff8b0e33c166b6b1063a56/docs/PROTOCOL.md) [read]. Other devices [drop a second one](https://github.com/make-all/tuya-local/discussions/4000) while the app of the maker is open [search] |
 
 To list the devices of the network, from `apps/agent`: `uv run python tools/probe_tuya.py` (`--help` tells the options).
+It also names eWeLink devices, so each line starts with the platform.
 
 How a person gets the key:
 
