@@ -7,7 +7,7 @@ import type { TrainingServer } from './support/training-server';
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
 
-/** O Corpo e as avaliações com as peças do resto do app: seletor que desliza, folhas, linhas e uma ação sob o polegar. */
+/** O Corpo, as avaliações e o diário com as peças do resto do app: seletor que desliza, folhas, linhas e uma ação sob o polegar. */
 
 const today = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(Date.now());
@@ -17,12 +17,33 @@ function seedDay(server: TrainingServer): void {
     { id: '41000000-0000-4000-8000-000000000001', measuredOn: '2026-09-01', weightKg: 83.2 },
     { id: '41000000-0000-4000-8000-000000000002', measuredOn: today(), weightKg: 82.4 },
   ]);
+  server.seed('meals', [
+    {
+      id: '43000000-0000-4000-8000-000000000001',
+      eatenOn: today(),
+      eatenAt: null,
+      mealType: 'breakfast',
+      foodId: null,
+      name: 'Café com leite',
+      quantityG: 200,
+      kcal: 95,
+      proteinG: 5,
+      carbG: 11,
+      fatG: 2,
+      note: null,
+    },
+  ]);
 }
 
 async function openBody(page: Page): Promise<void> {
   await openTraining(page, '/treino/corpo');
   await page.getByRole('button', { name: 'Entendi' }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+async function openDiary(page: Page): Promise<void> {
+  await openTraining(page, '/treino/alimentacao');
+  await expect(page.locator('app-loading-frame')).toHaveCount(0);
 }
 
 const tabs = (page: Page) => page.getByRole('group', { name: 'Seções do corpo' });
@@ -49,6 +70,7 @@ for (const [width, height] of [
     seedDay(server);
     for (const [open, name] of [
       [openBody, 'Registrar Peso'],
+      [openDiary, 'Adicionar Refeição'],
       [(target: Page) => openTraining(target, '/treino/corpo/avaliacoes'), 'Nova Avaliação'],
     ] as const) {
       await open(page);
@@ -189,6 +211,44 @@ test('a forma de espera do Corpo tem a ordem e as alturas da tela', async ({ pag
   }
 });
 
+test('o que não cabe numa linha é uma linha que abre a folha, e o foco volta a ela', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openDiary(page);
+  await page.getByRole('button', { name: 'Adicionar Refeição' }).click();
+  const form = page.getByRole('dialog', { name: 'Adicionar Refeição' });
+  const row = form.getByRole('button', { name: /^Refeição/ });
+  await row.click();
+  const choices = page.getByRole('dialog', { name: 'Refeição', exact: true });
+  await expect(choices.getByRole('listitem')).toHaveCount(5);
+  await choices.getByRole('button', { name: 'Jantar' }).click();
+  await expect(choices).toHaveCount(0);
+  await expect(row).toContainText('Jantar');
+  await expect(row).toBeFocused();
+});
+
+test('no diário o que se comeu vem primeiro, e corrigir e apagar moram na folha da refeição', async ({
+  page,
+  context,
+}) => {
+  const server = await startTraining(context, page);
+  seedDay(server);
+  await openDiary(page);
+  await expect(page.locator('.total h3')).toHaveText(/95\s*kcal/);
+  await expect(page.locator('.meal-group')).toHaveCount(1);
+  await expect(page.locator('#food-search')).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Editar Café com leite/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Editar Refeição' });
+  await sheet.getByRole('button', { name: 'Apagar Refeição' }).click();
+  await sheet.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Refeição apagada.' })).toBeVisible();
+  await expect(page.locator('.meal-group')).toHaveCount(0);
+});
+
 test('exportar e excluir a avaliação ficam nos três pontos do cabeçalho', async ({
   page,
   context,
@@ -247,7 +307,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Preencher Perfil' }).click();
       await check();
       await leave();
-      await page.getByRole('button', { name: 'Preencher Perfil' }).click();
+      await openDiary(page);
+      await check();
+      await page.getByRole('button', { name: /^Editar Café/ }).click();
+      await check();
       // Os títulos cabem numa linha.
       const lines = await sheet
         .getByRole('heading')

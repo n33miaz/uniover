@@ -145,7 +145,7 @@ test('nas folhas do Corpo o botão principal é o maior', async ({ page, context
   );
 });
 
-test('o dia vazio mostra só o recado e o formulário, e a refeição salva não empurra a lista', async ({
+test('o dia vazio mostra só o recado e o botão, e a refeição salva aparece com a confirmação', async ({
   page,
   context,
 }) => {
@@ -153,24 +153,24 @@ test('o dia vazio mostra só o recado e o formulário, e a refeição salva não
   await openTraining(page, '/treino/alimentacao');
   await expect(page.getByText('Nada Registrado Neste Dia')).toBeVisible();
   await expect(page.locator('.meal-group')).toHaveCount(0);
-  await expect(page.locator('#entry-title')).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Adicionar Refeição' })).toBeInViewport();
   await expectStandard(page);
 
-  // Uma escolha se mostra pelo fundo; o contorno é só do foco do teclado.
-  const lunch = page.getByRole('button', { name: 'Almoço', exact: true });
-  await lunch.click();
-  await expect(lunch).toHaveCSS('outline-style', 'none');
+  await page.getByRole('button', { name: 'Adicionar Refeição' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Adicionar Refeição' });
+  await sheet.getByRole('button', { name: /^Refeição/ }).click();
+  await page.getByRole('button', { name: 'Almoço', exact: true }).click();
 
   await page.getByRole('button', { name: 'Lançamento Livre' }).click();
   await page.getByLabel('Descrição do lançamento').fill('Registro de demonstração');
   for (const id of ['kcal', 'protein', 'carbs', 'fat']) await page.locator(`#free-${id}`).fill('1');
+  await expectStandard(page);
   await page.getByRole('button', { name: 'Registrar Refeição' }).click();
+  await expect(sheet).toHaveCount(0);
   await expect(page.locator('.meal-group')).toHaveCount(1);
-  await expect(page.locator('.meal-group h2')).toHaveText('Almoço');
-  // O recado de que salvou aparece junto do botão, e não depois do fim da página.
-  await expect(page.locator('.editor').getByRole('status')).toHaveText(
-    'Refeição registrada neste aparelho.',
-  );
+  await expect(page.locator('.meal-group h3')).toHaveText('Almoço');
+  // O recado de que salvou aparece na primeira tela, logo abaixo do total do dia.
+  await expect(page.getByText('Refeição registrada neste aparelho.')).toBeInViewport();
   await expectStandard(page);
 });
 

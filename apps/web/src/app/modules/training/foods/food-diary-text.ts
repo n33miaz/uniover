@@ -1,26 +1,21 @@
-import type { SegOption } from '../progress/progress-seg';
+import type { Choice } from '../body/choice-switch';
 
 export function mealGroups() {
   return [
-    { type: 'breakfast' as const, label: $localize`:@@training.food.breakfast:Café da manhã` },
-    { type: 'lunch' as const, label: $localize`:@@training.food.lunch:Almoço` },
-    { type: 'snack' as const, label: $localize`:@@training.food.snack:Lanche` },
-    { type: 'dinner' as const, label: $localize`:@@training.food.dinner:Jantar` },
-    { type: 'other' as const, label: $localize`:@@training.food.other:Outros` },
+    { id: 'breakfast' as const, label: $localize`:@@training.food.breakfast:Café da manhã` },
+    { id: 'lunch' as const, label: $localize`:@@training.food.lunch:Almoço` },
+    { id: 'snack' as const, label: $localize`:@@training.food.snack:Lanche` },
+    { id: 'dinner' as const, label: $localize`:@@training.food.dinner:Jantar` },
+    { id: 'other' as const, label: $localize`:@@training.food.other:Outros` },
   ];
 }
 
-export function entryModes(): readonly SegOption<'food' | 'free'>[] {
+export function entryModes(): readonly Choice<'food' | 'free'>[] {
   return [
     { id: 'food', label: $localize`:@@training.food.mode-food:Alimento` },
     { id: 'free', label: $localize`:@@training.food.mode-free:Lançamento Livre` },
   ];
 }
-
-export const editLabel = (name: string) =>
-  $localize`:@@training.food.edit-label:Editar ${name}:name:`;
-export const deleteLabel = (name: string) =>
-  $localize`:@@training.food.delete-label:Apagar ${name}:name:`;
 
 export function mealError(status: string): string {
   return status === 'storage-full'
