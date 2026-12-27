@@ -282,7 +282,8 @@ function Get-Acl {
     $installer = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     $sddl = "O:${owner}G:SYD:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;CI;FA;;;$installer)"
     $sddl += '(A;OICI;0x1200a9;;;BU)(A;OICIIO;GA;;;CO)'
-    if ($case.open -and $LiteralPath -like $case.open) { $sddl += "(A;;$($case.right);;;AU)" }
+    $who = if ($case.who) { $case.who } else { 'AU' }
+    if ($case.open -and $LiteralPath -like $case.open) { $sddl += "(A;;$($case.right);;;$who)" }
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm($sddl)
     return $acl
@@ -519,6 +520,67 @@ def test_a_copy_that_others_can_write_or_exchange_never_runs_elevated(
     assert programs.ran() == []
     assert (result["prompts"], result["services"]) == (0, [DESKTOP])
     assert result["command"] == f"sc.exe delete {DESKTOP}"
+
+
+@REMOVALS
+def test_a_copy_that_an_app_package_can_write_never_runs_elevated(
+    programs: Programs, script: Path
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    result = programs.remove(script, open="*\\desktop", right="0x2", who="S-1-15-2-1")
+    assert programs.ran() == []
+    assert (result["prompts"], result["services"]) == (0, [DESKTOP])
+
+
+@REMOVALS
+@pytest.mark.parametrize(
+    ("place", "right", "runs"),
+    [
+        ("folder", "0x10000", False),
+        ("folder", "0x40", False),
+        ("folder", "0x6", True),
+        ("disk", "0x40", False),
+        ("disk", "0x40000", False),
+        ("disk", "0x10006", True),
+    ],
+)
+def test_above_the_programs_folder_only_the_rights_to_exchange_it_count(
+    programs: Programs, script: Path, place: str, right: str, runs: bool
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    above = programs.root.parent if place == "folder" else programs.root.anchor
+    result = programs.remove(script, open=str(above), right=right)
+    assert programs.ran() == (["desktop/install-desktop.ps1 uninstall"] if runs else [])
+    assert result["services"] == ([] if runs else [DESKTOP])
+
+
+@REMOVALS
+def test_the_programs_folder_of_windows_is_accepted_as_it_is(script: Path) -> None:
+    # The real access lists, from the folder to the root of the disk.
+    check = r"""
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+foreach ($fn in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$programs = [Environment]::GetFolderPath('ProgramFiles')
+foreach ($path in $programs, (Split-Path -Parent $programs)) { (Get-Acl -LiteralPath $path).Sddl }
+'accepted:' + (Test-AdministratorsPath $programs $programs)
+"""
+    inherited = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    done = subprocess.run(  # noqa: S603 - system PowerShell that only reads
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", check],
+        capture_output=True,
+        text=True,
+        env={**inherited, "UNIOVER_TEST_SCRIPT": str(script)},
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines()[-1] == "accepted:True", done.stdout
 
 
 TASKS = r"""

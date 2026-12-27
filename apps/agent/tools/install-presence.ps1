@@ -325,7 +325,7 @@ function Test-LoopbackHost([string]$HostName) {
     return $false
 }
 
-function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
     # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
     # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
     $acl = Get-Acl -LiteralPath $Path
@@ -338,16 +338,17 @@ function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
         if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
         if ($Owners -contains $rule.IdentityReference.Value) { continue }
         # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
-        if ($rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
+        # Contam com -Capabilities, para as pastas em que so administradores gravam.
+        if (-not $Capabilities -and $rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
         if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
     }
     return $false
 }
 
-function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners, [switch]$Capabilities) {
     # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners))
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners -Capabilities:$Capabilities))
 }
 
 function Get-InputAncestors([string]$Path) {

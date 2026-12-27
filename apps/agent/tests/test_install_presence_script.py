@@ -940,6 +940,7 @@ $acl.AddAccessRule((New-Object $Rule($other, 'Modify', 'Allow')))
 (Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
 $owners = @($TrustedOwners) + $me.Value
 Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights $owners))
+Write-Output ("CALL counted:" + (Test-BroadAccess $path $SwapRights $owners -Capabilities))
 Write-Output 'RESULT ok'
 """
 
@@ -956,15 +957,15 @@ def test_any_principal_outside_the_owners_counts_as_open(tmp_path: Path, sid: st
     folder = tmp_path / "alvo"
     folder.mkdir()
     run = run_harness(Layout(folder), ALLOWLIST_HARNESS, extra={"UNIOVER_TEST_SID": sid})
-    assert run.calls == ["open:True"]
+    assert run.calls == ["open:True", "counted:True"]
 
 
 @pytest.mark.parametrize("sid", ["S-1-15-3-1024-1-2-3", "S-1-15-2-1"])
-def test_a_capability_sid_does_not_count_as_open(tmp_path: Path, sid: str) -> None:
+def test_a_capability_sid_only_counts_as_open_when_asked(tmp_path: Path, sid: str) -> None:
     folder = tmp_path / "alvo"
     folder.mkdir()
     run = run_harness(Layout(folder), ALLOWLIST_HARNESS, extra={"UNIOVER_TEST_SID": sid})
-    assert run.calls == ["open:False"]
+    assert run.calls == ["open:False", "counted:True"]
 
 
 # Um módulo de outro PowerShell que se diz dono do `Get-Acl` e quebra ao carregar, como os do

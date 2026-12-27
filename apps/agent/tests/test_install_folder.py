@@ -574,6 +574,31 @@ def test_a_first_install_in_a_folder_that_is_a_link_changes_nothing(short: Path)
     keeps_its_access_list(short, target)
 
 
+def test_a_reinstall_below_a_link_stops_and_changes_nothing(short: Path) -> None:
+    above, target = short / "links" / "Antiga", short / "alvo"
+    body = linked(above, target) + "Set-Layout $existingBase\n" + ATTEMPT
+    (target / "UniOver").mkdir()
+    done, out = run(short, body, existing=above / "UniOver")
+    assert done.returncode == 0, done.stderr
+    assert result(out) == OTHER_ACCOUNT
+    log = (short / "fixa" / "logs" / "instalacao.log").read_text(encoding="utf-8")
+    assert "Essa pasta e um link" in log
+    assert list((target / "UniOver").iterdir()) == []
+    keeps_its_access_list(short, target / "UniOver")
+
+
+def test_a_link_that_appears_above_a_new_folder_is_refused_before_it_is_closed(
+    short: Path,
+) -> None:
+    chosen, target = short / "links" / "Escolhida", short / "alvo"
+    body = linked(chosen, target)
+    (target / "UniOver").mkdir()
+    # The first look at the folders above saw no link yet.
+    body += "function Assert-ClosedPath { }\n" + ATTEMPT
+    assert "Essa pasta e um link" in refused(short, body, chosen)
+    keeps_its_access_list(short, target / "UniOver")
+
+
 def test_any_failure_to_protect_the_existing_folder_stops_the_reinstall(short: Path) -> None:
     anchor, existing = short / "UniOver", short / "Antiga" / "UniOver"
     existing.mkdir(parents=True)
