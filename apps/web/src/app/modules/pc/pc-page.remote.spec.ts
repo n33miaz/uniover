@@ -22,7 +22,7 @@ class Blank {}
 
 interface Shell {
   menuOpen: { set(value: boolean): void };
-  press(key: PcBottomKey): void;
+  keys: { press(key: PcBottomKey): void };
 }
 
 interface ActivePageHook {
@@ -291,7 +291,9 @@ describe('PcPage remote', () => {
     const key = () => root.querySelector('[data-key="gestures"]');
     expect(key()?.classList).toContain('fresh');
 
-    (fixture.componentInstance as unknown as { choose(key: PcBottomKey): void }).choose('gestures');
+    (
+      fixture.componentInstance as unknown as { keys: { choose(key: PcBottomKey): void } }
+    ).keys.choose('gestures');
     fixture.detectChanges();
     expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
     expect(key()?.classList).not.toContain('fresh');
@@ -307,10 +309,10 @@ describe('PcPage remote', () => {
     });
     const shell = fixture.componentInstance as unknown as Shell & ActivePageHook;
     shell.onActivate({ holdKeyboard: pageHold });
-    shell.press('shortcuts');
-    shell.press('gestures');
+    shell.keys.press('shortcuts');
+    shell.keys.press('gestures');
     expect(screenHold).not.toHaveBeenCalled();
-    shell.press('keyboard');
+    shell.keys.press('keyboard');
     expect(screenHold).toHaveBeenCalledOnce();
     expect(pageHold).not.toHaveBeenCalled();
   });
@@ -324,9 +326,9 @@ describe('PcPage remote', () => {
     });
     const shell = fixture.componentInstance as unknown as Shell & ActivePageHook;
     shell.onActivate({ holdKeyboard: pageHold });
-    shell.press('media');
+    shell.keys.press('media');
     expect(pageHold).not.toHaveBeenCalled();
-    shell.press('keyboard');
+    shell.keys.press('keyboard');
     expect(pageHold).toHaveBeenCalledOnce();
     expect(screenHold).not.toHaveBeenCalled();
   });

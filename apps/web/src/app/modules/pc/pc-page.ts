@@ -27,21 +27,12 @@ import { PcStore } from './data/pc-store';
 import { PhoneWake } from './data/phone-wake';
 import { PcSwitcherBar } from './ui/switcher-bar';
 import { PcScreenAccess } from './data/screen-access';
-import { SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
-import { PcScreenTipsSeen } from './data/screen-tips-seen';
-import {
-  PC_ALL_KEYS,
-  PC_BOTTOM_KEYS,
-  PC_KEY_LOOK,
-  PcBottomKeys,
-  type PcBottomKey,
-} from './ui/pc-bottom-keys';
+import { screenTips } from './data/screen-tips';
+import { PC_KEY_LOOK, PcBottomKeys } from './ui/pc-bottom-keys';
 import { PcIcon } from './ui/pc-icon';
 import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { PressFx } from '../../shared/ui/press-fx';
-import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
-import { TourService } from '../../shared/ui/tour/tour.service';
 import { PcListSheet } from './ui/pc-list-sheet';
 import { PcOptions, hasOtherPc } from './ui/pc-options';
 import { PcPadSettingsSheet } from './ui/pad-settings-sheet';
@@ -56,15 +47,12 @@ import { MediaPage } from './pages/media.page';
 import type { MousePage } from './pages/mouse.page';
 import { PcPowerWindow } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
+import { PcPageKeys } from './pc-page-keys';
 import { guardPcPage } from './pc-page-guards';
 import { landscapeWatch } from './pc-landscape';
 import { PcPageOutlet } from './pc-page-outlet';
 import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
-import { PC_TOUR } from './tour/pc-tour';
-import type { PcIconName } from './ui/pc-icon';
 
-/** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
-type PcMenuItem = PcBottomKey | 'tour' | 'apps' | 'fullscreen' | 'reconnect' | 'settings';
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
@@ -247,7 +235,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             [page]="waitShape()"
             [rows]="remote() ? 0 : SUB_PAGE_ROWS"
             [withSwitch]="remote() && look.expectsSwitch()"
-            [keys]="remote() && !onScreen() ? bottomKeys() : []"
+            [keys]="remote() && !onScreen() ? keys.bottomKeys() : []"
           />
         }
         @case ('unavailable') {
@@ -314,31 +302,31 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       @if (remote() && store.phase() === 'ready') {
         <app-pc-bottom-keys
           class="bottom"
-          [keys]="bottomKeys()"
-          [opened]="openedKeys()"
-          [marked]="gesturesFresh() ? ['gestures'] : []"
+          [keys]="keys.bottomKeys()"
+          [opened]="keys.openedKeys()"
+          [marked]="keys.gesturesFresh() ? ['gestures'] : []"
           [disabled]="!store.canSend()"
           [collapsible]="onScreen()"
           [collapsed]="onScreen() && keysHidden()"
           [side]="landscape()"
-          (pressing)="press($event)"
-          (chosen)="choose($event)"
+          (pressing)="keys.press($event)"
+          (chosen)="keys.choose($event)"
           (flip)="keysHidden.set(!keysHidden())"
         />
       }
       @if (menuOpen()) {
-        <app-pc-sheet #menu [heading]="menuHeading" (closed)="menuOpen.set(false)">
+        <app-pc-sheet #menu [heading]="keys.menuHeading" (closed)="menuOpen.set(false)">
           <ul class="menu">
-            @for (item of menuItems(); track item) {
+            @for (item of keys.menuItems(); track item) {
               <li>
                 <button
                   type="button"
                   [appPressFx]="'pop'"
-                  [class.fresh]="isFresh(item)"
-                  (click)="menu.closeNow(); runMenu(item)"
+                  [class.fresh]="keys.isFresh(item)"
+                  (click)="menu.closeNow(); keys.runMenu(item)"
                 >
-                  <app-pc-icon [name]="menuLook[item].icon" />
-                  <span>{{ menuLook[item].label }}</span>
+                  <app-pc-icon [name]="keys.menuLook[item].icon" />
+                  <span>{{ keys.menuLook[item].label }}</span>
                 </button>
               </li>
             }
@@ -362,7 +350,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       }
       @if (clipboardOpen()) {
         <app-pc-sheet
-          [heading]="clipboardHeading"
+          [heading]="keys.clipboardHeading"
           [showHeading]="true"
           (closed)="clipboardOpen.set(false)"
         >
@@ -576,70 +564,22 @@ export class PcPage {
   protected readonly clipboardOpen = signal(false);
   /** Media or the clipboard is open over the page, with the notices inside it. */
   protected readonly overPage = computed(() => this.mediaOpen() || this.clipboardOpen());
-  /** The bottom keys whose sheet, or the phone keyboard of the screen, is open now: they stay lit. */
-  protected readonly openedKeys = computed<readonly PcBottomKey[]>(() => {
-    const open: Readonly<Record<PcBottomKey, boolean>> = {
-      keyboard: this.onScreen() && this.screenTyping(),
-      shortcuts: this.shortcutsOpen(),
-      media: this.mediaOpen(),
-      clipboard: this.clipboardOpen(),
-      gestures: this.padTipsOpen(),
-    };
-    return PC_ALL_KEYS.filter((key) => open[key]);
-  });
-  private readonly configuredKeys = inject(PC_BOTTOM_KEYS);
-  private readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
-  /** The configured bar, without the keys this PC or this app does not offer. */
-  protected readonly bottomKeys = computed(() =>
-    this.configuredKeys.filter((key) => this.offers(key)),
-  );
-  /** The first-visit dot goes on whichever entry (bar key or menu line) opens the guide. */
-  private readonly tipsSeen = inject(PcScreenTipsSeen);
-  protected readonly gesturesFresh = this.tipsSeen.fresh;
   protected readonly padTips = screenTips('pad', true, false);
-  private readonly tours = inject(TourService);
-  private readonly toursOn = inject(TOUR_CONFIG).enabled;
   private activePage: object | null = null;
-
-  protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
-  protected readonly mediaHeading = PC_KEY_LOOK.media.label;
-  protected readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de Transferência`;
-  protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
-    keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
-    shortcuts: { icon: 'shortcuts', label: PC_KEY_LOOK.shortcuts.label },
-    media: { icon: 'media', label: PC_KEY_LOOK.media.label },
-    clipboard: { icon: 'clipboard', label: this.clipboardHeading },
-    gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
-    tour: { icon: 'tour', label: $localize`:@@pc.menu.tour:Ver o Tour` },
-    apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de Apps` },
-    fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela Cheia` },
-    reconnect: { icon: 'reconnect', label: $localize`:@@pc.menu.reconnect:Reconectar a Tela` },
-    settings: { icon: 'options', label: $localize`:@@pc.more.settings:Ajustes` },
-  };
-  /** What the bottom keys do not have; full screen only makes sense on the screen. */
-  protected readonly menuItems = computed<readonly PcMenuItem[]>(() => {
-    const items: PcMenuItem[] = PC_ALL_KEYS.filter(
-      (item) => !this.bottomKeys().includes(item) && this.offers(item),
-    );
-    if (this.toursOn && this.store.phase() === 'ready') items.push('tour');
-    items.push('apps');
-    if (this.onScreen()) items.push('fullscreen');
-    if (this.onScreen() && this.screenLayer()?.canReconnect()) items.push('reconnect');
-    items.push('settings');
-    return items;
+  /** The bottom keys and the three-dots menu. */
+  protected readonly keys = new PcPageKeys({
+    onScreen: this.onScreen,
+    screenTyping: this.screenTyping,
+    screenLayer: () => this.screenLayer(),
+    activePage: () => this.activePage,
+    shortcutsOpen: this.shortcutsOpen,
+    mediaOpen: this.mediaOpen,
+    clipboardOpen: this.clipboardOpen,
+    padTipsOpen: this.padTipsOpen,
+    settingsOpen: this.settingsOpen,
   });
 
-  /**
-   * Gestures need the guide switched on; the clipboard needs a PC that declares it. Until the PC is connected its
-   * capabilities are unknown and the clipboard keeps its place, so the loading shape matches the usual bar.
-   */
-  private offers(key: PcBottomKey): boolean {
-    if (key === 'gestures') return this.tipsConfig.enabled;
-    if (key === 'clipboard')
-      return this.store.phase() !== 'ready' || this.store.supportsClipboard();
-    return true;
-  }
-
+  protected readonly mediaHeading = PC_KEY_LOOK.media.label;
   protected readonly dotPhase = computed(() => pcDotPhase(this.store.phase()));
   protected readonly statusLabel = computed(() =>
     pcStatusLabel(this.store.phase(), this.direct.mode()),
@@ -761,77 +701,6 @@ export class PcPage {
   protected onSwitchFocus(event: FocusEvent): void {
     this.switchAway.show();
     this.switchFocused.set((event.target as Element).matches(':focus-visible'));
-  }
-
-  /**
-   * A finger touched a bottom key. Only the keyboard key keeps the typing field alive through the blur that follows; the
-   * keys that open a sheet or another page take the focus away on purpose, so holding it would leave a stale "typing" state.
-   */
-  protected press(key: PcBottomKey): void {
-    if (key !== 'keyboard') return;
-    // Off the screen the hidden screen layer is not the one typing: hold the visible page's field.
-    if (this.onScreen()) this.screenLayer()?.holdKeyboard();
-    else (this.activePage as { holdKeyboard?: () => void } | null)?.holdKeyboard?.();
-  }
-
-  /**
-   * A bottom key: what it opens is always over the page, never another address. The keyboard opens inside this same tap (iOS
-   * only opens it from a user gesture).
-   */
-  protected choose(key: PcBottomKey): void {
-    switch (key) {
-      case 'keyboard':
-        if (this.onScreen()) this.screenLayer()?.toggleKeyboard();
-        else (this.activePage as { openKeyboard?: () => void } | null)?.openKeyboard?.();
-        return;
-      case 'shortcuts':
-        this.shortcutsOpen.set(true);
-        return;
-      case 'media':
-        this.mediaOpen.set(true);
-        return;
-      case 'clipboard':
-        this.clipboardOpen.set(true);
-        return;
-      case 'gestures':
-        if (!this.tipsConfig.enabled) return;
-        if (this.onScreen()) this.screenLayer()?.openTips();
-        else {
-          this.tipsSeen.markSeen();
-          this.padTipsOpen.set(true);
-        }
-        return;
-    }
-  }
-
-  /** The menu line has something this account has not seen yet. */
-  protected isFresh(item: PcMenuItem): boolean {
-    if (item === 'tour') return this.tours.unfinished(PC_TOUR);
-    return item === 'gestures' && this.gesturesFresh();
-  }
-
-  protected runMenu(item: PcMenuItem): void {
-    switch (item) {
-      case 'tour':
-        // The tour waits for the mouse, which is what it explains.
-        this.tours.request(PC_TOUR);
-        if (this.onScreen()) void this.router.navigateByUrl('/pc');
-        return;
-      case 'apps':
-        void this.router.navigateByUrl('/pc/controles');
-        return;
-      case 'settings':
-        this.settingsOpen.set(true);
-        return;
-      case 'fullscreen':
-        this.screenLayer()?.toggleFullscreen();
-        return;
-      case 'reconnect':
-        this.screenLayer()?.reconnect();
-        return;
-      default:
-        this.choose(item);
-    }
   }
 
   /** The state is being read again because the person asked. */
