@@ -11,8 +11,11 @@ import {
   PC_RTC_FACTORY,
   PING_MS,
   RENEW_MARGIN_MS,
+  STALL_CONFIRMATIONS,
+  STALL_MS,
   STALLED_FIRST_RETRY_MS,
 } from './direct-channel';
+import { CHECK_MS } from './direct-channel-clock';
 import { DirectScreenSign } from './direct-screen-sign';
 
 /** Um canal de dados de mentira: guarda o que se manda e responde ao sinal de vida enquanto a rede responde. */
@@ -368,5 +371,107 @@ describe('DirectChannel telling the agent why the last channel ended', () => {
     moved.channel.stop('pc');
     moved.channel.start('pc');
     expect(moved.drops(await moved.answer())).toEqual([]);
+  });
+});
+
+describe('DirectChannel when the phone changes network', () => {
+  const online = () => window.dispatchEvent(new Event('online'));
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+
+  it('keeps the channel and the image when the PC answers in time', async () => {
+    const { channel, sign, connections, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    const pings = first.channel('pointer').all('ping').length;
+    online();
+    expect(first.channel('pointer').all('ping')).toHaveLength(pings + 1);
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    sign.heard('s1');
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+
+    expect(channel.pcSessionId()).toBe('s1');
+    expect(sign.lastHeard('s1')).toBeGreaterThan(0);
+    expect(connections).toHaveLength(1);
+  });
+
+  it('ends a silent channel after CHECK_MS and opens another after the wait of a stalled one', async () => {
+    const { channel, sign, connections, answer, drops } = setup(NEW_AGENT);
+    const first = await answer();
+    first.channel('pointer').respond = false;
+    sign.heard('s1');
+    await vi.advanceTimersByTimeAsync(1);
+    online();
+    await vi.advanceTimersByTimeAsync(CHECK_MS - 1);
+    expect(channel.pcSessionId()).toBe('s1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(channel.pcSessionId()).toBeNull();
+    // Nothing of the image came since the change: it is not kept.
+    expect(sign.outlives('s1')).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(STALLED_FIRST_RETRY_MS - 1);
+    expect(connections).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(connections).toHaveLength(2);
+    expect(drops(await answer())).toMatchObject([{ e: 'stalled' }]);
+  });
+
+  it('is not put off by an image that still arrives, which stays', async () => {
+    const { channel, sign, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    first.channel('pointer').respond = false;
+    online();
+    await vi.advanceTimersByTimeAsync(CHECK_MS - 1);
+    sign.heard('s1');
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(channel.pcSessionId()).toBeNull();
+    expect(sign.outlives('s1')).toBe(true);
+  });
+
+  it('checks once for several events, `change` of the connection included', async () => {
+    const connection = new EventTarget();
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+    const { channel, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    const pointer = first.channel('pointer');
+    pointer.respond = false;
+    const pings = pointer.all('ping').length;
+    connection.dispatchEvent(new Event('change'));
+    online();
+    expect(pointer.all('ping')).toHaveLength(pings + 1);
+    await vi.advanceTimersByTimeAsync(CHECK_MS / 2);
+    online();
+    await vi.advanceTimersByTimeAsync(CHECK_MS / 2);
+    expect(channel.pcSessionId()).toBeNull();
+  });
+
+  it('without an event keeps the times of before', async () => {
+    const { channel, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    first.channel('pointer').respond = false;
+    await vi.advanceTimersByTimeAsync(STALL_MS);
+    expect(channel.pcSessionId()).toBe('s1');
+    await vi.advanceTimersByTimeAsync(STALL_CONFIRMATIONS * PING_MS);
+    expect(channel.pcSessionId()).toBeNull();
+  });
+
+  it('stops listening when the channel closes', async () => {
+    const connection = new EventTarget();
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+    const removed = [
+      vi.spyOn(window, 'removeEventListener'),
+      vi.spyOn(connection, 'removeEventListener'),
+    ];
+    const { channel, answer } = setup(NEW_AGENT);
+    const first = await answer();
+    channel.stop('pc');
+    expect(removed[0]).toHaveBeenCalledWith('online', expect.any(Function));
+    expect(removed[1]).toHaveBeenCalledWith('change', expect.any(Function));
+    const pings = first.channel('pointer').all('ping').length;
+    online();
+    connection.dispatchEvent(new Event('change'));
+    expect(first.channel('pointer').all('ping')).toHaveLength(pings);
   });
 });

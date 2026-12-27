@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CHECK_MS,
   CLOCK_RETRY_MS,
   CLOCK_TIMEOUT_MS,
   DirectClock,
@@ -252,6 +253,50 @@ describe('DirectClock', () => {
 
       expect(clock.stalled()).toBe(false);
       expect(clock.stalled()).toBe(true);
+    });
+  });
+
+  describe('check', () => {
+    function checking() {
+      const { clock, link, pings } = setup();
+      const silent = vi.fn();
+      clock.check(link, silent);
+      return { clock, link, pings, silent };
+    }
+
+    it('pings at once and reports a silence of CHECK_MS, once', () => {
+      const { pings, silent } = checking();
+      expect(pings()).toHaveLength(1);
+
+      vi.advanceTimersByTime(CHECK_MS - 1);
+      expect(silent).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(silent).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+      ['a pong', (clock: DirectClock) => clock.answered(1)],
+      ['anything else on the channel', (clock: DirectClock) => clock.alive()],
+      ['the end of the channel', (clock: DirectClock) => clock.stop()],
+    ])('is over with %s', (_, end) => {
+      const { clock, silent } = checking();
+      vi.advanceTimersByTime(CHECK_MS - 1);
+      end(clock);
+      vi.advanceTimersByTime(CHECK_MS);
+      expect(silent).not.toHaveBeenCalled();
+    });
+
+    it('is one while it waits, and another one can follow it', () => {
+      const { clock, link, pings, silent } = checking();
+      vi.advanceTimersByTime(CHECK_MS / 2);
+      clock.check(link, silent);
+      expect(pings()).toHaveLength(1);
+      vi.advanceTimersByTime(CHECK_MS / 2);
+      expect(silent).toHaveBeenCalledTimes(1);
+
+      clock.check(link, silent);
+      expect(pings()).toHaveLength(2);
     });
   });
 
