@@ -39,6 +39,7 @@ from uniover_agent.core.tv.livre_photo import (
 )
 from uniover_agent.core.tv.livre_protection import TCL_TV_PACKAGE, is_protected_for_disable
 from uniover_agent.core.tv.livre_state_file import LivreStateFile
+from uniover_agent.core.tv.livre_tcl import ensure_tcl_tv_package
 from uniover_agent.core.tv.livre_types import LivreApp, LivreError, LivreState
 from uniover_agent.core.tv.presence import SleepScreenObserver
 from uniover_agent.ports import AdbError, AdbNotReady, Clock
@@ -71,15 +72,6 @@ MAX_SLEEP_MINUTES: Final = 720
 OLD_LAUNCHER_LEVEL: Final = 1
 AUDIT_LIMIT: Final = 50
 STARTUP_WAIT_SECONDS: Final = 1.5
-_TCL_BRAND: Final = "tcl"
-_TCL_MISSING_NOTICE: Final = (
-    "O app de TV ao vivo da TCL estava removido e a TV não desligava pelo controle. "
-    "Restaurei o pacote com.tcl.tv; não o remova de novo."
-)
-_TCL_FAILED_NOTICE: Final = (
-    "O app de TV ao vivo da TCL (com.tcl.tv) está removido e não consegui restaurá-lo: "
-    "a TV pode não desligar pelo controle."
-)
 
 _COMPONENT: Final = re.compile(
     r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/\.?[A-Za-z0-9_.$]+"
@@ -464,7 +456,10 @@ class TvLivre:
         if not was_home and not await self._is_installed():
             await self._capture_original()
         # Antes de instalar: é melhor esforço e o aviso não pode se perder se a instalação falhar.
-        await self._ensure_tcl_tv_package()
+        tcl_notice = await ensure_tcl_tv_package(self._adb)
+        if tcl_notice is not None:
+            self._notice = tcl_notice.text
+            self._notice_is_failure |= tcl_notice.is_failure
         apk = await self._apk.fetch()
         # O que se baixou é a publicação de agora: o estado que sai a seguir a lê de novo.
         self._published = None
@@ -483,37 +478,6 @@ class TvLivre:
             # soltou o papel na troca do app, refaz a escolha, e nunca deixa a TV de fábrica.
             if not await self._set_home_activity(HOME_COMPONENT):
                 _log.warning("TV Livre: a atualização perdeu a tela inicial e não a recuperei")
-
-    async def _is_tcl(self) -> bool:
-        """Fabricante ou marca TCL (qual dos dois diz TCL varia por modelo)."""
-        for prop in ("ro.product.manufacturer", "ro.product.brand"):
-            result = await self._adb.shell(f"getprop {prop}")
-            if result.ok and _TCL_BRAND in result.text.lower():
-                return True
-        return False
-
-    async def _ensure_tcl_tv_package(self) -> None:
-        """Na TV TCL, devolve o `com.tcl.tv` se ele foi removido; é melhor esforço e nunca falha.
-
-        A instalação do TV Livre já terminou: um problema aqui só vira aviso para o dono.
-        """
-        try:
-            if not await self._is_tcl():
-                return
-            listed = await self._adb.shell(f"pm list packages --user 0 {TCL_TV_PACKAGE}")
-            lines = {line.strip() for line in listed.text.splitlines()}
-            if listed.ok and f"package:{TCL_TV_PACKAGE}" in lines:
-                return
-            _log.warning("TV Livre: %s ausente na TV TCL; restaurando", TCL_TV_PACKAGE)
-            restored = await self._adb.shell(f"cmd package install-existing {TCL_TV_PACKAGE}")
-            if restored.ok and "installed for user" in restored.text:
-                self._notice = _TCL_MISSING_NOTICE
-                return
-            _log.warning("TV Livre: não consegui restaurar %s", TCL_TV_PACKAGE)
-        except AdbError, OSError:
-            _log.warning("TV Livre: falha ao conferir %s", TCL_TV_PACKAGE, exc_info=True)
-        self._notice = _TCL_FAILED_NOTICE
-        self._notice_is_failure = True
 
     async def _install_for_sleep(self) -> None:
         """`_install` com a mesma vigia do controle que a ação "Instalar" arma em `run`."""
