@@ -45,32 +45,21 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
     {
         private readonly List<(string Route, int Ceiling, IReadOnlyList<string> Commands)> _all = [];
 
-        /// <summary>
-        /// Mede a rota já aquecida (os caches curtos do processo cheios). São três medidas e vale a menor: um serviço de fundo
-        /// que consulte o banco no mesmo instante só pode somar comandos.
-        /// </summary>
-        public async Task AddAsync(string route, int ceiling, Func<Task<HttpResponseMessage>> send, Func<Task>? before = null)
+        /// <summary>Mede a rota já aquecida: a primeira chamada, descartada, enche os caches curtos do processo.</summary>
+        public async Task AddAsync(string route, int ceiling, Func<Task<HttpResponseMessage>> send, Action? before = null)
         {
-            IReadOnlyList<string>? least = null;
-            for (var i = 0; i < 4; i++)
+            async Task<IReadOnlyList<string>> MeasureAsync()
             {
-                if (before is not null)
-                {
-                    await before();
-                }
-
-                var commands = await counter.DuringAsync(async () =>
+                before?.Invoke();
+                return await counter.DuringAsync(async () =>
                 {
                     using var response = await send();
                     response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.NoContent], route);
                 });
-                if (i > 0 && (least is null || commands.Count < least.Count))
-                {
-                    least = commands;
-                }
             }
 
-            _all.Add((route, ceiling, least!));
+            await MeasureAsync();
+            _all.Add((route, ceiling, await MeasureAsync()));
         }
 
         public void Check()
@@ -91,15 +80,11 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
         var guest = await app.NewGuestAsync("Alice", permissions: null, ipSuffix: 41);
         var grants = app.Services.GetRequiredService<AccessGrantsService>();
 
-        // Never through the cache, and the least of three: a background service that reads at the same instant only adds commands.
-        var least = int.MaxValue;
-        for (var i = 0; i < 3; i++)
-        {
-            grants.Invalidate(guest.UserId);
-            least = Math.Min(least, (await counter.DuringAsync(() => grants.GetAsync(guest.UserId, Ct))).Count);
-        }
+        // Never through the cache.
+        grants.Invalidate(guest.UserId);
+        var commands = await counter.DuringAsync(() => grants.GetAsync(guest.UserId, Ct));
 
-        least.Should().Be(1);
+        Assert.True(commands.Count == 1, $"{commands.Count} comandos em vez de 1 [{string.Join(" | ", commands)}]");
     }
 
     [Theory]
@@ -134,12 +119,7 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
             "GET " + IdentityUrl + "/me (convidado, permissões fora do cache)",
             2,
             () => app.SendAsync(HttpMethod.Get, IdentityUrl + "/me", bearer: guest.Login.AccessToken),
-            async () =>
-            {
-                // Andar o relógio acorda serviços de fundo que leem o banco: a pausa os deixa terminar antes da medida.
-                app.Time!.Advance(PastTheCache);
-                await Task.Delay(300, Ct);
-            });
+            () => app.Time!.Advance(PastTheCache));
 
         // O relógio andou: a primeira chamada de cada rota (descartada) enche de novo os caches do dono.
         await Read(IdentityUrl + "/me/preferences", 1);
