@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import installation, power_record
 
 from .test_uninstall_windows import POWERSHELL, REMOVALS, TOOLS, Pc
 
@@ -320,6 +320,7 @@ def test_the_agent_saves_the_timeouts_it_changes_in_the_fixed_folder(
         return subprocess.CompletedProcess(args, 0, out, b"")
 
     monkeypatch.setattr(installation, "run_hidden", powercfg)
+    monkeypatch.setattr(power_record, "run_hidden", powercfg)
 
     installation._apply_power_settings(root, anchor)
 

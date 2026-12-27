@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import installation, power_record
 from uniover_agent.adapters.installation import launcher_task_script, migrate_layout
 
 from .launcher_isolation import isolated_launcher
@@ -73,6 +73,7 @@ def installed_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def forbid_real_system(monkeypatch: pytest.MonkeyPatch, system: FakeSystem) -> None:
     monkeypatch.setattr(installation, "run_hidden", system)
+    monkeypatch.setattr(power_record, "run_hidden", system)
     monkeypatch.setattr(
         installation,
         "popen_hidden",
