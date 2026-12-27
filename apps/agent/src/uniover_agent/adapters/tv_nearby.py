@@ -61,8 +61,9 @@ class SharedSearch:
     def __init__(self) -> None:
         self._sweep: asyncio.Task[list[DiscoveredTv]] | None = None
         self._waiting = 0
-        # Ids that named more than one TV in the last list the app got: choosing one is a guess.
-        self.ambiguous: frozenset[str] = frozenset()
+        # The address of each TV in the last list the app got, by opaque id. An id that named more
+        # than one TV is left out: choosing it is a guess.
+        self.shown: dict[str, str] = {}
 
     async def __call__(self) -> list[DiscoveredTv]:
         sweep = self._sweep
@@ -162,7 +163,8 @@ async def _search(
     search: SharedSearch,
 ) -> list[FoundTv]:
     tvs = await search()
-    search.ambiguous = ambiguous_ids(tvs)
+    unclear = ambiguous_ids(tvs)
+    search.shown = {tv_id: tv.host for tv in tvs if (tv_id := opaque_id(tv)) not in unclear}
     # A TV declares its name as free text: one that cannot be encoded would lose the whole list.
     found = [
         FoundTv(
@@ -229,16 +231,17 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
     config: Path,
     restart: Callable[[], None],
     *,
+    search: SharedSearch,
     pending: PendingSwitch | None = None,
     networks: Callable[[], list[tuple[str, int]]] = scan_targets,
-    search: SharedSearch | None = None,
 ) -> TvSelector:
     """`tv.select.v1`: searches again, points this PC at the TV with that opaque id and restarts.
 
+    `search` is the one of the finder: a TV is taken only at the address its last list had when the
+    choice arrived. One that moved, or was not in it, needs a new search.
     Each TV keeps its own `tv_name`, so its pairing folder and Samsung token never overwrite those
     of the TV driven before. Selections run one at a time, in the order they arrived.
     """
-    sweep = search or SharedSearch()
     switch = pending or PendingSwitch()
     turn = asyncio.Lock()
 
@@ -252,12 +255,14 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
         )
 
     async def select(tv_id: str) -> SelectOutcome:
+        # Read before waiting: a search that ends meanwhile is not the list the choice was made on.
+        shown_at = search.shown.get(tv_id)
         async with turn:
-            return await switch_to(tv_id)
+            return await switch_to(tv_id, shown_at)
 
-    async def switch_to(tv_id: str) -> SelectOutcome:
-        tvs = await sweep()
-        if tv_id in sweep.ambiguous | ambiguous_ids(tvs):
+    async def switch_to(tv_id: str, shown_at: str | None) -> SelectOutcome:
+        tvs = await search()
+        if tv_id in ambiguous_ids(tvs):
             _log.warning("troca de TV pedida pelo app: mais de uma TV com o mesmo identificador")
             return "not_found"
         chosen = next((tv for tv in tvs if opaque_id(tv) == tv_id), None)
@@ -266,6 +271,9 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
             return "not_found"
         if driven(chosen):
             return "current"
+        if chosen.host != shown_at:
+            _log.warning("troca de TV pedida pelo app: a TV não está no endereço da última procura")
+            return "not_found"
         # Read again: the PC may have changed networks while the search ran.
         if not on_searched_network(chosen.host, networks()):
             _log.info("troca de TV pedida pelo app: a TV não está numa rede deste PC")
