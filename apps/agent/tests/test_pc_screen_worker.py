@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from uniover_agent.adapters import pc_screen_worker
+from uniover_agent.adapters import pc_screen_worker, pc_screen_worker_pipe
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
 from uniover_agent.adapters.pc_screen_presence import STOP_OWNER
@@ -875,10 +875,10 @@ async def test_pipe_ignores_bytes_after_the_offer_until_eof(
         return chunk
 
     monkeypatch.setattr(
-        pc_screen_worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
+        pc_screen_worker_pipe, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
     )
-    monkeypatch.setattr(pc_screen_worker, "os", SimpleNamespace(read=read))
-    pc_screen_worker._read_pipe(loop, offer, closed)
+    monkeypatch.setattr(pc_screen_worker_pipe, "os", SimpleNamespace(read=read))
+    pc_screen_worker_pipe._read_pipe(loop, offer, closed)
 
     assert await offer == b'{"sdp":"oferta"}'
     assert reads[-2:] == [b"mais bytes", b""]
@@ -1014,17 +1014,17 @@ async def test_a_deeply_nested_unlock_line_is_refused_and_the_pipe_stays_open(
     valid = b'{"k":"unlock.codes","id":2}'
     reads = iter([b"{}\n", nested + b"\n" + valid + b"\n", b""])
     monkeypatch.setattr(
-        pc_screen_worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
+        pc_screen_worker_pipe, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
     )
-    monkeypatch.setattr(pc_screen_worker, "os", SimpleNamespace(read=lambda *_: next(reads)))
+    monkeypatch.setattr(pc_screen_worker_pipe, "os", SimpleNamespace(read=lambda *_: next(reads)))
     replies: list[dict[str, Any]] = []
     caplog.set_level("DEBUG")
 
-    pc_screen_worker._read_pipe(
+    pc_screen_worker_pipe._read_pipe(
         loop,
         offer,
         asyncio.Event(),
-        lambda line: pc_screen_worker.answer_unlock(line, replies.append, lambda: None),
+        lambda line: pc_screen_worker_pipe.answer_unlock(line, replies.append, lambda: None),
     )
 
     assert replies == [{"k": "unlock.codes", "id": 2, "values": []}]

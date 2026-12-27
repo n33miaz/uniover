@@ -7,8 +7,6 @@ import hmac
 import json
 import logging
 import ntpath
-import os
-import sys
 from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import AbstractAsyncContextManager
@@ -61,9 +59,14 @@ from uniover_agent.adapters.pc_screen_probes import (
     read_cursor,
     read_state,
 )
+from uniover_agent.adapters.pc_screen_worker_pipe import (
+    MAX_OFFER_BYTES,
+    _post,
+    _read_pipe,
+    answer_unlock,
+)
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
-from uniover_agent.core.pc.unlock_exchange import UNLOCK_CODES, UNLOCK_KINDS
 
 __all__ = [
     "CHUNK_BYTES",
@@ -99,7 +102,6 @@ FRAME_TIMEOUT = 10
 # Quanto a sessão espera o próximo pedido de quadro: acima dos 30 s em que a página escondida ainda
 # conta com ela.
 REQUEST_IDLE_TIMEOUT = 40
-MAX_OFFER_BYTES = 128 * 1024
 MAX_MESSAGE_CHARS = 4096
 MAX_INVALID = 30
 MONITOR_RECHECK_FRAMES = 30
@@ -112,8 +114,6 @@ CLOSING_STATES = frozenset({STATE_LOCKED, STATE_STOPPED})
 # Identificador SCTP (RFC 8831) das mensagens binárias: neste canal, só os pedaços de quadro.
 BINARY_PROTOCOL = 53
 
-
-MAX_COMMAND_BYTES = 4096
 
 type Area = tuple[int, int, int, int]
 
@@ -704,75 +704,6 @@ def _failure(code: str, exc: Exception) -> dict[str, str]:
         data["file"] = ntpath.basename(frame.tb_frame.f_code.co_filename)
         data["line"] = str(frame.tb_lineno)
     return data
-
-
-def answer_unlock(
-    line: bytes,
-    reply: Callable[[dict[str, Any]], None],
-    client: Callable[[], Any] | None = None,
-) -> None:
-    """Um pedido do processo do agente sobre a liberação da tela de bloqueio: os códigos das
-    conexões deste processo, ou as provas deles. Nada daqui vai para o registro."""
-    from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
-
-    values: list[Any] = []
-    try:
-        data = json.loads(line)
-        kind = data["k"]
-        if kind not in UNLOCK_KINDS:
-            return
-        broker = (client or secure_desktop_client.shared_client)()
-        if broker is not None and kind == UNLOCK_CODES:
-            values = broker.unlock_codes(frames=True)
-        elif broker is not None:
-            values = broker.unlock_present(data["proofs"])
-    except ValueError, TypeError, KeyError, RecursionError:
-        return
-    reply({"k": kind, "id": data.get("id"), "values": values})
-
-
-def _read_pipe(
-    loop: asyncio.AbstractEventLoop,
-    offer: asyncio.Future[bytes],
-    closed: asyncio.Event,
-    command: Callable[[bytes], None] = lambda _line: None,
-) -> None:
-    # Leitura crua em thread daemon evita esperar pelo pai no encerramento do loop.
-    buffer = bytearray()
-    try:
-        while len(buffer) <= MAX_OFFER_BYTES:
-            chunk = os.read(sys.stdin.fileno(), 4096)
-            if not chunk:
-                break
-            buffer.extend(chunk)
-            newline = buffer.find(b"\n")
-            if 0 <= newline <= MAX_OFFER_BYTES:
-                loop.call_soon_threadsafe(offer.set_result, bytes(buffer[:newline]))
-                # Depois da oferta vêm só os pedidos de liberação, um por linha; o EOF do pai
-                # encerra a sessão.
-                del buffer[: newline + 1]
-                while chunk:
-                    *lines, rest = buffer.split(b"\n")
-                    buffer = rest if len(rest) <= MAX_COMMAND_BYTES else bytearray()
-                    for line in lines:
-                        command(bytes(line))
-                    chunk = os.read(sys.stdin.fileno(), 4096)
-                    buffer.extend(chunk)
-                break
-    except OSError:
-        pass
-    finally:
-        if not loop.is_closed():
-            loop.call_soon_threadsafe(closed.set)
-
-
-def _post(
-    loop: asyncio.AbstractEventLoop,
-    reply: Callable[[dict[str, Any]], None],
-    data: dict[str, Any],
-) -> None:
-    with contextlib.suppress(RuntimeError):  # o laço já fechou: ninguém espera a resposta
-        loop.call_soon_threadsafe(reply, data)
 
 
 async def _run_worker(reply: Callable[[dict[str, Any]], None]) -> None:

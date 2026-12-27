@@ -11,7 +11,7 @@ from uuid import uuid7
 import pytest
 
 from tests.test_unlock_client import Helper, _prove
-from uniover_agent.adapters import pc_screen_worker
+from uniover_agent.adapters import pc_screen_worker_pipe
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.adapters.secure_desktop_client import OwnConnection
 from uniover_agent.adapters.system_clock import SystemClock
@@ -209,7 +209,9 @@ class Stdin:
         self.process, self.client = process, helper.client()
 
     def write(self, data: bytes) -> None:
-        pc_screen_worker.answer_unlock(data.rstrip(b"\n"), self.process.reply, lambda: self.client)
+        pc_screen_worker_pipe.answer_unlock(
+            data.rstrip(b"\n"), self.process.reply, lambda: self.client
+        )
 
     async def drain(self) -> None:
         return None
@@ -293,11 +295,11 @@ async def test_the_worker_hands_over_whole_lines_after_the_offer(
     closed = asyncio.Event()
     chunks = iter([*reads, b""])
     monkeypatch.setattr(
-        pc_screen_worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
+        pc_screen_worker_pipe, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
     )
-    monkeypatch.setattr(pc_screen_worker, "os", SimpleNamespace(read=lambda *_: next(chunks)))
+    monkeypatch.setattr(pc_screen_worker_pipe, "os", SimpleNamespace(read=lambda *_: next(chunks)))
     lines: list[bytes] = []
-    pc_screen_worker._read_pipe(loop, offer, closed, lines.append)
+    pc_screen_worker_pipe._read_pipe(loop, offer, closed, lines.append)
     assert await offer == b'{"sdp":1}'
     assert lines == [b"{one}", b"{two}"]
 
@@ -305,9 +307,9 @@ async def test_the_worker_hands_over_whole_lines_after_the_offer(
 def test_the_worker_answers_anything_it_does_not_understand_with_nothing() -> None:
     replies: list[dict[str, Any]] = []
     for line in (b"{", b"[]", b'{"k":"other"}'):
-        pc_screen_worker.answer_unlock(line, replies.append, lambda: None)
+        pc_screen_worker_pipe.answer_unlock(line, replies.append, lambda: None)
     assert replies == []
-    pc_screen_worker.answer_unlock(
+    pc_screen_worker_pipe.answer_unlock(
         b'{"k":"unlock.present","id":4,"proofs":["zz"]}', replies.append, Helper().client
     )
     assert replies == [{"k": "unlock.present", "id": 4, "values": [False]}]

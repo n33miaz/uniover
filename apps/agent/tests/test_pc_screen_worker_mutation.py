@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from uniover_agent.adapters import pc_screen_worker as worker
+from uniover_agent.adapters import pc_screen_worker_pipe
 from uniover_agent.adapters.pc_screen_worker import (
     FRAME_MAGIC,
     FRAME_VERSION,
@@ -150,9 +150,11 @@ async def pipe(
             raise item
         return item
 
-    monkeypatch.setattr(worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 7)))
-    monkeypatch.setattr(worker, "os", SimpleNamespace(read=read))
-    worker._read_pipe(loop, offer, closed)
+    monkeypatch.setattr(
+        pc_screen_worker_pipe, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 7))
+    )
+    monkeypatch.setattr(pc_screen_worker_pipe, "os", SimpleNamespace(read=read))
+    pc_screen_worker_pipe._read_pipe(loop, offer, closed)
     await asyncio.sleep(0)
     return offer, closed, calls
 
