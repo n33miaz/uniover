@@ -9,6 +9,9 @@ const ready = (screen) => `[data-screen-ready="${screen}"]`;
 /** Shown while the training data arrives and for 3 s after it. */
 const SYNC_RING = 'app-training-sync-ring button';
 
+/** Shown for 3.5 s after a video is saved: longer than the time between two readings. */
+const SAVED_NOTICE = '.ui-notice[role=status]';
+
 async function feedTv(page, { samples, timeoutMs }) {
   await samples.sendTvState(page, timeoutMs);
 }
@@ -46,7 +49,7 @@ export const SCREENS = {
   },
   'shopping-list': { path: '/compras/lista', shows: 'li.item' },
   'shopping-market': { path: '/compras/mercado', shows: '.totals' },
-  videos: { path: '/videos', shows: '.item-card', open: saveVideo },
+  videos: { path: '/videos', shows: '.item-card', open: saveVideo, gone: SAVED_NOTICE },
   pc: { path: '/pc/', shows: ready('pc') },
   settings: { path: '/ajustes', shows: ready('settings') },
   'settings-profile': { path: '/ajustes/perfil', shows: 'app-profile-page' },
