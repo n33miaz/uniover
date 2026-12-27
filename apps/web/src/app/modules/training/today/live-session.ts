@@ -22,7 +22,6 @@ import { WakeLockService } from '../data/session-live/wake-lock.service';
 import type { LocalSet } from '../data/sessions/session';
 import { summarizeLastSets } from '../exercises/last-set';
 import { illustrationFor, illustrationUrl } from '../illustrations/illustration-map';
-import { formatKg } from '../shell/format';
 import { TrainingHeaderActions } from '../shell/training-header-actions';
 import { TrainingGlyph } from '../shell/training-glyph';
 import { ExerciseIllustration } from '../illustrations/exercise-illustration';
@@ -31,6 +30,14 @@ import { FocusHint, type Tip } from './focus-hint';
 import { HowToSheet } from './how-to-sheet';
 import { LiveRecordBanner } from './live-record-banner';
 import { LiveStore } from './live-store';
+import {
+  type DoneRow,
+  doneSetRows,
+  focusTags,
+  planPositionText,
+  recordBannerLines,
+  setTitleText,
+} from './live-text';
 import { registerOpenSessionWork } from './open-session-work';
 import { PlanSheet } from './plan-sheet';
 import { RestCard } from './rest-card';
@@ -44,23 +51,11 @@ import { LiveSessionSkeleton } from './workout-skeletons';
 import {
   awaitingSetsText,
   repsRangeText,
-  setText,
   suggestionReasonText,
   suggestionText,
 } from './today-text';
 
 type Sheet = 'menu' | 'plan' | 'swap' | 'add' | 'steps' | 'edit' | null;
-
-/** Uma série já feita, pronta para a lista (texto, esforço, marca de recorde). */
-interface DoneRow {
-  readonly set: LocalSet;
-  readonly number: number;
-  readonly text: string;
-  readonly detail: string;
-  readonly record: boolean;
-}
-
-const round1 = (value: number) => Math.round(value * 10) / 10;
 
 /**
  * O treino ao vivo, na tela do celular de quem está em pé na academia: o exercício em foco, o descanso, a série atual
@@ -129,18 +124,7 @@ export class LiveSession {
 
   protected readonly heading = this.live.workoutName;
 
-  /** "Série 2 de 3", "Série extra" ou "Série 3" (exercício fora da rotina, sem meta). */
-  protected readonly setTitle = computed(() => {
-    const focus = this.focus();
-    if (focus === null) return '';
-    const set = focus.setNumber;
-    if (focus.extra && focus.targetSets !== null) {
-      return $localize`:@@training.live.set-extra:Série extra`;
-    }
-    if (focus.targetSets === null) return $localize`:@@training.live.set-n:Série ${set}:set:`;
-    const planned = focus.targetSets;
-    return $localize`:@@training.live.set-of:Série ${set}:set: de ${planned}:planned:`;
-  });
+  protected readonly setTitle = computed(() => setTitleText(this.focus()));
 
   protected readonly repsRange = computed(() => {
     const focus = this.focus();
@@ -153,34 +137,13 @@ export class LiveSession {
     return art ? illustrationUrl(art.frames[0]) : null;
   });
 
-  /**
-   * Só o que foge do normal aparece junto ao nome (trocado, supersérie, extra): músculo e equipamento estão no detalhe do
-   * exercício, e a tela acesa tem o próprio interruptor no topo.
-   */
-  protected readonly tags = computed(() => {
-    const focus = this.focus();
-    if (focus === null) return [];
-    const list: string[] = [];
-    if (focus.swapped) list.push($localize`:@@training.live.swapped:trocado só hoje`);
-    if (focus.supersetGroup !== null) list.push($localize`:@@training.live.superset:supersérie`);
-    if (focus.position === null && this.live.routine() !== undefined) {
-      list.push($localize`:@@training.live.extra:extra`);
-    }
-    return list;
-  });
+  protected readonly tags = computed(() =>
+    focusTags(this.focus(), this.live.routine() !== undefined),
+  );
 
-  /** "2 de 3 exercícios": a posição do exercício em foco na lista do treino; vazio quando ele não está nela. */
-  protected readonly positionText = computed(() => {
-    const focus = this.focus();
-    const entries = this.live.plan().entries;
-    if (focus === null) return '';
-    const index = entries.findIndex((entry) => entry.key === focus.key);
-    if (index < 0) return '';
-    const total = entries.length;
-    if (total === 1) return $localize`:@@training.live.position-one:1 exercício`;
-    const place = index + 1;
-    return $localize`:@@training.live.position:${place}:place: de ${total}:total: exercícios`;
-  });
+  protected readonly positionText = computed(() =>
+    planPositionText(this.focus(), this.live.plan().entries),
+  );
 
   /** A sugestão do dia e a última vez, em texto; vazio quando o exercício nunca foi feito. */
   protected readonly lastText = computed(() => {
@@ -215,26 +178,7 @@ export class LiveSession {
   protected readonly doneRows = computed<DoneRow[]>(() => {
     const exercise = this.exercise();
     if (exercise === undefined) return [];
-    const flags = this.live.recordFlags();
-    let worked = 0;
-    return this.live.focusSets().map((set) => {
-      const isWork = set.setType !== 'warmup';
-      if (isWork) worked++;
-      const parts: string[] = [];
-      if (!isWork) parts.push($localize`:@@training.live.warmup-tag:aquecimento`);
-      if (set.rpe !== null) {
-        const rpe = set.rpe;
-        parts.push($localize`:@@training.live.rpe-tag:esforço ${rpe}:rpe:`);
-      }
-      if (set.note !== '') parts.push(set.note);
-      return {
-        set,
-        number: isWork ? worked : 0,
-        text: setText(set, exercise.recordType),
-        detail: parts.join(' · '),
-        record: flags.has(set.id),
-      };
-    });
+    return doneSetRows(this.live.focusSets(), this.live.recordFlags(), exercise.recordType);
   });
 
   /** Muda quando o cartão recomeça (outro exercício ou outra série): é a chave que recria o esforço e a anotação. */
@@ -256,26 +200,7 @@ export class LiveSession {
       .filter((id) => id !== keep);
   });
 
-  protected readonly bannerLines = computed(() => {
-    const banner = this.live.banner();
-    if (banner === null) return [];
-    const lines: string[] = [];
-    if (banner.maxWeight !== null) {
-      const now = formatKg(banner.maxWeight.weightKg);
-      const before = formatKg(banner.maxWeight.previousKg);
-      lines.push(
-        $localize`:@@training.live.record-max:carga máxima ${now}:now: (antes ${before}:before:)`,
-      );
-    }
-    if (banner.oneRepMax !== null) {
-      const now = formatKg(round1(banner.oneRepMax.valueKg));
-      const before = formatKg(round1(banner.oneRepMax.previousKg));
-      lines.push(
-        $localize`:@@training.live.record-1rm:1RM estimado ${now}:now: (antes ${before}:before:)`,
-      );
-    }
-    return lines;
-  });
+  protected readonly bannerLines = computed(() => recordBannerLines(this.live.banner()));
 
   /** O recorde em texto corrido, uma marca por linha: no descanso ele aparece no cartão, e o aviso próprio sai (uma vez só na tela). */
   protected readonly recordText = computed(() => {
