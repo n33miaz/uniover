@@ -12,6 +12,7 @@ import {
 import { STYLES_READY_EVENT, adoptBootStyles } from './boot-styles';
 import { BootVariant, openingVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
+import { TrainingRouteSkeleton } from './training-route-skeleton';
 import {
   BOOT_LEAVE_MS,
   BOOT_SKELETON_ID,
@@ -40,6 +41,7 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
  */
 @Component({
   selector: 'app-update-skeleton',
+  imports: [TrainingRouteSkeleton],
   template: `
     @if (visible()) {
       <div
@@ -288,141 +290,7 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                   <span class="bone ui-skeleton bs-map-placeholder"></span>
                 </div>
               </div>
-              <div class="bs-body bs-route-content">
-                <div class="bs-route-head">
-                  <span class="bone ui-skeleton bs-line bs-big bs-w60"></span
-                  ><span class="bone ui-skeleton bs-chip"></span>
-                </div>
-                <div class="bs-route-hero">
-                  <span class="bone ui-skeleton bs-line bs-w40"></span
-                  ><span class="bone ui-skeleton bs-line bs-big bs-w80"></span
-                  ><span class="bone ui-skeleton bs-route-art"></span>
-                </div>
-                <div class="bs-route-strip">
-                  <span class="bone ui-skeleton bs-segment"></span
-                  ><span class="bone ui-skeleton bs-segment"></span
-                  ><span class="bone ui-skeleton bs-segment"></span>
-                </div>
-                <div class="bs-route-panel">
-                  <span class="bone ui-skeleton bs-line bs-w60"></span
-                  ><span class="bone ui-skeleton bs-input"></span
-                  ><span class="bone ui-skeleton bs-input"></span
-                  ><span class="bone ui-skeleton bs-cta"></span>
-                </div>
-                <div class="bs-route-grid">
-                  <span class="bone ui-skeleton bs-route-card"></span
-                  ><span class="bone ui-skeleton bs-route-card"></span
-                  ><span class="bone ui-skeleton bs-route-card"></span
-                  ><span class="bone ui-skeleton bs-route-card"></span>
-                </div>
-                <div class="bs-route-list">
-                  <span class="bs-route-row"
-                    ><span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                  ><span class="bs-route-row"
-                    ><span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                  ><span class="bs-route-row"
-                    ><span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                  ><span class="bs-route-row"
-                    ><span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span
-                  ></span>
-                </div>
-                <div class="bs-route-about">
-                  <span class="bone ui-skeleton bs-section-label"></span>
-                  <div class="bs-pane">
-                    <div class="bs-pane-row">
-                      <span class="bone ui-skeleton bs-line bs-w40"></span
-                      ><span class="bone ui-skeleton bs-line bs-w20"></span>
-                    </div>
-                    <div class="bs-pane-row">
-                      <span class="bone ui-skeleton bs-line bs-w40"></span
-                      ><span class="bone ui-skeleton bs-line bs-w20"></span>
-                    </div>
-                  </div>
-                  <span class="bone ui-skeleton bs-section-label bs-w60"></span>
-                  <div class="bs-pane bs-pane-link">
-                    <span class="bone ui-skeleton bs-icon"></span
-                    ><span class="bone ui-skeleton bs-line bs-w30"></span>
-                  </div>
-                </div>
-                <div class="bs-route-scrim"></div>
-                <div class="bs-route-sheet">
-                  <span class="bone ui-skeleton bs-line bs-big bs-w40 bs-sheet-title"></span>
-                  <span class="bs-sheet-text"
-                    ><span class="bone ui-skeleton bs-line bs-w80"></span
-                    ><span class="bone ui-skeleton bs-line bs-w60"></span
-                  ></span>
-                  <div class="bs-row">
-                    <span class="bs-lines"
-                      ><span class="bone ui-skeleton bs-line bs-w80"></span
-                      ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                    ><span class="bone ui-skeleton bs-chip"></span>
-                  </div>
-                  <div class="bs-row">
-                    <span class="bs-lines"
-                      ><span class="bone ui-skeleton bs-line bs-w80"></span
-                      ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                    ><span class="bone ui-skeleton bs-chip"></span>
-                  </div>
-                  <div class="bs-row">
-                    <span class="bs-lines"
-                      ><span class="bone ui-skeleton bs-line bs-w80"></span
-                      ><span class="bone ui-skeleton bs-line bs-w40"></span></span
-                    ><span class="bone ui-skeleton bs-chip"></span>
-                  </div>
-                  <span class="bone ui-skeleton bs-cta"></span>
-                </div>
-                <div class="bs-route-assess">
-                  <span class="bs-assess-head"
-                    ><span class="bone ui-skeleton bs-line bs-w30"></span
-                    ><span class="bone ui-skeleton bs-line bs-big bs-w60"></span
-                  ></span>
-                  <div class="bs-pane">
-                    <span class="bone ui-skeleton bs-line bs-w40"></span>
-                    <span class="bone ui-skeleton bs-line bs-w80"></span>
-                    <span class="bone ui-skeleton bs-line bs-w60"></span>
-                  </div>
-                  <div class="bs-pane-actions">
-                    <span class="bone ui-skeleton bs-cta"></span
-                    ><span class="bone ui-skeleton bs-cta"></span>
-                  </div>
-                  <div class="bs-pane bs-pane-history">
-                    <span class="bone ui-skeleton bs-line bs-big bs-w60"></span>
-                    <span class="bone ui-skeleton bs-line bs-w80"></span>
-                    <span class="bone ui-skeleton bs-line bs-w40"></span>
-                  </div>
-                </div>
-                <div class="bs-route-routines">
-                  <div class="bs-segments bs-exercises-switch">
-                    <span class="bone ui-skeleton bs-segment"></span
-                    ><span class="bone ui-skeleton bs-segment"></span>
-                  </div>
-                  <div class="bs-pane">
-                    <span class="bone ui-skeleton bs-line bs-w20"></span>
-                    <div class="bs-pane-row">
-                      <span class="bone ui-skeleton bs-icon"></span
-                      ><span class="bs-lines"
-                        ><span class="bone ui-skeleton bs-line bs-w60"></span
-                        ><span class="bone ui-skeleton bs-line bs-w80"></span
-                      ></span>
-                    </div>
-                    <span class="bone ui-skeleton bs-input"></span>
-                  </div>
-                  <div class="bs-routines-more">
-                    <span class="bone ui-skeleton bs-line bs-w40"></span>
-                  </div>
-                  <div class="bs-pane-actions">
-                    <span class="bone ui-skeleton bs-cta"></span
-                    ><span class="bone ui-skeleton bs-cta"></span>
-                  </div>
-                  <span class="bs-route-link"
-                    ><span class="bone ui-skeleton bs-line bs-w30"></span
-                  ></span>
-                </div>
-              </div>
+              <div class="bs-body bs-route-content" appTrainingRouteSkeleton></div>
               <div class="bs-tabs">
                 @for (tab of threeTabs; track tab) {
                   <span class="bone ui-skeleton bs-tab"></span>
