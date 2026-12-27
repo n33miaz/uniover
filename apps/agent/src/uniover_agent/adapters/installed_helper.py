@@ -20,6 +20,7 @@ HELPER_CODE: Final = (
     "uniover_agent/adapters/log_offload.py",
     "uniover_agent/adapters/pc_input_refusal.py",
     "uniover_agent/adapters/pc_inputs.py",
+    "uniover_agent/adapters/pc_native_inputs.py",
     "uniover_agent/adapters/pc_window_probes.py",
     "uniover_agent/adapters/pc_windows.py",
     "uniover_agent/adapters/presence_elevation.py",
