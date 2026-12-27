@@ -8,13 +8,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from uniover_agent.adapters.adb_authorization import AdbAuthorization, AdbKeys, resolve_tv_mac
-from uniover_agent.adapters.android_tools import aapt2_watch, adb_watch
-from uniover_agent.adapters.apk_tools import (
-    Aapt2Inspector,
-    FileIconCache,
-    TempApkScratch,
-    default_icons_dir,
-)
+from uniover_agent.adapters.android_tools import adb_watch
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.cleanup_day_file import CleanupDayFile
 from uniover_agent.adapters.installation import installation_base
@@ -100,6 +94,7 @@ from uniover_agent.composition.tv_controls import (
     volume_reader_when_push_is_silent,
     wake_known,
 )
+from uniover_agent.composition.tv_icons import compose_icons
 from uniover_agent.composition.tv_light_settings import compose_light_settings
 from uniover_agent.composition.tv_search import ask_line, attach_discovery, search_and_save
 from uniover_agent.composition.tv_setup import TvSetup, attach_leases, new_leases
@@ -120,12 +115,10 @@ from uniover_agent.core import (
     SAMSUNG_MAINTENANCE_CAPABILITY,
     SETTINGS_OPEN_CAPABILITY,
     TEXT_CAPABILITY,
-    AppIconPublisher,
     AppsAnnouncer,
     Command,
     CommandResult,
     EnvelopeFactory,
-    IconResolver,
     ResultStatus,
     SamsungMaintenance,
     SamsungMaintenanceScheduler,
@@ -1080,56 +1073,6 @@ def compose_watchdog(
     setup.watchdog = watchdog
     setup.background.append(watchdog.run)
     setup.after_hello.append(events.flush)
-
-
-def compose_icons(
-    setup: TvSetup,
-    settings: Settings,
-    adb: AdbTv,
-    clock: Clock,
-    is_paused: Callable[[], bool] = lambda: False,
-) -> AppIconPublisher | None:
-    """Liga os ícones dos apps (extraídos do APK na TV). Sem `aapt2` neste PC, segue sem ícones.
-
-    O publicador roda em tarefa de fundo: a lista sem ícones sai como sempre e os ícones chegam
-    depois, um APK por vez, sem passar pela trava dos comandos curtos do ADB.
-    """
-    watch = aapt2_watch(
-        settings.aapt_path, installation_base(), download=settings.android_tools_download
-    )
-    found = watch.refresh()
-    if found is None and not watch.can_provision:
-        _log.info("aapt2 não encontrado (UNIOVER_AAPT_PATH ou Android SDK): sem ícones dos apps")
-        return None
-    scratch = TempApkScratch()
-    scratch.purge()
-    cache = FileIconCache(Path(settings.icons_dir) if settings.icons_dir else default_icons_dir())
-    aapt: Path | Callable[[], Path | None] = found if found is not None else watch.path
-    resolver = IconResolver(adb, Aapt2Inspector(aapt), cache, scratch)
-    manager = setup.manager
-
-    def paused() -> bool:
-        # Sem `aapt2` (ainda baixando) os ícones esperam como no modo foco: nenhum APK é copiado
-        # da TV à toa; quando ele aparece, `resume` retoma o que ficou pela metade.
-        return is_paused() or (found is None and watch.path() is None)
-
-    publisher = AppIconPublisher(
-        resolver,
-        adb,
-        setup.transport,
-        setup.envelopes,
-        lambda: manager.snapshot().connection == "hot",
-        clock.sleep,
-        monotonic=clock.monotonic,
-        is_paused=paused,
-    )
-    manager.subscribe(publisher.on_state)
-    setup.background.append(publisher.run)
-    if found is None:
-        _log.info("aapt2 não encontrado: %s", watch.status_line())
-        watch.on_found(lambda _path: publisher.resume())
-        setup.background.append(watch.run)
-    return publisher
 
 
 async def _ask_tv_code() -> str:
