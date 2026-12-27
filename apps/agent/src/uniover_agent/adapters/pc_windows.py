@@ -40,11 +40,13 @@ from uniover_agent.adapters.pc_readings import (
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.core.pc.absolute import AbsoluteTarget, LayoutChanged, MonitorArea, locate
 from uniover_agent.core.pc.lid import (
+    LIDACTION_VALUES,
     LidAction,
     LidState,
     apply_lid_action,
     lid_query,
     parse_lid_state,
+    parse_lid_values,
 )
 from uniover_agent.ports.pc import (
     CAUSE_ELEVATED_WINDOW,
@@ -696,8 +698,8 @@ def _run_shutdown(arguments: list[str]) -> int:
     return run_hidden(["shutdown", *arguments], capture_output=True, timeout=10).returncode
 
 
-# O prazo de cada `powercfg`: um pedido roda até quatro (dois lados, reaplicar e reler), e a API
-# espera 10 segundos pela resposta inteira.
+# O prazo de cada `powercfg`: um pedido roda até cinco (ler antes, dois lados, reaplicar e reler), e
+# a API espera 10 segundos pela resposta inteira.
 POWERCFG_TIMEOUT_SECONDS: Final = 2.0
 
 
@@ -727,7 +729,9 @@ class WindowsPcLid:
         self,
         run: Callable[[Sequence[str]], tuple[int, str]] | None = None,
         capabilities: Callable[[], bytes] | None = None,
+        keep: Callable[[str, str, int, int], None] | None = None,
     ) -> None:
+        self._keep = keep
         self._run = run or _run_powercfg
         self._capabilities = capabilities or _power_capabilities
         self._powercfg = ntpath.join(
@@ -742,7 +746,21 @@ class WindowsPcLid:
         return parse_lid_state(output) if code == 0 else None
 
     def apply(self, ac: LidAction | None, dc: LidAction | None) -> list[str]:
-        return apply_lid_action(lambda argv: self._run(argv)[0], self._powercfg, ac, dc)
+        before = self._values() if self._keep else None
+        failed = apply_lid_action(lambda argv: self._run(argv)[0], self._powercfg, ac, dc)
+        if self._keep and before:
+            scheme, old_ac, old_dc = before
+            for side, old, action in (("ac", old_ac, ac), ("dc", old_dc, dc)):
+                if action is not None and f"/set{side}valueindex" not in failed:
+                    self._keep(scheme, side, old, LIDACTION_VALUES[action])
+        return failed
+
+    def _values(self) -> tuple[str, int, int] | None:
+        try:
+            code, output = self._run(lid_query(self._powercfg))
+        except OSError:
+            return None
+        return parse_lid_values(output) if code == 0 else None
 
 
 class PowerCountdown:

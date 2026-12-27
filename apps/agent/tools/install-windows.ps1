@@ -1552,6 +1552,13 @@ function Read-PowerRecord([string]$Anchor) {
         foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
             if ($adapter.Name -match '\A\{[0-9a-fA-F-]{36}\}\z' -and $adapter.Value -isnot [array] -and [string]$adapter.Value -match '\A[0-9]{0,9}\z') { $record.adapters[$adapter.Name] = $adapter.Value }
         }
+        # A tampa, guardada pelo agente quando o app pede a troca: "<plano>/ac" ou "<plano>/dc".
+        foreach ($lid in @($saved.lid.PSObject.Properties)) {
+            if ($lid.Name -match '\A[0-9a-fA-F-]{36}/(ac|dc)\z' -and [string]$lid.Value.before -match '\A[0-3]\z' -and [string]$lid.Value.set -match '\A[0-3]\z') {
+                if (-not $record.lid) { $record.lid = @{} }
+                $record.lid[$lid.Name] = @{ before = [int]$lid.Value.before; set = [int]$lid.Value.set }
+            }
+        }
     } catch { }
     return $record
 }
@@ -1571,9 +1578,9 @@ function Restore-PowerSettings([string]$Anchor, [bool]$AdaptersLeft) {
     $left = @()
     try {
         $record = Read-PowerRecord $Anchor
-        if ($record.Count -eq 1 -and $record.adapters.Count -eq 0) {
-            if ((Get-PowerNow 'standby-timeout-ac').seconds -ne 0) { return '' }
-            return 'O PC continua sem suspender na tomada: o ajuste de antes do UniOver nunca foi guardado. Para mudar, abra Sistema > Energia nos ajustes do Windows.'
+        if (-not $record['standby-timeout-ac'] -and -not $record['hibernate-timeout-ac'] -and $record.adapters.Count -eq 0) {
+            if ((Get-PowerNow 'standby-timeout-ac').seconds -eq 0) { $left += 'O PC continua sem suspender na tomada: o ajuste de antes do UniOver nunca foi guardado. Para mudar, abra Sistema > Energia nos ajustes do Windows.' }
+            if (-not $record.lid) { return $left -join ' ' }
         }
         foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
             $old = $record[$setting]
@@ -1585,6 +1592,21 @@ function Restore-PowerSettings([string]$Anchor, [bool]$AdaptersLeft) {
             if ($now) { try { & $PowerCfg /setacvalueindex $old.scheme SUB_SLEEP $name $old.seconds | Out-Null } catch { } }
             if ($LASTEXITCODE -ne 0) { $left = @('O tempo para o PC suspender na tomada ficou como o UniOver deixou. Para mudar, abra Sistema > Energia nos ajustes do Windows.') }
         }
+        $lidLeft = $false
+        foreach ($key in @($record.lid.Keys | Where-Object { $_ })) {
+            $scheme, $side = $key -split '/'
+            $global:LASTEXITCODE = 1
+            try {
+                $hex = [regex]::Matches([string](& $PowerCfg /qh $scheme SUB_BUTTONS LIDACTION | Out-String), '0x[0-9a-fA-F]{8}')
+                if ($hex.Count -ge 2) {
+                    $now = [Convert]::ToInt32($hex[$hex.Count - $(if ($side -eq 'ac') { 2 } else { 1 })].Value, 16)
+                    if ($now -ne $record.lid[$key].set) { continue }
+                    & $PowerCfg "/set$($side)valueindex" $scheme SUB_BUTTONS LIDACTION $record.lid[$key].before | Out-Null
+                }
+            } catch { $global:LASTEXITCODE = 1 }
+            if ($LASTEXITCODE -ne 0) { $lidLeft = $true }
+        }
+        if ($lidLeft) { $left += 'O que o PC faz ao fechar a tampa ficou como o UniOver deixou. Para mudar, abra Painel de Controle > Opcoes de Energia.' }
         try { & $PowerCfg /setactive SCHEME_CURRENT | Out-Null } catch { }
         if ($AdaptersLeft) { $left += 'A economia de energia da placa de rede continua desligada. Para ligar, abra o Gerenciador de Dispositivos, na aba Gerenciamento de Energia da placa.' }
         if ($left.Count -eq 0) { Remove-Item -LiteralPath (Join-Path $Anchor 'power-previous.json') -Force -ErrorAction SilentlyContinue }

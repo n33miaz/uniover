@@ -633,16 +633,43 @@ def _power_now(powercfg: str, setting: str) -> tuple[str, int] | None:
 
 def _save_power(anchor: Path, setting: str, scheme: str, seconds: int) -> None:
     """Guarda o valor de antes para o desinstalador devolver (o mesmo arquivo do instalador)."""
-    path = anchor / "power-previous.json"
+    record = _power_record(anchor)
+    record[setting] = {"scheme": scheme, "seconds": seconds}
+    _write_power_record(anchor, record)
+
+
+def save_lid_power(anchor: Path, scheme: str, side: str, before: int, new: int) -> None:
+    """Guarda a tampa de antes da primeira troca pedida pelo app, para o desinstalador devolver.
+
+    Se o valor de agora não é o último que o UniOver pôs, a pessoa mudou no Windows: é ele que
+    passa a ser devolvido.
+    """
+    record = _power_record(anchor)
+    saved = record.get("lid")
+    lid = saved if isinstance(saved, dict) else {}
+    key = f"{scheme}/{side}"
+    old = lid.get(key)
+    if isinstance(old, dict) and old.get("set") == before:
+        before = old.get("before", before)
+    if before != new:
+        lid[key] = {"before": before, "set": new}
+    elif lid.pop(key, None) is None:
+        return
+    record["lid"] = lid
+    _write_power_record(anchor, record)
+
+
+def _power_record(anchor: Path) -> dict[str, object]:
     try:
-        record = json.loads(path.read_text(encoding="utf-8-sig"))
+        record = json.loads((anchor / "power-previous.json").read_text(encoding="utf-8-sig"))
     except OSError, ValueError:
         record = None
-    if not isinstance(record, dict):
-        record = {"adapters": {}}
-    record[setting] = {"scheme": scheme, "seconds": seconds}
+    return record if isinstance(record, dict) else {"adapters": {}}
+
+
+def _write_power_record(anchor: Path, record: dict[str, object]) -> None:
     with contextlib.suppress(OSError):
-        path.write_text(json.dumps(record), encoding="utf-8")
+        (anchor / "power-previous.json").write_text(json.dumps(record), encoding="utf-8")
 
 
 def _power_failures(path: Path) -> int:

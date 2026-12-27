@@ -29,10 +29,18 @@ ADAPTER = "{11111111-2222-3333-4444-555555555555}"
 FAKE_POWERCFG = r"""
 $values = Join-Path $PSScriptRoot 'values.json'
 $now = Get-Content -LiteralPath $values -Raw | ConvertFrom-Json
-if ($args[0] -eq '/qh') {
+if ($args[0] -eq '/qh' -and $args[3] -eq 'LIDACTION') {
+    'Power Scheme GUID: __SCHEME__'
+    '    Current AC Power Setting Index: 0x{0:x8}' -f [int]$now.ac
+    '    Current DC Power Setting Index: 0x{0:x8}' -f [int]$now.dc
+} elseif ($args[0] -eq '/qh') {
     'Power Scheme GUID: __SCHEME__'
     '    Current AC Power Setting Index: 0x{0:x8}' -f [int]$now.($args[3])
     '    Current DC Power Setting Index: 0x00000000'
+} elseif ($args[0] -like '/set*valueindex' -and $args[3] -eq 'LIDACTION') {
+    if ($now.broken) { exit 1 }
+    $now.($args[0].Substring(4, 2)) = [int]$args[4]
+    $now | ConvertTo-Json | Set-Content -LiteralPath $values
 } elseif ($args[0] -eq '/setacvalueindex') {
     if ($now.broken) { exit 1 }
     $now.($args[3]) = [int]$args[4]
@@ -213,6 +221,35 @@ def test_a_saved_adapter_value_in_a_list_is_left_out(power: Power, script: Path)
 
     # The text goes into the administrator step: nothing from a list may be in it.
     assert power.run(script, "restore") == ""
+
+
+@needs_windows
+@REMOVALS
+def test_removal_puts_the_lid_back_unless_it_changed(power: Power, script: Path) -> None:
+    saved = {f"{SCHEME}/{side}": {"before": 1, "set": 0} for side in ("ac", "dc")}
+    power.record.write_text(json.dumps({"adapters": {}, "lid": saved}), encoding="ascii")
+    power.set(1800, 10800, 0)
+    values = json.loads(power.values.read_text(encoding="ascii"))
+    # The battery side was changed in Windows after the app asked for "nothing".
+    power.values.write_text(json.dumps(values | {"ac": 0, "dc": 2}), encoding="ascii")
+
+    assert power.run(script) == ""
+
+    now = json.loads(power.values.read_text(encoding="utf-8-sig"))
+    assert (now["ac"], now["dc"]) == (1, 2)
+    assert not power.record.exists()
+
+
+@needs_windows
+def test_a_second_install_keeps_the_saved_lid(power: Power) -> None:
+    saved = {f"{SCHEME}/ac": {"before": 1, "set": 0}}
+    power.record.write_text(json.dumps({"adapters": {}, "lid": saved}), encoding="ascii")
+    power.set(1800, 10800, 0)
+
+    power.run(INSTALLER, "save")
+    power.run(INSTALLER, "limit")
+
+    assert json.loads(power.record.read_text(encoding="utf-8"))["lid"] == saved
 
 
 @needs_windows

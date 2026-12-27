@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from uniover_agent.adapters import windows_scheduling
-from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.installation import anchor_dir, installation_base, save_lid_power
 from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.loop_lag import LagRecorder
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
@@ -779,7 +779,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         resume_power = None
     power_port = power or windows_power
     assert power_port is not None  # noqa: S101 - um dos dois sempre existe
-    lid = lid or WindowsPcLid()
+    lid = lid or WindowsPcLid(keep=partial(save_lid_power, anchor_dir()))
     lid_handlers = _lid_handlers(lid, iso, agent_id, clock_now, use)
     handlers = pc_handlers(
         pc_input,
