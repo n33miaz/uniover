@@ -31,6 +31,12 @@ from uniover_agent.adapters.pc_input_refusal import (
     integrity_name,
 )
 from uniover_agent.adapters.pc_inputs import RawInput
+from uniover_agent.adapters.pc_readings import (
+    PER_MONITOR_AWARE_V2,
+    hiber_file_present,
+    lid_present,
+    read_physical_layout,
+)
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.core.pc.absolute import AbsoluteTarget, LayoutChanged, MonitorArea, locate
 from uniover_agent.core.pc.lid import (
@@ -97,41 +103,6 @@ RELEASE_RETRY_SECONDS: Final = 0.1
 _SPI_GETMOUSE: Final = 0x0003
 _SPI_GETMOUSESPEED: Final = 0x0070
 _MAX_MOUSE_SPEED: Final = 20
-
-
-# `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`: com ele a thread lê os retângulos em pixels físicos
-# de cada monitor, como a tela ao vivo (que liga o mesmo modo no processo dela) os anuncia.
-PER_MONITOR_AWARE_V2: Final = -4
-
-
-class _MonitorLike(Protocol):
-    @property
-    def id(self) -> int: ...
-    @property
-    def left(self) -> int: ...
-    @property
-    def top(self) -> int: ...
-    @property
-    def width(self) -> int: ...
-    @property
-    def height(self) -> int: ...
-
-
-def read_physical_layout(
-    set_context: Callable[[int], int], enumerate_monitors: Callable[[], Sequence[_MonitorLike]]
-) -> list[MonitorArea]:
-    """Os monitores em pixels físicos: a enumeração roda com a thread no modo de DPI por monitor
-    (o processo do agente não liga modo nenhum, e sem isso um monitor a 125 % ou 150 % viria em
-    pixels lógicos) e o modo anterior volta no fim. A ordem e os números são os da tela ao vivo."""
-    previous = set_context(PER_MONITOR_AWARE_V2)
-    try:
-        return [
-            MonitorArea(item.id, item.left, item.top, item.width, item.height)
-            for item in enumerate_monitors()
-        ]
-    finally:
-        if previous:
-            set_context(previous)
 
 
 class _Cancelable(Protocol):
@@ -427,16 +398,6 @@ def read_mouse_settings(
     if not 1 <= speed <= _MAX_MOUSE_SPEED:
         return None
     return {"acceleration": acceleration != 0, "speed": speed}
-
-
-# Posição de `HiberFilePresent` em `SYSTEM_POWER_CAPABILITIES` (depois de oito BOOLEAN de um byte).
-_HIBER_FILE_PRESENT = 8
-
-
-def hiber_file_present(capabilities: bytes) -> bool:
-    """O arquivo de hibernação existe (a hibernação está ligada), pela `SYSTEM_POWER_CAPABILITIES`
-    que o Windows preencheu. Estrutura curta demais conta como desligada."""
-    return len(capabilities) > _HIBER_FILE_PRESENT and bool(capabilities[_HIBER_FILE_PRESENT])
 
 
 class WindowsPcInput:
@@ -746,15 +707,6 @@ class WindowsPcInput:
 _NO_SHUTDOWN_IN_PROGRESS = 1116
 # A ação do contrato de cada opção do `shutdown.exe` (o aviso da tela fala a língua do contrato).
 _POWER_ACTIONS: Final = {"/s": "SHUTDOWN", "/r": "RESTART"}
-
-
-# Posição de `LidPresent` na mesma estrutura (depois dos botões de ligar e de suspender).
-_LID_PRESENT = 2
-
-
-def lid_present(capabilities: bytes) -> bool:
-    """O PC tem tampa, pela mesma estrutura. Curta demais conta como sem tampa."""
-    return len(capabilities) > _LID_PRESENT and bool(capabilities[_LID_PRESENT])
 
 
 def _start_power_timer(delay: float, callback: Callable[[], None]) -> _Cancelable:
