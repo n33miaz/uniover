@@ -20,6 +20,7 @@ import { QUIET_REQUEST } from '../connectivity/quiet-request';
 import { ResumeGrace } from '../connectivity/resume-grace';
 import { uuidV7 } from '../offline-queue/uuid-v7';
 import { SessionState } from '../session/session-state';
+import { ClientTelemetryStorage, type QueuedEvent } from './client-telemetry-storage';
 import {
   codeWithPlace,
   directiveName,
@@ -121,20 +122,6 @@ export const TELEMETRY_CONFIG = new InjectionToken<TelemetryConfig>('TELEMETRY_C
 });
 
 export const CLIENT_EVENTS_PATH = `${APP_CONFIG.apiBase}/v1/devices/client-events`;
-/** A fila é de uma conta só: cada conta tem a sua chave (a sem conta, de antes, só se descarta). */
-const STORAGE_KEY = 'uniover.telemetry.queue';
-/** A última conta que usou esta fila: sobrevive ao logout para limpar a fila se outra entrar depois de recarregar. */
-const LAST_ACCOUNT_KEY = 'uniover.telemetry.last-account';
-
-/** Um registro na fila, marcado com a conta que o criou (a marca nunca sai do aparelho). */
-interface QueuedEvent {
-  readonly account: string;
-  readonly event: TelemetryEvent;
-}
-
-function storageKey(account: string): string {
-  return `${STORAGE_KEY}.${encodeURIComponent(account)}`;
-}
 const TRACE_HEADER = 'X-Trace-Id';
 
 /** O módulo de uma chamada à API, pelo caminho dela. */
@@ -168,6 +155,7 @@ export class ClientTelemetry {
   private readonly session = inject(SessionState);
   private readonly connectivity = inject(ConnectivityService);
   private readonly grace = inject(ResumeGrace);
+  private readonly storage = new ClientTelemetryStorage(this.doc);
 
   /** A conta de quem é a fila de agora (`null` = nenhuma). */
   private owner: string | null = null;
@@ -187,7 +175,7 @@ export class ClientTelemetry {
       clearTimeout(this.timer);
       this.doc.removeEventListener('securitypolicyviolation', onViolation);
     });
-    this.removeLegacyQueue();
+    this.storage.removeLegacyQueue();
     this.syncOwner();
     // A troca de conta não pode esperar um novo erro, um envio ou uma leitura de `pending`: a fila anterior é privada.
     effect(() => {
@@ -403,92 +391,16 @@ export class ClientTelemetry {
     if (current === null) return;
     // Depois de um reload, a instância anterior pode não ter visto o logout. A marca conserva a decisão de descarte para
     // a próxima instância. Se a conta mudou, nenhuma fila anterior (nem uma sobra dela) atravessa essa fronteira.
-    const last = this.lastAccount();
+    const last = this.storage.lastAccount();
     const accountChanged = previous !== null || (last !== null && last !== current);
-    if (accountChanged) this.forgetQueues();
-    this.rememberAccount(current);
-    if (!accountChanged) this.queue = this.load(current);
+    if (accountChanged) this.storage.forgetQueues();
+    this.storage.rememberAccount(current);
+    if (!accountChanged) this.queue = this.storage.load(current, this.config.queueMax);
     if (early.length > 0) this.enqueue(current, early);
-  }
-
-  private forgetQueues(): void {
-    try {
-      const storage = this.doc.defaultView?.localStorage;
-      if (!storage) return;
-      const obsolete: string[] = [];
-      for (let index = 0; index < storage.length; index++) {
-        const key = storage.key(index);
-        if (key?.startsWith(`${STORAGE_KEY}.`)) obsolete.push(key);
-      }
-      for (const key of obsolete) storage.removeItem(key);
-    } catch {
-      // Armazenamento bloqueado: não há o que apagar.
-    }
-  }
-
-  private lastAccount(): string | null {
-    try {
-      const account = this.doc.defaultView?.localStorage.getItem(LAST_ACCOUNT_KEY);
-      return account && account.length > 0 ? account : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private rememberAccount(account: string): void {
-    try {
-      this.doc.defaultView?.localStorage.setItem(LAST_ACCOUNT_KEY, account);
-    } catch {
-      // Armazenamento bloqueado: a proteção desta instância ainda vale na memória.
-    }
-  }
-
-  /** A chave sem conta, de antes, não diz de quem são os registros: ninguém a lê, e ela se apaga. */
-  private removeLegacyQueue(): void {
-    try {
-      this.doc.defaultView?.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Armazenamento bloqueado: não há o que apagar.
-    }
-  }
-
-  private load(account: string): QueuedEvent[] {
-    try {
-      const raw = this.doc.defaultView?.localStorage.getItem(storageKey(account));
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(parsed)) return [];
-      // Só o que é desta conta e tem a forma de um registro: o armazenamento pode ter sido mexido.
-      return parsed
-        .filter((item): item is QueuedEvent => this.looksValid(item) && item.account === account)
-        .slice(-this.config.queueMax);
-    } catch {
-      return [];
-    }
-  }
-
-  /** O que veio do armazenamento pode ter sido mexido: só segue adiante o que tem a forma de um registro. */
-  private looksValid(item: unknown): item is QueuedEvent {
-    if (!item || typeof item !== 'object') return false;
-    const queued = item as Partial<QueuedEvent>;
-    const event = queued.event as Partial<TelemetryEvent> | undefined;
-    return (
-      typeof queued.account === 'string' &&
-      !!event &&
-      typeof event.id === 'string' &&
-      typeof event.at === 'string' &&
-      typeof event.kind === 'string'
-    );
   }
 
   private save(): void {
     if (this.owner === null) return;
-    try {
-      this.doc.defaultView?.localStorage.setItem(
-        storageKey(this.owner),
-        JSON.stringify(this.queue),
-      );
-    } catch {
-      // Armazenamento bloqueado ou cheio: a fila fica só na memória.
-    }
+    this.storage.save(this.owner, this.queue);
   }
 }
