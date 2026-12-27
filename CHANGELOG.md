@@ -1,5 +1,907 @@
 # Changelog
 
+## [0.90.0](https://github.com/n33miaz/uniover/compare/v0.89.3...v0.90.0) (2026-12-27)
+
+
+### Features
+
+* **mobile:** add android shell for the live site
+* **mobile:** enable passkeys in the app webview
+* **mobile:** receive shares in the android app
+* **app:** control roku natively
+* **app:** control samsung tv natively
+* **mobile:** list samsung inputs
+* **tv:** tell paired tvs in the phone search
+
+
+### Bug Fixes
+
+* **api:** stop host config cutting sessions
+* **api:** answer 503 with retry-after when db is down
+* **api:** keep nearby input validation
+* **scripts:** keep existing git hooks path
+* **ci:** run all tests of shared api helpers
+* **ci:** report the newest green commit
+* **ci:** stop deploys on failed push runs
+* **release:** escape backslash in table cells
+* **api:** make the unlock audit order stable
+* **identity:** list the household tables
+* **app:** wait for the tv to keep the adb key
+* **app:** match the samsung and roku remotes
+* **app:** match the android tv remote
+* **app:** wait for the fake roku to close
+* **app:** set aside a sealed file cut short
+* **app:** wait for the fake tvs to close
+* **app:** cover the new plugins in the parity
+* **api:** keep unlock audit tests in order
+* **app:** replace an existing sealed file
+* **app:** pass phone share tests on windows
+* **mobile:** use the home network for tvs
+* **mobile:** keep a slow samsung tv paired
+* **mobile:** turn on a tv in standby
+* **mobile:** find a tv that changed address
+* **mobile:** keep the tv permission for good
+* **mobile:** end the inputs reading once
+* **mobile:** keep commands after a network change
+* **mobile:** keep the sign-in when the app closes
+* **mobile:** ask silent tv addresses twice
+* **ci:** keep the image set in the host panel
+* **mobile:** report a build in parity stand-in
+* **mobile:** compare pages of one version
+* **mobile:** wait for late chunks in parity
+* **mobile:** stop waiting at each samsung text
+* **mobile:** skip tv apps without a name
+* **mobile:** await saved video notice in parity
+* improve security and reliability
+
+
+### Performance Improvements
+
+* **mobile:** show the site color as it opens
+
+
+### Identity 0.50.0
+
+#### Features
+
+* **web:** explain the module in invite links
+* **api:** sign unlock proofs after passkey
+* **api:** let guests use their own passkeys
+* **web:** let guests use their own passkeys
+* **videos:** open videos to every account
+* **tv:** make implicit tv access explicit
+* **tv:** share tvs through an invite
+* **web:** share a tv when inviting someone
+* **identity:** add households with invites
+* **web:** erase device data on sign-out
+* **identity:** manage the authenticator app
+* **web:** ask before erasing device data
+* **identity:** accept passkeys from the app
+* **api:** add the pc file routes
+* **web:** improve the settings screens
+* let every account use its pc files
+* let guests confirm their pc files
+* **web:** make settings easier to use
+* **identity:** delegate people management
+* **web:** administer people and time of use
+* **web:** polish settings screens
+* **web:** keep the video inbox to the owner
+* **web:** give a tv to people in a few taps
+* **web:** drop the notice of a normal session
+* **web:** fold the groups of system and security
+* improve security and reliability
+
+#### Bug Fixes
+
+* **api:** keep new session after a late 401
+* **identity:** ask to confirm only when it helps
+* **tv:** keep invited tv access through rollout
+* **settings:** drop stale answers in forms
+* **identity:** tell a paused guest on challenge
+* **auth:** keep people signed in on ios
+* **api:** remove expired recovery records
+* **api:** log recovery e-mail failures
+* **tv:** count each direct channel on its own
+* **identity:** record one closing for each day
+* **tv:** tell a shortcut that the time is over
+* **identity:** grant the new tables at runtime
+* **api:** keep silent channels out of the usage
+* **web:** offer phone tvs in the invitation
+* **identity:** show failed recovery in history
+* **identity:** compose accents without icu
+* improve security and reliability
+
+#### Performance Improvements
+
+* **api:** send fewer database commands
+
+
+### Devices 0.79.0
+
+#### Features
+
+* **web:** fit pc screen view and add reconnect
+* **api:** connect a pc from one qr reading
+* **web:** connect a pc by reading its qr once
+* **web:** follow the pc of one installation
+* **web:** connect the pc from the signed-in page
+* **api:** pick the pc on the phone network
+* **contracts:** add tv.select.v1 command
+* **api:** sign unlock proofs after passkey
+* **api:** add unlock trust code routes
+* **api:** let guests approve their own pc unlock
+* **web:** show the pc unlock trust code
+* **api:** let accounts manage their own pcs
+* **web:** add the lock screen approval button
+* **web:** let accounts manage their own pcs
+* **api:** say which own pcs can be unlocked
+* **web:** offer unlock on every own pc
+* **pc:** let the caller name one of its own pcs
+* **pc:** control the pc picked in the list
+* **devices:** let an account rename its pcs
+* **tv:** count ownership in tv visibility
+* **web:** refresh the devices page by itself
+* **pc:** keep the phone awake on live screen
+* **tv:** show only own and shared tvs
+* **contracts:** add the server swap notice
+* **pc:** control the screen by gestures only
+* **pc:** open the bottom keys over the page
+* **pc:** show a short tour
+* **pc:** paste from the phone in one tap
+* **pc:** save a picture of the pc screen
+* **contracts:** add pc file messages
+* **pc:** send shared text to the pc
+* **pc:** group shortcuts and media controls
+* **pc:** open the keys from the corner arrow
+* **contracts:** add pre-logon messages
+* **web:** report early errors with their place
+* **agent:** report the wake address in hello
+* **devices:** store the pc wake address
+* **devices:** wake a pc through another one
+* **pc:** wake a pc through a connected one
+* **app:** turn on the pc from the phone
+* **web:** use one name and our own pages
+* **pc:** share one frame and show typing
+* **tv:** choose the input of the tv
+* **web:** improve the home screens
+* **web:** use the whole frame as touchpad
+* **web:** hide the tabs while the mouse moves
+* **api:** add the pc file routes
+* **web:** give typing the room of the tabs
+* **api:** prefer the pc on the same network
+* choose what the closed pc lid does
+* let guests confirm their pc files
+* **web:** send files to the pc and back
+* **api:** turn the pc files on
+* **mobile:** save any file from the pc
+* **web:** improve the pc screens
+* **web:** manage the files of the pc
+* **devices:** schedule the pc to turn off
+* **web:** make settings easier to use
+* **web:** align the pc control icons
+* **devices:** share a computer by link
+* **web:** show the pc screen as unavailable
+* **web:** use one power window for tv and pc
+* **pc:** let the typing bring the keys back
+* **pc:** show the keys arrow while typing
+* **web:** share a computer with someone
+* **devices:** count the time of use of the pc
+* **web:** give the pc tabs more room
+* **web:** group and animate the pc shortcuts
+* **tv:** offer shared pcs to connect a tv
+* **web:** polish settings screens
+* **web:** one player card for the pc media
+* **web:** polish pc control screens
+* **web:** polish the pc live screen
+* **web:** polish pc files and power screens
+* **web:** tune the pc screen tab and pad taps
+* **web:** finish the polish of the pc screens
+* **web:** finish the polish of shared parts
+* **web:** match the opening pictures to the pages
+
+#### Bug Fixes
+
+* **api:** name the pc on the same network
+* **web:** keep pc screen live across drops
+* **web:** show initial pc screen failures
+* **tv:** add endpoint to switch a pc's tv
+* **devices:** let any active account pair its own
+* **web:** show pc pairing to every account
+* **api:** normalize tv close reasons
+* **pc:** preserve queued device approvals
+* **web:** clarify pc clipboard labels
+* **web:** keep the installer file between steps
+* **web:** keep pc countdown and scroll intact
+* **web:** follow the pc in use on direct channel
+* **web:** correct connect page promises
+* **web:** resume locked screen on return
+* **web:** keep seen tips mark in memory
+* **web:** hide idle open button on slow screen
+* **web:** hide pc clipboard when unsupported
+* **devices:** allow own pc management without pc
+* **devices:** ask for a tv only when it applies
+* **devices:** name pc renames in the activity log
+* **web:** restore focus after installer help
+* **web:** restore focus after guest pairing
+* **devices:** start new installations afresh
+* **pc:** show the current state of the pc
+* **pc:** keep the screen link through renewals
+* **pc:** end reconnecting in one clear state
+* **devices:** audit power after a disconnect
+* **devices:** retry when the same qr is read
+* **pc:** end touchpad drags and keep typed text
+* **api:** keep agents online across a swap
+* **web:** resume after a server restart
+* **pc:** renew the screen without a gap
+* **web:** give both PC tabs the same boxes
+* **web:** keep the screen on return
+* **web:** open the pc frame in its place
+* **web:** keep the row of pc keys at its height
+* **web:** match the pc loading to the page
+* **devices:** keep every shutdown not confirmed
+* **web:** keep pc channel while the image flows
+* **web:** resume the screen pace at 250 ms
+* **pc:** move paste to the end of the typed line
+* **pc:** keep the image when the channel drops
+* **pc:** keep the image only for the same pc
+* **pc:** keep the name selected on rename
+* **web:** cancel pending share action on back
+* **web:** keep every line of a long suggestion
+* **web:** keep the lid options in their card
+* **devices:** refresh pc list after pairing
+* **api:** keep pc member removal history
+* **api:** persist pc shutdown cancellation
+* **web:** hide power before the pc list loads
+* **pc:** keep owner channel and held releases
+* **web:** remeasure typing line on area resize
+* **web:** use singular for one hidden failure
+* **web:** select whole folder name on rename
+* **web:** keep modified arrows in pc options
+* **web:** restore extension-aware rename selection
+* **tv:** cut reads of the pc list for a tv
+* **shopping:** fold accents without icu
+* **web:** keep the iphone suite green
+* improve security and reliability
+
+#### Performance Improvements
+
+* **pc:** deliver commands sooner
+
+
+### TV 0.65.0
+
+#### Features
+
+* **api:** pick the pc on the phone network
+* **contracts:** add tv.select.v1 command
+* **tv:** let accounts pair a tv on their own pc
+* **tv:** make implicit tv access explicit
+* **web:** let accounts choose their own tv
+* **tv:** share tvs through an invite
+* **tv:** count ownership in tv visibility
+* **tv:** show only own and shared tvs
+* **tv:** decide tv routes by ownership
+* **tv:** share a tv by single-use link
+* **tv:** show a short tour of the control
+* **tv:** keep the phone awake on the remote
+* **tv:** record who gave access to a tv
+* **mobile:** volume buttons control the tv
+* **tv:** keep a default tv per account
+* **tv:** share a tv from the phone
+* **tv:** keep one short notice line
+* **web:** continue in the installed app
+* **app:** control android tv natively
+* **app:** reach android tv apps over adb
+* **app:** open the remote offline
+* **tv:** register a tv without a pc
+* **app:** run tv tools from the phone
+* **app:** keep phone tvs in the account
+* **app:** turn the tv off on time by phone
+* **app:** clean the tv memory by phone
+* **app:** start the light tv cleaning
+* **tv:** show the volume of every tv
+* **tv:** choose the input of the tv
+* **web:** improve the tv screens
+* **devices:** schedule the pc to turn off
+* **web:** make settings easier to use
+* **identity:** delegate people management
+* **web:** add a tv from any device
+* **web:** hide connected tvs when adding one
+* **web:** keep who you are on the home
+* **web:** use one power window for tv and pc
+* **web:** simplify the connect tv flow
+* **tv:** offer shared pcs to connect a tv
+* **web:** polish tv setup and frame screens
+* **web:** polish tv control screens
+* **web:** give a tv to people in a few taps
+* **web:** make typing on the tv simple and fast
+* **web:** list the tvs found when many
+* **web:** finish the polish of shared parts
+
+#### Bug Fixes
+
+* **web:** remove tv setup pc badges
+* **web:** keep tv app names readable
+* **web:** end dead ends in the new tv flow
+* **web:** time out stalled steps in the tv flow
+* **tv:** add endpoint to switch a pc's tv
+* **web:** let any found tv be connected
+* **tv:** align audit, route map and agent tests
+* **tv:** stop stalling the tv switch confirmation
+* **tv:** retry a held tv switch confirmation
+* **web:** keep tv app icons when a list omits them
+* **web:** keep long tv app names whole on phones
+* **web:** end tv key highlight at the right time
+* **web:** stop painting behind tv app icons
+* **web:** keep focus rings for keyboard focus
+* **web:** show tv key focus ring in dark theme
+* **web:** guard hover timing on tv round keys
+* **tv:** keep add flow state across retries
+* **tv:** check pc and pairing when connecting
+* **tv:** remember a late pc refusal
+* **web:** keep tv channel tap targets apart
+* **web:** require a known tv reconnect status
+* **web:** light tv keyboard key like a touch
+* **web:** keep dimmed tv channel caption legible
+* **tv:** keep invited tv access through rollout
+* **tv:** use pointer clientY on app drag drop
+* **tv:** skip slow-command watch on quiet refresh
+* **tv:** preserve nicknames on layout reset
+* **tv:** drop stale notices and actions
+* **tv:** send clear and ignore a second finger
+* **tv:** name the tv in every command
+* **tv:** end permission wait on tv change
+* **tv:** cancel a power-off after a retry
+* **tv:** finish connecting with a slow pc
+* **tv:** show one notice at a time
+* **tv:** drop a refresh left by another tv
+* **tv:** keep a layout saved elsewhere
+* **tv:** refuse a computer already in use
+* **web:** confirm blank icons, await catalog
+* **android:** update dependency hashes
+* **tv:** fit two notice buttons at 320 px
+* **tv-launcher:** normalize gradlew line endings
+* **mobile:** keep tv pairing on keystore failure
+* **tv:** add missing dependency hashes
+* **tv:** add robolectric dependency hashes
+* **tv:** restore kotlin 2.2.21 for codeql
+* **tv:** always end a permission request
+* **web:** resume after a server restart
+* **api:** keep removals when merging tvs
+* **web:** fit tv icons and raise their strip
+* **web:** settle tv notices, icons and guides
+* **web:** end tv pairing and drop old state
+* **tv:** count each direct channel on its own
+* **tv:** count only what reached the tv as use
+* **tv:** tell a shortcut that the time is over
+* **api:** keep silent channels out of the usage
+* **tv:** join a short channel with its own opening
+* **web:** end every wait of the tv flow
+* **api:** pair short replaced channel correctly
+* **devices:** keep every shutdown not confirmed
+* **tv:** share tvs that only a phone reaches
+* **web:** keep screens usable with wide fonts
+* **tv:** preview network, inputs and name
+* **tv:** cut reads of the pc list for a tv
+* **web:** keep the browser suite green
+* **web:** keep the end of a pasted tv code
+* **identity:** compose accents without icu
+* **tv:** keep app names on one line
+* **tv:** keep the first key on a control
+* improve security and reliability
+
+#### Performance Improvements
+
+* **api:** send fewer database commands
+
+
+### Training 0.48.0
+
+#### Features
+
+* **ui:** add the guided tour engine
+* **training:** show a short tour
+* **app:** announce the end of a rest
+* **web:** improve the body and food screens
+* **web:** improve the training screens
+* **web:** polish workout screens
+* **web:** polish body and progress screens
+* **web:** finish the polish of shared parts
+* **training:** ask the time after the food
+
+#### Bug Fixes
+
+* **web:** keep focus rings for keyboard focus
+* **web:** reject nonexistent absence dates
+* **training:** tell when a file was not saved
+* **training:** retry interrupted image download
+* **training:** keep plan of a deleted routine
+* **training:** resend writes cut by a close
+* **training:** compare records with the past
+* **training:** keep measures on weight edit
+* **training:** merge duplicate program routines
+* **training:** import back large assessments
+* **training:** resend body and food writes
+* **web:** retry refused writes with a new key
+* **training:** save every activity level
+* **training:** move diary to the new day
+* **training:** keep foods with long decimals
+* **training:** export all measures and week days
+* **training:** keep a workout in one week
+* **web:** end a drag released off the handle
+* **training:** keep meal and step numbers
+* **training:** start rest before clock in test
+* **training:** settle simultaneous goal writes
+* **training:** queue writes of the same row
+* **web:** restart the queue after an error
+* **web:** send again without a tap
+* **web:** report assessment load failures
+* **web:** keep screens usable with wide fonts
+* **shopping:** fold accents without icu
+* **training:** fit the workout in webkit
+* **web:** pair active duplicate program days
+* **web:** stop the progress reload loop
+* improve security and reliability
+
+
+### Shopping 0.4.0
+
+#### Features
+
+* **web:** show shopping and video tours
+* **web:** improve the shopping screens
+* **web:** make settings easier to use
+* **web:** polish shopping screens
+* **web:** finish the polish of shared parts
+* **web:** match the opening pictures to the pages
+
+#### Bug Fixes
+
+* **shopping:** keep typed values in item sheet
+* **shopping:** keep quantity and removed items
+* **shopping:** send only the changed quantity
+* **shopping:** refuse a quantity that is zero
+* **shopping:** round amounts the same way
+* **shopping:** let an emptied list join a group
+* **shopping:** keep the invite for sign in
+* **shopping:** keep sending past a refused change
+* **api:** skip deleted products on open
+* **web:** send again without a tap
+* **web:** keep screens usable with wide fonts
+* **web:** keep the chosen category in view
+* **shopping:** fold accents without icu
+* improve security and reliability
+
+#### Performance Improvements
+
+* **api:** send fewer database commands
+
+
+### Web 0.86.0
+
+#### Features
+
+* **web:** animate security on the landing page
+* **web:** fit pc screen view and add reconnect
+* **api:** connect a pc from one qr reading
+* **web:** connect a pc by reading its qr once
+* **web:** connect the pc from the signed-in page
+* **contracts:** add tv.select.v1 command
+* **web:** play local videos with time control
+* **web:** show infrastructure and crypto honestly
+* **web:** explain the module in invite links
+* **api:** sign unlock proofs after passkey
+* **api:** let guests approve their own pc unlock
+* **web:** let guests use their own passkeys
+* **api:** let accounts manage their own pcs
+* **web:** let accounts manage their own pcs
+* **api:** say which own pcs can be unlocked
+* **web:** offer unlock on every own pc
+* **tv:** let accounts pair a tv on their own pc
+* **videos:** open videos to every account
+* **pc:** keep the chosen pc per account
+* **pc:** control the pc picked in the list
+* **devices:** let an account rename its pcs
+* **web:** let accounts choose their own tv
+* **tv:** share tvs through an invite
+* **web:** share a tv when inviting someone
+* **web:** treat the android app as installed
+* **web:** notify about a newer android app
+* **web:** serve android asset links
+* **pc:** keep the phone awake on live screen
+* **mobile:** save downloaded files in the app
+* **contracts:** add the server swap notice
+* **pc:** control the screen by gestures only
+* **ui:** slide the theme switch
+* **pc:** open the bottom keys over the page
+* **tv:** share a tv by single-use link
+* **tv:** name the share link audit entries
+* **ui:** add the guided tour engine
+* **web:** add the install page
+* **ui:** add the guided tour card
+* **pwa:** install under one short name
+* **tv:** show a short tour of the control
+* **training:** show a short tour
+* **identity:** add households with invites
+* **web:** label tv membership audit entries
+* **pc:** show a short tour
+* **contracts:** add pc file messages
+* **pc:** send shared text to the pc
+* **settings:** list the guided tours
+* **mobile:** volume buttons control the tv
+* **tv:** keep a default tv per account
+* **web:** show shopping and video tours
+* **tv:** share a tv from the phone
+* **pc:** open the keys from the corner arrow
+* **contracts:** add pre-logon messages
+* **tv:** keep one short notice line
+* **web:** report early errors with their place
+* **agent:** report the wake address in hello
+* **devices:** wake a pc through another one
+* **web:** continue in the installed app
+* **app:** control android tv natively
+* **web:** erase device data on sign-out
+* **identity:** manage the authenticator app
+* **app:** reach android tv apps over adb
+* **web:** ask before erasing device data
+* **app:** open the remote offline
+* **app:** turn on the pc from the phone
+* **tv:** register a tv without a pc
+* **app:** run tv tools from the phone
+* **app:** keep phone tvs in the account
+* **app:** bring phone functions to the app
+* **app:** turn the tv off on time by phone
+* **app:** announce the end of a rest
+* **web:** offer the android app on install
+* **web:** use one name and our own pages
+* **app:** start the light tv cleaning
+* **pc:** share one frame and show typing
+* **web:** explain how the app is updated
+* **tv:** choose the input of the tv
+* **web:** link the install page in settings
+* **web:** improve the shopping screens
+* **web:** improve the home screens
+* **web:** use the whole frame as touchpad
+* **web:** improve the tv screens
+* **web:** hide the tabs while the mouse moves
+* **web:** draw a clear videos icon
+* **web:** improve the body and food screens
+* **api:** add the pc file routes
+* **web:** give typing the room of the tabs
+* **web:** improve the training screens
+* **web:** improve the settings screens
+* let every account use its pc files
+* choose what the closed pc lid does
+* let guests confirm their pc files
+* **web:** send files to the pc and back
+* **mobile:** save any file from the pc
+* **web:** improve the pc screens
+* **web:** manage the files of the pc
+* **devices:** schedule the pc to turn off
+* **web:** lead an invite to the app
+* **web:** make settings easier to use
+* **web:** align the pc control icons
+* **identity:** delegate people management
+* **web:** name the routes of people and usage
+* **devices:** share a computer by link
+* **web:** administer people and time of use
+* **web:** add a tv from any device
+* **web:** simplify the install page
+* **api:** show a preview for every link
+* **web:** hide connected tvs when adding one
+* **web:** show the pc screen as unavailable
+* **web:** keep who you are on the home
+* **web:** use one power window for tv and pc
+* **web:** share a computer with someone
+* **web:** replace an outdated installation
+* **web:** give the pc tabs more room
+* **web:** group and animate the pc shortcuts
+* **web:** polish home and videos screens
+* **web:** polish workout screens
+* **web:** polish shopping screens
+* **web:** simplify the connect tv flow
+* **tv:** offer shared pcs to connect a tv
+* **web:** polish body and progress screens
+* **web:** polish settings screens
+* **web:** one player card for the pc media
+* **web:** polish tv setup and frame screens
+* **web:** polish tv control screens
+* **web:** polish pc control screens
+* **web:** polish the pc live screen
+* **web:** polish pc files and power screens
+* **web:** keep the video inbox to the owner
+* **web:** give a tv to people in a few taps
+* **web:** tune the pc screen tab and pad taps
+* **web:** make typing on the tv simple and fast
+* **web:** finish the polish of the pc screens
+* **web:** list the tvs found when many
+* rename the iphone app without signing in
+* **web:** finish the polish of shared parts
+* **training:** ask the time after the food
+* **web:** drop the notice of a normal session
+* **web:** fold the groups of system and security
+* **web:** match the opening pictures to the pages
+* improve security and reliability
+
+#### Bug Fixes
+
+* **web:** remove tv setup pc badges
+* **web:** keep tv app names readable
+* **web:** sync tabs with the shared session cookie
+* **web:** sync system bars with the chosen theme
+* **web:** end dead ends in the new tv flow
+* **api:** name the pc on the same network
+* **web:** expect versioned icon in training e2e
+* **web:** keep pc screen live across drops
+* **web:** keep install hint off the tv menu
+* **web:** precache the shell six files at a time
+* **tv:** add endpoint to switch a pc's tv
+* **web:** let any found tv be connected
+* **tv:** align audit, route map and agent tests
+* **web:** list tv select route; wait for hello caps
+* **web:** enlarge landing link touch targets
+* **web:** align landing trust claims
+* **web:** remove unused instagram embed
+* **web:** show the update notice while held by use
+* **web:** keep hero links clickable
+* **web:** skip invalid instagram timestamps
+* **web:** bring back the qr after a 409
+* **web:** keep long tv app names whole on phones
+* **web:** move security wire dashes by transform
+* **web:** end tv key highlight at the right time
+* **web:** keep the installer file between steps
+* **web:** hold updates in use and open new links
+* **web:** keep focus rings for keyboard focus
+* **web:** follow the pc in use on direct channel
+* **web:** correct connect page promises
+* **web:** fit landing proofs and move packet
+* **web:** keep late update from reloading in use
+* **web:** show tv key focus ring in dark theme
+* **ci:** unblock nightly rerun and update test
+* **web:** size import focus fallback to the button
+* **web:** say qr sign-in needs computer confirm
+* **web:** guard hover timing on tv round keys
+* **web:** hide pc clipboard when unsupported
+* **web:** name screen unlock events in audit log
+* **web:** name every step-up action
+* **web:** keep the wait notice on a new invite
+* **devices:** allow own pc management without pc
+* **devices:** ask for a tv only when it applies
+* **home:** fit the videos icon in its box
+* **devices:** name pc renames in the activity log
+* **web:** keep tv channel tap targets apart
+* **web:** stop the pwa update after teardown
+* **web:** light tv keyboard key like a touch
+* **devices:** start new installations afresh
+* **settings:** describe who sees each tv
+* **videos:** keep whole characters at the limit
+* **home:** keep choices of hidden modules
+* **pwa:** reload an address with a fragment
+* **pc:** show the current state of the pc
+* **tv:** name the tv in every command
+* **settings:** show a shared tv as shared
+* **web:** retry refused writes with a new key
+* **shopping:** send only the changed quantity
+* **home:** keep a choice made while saving
+* **pwa:** update without any notice
+* **pc:** keep the screen link through renewals
+* **pwa:** declare the orientation in manifests
+* **tv:** stop the permission wait on leaving
+* **settings:** drop stale answers in forms
+* **web:** end a drag released off the handle
+* **ui:** use the shadow token in the slide switch
+* **videos:** say when a share has no link
+* **auth:** follow a second qr code
+* **tv:** refuse a computer already in use
+* **web:** reload once per opening
+* **web:** confirm blank icons, await catalog
+* **web:** name the household actions
+* **offline:** let the queue move past a failure
+* **auth:** keep people signed in on ios
+* **e2e:** accept the webkit policy notice
+* **e2e:** draw the tv skeleton in a new tab
+* **tv:** fit two notice buttons at 320 px
+* **shopping:** keep sending past a refused change
+* **web:** reword comment flagged by scan
+* **tv:** always end a permission request
+* **web:** resume after a server restart
+* **pc:** renew the screen without a gap
+* **web:** give both PC tabs the same boxes
+* **web:** fit tv icons and raise their strip
+* **web:** survive a short network failure
+* **web:** keep a page opening quiet
+* **web:** restart the queue after an error
+* **web:** limit the wait for a renewal
+* **web:** open the pc frame in its place
+* **web:** settle tv notices, icons and guides
+* **web:** send again without a tap
+* **web:** keep the row of pc keys at its height
+* **web:** match the pc loading to the page
+* **web:** read audit counts as decimal digits
+* **web:** name the people manager confirmation
+* **web:** detect wrapped quota error in outbox
+* **web:** name the sharing of a pc in the trail
+* **tv:** share tvs that only a phone reaches
+* **web:** keep pc channel while the image flows
+* **web:** resume the screen pace at 250 ms
+* **web:** keep the session after an abrupt close
+* **pc:** move paste to the end of the typed line
+* **pc:** keep the image when the channel drops
+* **pc:** keep the image only for the same pc
+* **web:** keep screens usable with wide fonts
+* **web:** name every account event in history
+* **web:** end shared links at quote brackets
+* **web:** keep module names on one line
+* **pc:** keep the name selected on rename
+* **web:** make room for the admin mark
+* **web:** keep every line of a long suggestion
+* **web:** end imported links at quote marks
+* **web:** keep the lid options in their card
+* **web:** keep the chosen category in view
+* **web:** hide power before the pc list loads
+* **web:** remeasure typing line on area resize
+* **web:** reinstall the web app when outdated
+* **web:** keep the installed app on an iphone
+* **web:** keep the browser suite green
+* **web:** capitalize the install labels
+* **web:** name the tv keys in the history
+* **training:** fit the workout in webkit
+* **web:** keep the iphone suite green
+* **tv:** keep the first key on a control
+* improve security and reliability
+
+#### Performance Improvements
+
+* **pc:** deliver commands sooner
+* **web:** open the modules at the first tap
+
+
+### Agent 0.73.0
+
+#### Features
+
+* **agent:** log tv search net and pair reason
+* **contracts:** add tv.select.v1 command
+* **agent:** queue media download on the pc
+* **agent:** show uptime and wake target
+* **agent:** add pc hotspot status command
+* **agent:** add gate for secure desktop input
+* **agent:** watch the session for the unlock gate
+* **agent:** unlock each connection by its proof
+* **api:** sign unlock proofs after passkey
+* **agent:** add unlock key file installer step
+* **agent:** ask helper codes and deliver proofs
+* **agent:** route and announce lock approvals
+* **agent:** add unlock trust window
+* **agent:** install protected unlock scripts
+* **agent:** turn the lock screen gate on or off
+* **agent:** allow direct channel in firewall
+* **agent:** warn when the unlock lock is stale
+* **agent:** add the lock item to the tray menu
+* **agent:** list windows grants in a manifest
+* **agent:** ask for administrator rights once
+* **contracts:** add the server swap notice
+* **agent:** hold two links during a swap
+* **agent:** add the pc file path rules
+* **agent:** read pc files inside one root
+* **agent:** receive pc files inside one root
+* **agent:** use one name on windows
+* **contracts:** add pc file messages
+* **agent:** recognize the pre-logon state
+* **agent:** follow the signed release manifest
+* **contracts:** add pre-logon messages
+* **agent:** report the wake address in hello
+* **tv:** show the volume of every tv
+* **tv:** choose the input of the tv
+* **agent:** list samsung inputs
+* **agent:** serve pc files to the phone
+* **agent:** offer pc files to the api
+* choose what the closed pc lid does
+* **agent:** change files in allowed folders
+* **devices:** schedule the pc to turn off
+* **agent:** offer the file manager
+
+#### Bug Fixes
+
+* **agent:** separate uninstall item lists
+* **agent:** restore startup task on failed install
+* **agent:** import tests from checkout src
+* **tv:** stop losing tv grants in three cases
+* **agent:** stabilize supervisor deadline test
+* **agent:** fall back to in-place tray state write
+* **agent:** restore windows agent suite
+* **agent:** switch to a tv chosen from the app
+* **tv:** align audit, route map and agent tests
+* **pc:** preserve queued device approvals
+* **tv:** stop stalling the tv switch confirmation
+* **agent:** drop old startup label after updates
+* **agent:** keep lock screen stream alive
+* **windows:** keep pairing code and fix hints
+* **agent:** fit tray menu and skip idle redraw
+* **agent:** stop only own processes on uninstall
+* **agent:** bound append cost of a blocked queue
+* **agent:** validate tray badge cutout bounds
+* **agent:** stop only own processes on update
+* **agent:** end every process of a stuck update
+* **test:** turn red develop checks green
+* **agent:** keep tv session closed on shutdown
+* **agent:** drop queued frames on tray stop
+* **agent:** leave hot state before tv close
+* **agent:** stop only venv users before sync
+* **agent:** stop only own agent run processes
+* **agent:** create pulse file before supervisor
+* **agent:** select only the running supervisor
+* **agent:** read unlock request sent with offer
+* **agent:** keep helper stopped on failed undo
+* **agent:** follow the running unlock helper state
+* **agent:** keep the screen loop free on unlock
+* **agent:** wait for events in flaky tests
+* **agent:** wait for the start line in its test
+* **agent:** keep samsung pairing state per tv
+* **agent:** preserve tv ids on partial refresh
+* **agent:** validate the chosen tv before saving
+* **agent:** keep the channel on a repeated offer
+* **agent:** refuse an ambiguous tv choice
+* **agent:** recognize a repeated direct offer
+* **agent:** keep the lock screen link on renewal
+* **agent:** report lock screen helper when ready
+* **agent:** log the lock screen key by session
+* **agent:** keep saved tv state per tv
+* **agent:** keep monitor ids when one leaves
+* **agent:** uninstall from another disk
+* **agent:** restart only for its own changes
+* **agent:** keep the link through a server swap
+* **agent:** keep a failed version out
+* **agent:** follow a moved tv set by variable
+* **agent:** survive a lock during a capture
+* **tv:** keep the connection the tv accepted
+* **agent:** install the base of the update drill
+* **agent:** let the update drill reach its end
+* **agent:** restart after a crash rollback
+* **agent:** keep autostart task on case rename
+* **agent:** skip adapters with unusable mac
+* **agent:** load crypto only for signed offers
+* **tv:** always end a permission request
+* **pc:** renew the screen without a gap
+* **agent:** handle three pinned edge defects
+* **agent:** restore the tv livre logger name
+* **agent:** keep absence diary gaps accurate
+* **agent:** fix power countdown file edge cases
+* **agent:** harden current pointer edge cases
+* **agent:** honor zero dump quota and close
+* **agent:** tolerate a corrupted run owner file
+* **agent:** report tv result only once
+* **agent:** fix crash and startup trace edges
+* **agent:** ignore unknown adb permission state
+* **agent:** catch recursion in livre config json
+* **agent:** guard cleanup schedule edge cases
+* **agent:** write valid toml for non-finite floats
+* **agent:** detect same-stat adb auth updates
+* **agent:** wait longer for the screen page
+* **agent:** cache tray menu shadow bitmap
+* **pc:** keep the image when the channel drops
+* **pc:** keep the image only for the same pc
+* **agent:** end update wait on a non-finite start
+* **agent:** handle malformed device store
+* **agent:** keep replaced files recoverable
+* **pc:** keep owner channel and held releases
+* **agent:** keep tv keys in arrival order
+* **agent:** open tv commands before their hello
+* **agent:** count utf-16 units before recycling
+* **agent:** keep tasks it does not own
+* **agent:** stop waiting at each samsung text
+* **agent:** search tvs before one is set
+* **agent:** list the search commands by name
+* **agent:** end a process call in its time
+* **agent:** choose a tv only when one matches
+* improve security and reliability
+
+#### Performance Improvements
+
+* **agent:** load less at startup
+* **tv:** deliver keys sooner
+* **pc:** deliver commands sooner
+
 ## [0.89.3](https://github.com/n33miaz/uniover/compare/v0.89.2...v0.89.3) (2026-12-16)
 
 
