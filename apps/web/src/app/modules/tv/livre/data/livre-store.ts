@@ -1,42 +1,24 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { SessionState } from '../../../../core/session/session-state';
 import { TvAdbPermission } from '../../data/tv-adb-permission';
 import { TvApi } from '../../data/tv-api';
 import { TvPresence } from '../../data/tv-presence';
 import { TvSelection } from '../../data/tv-selection';
 import type { TvShortcut } from '../../data/tv-types';
-import {
-  LivreAppRow,
-  appRows,
-  buildConfig,
-  controlPackages,
-  groupApps,
-  moveApp,
-  normalizeApps,
-  previewApps,
-  replaceApps,
-  sameConfig,
-  setAppChosen,
-} from './livre-config';
+import { buildConfig, moveApp, normalizeApps, replaceApps, setAppChosen } from './livre-config';
+import { LivreDerived } from './livre-derived';
 import { describeLivreFailure } from './livre-errors';
 import { TvLivreApi } from './livre-api';
 import { LIVRE_PHOTO_REDUCER } from './photo-fit';
 import {
-  DEFAULT_LIVRE_CONFIG,
   LivreConfig,
   SLEEP_MAX_MINUTES,
   TvLivreView,
   launcherOutdated,
   normalizeColor,
 } from './livre-types';
-import {
-  LivreAction,
-  LivreBlock,
-  LivreNotice,
-  LocalFailure,
-  StaleRequest,
-} from './livre-store-types';
+import { LivreAction, LivreNotice, LocalFailure, StaleRequest } from './livre-store-types';
 import { LivreSupportRetry } from './livre-support-retry';
 import {
   dropPhotoWallpaper,
@@ -123,93 +105,28 @@ export class TvLivreStore {
   /** O último "Aplicar" só gravou (havia outro app na frente da TV): a tela oferece "Mostrar agora na TV". */
   readonly showPrompt = this._showPrompt.asReadonly();
 
-  /**
-   * O tempo do Modo Dormir vale na hora, sem "Aplicar": o agente aceita o tempo no pedido de dormir e o launcher da TV sabe
-   * usá-lo (nível 2). Sem isso o tempo continua indo no rascunho e só vale depois de "Aplicar na TV", como antes.
-   */
-  readonly quickSleep = computed(() => {
-    const view = this._view();
-    return view !== null && view.extended && (view.launcherLevel ?? 0) >= 2;
+  private readonly derived = new LivreDerived({
+    view: this._view,
+    draft: this._draft,
+    shortcuts: this._shortcuts,
+    shortcutsCurrent: this._shortcutsCurrent,
+    unapplied: this._unapplied,
+    staleUpdate: this._staleUpdate,
   });
 
-  /** Os ajustes que só o launcher de nível 2 conhece (Rede, Entradas, nome na tela da TV) fazem efeito. */
-  readonly launcherExtras = computed(() => (this._view()?.launcherLevel ?? 0) >= 2);
-
-  /** Há launcher mais novo para instalar: a publicação passou a versão instalada ou, sem comparar, o nível está atrás. */
-  readonly updateAvailable = computed(() => {
-    const view = this._view();
-    if (view === null || !launcherOutdated(view)) return false;
-    const stale = this._staleUpdate();
-    if (stale === null) return true;
-    return view.publishedVersion !== null && view.publishedVersion !== stale.published;
-  });
-
-  /** O TV Livre pode mexer na TV agora: o agente está ao alcance e a TV é compatível. */
-  readonly canUse = computed(() => {
-    const view = this._view();
-    return view !== null && view.available && view.supported !== false;
-  });
-
-  /** O motivo de não poder mexer na TV, ou `null` se pode (ou se ainda não se sabe nada). */
-  readonly block = computed<LivreBlock | null>(() => {
-    const view = this._view();
-    if (view === null) return null;
-    if (view.supported === false) return 'unsupported';
-    return view.available ? null : 'offline';
-  });
-
-  /** "Voltar ao Original" fica sempre à vista quando a TV é compatível, mesmo com o agente fora do ar (então desligado). */
-  readonly restoreVisible = computed(() => {
-    const view = this._view();
-    return view !== null && view.supported !== false;
-  });
-
-  private readonly rows = computed<LivreAppRow[]>(() => {
-    const view = this._view();
-    const draft = this._draft();
-    return view && draft ? appRows(view.apps, this._shortcuts(), draft) : [];
-  });
-
-  /** Os apps para escolher e ordenar: escolhidos (na ordem da Home), os outros e os de fábrica. */
-  readonly groups = computed(() => {
-    return groupApps(this.rows(), this._draft() ?? DEFAULT_LIVRE_CONFIG);
-  });
-
-  /** Os apps da fileira do controle que a Home da TV pode ter (vazio até os atalhos chegarem). */
-  readonly controlApps = computed(() => {
-    const view = this._view();
-    return view && this._shortcutsCurrent() ? controlPackages(this._shortcuts(), view.apps) : [];
-  });
-
-  /** "Usar os apps do controle" muda alguma coisa: há apps do controle e a Home ainda não é igual a eles. */
-  readonly canUseControlApps = computed(() => {
-    const draft = this._draft();
-    const wanted = this.controlApps();
-    if (draft === null || wanted.length === 0) return false;
-    return JSON.stringify(draft.apps.items) !== JSON.stringify(wanted);
-  });
-
-  /** O que a Home mostrará na TV, na ordem do launcher; é o que a pré-visualização desenha. */
-  readonly preview = computed(() => {
-    const draft = this._draft();
-    return draft ? previewApps(draft, this.rows()) : [];
-  });
-
-  /** Há mudança que ainda não foi enviada à TV (o rascunho difere da configuração guardada). */
-  readonly dirty = computed(() => {
-    const view = this._view();
-    const draft = this._draft();
-    if (!view || !draft) return false;
-    const context = { hasPhoto: view.hasPhoto, apps: view.apps };
-    return !sameConfig(buildConfig(draft, context), buildConfig(view.config, context));
-  });
-
-  /**
-   * Há o que levar à TV: uma mudança que ainda não foi enviada ou uma configuração guardada que a TV não aplicou. É a
-   * pergunta da barra "Aplicar na TV". A falha de aplicar só é lembrada enquanto a tela não é refeita: o estado que o
-   * servidor devolve não diz qual revisão está guardada, só a última aplicada.
-   */
-  readonly pending = computed(() => this.dirty() || this._unapplied());
+  /** As respostas calculadas do estado; o que cada uma quer dizer está em `LivreDerived`. */
+  readonly quickSleep = this.derived.quickSleep;
+  readonly launcherExtras = this.derived.launcherExtras;
+  readonly updateAvailable = this.derived.updateAvailable;
+  readonly canUse = this.derived.canUse;
+  readonly block = this.derived.block;
+  readonly restoreVisible = this.derived.restoreVisible;
+  readonly groups = this.derived.groups;
+  readonly controlApps = this.derived.controlApps;
+  readonly canUseControlApps = this.derived.canUseControlApps;
+  readonly preview = this.derived.preview;
+  readonly dirty = this.derived.dirty;
+  readonly pending = this.derived.pending;
 
   constructor() {
     // Outra conta ou outra TV: nada do que se sabia vale, e quem está com a tela aberta recebe o estado da nova. A primeira
