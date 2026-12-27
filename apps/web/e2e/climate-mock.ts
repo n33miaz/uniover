@@ -65,6 +65,9 @@ function syntheticUnits(): ClimateUnit[] {
   ];
 }
 
+/** The first unit accepts no temperature in these modes, and then answers without limits. */
+const NO_TARGET = { id: 'u-1', modes: ['dry', 'fan'] };
+
 /** The API of the air conditioners, with the contract the screen uses: every command answers with the unit read again. */
 export async function mockClimateApi(context: BrowserContext): Promise<ClimateMock> {
   const mock: ClimateMock = {
@@ -107,8 +110,16 @@ export async function mockClimateApi(context: BrowserContext): Promise<ClimateMo
         ? (body as Partial<ClimateUnit['state']>)
         : { offInMinutes: method === 'PUT' ? (body as { minutes: number }).minutes : null };
     const unit = mock.units[index];
+    const mode = 'mode' in change && change.mode;
+    const limits =
+      id !== NO_TARGET.id || !mode
+        ? {}
+        : NO_TARGET.modes.includes(mode)
+          ? { min: null, max: null, step: null }
+          : { min: 16, max: 30, step: 1 };
     mock.units[index] = {
       ...unit,
+      can: { ...unit.can, ...limits } as ClimateUnit['can'],
       state: { ...unit.state, ...change, readAt: new Date().toISOString() },
     };
     return json(route, mock.units[index]);

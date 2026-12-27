@@ -41,7 +41,7 @@
           }
         </app-climate-dial>
         <div class="keys">
-          @if (!windOnly()) {
+          @if (hasDegrees()) {
             <button
               type="button"
               class="round"
@@ -61,7 +61,7 @@
           >
             <app-tv-icon name="power" />
           </button>
-          @if (!windOnly()) {
+          @if (hasDegrees()) {
             <button
               type="button"
               class="round"

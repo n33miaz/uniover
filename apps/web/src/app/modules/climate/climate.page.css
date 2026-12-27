@@ -1,10 +1,27 @@
-.climate {
-  /* One color per mode, all from the tokens of the theme. */
-  --climate-cool: var(--a-ok);
-  --climate-heat: color-mix(in srgb, var(--a-bad) 55%, var(--a-warn));
-  --climate-dry: var(--a-warn);
-  --climate-fan: var(--a-ink2);
+/* One color per mode, only of this screen. The choice of theme follows the palette of styles.css. */
+:host {
+  --climate-cool: #2f6f9f;
+  --climate-heat: #b4532a;
+  --climate-dry: #8a6a12;
+  --climate-fan: #2f7f6b;
   --climate-auto: var(--a-accent);
+}
+@media (prefers-color-scheme: dark) {
+  :host-context(:root:not([data-theme='light'])) {
+    --climate-cool: #7fc0ee;
+    --climate-heat: #f09a70;
+    --climate-dry: #e0bd5c;
+    --climate-fan: #7fd0b8;
+  }
+}
+:host-context(:root[data-theme='dark']) {
+  --climate-cool: #7fc0ee;
+  --climate-heat: #f09a70;
+  --climate-dry: #e0bd5c;
+  --climate-fan: #7fd0b8;
+}
+
+.climate {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
