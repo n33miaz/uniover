@@ -230,15 +230,22 @@ def all_bodies() -> list[Body]:
     ]
 
 
-def shared_text(path: Path) -> str:
+def shared_text(path: Path, start: str = START, end: str = END) -> str:
     text = path.read_text(encoding="ascii")
-    assert (text.count(START), text.count(END)) == (1, 1), path.name
-    return text[text.index(START) : text.index(END)]
+    assert (text.count(start), text.count(end)) == (1, 1), path.name
+    return text[text.index(start) : text.index(end)]
 
 
 @pytest.mark.parametrize("name", CARRIERS)
 def test_every_script_carries_the_same_rules(name: str) -> None:
     assert shared_text(TOOLS / name) == shared_text(RULES), f"copy the rules of {RULES.name}"
+
+
+def test_the_launcher_checks_a_folder_with_the_text_of_the_installer() -> None:
+    marks = [mark.replace(RULES.name, "install-windows.ps1") for mark in (START, END)]
+    copies = [shared_text(TOOLS / name, *marks) for name in ("install-windows.ps1", "launcher.ps1")]
+    assert copies[0] == copies[1]
+    assert "function Protect-InstallFolder(" in copies[0]
 
 
 def function_text(name: str, function: str) -> str:
@@ -250,9 +257,9 @@ def function_text(name: str, function: str) -> str:
 @pytest.mark.parametrize(
     ("name", "scripts"),
     [
-        ("Test-BroadAccess", (*JUDGES, "uninstall-windows.ps1")),
-        ("Test-OpenToOthers", (*JUDGES, "uninstall-windows.ps1")),
-        ("Get-InputAncestors", JUDGES),
+        ("Test-BroadAccess", (*JUDGES, "uninstall-windows.ps1", "launcher.ps1")),
+        ("Test-OpenToOthers", (*JUDGES, "uninstall-windows.ps1", "launcher.ps1")),
+        ("Get-InputAncestors", (*JUDGES, "launcher.ps1")),
     ],
 )
 def test_every_script_judges_a_folder_like_the_elevated_step(
