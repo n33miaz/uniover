@@ -102,6 +102,7 @@ def on_tv_command(  # noqa: PLR0913, PLR0911 - uma recusa por regra, cada uma co
         session.text_rate.charge(now, text_cost)
     # Mensagem de conteúdo válido: a sequência de recusas recomeça (sem marcar o PC como usado).
     session.violations = 0
+    session.remember(command_id)
 
     def answered(result: CommandResult) -> None:
         ok = result.status.value == "ok"
@@ -115,6 +116,7 @@ def on_tv_command(  # noqa: PLR0913, PLR0911 - uma recusa por regra, cada uma co
         else:
             session.tv_refused += 1
             payload["c"] = result.code or result.status.value
+        session.answers[command_id] = payload
         send(session, INPUT_CHANNEL, payload)
 
     # Lido no laço principal antes de a tecla chegar à TV: fechar o canal a invalida de uma vez.
