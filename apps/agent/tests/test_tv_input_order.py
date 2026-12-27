@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+import pytest
 from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters.cloud_link_thread import CLOUD_LINK_THREAD_NAME, CloudLinkThread
@@ -90,9 +91,11 @@ class CloudServer:
         self.host = PcInputThread(name="test-cloud")
         self.api = FakeApi(self._serve)
         self.connection: ServerConnection | None = None
+        self.connected = threading.Event()
 
     async def _serve(self, connection: ServerConnection) -> None:
         self.connection = connection
+        self.connected.set()
 
     def send(self, text: str) -> None:
         """De qualquer thread, sem depender do laço principal."""
@@ -193,6 +196,8 @@ async def rig() -> AsyncIterator[Rig]:
     transport = WebSocketTransport(cloud.api.url, lambda: TOKEN, open_timeout=WAIT_SECONDS)
     transport.read_on(link_thread)
     await transport.connect()
+    # The handshake ends on the client before the server handler has to have run.
+    assert await asyncio.to_thread(cloud.connected.wait, WAIT_SECONDS)
     reading = asyncio.create_task(read_cloud(transport, process, entered))
     built = Rig(process, remote, bridge, cloud, order, transport, clock, entered, [])
     try:
@@ -240,6 +245,20 @@ async def stall_while(action: Callable[[], None]) -> None:
         release.set()
         await asyncio.to_thread(worker.join, WAIT_SECONDS)
     assert stalled.is_set()
+
+
+async def test_rig_waits_for_a_late_server_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The client's `connect()` can return before the server handler has run.
+    serve = CloudServer._serve
+
+    async def late(server: CloudServer, connection: ServerConnection) -> None:
+        await asyncio.sleep(0.2)
+        await serve(server, connection)
+
+    monkeypatch.setattr(CloudServer, "_serve", late)
+
+    async with rig() as r:
+        assert r.cloud.connection is not None
 
 
 async def test_a_cloud_key_already_read_stays_ahead_of_a_later_direct_key() -> None:
