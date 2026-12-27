@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
+import { ShoppingBuyAgain } from './shopping-buy-again';
 import { formatDay, formatMoney, formatQuantity } from './shopping-format';
 import { ShoppingItemIcon } from './shopping-item-icon';
 import { ShoppingOpening } from './shopping-opening';
@@ -15,7 +16,7 @@ import {
 /** O histórico: uma linha por compra fechada (dia, loja, total). Um toque abre o que foi comprado nela. */
 @Component({
   selector: 'app-shopping-history-page',
-  imports: [RouterLink, ShoppingItemIcon, ShoppingOpening],
+  imports: [RouterLink, ShoppingBuyAgain, ShoppingItemIcon, ShoppingOpening],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./shopping-screen.css', './shopping-history.page.css'],
   template: `
@@ -71,6 +72,9 @@ import {
                           </li>
                         }
                       </ul>
+                      @if (lines().length > 0) {
+                        <app-shopping-buy-again [rows]="lines()" />
+                      }
                     </div>
                   </div>
                 }

@@ -7,6 +7,7 @@ import {
   findProduct,
   marketRows,
   openPurchase,
+  type ListItem,
   type ListRow,
   type MarketRow,
   type Product,
@@ -21,6 +22,14 @@ export interface PriceChange {
   readonly unitPrice: number | null;
   readonly regularPrice?: number | null;
   readonly promoNote?: string | null;
+}
+
+/** O que aconteceu ao pôr uma compra passada na lista. */
+export interface BoughtAgain {
+  /** Os itens da lista que entraram agora (os que o "Desfazer" tira). */
+  readonly added: readonly string[];
+  /** Quantos já estavam na lista. */
+  readonly already: number;
 }
 
 /**
@@ -78,9 +87,7 @@ export class ShoppingActions {
     const store = this.store();
     const product = await this.ensureProduct(name);
     if (!store || !product) return null;
-    const item = [...this.snapshot().listItems.values()].find(
-      (candidate) => candidate.productId === product.id && !candidate.deleted,
-    );
+    const item = this.listItemOf(product.id);
     if (item?.needed && (quantity === undefined || quantity === item.quantity)) return product;
     // Voltar à lista sem digitar quantidade só liga o "precisa": a de antes fica.
     const onlyNeeded = quantity === undefined;
@@ -103,6 +110,44 @@ export class ShoppingActions {
       needed: false,
       only: 'needed',
     });
+  }
+
+  /**
+   * Põe de volta na lista o que veio numa compra passada, com a quantidade dela. O que já está na lista fica como está,
+   * e o que se pesa (kg) entra sem quantidade: o peso de uma compra não vale para a próxima.
+   */
+  async buyAgain(rows: readonly MarketRow[]): Promise<BoughtAgain> {
+    const added: string[] = [];
+    let already = 0;
+    for (const { product, quantity } of rows) {
+      const known = findProduct(this.snapshot(), product.name);
+      if (known && this.listItemOf(known.id)?.needed) {
+        already++;
+        continue;
+      }
+      const listed = await this.addToList(
+        product.name,
+        product.unit === 'kg' ? undefined : quantity,
+      );
+      const item = listed && this.listItemOf(listed.id);
+      if (item) added.push(item.id);
+    }
+    return { added, already };
+  }
+
+  /** Desfaz o `buyAgain`: tira da lista só o que ele pôs e ainda está nela. */
+  async undoBuyAgain(added: readonly string[]): Promise<void> {
+    for (const id of added) {
+      const item = this.snapshot().listItems.get(id);
+      const product = item && this.snapshot().products.get(item.productId);
+      if (product && item.needed && !item.deleted) await this.dropFromList({ item, product });
+    }
+  }
+
+  private listItemOf(productId: string): ListItem | undefined {
+    return [...this.snapshot().listItems.values()].find(
+      (candidate) => candidate.productId === productId && !candidate.deleted,
+    );
   }
 
   async setListQuantity(row: ListRow, quantity: number): Promise<void> {

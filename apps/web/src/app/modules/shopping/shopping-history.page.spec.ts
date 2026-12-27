@@ -3,6 +3,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
+import { ShoppingBuyAgain } from './shopping-buy-again';
 import { ShoppingHistoryPage } from './shopping-history.page';
 import type { Product, Purchase, PurchaseItem, Snapshot } from './shopping-model';
 import { ShoppingOpening } from './shopping-opening';
@@ -160,6 +161,31 @@ describe('ShoppingHistoryPage', () => {
     await click(0);
     expect(clean(el.querySelector('.lines .none'))).toBe('Sem itens guardados.');
     expect(names()).toEqual([]);
+  });
+
+  it('offers to put on the list only what was picked, inside the opened purchase', async () => {
+    await mount({
+      products: [product('rice', 'Arroz'), product('beans', 'Feijão')],
+      purchases: [purchase('a'), purchase('b', { closedAt: '2020-10-05T12:00:00Z' })],
+      lines: [
+        line('1', 'a', 'rice'),
+        line('2', 'a', 'beans', { picked: false }),
+        line('3', 'b', 'beans', { picked: false }),
+      ],
+    });
+    const offered = () =>
+      fixture.debugElement
+        .queryAll(By.directive(ShoppingBuyAgain))
+        .map((found) =>
+          (found.componentInstance as ShoppingBuyAgain).rows().map((row) => row.product.name),
+        );
+    expect(offered()).toEqual([]);
+
+    await click(0);
+    expect(offered()).toEqual([['Arroz']]);
+
+    await click(1);
+    await vi.waitFor(() => expect(offered()).toEqual([]));
   });
 
   it.each<[string, Partial<PurchaseItem>, string | null, string | null, string | null]>([
