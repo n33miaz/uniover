@@ -2,28 +2,18 @@ import { DOCUMENT, Location } from '@angular/common';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { PcChoice } from '../../../core/direct/pc-choice';
-import { PC_FILES_LIMITS, PcFiles, nameForPc } from './pc-files';
-import {
-  FILES_PAGE,
-  PcFilesApi,
-  sameFolder,
-  type PcFilesFolder,
-  type PcFilesItem,
-} from './pc-files-api';
+import { PcFiles, nameForPc } from './pc-files';
+import { FILES_PAGE, sameFolder, type PcFilesFolder } from './pc-files-api';
 import { PcFilesChanges, type PcChangeOrder } from './pc-files-changes';
-import { folderTroubleOf, nameUnfit, type PcFolderTrouble } from './pc-files-trouble';
-import { PcFilesWait } from './pc-files-wait';
+import {
+  PcFilesLevel,
+  PcFilesReader,
+  type PcFilesReading,
+  type PcPlaceRow,
+} from './pc-files-reader';
+import { nameUnfit } from './pc-files-trouble';
 
-/** A line of the page: a folder the PC publishes, or an item of the folder on show. */
-export interface PcPlaceRow {
-  /** Unique in its folder: the name, or the identifier of what the PC publishes. */
-  readonly id: string;
-  readonly name: string;
-  readonly kind: 'root' | 'folder' | 'file';
-  readonly size: number;
-  readonly modifiedAt: string;
-  readonly onPc: boolean;
-}
+export type { PcPlaceRow };
 
 /** The items on their way to another folder. */
 export interface PcItemsClipboard {
@@ -61,32 +51,6 @@ interface Step {
   readonly depth: number;
 }
 
-/** A folder that was opened. What it had stays while the person walks below it. */
-class Level {
-  readonly rows = signal<readonly PcPlaceRow[] | null>(null);
-  readonly cursor = signal<string | null>(null);
-  readonly loading = signal(false);
-  readonly trouble = signal<PcFolderTrouble | null>(null);
-  readonly lost = signal(false);
-  /** Something changed in it while it was not on show. */
-  stale = false;
-  scroll = 0;
-  /** The folder opened from it: the focus returns there. */
-  opened: string | null = null;
-  reading = new AbortController();
-
-  constructor(
-    /** `null` is the list of what the PC publishes. */
-    readonly folder: PcFilesFolder | null,
-    readonly label: string,
-  ) {}
-}
-
-type Reading = 'first' | 'next' | 'again';
-
-/** How many times a list the PC did not answer in time is asked for again before the person decides. */
-const LIST_TRIES = 3;
-
 /**
  * What the page of the files shows and does: the walk through the folders, the selection, the items on their way to another
  * folder and the questions. Each folder opened is a step of the browser history, so the back gesture goes up one folder
@@ -97,17 +61,15 @@ const LIST_TRIES = 3;
  */
 @Injectable({ providedIn: 'root' })
 export class PcFilesManager {
-  private readonly api = inject(PcFilesApi);
   private readonly files = inject(PcFiles);
+  private readonly reader = inject(PcFilesReader);
   private readonly changes = inject(PcFilesChanges);
-  private readonly wait = inject(PcFilesWait);
-  private readonly limits = inject(PC_FILES_LIMITS);
   private readonly location = inject(Location);
   private readonly win = inject(DOCUMENT).defaultView;
 
-  private readonly levels = signal<readonly Level[]>([]);
+  private readonly levels = signal<readonly PcFilesLevel[]>([]);
   private readonly depth = signal(0);
-  private readonly level = computed<Level | undefined>(() => this.levels()[this.depth()]);
+  private readonly level = computed<PcFilesLevel | undefined>(() => this.levels()[this.depth()]);
   private readonly picked = signal<ReadonlySet<string> | null>(null);
   private readonly held = signal<PcItemsClipboard | null>(null);
   private readonly asked = signal<PcFilesQuestion | null>(null);
@@ -193,7 +155,7 @@ export class PcFilesManager {
       return;
     }
     this.visit = crypto.randomUUID();
-    const roots = new Level(null, $localize`:@@pc.files.trail.pc:PC`);
+    const roots = new PcFilesLevel(null, $localize`:@@pc.files.trail.pc:PC`);
     this.levels.set([roots]);
     this.depth.set(0);
     const state = this.location.getState() as Record<string, unknown> | null;
@@ -221,7 +183,7 @@ export class PcFilesManager {
     from.scroll = this.win?.scrollY ?? 0;
     from.opened = row.id;
     const folder = from.folder ? childOf(from.folder, row.name) : { root: row.id, path: [] };
-    const next = new Level(folder, row.name);
+    const next = new PcFilesLevel(folder, row.name);
     const depth = this.depth() + 1;
     for (const gone of this.levels().slice(depth)) gone.reading.abort();
     this.levels.update((levels) => [...levels.slice(0, depth), next]);
@@ -285,85 +247,8 @@ export class PcFilesManager {
     void this.read(level, level.rows() === null ? 'first' : 'again');
   }
 
-  /** `again` keeps what is on show until everything it had is here: the place in the list stays. */
-  private async read(level: Level, how: Reading): Promise<void> {
-    level.reading.abort();
-    const { signal: gone } = (level.reading = new AbortController());
-    level.loading.set(true);
-    level.trouble.set(null);
-    level.lost.set(false);
-    level.stale = false;
-    const had = level.rows() ?? [];
-    let rows = how === 'next' ? had : [];
-    let cursor = how === 'next' ? level.cursor() : null;
-    try {
-      do {
-        const page = await this.ask(level, gone, () => this.page(level, cursor));
-        if (gone.aborted) return;
-        const known = new Set(rows.map(({ id }) => id));
-        rows = [...rows, ...page.rows.filter(({ id }) => !known.has(id))];
-        cursor = page.cursor;
-      } while (how === 'again' && cursor !== null && rows.length < had.length);
-      level.rows.set(rows);
-      level.cursor.set(cursor);
-      this.keepSelected(level, rows);
-    } catch (error) {
-      if (gone.aborted) return;
-      const trouble = folderTroubleOf(error);
-      level.trouble.set(trouble);
-      // The folder itself is gone, or closed: what was in it is no longer there to touch.
-      if (how === 'again' && trouble.kind === 'refused') level.rows.set(null);
-    } finally {
-      if (!gone.aborted) level.loading.set(false);
-    }
-  }
-
-  private async page(
-    { folder }: Level,
-    cursor: string | null,
-  ): Promise<{ readonly rows: readonly PcPlaceRow[]; readonly cursor: string | null }> {
-    if (!folder) {
-      const roots = await this.files.readRoots();
-      return { rows: roots.map(({ id, label }) => rootRow(id, label)), cursor: null };
-    }
-    const page = await this.files.control(() => this.api.list(folder, 'name', cursor));
-    return { rows: page.items.map(itemRow), cursor: page.cursor ?? null };
-  }
-
-  /** Asks until there is an answer. What only needs time, or the connection, is not for the person to solve. */
-  private async ask<T>(level: Level, gone: AbortSignal, call: () => Promise<T>): Promise<T> {
-    let lost = 0;
-    let late = 0;
-    let polls = 0;
-    for (;;) {
-      try {
-        const answer = await call();
-        if (!gone.aborted) {
-          level.lost.set(false);
-          level.trouble.set(null);
-        }
-        return answer;
-      } catch (error) {
-        if (gone.aborted) throw error;
-        const trouble = folderTroubleOf(error);
-        const { lostRetryMs, changeRetryMs, approvalPollMs, approvalPolls } = this.limits;
-        level.lost.set(trouble.kind === 'lost');
-        let ms: number;
-        if (trouble.kind === 'lost') {
-          level.trouble.set(null);
-          ms = lostRetryMs[Math.min(lost++, lostRetryMs.length - 1)];
-        } else if (trouble.kind === 'pending' && polls++ < approvalPolls) {
-          level.trouble.set(trouble);
-          ms = approvalPollMs;
-        } else if (trouble.kind === 'again' && late < Math.min(LIST_TRIES, changeRetryMs.length)) {
-          ms = changeRetryMs[late++];
-        } else {
-          throw error;
-        }
-        await this.wait.for(ms, gone, trouble.kind === 'lost');
-        if (gone.aborted) throw error;
-      }
-    }
+  private read(level: PcFilesLevel, how: PcFilesReading): Promise<void> {
+    return this.reader.read(level, how, (rows) => this.keepSelected(level, rows));
   }
 
   /** Reads again the folders where something changed: the one on show now, the others when they are back on show. */
@@ -399,7 +284,7 @@ export class PcFilesManager {
   }
 
   /** An item that left the folder leaves the selection. */
-  private keepSelected(level: Level, rows: readonly PcPlaceRow[]): void {
+  private keepSelected(level: PcFilesLevel, rows: readonly PcPlaceRow[]): void {
     const picked = this.picked();
     if (!picked || level !== this.level()) return;
     this.picked.set(new Set(rows.map(({ id }) => id).filter((id) => picked.has(id))));
@@ -602,20 +487,4 @@ function holds(outer: PcFilesFolder, inner: PcFilesFolder): boolean {
 function folderNamed(rows: readonly PcPlaceRow[], names: readonly string[]): boolean {
   const wanted = new Set(names.map((name) => name.toLowerCase()));
   return rows.some(({ kind, name }) => kind === 'folder' && wanted.has(name.toLowerCase()));
-}
-
-function rootRow(id: string, name: string): PcPlaceRow {
-  return { id, name, kind: 'root', size: 0, modifiedAt: '', onPc: true };
-}
-
-function itemRow({ name, kind, size, modifiedAt, onPc }: PcFilesItem): PcPlaceRow {
-  const folder = kind === 'folder';
-  return {
-    id: name,
-    name,
-    kind: folder ? 'folder' : 'file',
-    size: Number(size),
-    modifiedAt,
-    onPc,
-  };
 }
