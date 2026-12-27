@@ -11,12 +11,12 @@ namespace UniOver.Modules.Tv.Features.Config;
 internal sealed class GetConfigHandler(TvConfigView view, TvSelectionService selection)
 {
     /// <summary>
-    /// Describes the default TV only to who sees it; to anybody else it is as if none were set, and only their PCs are listed.
+    /// Describes the default TV, and so its PC, only to who sees it other than from a family; to anybody else it is as if none were set, and only their PCs are listed.
     /// Reads the row the account sees, not the cached default, which may still name the PC of before a change elsewhere.
     /// </summary>
     public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var tv = (await selection.ListVisibleAsync(userId, cancellationToken)).FirstOrDefault(t => t.IsDefault);
+        var tv = (await selection.ListVisibleAsync(userId, cancellationToken)).FirstOrDefault(t => t.IsDefault && !t.IsOnlyReceived);
         var binding = tv is null ? TvAgentBinding.NotConfigured : new TvAgentBinding(tv.AgentSlug, tv.Name, TvAgentSource.Saved);
         return await view.ReadAsync(binding, userId, cancellationToken);
     }

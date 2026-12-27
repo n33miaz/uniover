@@ -12,7 +12,8 @@ public interface ITvDirectChannels
 {
     /// <summary>
     /// A TV <paramref name="tvId"/> (ou a única/padrão que a pessoa vê, se nulo), se ela pode controlá-la agora: tem
-    /// <c>tv:control</c> e a TV é dela ou foi compartilhada com ela (o papel da conta não conta). Nulo quando não pode: o canal não leva TV.
+    /// <c>tv:control</c> e a TV é dela ou foi compartilhada com ela (o papel da conta não conta). Nulo quando não pode: o canal não leva TV. Also null when a family shares the TV with the person and
+    /// that ends before the longest channel would: the commands go by the cloud.
     /// </summary>
     Task<TvDirectTarget?> ResolveAsync(Guid userId, Guid? tvId, CancellationToken cancellationToken = default);
 }

@@ -1,8 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { makeTv } from '../../tv-test-kit';
+import { parseTvs } from '../tv-types';
 import { FakeTvPlugin, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
-import { PhoneTvs, isPhoneTv, phoneTvId, phoneTvsStorageKey } from './phone-tvs';
+import {
+  PhoneTvs,
+  isPhoneTv,
+  phoneTvEndsStorageKey,
+  phoneTvId,
+  phoneTvsStorageKey,
+} from './phone-tvs';
 
 const identify = (id: string) =>
   TestBed.inject(SessionState).setUser({
@@ -136,6 +143,88 @@ describe('PhoneTvs', () => {
     expect(phones.find('casa')?.status).toMatchObject({
       needsPairing: true,
       needsPermission: false,
+    });
+  });
+
+  describe('with a TV shared until an instant', () => {
+    const NOW = Date.parse('2027-01-10T12:00:00Z');
+    const after = (ms: number) => new Date(NOW + ms).toISOString();
+
+    beforeEach(() => vi.useFakeTimers({ now: NOW }));
+    afterEach(() => vi.useRealTimers());
+
+    const linkedTo = async (account: Parameters<PhoneTvs['reconcile']>[0]) => {
+      plugin.has('n1');
+      const phones = await create();
+      await phones.keep({ id: 'n1', family: 'android', name: null }, 'casa');
+      phones.reconcile(account);
+      return phones;
+    };
+
+    it('stops using it at that instant, and the app forgets it', async () => {
+      const phones = await linkedTo([{ ...makeTv('casa'), until: after(60_000) }]);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(phones.find('casa')?.nativeId).toBe('n1');
+      expect(plugin.forget).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(phones.find('casa')).toBeNull();
+      expect(phones.linkedTo('n1')).toBeNull();
+      expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
+      expect(await phones.open('casa')).toBe(false);
+    });
+
+    it('keeps the end that comes in the list of the server', async () => {
+      const list = (until: unknown) => parseTvs({ items: [{ ...makeTv('casa'), until }] })!;
+      const phones = await linkedTo(list(after(60_000)));
+      const stored = () => localStorage.getItem(phoneTvEndsStorageKey('1'));
+      expect(stored()).toBe(JSON.stringify({ casa: NOW + 60_000 }));
+      vi.setSystemTime(NOW + 60_000);
+      expect(phones.find('casa')).toBeNull();
+      for (const notADate of ['amanhã', '', 60_000, null]) {
+        phones.reconcile(list(after(60_000)));
+        phones.reconcile(list(notADate));
+        expect(stored()).toBe('{}');
+        expect(phones.find('casa')).not.toBeNull();
+      }
+    });
+
+    it('does not use it after the end even before its timer runs', async () => {
+      const phones = await linkedTo([{ ...makeTv('casa'), until: after(60_000) }]);
+      vi.setSystemTime(NOW + 60_000);
+      expect(phones.find('casa')).toBeNull();
+      expect(await phones.open('casa')).toBe(false);
+      expect(plugin.wake).not.toHaveBeenCalled();
+    });
+
+    it('follows a new end, and one that was taken away', async () => {
+      const phones = await linkedTo([{ ...makeTv('casa'), until: after(60_000) }]);
+      phones.reconcile([{ ...makeTv('casa'), until: after(120_000) }]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(phones.find('casa')).not.toBeNull();
+      phones.reconcile([makeTv('casa')]);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(phones.find('casa')).not.toBeNull();
+      expect(plugin.forget).not.toHaveBeenCalled();
+    });
+
+    it('waits for an end further than a timer can count', async () => {
+      const days = 86_400_000;
+      const phones = await linkedTo([{ ...makeTv('casa'), until: after(40 * days) }]);
+      await vi.advanceTimersByTimeAsync(39 * days);
+      expect(phones.find('casa')).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(days);
+      expect(phones.find('casa')).toBeNull();
+      expect(plugin.forget).toHaveBeenCalledOnce();
+    });
+
+    it('knows the end in a page that opens after it with no server', async () => {
+      localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify({ n1: 'casa' }));
+      localStorage.setItem(phoneTvEndsStorageKey('1'), JSON.stringify({ casa: NOW - 1 }));
+      plugin.has('n1');
+      const phones = await create();
+      expect(phones.find('casa')).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
     });
   });
 

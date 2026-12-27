@@ -83,7 +83,8 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await TvRowLock.LockAsync(db, tvId, cancellationToken);
         var tv = await selection.ResolveAsync(origin.UserId, tvId, cancellationToken);
-        if (tv is null)
+        // Whoever has the key commands the TV: what a family shares is not given again.
+        if (tv is null || tv.IsOnlyReceived)
         {
             return (null, CreateSiriTokenFailure.TvNotFound);
         }

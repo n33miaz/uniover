@@ -7,6 +7,8 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 /// <c>IsDefault</c> is the default of the whole installation, the same for everybody. <c>IsAccountDefault</c> marks the one TV this
 /// account opens on: the one it chose or, until it chooses, the one it falls back to. <c>IsOwner</c> tells a TV of the account from
 /// one shared with it, and <c>AppOnly</c> marks a TV without a PC, which only the app controls, from the network of the TV.
+/// <c>SharedBy</c> is the name of who shares it by a family, and <c>Until</c> the first instant without that access (null: no end);
+/// both are null for a TV the account also reaches in another way.
 /// </summary>
 internal sealed record TvSummary(
     Guid Id, string Name, bool IsDefault, string? AgentSlug, string? Kind, bool Online, IReadOnlyList<string> Capabilities,
@@ -14,7 +16,8 @@ internal sealed record TvSummary(
     IReadOnlyList<string>? RestrictedBackgroundPackages = null, bool FocusClosesBackground = false,
     bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true,
     string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null,
-    bool IsAccountDefault = false, bool IsOwner = false, bool AppOnly = false);
+    bool IsAccountDefault = false, bool IsOwner = false, bool AppOnly = false,
+    DateTimeOffset? Until = null, string? SharedBy = null);
 internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items);
 
 /// <summary>

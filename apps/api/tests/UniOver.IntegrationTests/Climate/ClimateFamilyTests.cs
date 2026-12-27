@@ -121,7 +121,8 @@ public sealed class ClimateFamilyTests(PostgresFixture postgres)
         {
             FakeClock = true,
             Start = at,
-            Extra = Settings(),
+            // The database of this host has no tables of the TV.
+            Extra = new Dictionary<string, string?>(Settings()) { ["Modules:Tv:Family"] = "false" },
             ConfigureServices = services =>
             {
                 counter.Watch(services);

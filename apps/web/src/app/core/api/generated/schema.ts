@@ -24216,9 +24216,12 @@ export interface components {
       /** @default false */
       permissionNeeded: boolean;
       restrictedBackgroundPackages?: null | string[];
+      sharedBy?: null | string;
       /** @default false */
       shortAnimationsEnabled: boolean;
       standardName?: null | string;
+      /** Format: date-time */
+      until?: null | string;
     };
     UpdateProfileRequest: {
       displayName: null | string;

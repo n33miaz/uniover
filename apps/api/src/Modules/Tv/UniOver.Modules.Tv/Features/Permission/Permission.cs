@@ -115,7 +115,7 @@ internal static class PermissionEndpoint
 
     public static void MapPermission(this IEndpointRouteBuilder group)
     {
-        group.MapGet("/permission", PendingAsync).RequireAuthorization(TvAuth.Module)
+        group.MapGet("/permission", PendingAsync).RequireAuthorization(TvAuth.Module).ServeWhoOnlyReceives()
             .Produces<PermissionPendingResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
         group.MapPost("/permission/request", RequestAsync).RequireAuthorization(TvAuth.Control)
             .RequireRateLimiting(RateLimitPolicies.Commands)

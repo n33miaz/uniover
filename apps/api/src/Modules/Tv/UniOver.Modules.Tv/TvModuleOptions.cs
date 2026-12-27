@@ -118,6 +118,13 @@ public sealed class TvModuleOptions
     /// </summary>
     public bool OfferSharedPcs { get; set; } = true;
 
+    /// <summary>
+    /// Whether the TVs of an account can be given to its family and guests (ADR 0058), as <c>Modules__Tv__Family</c>. Off, the module
+    /// offers no TV and does not ask what an account receives: only the TVs it owns and the ones shared with it by a link are seen. Read
+    /// when the API starts.
+    /// </summary>
+    public bool Family { get; set; } = true;
+
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);

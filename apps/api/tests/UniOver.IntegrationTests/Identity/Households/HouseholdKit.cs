@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
@@ -39,11 +40,20 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
     public static Task<HouseholdKit> StartAsync(PostgresFixture postgres, params (string Name, string Value)[] settings) =>
         StartAsync(postgres, configure: null, database: null, settings);
 
+    /// <param name="database">The database to use; null = one with only the tables of Identity, where no real module offers its things.</param>
     public static async Task<HouseholdKit> StartAsync(
         PostgresFixture postgres, Action<IServiceCollection>? configure, TestDatabase? database, params (string Name, string Value)[] settings) =>
         new(await PasskeyApp.StartAsync(postgres, new PasskeyAppOptions
         {
-            ConfigureServices = configure,
+            ConfigureServices = services =>
+            {
+                if (database is null)
+                {
+                    services.RemoveAll<IShareableThings>();
+                }
+
+                configure?.Invoke(services);
+            },
             Database = database,
             Extra = settings.ToDictionary(s => s.Name, s => (string?)s.Value),
         }));

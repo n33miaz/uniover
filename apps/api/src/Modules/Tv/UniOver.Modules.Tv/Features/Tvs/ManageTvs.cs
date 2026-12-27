@@ -27,13 +27,25 @@ internal sealed partial class ManageTvsHandler(
     TvLinkedAgents linked, IAccountDirectory accounts, IEventBus? events = null)
 {
     /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
-    public TvListResponse Describe(IReadOnlyList<ListedTv> visible) =>
-        new([.. visible.Select(listed => ToSummary(listed.Tv) with
+    public async Task<TvListResponse> DescribeAsync(IReadOnlyList<ListedTv> visible, CancellationToken cancellationToken)
+    {
+        Guid[] holders = [.. visible.Select(v => v.Received).OfType<ReceivedTv>().Where(r => r.IsOnly).Select(r => r.HolderId).Distinct()];
+        var names = holders.Length == 0
+            ? []
+            : (await accounts.NamesAsync(holders, cancellationToken)).ToDictionary(n => n.UserId, n => n.DisplayName);
+        return new([.. visible.Select(listed =>
         {
-            AgentSlug = listed.IsOwner ? listed.Tv.AgentSlug : null,
-            IsOwner = listed.IsOwner,
-            IsAccountDefault = listed.IsAccountDefault,
+            var received = listed.Received is { IsOnly: true } only ? only : null;
+            return ToSummary(listed.Tv) with
+            {
+                AgentSlug = listed.IsOwner ? listed.Tv.AgentSlug : null,
+                IsOwner = listed.IsOwner,
+                IsAccountDefault = listed.IsAccountDefault,
+                Until = received?.Until,
+                SharedBy = received is null ? null : names.GetValueOrDefault(received.HolderId),
+            };
         })]);
+    }
 
     /// <param name="throughSharedPc">
     /// The PC is of another account, which owns the TV. Who connected it becomes a member in the same transaction.

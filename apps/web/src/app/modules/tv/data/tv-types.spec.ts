@@ -365,6 +365,19 @@ describe('parseTvs', () => {
     ]);
   });
 
+  it('reads who shares a TV and its end, absent when the server sends null', () => {
+    const item = { id: 'a', name: 'Sala' };
+    const [shared, own] = parseTvs({
+      items: [
+        { ...item, until: '2027-01-10T12:01:00Z', sharedBy: 'Ana' },
+        { ...item, until: null, sharedBy: null },
+      ],
+    })!;
+    expect(shared).toMatchObject({ until: '2027-01-10T12:01:00Z', sharedBy: 'Ana' });
+    expect(own).not.toHaveProperty('until');
+    expect(own).not.toHaveProperty('sharedBy');
+  });
+
   it('drops entries without the minimum and rejects a body that is not a list', () => {
     expect(parseTvs({ items: [{ name: 'sem id' }, null, 'x', { id: 'a', name: 'ok' }] })).toEqual([
       {

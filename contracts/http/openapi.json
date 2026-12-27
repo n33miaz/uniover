@@ -11407,11 +11407,24 @@
               "array"
             ]
           },
+          "sharedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "shortAnimationsEnabled": {
             "default": false,
             "type": "boolean"
           },
           "standardName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "until": {
+            "format": "date-time",
             "type": [
               "null",
               "string"

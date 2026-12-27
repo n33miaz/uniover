@@ -63,6 +63,9 @@ internal sealed record TvAppOptions
     /// <summary>Troca ou acrescenta serviços do host de teste (por exemplo, uma auditoria que falha de propósito).</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
 
+    /// <summary>Settings of the host, over the ones every test of the TV has.</summary>
+    public IReadOnlyDictionary<string, string?>? Settings { get; init; }
+
     /// <summary>Prazo de graça da presença em memória (0 nos testes comuns para a queda valer na hora).</summary>
     public int PresenceGraceSeconds { get; init; }
 }
@@ -228,6 +231,11 @@ internal sealed class TvApp : IAsyncDisposable
         if (options.LegacyAgentSlug is { } legacy)
         {
             settings["Modules:Tv:AgentId"] = legacy;
+        }
+
+        foreach (var (name, value) in options.Settings ?? new Dictionary<string, string?>())
+        {
+            settings[name] = value;
         }
 
         var root = new EdgeFactory("Development", settings);

@@ -144,6 +144,11 @@ internal sealed class SiriCommandHandler(
             return new SiriResult(SiriStatus.TvNotFound);
         }
 
+        if (!(await selection.CheckAsync(token.UserId, target, permission, cancellationToken)).IsAllowed)
+        {
+            return await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
+        }
+
         if (target.IsAppOnly)
         {
             return new SiriResult(SiriStatus.Ran, null, TvSendOutcome.Failed(TvSendStatus.AppOnly));

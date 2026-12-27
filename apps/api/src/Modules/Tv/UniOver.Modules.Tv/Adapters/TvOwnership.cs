@@ -1,6 +1,10 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.Modules.Tv.Adapters;
@@ -24,8 +28,28 @@ internal sealed class TvOwnership(TvDbContext db, IAgentDirectory agents) : ITvO
 
         var slugs = await agents.ListSlugsPairedByAsync(userId, cancellationToken);
         return await db.Tvs.AsNoTracking()
-            .Where(t => asked.Contains(t.Id) && (slugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId)))
+            .Where(t => asked.Contains(t.Id)).Where(OwnedBy(userId, slugs))
             .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <param name="userId">The account.</param>
+    /// <param name="slugs">Every PC it paired, removed ones included.</param>
+    public static Expression<Func<ConfiguredTv, bool>> OwnedBy(Guid userId, IReadOnlyList<string> slugs) =>
+        t => slugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId);
+}
+
+/// <summary>The TVs an account can give to its family: the ones it owns, read when asked, so one connected later is already there.</summary>
+internal sealed class TvShareableThings(TvDbContext db, IAgentDirectory agents) : IShareableThings
+{
+    public string ModulePermission => AccessPermissions.TvModule;
+
+    public async Task<IReadOnlyList<ShareableThing>> ListAsync(Guid holderId, CancellationToken cancellationToken = default)
+    {
+        var slugs = await agents.ListSlugsPairedByAsync(holderId, cancellationToken);
+        return await db.Tvs.AsNoTracking().Where(TvOwnership.OwnedBy(holderId, slugs))
+            .OrderBy(t => t.Name).ThenBy(t => t.Id)
+            .Select(t => new ShareableThing(t.Id, t.Name))
             .ToListAsync(cancellationToken);
     }
 }

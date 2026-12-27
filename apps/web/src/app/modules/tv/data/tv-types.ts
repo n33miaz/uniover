@@ -103,6 +103,10 @@ export interface TvSummary {
   readonly appOnly?: boolean;
   /** `false`: somebody shared it with this account. Absent when the API does not say. */
   readonly isOwner?: boolean;
+  /** The first instant without a TV that a family shares; absent, no end. */
+  readonly until?: string;
+  /** The name of who shares it through a family; absent for any other TV. */
+  readonly sharedBy?: string;
 }
 
 /** A TV pode ser escolhida agora: o agente dela está ligado e o PC alcança a TV (os nomes curtos só contam estas). */
@@ -211,6 +215,8 @@ export function parseTv(value: unknown): TvSummary | null {
     allowBackgroundAppClosing: dto['allowBackgroundAppClosing'] === true,
     ...(dto['appOnly'] === true && { appOnly: true }),
     ...(typeof dto['isOwner'] === 'boolean' && { isOwner: dto['isOwner'] }),
+    ...(typeof dto['until'] === 'string' && { until: dto['until'] }),
+    ...(typeof dto['sharedBy'] === 'string' && { sharedBy: dto['sharedBy'] }),
   };
 }
 

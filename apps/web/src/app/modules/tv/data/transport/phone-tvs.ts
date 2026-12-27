@@ -26,10 +26,17 @@ export const PHONE_WAKE_MS = 40_000;
 
 const PHONE_PREFIX = 'phone:';
 const LINKS_KEY = 'uniover.tv.phone';
+/** The longest wait of a timer in a browser; an end further than that is looked at again after it. */
+const LONGEST_WAIT_MS = 2 ** 31 - 1;
 
 /** Where the TVs this account paired on this device are, each one with the TV of the account it is. */
 export function phoneTvsStorageKey(accountId: string): string {
   return `${LINKS_KEY}.${encodeURIComponent(accountId)}`;
+}
+
+/** Where the end of each TV that a family shares with this account is, for a page that opens with no server. */
+export function phoneTvEndsStorageKey(accountId: string): string {
+  return `${LINKS_KEY}.until.${encodeURIComponent(accountId)}`;
 }
 
 /** The id, among the TVs of the account, of a TV that only this phone knows. */
@@ -99,6 +106,9 @@ export function familyKind(family: string): TvKind | null {
 /** Native id → TV of the account, or `null` for a TV only of this phone. */
 export type PhoneTvLinks = Readonly<Record<string, string | null>>;
 
+/** TV of the account → the instant it ends, in milliseconds. */
+type TvEnds = Readonly<Record<string, number>>;
+
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> =>
   Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
 
@@ -122,6 +132,11 @@ export class PhoneTvs {
     source: () => this.session.accountId(),
     computation: (accountId) => this.read(accountId),
   });
+  private readonly ends = linkedSignal<string | null, TvEnds>({
+    source: () => this.session.accountId(),
+    computation: (accountId) => this.readEnds(accountId),
+  });
+  private endTimer: ReturnType<typeof setTimeout> | undefined;
   private loading: Promise<void> | null = null;
   /** An app that does not answer counts as one that refused, so nobody waits for it forever. */
   readMs = PHONE_READ_MS;
@@ -203,6 +218,7 @@ export class PhoneTvs {
   private async load(): Promise<void> {
     if (this.plugin() === null) await this.connect();
     await this.readList();
+    this.waitForEnd();
     this._asked.set(true);
   }
 
@@ -252,6 +268,8 @@ export class PhoneTvs {
 
   /** The TV with this id of the list of the account, if this phone paired it. */
   find(tvId: string | null | undefined): PhoneTv | null {
+    // A phone that slept may ask before its timer runs.
+    if (this.hasEnded(tvId)) return null;
     return this.tvs().find((tv) => tv.tvId === tvId) ?? null;
   }
 
@@ -379,10 +397,38 @@ export class PhoneTvs {
    * links of when the list was asked for: it says nothing of a TV linked after that.
    */
   reconcile(account: readonly TvSummary[], before: PhoneTvLinks = this.links()): void {
-    const links = this.links();
-    const gone = Object.entries(links).filter(
+    this.keepEnds(account);
+    this.unlink(
       ([id, tvId]) => tvId !== null && before[id] === tvId && !account.some((tv) => tv.id === tvId),
     );
+  }
+
+  private hasEnded(tvId: string | null | undefined): boolean {
+    const end = tvId ? this.ends()[tvId] : undefined;
+    return end !== undefined && Date.now() >= end;
+  }
+
+  /** What a family shared ended: this phone stops using the TV and the app forgets it, with or without the server. */
+  private forgetEnded(): void {
+    this.unlink(([, tvId]) => this.hasEnded(tvId));
+    this.waitForEnd();
+  }
+
+  /** Waits for the next end among the linked TVs. `find` compares the instant too, so a late timer gives nothing. */
+  private waitForEnd(): void {
+    clearTimeout(this.endTimer);
+    const linked = Object.values(this.links());
+    const ends = Object.entries(this.ends()).flatMap(([id, end]) =>
+      linked.includes(id) ? [end] : [],
+    );
+    if (ends.length === 0) return;
+    const wait = Math.min(Math.max(Math.min(...ends) - Date.now(), 0), LONGEST_WAIT_MS);
+    this.endTimer = setTimeout(() => this.forgetEnded(), wait);
+  }
+
+  private unlink(leaves: (link: [string, string | null]) => boolean): void {
+    const links = this.links();
+    const gone = Object.entries(links).filter(leaves);
     if (gone.length === 0) return;
     this.write(
       Object.fromEntries(
@@ -403,6 +449,39 @@ export class PhoneTvs {
     }
   }
 
+  private keepEnds(account: readonly TvSummary[]): void {
+    const ends = Object.fromEntries(
+      account.flatMap(({ id, until }) => {
+        const end = until ? Date.parse(until) : NaN;
+        return Number.isNaN(end) ? [] : [[id, end]];
+      }),
+    );
+    if (sameContent(ends, this.ends())) return;
+    this.ends.set(ends);
+    this.waitForEnd();
+    const accountId = this.session.accountId();
+    if (!accountId) return;
+    try {
+      this.win?.localStorage.setItem(phoneTvEndsStorageKey(accountId), JSON.stringify(ends));
+    } catch {
+      // no storage: it lasts until the page reloads
+    }
+  }
+
+  private readEnds(accountId: string | null): TvEnds {
+    if (!accountId) return {};
+    try {
+      const raw = this.win?.localStorage.getItem(phoneTvEndsStorageKey(accountId));
+      const stored: unknown = raw ? JSON.parse(raw) : null;
+      if (!stored || typeof stored !== 'object') return {};
+      return Object.fromEntries(
+        Object.entries(stored).filter(([, end]) => typeof end === 'number'),
+      );
+    } catch {
+      return {};
+    }
+  }
+
   private read(accountId: string | null): PhoneTvLinks {
     if (!accountId) return {};
     try {
@@ -419,6 +498,7 @@ export class PhoneTvs {
 
   private write(links: PhoneTvLinks): void {
     this.links.set(links);
+    this.waitForEnd();
     const accountId = this.session.accountId();
     if (!accountId) return;
     try {
