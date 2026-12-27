@@ -1,5 +1,5 @@
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { VideoPlayerComponent } from './video-player.component';
 import {
   activeCueIndex,
@@ -212,5 +212,54 @@ describe('VideoPlayerComponent', () => {
     fixture.detectChanges();
     expect(el.currentTime).toBe(20);
     expect(root.querySelectorAll('.player-cue')[1].classList).toContain('player-cue--active');
+  });
+
+  it('plays and pauses the local file with one button', () => {
+    setInputs({ mediaUrl: 'blob:local' });
+    const el = videoEl();
+    let paused = true;
+    Object.defineProperty(el, 'paused', { get: () => paused });
+    const change = (value: boolean) => {
+      paused = value;
+      el.dispatchEvent(new Event(value ? 'pause' : 'play'));
+    };
+    vi.spyOn(el, 'play').mockImplementation(async () => change(false));
+    vi.spyOn(el, 'pause').mockImplementation(() => change(true));
+    const label = () => root.querySelector('.player-play')!.textContent?.trim();
+
+    click('.player-play');
+    expect(paused).toBe(false);
+    expect(label()).toBe('Pausar');
+    click('.player-play');
+    expect(paused).toBe(true);
+    expect(label()).toBe('Reproduzir');
+  });
+
+  it('shows no duration for a file without a known end', () => {
+    setInputs({ mediaUrl: 'blob:local' });
+    setDuration(videoEl(), Infinity);
+    expect(root.querySelector('.player-time')?.textContent).toBe('0:00.00 / 0:00.00');
+    expect(root.querySelector<HTMLInputElement>('.player-seek')!.max).toBe('0');
+  });
+
+  it('leaves other keys and keys typed in the seek bar alone', () => {
+    setInputs({ mediaUrl: 'blob:local' });
+    const send = (selector: string, key: string) =>
+      root
+        .querySelector(selector)!
+        .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    expect(send('.player', 'a')).toBe(true);
+    expect(send('.player-seek', '[')).toBe(true);
+    fixture.detectChanges();
+    expect(root.querySelector('.player-clip')).toBeNull();
+    expect(send('.player', '[')).toBe(false);
+    fixture.detectChanges();
+    expect(root.querySelector('.player-clip')).not.toBeNull();
+  });
+
+  it('does not take the clip keys when there is no local file', () => {
+    setInputs({ mediaUrl: null, sourceUrl: 'https://www.instagram.com/reel/ABC/' });
+    const event = new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true });
+    expect(externalLink()!.dispatchEvent(event)).toBe(true);
   });
 });
