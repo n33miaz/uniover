@@ -6,7 +6,6 @@ não é conferido de novo; o que depende do PC (um favorito que sumiu da configu
 
 import asyncio
 import logging
-import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Final
@@ -31,6 +30,9 @@ from uniover_agent.core.pc.freshness import (
     MAX_POWER_AGE_SECONDS,
     fresh_only,
 )
+from uniover_agent.core.pc.handlers_guard import UNSUPPORTED as UNSUPPORTED  # noqa: PLC0414 - re-export
+from uniover_agent.core.pc.handlers_guard import RefusalBurst as RefusalBurst  # noqa: PLC0414 - re-export
+from uniover_agent.core.pc.handlers_guard import guarded as _guarded
 from uniover_agent.core.pc.use import PcUseTracker
 from uniover_agent.core.pc.volume import VOLUME_MEDIA_ACTIONS, pc_volume_handler
 from uniover_agent.ports import Transport, TransportError
@@ -40,7 +42,6 @@ from uniover_agent.ports.pc import (
     PcAudio,
     PcForeground,
     PcInput,
-    PcInputRefused,
     PcLauncher,
     PcPower,
     PcUnsupported,
@@ -92,7 +93,6 @@ MAX_POINTER_DELTA: Final = 2000
 MAX_SCROLL_DELTA: Final = 1200
 # Os cliques que contam para o intervalo do duplo clique: apertar e soltar o botão (o arrastar) não.
 _PACED_ACTIONS: Final = frozenset({"CLICK", "DOUBLE"})
-UNSUPPORTED: Final = "unsupported"
 UNKNOWN_APP: Final = "unknown_app"
 # A hibernação está desligada neste PC (`powercfg /h off`): o app diz como ligá-la.
 HIBERNATION_UNAVAILABLE: Final = "hibernation_unavailable"
@@ -104,112 +104,6 @@ SLEEP_DELAY_SECONDS: Final = 1.0
 
 def _ok(command: Command) -> CommandResult:
     return CommandResult(command.id, ResultStatus.OK)
-
-
-# Recusas seguidas do movimento do mouse (com menos de `BURST_GAP_SECONDS` entre uma e outra) são
-# uma rajada: uma linha só no registro, no fim dela ou a cada `BURST_FLUSH_SECONDS` se não acaba.
-BURST_GAP_SECONDS: Final = 2.0
-BURST_FLUSH_SECONDS: Final = 10.0
-
-
-class RefusalBurst:
-    """Junta as recusas seguidas do fluxo de alta taxa (o movimento do mouse) numa linha só.
-
-    Um PC bloqueado recusa o movimento 60 vezes por segundo: uma linha por recusa afogaria o
-    registro, e nenhuma deixaria o dono sem saber por que o mouse não anda. A linha leva quantas
-    foram, por quanto tempo e a causa; nunca coordenadas.
-    """
-
-    def __init__(
-        self,
-        label: str,
-        *,
-        monotonic: Callable[[], float] = time.monotonic,
-        gap_seconds: float = BURST_GAP_SECONDS,
-        flush_seconds: float = BURST_FLUSH_SECONDS,
-    ) -> None:
-        self._label = label
-        self._monotonic = monotonic
-        self._gap = gap_seconds
-        self._flush_after = flush_seconds
-        self._count = 0
-        self._started = 0.0
-        self._last = 0.0
-        self._cause = ""
-        self._detail = ""
-
-    def refused(self, exc: PcInputRefused) -> None:
-        now = self._monotonic()
-        if self._count and now - self._last > self._gap:
-            self._flush()  # a rajada anterior acabou faz tempo: fecha a linha dela
-        if not self._count:
-            self._started = now
-        self._count += 1
-        self._last = now
-        self._cause, self._detail = exc.cause, exc.detail
-        if now - self._started >= self._flush_after:
-            self._flush()  # uma rajada que não acaba também aparece
-
-    def accepted(self) -> None:
-        if self._count:
-            self._flush()
-
-    def _flush(self) -> None:
-        _log.warning(
-            "%d %s recusados em %.1f s (causa %s; %s)",
-            self._count,
-            self._label,
-            max(0.0, self._last - self._started),
-            self._cause,
-            self._detail or "sem detalhe",
-        )
-        self._count = 0
-
-
-def _guarded(
-    handle: Callable[[Command], CommandResult],
-    *,
-    noisy: bool = True,
-    burst: RefusalBurst | None = None,
-) -> Handler:
-    """Transforma a falha do sistema em resultado: o agente nunca cai por causa de uma tecla.
-
-    `noisy=False` é para o fluxo de alta taxa (o movimento do mouse): uma falha repetida seria uma
-    linha de registro por movimento, então vai só para o nível de depuração, e a rajada de recusas
-    do sistema vira UMA linha agregada (`burst`). A recusa do sistema (`PcInputRefused`) volta ao
-    app com a causa (`session_locked`, `elevated_window` ou `failed`), para ele dizer o que houve.
-    """
-
-    async def run(command: Command) -> CommandResult:
-        try:
-            result = handle(command)
-        except PcUnsupported as exc:
-            return CommandResult(command.id, ResultStatus.REJECTED, str(exc), UNSUPPORTED)
-        except ValueError as exc:
-            # Tecla fora das listas: o contrato já barra, isto só protege contra um erro nosso.
-            return CommandResult(command.id, ResultStatus.REJECTED, str(exc), "invalid_message")
-        except PcInputRefused as exc:
-            if noisy:
-                _log.warning(
-                    "falha ao executar %s: %s (causa %s; %s)",
-                    command.type,
-                    exc,
-                    exc.cause,
-                    exc.detail or "sem detalhe",
-                )
-            else:
-                _log.debug("falha ao executar %s: %s", command.type, exc)
-                if burst is not None:
-                    burst.refused(exc)
-            return CommandResult(command.id, ResultStatus.FAILED, str(exc), exc.cause)
-        except OSError as exc:
-            (_log.warning if noisy else _log.debug)("falha ao executar %s: %s", command.type, exc)
-            return CommandResult(command.id, ResultStatus.FAILED, str(exc), "failed")
-        if burst is not None:
-            burst.accepted()
-        return result
-
-    return run
 
 
 def _pointer_axes(command: Command) -> tuple[int, int, int, int]:
