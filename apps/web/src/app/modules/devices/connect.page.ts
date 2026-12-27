@@ -15,10 +15,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
-import { ConnectLink, type LocalProgram, readLocalProgram } from './connect-link';
+import { ConnectLink } from './connect-link';
 import { ConnectProgress } from './connect-progress';
 import { ConnectSteps } from './connect-steps';
 import { ConnectVisit } from './connect-visit';
+import { ConnectHandOver } from './connect.page.hand-over';
 import type { ApprovedPc } from './devices-api';
 import { GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
@@ -61,7 +62,7 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
     PairSheet,
     TransientNotice,
   ],
-  providers: [ConnectVisit],
+  providers: [ConnectVisit, ConnectHandOver],
   templateUrl: './connect.page.html',
   styleUrls: ['./fold.css', './connect.page.css'],
 })
@@ -70,6 +71,7 @@ export class ConnectPage {
   private readonly session = inject(SessionState);
   private readonly visit = inject(ConnectVisit);
   private readonly link = inject(ConnectLink);
+  private readonly delivery = inject(ConnectHandOver);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
@@ -155,13 +157,8 @@ export class ConnectPage {
   /** A instalação venceu; pedir de novo começa outra. */
   protected readonly stopped = signal(false);
   protected readonly canWatch = computed(() => this.signedIn() && !this.stopped());
-  /** O programa deste computador abriu a página e espera a conta. */
-  protected readonly program = signal<LocalProgram | null>(null);
-  /** Entregando a conta ao programa: nada a fazer aqui. */
-  protected readonly linking = signal(false);
-  protected readonly linkFailed = signal(false);
-  /** Número da última entrega; a falha de uma anterior não muda a tela. */
-  private attempt = 0;
+  protected readonly linking = this.delivery.linking;
+  protected readonly linkFailed = this.delivery.linkFailed;
 
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
@@ -169,7 +166,7 @@ export class ConnectPage {
   protected readonly withTv = computed(() => hasTvModule(this.session));
   /** Para onde voltar depois de entrar, com o programa que espera. */
   protected readonly returnTo = computed(() => {
-    const program = this.program();
+    const program = this.delivery.program();
     return program ? `${PAGE_PATH}#pc=${program.port}.${program.state}` : PAGE_PATH;
   });
   private account: string | null | undefined;
@@ -200,15 +197,15 @@ export class ConnectPage {
       }
     });
 
-    this.takeProgram();
+    this.delivery.takeProgram();
     effect(() => {
       const user = this.session.user()?.id;
       if (!user || this.session.status() !== 'authenticated' || !this.approver()) return;
-      const program = this.program();
+      const program = this.delivery.program();
       const stopped = this.stopped();
       const underway = this.phase() !== 'start' && this.phase() !== 'connected';
       untracked(() => {
-        if (program) void this.handOver(user, program);
+        if (program) void this.delivery.handOver(user, program);
         else if (underway && !stopped) void this.follow(user);
       });
     });
@@ -297,8 +294,8 @@ export class ConnectPage {
 
   protected tryLinkAgain(): void {
     const user = this.session.user()?.id;
-    const program = this.program();
-    if (user && program) void this.handOver(user, program);
+    const program = this.delivery.program();
+    if (user && program) void this.delivery.handOver(user, program);
   }
 
   /** A chegada pela folha vale uma vez: sem limpar o endereço, voltar ao começo e recarregar pularia de novo para o arquivo. */
@@ -311,29 +308,6 @@ export class ConnectPage {
       preserveFragment: true,
       replaceUrl: true,
     });
-  }
-
-  /** O instalador abriu a página: guarda a porta dele e limpa o endereço, para recarregar não repetir a entrega. */
-  private takeProgram(): void {
-    const program = readLocalProgram(this.route.snapshot.fragment);
-    if (!program) return;
-    this.program.set(program);
-    void this.router.navigate([], { relativeTo: this.route, replaceUrl: true });
-  }
-
-  private async handOver(user: string, program: LocalProgram): Promise<void> {
-    if (this.linking()) return;
-    const attempt = ++this.attempt;
-    this.linking.set(true);
-    this.linkFailed.set(false);
-    try {
-      // A volta do programa recarrega a página: ela reabre já à espera do computador.
-      await this.link.handOver(user, program, () => this.visit.installing());
-    } catch {
-      if (attempt !== this.attempt) return;
-      this.linking.set(false);
-      this.linkFailed.set(true);
-    }
   }
 
   private async follow(user: string): Promise<void> {
@@ -363,9 +337,7 @@ export class ConnectPage {
     this.account = user;
     this.installation.set(null);
     this.stopped.set(false);
-    this.attempt++;
-    this.linking.set(false);
-    this.linkFailed.set(false);
+    this.delivery.reset();
     this.approving.set(false);
     this.notice.set(null);
     if (!this.visit.belongsTo(user)) return;
