@@ -49,6 +49,18 @@ import {
   formatTriageText,
   parseClips,
 } from './video-triage';
+import {
+  activeFiltersLabel,
+  capturedDateLabel,
+  clipsAriaLabel,
+  copyAriaLabel,
+  decisionAriaLabel,
+  itemsCountLabel,
+  moreAriaLabel,
+  noLinkMessage,
+  savedMessage,
+  useAriaLabel,
+} from './video-inbox-labels';
 import { decisionLabel, filterMenus, useOptions } from './video-inbox-menus';
 import { VIDEOS_TOUR } from './tour/videos-tour';
 
@@ -112,6 +124,13 @@ export class VideoInboxPage implements OnInit {
   private readonly injector = inject(Injector);
   private readonly cards = viewChildren<ElementRef<HTMLLIElement>>('inboxCard');
   protected readonly formatClips = formatClips;
+  protected readonly getItemsCountLabel = itemsCountLabel;
+  protected readonly getActiveFiltersLabel = activeFiltersLabel;
+  protected readonly getMoreAriaLabel = moreAriaLabel;
+  protected readonly getDecisionAriaLabel = decisionAriaLabel;
+  protected readonly getUseAriaLabel = useAriaLabel;
+  protected readonly getClipsAriaLabel = clipsAriaLabel;
+  protected readonly getCopyAriaLabel = copyAriaLabel;
   protected readonly loading = signal(true);
   /** The list could not be read and there is nothing on the screen: an error to retry, never an empty box. */
   protected readonly loadFailed = signal(false);
@@ -189,7 +208,7 @@ export class VideoInboxPage implements OnInit {
     const asking = share ? this.askAboutPending(share, accountId) : this.askAbout(payload, null);
     if (!asking && (!share || share === SHARE_WITHOUT_LINK)) {
       // An id without a record (already saved or expired) says nothing about the link: no notice.
-      this.showError(this.noLinkMessage());
+      this.showError(noLinkMessage());
     }
     // A reload asks again: about a record through its mark, about a link in the address through the address.
     if (share || !asking) this.clearQuery();
@@ -222,8 +241,8 @@ export class VideoInboxPage implements OnInit {
       const item = pending ?? (await this.inboxService.captureShare(shared.payload));
       if (this.activeAccountId() !== accountId) return;
       this.closeShare(shared);
-      if (item) this.showFeedback(this.savedMessage(item));
-      else this.showError(this.noLinkMessage());
+      if (item) this.showFeedback(savedMessage(item));
+      else this.showError(noLinkMessage());
       await this.loadItems();
     } catch {
       if (this.activeAccountId() !== accountId) return;
@@ -244,16 +263,6 @@ export class VideoInboxPage implements OnInit {
   /** Limpa a query string para não repetir o compartilhamento ao recarregar. */
   private clearQuery(): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
-  }
-
-  private savedMessage(item: { triage?: VideoTriage['triage'] }): string {
-    return item.triage === 'trash'
-      ? $localize`:@@videos.inbox.feedback.discarded:Este link já foi descartado antes. Veja os descartados no filtro.`
-      : $localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`;
-  }
-
-  private noLinkMessage(): string {
-    return $localize`:@@videos.inbox.feedback.invalid:Nenhum link válido encontrado no texto informado.`;
   }
 
   protected async loadItems(): Promise<void> {
@@ -288,10 +297,10 @@ export class VideoInboxPage implements OnInit {
       if (this.activeAccountId() !== accountId) return;
       if (item) {
         this.inputUrl.set('');
-        this.showFeedback(this.savedMessage(item));
+        this.showFeedback(savedMessage(item));
         await this.loadItems();
       } else {
-        this.showError(this.noLinkMessage());
+        this.showError(noLinkMessage());
       }
     } catch {
       if (this.activeAccountId() !== accountId) return;
@@ -548,52 +557,8 @@ export class VideoInboxPage implements OnInit {
     return viaLabel(via);
   }
 
-  protected getItemsCountLabel(count: number): string {
-    return $localize`:@@videos.inbox.items-count:${count} itens na caixa`;
-  }
-
-  protected getActiveFiltersLabel(count: number): string {
-    return $localize`:@@videos.inbox.filters.active:Em uso: ${count}:count:`;
-  }
-
-  protected getMoreAriaLabel(url: string): string {
-    return $localize`:@@videos.inbox.action.more-aria:Mais opções de ${url}:url:`;
-  }
-
-  protected getDecisionAriaLabel(url: string): string {
-    return $localize`:@@videos.inbox.triage.decision-aria:Decisão do item ${url}:url:`;
-  }
-
-  protected getUseAriaLabel(use: string, url: string): string {
-    return $localize`:@@videos.inbox.triage.use-aria:${use}:use: de ${url}:url:`;
-  }
-
-  protected getClipsAriaLabel(url: string): string {
-    return $localize`:@@videos.inbox.triage.clips-aria:Trechos em segundos de ${url}:url:`;
-  }
-
-  protected getCopyAriaLabel(url: string): string {
-    return $localize`:@@videos.inbox.action.copy-aria:Copiar link de ${url}`;
-  }
-
   protected formatCapturedDate(iso: string): string {
-    try {
-      const d = new Date(iso);
-      return (
-        d.toLocaleDateString(this.locale, {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-        }) +
-        ' ' +
-        d.toLocaleTimeString(this.locale, {
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
-    } catch {
-      return iso;
-    }
+    return capturedDateLabel(iso, this.locale);
   }
 
   private showError(text: string): void {
