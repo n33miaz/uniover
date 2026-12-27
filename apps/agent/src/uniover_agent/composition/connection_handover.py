@@ -1,5 +1,6 @@
-"""A passagem sem queda (`run --handover`): os prazos, a sondagem da API e a admissão na partida."""
+"""A passagem sem queda (`run --handover`): os prazos, a sondagem da API, a admissão e a trava."""
 
+import asyncio
 import logging
 import os
 import sys
@@ -131,3 +132,47 @@ async def admit(
         _log.error("%s (mesma identidade)", ALREADY_RUNNING_MESSAGE)
         return EXIT_ALREADY_RUNNING
     return frozenset()
+
+
+async def wait_for_lock(  # noqa: PLR0913 - a trava, o relógio e os prazos, nomeados
+    acquire: Callable[[], bool],
+    clock: Clock,
+    accepted: asyncio.Event,
+    *,
+    confirm_until: Callable[[], float],
+    takeover_seconds: float,
+    log_seconds: float,
+    poll_seconds: float,
+) -> None:
+    """Espera a execução antiga largar a trava (`acquire`), ou levanta `HandoverTimeout`.
+
+    Sem a confirmação da API da candidatura de agora (`accepted`), a antiga não foi mandada sair:
+    passado o prazo (`confirm_until`, lido a cada volta porque recomeça se a candidatura voltou) ela
+    desiste (nada mudou para ninguém) e a trava nem é tentada. Com a confirmação, ela espera o prazo
+    de tomada da trava (a antiga sai ao receber o 4410, ou o supervisor a derruba)."""
+    logged = clock.monotonic()
+    accepted_at: float | None = None
+    while True:
+        now = clock.monotonic()
+        if accepted.is_set():
+            if accepted_at is None:
+                accepted_at = now
+            if await asyncio.to_thread(acquire):
+                return
+            if now >= accepted_at + takeover_seconds:
+                _log.error(
+                    "a API me promoveu, mas a execução anterior não largou a trava em %.0f s",
+                    takeover_seconds,
+                )
+                raise HandoverTimeout
+            if now - logged >= log_seconds:
+                logged = now
+                _log.warning("a API me promoveu, mas a execução anterior ainda não largou a trava")
+        else:
+            # Sem a confirmação de agora (ou ela foi desfeita por um 4409): o prazo da trava
+            # só começa a contar da confirmação seguinte.
+            accepted_at = None
+            if now >= confirm_until():
+                _log.error("a API não confirmou a passagem a tempo")
+                raise HandoverTimeout
+        await clock.sleep(poll_seconds)
