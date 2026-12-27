@@ -21,9 +21,10 @@ from uniover_agent.adapters.tray_status import (
     read_state_text,
     read_tray_inputs,
 )
+from uniover_agent.adapters.update_status import record_status
 from uniover_agent.core.domain import TvState
 from uniover_agent.core.net_status import NetworkPresence, OpenFailure
-from uniover_agent.core.tray_model import view_of
+from uniover_agent.core.tray_model import status_summary, view_of
 
 
 def runtime(tmp_path: Path) -> Path:
@@ -140,6 +141,30 @@ def test_the_tray_reads_connection_update_and_heartbeat_together(
     assert inputs.update_outcome == "failed"
     assert inputs.heartbeat_age is not None
     assert (view.state, view.attention) == ("connected", True)
+
+
+@pytest.mark.parametrize(
+    ("reason", "sentence"),
+    [
+        ("pouco espaço no disco (12 MB livres)", "falta espaço no disco"),
+        (None, "Motivo desconhecido"),
+    ],
+)
+def test_the_stored_reason_of_a_failed_update_chooses_the_sentence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str | None, sentence: str
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    now = datetime.now(UTC)
+    TrayStatus("Sala").connected()
+    record_status(
+        runtime(tmp_path) / "update-status.json",
+        {"outcome": "failed", "checkedAt": now.isoformat(), "reason": reason},
+    )
+
+    inputs = read_tray_inputs(now)
+
+    assert inputs.update_reason == reason
+    assert sentence in status_summary(view_of(inputs), inputs, None)
 
 
 def test_a_missing_or_broken_state_reads_as_reconnecting_without_failing(
