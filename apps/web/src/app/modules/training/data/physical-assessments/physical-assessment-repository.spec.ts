@@ -5,6 +5,7 @@ import { setupTraining } from '../sync/training-test-kit';
 import { TRAINING_DB } from '../training-db';
 import { PhysicalAssessmentExport } from './physical-assessment-export';
 import {
+  ASSESSMENT_DOCUMENT_MAX_BYTES,
   ASSESSMENT_DOCUMENTS_MAX_BYTES,
   PhysicalAssessmentRepository,
 } from './physical-assessment-repository';
@@ -189,9 +190,11 @@ describe('PhysicalAssessmentRepository', () => {
     await repository.addDocument(assessmentB.id, imageB1, 'b1.png');
 
     t.runtime.advance(1000);
-    await repository.addDocument(assessmentA.id, pngImage(0x4A, 0x4B), 'a3.png');
+    await repository.addDocument(assessmentA.id, pngImage(0x4a, 0x4b), 'a3.png');
 
-    const result = (await exportService.build(assessmentA.id)) as { assessment: { id: string; documents: { name: string }[] } } | null;
+    const result = (await exportService.build(assessmentA.id)) as {
+      assessment: { id: string; documents: { name: string }[] };
+    } | null;
     expect(result).not.toBeNull();
     if (!result) return;
     expect(result.assessment.id).toBe(assessmentA.id);
@@ -214,23 +217,115 @@ describe('PhysicalAssessmentRepository', () => {
     t.runtime.advance(100);
     await repository.addDocument(assessment.id, pngImage(0x33), 'third.png');
 
-    const result = (await exportService.build(assessment.id)) as { assessment: { documents: { name: string; addedAt: string }[] } } | null;
+    const result = (await exportService.build(assessment.id)) as {
+      assessment: { documents: { name: string; addedAt: string }[] };
+    } | null;
     expect(result).not.toBeNull();
     if (!result) return;
-    expect(result.assessment.documents.map((doc) => doc.name)).toEqual(['first.png', 'second.png', 'third.png']);
+    expect(result.assessment.documents.map((doc) => doc.name)).toEqual([
+      'first.png',
+      'second.png',
+      'third.png',
+    ]);
     const addedAts = result.assessment.documents.map((doc) => new Date(doc.addedAt).getTime());
     expect(addedAts[0]).toBeLessThan(addedAts[1]);
     expect(addedAts[1]).toBeLessThan(addedAts[2]);
+  });
+
+  it('replaces the given record and refuses an id that does not exist', async () => {
+    const t = setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const first = await repository.save({ assessedOn: '2026-10-01' });
+    t.runtime.advance(1000);
+
+    const replaced = await repository.save({ assessedOn: '2026-10-02' }, first.id);
+
+    expect(replaced).toMatchObject({ id: first.id, createdAt: first.createdAt });
+    expect(replaced.updatedAt).toBeGreaterThan(first.updatedAt);
+    await expect(repository.save({ assessedOn: '2026-10-03' }, 'inexistente')).rejects.toThrow(
+      'Avaliação não encontrada.',
+    );
+    expect(await repository.list()).toEqual([replaced]);
+  });
+
+  it('refuses a document for a record that does not exist or is deleted while the file is read', async () => {
+    const t = setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    expect(await repository.addDocument('inexistente', pngImage(0x41))).toEqual({
+      status: 'not-found',
+    });
+    const assessment = await repository.save({ assessedOn: '2026-10-08' });
+    const image = pngImage(0x41);
+    const data = await image.arrayBuffer();
+    vi.spyOn(image, 'arrayBuffer').mockImplementation(async () => {
+      await repository.delete(assessment.id);
+      return data;
+    });
+
+    expect(await repository.addDocument(assessment.id, image)).toEqual({ status: 'not-found' });
+    expect(await t.trainingDb.assessmentDocuments.count()).toBe(0);
+  });
+
+  it('refuses the document that would exceed the total size of the record', async () => {
+    const t = setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const assessment = await repository.save({ assessedOn: '2026-10-08' });
+    const large = new Uint8Array(ASSESSMENT_DOCUMENT_MAX_BYTES);
+    large.set(PNG_SIGNATURE);
+    const image = new Blob([large], { type: 'image/png' });
+
+    expect((await repository.addDocument(assessment.id, image)).status).toBe('saved');
+    expect((await repository.addDocument(assessment.id, image)).status).toBe('saved');
+    expect(await repository.addDocument(assessment.id, image)).toEqual({ status: 'too-large' });
+    expect(await t.trainingDb.assessmentDocuments.count()).toBe(2);
+  });
+
+  it.each(['inner', 'cause'])(
+    'reports a full device when the quota error is in %s',
+    async (key) => {
+      const t = setupTraining();
+      const repository = TestBed.inject(PhysicalAssessmentRepository);
+      const assessment = await repository.save({ assessedOn: '2026-10-08' });
+      const quota = Object.assign(new Error('cheio'), { name: 'QuotaExceededError' });
+      vi.spyOn(t.trainingDb.assessmentDocuments, 'add').mockRejectedValue(
+        Object.assign(new Error('abortado'), { [key]: quota }),
+      );
+
+      expect(await repository.addDocument(assessment.id, pngImage(0x41))).toEqual({
+        status: 'storage-full',
+      });
+    },
+  );
+
+  it('passes on a storage error that is not about space', async () => {
+    const t = setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const assessment = await repository.save({ assessedOn: '2026-10-08' });
+    vi.spyOn(t.trainingDb.assessmentDocuments, 'add').mockRejectedValue(new Error('corrompido'));
+
+    await expect(repository.addDocument(assessment.id, pngImage(0x41))).rejects.toThrow(
+      'corrompido',
+    );
+  });
+
+  it('removes a single document and answers for one that does not exist', async () => {
+    setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const assessment = await repository.save({ assessedOn: '2026-10-08' });
+    const added = await repository.addDocument(assessment.id, pngImage(0x41));
+    if (added.status !== 'saved') throw new Error(`esperava "saved", veio "${added.status}"`);
+
+    expect(await repository.removeDocument(added.document.id)).toBe(true);
+    expect(await repository.removeDocument(added.document.id)).toBe(false);
+    expect(await repository.documentData(added.document.id)).toBeNull();
+    expect(await repository.documents(assessment.id)).toEqual([]);
   });
 
   it('deletes a record and its documents atomically', async () => {
     const t = setupTraining();
     const repository = TestBed.inject(PhysicalAssessmentRepository);
     const assessment = await repository.save({ assessedOn: '2026-10-08' });
-    await repository.addDocument(
-      assessment.id,
-      pngImage(0x41),
-    );
+    await repository.addDocument(assessment.id, pngImage(0x41));
     expect(await repository.delete(assessment.id)).toBe(true);
     expect(await repository.get(assessment.id)).toBeUndefined();
     expect(await t.trainingDb.assessmentDocuments.count()).toBe(0);
