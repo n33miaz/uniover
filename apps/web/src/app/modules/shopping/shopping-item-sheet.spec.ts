@@ -331,4 +331,152 @@ describe('Compras: the item sheet', () => {
       expect(dialog().hasAttribute('open')).toBe(false);
     });
   });
+
+  describe('the quantity buttons', () => {
+    const quantity = (): string => field('#shopping-sheet-quantity').value;
+    const more = (): Promise<void> => click('dialog button[aria-label="Mais"]');
+    const less = (): Promise<void> => click('dialog button[aria-label="Menos"]');
+
+    it('steps whole units and never reaches zero', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+
+      await more();
+      expect(quantity()).toBe('3');
+      await less();
+      await less();
+      await less();
+      expect(quantity()).toBe('1');
+    });
+
+    it('steps a tenth of a kilo, written with a comma', async () => {
+      await store.enqueue('product', 'milk', { name: 'Leite', unit: 'kg' });
+      await mount(ShoppingListPage);
+      await click('button.open');
+
+      await more();
+      expect(quantity()).toBe('2,1');
+      await less();
+      await less();
+      expect(quantity()).toBe('1,9');
+    });
+
+    it('starts again from one when the field is not a number', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+      type('#shopping-sheet-quantity', 'muito');
+
+      await more();
+
+      expect(quantity()).toBe('2');
+    });
+  });
+
+  describe('the price and its promotion', () => {
+    const price = (): string => field('#shopping-sheet-price').value;
+    const pressed = (label: string): string | null | undefined =>
+      Array.from(dialog().querySelectorAll('button.chip'))
+        .find((chip) => chip.textContent?.trim() === label)
+        ?.getAttribute('aria-pressed');
+
+    it('opens with the cursor on the price when the price of the line was tapped', async () => {
+      await openMarketSheet();
+
+      expect(document.activeElement).toBe(field('#shopping-sheet-price'));
+    });
+
+    it('saves "leve 2 pague 1" and shows the sticker price when it opens again', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '10,00');
+      await click('dialog button.chip', 'Leve 2 pague 1');
+      expect(dialog().querySelector('.hint')?.textContent).toContain('5,00');
+      await save();
+      expect(row()).toMatchObject({
+        unitPrice: 5,
+        regularPrice: 10,
+        promoNote: 'leve 2 pague 1',
+      });
+
+      await click('button.price');
+
+      expect(price()).toBe('10,00');
+      expect(pressed('Leve 2 pague 1')).toBe('true');
+      expect(dialog().textContent).toContain('Preço da etiqueta');
+    });
+
+    it('drops the promotion that was switched off', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '10,00');
+      await click('dialog button.chip', 'Leve 3 pague 2');
+      await save();
+      await click('button.price');
+
+      await click('dialog button.chip', 'Leve 3 pague 2');
+      expect(dialog().querySelector('.hint')).toBeNull();
+      await save();
+
+      expect(row()).toMatchObject({ unitPrice: 10, regularPrice: null, promoNote: null });
+    });
+
+    it('saves only the price when "leve N pague M" lowers nothing', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '0');
+      await click('dialog button.chip', 'Leve 3 pague 2');
+
+      await save();
+
+      expect(row()).toMatchObject({ unitPrice: 0, regularPrice: null, promoNote: null });
+    });
+
+    it('saves a promotion whose regular price was left empty', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '5,49');
+      await click('dialog button.chip', 'Promoção');
+
+      await save();
+
+      expect(row()).toMatchObject({
+        unitPrice: 5.49,
+        regularPrice: null,
+        promoNote: 'preço de promoção',
+      });
+    });
+
+    it('refuses a regular price that is not money and stays open', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '5,49');
+      await click('dialog button.chip', 'Promoção');
+      type('input[aria-label="Preço normal"]', 'abc');
+
+      await save();
+
+      expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('Digite um valor');
+      expect(dialog().hasAttribute('open')).toBe(true);
+      expect(row().unitPrice).toBeNull();
+    });
+  });
+
+  describe('leaving the sheet', () => {
+    it('takes the item out of the purchase and closes', async () => {
+      await openMarketSheet();
+
+      await click('dialog button', 'Tirar da Compra');
+
+      expect(dialog().hasAttribute('open')).toBe(false);
+      expect(el.querySelector('button.price')).toBeNull();
+    });
+
+    it('closes on Escape without saving what was typed', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '7,30');
+      const cancel = new Event('cancel', { cancelable: true });
+
+      dialog().dispatchEvent(cancel);
+      await settle();
+
+      expect(cancel.defaultPrevented).toBe(true);
+      expect(dialog().hasAttribute('open')).toBe(false);
+      expect(row().unitPrice).toBeNull();
+    });
+  });
 });
