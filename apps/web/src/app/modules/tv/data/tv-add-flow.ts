@@ -9,11 +9,12 @@ import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAccess } from './tv-access';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvAccount } from './transport/phone-tv-account';
-import { PhoneTvs, isDeviceTv, phoneTvId } from './transport/phone-tvs';
+import { PhoneTvs, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
+import { TvAddAccepted } from './tv-add-flow-accepted';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import { TvAddLease } from './tv-add-lease';
 import { PcClaims, PcState, bestPc, pcChoosable, pcState } from './tv-add-pc-choice';
@@ -79,8 +80,6 @@ export class TvAddFlowState implements OnDestroy {
   private readonly session = inject(SessionState);
   private readonly phones = inject(PhoneTvs);
   private readonly pairing = inject(PhonePairing);
-  private readonly askLink = inject(TV_LINK_QUESTION);
-  private readonly account = inject(PhoneTvAccount);
   private readonly env = inject(INSTALL_ENV);
 
   /** An Android device: the app is what connects a TV on it, with no PC. */
@@ -133,10 +132,13 @@ export class TvAddFlowState implements OnDestroy {
   readonly byPhone = computed(() => this.pc()?.slug === PHONE_PC);
   /** A TV que este celular conecta fica também na conta: dito antes de qualquer coisa sair. */
   readonly savesInAccount = computed(() => this.byPhone() && this.phones.savesInAccount());
-  /** A TV que aceitou este celular neste passo a passo. */
-  private accepted: UniOverTvRef | null = null;
-  /** Enquanto a pessoa ainda pode dizer qual TV é, ela não entra na conta. */
-  private release: () => void = () => undefined;
+  /** A TV que aceitou este celular (`TvAddAccepted`). */
+  private readonly accepted = new TvAddAccepted(
+    this.phones,
+    inject(PhoneTvAccount),
+    inject(TV_LINK_QUESTION),
+    this.store.tvs,
+  );
   readonly codeOk = computed(() => isPairCode(this.code()));
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
@@ -192,9 +194,9 @@ export class TvAddFlowState implements OnDestroy {
     this.lease.drop();
     this.dropPair();
     this.code.set('');
-    this.release();
+    this.accepted.release();
     // Left before "Concluir": the TV already paired enters the account with the next list, asked for now.
-    if (this.accepted && this.phones.find(phoneTvId(this.accepted.id)))
+    if (this.accepted.tv && this.phones.find(phoneTvId(this.accepted.tv.id)))
       void this.store.refreshTvs();
   }
 
@@ -510,12 +512,8 @@ export class TvAddFlowState implements OnDestroy {
     }
   }
 
-  /** Guardada já aqui: sair antes de "Concluir" não perde a TV que aceitou. */
   private async keepOnPhone(tv: UniOverTvRef): Promise<void> {
-    this.accepted = tv;
-    this.release();
-    this.release = this.account.hold(tv.id);
-    await this.phones.keep(tv, null);
+    await this.accepted.keep(tv);
     this.step.set('done');
   }
 
@@ -527,29 +525,6 @@ export class TvAddFlowState implements OnDestroy {
     }
     const why = pairFailureOf(error);
     this.fail(why === 'forbidden' ? 'failed' : why);
-  }
-
-  /**
-   * A TV pode já ser da conta, por um PC: só a pessoa sabe, e só entre as que podem ser ela. Devolve o id da TV na lista da
-   * conta.
-   */
-  private async linkOnPhone(tv: UniOverTvRef): Promise<string> {
-    const own = phoneTvId(tv.id);
-    // Pareada de novo, ela segue sendo a TV que já era.
-    if (!this.phones.find(own)) return this.phones.linkedTo(tv.id) ?? own;
-    const kind = this.tv()?.kind;
-    // Among the TVs without a PC of the account itself, the server knows which one it is.
-    const told = (await this.phones.accountHash(tv.id)) !== null;
-    const choices = (this.store.tvs() ?? []).filter(
-      (item) =>
-        !isDeviceTv(item.id) &&
-        !(told && item.appOnly && item.isOwner) &&
-        this.phones.find(item.id) === null &&
-        (item.kind === null || item.kind === kind),
-    );
-    const chosen = choices.length > 0 ? await this.askLink(choices) : null;
-    if (chosen) await this.phones.keep(tv, chosen);
-    return chosen ?? own;
   }
 
   async askAllow(): Promise<void> {
@@ -690,10 +665,10 @@ export class TvAddFlowState implements OnDestroy {
    */
   async finish(): Promise<boolean> {
     const account = this.session.accountId();
-    const paired = this.accepted;
-    const chosen = paired ? await this.linkOnPhone(paired) : this.created?.id;
+    const paired = this.accepted.tv;
+    const chosen = paired ? await this.accepted.link(paired, this.tv()?.kind) : this.created?.id;
     if (!chosen) return true;
-    this.release();
+    this.accepted.release();
     await this.within(this.store.refreshTvs()).catch((error: unknown) => {
       if (!this.nickname().trim()) throw error;
     });
