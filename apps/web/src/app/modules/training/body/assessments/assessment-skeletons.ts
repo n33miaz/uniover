@@ -53,7 +53,7 @@ export class AssessmentsListSkeleton {
 }
 
 /**
- * Uma avaliação enquanto é lida: o cabeçalho (data e origem), o cartão do contexto e o das medidas. A tela
+ * Uma avaliação enquanto é lida: o cabeçalho (data e origem), as ações, o cartão do contexto e o das medidas. A tela
  * real troca a página inteira, então o esqueleto leva também o cabeçalho.
  */
 @Component({
@@ -66,6 +66,8 @@ export class AssessmentsListSkeleton {
           <span appSkeleton class="sk-title"></span>
           <span appSkeleton class="sk-origin"></span>
         </div>
+        <span appSkeleton class="sk-go"></span>
+        <span appSkeleton class="sk-transfer"></span>
         <span appSkeleton class="sk-context"></span>
         <span appSkeleton class="sk-measures"></span>
       </div>
@@ -94,15 +96,24 @@ export class AssessmentsListSkeleton {
       height: 14px;
       min-height: 0;
     }
+    .sk-go,
+    .sk-transfer {
+      display: block;
+      height: 60px;
+      border-radius: var(--radius);
+    }
+    .sk-transfer {
+      height: var(--tap);
+    }
     .sk-context {
       display: block;
-      height: 82px;
-      border-radius: var(--radius-sm);
+      height: 86px;
+      border-radius: var(--radius-lg);
     }
     .sk-measures {
       display: block;
-      height: 260px;
-      border-radius: var(--radius-sm);
+      height: 268px;
+      border-radius: var(--radius-lg);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -119,7 +130,7 @@ export class AssessmentDetailSkeleton {
     <app-loading-frame [label]="label">
       <div class="sk-form">
         @for (group of groups; track group) {
-          <div class="sk-fieldset">
+          <div class="sk-fieldset ui-card">
             <span appSkeleton class="sk-legend"></span>
             @for (field of fields; track field) {
               <span appSkeleton class="sk-field-label"></span>
@@ -138,13 +149,11 @@ export class AssessmentDetailSkeleton {
       display: grid;
       gap: var(--space-3);
     }
-    /* A caixa do bloco de campos da tela pronta: mesma borda e mesmo respiro. */
+    /* A caixa do bloco de campos da tela pronta: mesmo cartão e mesmo respiro. */
     .sk-fieldset {
       display: grid;
       gap: 8px;
-      padding: var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm);
+      padding: var(--space-4);
     }
     .sk-legend {
       display: block;
@@ -160,8 +169,8 @@ export class AssessmentDetailSkeleton {
     }
     .sk-field-input {
       display: block;
-      height: 44px;
-      border-radius: var(--radius-sm);
+      height: 48px;
+      border-radius: var(--radius);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

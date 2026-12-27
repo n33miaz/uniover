@@ -28,13 +28,15 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
   selector: 'app-physical-assessment-import-page',
   imports: [FormsModule],
   template: `
-    <div class="page" aria-labelledby="title">
-      <h1 id="title" i18n="@@training.assessments.import-title">Importar Avaliação</h1>
+    <div class="page" [class.ui-has-action-bar]="assessment()" aria-labelledby="title">
+      <h2 id="title" class="title" i18n="@@training.assessments.import-title">
+        Importar Avaliação
+      </h2>
       <p class="muted" i18n="@@training.assessments.import-help">
         Escolha o arquivo exportado pelo UniOver e marque o que deseja guardar. Nada é importado sem
         a sua confirmação.
       </p>
-      <label class="file ui-btn" [class.primary]="!assessment()">
+      <label class="file ui-btn" [class.primary]="!assessment()" [class.go]="!assessment()">
         <span i18n="@@training.assessments.choose-json">Escolher Arquivo JSON</span>
         <input
           id="assessment-file"
@@ -44,12 +46,12 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
           (change)="readFile($event)"
         />
       </label>
-      @if (status()) {
+      @if (status() && !confirmed()) {
         <p class="status ui-notice" role="status">{{ status() }}</p>
       }
       @if (assessment(); as row) {
         <section class="preview-card ui-card ui-rise" aria-label="{{ previewLabel }}">
-          <h2>{{ title(row) }}</h2>
+          <h3>{{ title(row) }}</h3>
           <p class="muted">
             {{ row.origin || missingOrigin }}
             @if (row.professional) {
@@ -80,7 +82,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
             <ng-container i18n="@@training.assessments.select-all">Selecionar Tudo</ng-container>
           }
         </button>
-        <fieldset>
+        <fieldset class="ui-card">
           <legend i18n="@@training.assessments.confirm-fields">
             Confirme cada campo a importar
           </legend>
@@ -196,7 +198,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
           }
         </fieldset>
         @if (importedDocuments().length) {
-          <fieldset>
+          <fieldset class="ui-card">
             <legend i18n="@@training.assessments.confirm-files">
               Confirme as imagens a guardar neste aparelho
             </legend>
@@ -217,19 +219,26 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
             }
           </fieldset>
         }
-        <button
-          class="primary ui-btn"
-          type="button"
-          [disabled]="saving()"
-          (click)="confirmImport()"
-          i18n="@@training.assessments.confirm-import"
-        >
-          Confirmar Campos Selecionados
-        </button>
+        <div class="ui-action-bar">
+          <div class="ui-action-bar-inner">
+            @if (status() && confirmed()) {
+              <p class="status ui-notice" role="status">{{ status() }}</p>
+            }
+            <button
+              class="primary ui-btn"
+              type="button"
+              [disabled]="saving()"
+              (click)="confirmImport()"
+              i18n="@@training.assessments.confirm-import"
+            >
+              Confirmar Campos Selecionados
+            </button>
+          </div>
+        </div>
       }
     </div>
   `,
-  styleUrl: './assessments.css',
+  styleUrls: ['../../shell/form-parts.css', './assessments.css'],
   styles: `
     .preview-card,
     .measure-edit {
@@ -237,7 +246,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
       gap: var(--space-2);
     }
     .preview-card {
-      padding: var(--space-3);
+      padding: var(--space-4);
     }
     .preview-count {
       text-align: center;
@@ -263,6 +272,8 @@ export class PhysicalAssessmentImportPage {
   protected readonly importedDocuments = signal<ImportedDocument[]>([]);
   protected readonly status = signal('');
   protected readonly saving = signal(false);
+  /** O botão de confirmar já foi tocado: a resposta aparece junto dele, e não no alto da lista. */
+  protected readonly confirmed = signal(false);
   /** Importação salva: a revisão deixou de ser trabalho pendente (mesmo que a navegação para o registro falhe). */
   private readonly imported = signal(false);
   protected readonly recognizedCount = computed(() => this.candidates().length);
@@ -290,6 +301,7 @@ export class PhysicalAssessmentImportPage {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     this.imported.set(false);
+    this.confirmed.set(false);
     this.assessment.set(null);
     this.candidates.set([]);
     this.importedDocuments.set([]);
@@ -345,6 +357,7 @@ export class PhysicalAssessmentImportPage {
   protected async confirmImport(): Promise<void> {
     const source = this.assessment();
     if (!source) return;
+    this.confirmed.set(true);
     const chosen = this.candidates().filter((candidate) => candidate.selected);
     const date = readDate(chosen.find(({ key }) => key === 'assessedOn')?.value ?? '');
     if (!date) {

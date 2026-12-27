@@ -11,21 +11,20 @@ import { AssessmentsListSkeleton } from './assessment-skeletons';
   imports: [RouterLink, TrainingGlyph, AssessmentsListSkeleton],
   template: `
     <div class="page" aria-labelledby="title">
-      <h1 id="title" i18n="@@training.assessments.title">Avaliações Físicas</h1>
+      <h2 id="title" class="title" i18n="@@training.assessments.title">Avaliações Físicas</h2>
+      <a class="primary ui-btn block go" routerLink="nova">
+        <app-training-glyph name="plus" />
+        <span i18n="@@training.assessments.new">Nova Avaliação</span>
+      </a>
+      <a class="secondary ui-btn block" routerLink="importar" i18n="@@training.assessments.import"
+        >Importar Arquivo</a
+      >
       <aside class="privacy ui-notice" role="note">
         <strong i18n="@@training.assessments.private-title">Somente Neste Aparelho</strong>
         <p i18n="@@training.assessments.private-copy">
           Nada aqui é enviado ou sincronizado. Exporte uma cópia para não perder os registros.
         </p>
       </aside>
-      <div class="actions">
-        <a class="primary ui-btn" routerLink="nova" i18n="@@training.assessments.new"
-          >Nova Avaliação</a
-        >
-        <a class="secondary ui-btn" routerLink="importar" i18n="@@training.assessments.import"
-          >Importar Arquivo</a
-        >
-      </div>
       @if (loading()) {
         <app-assessments-list-skeleton />
       } @else if (failed()) {
@@ -43,9 +42,9 @@ import { AssessmentsListSkeleton } from './assessment-skeletons';
           </button>
         </section>
       } @else if (rows().length === 0) {
-        <section class="empty">
+        <section class="empty ui-card calm">
           <span class="ui-tile lg"><app-training-glyph name="list" /></span>
-          <h2 i18n="@@training.assessments.empty-title">Seu Histórico Começa Aqui</h2>
+          <h3 i18n="@@training.assessments.empty-title">Seu Histórico Começa Aqui</h3>
         </section>
       } @else {
         <section aria-label="{{ historyLabel }}" class="ui-group">
@@ -65,7 +64,7 @@ import { AssessmentsListSkeleton } from './assessment-skeletons';
       }
     </div>
   `,
-  styleUrl: './assessments.css',
+  styleUrls: ['../../shell/form-parts.css', '../../shell/empty-card.css', './assessments.css'],
   styles: `
     .privacy {
       display: grid;
@@ -74,28 +73,11 @@ import { AssessmentsListSkeleton } from './assessment-skeletons';
     .privacy p {
       font-weight: 400;
     }
-    .actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--space-2);
-    }
-    .actions a {
-      padding-inline: var(--space-2);
-    }
-    .failed {
-      flex-direction: column;
-    }
     .record app-training-glyph {
       color: var(--a-ink3);
     }
-    .empty {
-      display: grid;
-      justify-items: center;
-      gap: var(--space-3);
-      padding: var(--space-6) 0;
-    }
     /* O título do vazio cabe numa linha em qualquer largura. */
-    .empty h2 {
+    .empty h3 {
       font-size: clamp(1.0625rem, 5vw, 1.25rem);
       white-space: nowrap;
     }

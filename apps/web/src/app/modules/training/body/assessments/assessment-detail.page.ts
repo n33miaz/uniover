@@ -1,5 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AssessmentDocumentInfo,
@@ -18,18 +26,28 @@ import {
 } from './assessment-format';
 import { AssessmentBodyTransferFlow } from './assessment-body-transfer-flow';
 import { AssessmentBodyTransferPanel } from './assessment-body-transfer-panel';
+import { TrainingGlyph } from '../../shell/training-glyph';
+import { TrainingHeaderActions } from '../../shell/training-header-actions';
 import { TrainingSheet } from '../../shell/training-sheet';
 import { AssessmentDetailSkeleton } from './assessment-skeletons';
 
 @Component({
   selector: 'app-physical-assessment-detail-page',
-  imports: [RouterLink, AssessmentBodyTransferPanel, AssessmentDetailSkeleton, TrainingSheet],
+  imports: [
+    RouterLink,
+    AssessmentBodyTransferPanel,
+    AssessmentDetailSkeleton,
+    TrainingGlyph,
+    TrainingSheet,
+  ],
   template: `
     <div class="page" aria-labelledby="title">
       @if (loading()) {
         <app-assessment-detail-skeleton />
       } @else if (failed()) {
-        <h1 id="title" i18n="@@training.assessments.detail-title">Avaliação Física</h1>
+        <h2 id="title" class="title" i18n="@@training.assessments.detail-title">
+          Avaliação Física
+        </h2>
         <section class="failed ui-notice bad" role="alert">
           <p i18n="@@training.assessments.detail-failed">
             Não foi possível ler esta avaliação neste aparelho.
@@ -44,14 +62,14 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           </button>
         </section>
         <a
-          class="secondary ui-btn"
+          class="secondary ui-btn block"
           routerLink="/treino/corpo/avaliacoes"
           i18n="@@training.assessments.back-to-list"
           >Ver Avaliações</a
         >
       } @else if (assessment(); as row) {
         <header>
-          <h1 id="title">{{ title(row) }}</h1>
+          <h2 id="title" class="title">{{ title(row) }}</h2>
           <p class="muted">
             {{ row.origin || missingOrigin }}
             @if (row.professional) {
@@ -59,12 +77,37 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
             }
           </p>
         </header>
+        @if (transfer.opened()) {
+          <app-assessment-body-transfer-panel
+            [flow]="transfer"
+            [measureCount]="row.measurements?.length ?? 0"
+          />
+        } @else {
+          <a class="primary ui-btn block go" [routerLink]="['editar']">
+            <app-training-glyph name="pencil" />
+            <span i18n="@@training.assessments.edit">Editar Avaliação</span>
+          </a>
+          <button
+            class="secondary ui-btn block"
+            type="button"
+            (click)="transfer.open()"
+            i18n="@@training.assessments.transfer.open"
+          >
+            Levar Medidas ao Corpo…
+          </button>
+        }
+        @if (message()) {
+          <p class="ui-notice ok" role="status">{{ message() }}</p>
+        }
+        @if (exportError()) {
+          <p class="ui-notice bad" role="alert">{{ exportError() }}</p>
+        }
         @if (row.reportedAgeYears !== null && row.reportedAgeYears !== undefined) {
           <p class="muted">{{ ageLabel }} · {{ row.reportedAgeYears }}</p>
         }
         @if (row.statedGoal || row.activityStatus || row.plannedFrequencyPerWeek !== null) {
           <section class="context-card ui-card" aria-label="{{ contextLabel }}">
-            <h2 i18n="@@training.assessments.report-context">Contexto Informado no Relatório</h2>
+            <h3 i18n="@@training.assessments.report-context">Contexto Informado no Relatório</h3>
             @if (row.statedGoal) {
               <p>{{ goalLabel }} · {{ row.statedGoal }}</p>
             }
@@ -79,46 +122,52 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           </section>
         }
         <section class="measurements" aria-label="{{ measurementLabel }}">
-          <h2 i18n="@@training.assessments.measurements-title">Medidas e Resultados</h2>
+          <h3 class="ui-section-label" i18n="@@training.assessments.measurements-title">
+            Medidas e Resultados
+          </h3>
           @if ((row.measurements?.length ?? 0) === 0) {
             <p class="muted" i18n="@@training.assessments.no-measures">
               Nenhuma medida registrada.
             </p>
-          }
-          @for (measure of row.measurements ?? []; track $index) {
-            <article class="measure">
-              <div class="measure-head">
-                <strong>{{ label(measure.type) }}</strong><span
-                  class="ui-chip"
-                  [class.accent]="measure.kind === 'calculated'"
-                  >{{ kindLabel(measure.kind) }}</span
-                >
-              </div>
-              <p class="value">{{ valueText(measure) }}</p>
-              <div class="metadata muted">
-                @if (measure.side) {
-                  <span>{{ sideLabel(measure.side) }}</span>
-                }
-                @if (measure.method) {
-                  <span>{{ methodPrefix }} · {{ measure.method }}</span>
-                }
-                @if (measure.source) {
-                  <span>{{ sourcePrefix }} · {{ measure.source }}</span>
-                }
-              </div>
-            </article>
+          } @else {
+            <ul class="ui-group ui-plain">
+              @for (measure of row.measurements ?? []; track $index) {
+                <li class="measure ui-row">
+                  <span class="ui-row-text">
+                    <span class="ui-row-title">{{ label(measure.type) }}</span>
+                    <span class="metadata ui-row-sub">
+                      <span>{{ kindLabel(measure.kind) }}</span>
+                      @if (measure.side) {
+                        <span>{{ sideLabel(measure.side) }}</span>
+                      }
+                      @if (measure.method) {
+                        <span>{{ methodPrefix }} · {{ measure.method }}</span>
+                      }
+                      @if (measure.source) {
+                        <span>{{ sourcePrefix }} · {{ measure.source }}</span>
+                      }
+                    </span>
+                  </span>
+                  <strong class="value">{{ valueText(measure) }}</strong>
+                </li>
+              }
+            </ul>
           }
         </section>
         @if (row.notes) {
           <section class="context-card ui-card">
-            <h2 i18n="@@training.assessments.notes-title">Observações</h2>
+            <h3 i18n="@@training.assessments.notes-title">Observações</h3>
             <p>{{ row.notes }}</p>
           </section>
         }
         <section class="documents" aria-labelledby="documents-title">
-          <h2 id="documents-title" i18n="@@training.assessments.documents-title">
+          <h3
+            id="documents-title"
+            class="ui-section-label"
+            i18n="@@training.assessments.documents-title"
+          >
             Fotos do Relatório
-          </h2>
+          </h3>
           @if (docs().length === 0) {
             <p class="muted" i18n="@@training.assessments.no-documents">Nenhum arquivo anexado.</p>
           } @else {
@@ -126,74 +175,37 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
               Arquivos salvos apenas neste aparelho.
             </p>
           }
-          @for (doc of docs(); track doc.id) {
-            <div class="document-row">
-              <button type="button" class="document-name" (click)="openDocument(doc)">
-                {{ doc.name }}
-              </button>
-              <button
-                type="button"
-                class="quiet"
-                (click)="removeDocument(doc)"
-                [attr.aria-label]="removeLabel(doc.name)"
-                i18n="@@training.assessments.remove-document"
-              >
-                Remover
-              </button>
-            </div>
+          @if (docs().length > 0) {
+            <ul class="ui-group ui-plain">
+              @for (doc of docs(); track doc.id) {
+                <li class="document-row">
+                  <button type="button" class="document-name ui-row" (click)="openDocument(doc)">
+                    <span class="ui-row-title">{{ doc.name }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet"
+                    (click)="removeDocument(doc)"
+                    [attr.aria-label]="removeLabel(doc.name)"
+                  >
+                    <app-training-glyph name="trash" />
+                  </button>
+                </li>
+              }
+            </ul>
           }
         </section>
-        @if (transfer.opened()) {
-          <app-assessment-body-transfer-panel
-            [flow]="transfer"
-            [measureCount]="row.measurements?.length ?? 0"
-          />
-        } @else {
-          <div class="actions">
-            <a class="primary ui-btn" [routerLink]="['editar']" i18n="@@training.assessments.edit"
-              >Editar Avaliação</a
-            >
-            <button
-              class="secondary ui-btn"
-              type="button"
-              (click)="transfer.open()"
-              i18n="@@training.assessments.transfer.open"
-            >
-              Levar Medidas ao Corpo…
-            </button>
-            <button
-              class="secondary ui-btn"
-              type="button"
-              (click)="export()"
-              i18n="@@training.assessments.export"
-            >
-              Exportar Avaliação
-            </button>
-            <button
-              class="delete"
-              type="button"
-              (click)="delete()"
-              i18n="@@training.assessments.delete"
-            >
-              Excluir Avaliação
-            </button>
-          </div>
-        }
-        @if (message()) {
-          <p class="ui-notice ok" role="status">{{ message() }}</p>
-        }
-        @if (exportError()) {
-          <p class="ui-notice bad" role="alert">{{ exportError() }}</p>
-        }
         @if (previewUrl(); as url) {
           <app-training-sheet [heading]="previewName()" (closed)="closePreview()">
             <img class="preview" [src]="url" alt="{{ previewAlt }}" />
           </app-training-sheet>
         }
       } @else {
-        <h1 id="title" i18n="@@training.assessments.not-found">Avaliação Não Encontrada</h1>
+        <h2 id="title" class="title" i18n="@@training.assessments.not-found">
+          Avaliação Não Encontrada
+        </h2>
         <a
-          class="secondary ui-btn"
+          class="secondary ui-btn block"
           routerLink="/treino/corpo/avaliacoes"
           i18n="@@training.assessments.back-to-list"
           >Ver Avaliações</a
@@ -201,64 +213,57 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
       }
     </div>
   `,
-  styleUrl: './assessments.css',
+  styleUrls: ['../../shell/form-parts.css', './assessments.css'],
   styles: `
-    .failed {
-      flex-direction: column;
-    }
     .context-card {
       display: grid;
       gap: var(--space-2);
-      padding: var(--space-3);
+      padding: var(--space-4);
     }
     .measurements,
-    .actions {
+    .documents {
       display: grid;
       gap: var(--space-2);
-    }
-    .measure,
-    .document-row {
-      padding-bottom: var(--space-2);
-      border-bottom: 1px solid var(--a-line);
-    }
-    .measure-head,
-    .document-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: var(--space-2);
+      margin-top: var(--space-2);
     }
     .value {
-      font-size: var(--fs-title);
-      font-weight: 700;
+      font-size: 1.125rem;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      overflow-wrap: anywhere;
     }
     .metadata {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1) var(--space-3);
+      gap: 0 var(--space-3);
     }
-    .document-name,
-    .quiet,
-    .delete {
-      min-height: var(--tap);
-      padding: 0;
-      border: 0;
-      color: var(--a-ink);
-      background: none;
-      font: inherit;
+    .document-row {
+      display: flex;
+      align-items: center;
+      padding-right: var(--space-2);
     }
     .document-name {
       flex: 1;
-      overflow-wrap: anywhere;
-      text-align: left;
-      text-decoration: underline;
+      min-width: 0;
+    }
+    .document-name:focus-visible {
+      outline-offset: -3px;
     }
     .quiet {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: var(--tap);
+      height: var(--tap);
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: none;
       color: var(--a-ink2);
     }
-    .delete {
-      color: var(--a-bad-ink);
-      font-weight: 650;
+    .quiet:active {
+      background: var(--a-elev);
     }
     .preview {
       display: block;
@@ -310,6 +315,25 @@ export class PhysicalAssessmentDetailPage {
       : $localize`:@@training.assessments.right:Direito`;
 
   constructor() {
+    const header = inject(TrainingHeaderActions);
+    // O que se usa pouco mora nos três pontos do cabeçalho, enquanto há uma avaliação na tela.
+    effect((onCleanup) => {
+      if (this.assessment() === null || this.transfer.opened()) return;
+      const leave = untracked(() => [
+        header.register({
+          id: 'assessment-export',
+          label: $localize`:@@training.assessments.export:Exportar Avaliação`,
+          run: () => void this.export(),
+          onScreen: true,
+        }),
+        header.register({
+          id: 'assessment-delete',
+          label: $localize`:@@training.assessments.delete:Excluir Avaliação`,
+          run: () => void this.delete(),
+        }),
+      ]);
+      onCleanup(() => leave.forEach((off) => off()));
+    });
     this.destroyRef.onDestroy(() => this.revokePreview());
     void this.load();
   }
