@@ -10,7 +10,6 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { SessionState } from '../../core/session/session-state';
 import { AdminMark } from '../../shared/ui/admin-mark';
@@ -22,6 +21,19 @@ import { AgentUpdateStatus } from './agent-update-status';
 import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from './devices-api';
 import { type GuestPairOutcome, GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { InstallerOffers } from './installer-offer';
+import {
+  maintenanceErrorText,
+  maintenanceQuestion,
+  maintenanceSentText,
+  outdatedText,
+  restartLabel,
+  revokeErrorText,
+  revokeLabel,
+  revokeQuestion,
+  rollbackLabel,
+  updateLabel,
+  viewLogLabel,
+} from './maintenance-text';
 import { OwnPcs } from './own-pcs';
 import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
@@ -41,10 +53,6 @@ const PC_MODULE = 'module:pc';
 export const UPTIME_REFRESH_MS = 30_000;
 /** De quanto em quanto tempo a lista se atualiza sozinha enquanto a página está à vista. */
 export const LIST_REFRESH_MS = 30_000;
-
-/** Agente de uma versão que não sabe fazer o pedido: ele se atualiza sozinho em algumas horas. */
-const outdatedText = () =>
-  $localize`:@@devices.outdated:Este computador usa uma versão antiga do programa, sem essa função. Atualize o programa ou espere: ele se atualiza sozinho em algumas horas.`;
 
 /**
  * Dispositivos: lista dos agentes pareados, pareamento por código (com passkey), recusa de código e revogação.
@@ -304,28 +312,23 @@ export class DevicesPage {
   }
 
   protected viewLogLabel(agent: DeviceAgent): string {
-    return $localize`:@@devices.view-log-label:Ver registro de ${agent.name}:name:`;
+    return viewLogLabel(agent);
   }
 
   protected updateLabel(agent: DeviceAgent): string {
-    return $localize`:@@devices.update-label:Atualizar agora: ${agent.name}:name:`;
+    return updateLabel(agent);
   }
 
   protected restartLabel(agent: DeviceAgent): string {
-    return $localize`:@@devices.restart-label:Reiniciar o programa de ${agent.name}:name:`;
+    return restartLabel(agent);
   }
 
   protected rollbackLabel(agent: DeviceAgent): string {
-    return $localize`:@@devices.rollback-label:Voltar para a versão anterior de ${agent.name}:name:`;
+    return rollbackLabel(agent);
   }
 
   protected maintenanceQuestion(agent: DeviceAgent, action: MaintenanceAction): string {
-    if (action === 'rollback') {
-      return $localize`:@@devices.rollback-question:Voltar o programa de ${agent.name}:name: para a versão anterior? A versão de agora não será usada de novo e ele reinicia sozinho em até 15 segundos.`;
-    }
-    return action === 'update'
-      ? $localize`:@@devices.update-question:Atualizar o programa de ${agent.name}:name: agora? Se houver versão nova, ele reinicia sozinho em até 15 segundos.`
-      : $localize`:@@devices.restart-question:Reiniciar o programa de ${agent.name}:name:? Ele sai do ar por alguns segundos e volta sozinho.`;
+    return maintenanceQuestion(agent, action);
   }
 
   /** O registro: sem a capacidade (agente antigo) a tela já explica, sem gastar um pedido que a API recusaria. */
@@ -358,56 +361,21 @@ export class DevicesPage {
     try {
       await this.api.maintain(agent.id, pending.action);
       this.maintaining.set(null);
-      this.say(this.sentText(pending.action), false);
+      this.say(maintenanceSentText(pending.action), false);
     } catch (error) {
       this.maintaining.set(null);
-      this.say(this.maintenanceError(error), true);
+      this.say(maintenanceErrorText(error), true);
     } finally {
       this.busy.set(false);
     }
   }
 
-  private sentText(action: MaintenanceAction): string {
-    switch (action) {
-      case 'update':
-        return $localize`:@@devices.update-sent:Pedido de atualização enviado. Se houver versão nova, o programa reinicia sozinho em até 15 segundos.`;
-      case 'rollback':
-        return $localize`:@@devices.rollback-sent:Pedido enviado. O programa volta para a versão anterior e reinicia sozinho em até 15 segundos.`;
-      default:
-        return $localize`:@@devices.restart-sent:Pedido de reinício enviado. O programa volta sozinho em alguns segundos.`;
-    }
-  }
-
-  private maintenanceError(error: unknown): string {
-    const problem = problemOf(error);
-    if (problem && isStepUpRequired(problem)) {
-      return $localize`:@@devices.maintenance.unconfirmed:A ação não foi confirmada com a passkey. Nada foi feito.`;
-    }
-    if (problem?.isNetwork) {
-      return $localize`:@@devices.network:Sem conexão. Tente de novo.`;
-    }
-    switch (problem?.kind) {
-      case 'agent-outdated':
-        return outdatedText();
-      case 'no-previous-version':
-        return $localize`:@@devices.maintenance.no-previous:Este computador não guardou uma versão anterior para voltar.`;
-      case 'agent-offline':
-        return $localize`:@@devices.maintenance.offline:O computador está desconectado. Ligue o PC e tente de novo.`;
-      case 'agent-timeout':
-        return $localize`:@@devices.maintenance.timeout:O computador não respondeu a tempo. Tente de novo.`;
-      default:
-        return problem?.status === 429
-          ? $localize`:@@devices.maintenance.rate-limited:Muitos pedidos seguidos. Espere um pouco e tente de novo.`
-          : $localize`:@@devices.maintenance.failed:Não foi possível fazer isso agora. Tente de novo.`;
-    }
-  }
-
   protected revokeLabel(agent: DeviceAgent): string {
-    return $localize`:@@devices.revoke-label:Tirar o acesso de ${agent.name}:name:`;
+    return revokeLabel(agent);
   }
 
   protected revokeQuestion(agent: DeviceAgent): string {
-    return $localize`:@@devices.revoke-question:Tirar o acesso de ${agent.name}:name:? Ele para de receber comandos na hora.`;
+    return revokeQuestion(agent);
   }
 
   protected async load(): Promise<void> {
@@ -681,13 +649,7 @@ export class DevicesPage {
       this.say($localize`:@@devices.revoked:Acesso do computador removido.`, false);
     } catch (error) {
       this.revokingId.set(null);
-      const problem = problemOf(error);
-      this.say(
-        problem?.isNetwork
-          ? $localize`:@@devices.network:Sem conexão. Tente de novo.`
-          : $localize`:@@devices.revoke-failed:Não foi possível tirar o acesso agora. Tente de novo.`,
-        true,
-      );
+      this.say(revokeErrorText(error), true);
     } finally {
       this.busy.set(false);
     }
