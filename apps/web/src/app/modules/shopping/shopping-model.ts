@@ -48,6 +48,8 @@ export interface PurchaseItem {
   readonly promoNote?: string | null;
   readonly picked: boolean;
   readonly deleted: boolean;
+  /** Quando o servidor gravou a linha. Ausente na escrita que ainda não chegou a ele. */
+  readonly updatedAt?: string | null;
 }
 
 export type EntityType = 'product' | 'listItem' | 'purchase' | 'purchaseItem';
@@ -342,6 +344,42 @@ export function closedPurchases(snapshot: Snapshot): readonly Purchase[] {
   return [...snapshot.purchases.values()]
     .filter((purchase) => purchase.status === 'closed' && !purchase.deleted)
     .sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
+}
+
+/** O que se pagou da última vez por um produto, onde e quando. */
+export interface LastPrice {
+  readonly unitPrice: number;
+  readonly store: string | null;
+  readonly paidAt: string;
+}
+
+/**
+ * O último preço pago por produto, pela regra do servidor (`LastPriceAsync`): linha pega e com preço de uma compra
+ * fechada; vale a compra fechada por último e, no mesmo instante, a linha gravada por último. O id desempata o resto,
+ * para a resposta não depender da ordem em que o feed chegou.
+ */
+export function lastPrices(snapshot: Snapshot): ReadonlyMap<string, LastPrice> {
+  const latest = new Map<string, { price: LastPrice; line: PurchaseItem; order: number[] }>();
+  for (const line of snapshot.purchaseItems.values()) {
+    const purchase = snapshot.purchases.get(line.purchaseId);
+    const unitPrice = line.unitPrice ?? null;
+    if (purchase?.status !== 'closed' || purchase.deleted || !purchase.closedAt) continue;
+    if (!line.picked || line.deleted || unitPrice === null) continue;
+    // Em número, não em texto: o aparelho e o servidor escrevem a mesma hora de formas diferentes.
+    const order = [
+      Date.parse(purchase.closedAt),
+      line.updatedAt ? Date.parse(line.updatedAt) : Number.MAX_VALUE,
+    ];
+    const best = latest.get(line.productId);
+    const ahead =
+      !best ||
+      (order[0] - best.order[0] || order[1] - best.order[1] || (line.id > best.line.id ? 1 : -1)) >
+        0;
+    if (!ahead) continue;
+    const price = { unitPrice, store: purchase.store ?? null, paidAt: purchase.closedAt };
+    latest.set(line.productId, { price, line, order });
+  }
+  return new Map([...latest].map(([productId, { price }]) => [productId, price]));
 }
 
 /** Uma linha do modo mercado. `lineId` nulo: o produto está na lista mas ainda não tem linha na compra. */

@@ -25,6 +25,7 @@ import {
   budgetState,
   byCategory,
   cents,
+  lastPrices,
   lineTotal,
   neededCount,
   parseMoney,
@@ -95,7 +96,8 @@ export class ShoppingMarketPage {
     const purchase = this.purchase();
     return !!purchase && this.actions.store()?.unconfirmedPurchase() === purchase.id;
   });
-  protected readonly lastPrices = computed(() => this.actions.store()?.lastPrices() ?? new Map());
+  /** Do que o aparelho já tem, sem rede. */
+  protected readonly lastPrices = computed(() => lastPrices(this.actions.snapshot()));
   protected readonly suggestions = computed(() =>
     suggestNames(this.actions.snapshot(), this.draft()),
   );
@@ -165,7 +167,9 @@ export class ShoppingMarketPage {
     if (row.promoNote) parts.push(row.promoNote);
     const last = this.lastPrices().get(row.product.id);
     if (last !== undefined && row.unitPrice === null) {
-      parts.push($localize`:@@shopping.last-price-short:antes ${formatMoney(last)}:price:`);
+      parts.push(
+        $localize`:@@shopping.last-price-short:antes ${formatMoney(last.unitPrice)}:price:`,
+      );
     }
     return parts.join(' · ');
   }

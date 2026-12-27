@@ -306,4 +306,66 @@ describe('ShoppingMarketPage', () => {
       expect(text()).not.toContain('Guardado no aparelho. Vai quando o sinal voltar.');
     });
   });
+
+  describe('the last price', () => {
+    const PRODUCTS = 30;
+
+    /** Uma compra fechada com 30 produtos e outra, aberta, com os mesmos, ainda sem preço. */
+    async function bringPurchases(): Promise<void> {
+      bench.server.put('purchase', 'past', {
+        status: 'closed',
+        store: 'Mercado A',
+        closedAt: '2026-11-10T12:00:00+00:00',
+        deleted: false,
+      });
+      bench.server.put('purchase', 'now', { status: 'open', fromList: false, deleted: false });
+      for (let index = 0; index < PRODUCTS; index++) {
+        const line = { productId: `p${index}`, quantity: 1, deleted: false };
+        bench.server.put('product', `p${index}`, {
+          name: `Produto ${index}`,
+          section: '',
+          deleted: false,
+        });
+        bench.server.put('purchaseItem', `past-${index}`, {
+          ...line,
+          purchaseId: 'past',
+          unitPrice: 5.49,
+          picked: true,
+        });
+        bench.server.put('purchaseItem', `now-${index}`, {
+          ...line,
+          purchaseId: 'now',
+          unitPrice: null,
+          picked: false,
+        });
+      }
+      await store.sync();
+      await store.settled();
+    }
+
+    const shown = (): number =>
+      Array.from(el.querySelectorAll('.ui-row-sub')).filter((sub) =>
+        /antes R\$\s5,49/.test(sub.textContent ?? ''),
+      ).length;
+
+    it('shows without a connection, from what the device already has', async () => {
+      vi.spyOn(bench.server, 'lastPrice').mockRejectedValue(new Error('sem rede'));
+      await bringPurchases();
+      bench.server.fail = true;
+      bench.online = false;
+      storeValue.set(await bench.open());
+      await mount();
+
+      expect(shown()).toBe(PRODUCTS);
+    });
+
+    it('opens the market without a request per product', async () => {
+      const lastPrice = vi.spyOn(bench.server, 'lastPrice');
+      await bringPurchases();
+      await mount();
+
+      expect(shown()).toBe(PRODUCTS);
+      expect(lastPrice).not.toHaveBeenCalled();
+    });
+  });
 });
