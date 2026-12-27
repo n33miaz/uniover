@@ -34,10 +34,10 @@ import {
 } from '../input/live-typing';
 import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
 import type { TypedEcho } from '../input/typed-echo';
-import { belowVisibleArea } from '../input/viewport-fit';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { LiveEcho } from './live-echo';
 import { PcIcon } from './pc-icon';
+import { PhoneKeyboardWatch } from './phone-keyboard-watch';
 import { PcBottomKeys, PcKeysRecall } from './pc-bottom-keys';
 
 /**
@@ -51,10 +51,7 @@ export const SENTINEL = PADDING_CHAR.repeat(6);
 const MIN_SENTINEL = 2;
 /** O campo não cresce sem fim: passou disto, é refeito no próximo silêncio (o PC já tem o texto). */
 const MAX_FIELD = 150;
-/** The window this close to its full height again has no phone keyboard over it (px). */
-const KEYBOARD_GONE_MARGIN_PX = 80;
-/** A phone that never says the keyboard left gets the row of keys after this long. */
-export const KEYS_AFTER_KEYBOARD_MS = 600;
+export { KEYS_AFTER_KEYBOARD_MS } from './phone-keyboard-watch';
 
 /**
  * Falhas em que o texto pode ter sido digitado, ao menos em parte: o campo não o recebe de volta (não há texto guardado).
@@ -264,12 +261,6 @@ export class PcLiveKeyboard {
   private handedOver = false;
   /** Pediram para recomeçar o campo durante uma composição: espera o fim dela (recomeçar no meio a corromperia). */
   private resetPending = false;
-  /** A largura da janela na última medida (mudou: o aparelho girou). */
-  private lastWidth = 0;
-  /** A maior altura da janela vista sem o teclado: a base para saber que o teclado do sistema abriu e fechou. */
-  private fullHeight = 0;
-  /** A janela já encolheu com o teclado aberto: a próxima volta ao tamanho cheio é o sistema fechando o teclado. */
-  private shrunk = false;
   /** Quando foi o último Backspace do teclado do celular (a repetição de segurar usa o mesmo freio da barra). */
   private lastPhoneBackspace = 0;
   /** A long insertion of the keyboard waiting for the browser to finish it (see `holdPaste`). */
@@ -289,16 +280,22 @@ export class PcLiveKeyboard {
   protected readonly prefs = inject(PcPrefs);
   /** Something was typed a moment ago: the echo is on show. */
   protected readonly lingering = this.liveEcho.lingering;
+  private readonly keyboard = new PhoneKeyboardWatch(this.doc, {
+    typing: () => this.wanted,
+    floating: () => this.floating(),
+    field: () => this.field().nativeElement,
+    closedBySystem: () => {
+      this.endMode();
+      this.field().nativeElement.blur();
+    },
+  });
   /** How much of the area the echo floats over is behind the phone keyboard now (px). */
-  protected readonly covered = signal(0);
+  protected readonly covered = this.keyboard.covered;
   protected readonly canRead = canReadPhoneText();
   protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
   protected readonly showTypedLabel = $localize`:@@pc.echo.show:Mostrar o que digito`;
 
   private readonly keysRecall = inject(PcKeysRecall);
-  /** Stops waiting for the keyboard to leave before the keys are asked for. */
-  private stopKeysWait: (() => void) | null = null;
-
   private readonly maybeLost = $localize`:@@pc.live.maybe-lost:Parte do texto pode não ter chegado.`;
   private readonly notSent = $localize`:@@pc.live.not-sent:O texto não foi enviado.`;
 
@@ -330,7 +327,7 @@ export class PcLiveKeyboard {
       const area = this.field().nativeElement.offsetParent;
       if (!area) return;
       const observer = new ResizeObserver(() => {
-        this.measureCovered();
+        this.keyboard.measureCovered();
         // Still before the paint: left to the next check, the line would jump up for a frame.
         view.detectChanges();
       });
@@ -344,39 +341,14 @@ export class PcLiveKeyboard {
     const stopIdle = this.input.onIdle(() => this.refill());
     // Um atalho (ou uma tecla com modificador) mexeu no texto do PC por fora: o campo recomeça do que o PC tem.
     const stopDiverge = this.input.onDiverge(() => this.reset());
-    const viewport = this.doc.defaultView?.visualViewport ?? null;
-    this.fullHeight = viewport?.height ?? 0;
-    const onViewport = () => this.watchViewport(viewport!.height);
-    const onCovered = () => this.measureCovered();
-    viewport?.addEventListener('resize', onViewport);
-    viewport?.addEventListener('resize', onCovered);
-    viewport?.addEventListener('scroll', onCovered);
-    const win = this.doc.defaultView;
-    this.lastWidth = win?.innerWidth ?? 0;
-    // Girar o aparelho muda a altura "cheia": a base é medida de novo (a janela cresce ou encolhe sem teclado nenhum).
-    let rotation: ReturnType<typeof setTimeout> | undefined;
-    const onResize = () => {
-      if ((win?.innerWidth ?? 0) !== this.lastWidth) this.recalibrate();
-    };
-    const onRotate = () => {
-      clearTimeout(rotation);
-      rotation = setTimeout(() => this.recalibrate(), 350);
-    };
-    win?.addEventListener('resize', onResize);
-    win?.addEventListener('orientationchange', onRotate);
+    this.keyboard.start();
     inject(DestroyRef).onDestroy(() => {
       stopFailure();
       stopIdle();
       stopDiverge();
-      viewport?.removeEventListener('resize', onViewport);
-      viewport?.removeEventListener('resize', onCovered);
-      viewport?.removeEventListener('scroll', onCovered);
       this.liveEcho.stop();
-      win?.removeEventListener('resize', onResize);
-      win?.removeEventListener('orientationchange', onRotate);
-      clearTimeout(rotation);
+      this.keyboard.stop();
       this.releaseHold();
-      this.cancelKeysWait();
       this.flushPaste();
     });
   }
@@ -431,10 +403,10 @@ export class PcLiveKeyboard {
 
   /** Abre o teclado do celular. Chamar dentro do manipulador do toque (no iOS, fora dele o teclado não abre). */
   open(): void {
-    this.cancelKeysWait();
+    this.keyboard.cancelWait();
     if (!this.wanted) {
       this.wanted = true;
-      this.shrunk = false;
+      this.keyboard.opened();
       this.liveEcho.clear();
       this.typing.emit(true);
     }
@@ -455,34 +427,10 @@ export class PcLiveKeyboard {
   /** Closes the phone keyboard and asks for the row of keys once it is gone, so that the image does not jump. */
   protected callKeys(): void {
     // Read before closing: with the mode off, every resize is taken as the new full height.
-    const full = this.fullHeight;
+    const full = this.keyboard.fullHeight;
     this.releaseHold();
     this.close();
-    this.cancelKeysWait();
-    const viewport = this.doc.defaultView?.visualViewport;
-    const gone = () => !viewport || viewport.height >= full - KEYBOARD_GONE_MARGIN_PX;
-    if (gone()) {
-      this.keysRecall.ask();
-      return;
-    }
-    const ask = () => {
-      this.cancelKeysWait();
-      this.keysRecall.ask();
-    };
-    const onResize = () => {
-      if (gone()) ask();
-    };
-    const timer = setTimeout(ask, KEYS_AFTER_KEYBOARD_MS);
-    viewport!.addEventListener('resize', onResize);
-    this.stopKeysWait = () => {
-      clearTimeout(timer);
-      viewport!.removeEventListener('resize', onResize);
-    };
-  }
-
-  private cancelKeysWait(): void {
-    this.stopKeysWait?.();
-    this.stopKeysWait = null;
+    this.keyboard.whenGone(full, () => this.keysRecall.ask());
   }
 
   /**
@@ -575,15 +523,7 @@ export class PcLiveKeyboard {
   private recordEcho(apply: (echo: TypedEcho) => void): void {
     if (!this.wanted) return;
     this.liveEcho.record(apply);
-    this.measureCovered();
-  }
-
-  private measureCovered(): void {
-    const win = this.doc.defaultView;
-    if (!win || !this.wanted || !this.floating()) return;
-    const area = this.field().nativeElement.offsetParent?.getBoundingClientRect();
-    const visibleBottom = win.innerHeight - belowVisibleArea(win);
-    this.covered.set(area ? Math.max(0, Math.ceil(area.bottom - visibleBottom)) : 0);
+    this.keyboard.measureCovered();
   }
 
   /**
@@ -612,39 +552,6 @@ export class PcLiveKeyboard {
   protected toggleTyped(): void {
     this.prefs.set({ showTyped: !this.prefs.showTyped() });
     this.restore();
-  }
-
-  /** A janela encolheu (o teclado do sistema abriu) e voltou ao tamanho cheio (o sistema o fechou): o modo teclado acaba. */
-  private watchViewport(height: number): void {
-    if (!this.wanted) {
-      this.fullHeight = height;
-      return;
-    }
-    if (height < this.fullHeight - 120) {
-      this.shrunk = true;
-    } else if (
-      (this.shrunk && height >= this.fullHeight - KEYBOARD_GONE_MARGIN_PX) ||
-      // A base ficou baixa (o aparelho girou com o teclado aberto) e a janela cresceu: o teclado fechou.
-      height > this.fullHeight + 120
-    ) {
-      this.shrunk = false;
-      this.fullHeight = height;
-      this.endMode();
-      this.field().nativeElement.blur();
-    }
-  }
-
-  /** O aparelho girou (ou a janela mudou de largura): a altura "cheia" de antes não vale mais. */
-  private recalibrate(): void {
-    const win = this.doc.defaultView;
-    if (!win) return;
-    this.lastWidth = win.innerWidth;
-    this.shrunk = false;
-    const viewport = win.visualViewport;
-    // Sem teclado, a base é a altura de agora; com ele aberto, a maior das duas que o navegador informa.
-    this.fullHeight = this.wanted
-      ? Math.max(viewport?.height ?? 0, win.innerHeight)
-      : (viewport?.height ?? win.innerHeight);
   }
 
   /**
@@ -784,11 +691,11 @@ export class PcLiveKeyboard {
    * teclado aberto o que se digita vai ao PC e tem de aparecer no eco.
    */
   protected onFocus(): void {
-    this.cancelKeysWait();
+    this.keyboard.cancelWait();
     this.handedOver = false;
     if (!this.wanted && !this.disabled()) {
       this.wanted = true;
-      this.shrunk = false;
+      this.keyboard.opened();
       this.liveEcho.clear();
       this.typing.emit(true);
     }
