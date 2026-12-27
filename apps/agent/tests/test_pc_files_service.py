@@ -865,16 +865,16 @@ async def test_a_change_that_fails_never_shows_a_name(
     assert "secret" not in caplog.text + str(results)
 
 
-# The end of the second approval
+# The end of an approval
 
 
-def forget_approval(lab: Lab) -> None:
-    lab.manager_approvals._records.clear()
+def forget_approval(lab: Lab, approvals: str = "manager_approvals") -> None:
+    getattr(lab, approvals)._records.clear()
 
 
-def deny_approval(lab: Lab) -> None:
+def deny_approval(lab: Lab, approvals: str = "manager_approvals") -> None:
     """As when the owner refuses another key of the same device."""
-    records = lab.manager_approvals._records
+    records = getattr(lab, approvals)._records
     records.update({key: replace(record, state="denied") for key, record in records.items()})
 
 
@@ -954,9 +954,53 @@ async def test_a_transfer_of_the_inbox_goes_on_without_the_second_approval(manag
     assert len(lab.channels[0].jobs) == 2
 
 
+@pytest.mark.parametrize("end", [forget_approval, deny_approval])
+@pytest.mark.parametrize("root", ["inbox", "documents"])
+async def test_a_transfer_ends_with_the_approval_of_the_files(
+    manager: Lab, root: str, end: Callable[[Lab, str], None]
+) -> None:
+    lab = manager
+    folder = {"root": root, "path": []}
+    assert await lab.put(folder=folder) == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    ticks = count_ticks(lab)
+    await until(lambda: len(ticks) > 1)
+    assert not lab.channels[0].ended.is_set()
+    ticks.clear()
+    end(lab, "approvals")
+    await until(lambda: bool(ticks) or lab.channels[0].ended.is_set())
+    assert ticks == []
+    await until(lambda: bool(lab.answers("pc.rtc.closed.v1")))
+    # The control session and the second approval are still there; the owner was not asked anything.
+    assert lab.control.authenticated
+    assert lab.manager_approvals.approved_name(DEVICE) == "A"
+    assert lab.answers("pc.rtc.closed.v1") == [{"sessionId": SESSION, "reason": "revoked"}]
+    assert (lab.prompt.asked, lab.manager_prompt.asked) == (["A"], ["A"])
+    # It does not come back by itself when the owner allows the device again.
+    forget_approval(lab, "approvals")
+    assert await lab.put(folder=folder) == "device_pending"
+    await until(lambda: bool(lab.approvals._records))
+    assert await lab.offer(str(uuid.uuid4())) == "rtc_unavailable"
+    assert await lab.put(folder=folder) == "ok"
+    assert await lab.offer(str(uuid.uuid4())) == "ok"
+
+
+async def test_a_channel_without_a_transfer_ends_with_the_approval_of_the_files(lab: Lab) -> None:
+    assert await lab.put() == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    lab.channels[0].on_end(FIRST, True)
+    forget_approval(lab, "approvals")
+    ticks = count_ticks(lab)
+    await until(lambda: len(ticks) > 1 or bool(lab.answers("pc.rtc.closed.v1")))
+    assert lab.answers("pc.rtc.closed.v1") == [{"sessionId": SESSION, "reason": "revoked"}]
+
+
+@pytest.mark.parametrize("approvals", ["manager_approvals", "approvals"])
 @pytest.mark.parametrize("kind", ["copy", "move", "recycle"])
-async def test_a_long_change_ends_with_the_approval_of_the_file_manager(
-    manager: Lab, kind: str
+async def test_a_long_change_ends_with_any_of_its_approvals(
+    manager: Lab, kind: str, approvals: str
 ) -> None:
     lab = manager
     for name in ("a", "b"):
@@ -965,7 +1009,7 @@ async def test_a_long_change_ends_with_the_approval_of_the_file_manager(
 
     def end_at_the_first(step: str) -> None:
         steps.append(step)
-        forget_approval(lab)
+        forget_approval(lab, approvals)
 
     lab.disk.before = end_at_the_first
     body: dict[str, Any] = {"changeId": FIRST, "kind": kind}
@@ -978,7 +1022,7 @@ async def test_a_long_change_ends_with_the_approval_of_the_file_manager(
     assert (lab.documents.root / "b").exists()
     assert not (lab.store.root / "b").exists()
     assert list(lab.store.parts.iterdir()) == []
-    assert lab.manager_prompt.asked == ["A"]
+    assert (lab.prompt.asked, lab.manager_prompt.asked) == (["A"], ["A"])
 
 
 # What a device may do without the approval of the file manager
@@ -1049,8 +1093,9 @@ async def test_a_replacing_asks_for_the_approval_again_at_its_end(
     assert store.part(FIRST).exists() is ends
 
 
+@pytest.mark.parametrize("approvals", ["manager_approvals", "approvals"])
 async def test_an_approval_that_ends_during_the_beginning_replaces_nothing(
-    manager: Lab, monkeypatch: pytest.MonkeyPatch
+    manager: Lab, monkeypatch: pytest.MonkeyPatch, approvals: str
 ) -> None:
     lab = manager
     old = lab.store.root / "foto.jpg"
@@ -1059,7 +1104,7 @@ async def test_an_approval_that_ends_during_the_beginning_replaces_nothing(
     begin = lab.store.begin
 
     def begin_and_end(transfer: str, size: int) -> int:
-        forget_approval(lab)
+        forget_approval(lab, approvals)
         return begin(transfer, size)
 
     monkeypatch.setattr(lab.store, "begin", begin_and_end)

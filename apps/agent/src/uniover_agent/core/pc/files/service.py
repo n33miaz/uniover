@@ -233,10 +233,18 @@ class PcFilesService:
         if decision is not DeviceDecision.APPROVED:
             raise _Refused(_REFUSED_DEVICE.get(decision, DEVICE_PENDING))
 
+    def _still_files(self, device: str | None) -> bool:
+        """Whether the first approval still holds; only looks, never asks the owner."""
+        return self._approvals.approved_name(device) is not None
+
     def _still_manages(self, device: str | None) -> bool:
-        """Whether the second approval still holds; only looks, never asks the owner."""
+        """Whether both approvals still hold: the second is worth nothing without the first."""
         approvals = self._manager_approvals
-        return approvals is not None and approvals.approved_name(device) is not None
+        return (
+            self._still_files(device)
+            and approvals is not None
+            and approvals.approved_name(device) is not None
+        )
 
     def _demand_replacing(self, device: str | None) -> None:
         """Replacing needs the second approval in every root, the inbox too; only looks."""
@@ -555,8 +563,10 @@ class PcFilesService:
             await asyncio.wait_for(opened.channel.wait(), PEER_CLOSE_TIMEOUT_SECONDS)
 
     def _revoked(self, opened: _Open) -> bool:
-        """Whether what the channel carries lost the second approval. The inbox does not need it,
-        but from then on no other root goes through this channel."""
+        """Whether what the channel carries lost an approval. Everything needs the first one. The
+        inbox does not need the second, but without it no other root goes through this channel."""
+        if not self._still_files(opened.device):
+            return self._channel is opened
         if not opened.manager or self._still_manages(opened.device):
             return False
         opened.manager = False
