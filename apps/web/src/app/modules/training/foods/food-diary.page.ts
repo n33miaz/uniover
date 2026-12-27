@@ -9,6 +9,7 @@ import { ProgressSeg, type SegOption } from '../progress/progress-seg';
 import { CurrentDay } from '../shell/current-day';
 import { TrainingGlyph } from '../shell/training-glyph';
 import { DiaryDay } from './diary-day';
+import { EntryEdit } from './entry-edit';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 import { FoodSearch } from './food-search';
 import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
@@ -466,6 +467,8 @@ export class FoodDiaryPage {
   private readonly reducedMotion = inject(PrefersReducedMotion);
   protected readonly foodSearch = new FoodSearch(this.foodRepository);
   protected readonly form = new MealEntryForm(() => mealAt(new Date().getHours()));
+  private readonly entryEdit = new EntryEdit(this.form, this.foodSearch, this.foodRepository);
+  protected readonly editingId = this.entryEdit.editingId;
   protected readonly amount = formatAmount;
   protected readonly today = inject(CurrentDay).today;
   private readonly diaryDay = new DiaryDay(this.meals, this.today, () => this.formInUse());
@@ -473,7 +476,6 @@ export class FoodDiaryPage {
   protected readonly loaded = this.diaryDay.loaded;
   protected readonly loadError = this.diaryDay.loadError;
   protected readonly entries = this.diaryDay.entries;
-  protected readonly editingId = signal<string | null>(null);
   protected readonly confirmDelete = signal<string | null>(null);
   protected readonly formError = signal('');
   protected readonly savedMessage = signal('');
@@ -509,7 +511,6 @@ export class FoodDiaryPage {
   protected readonly saving = signal(false);
   protected readonly savingFood = signal(false);
   protected readonly deletingId = signal<string | null>(null);
-  private editRequest = 0;
 
   constructor() {
     // Lançamento com algo digitado ou escolhido que ainda não foi registrado: a recarga automática de atualização espera.
@@ -582,44 +583,9 @@ export class FoodDiaryPage {
   }
 
   protected edit(entry: LocalMealEntry): void {
-    const request = ++this.editRequest;
-    this.editingId.set(entry.id);
-    this.form.mealType.set(entry.mealType);
-    this.form.time.set(
-      entry.eatenAt === null ? '' : new Date(entry.eatenAt).toTimeString().slice(0, 5),
-    );
-    this.form.note.set(entry.note);
     this.formError.set('');
     this.savedMessage.set('');
-    const food = this.foodSearch.foods().find((item) => item.id === entry.foodId);
-    if (entry.foodId) {
-      this.form.mode.set('food');
-      this.form.selectedFood.set(null);
-      void this.foodRepository
-        .get(entry.foodId)
-        .then((match) => {
-          if (request !== this.editRequest || this.editingId() !== entry.id) return;
-          // Só vira o novo ponto de partida se a pessoa ainda não mexeu: o que ela digitou nesse meio-tempo continua a perder.
-          const untouched = !this.form.changed();
-          if (match) {
-            this.form.selectFood(match);
-            this.form.grams.set(String(entry.quantityGrams));
-          } else this.form.useFreeEntry(entry);
-          if (untouched) this.form.markClean();
-        })
-        .catch(() => {
-          if (request === this.editRequest && this.editingId() === entry.id) {
-            const untouched = !this.form.changed();
-            this.form.useFreeEntry(entry);
-            if (untouched) this.form.markClean();
-          }
-        });
-      if (food) {
-        this.form.selectFood(food);
-        this.form.grams.set(String(entry.quantityGrams));
-      }
-    } else this.form.useFreeEntry(entry);
-    this.form.markClean();
+    this.entryEdit.open(entry);
     document.getElementById('entry-title')?.scrollIntoView({
       behavior: this.reducedMotion.reduced() ? 'auto' : 'smooth',
       block: 'start',
@@ -675,8 +641,7 @@ export class FoodDiaryPage {
   }
 
   protected resetForm(): void {
-    this.editRequest++;
-    this.editingId.set(null);
+    this.entryEdit.close();
     this.foodSearch.query.set('');
     this.form.reset();
     this.formError.set('');
