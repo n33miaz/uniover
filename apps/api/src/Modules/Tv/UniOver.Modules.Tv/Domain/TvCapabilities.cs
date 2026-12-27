@@ -9,6 +9,9 @@ internal static class TvCapabilities
     /// <summary>O agente entende <c>tv.power.off.v1</c>: desliga só com a TV lida como ligada e nunca a liga.</summary>
     public const string PowerOffV1 = "tv.power.off.v1";
 
+    /// <summary>O agente entende <c>tv.power.on.v1</c>: liga a TV pela rede ou com a tecla, e só envia a tecla com a TV lida como desligada.</summary>
+    public const string PowerOnV1 = "tv.power.on.v1";
+
     /// <summary>O agente avisa a permissão da TV Samsung (<c>tv.permission.v1</c>) e a pede só quando mandado (<c>tv.permission.request.v1</c>).</summary>
     public const string PermissionV1 = "tv.permission.v1";
 

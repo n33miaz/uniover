@@ -32,6 +32,7 @@ using UniOver.Modules.Tv.Features.OpenSettings;
 using UniOver.Modules.Tv.Features.Pair;
 using UniOver.Modules.Tv.Features.Permission;
 using UniOver.Modules.Tv.Features.PowerOff;
+using UniOver.Modules.Tv.Features.PowerOn;
 using UniOver.Modules.Tv.Features.PowerSchedule;
 using UniOver.Modules.Tv.Features.RecentCommands;
 using UniOver.Modules.Tv.Features.RefreshShortcuts;
@@ -171,6 +172,7 @@ public static class TvModule
         services.AddScoped<ReorderShortcutsHandler>();
         services.AddScoped<RefreshShortcutsHandler>();
         services.AddScoped<WakeHandler>();
+        services.AddScoped<PowerOnHandler>();
         services.AddScoped<OpenSettingsHandler>();
         services.AddScoped<TvInputsHandler>();
         services.AddScoped<AdbRebindHandler>();
@@ -225,6 +227,7 @@ public static class TvModule
         group.MapReorderShortcuts();
         group.MapRefreshShortcuts();
         group.MapWake();
+        group.MapPowerOn();
         group.MapPresence();
         group.MapCleanup();
         group.MapTvLivre();

@@ -31,6 +31,18 @@ class PowerOffResult(StrEnum):
     FAILED = "failed"
 
 
+class PowerOnResult(StrEnum):
+    """Desfecho de `power_on`; o que não coube aqui é falha (`TvSessionError`). Fora de `ON`, o
+    valor viaja como código de erro no `command.result.v1`."""
+
+    ON = "on"
+    ALREADY_ON = "already_on"
+    # A TV está ligando pela rede (o Wake-on-LAN saiu); ninguém esperou por ela.
+    WAKING = "waking"
+    # Não deu para ler ou confirmar o estado. Nada de novo é enviado: repetir pode desligar a TV.
+    UNCERTAIN = "uncertain"
+
+
 class TvSessionError(Exception):
     """A TV não pôde executar o comando; `code` vai para a API e `message` para o dono.
 

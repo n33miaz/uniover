@@ -26,6 +26,15 @@ public class TvMessagesTests
     }
 
     [Fact]
+    public void PowerOn_BuildsItsOwnMessageWithAnEmptyBody()
+    {
+        var message = TvMessages.PowerOn();
+
+        message.Type.Should().Be("tv.power.on.v1");
+        message.Body.GetRawText().Should().Be("{}");
+    }
+
+    [Fact]
     public void AdbRebind_BuildsTheMessageWithAnEmptyBody()
     {
         var message = TvMessages.AdbRebind();

@@ -906,6 +906,7 @@ def test_samsung_configuration_selects_its_capabilities_without_adb(
             "tv.remote",
             "tv.kind.samsung",
             "tv.power.off.v1",
+            "tv.power.on.v1",
             "tv.permission.v1",
             "tv.maintenance.v1",
             "tv.text.v1",

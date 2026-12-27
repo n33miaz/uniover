@@ -156,15 +156,16 @@ def test_host_with_certificate_builds_the_session(monkeypatch: pytest.MonkeyPatc
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS[:3],
+        *ANDROID_KEYS[:4],
         "tv.permission.lease.v1",
-        *ANDROID_KEYS[3:],
+        *ANDROID_KEYS[4:],
     ]
     assert set(setup.handlers) == {
         "tv.key.v1",
         "tv.key.v2",
         "tv.key.v3",
         "tv.power.off.v1",
+        "tv.power.on.v1",
         "tv.text.v1",
         "tv.wake.v1",
         "tv.app.launch.v1",

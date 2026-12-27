@@ -95,6 +95,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/tv/text", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/power/off", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/wake", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/power/on", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/pair", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/presence", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/permission/lease", RateLimitPolicies.Commands),

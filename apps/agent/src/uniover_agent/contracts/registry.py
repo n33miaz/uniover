@@ -101,6 +101,7 @@ from .tv_permission_lease_v1 import TvPermissionLeaseV1Message
 from .tv_permission_request_v1 import TvPermissionRequestV1Message
 from .tv_permission_v1 import TvPermissionV1Message
 from .tv_power_off_v1 import TvPowerOffV1Message
+from .tv_power_on_v1 import TvPowerOnV1Message
 from .tv_presence_v1 import TvPresenceV1Message
 from .tv_select_v1 import TvSelectV1Message
 from .tv_settings_open_v1 import TvSettingsOpenV1Message
@@ -205,6 +206,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "tv.permission.request.v1": TvPermissionRequestV1Message,
     "tv.permission.v1": TvPermissionV1Message,
     "tv.power.off.v1": TvPowerOffV1Message,
+    "tv.power.on.v1": TvPowerOnV1Message,
     "tv.presence.v1": TvPresenceV1Message,
     "tv.select.v1": TvSelectV1Message,
     "tv.settings.open.v1": TvSettingsOpenV1Message,

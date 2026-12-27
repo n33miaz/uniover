@@ -81,6 +81,7 @@ internal static class TvPermissionMap
         new("POST", "/api/v1/tv/keys", "tv:control", KeyBody),
         new("POST", "/api/v1/tv/text", "tv:control", TextBody),
         new("POST", "/api/v1/tv/wake", "tv:control"),
+        new("POST", "/api/v1/tv/power/on", "tv:control"),
         new("POST", "/api/v1/tv/presence", "tv:control"),
         new("POST", "/api/v1/tv/settings/open", "tv:control", SettingsBody),
         new("POST", "/api/v1/tv/inputs/refresh", "tv:control"),

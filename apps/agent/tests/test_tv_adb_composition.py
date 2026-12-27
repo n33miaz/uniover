@@ -98,9 +98,9 @@ def test_adb_is_wired_with_one_line_and_the_text_handler_is_not_replaced(
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS[:3],
+        *ANDROID_KEYS[:4],
         "tv.permission.lease.v1",
-        *ANDROID_KEYS[3:],
+        *ANDROID_KEYS[4:],
     ]
 
 
@@ -130,9 +130,9 @@ async def test_capability_is_declared_when_the_adb_answers(
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS[:3],
+        *ANDROID_KEYS[:4],
         "tv.permission.lease.v1",
-        *ANDROID_KEYS[3:],
+        *ANDROID_KEYS[4:],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",
@@ -164,9 +164,9 @@ async def test_capability_is_still_declared_when_the_tv_is_off_right_now(
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS[:3],
+        *ANDROID_KEYS[:4],
         "tv.permission.lease.v1",
-        *ANDROID_KEYS[3:],
+        *ANDROID_KEYS[4:],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",
