@@ -59,7 +59,7 @@ public class UniOverClimateTest {
     private static final String WIFI = "Rede de Teste";
     private static final String PASSWORD = "senha de teste 123";
 
-    private static boolean originBound;
+    public static boolean originBound;
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -283,11 +283,11 @@ public class UniOverClimateTest {
     }
 
     /** Keeps the answers, which come from another thread. */
-    private static class FakeCall extends PluginCall {
+    public static class FakeCall extends PluginCall {
 
         private final BlockingQueue<Object> answers = new LinkedBlockingQueue<>();
 
-        FakeCall(String method, JSObject data) {
+        public FakeCall(String method, JSObject data) {
             super(null, UniOverClimate.NAME, "1", method, data);
         }
 
@@ -296,12 +296,12 @@ public class UniOverClimateTest {
             return answer == null ? "no answer" : answer;
         }
 
-        String outcome() throws InterruptedException {
+        public String outcome() throws InterruptedException {
             Object answer = answer();
             return answer instanceof String code ? code : "ok";
         }
 
-        JSObject done() throws InterruptedException {
+        public JSObject done() throws InterruptedException {
             Object answer = answer();
             assertTrue(String.valueOf(answer), answer instanceof JSObject);
             return (JSObject) answer;

@@ -1,0 +1,92 @@
+package br.uniover.app.vacuum;
+
+import br.uniover.app.tv.core.HomeUnits;
+import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TvError;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
+
+/** The robot vacuums of the last search and the ones this phone connected. */
+final class VacuumUnits extends HomeUnits {
+
+    private interface Work {
+        List<Control> on(PairedTv robot) throws TvError;
+    }
+
+    private final VacuumFamily family;
+
+    VacuumUnits(VacuumFamily family, PairedTvs units, NetworkAccess network, VacuumLimits limits, LongSupplier clock) {
+        super(family, units, network, limits, clock);
+        this.family = family;
+    }
+
+    CompletableFuture<List<FoundRobot>> search() {
+        return search((id, seen) ->
+            new FoundRobot(id, family.id(), seen.name(), seen.data().get(VacuumFamily.VERSION), family.knows(robot(seen)))
+        );
+    }
+
+    private PairedTv robot(Seen seen) {
+        return new PairedTv(null, family.id(), seen.name(), seen.address().getHostAddress(), null, seen.data());
+    }
+
+    CompletableFuture<PairedTv> connect(String foundId, String key) {
+        if (!family.isKey(key)) {
+            return CompletableFuture.failedFuture(new TvError(TvError.INVALID));
+        }
+        return connect(foundId, seen -> family.connect(robot(seen), key));
+    }
+
+    CompletableFuture<List<Control>> read(String id) {
+        return reach(id, family::read);
+    }
+
+    CompletableFuture<List<Control>> command(String id, String control, Object value) {
+        return reach(id, robot -> family.command(robot, control, value));
+    }
+
+    /**
+     * A robot that did not answer at its address, or a device there with another key, may only mean that the robot has another
+     * address: it is asked again there and nowhere else. Neither of the two sent a command, so it still goes only once.
+     */
+    private CompletableFuture<List<Control>> reach(String id, Work work) {
+        return alone(id, () -> {
+            PairedTv robot = unit(id);
+            present();
+            try {
+                return work.on(robot);
+            } catch (TvError e) {
+                if (!TvError.UNREACHABLE.equals(e.code) && !TvError.NOT_PAIRED.equals(e.code)) {
+                    throw e;
+                }
+                PairedTv now = announced(robot);
+                if (now.equals(robot)) {
+                    throw e;
+                }
+                List<Control> answer = work.on(now);
+                // Only after an answer: anyone in the network can announce the id of a robot.
+                change(id, kept -> kept.withAddress(now.address()));
+                return answer;
+            }
+        });
+    }
+
+    /** The robot with the address and the version that it announces now; the same one when nothing was heard of it. */
+    private PairedTv announced(PairedTv robot) {
+        try {
+            Seen seen = lookFor(robot);
+            PairedTv now = seen == null ? robot : robot.withAddress(seen.address().getHostAddress());
+            for (Map.Entry<String, String> said : seen == null ? Map.<String, String>of().entrySet() : seen.data().entrySet()) {
+                now = now.with(said.getKey(), said.getValue());
+            }
+            return now;
+        } catch (TvError e) {
+            // The search could not listen, which says nothing of the robot.
+            return robot;
+        }
+    }
+}
