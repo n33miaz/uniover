@@ -12,7 +12,7 @@ from uniover_agent.adapters.android_tools import adb_watch
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.cleanup_day_file import CleanupDayFile
 from uniover_agent.adapters.installation import installation_base
-from uniover_agent.adapters.local_config import ConfigValue, update_config
+from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
 from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
@@ -95,6 +95,7 @@ from uniover_agent.composition.tv_controls import (
     wake_known,
 )
 from uniover_agent.composition.tv_icons import compose_icons
+from uniover_agent.composition.tv_identity import remember_tv_identity
 from uniover_agent.composition.tv_light_settings import compose_light_settings
 from uniover_agent.composition.tv_search import ask_line, attach_discovery, search_and_save
 from uniover_agent.composition.tv_setup import TvSetup, attach_leases, new_leases
@@ -724,26 +725,6 @@ async def read_roku_power(host: str) -> bool | None:
     """O modo de energia que o Roku informa; `None` se ele não respondeu ou não o disse."""
     mode = (await fetch_roku_info(host) or {}).get("power-mode")
     return mode == "PowerOn" if mode else None
-
-
-def remember_tv_identity(known: TvKnown, identity: TvIdentity) -> None:
-    """Grava o `duid` e o MAC da TV no `agent.toml` na primeira vez que ela se identifica.
-
-    Assim reencontrar a TV nunca depende do IP antigo, nem de ter rodado o `tv-find`.
-    """
-    if not known.learn(identity):
-        return
-    values: dict[str, ConfigValue] = {}
-    if known.hint is not None:
-        values["tv_id_hint"] = known.hint
-    if known.mac is not None:
-        values["tv_mac"] = known.mac
-    try:
-        update_config(config_path(), values)
-    except OSError as exc:
-        _log.warning("não consegui gravar a identidade da TV (%s)", type(exc).__name__)
-    else:
-        _log.info("identidade da TV guardada para reencontrá-la se o endereço mudar")
 
 
 def build_adb(  # noqa: PLR0913 - todos são configuração independente
