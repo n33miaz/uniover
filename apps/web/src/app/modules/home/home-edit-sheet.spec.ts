@@ -127,6 +127,43 @@ describe('HomeEditSheet', () => {
     expect(document.activeElement).toBe(el.querySelector('[data-id="tv"] .up'));
   });
 
+  it('moves a row up and keeps the focus on its arrow, or on the pair at the top of the list', async () => {
+    const { host, el, fixture } = await render([
+      ...initial,
+      { id: 'shopping', size: 'small', enabled: true },
+    ]);
+    document.body.append(el);
+    const up = () => el.querySelector<HTMLButtonElement>('[data-id="shopping"] .up')!;
+    up().click();
+    await fixture.whenStable();
+    expect(host.sent.at(-1)?.map((w) => w.id)).toEqual(['tv', 'shopping', 'training']);
+    expect(document.activeElement).toBe(up());
+    up().click();
+    await fixture.whenStable();
+    expect(host.sent.at(-1)?.map((w) => w.id)).toEqual(['shopping', 'tv', 'training']);
+    expect(document.activeElement).toBe(el.querySelector('[data-id="shopping"] .down'));
+  });
+
+  it('keeps a module the catalog does not know usable, with its id as the name and the TV drawing', async () => {
+    const { host, el, fixture } = await render([
+      { id: 'tv', size: 'small', enabled: true },
+      { id: 'retired', size: 'wide', enabled: false },
+    ]);
+    expect(el.querySelectorAll('.block')).toHaveLength(1);
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+    const drawing = (id: string) =>
+      [...row(id).querySelectorAll('.ico path')].map((path) => path.getAttribute('d'));
+    expect(row('retired').querySelector('.name')?.textContent?.trim()).toBe('retired');
+    expect(row('retired').querySelector('input')?.getAttribute('aria-label')).toBe(
+      'Mostrar retired na Início',
+    );
+    expect(drawing('retired')).toEqual(drawing('tv'));
+
+    el.querySelector<HTMLButtonElement>('.restore')!.click();
+    await fixture.whenStable();
+    expect(host.sent.at(-1)).toContainEqual({ id: 'retired', size: 'wide', enabled: true });
+  });
+
   it('puts the modules that do not work yet in a group of their own, and nothing crosses it', async () => {
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.planned = new Set(['health', 'monitor']);
