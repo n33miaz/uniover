@@ -27,7 +27,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any, Final, NoReturn, TypeVar
+from typing import Any, NoReturn, TypeVar
 
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
 from uniover_agent.core.tv.presence import (
@@ -41,6 +41,31 @@ from uniover_agent.core.tv.presence import (
     mode_presence,
 )
 from uniover_agent.core.tv.session_channels import SessionChannels
+from uniover_agent.core.tv.session_defaults import (
+    COMMAND_RETRY_FLOOR_SECONDS,
+    DEFAULT_BACKOFF,
+    DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS,
+    DEFAULT_CERTIFICATE_REFUSALS_NEEDED,
+    DEFAULT_DISCONNECT_TIMEOUT_SECONDS,
+    DEFAULT_HIBERNATE_SECONDS,
+    DEFAULT_JITTER,
+    DEFAULT_POLL_SECONDS,
+    DEFAULT_POWER_OFF_CONFIRMATION_TIMEOUT_SECONDS,
+    DEFAULT_POWER_OFF_READ_TIMEOUT_SECONDS,
+    DEFAULT_RETRY_STEPS,
+    DEFAULT_WARM_TIMEOUT_SECONDS,
+    KEY_RETRY_UNCERTAIN,
+    OFFLINE_SUMMARY_SECONDS,
+    POWER_KEY,
+    POWER_OFF_GONE_CHECKS,
+    POWER_OFF_GONE_PAUSE_SECONDS,
+    POWER_OFF_POLL_SECONDS,
+    POWER_OFF_READER_POLL_SECONDS,
+    POWER_REPEAT_SECONDS,
+    SLEEP_SCREEN_UNBOUNDED_SECONDS,
+    VOLUME_KEYS,
+    VOLUME_SETTLE_SECONDS,
+)
 from uniover_agent.core.tv.session_types import (
     TV_NOT_PAIRED,
     TV_PERMISSION_NEEDED,
@@ -67,6 +92,10 @@ from uniover_agent.ports import (
 
 # Reexportados para manter a superfície pública do módulo.
 __all__ = [
+    "DEFAULT_POWER_OFF_CONFIRMATION_TIMEOUT_SECONDS",
+    "DEFAULT_POWER_OFF_READ_TIMEOUT_SECONDS",
+    "POWER_REPEAT_SECONDS",
+    "SLEEP_SCREEN_UNBOUNDED_SECONDS",
     "TV_NOT_PAIRED",
     "TV_PERMISSION_NEEDED",
     "TV_UNREACHABLE",
@@ -78,51 +107,6 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-
-DEFAULT_HIBERNATE_SECONDS: Final = 300.0
-# Espera entre as tentativas de abrir a sessão (1, 2 e 4 s) e depois desiste: sem laço infinito.
-DEFAULT_BACKOFF: Final = (1.0, 2.0, 4.0)
-# Espera entre as tentativas enquanto a TV está offline: cresce até o teto e zera quando ela volta.
-DEFAULT_RETRY_STEPS: Final = (5.0, 10.0, 20.0, 40.0, 60.0)
-DEFAULT_JITTER: Final = 0.2
-# Quem está esperando a TV (uma tecla) pode furar a espera, mas não antes deste mínimo.
-COMMAND_RETRY_FLOOR_SECONDS: Final = 5.0
-# Tecla cujo envio caiu já dentro do pedido (a TV pode tê-la recebido): reenviada, salvo quando o
-# driver pede o contrário (`retry_uncertain_keys=False`, o Roku).
-KEY_RETRY_UNCERTAIN: Final = True
-OFFLINE_SUMMARY_SECONDS: Final = 600.0
-# Tempo para o volume assentar na TV antes de lê-lo (teclas em sequência viram uma leitura só).
-VOLUME_SETTLE_SECONDS: Final = 0.8
-VOLUME_KEYS: Final = frozenset({"VOLUME_UP", "VOLUME_DOWN", "MUTE"})
-# De quanto em quanto tempo o vigia de inatividade confere; a hibernação atrasa no máximo isso.
-DEFAULT_POLL_SECONDS: Final = 5.0
-POWER_KEY: Final = "POWER"
-# Modo Dormir aberto sem prazo: a saída pelo controle físico para a tela inicial do mesmo pacote
-# (ou a TV desligada no botão) não chega ao agente com o controle hibernando. Sem prova de que a
-# tela continua aberta, a marca vale no máximo isto.
-SLEEP_SCREEN_UNBOUNDED_SECONDS: Final = 15 * 60.0
-# `POWER` é um interruptor: a primeira tecla desliga a TV e a segunda a liga de volta. Um segundo
-# pedido logo depois do primeiro (toque duplo, o dono repetindo depois de um erro de tempo esgotado
-# enquanto o agente ainda abria a sessão) quase sempre é repetição, e enviá-lo desfaria o
-# desligamento. Passado esse tempo é um pedido novo e vale como qualquer outro.
-POWER_REPEAT_SECONDS: Final = 10.0
-# Desligar com leitura: limites de quanto esperar a leitura de energia e a confirmação depois da
-# tecla (sem confirmação a tecla não é repetida, e o pedido termina como incerto). São ajustáveis
-# em `Settings` até serem medidos na TV real.
-DEFAULT_POWER_OFF_READ_TIMEOUT_SECONDS: Final = 2.0
-DEFAULT_POWER_OFF_CONFIRMATION_TIMEOUT_SECONDS: Final = 5.0
-# De quanto em quanto tempo se olha o estado enquanto se espera (relógio injetado, então testável).
-POWER_OFF_POLL_SECONDS: Final = 0.25
-# Quando a leitura é uma consulta de rede (Samsung), olha mais devagar para não martelar a TV.
-POWER_OFF_READER_POLL_SECONDS: Final = 1.0
-# A sessão caiu logo depois da tecla: a TV só conta como desligada se a rede também não a atende.
-POWER_OFF_GONE_CHECKS: Final = 2
-POWER_OFF_GONE_PAUSE_SECONDS: Final = 1.0
-# Recusa de certificado só vale como "não pareada" depois de se repetir, com este intervalo mínimo.
-DEFAULT_CERTIFICATE_REFUSALS_NEEDED: Final = 3
-DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS: Final = 30.0
-DEFAULT_WARM_TIMEOUT_SECONDS: Final = 20.0
-DEFAULT_DISCONNECT_TIMEOUT_SECONDS: Final = 5.0
 
 
 class TvSessionManager:
