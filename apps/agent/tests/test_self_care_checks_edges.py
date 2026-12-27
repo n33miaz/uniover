@@ -11,7 +11,10 @@ import pytest
 
 from uniover_agent.adapters import process
 from uniover_agent.adapters import self_care_checks as checks
+from uniover_agent.adapters.installation import anchor_dir
 from uniover_agent.core.self_care import CheckResult
+
+from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
 
 
 @pytest.fixture
@@ -91,7 +94,7 @@ def test_query_task_treats_unusable_command_results_as_unknown(
     monkeypatch.setattr(checks, "_powershell_run", run)
 
     assert checks.query_task("fixture-task") is None
-    assert run.call_args.args[1] == "fixture-task"
+    assert "$name='fixture-task'" in run.call_args.args[0]
 
 
 @pytest.mark.parametrize(
@@ -107,6 +110,85 @@ def test_query_task_treats_command_failures_as_unknown(
     monkeypatch.setattr(checks, "_powershell_run", Mock(side_effect=failure))
 
     assert checks.query_task("fixture-task") is None
+
+
+async def test_every_call_takes_only_our_task_in_the_root_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, '{"present": false}'))
+    monkeypatch.setattr(checks, "_powershell_run", run)
+    startup = checks.startup_task_check(
+        tmp_path, tmp_path, name="fixture-task", register=lambda *_: True
+    )
+    supervisor = checks.supervisor_check(tmp_path / "runtime", name="fixture-task")
+    checks.query_task("fixture-task", tmp_path)
+    assert startup.repair is not None and supervisor.repair is not None
+    assert await startup.repair() is None
+    assert await supervisor.repair() is None
+
+    texts = [call.args[0] for call in run.call_args_list]
+    assert len(texts) == 3
+    for text, verb in zip(texts, ("Get", "Enable", "Start"), strict=True):
+        assert "\n$t=& $own $name\n" in text
+        calls = [line for line in text.splitlines() if "-ScheduledTask" in line]
+        assert any(f"{verb}-ScheduledTask" in line for line in calls)
+        assert all("-TaskPath '\\'" in line for line in calls), calls
+
+
+OURS, OTHER = "uniover", "Backup"
+
+
+@pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
+@pytest.mark.parametrize(
+    ("folder", "label", "opens", "ours"),
+    [
+        ("\\", OURS, "other.vbs", True),
+        ("\\", OTHER, "launcher.vbs", True),  # versions before the description
+        ("\\", OTHER, "other.vbs", False),
+        ("\\Mine\\", OURS, "launcher.vbs", False),
+    ],
+    ids=["described", "opens-launcher", "other-program", "other-folder"],
+)
+async def test_only_our_task_is_read_enabled_and_started(  # noqa: PLR0913, PLR0917 - one column each
+    scheduler_tasks: SchedulerTasks,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+    label: str,
+    opens: str,
+    ours: bool,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    anchor, name = anchor_dir(), scheduler_tasks.name()
+
+    def state() -> str:
+        found = "(Get-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK).State"
+        return powershell(found, task=name).stdout.strip()
+
+    made = powershell(
+        "$a=New-ScheduledTaskAction -Execute 'wscript.exe' "
+        f"-Argument '//B //Nologo \"{anchor / opens}\"';"
+        "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+        "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Action $a -Trigger $t "
+        f"-TaskPath '{folder}' -Description '{label}' | Out-Null;"
+        "Disable-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK | Out-Null",
+        task=name,
+    )
+    assert made.returncode == 0, made.stderr
+    assert state() == "Disabled"
+
+    seen = checks.query_task(name)
+    assert seen is not None and seen.present is ours
+
+    startup = checks.startup_task_check(tmp_path, anchor, name=name, register=lambda *_: True)
+    assert startup.repair is not None
+    assert await startup.repair() is None
+    assert state() == ("Ready" if ours else "Disabled")
+
+    supervisor = checks.supervisor_check(tmp_path / "runtime", name=name)
+    assert supervisor.repair is not None
+    assert (await supervisor.repair() is None) is ours
+    assert state() == ("Running" if ours else "Disabled")
 
 
 async def test_supervisor_signal_at_silence_threshold_does_not_trigger_recheck_or_repair(

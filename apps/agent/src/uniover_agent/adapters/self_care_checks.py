@@ -32,6 +32,8 @@ from uniover_agent.adapters.installation import (
     _powershell,
     _program_works,
     _register_launcher_task,
+    anchor_dir,
+    launcher_task_script,
     program_path,
 )
 from uniover_agent.adapters.process import run_hidden
@@ -121,22 +123,29 @@ class TaskState:
     triggers: int = 0
 
 
+def _own_task_script(anchor: Path, task: str, then: str) -> str:
+    """`then` com `$t`: a tarefa `task` na raiz do Agendador, só se for nossa. A regra é a do começo
+    de `launcher_task_script`, que define `$own` e `$name`: a nossa descrição ou uma ação que abre o
+    lançador em `anchor`."""
+    rule, found, _ = launcher_task_script(anchor, task).partition("\ntry {\n")
+    if not found or "\n$own={" not in rule:
+        raise ValueError("a regra da tarefa mudou de lugar")
+    return f"{rule}\n$t=& $own $name\n{then}"
+
+
 _QUERY_SCRIPT = (
     # Sem isto a resposta sai na página de código do console e um caminho com acento volta trocado.
     "try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{};"
-    "$ErrorActionPreference='Stop';"
-    "$t=Get-ScheduledTask -TaskName $env:UNIOVER_TASK -ErrorAction SilentlyContinue;"
     "if(-not $t){'{\"present\":false}';exit 0};"
     "$a=@($t.Actions)|Select-Object -First 1;"
     "@{present=$true;enabled=($t.State -ne 'Disabled');execute=[string]$a.Execute;"
     "arguments=[string]$a.Arguments;triggers=@($t.Triggers).Count}|ConvertTo-Json -Compress"
 )
-_ENABLE_SCRIPT = "Enable-ScheduledTask -TaskName $env:UNIOVER_TASK | Out-Null"
+_ENABLE_SCRIPT = "if($t){Enable-ScheduledTask -TaskName $name -TaskPath '\\' | Out-Null}"
+_START_SCRIPT = "if(-not $t){exit 1};Start-ScheduledTask -TaskName $name -TaskPath '\\'"
 
 
-def _powershell_run(
-    script: str, task: str, timeout: float = 60.0
-) -> subprocess.CompletedProcess[str]:
+def _powershell_run(script: str, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
     return run_hidden(
         [
             _powershell(),
@@ -154,14 +163,14 @@ def _powershell_run(
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
-        env={**os.environ, "UNIOVER_TASK": task},
     )
 
 
-def query_task(task: str = TASK_NAME) -> TaskState | None:
-    """O que o Agendador tem registrado com este nome; `None` se não deu para perguntar."""
+def query_task(task: str = TASK_NAME, anchor: Path | None = None) -> TaskState | None:
+    """A nossa tarefa com este nome (a de outro programa conta como ausente); `None` se não deu para
+    perguntar."""
     try:
-        done = _powershell_run(_QUERY_SCRIPT, task)
+        done = _powershell_run(_own_task_script(anchor or anchor_dir(), task, _QUERY_SCRIPT))
         data = json.loads(done.stdout.strip().splitlines()[-1])
     except OSError, subprocess.TimeoutExpired, ValueError, IndexError:
         return None
@@ -236,7 +245,7 @@ def startup_task_check(  # noqa: PLR0913 - injectable seams for the tests
     anchor: Path,
     *,
     name: str = TASK_NAME,
-    query: Callable[[str], TaskState | None] = query_task,
+    query: Callable[[str], TaskState | None] | None = None,
     register: Callable[[Path, Path, str], bool] | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Check:
@@ -250,10 +259,11 @@ def startup_task_check(  # noqa: PLR0913 - injectable seams for the tests
         return _register_launcher_task(anchor_dir, root_dir, name=task)
 
     do_register = register or register_task
+    do_query = query or (lambda task: query_task(task, anchor))
     probe = _ProgramProbe(anchor, root, clock)
 
     async def run() -> CheckResult:
-        state = await _in_thread(lambda: query(name))
+        state = await _in_thread(lambda: do_query(name))
         if state is None:
             return CheckResult(True, "não consegui consultar o Agendador agora")
         launcher_missing = [
@@ -281,7 +291,7 @@ def startup_task_check(  # noqa: PLR0913 - injectable seams for the tests
             if not do_register(anchor, root, name):
                 return "o Agendador não aceitou a tarefa nova"
             try:
-                _powershell_run(_ENABLE_SCRIPT, name)
+                _powershell_run(_own_task_script(anchor, name, _ENABLE_SCRIPT))
             except OSError, subprocess.TimeoutExpired:
                 return "não consegui reativar a tarefa"
             return None
@@ -434,7 +444,7 @@ def supervisor_check(  # noqa: PLR0913 - dependências injetadas deixam o teste 
 
     def launch(task: str) -> bool:
         try:
-            done = _powershell_run("Start-ScheduledTask -TaskName $env:UNIOVER_TASK", task)
+            done = _powershell_run(_own_task_script(anchor_dir(), task, _START_SCRIPT))
         except OSError, subprocess.TimeoutExpired:
             return False
         return done.returncode == 0

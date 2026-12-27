@@ -270,10 +270,19 @@ $case = [IO.File]::ReadAllText($env:UNIOVER_TEST_CASE) | ConvertFrom-Json
 $programs = $case.programs
 $realScript = ${function:Get-ServiceScript}
 function Get-ServiceScript([string]$Service) { & $realScript $Service $programs }
-# Giving a folder to Administrators asks for elevation: the owner is a stand-in, the links are real.
-function Get-OwnerSid([string]$Path) {
-    if ($case.foreign -and $Path -like $case.foreign) { return 'S-1-5-21-1-2-3-1001' }
-    return 'S-1-5-32-544'
+# Giving a folder to Administrators asks for elevation: the owner and the access list are stand-ins
+# (those of a folder in Program Files), the links are real.
+function Get-Acl {
+    param($LiteralPath)
+    $owner = 'BA'
+    if ($case.foreign -and $LiteralPath -like $case.foreign) { $owner = 'S-1-5-21-1-2-3-1001' }
+    $installer = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+    $sddl = "O:${owner}G:SYD:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;CI;FA;;;$installer)"
+    $sddl += '(A;OICI;0x1200a9;;;BU)(A;OICIIO;GA;;;CO)'
+    if ($case.open -and $LiteralPath -like $case.open) { $sddl += "(A;;$($case.right);;;AU)" }
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm($sddl)
+    return $acl
 }
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $script:rules = @($case.rules | Where-Object { $_ } | ForEach-Object { $_.Replace('<sid>', $sid) })
@@ -474,6 +483,21 @@ def test_only_a_copy_of_administrators_without_links_runs_elevated(
         folder.rename(moved)
         junction(folder, moved)
     result = programs.remove(script, foreign=foreign)
+    assert programs.ran() == []
+    assert (result["prompts"], result["services"]) == (0, [DESKTOP])
+    assert result["command"] == f"sc.exe delete {DESKTOP}"
+
+
+@REMOVALS
+@pytest.mark.parametrize("right", ["0x2", "0x40", "0x10000", "0x40000", "0x80000"])
+@pytest.mark.parametrize(
+    "place", ["*\\install-presence.ps1", "*\\tools", "*\\desktop", "*\\UniOver", "*\\programs"]
+)
+def test_a_copy_that_others_can_write_or_exchange_never_runs_elevated(
+    programs: Programs, script: Path, place: str, right: str
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    result = programs.remove(script, open=place, right=right)
     assert programs.ran() == []
     assert (result["prompts"], result["services"]) == (0, [DESKTOP])
     assert result["command"] == f"sc.exe delete {DESKTOP}"

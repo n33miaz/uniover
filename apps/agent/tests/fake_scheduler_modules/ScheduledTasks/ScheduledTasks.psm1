@@ -158,20 +158,27 @@ function Unregister-ScheduledTask {
     foreach ($task in $found) { Remove-Item -LiteralPath (Get-FakeFile $task.TaskName $task.TaskPath) }
 }
 
-function Set-FakeState([string]$TaskName, [string]$State) {
-    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-    Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State $task.Description $task.TaskPath
+function Set-FakeState([string]$TaskName, [string]$TaskPath, [string]$State) {
+    # Like the real one: without a folder, the name is taken from every folder.
+    foreach ($task in @(Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop)) {
+        Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State $task.Description $task.TaskPath
+    }
 }
 
 function Disable-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName)
-    Set-FakeState $TaskName 'Disabled'
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
+    Set-FakeState $TaskName $TaskPath 'Disabled'
 }
 
 function Enable-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName)
-    Set-FakeState $TaskName 'Ready'
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
+    Set-FakeState $TaskName $TaskPath 'Ready'
+}
+
+function Start-ScheduledTask {
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
+    Set-FakeState $TaskName $TaskPath 'Running' | Out-Null
 }
 
 Export-ModuleMember -Function New-ScheduledTask*, Register-ScheduledTask, Get-ScheduledTask,
-    Set-ScheduledTask, Unregister-ScheduledTask, Disable-ScheduledTask, Enable-ScheduledTask
+    Set-ScheduledTask, Unregister-ScheduledTask, Disable-ScheduledTask, Enable-ScheduledTask, Start-ScheduledTask

@@ -256,8 +256,8 @@ async def test_the_service_is_installed_and_removed(
             installed = program / "app" / "tools" / name
             assert installed.read_bytes() == (AGENT / "tools" / name).read_bytes()
     finally:
-        # The removal does not load this script, so it works without it.
-        (source / "tools" / "unlock-trust.ps1").unlink()
+        # Nothing of the folder of the account takes part in the removal.
+        shutil.rmtree(source / "tools")
         removed = await secure_desktop.uninstall()
     assert removed == EXIT_OK, _log_tail()
     assert secure_desktop._service_state() == "not_installed"

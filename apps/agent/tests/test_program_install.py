@@ -17,7 +17,7 @@ import pytest
 from uniover_agent.adapters import installation, self_care_checks
 from uniover_agent.adapters.self_care_checks import TaskState, query_task, startup_task_check
 
-from .scheduler_tasks import SchedulerTasks
+from .scheduler_tasks import SchedulerTasks, powershell
 from .test_installer_swap import (
     GOOD,
     INSTALLER,
@@ -143,7 +143,7 @@ def register_from_script(tmp_path: Path, name: str, anchor: Path) -> TaskState:
         patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
         done = run(tmp_path, body, b"", "Register-AgentTask", "Test-AgentProgram")
     assert done.returncode == 0, done.stderr
-    state = query_task(name)
+    state = query_task(name, anchor)
     assert state is not None
     return state
 
@@ -192,7 +192,7 @@ def test_a_failed_reinstall_puts_back_the_task_that_worked(
         f"$taskName = '{name}'; $previousTaskName = '{previous}'; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
         "$program = Join-Path $anchor 'uniover.exe'\n"
         "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
-        "$old = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -File \"' + $launcher + '\"')\n"
+        "$old = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -File \"' + $launcher + '\"')\n"
         "Register-ScheduledTask -TaskName $previousTaskName -Action $old -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Force | Out-Null\n"
         "$script:started = @()\n"
         "function Start-ScheduledTask { param($TaskName, $ErrorAction) $script:started += $TaskName }\n"
@@ -214,14 +214,14 @@ def test_a_failed_reinstall_puts_back_the_task_that_worked(
         )
     assert done.returncode == 0, done.stderr
     assert [line.strip() for line in done.stdout.splitlines() if line.strip()] == [previous]
-    state = query_task(previous)
+    state = query_task(previous, anchor)
     assert state is not None
     assert (state.execute, state.arguments) == (
         "powershell.exe",
-        f'-NoProfile -File "{anchor / "launcher.ps1"}"',
+        f'-NoProfile -WindowStyle Hidden -File "{anchor / "launcher.ps1"}"',
     )
     if renamed:
-        assert query_task(name) == TaskState(False)
+        assert query_task(name, anchor) == TaskState(False)
 
 
 def test_the_name_of_another_program_is_not_taken(
@@ -241,9 +241,13 @@ def test_the_name_of_another_program_is_not_taken(
         done = run(tmp_path, body, b"", "Register-AgentTask", "Test-AgentProgram")
     assert done.returncode != 0
     assert "Outro programa ja usa o nome" in done.stderr.replace("\n", "")
-    state = query_task(name)
-    assert state is not None
-    assert (state.execute, state.arguments) == ("other.exe", "/x")
+    kept = powershell(
+        "$a=(Get-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK).Actions[0];"
+        "$a.Execute+' '+$a.Arguments",
+        task=name,
+    )
+    assert kept.stdout.strip() == "other.exe /x"
+    assert query_task(name, anchor) == TaskState(False)
 
 
 @pytest.mark.parametrize("works", [True, False])

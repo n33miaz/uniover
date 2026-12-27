@@ -6,7 +6,7 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
 - `desktop-helper`: o ajudante, lançado pelo serviço na sessão do console, no desktop seguro. Atende
   o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
 - `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
-  uma vez. Recusado o UAC, nada muda.
+  uma vez. Recusado o UAC, nada muda. Tirar usa a cópia protegida do script.
 - `python -m uniover_agent.composition.secure_desktop` (`plan`): só o instalador automático usa.
   Confere e prepara o mesmo passo, sem pedir nada: o instalador o leva no único UAC dele.
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
@@ -31,7 +31,7 @@ import sys
 import threading
 import time
 from base64 import b64decode
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -99,8 +99,6 @@ UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
 PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
 SERVICE_NAME: Final = "UniOverDesktop"
-# A cópia que o passo elevado instala: ligar e desligar a trava nunca usam a da pasta do agente.
-PROTECTED_LOCK_SCRIPT: Final = Path("UniOver", "desktop", "app", "tools", "unlock-trust.ps1")
 # `unlock-trust.ps1`: a pessoa desistiu ou errou o código, e nada mudou.
 LOCK_GAVE_UP: Final = 2
 AUDIT_SECONDS: Final = 60.0
@@ -130,6 +128,7 @@ _HELPER_LATE: Final = (
     "Se ele não funcionar, reinicie o PC."
 )
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
+UPDATE_FIRST: Final = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
 
 
 def _logging(name: str) -> None:
@@ -751,9 +750,14 @@ async def uninstall(*, elevator: Elevator | None = None) -> int:
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
+    script = protected_script(
+        ("desktop",), UNINSTALL_SCRIPTS, f"{UPDATE_FIRST}, ou use o desinstalador do UniOver"
+    )
+    if script is None:
+        return EXIT_FAILURE
     print("O Windows vai pedir permissão de administrador para tirar o serviço.")
-    step = ElevatedStep(_script(), ("-Action", "uninstall"))
-    result = await _elevated(step, elevator or _default_elevator(UNINSTALL_SCRIPTS))
+    step = ElevatedStep(script, ("-Action", "uninstall"))
+    result = await _elevated(step, elevator or _default_elevator(UNINSTALL_SCRIPTS, in_place=True))
     outcome = result.outcome
     if outcome == "ok":
         print("Serviço do desktop seguro removido.")
@@ -761,16 +765,13 @@ async def uninstall(*, elevator: Elevator | None = None) -> int:
     if outcome == "cancelled":
         print(_DECLINED)
         return EXIT_DECLINED
-    if result.exit_code == elevated_inputs.EXIT_CHANGED:
-        print(elevated_inputs.CHANGED_TEXT, file=sys.stderr)
-        return EXIT_FAILURE
     print(f"A remoção não terminou. Veja {_install_log()}.", file=sys.stderr)
     return EXIT_FAILURE
 
 
-def _protected_lock_script(environ: Mapping[str, str] = os.environ) -> Path:
+def _installed_app(service: str = "desktop", environ: Mapping[str, str] = os.environ) -> Path:
     root = environ.get("ProgramW6432") or environ.get("ProgramFiles") or r"C:\Program Files"
-    return Path(root) / PROTECTED_LOCK_SCRIPT
+    return Path(root, "UniOver", service, "app")
 
 
 class ProgramFileGuard:
@@ -785,6 +786,31 @@ class ProgramFileGuard:
         return acl.path_refusal(path, (own, own, acl.PathRule(trusted, acl._SWAP_RIGHTS)))
 
 
+def protected_script(
+    services: Sequence[str], scripts: Sequence[str], remedy: str, guard: FileGuard | None = None
+) -> Path | None:
+    """`scripts[0]` na cópia que a instalação deixou em `%ProgramFiles%`, na primeira pasta de
+    `services` em que só administradores alteram todos os `scripts`. Sem nenhuma, diz o motivo e o
+    que fazer (`remedy`), e nada sobe com elevação: a pasta do agente nunca serve no lugar."""
+    from uniover_agent.adapters.presence_elevation import scripts_refusal  # noqa: PLC0415
+
+    check = (guard or ProgramFileGuard()).refusal
+    reason = ""
+    for service in services:
+        script = _installed_app(service) / "tools" / scripts[0]
+        try:
+            refusal = scripts_refusal(script, scripts, check)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            refusal = f"não consegui ler as permissões do script ({type(exc).__name__})"
+        if refusal is None:
+            return script
+        reason = reason or f"{refusal}; "
+    print(f"Não pedi a permissão de administrador: {reason}{remedy}.", file=sys.stderr)
+    return None
+
+
 async def lock(  # noqa: PLR0911 - um retorno por desfecho
     state: Literal["on", "off"],
     *,
@@ -797,18 +823,8 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
-    from uniover_agent.adapters.presence_elevation import scripts_refusal  # noqa: PLC0415
-
-    script = _protected_lock_script()
-    try:
-        check = (guard or ProgramFileGuard()).refusal
-        refusal = scripts_refusal(script, ELEVATED_SCRIPTS, check)
-    except FileNotFoundError:
-        refusal = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
-    except OSError as exc:
-        refusal = f"não consegui ler as permissões do script ({type(exc).__name__})"
-    if refusal is not None:
-        print(f"Não pedi a permissão de administrador: {refusal}.", file=sys.stderr)
+    script = protected_script(("desktop",), ELEVATED_SCRIPTS, UPDATE_FIRST, guard)
+    if script is None:
         return EXIT_FAILURE
     arguments: tuple[str, ...] = ("-Lock", state)
     if state == "on":
@@ -856,10 +872,6 @@ def status() -> int:
     if change is not None:
         print(change.message)
     return EXIT_OK
-
-
-def _installed_app() -> Path:
-    return _protected_lock_script().parents[1]
 
 
 def _helper_change() -> HelperChange | None:

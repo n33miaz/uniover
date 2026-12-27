@@ -3,7 +3,7 @@ r"""Montagem do serviço de presença (ADR 0025) e dos comandos que o instalam e
 - `presence-service`: o próprio serviço, iniciado pelo Windows como LocalService. Lê só o que está
   em `%ProgramData%\UniOver\presence` (nunca a pasta do usuário, que o LocalService não enxerga).
 - `presence install | uninstall | status`: rodam como o usuário. Instalar e desinstalar pedem
-  elevação (UAC) uma vez; recusado o UAC, nada muda.
+  elevação (UAC) uma vez; recusado o UAC, nada muda. Desinstalar usa a cópia protegida do script.
 """
 
 import asyncio
@@ -61,6 +61,10 @@ EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-presence.ps1"
 _WINDOWS_ONLY: Final = "O serviço de presença só existe no Windows."
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
+_UPDATE_FIRST: Final = (
+    "instale ou atualize antes o serviço (`uniover-agent presence install`), ou use o "
+    "desinstalador do UniOver"
+)
 _NOT_PAIRED: Final = "Este PC ainda não está pareado. Rode `uniover-agent pair` antes."
 
 
@@ -202,10 +206,10 @@ def _default_api(api_url: str, agent_id: str) -> PresenceTokenApi:
     return HttpPresenceTokenApi(api_url, agent_id)
 
 
-def _default_elevator() -> Elevator:
+def _default_elevator(*, in_place: bool = False) -> Elevator:
     from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
 
-    return ShellElevator()
+    return ShellElevator(in_place=in_place)
 
 
 class _Seen:
@@ -317,9 +321,15 @@ async def uninstall(
     if not is_windows():
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
+    from uniover_agent.composition.secure_desktop import protected_script  # noqa: PLC0415
+
+    # A cópia do serviço da tela de bloqueio traz o mesmo script: tira também uma presença instalada
+    # antes de o próprio serviço guardar a dele.
+    script = protected_script(("presence", "desktop"), (SCRIPT_NAME,), _UPDATE_FIRST)
+    if script is None:
+        return EXIT_FAILURE
     agent_id = settings.agent_id if settings is not None else None
     device_token = _device_token(agent_id, open_store)
-    arguments = ["-Action", "uninstall"]
     resolved_api = api
     if resolved_api is None and agent_id and settings is not None and settings.api_url:
         try:
@@ -327,10 +337,10 @@ async def uninstall(
         except ConfigError as exc:
             _log.warning("endereço da API recusado (%s); o token de presença fica para depois", exc)
     print("O Windows vai pedir permissão de administrador para tirar o serviço de presença.")
-    seen = _Seen(elevator or _default_elevator())
+    seen = _Seen(elevator or _default_elevator(in_place=True))
     outcome = await uninstall_presence(
         device_token=device_token if resolved_api is not None else None,
-        step=ElevatedStep(_script(), tuple(arguments)),
+        step=ElevatedStep(script, ("-Action", "uninstall")),
         api=resolved_api or _NoApi(),
         elevator=seen,
     )

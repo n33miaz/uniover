@@ -247,24 +247,39 @@ def function_text(name: str, function: str) -> str:
     return text[start : text.index("\n}\n", start)]
 
 
-@pytest.mark.parametrize("name", ["Test-BroadAccess", "Test-OpenToOthers", "Get-InputAncestors"])
-def test_the_installer_judges_a_folder_like_the_elevated_step(name: str) -> None:
-    copies = [function_text(script, name) for script in JUDGES]
-    assert copies[0] == copies[1]
+@pytest.mark.parametrize(
+    ("name", "scripts"),
+    [
+        ("Test-BroadAccess", (*JUDGES, "uninstall-windows.ps1")),
+        ("Test-OpenToOthers", (*JUDGES, "uninstall-windows.ps1")),
+        ("Get-InputAncestors", JUDGES),
+    ],
+)
+def test_every_script_judges_a_folder_like_the_elevated_step(
+    name: str, scripts: tuple[str, ...]
+) -> None:
+    assert len({function_text(script, name) for script in scripts}) == 1
 
 
-def test_the_installer_and_the_elevated_step_count_the_same_rights() -> None:
-    line = re.compile(r"(?m)^\s*(\$SwapRights = .+)$")
+@pytest.mark.parametrize("rights", ["SwapRights", "WriteRights"])
+def test_the_installer_and_the_elevated_step_count_the_same_rights(rights: str) -> None:
+    line = re.compile(rf"(?m)^\s*(\${rights} = .+)$")
     found = [line.findall((TOOLS / name).read_text(encoding="ascii")) for name in JUDGES]
     assert len(found[0]) == 1
     assert found[0] == found[1]
+
+
+def test_the_removal_of_the_installer_runs_after_the_functions_it_needs() -> None:
+    text = (TOOLS / "install-windows.ps1").read_text(encoding="ascii")
+    removal = text.index("\nif ($Uninstall) {")
+    for name in ("Test-BroadAccess", "Test-OpenToOthers", "Test-AdministratorsPath"):
+        assert text.index(f"\nfunction {name}(") < removal, name
 
 
 @pytest.mark.parametrize(
     "name",
     [
         "Get-OwnTask",
-        "Get-OwnerSid",
         "Test-AdministratorsPath",
         "Get-ServiceScript",
         "Remove-SystemParts",
