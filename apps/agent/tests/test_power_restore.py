@@ -63,6 +63,7 @@ function Start-Process {
 }
 if ($Step -eq 'save') { Save-PowerRecord $Anchor @('power-ac', 'network-card-power'); exit 0 }
 if ($Step -eq 'limit') { Limit-PowerRecord $Anchor; exit 0 }
+if ($Step -eq 'restore') { Write-Output ('said:' + (Get-AdapterRestore $Anchor)); exit 0 }
 $system = Remove-SystemParts -Adapters (Get-AdapterRestore $Anchor)
 Write-Output ('said:' + (Restore-PowerSettings $Anchor $system.AdaptersLeft))
 """.replace("__ADAPTER__", ADAPTER)
@@ -201,6 +202,17 @@ def test_an_install_without_a_record_is_told_to_the_person(
     assert "nunca foi guardado" in power.run(script)
 
     assert power.now() == (0, 0, 24)
+
+
+@needs_windows
+@REMOVALS
+def test_a_saved_adapter_value_in_a_list_is_left_out(power: Power, script: Path) -> None:
+    saved = {"adapters": {ADAPTER: [{"x": "y"}]}}
+    power.record.write_text(json.dumps(saved), encoding="ascii")
+    power.set(0, 0, 24)
+
+    # The text goes into the administrator step: nothing from a list may be in it.
+    assert power.run(script, "restore") == ""
 
 
 @needs_windows
