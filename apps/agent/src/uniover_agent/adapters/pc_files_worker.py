@@ -22,12 +22,11 @@ import sys
 from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import AbstractContextManager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
 from time import monotonic
-from typing import Any, Final, Protocol
+from typing import Any, Final
 from uuid import UUID
 
 from uniover_agent.adapters.installation import installation_base
@@ -39,6 +38,8 @@ from uniover_agent.adapters.pc_direct_aiortc import (
 )
 from uniover_agent.adapters.pc_files_changes import recycle_file
 from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, open_inbox, open_root
+from uniover_agent.adapters.pc_files_types import OpenedFile, TransferStore
+from uniover_agent.adapters.pc_files_types import WorkerOffer as WorkerOffer  # noqa: PLC0414
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.config import agent_source_dir
@@ -58,7 +59,7 @@ from uniover_agent.core.pc.files.frames import (
 )
 from uniover_agent.core.pc.files.messages import SCOPE_FILES
 from uniover_agent.core.pc.files.paths import FileRefusedError
-from uniover_agent.core.pc.files.transfer import INBOX, FileStore, Job, OnEnd, finish
+from uniover_agent.core.pc.files.transfer import INBOX, Job, OnEnd, finish
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
@@ -75,21 +76,6 @@ WINDOW_BYTES: Final = 8 * BLOCK_BYTES
 # The same block refused this many times in a row ends the transfer.
 MAX_REFUSALS: Final = 5
 ENDED_REMEMBERED: Final = 16
-
-
-class OpenedFile(Protocol):
-    @property
-    def size(self) -> int: ...
-    @property
-    def stamp(self) -> int: ...
-
-    def block(self, offset: int) -> tuple[bytes, bytes]: ...
-
-
-class TransferStore(FileStore, Protocol):
-    def write(self, transfer: str, size: int, offset: int, data: bytes, digest: bytes) -> int: ...
-
-    def read(self, path: Sequence[str]) -> AbstractContextManager[OpenedFile]: ...
 
 
 def runs_privileged() -> bool:
@@ -126,26 +112,6 @@ class OwnRoots:
                 else open_root(identifier, self._limits, own_folders(), recycle_file)
             )
         return self._opened[identifier]
-
-
-@dataclass(frozen=True, slots=True)
-class WorkerOffer:
-    sdp: str
-    token: str
-    token_ttl: float
-    lifetime: float
-    idle: float
-    extra_ranges: tuple[str, ...]
-    limits: Limits
-    job: Job
-    roots: tuple[str, ...] = (INBOX,)
-
-    @classmethod
-    def parse(cls, line: bytes) -> WorkerOffer:
-        data = json.loads(line)
-        limits, job = Limits(**data.pop("limits")), Job.from_wire(data.pop("job"))
-        ranges, roots = tuple(data.pop("extra_ranges")), tuple(data.pop("roots"))
-        return cls(**data, extra_ranges=ranges, roots=roots, limits=limits, job=job)
 
 
 def _reason(error: Exception) -> str:
