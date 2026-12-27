@@ -33,9 +33,10 @@ import {
   type TextDiff,
 } from '../input/live-typing';
 import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
-import { ECHO_LINGER_MS, TypedEcho, type EchoSegment } from '../input/typed-echo';
+import type { TypedEcho } from '../input/typed-echo';
 import { belowVisibleArea } from '../input/viewport-fit';
 import { PressFx } from '../../../shared/ui/press-fx';
+import { LiveEcho } from './live-echo';
 import { PcIcon } from './pc-icon';
 import { PcBottomKeys, PcKeysRecall } from './pc-bottom-keys';
 
@@ -282,14 +283,12 @@ export class PcLiveKeyboard {
    * não vai a armazenamento nem a registro, e se esvazia ao abrir e ao fechar o teclado.
    */
   private readonly pcStatus = inject(PcAvailability).status;
-  private readonly typedEcho = new TypedEcho(() => this.pcStatus()?.system);
-  private readonly echoView = signal<readonly EchoSegment[]>([]);
+  private readonly liveEcho = new LiveEcho(() => this.pcStatus()?.system);
   /** O eco para a tela: o fim do que se digitou, em trechos (texto e teclas). */
-  readonly echo = this.echoView.asReadonly();
+  readonly echo = this.liveEcho.view;
   protected readonly prefs = inject(PcPrefs);
   /** Something was typed a moment ago: the echo is on show. */
-  protected readonly lingering = signal(false);
-  private lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  protected readonly lingering = this.liveEcho.lingering;
   /** How much of the area the echo floats over is behind the phone keyboard now (px). */
   protected readonly covered = signal(0);
   protected readonly canRead = canReadPhoneText();
@@ -319,7 +318,7 @@ export class PcLiveKeyboard {
       if (this.disabled() && this.wanted) {
         this.wanted = false;
         this.handedOver = false;
-        this.clearEcho();
+        this.liveEcho.clear();
         this.typing.emit(false);
       }
     });
@@ -372,7 +371,7 @@ export class PcLiveKeyboard {
       viewport?.removeEventListener('resize', onViewport);
       viewport?.removeEventListener('resize', onCovered);
       viewport?.removeEventListener('scroll', onCovered);
-      clearTimeout(this.lingerTimer);
+      this.liveEcho.stop();
       win?.removeEventListener('resize', onResize);
       win?.removeEventListener('orientationchange', onRotate);
       clearTimeout(rotation);
@@ -436,7 +435,7 @@ export class PcLiveKeyboard {
     if (!this.wanted) {
       this.wanted = true;
       this.shrunk = false;
-      this.clearEcho();
+      this.liveEcho.clear();
       this.typing.emit(true);
     }
     this.field().nativeElement.focus();
@@ -568,19 +567,15 @@ export class PcLiveKeyboard {
     this.flushPaste();
     this.wanted = false;
     this.handedOver = false;
-    this.clearEcho();
+    this.liveEcho.clear();
     this.typing.emit(false);
   }
 
   /** Anota no eco o que acabou de ir ao PC, só no modo teclado (é a sessão de digitação que a tela mostra). */
   private recordEcho(apply: (echo: TypedEcho) => void): void {
     if (!this.wanted) return;
-    apply(this.typedEcho);
-    this.echoView.set(this.typedEcho.view());
+    this.liveEcho.record(apply);
     this.measureCovered();
-    this.lingering.set(true);
-    clearTimeout(this.lingerTimer);
-    this.lingerTimer = setTimeout(() => this.lingering.set(false), ECHO_LINGER_MS);
   }
 
   private measureCovered(): void {
@@ -617,13 +612,6 @@ export class PcLiveKeyboard {
   protected toggleTyped(): void {
     this.prefs.set({ showTyped: !this.prefs.showTyped() });
     this.restore();
-  }
-
-  private clearEcho(): void {
-    clearTimeout(this.lingerTimer);
-    this.lingering.set(false);
-    this.typedEcho.clear();
-    this.echoView.set(this.typedEcho.view());
   }
 
   /** A janela encolheu (o teclado do sistema abriu) e voltou ao tamanho cheio (o sistema o fechou): o modo teclado acaba. */
@@ -801,7 +789,7 @@ export class PcLiveKeyboard {
     if (!this.wanted && !this.disabled()) {
       this.wanted = true;
       this.shrunk = false;
-      this.clearEcho();
+      this.liveEcho.clear();
       this.typing.emit(true);
     }
     this.reset();
