@@ -23,9 +23,9 @@ public interface IAccountRoleDirectory
     Task<IReadOnlyList<ModuleAccount>> ListWithModuleAsync(string modulePermission, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether the account still has the access to the module: an administrator, or a guest that holds <paramref name="modulePermission"/>
+    /// Whether the account has the access to the module now: an administrator, or a guest that holds <paramref name="modulePermission"/>
     /// now. Unlike <see cref="ListWithModuleAsync"/>, an account from before the modules were granted one by one has to hold it too. A
-    /// removed account never does; a paused one answers by what it comes back with.
+    /// removed account never does, and a paused one does not until it is resumed.
     /// </summary>
     Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default);
 }

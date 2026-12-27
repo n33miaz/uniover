@@ -103,9 +103,9 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
     }
 
     [Theory]
-    [InlineData("revoke", HttpStatusCode.Gone)]
-    [InlineData("pause", HttpStatusCode.OK)]
-    public async Task ALinkOfAnAccountThatEnded_BringsNobodyIn_AndOneOfAPausedAccountStillDoes(string how, HttpStatusCode expected)
+    [InlineData("revoke")]
+    [InlineData("pause")]
+    public async Task ALinkOfARemovedOrPausedAccount_BringsNobodyIn(string how)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var (owner, tv) = await OwnerAsync(app, 190);
@@ -119,10 +119,14 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
 
         using var actual = await AcceptAsync(app, other, secret);
 
-        actual.StatusCode.Should().Be(expected);
-        if (expected == HttpStatusCode.Gone)
+        actual.StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await TvRouteOwnership.BodyAsync(actual)).Should().Be(await TvRouteOwnership.BodyAsync(unknown));
+        if (how == "pause")
         {
-            (await TvRouteOwnership.BodyAsync(actual)).Should().Be(await TvRouteOwnership.BodyAsync(unknown));
+            using var resumed = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{owner.UserId}/resume");
+            resumed.IsSuccessStatusCode.Should().BeTrue();
+            using var again = await AcceptAsync(app, other, secret);
+            again.StatusCode.Should().Be(HttpStatusCode.OK);
         }
     }
 
@@ -130,7 +134,7 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
     [Theory]
     [InlineData("module", HttpStatusCode.Gone)]
     [InlineData("module, pause", HttpStatusCode.Gone)]
-    [InlineData("pause", HttpStatusCode.OK)]
+    [InlineData("pause", HttpStatusCode.Gone)]
     [InlineData("nothing", HttpStatusCode.OK)]
     public async Task ALinkOfAnOlderAccount_BringsSomebodyInOnlyWhileItHasTheModule(string lost, HttpStatusCode expected)
     {

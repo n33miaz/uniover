@@ -110,9 +110,9 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
     }
 
     [Theory]
-    [InlineData("revoke", HttpStatusCode.Gone)]
-    [InlineData("pause", HttpStatusCode.OK)]
-    public async Task ALinkOfAnAccountThatEnded_BringsNobodyIn_AndOneOfAPausedAccountStillDoes(string how, HttpStatusCode expected)
+    [InlineData("revoke")]
+    [InlineData("pause")]
+    public async Task ALinkOfARemovedOrPausedAccount_BringsNobodyIn(string how)
     {
         await using var app = await PcSharingApp.StartAsync(postgres);
         await using var alice = await app.OwnerAsync("Alice");
@@ -127,10 +127,15 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
 
         using var actual = await app.AcceptAsync(bruno.Login.AccessToken, secret);
 
-        actual.StatusCode.Should().Be(expected);
-        if (expected == HttpStatusCode.Gone)
+        actual.StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await UnlockTrustTests.ShapeAsync(actual)).Should().Be(await UnlockTrustTests.ShapeAsync(unknown));
+        if (how == "pause")
         {
-            (await UnlockTrustTests.ShapeAsync(actual)).Should().Be(await UnlockTrustTests.ShapeAsync(unknown));
+            using var resumed = await app.SendAsync(
+                HttpMethod.Post, $"/api/v1/identity/guests/{alice.Session.UserId}/resume", app.Login.AccessToken);
+            resumed.IsSuccessStatusCode.Should().BeTrue();
+            using var again = await app.AcceptAsync(bruno.Login.AccessToken, secret);
+            again.StatusCode.Should().Be(HttpStatusCode.OK);
         }
     }
 
@@ -138,7 +143,7 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
     [Theory]
     [InlineData("module", HttpStatusCode.Gone)]
     [InlineData("module, pause", HttpStatusCode.Gone)]
-    [InlineData("pause", HttpStatusCode.OK)]
+    [InlineData("pause", HttpStatusCode.Gone)]
     [InlineData("nothing", HttpStatusCode.OK)]
     public async Task ALinkOfAnOlderAccount_BringsSomebodyInOnlyWhileItHasTheModule(string lost, HttpStatusCode expected)
     {
