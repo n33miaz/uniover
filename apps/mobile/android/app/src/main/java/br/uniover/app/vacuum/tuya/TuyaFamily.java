@@ -50,6 +50,7 @@ public final class TuyaFamily implements VacuumFamily {
     private final Dialer dialer;
     private final Supplier<AutoCloseable> broadcasts;
     private final VacuumLimits limits;
+    private final TuyaCloud cloud;
     /**
      * An address, a robot and a key that it refused. A robot may stop answering after many wrong ones, so none goes again by
      * itself: only when the person gives it to {@link #connect}.
@@ -65,7 +66,8 @@ public final class TuyaFamily implements VacuumFamily {
         Predicate<InetAddress> home,
         AddressRules.Check rule,
         Supplier<AutoCloseable> broadcasts,
-        VacuumLimits limits
+        VacuumLimits limits,
+        TuyaCloud cloud
     ) {
         this.network = network;
         this.home = home;
@@ -73,6 +75,7 @@ public final class TuyaFamily implements VacuumFamily {
         this.dialer = new Dialer(network, rule);
         this.broadcasts = broadcasts;
         this.limits = limits;
+        this.cloud = cloud;
     }
 
     @Override
@@ -173,6 +176,17 @@ public final class TuyaFamily implements VacuumFamily {
     @Override
     public boolean isKey(String key) {
         return key != null && KEY_SHAPE.matcher(key).matches();
+    }
+
+    /** The cloud is not asked about a robot that the app cannot control. */
+    @Override
+    public String fetchKey(PairedTv found, String region, String accessId, String accessSecret) throws TvError {
+        known(found);
+        String key = cloud.key(identity(found), region, accessId, accessSecret);
+        if (!isKey(key)) {
+            throw new TvError(TvError.FAILED);
+        }
+        return key;
     }
 
     @Override

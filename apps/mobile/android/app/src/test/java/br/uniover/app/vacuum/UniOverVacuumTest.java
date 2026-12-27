@@ -19,6 +19,7 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.UniOverTvTest;
 import br.uniover.app.vacuum.tuya.FakeTuya;
 import br.uniover.app.vacuum.tuya.FakeTuya.Fault;
+import br.uniover.app.vacuum.tuya.FakeTuyaCloud;
 import br.uniover.app.vacuum.tuya.TuyaFamily;
 import br.uniover.app.vacuum.tuya.TuyaFamilyTest;
 import com.getcapacitor.JSObject;
@@ -62,6 +63,7 @@ public class UniOverVacuumTest {
     private final FakeAccess network = new FakeAccess(InetAddress.getLoopbackAddress());
     private boolean asksPermission;
     private FakeTuya robot;
+    private FakeTuyaCloud cloud;
     private ActivityController<MainActivity> controller;
     private UniOverVacuum plugin;
 
@@ -79,11 +81,19 @@ public class UniOverVacuumTest {
         limits.answerMs = 300;
         robot = new FakeTuya(limits.tuyaHeard[1]);
         limits.tuyaPort = robot.port();
+        cloud = new FakeTuyaCloud();
         UniOverVacuum.parts = new UniOverVacuum.Parts() {
             @Override
             public VacuumUnits units(Context context) {
                 return new VacuumUnits(
-                    new TuyaFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, () -> () -> {}, limits),
+                    new TuyaFamily(
+                        network,
+                        InetAddress::isLoopbackAddress,
+                        InetAddress::isLoopbackAddress,
+                        () -> () -> {},
+                        limits,
+                        cloud.cloud(limits)
+                    ),
                     new PairedTvs(new File(folder.getRoot(), "vacuum"), new MemoryVault()),
                     network,
                     limits,
@@ -105,6 +115,7 @@ public class UniOverVacuumTest {
     public void tearDown() throws Exception {
         UniOverVacuum.parts = realParts;
         robot.close();
+        cloud.close();
     }
 
     private FakeCall call(Consumer<PluginCall> method, String name, Object... pairs) {
@@ -126,6 +137,11 @@ public class UniOverVacuumTest {
         return connect.done().getJSONObject("unit").getString("id");
     }
 
+    private FakeCall byProject(String id, String accessId, String accessSecret) {
+        Object[] data = { "id", id, "accessId", accessId, "accessSecret", accessSecret, "region", "us" };
+        return call(plugin::connectByProject, "connectByProject", data);
+    }
+
     private static JSONObject control(JSObject answer, String id) throws Exception {
         JSONArray controls = answer.getJSONArray("controls");
         for (int i = 0; i < controls.length(); i++) {
@@ -139,7 +155,7 @@ public class UniOverVacuumTest {
     @Test
     public void saysWhatTheAppCanDoAndWhatItFinds() throws Exception {
         JSObject info = call(plugin::info, "info").done();
-        assertEquals(1, info.getInt("version"));
+        assertEquals(2, info.getInt("version"));
         assertEquals("tuya", info.getJSONArray("families").getString(0));
         assertFalse(info.getBoolean("needsPermission"));
         JSONObject found = call(plugin::discover, "discover").done().getJSONArray("units").getJSONObject(0);
@@ -147,6 +163,26 @@ public class UniOverVacuumTest {
         assertEquals("3.3", found.getString("version"));
         assertTrue(found.getBoolean("known"));
         assertEquals("nothing else leaves the app", 5, found.length());
+    }
+
+    @Test
+    public void connectsByAProjectAndAnswersAsWithTheKey() throws Exception {
+        String id = found();
+        JSObject answer = byProject(id, FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).done();
+        assertEquals(1, answer.length());
+        JSONObject unit = answer.getJSONObject("unit");
+        assertEquals("Smart 700", unit.getString("name"));
+        assertEquals("nothing else leaves the app", 3, unit.length());
+        assertEquals("ok", call(plugin::state, "state", "id", unit.getString("id")).outcome());
+    }
+
+    @Test
+    public void saysInACodeWhyAProjectDidNotConnect() throws Exception {
+        String id = found();
+        assertEquals(VacuumCodes.PROJECT_REFUSED, byProject(id, FakeTuyaCloud.ID, "anothersecret").outcome());
+        assertEquals(TvError.INVALID, call(plugin::connectByProject, "connectByProject", "id", id).outcome());
+        assertTrue(robot.connections.isEmpty());
+        assertEquals(0, call(plugin::list, "list").done().getJSONArray("units").length());
     }
 
     @Test
@@ -207,12 +243,14 @@ public class UniOverVacuumTest {
                 continue;
             }
             JSObject data = new JSObject().put("id", id).put("key", FakeTuya.KEY).put("control", "dock").put("account", "u-1");
+            data.put("region", "us").put("accessId", FakeTuyaCloud.ID).put("accessSecret", FakeTuyaCloud.SECRET);
             FakeCall call = new FakeCall(method.getName(), data);
             method.invoke(plugin, call);
             String expected = method.getName().equals("requestPermissions") ? TvError.UNSUPPORTED : TvError.ORIGIN;
             assertEquals(method.getName(), expected, call.outcome());
         }
         assertEquals(before, robot.connections.size());
+        assertTrue(cloud.paths.isEmpty());
     }
 
     @Test
@@ -222,12 +260,15 @@ public class UniOverVacuumTest {
         asksPermission = true;
         assertTrue(call(plugin::info, "info").done().getBoolean("needsPermission"));
         assertEquals(TvError.PERMISSION, call(plugin::connect, "connect", "id", id, "key", FakeTuya.KEY).outcome());
+        assertEquals(TvError.PERMISSION, byProject(id, FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).outcome());
         assertEquals(TvError.PERMISSION, call(plugin::state, "state", "id", id).outcome());
         assertEquals(TvError.PERMISSION, call(plugin::command, "command", "id", id, "control", "dock").outcome());
         asksPermission = false;
         controller.pause().stop();
         assertEquals(TvError.HIDDEN, call(plugin::command, "command", "id", id, "control", "dock").outcome());
+        assertEquals(TvError.HIDDEN, byProject(id, FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).outcome());
         assertEquals(before, robot.connections.size());
+        assertTrue(cloud.paths.isEmpty());
     }
 
     @Test
@@ -236,6 +277,13 @@ public class UniOverVacuumTest {
         String wrong = "Another+Key#0001";
         StringBuilder said = new StringBuilder(call(plugin::discover, "discover").done().toString());
         said.append(call(plugin::connect, "connect", "id", found(), "key", wrong).outcome());
+        cloud.key = wrong;
+        said.append(byProject(found(), FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).outcome());
+        cloud.answers.put(FakeTuyaCloud.DEVICE_PATH, FakeTuyaCloud.http("200 OK", FakeTuyaCloud.SECRET + wrong));
+        said.append(byProject(found(), FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).outcome());
+        cloud.answers.clear();
+        cloud.key = FakeTuya.KEY;
+        said.append(byProject(found(), FakeTuyaCloud.ID, FakeTuyaCloud.SECRET).done());
         String id = connected();
         said.append(call(plugin::list, "list").done()).append(call(plugin::state, "state", "id", id).done());
         robot.faults.put(FakeTuya.COMMAND, Fault.SILENT);
@@ -245,7 +293,16 @@ public class UniOverVacuumTest {
         for (ShadowLog.LogItem item : ShadowLog.getLogs()) {
             said.append(item.msg).append(item.throwable);
         }
-        for (String part : new String[] { FakeTuya.KEY, wrong, FakeTuya.DEVICE, FakeTuya.KNOWN, "127.0.0.1" }) {
+        for (String part : new String[] {
+            FakeTuya.KEY,
+            wrong,
+            FakeTuya.DEVICE,
+            FakeTuya.KNOWN,
+            "127.0.0.1",
+            FakeTuyaCloud.ID,
+            FakeTuyaCloud.SECRET,
+            FakeTuyaCloud.TOKEN
+        }) {
             assertFalse(part, said.toString().contains(part));
         }
         assertEquals("only the robots are kept", 1, folder.getRoot().list().length);

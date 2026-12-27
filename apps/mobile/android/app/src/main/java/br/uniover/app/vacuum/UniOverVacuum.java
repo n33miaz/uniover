@@ -9,6 +9,7 @@ import br.uniover.app.tv.core.KeystoreVault;
 import br.uniover.app.tv.core.LocalWake;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.UnitsPlugin;
+import br.uniover.app.vacuum.tuya.TuyaCloud;
 import br.uniover.app.vacuum.tuya.TuyaFamily;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -22,8 +23,9 @@ import java.util.List;
 import org.json.JSONObject;
 
 /**
- * Lets the site control the robot vacuums of the current network. The page gives the key of a robot once, to connect it, and
- * no answer has it. Every refusal is a code of {@link br.uniover.app.tv.core.TvError} or {@link VacuumCodes}.
+ * Lets the site control the robot vacuums of the current network. The page gives the key of a robot, or the access of the
+ * project that knows it, once, to connect the robot, and no answer has them. Every refusal is a code of
+ * {@link br.uniover.app.tv.core.TvError} or {@link VacuumCodes}.
  */
 @CapacitorPlugin(
     name = UniOverVacuum.NAME,
@@ -33,7 +35,7 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
 
     static final String NAME = "UniOverVacuum";
     /** Goes up when the page needs to know that a method changed. */
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     interface Parts extends UnitsPlugin.Parts<VacuumUnits> {}
 
@@ -46,7 +48,8 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
                 InetAddress::isSiteLocalAddress,
                 address -> AddressRules.allows(address, network.current()),
                 () -> holdBroadcasts(context),
-                limits
+                limits,
+                new TuyaCloud(limits)
             ),
             new PairedTvs(new File(context.getNoBackupFilesDir(), "vacuum"), new KeystoreVault()),
             network,
@@ -100,6 +103,26 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
         if (!refusedOffline(call)) {
             answer(call, units.connect(call.getString("id"), call.getString("key")), unit ->
                 new JSObject().put("unit", shape(unit))
+            );
+        }
+    }
+
+    /**
+     * As {@link #connect}, with the key that the maker of the platform gives to the project of the person. {@code region}: a word
+     * of the list of {@link TuyaCloud}. {@code accessId} and {@code accessSecret} are forgotten when it ends.
+     */
+    @PluginMethod
+    public void connectByProject(PluginCall call) {
+        if (!refusedOffline(call)) {
+            answer(
+                call,
+                units.connectByProject(
+                    call.getString("id"),
+                    call.getString("region"),
+                    call.getString("accessId"),
+                    call.getString("accessSecret")
+                ),
+                unit -> new JSObject().put("unit", shape(unit))
             );
         }
     }

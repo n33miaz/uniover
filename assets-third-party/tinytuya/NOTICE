@@ -11,4 +11,5 @@ da origem o formato das mensagens, a chave do anúncio e a pergunta por difusão
 message_helper.py, udp_helper.py, crypto_helper.py e tinytuya/scanner.py), e traz o mesmo aviso no próprio arquivo,
 porque o pacote do agente não leva esta pasta. O app Android adapta, além disso, o formato das mensagens de leitura e de
 comando da versão 3.3 (tinytuya/core/XenonDevice.py e command_types.py) no pacote br.uniover.app.vacuum.tuya, com o mesmo
-aviso em TuyaFrame.java.
+aviso em TuyaFrame.java. A classe TuyaCloud.java desse pacote adapta os endereços por região, a assinatura e as duas chamadas
+que trazem a chave de um aparelho (tinytuya/Cloud.py, no commit ff54fa9d323e215522e6711dce52cc1aedd85c15).

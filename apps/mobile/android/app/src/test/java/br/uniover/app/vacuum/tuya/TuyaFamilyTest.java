@@ -62,7 +62,7 @@ public class TuyaFamilyTest {
     }
 
     private TuyaFamily family(AddressRules.Check rule) {
-        return new TuyaFamily(network, InetAddress::isLoopbackAddress, rule, this::hold, limits);
+        return new TuyaFamily(network, InetAddress::isLoopbackAddress, rule, this::hold, limits, new TuyaCloud(limits));
     }
 
     private AutoCloseable hold() {

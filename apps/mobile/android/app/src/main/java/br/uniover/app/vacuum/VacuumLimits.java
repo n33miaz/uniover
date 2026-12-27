@@ -13,6 +13,10 @@ public final class VacuumLimits extends UnitLimits {
     public int connectMs = 3_000;
     /** How long a robot has to answer one message. */
     public int answerMs = 3_000;
+    /** How long the cloud of the maker has for each of its two answers, connection included. */
+    public int cloudMs = 10_000;
+    /** Far above what the cloud says of one device. */
+    public int cloudBytes = 64 * 1024;
 
     public VacuumLimits() {
         // Lamps and plugs of the same platform are found too.
