@@ -40,9 +40,9 @@ from uniover_agent.core.tv.presence import (
     TvProbeResult,
     mode_presence,
 )
+from uniover_agent.core.tv.session_backoff import OfflineBackoff
 from uniover_agent.core.tv.session_channels import SessionChannels
 from uniover_agent.core.tv.session_defaults import (
-    COMMAND_RETRY_FLOOR_SECONDS,
     DEFAULT_BACKOFF,
     DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS,
     DEFAULT_CERTIFICATE_REFUSALS_NEEDED,
@@ -148,12 +148,8 @@ class TvSessionManager:
         self._backoff = backoff
         self._poll_seconds = poll_seconds
         self._liveness = liveness
-        self._retry_steps = retry_steps
-        self._jitter = jitter
-        self._rng = rng
         self._wake_on_lan = wake_on_lan
         self._volume_reader = volume_reader
-        self._offline_summary_seconds = offline_summary_seconds
         # Consulta de energia na hora, para o driver que só informa o estado ao abrir a sessão (a
         # Samsung). Sem ela vale o aviso que a TV empurra na conexão atual (a Android).
         self._power_reader = power_reader
@@ -166,6 +162,14 @@ class TvSessionManager:
         self._certificate_refusal_gap_seconds = certificate_refusal_gap_seconds
         self._remote_drop_expected = 0
         self._opening = opening or OpeningFailures()
+        self._offline_backoff = OfflineBackoff(
+            clock,
+            self._opening,
+            retry_steps=retry_steps,
+            jitter=jitter,
+            rng=rng,
+            offline_summary_seconds=offline_summary_seconds,
+        )
         self._warm_timeout_seconds = warm_timeout_seconds
         # O aviso de energia só vale na conexão que o recebeu: o contador sobe a cada abertura e
         # um aviso de sessão antiga nunca autoriza uma tecla que pode religar a TV.
@@ -767,7 +771,7 @@ class TvSessionManager:
         )
 
     async def _open_after_wake(self) -> None:
-        self._reset_backoff()
+        self._offline_backoff.reset()
         await self._ensure_hot(interactive=False)
 
     async def launch_link(self, link: str) -> None:
@@ -804,7 +808,7 @@ class TvSessionManager:
         """
         if self._reopened_unattended:
             return
-        self._reset_backoff()
+        self._offline_backoff.reset()
         was_hot = self._is_hot()
         await self._ensure_hot(interactive=False, unattended=True)
         if not was_hot:
@@ -867,7 +871,7 @@ class TvSessionManager:
         nem dispara a limpeza ou a leitura de volume) e nunca envia tecla. Levanta
         `TvSessionError` quando a sessão não abriu; com `TV_NOT_PAIRED` o par foi recusado.
         """
-        self._reset_backoff()
+        self._offline_backoff.reset()
         # A próxima recusa conta como confirmada: a TV acabou de aceitar o par, não está só ocupada.
         self._opening.certificate_refusals = self._certificate_refusals_needed - 1
         self._opening.last_certificate_refusal_at = None
@@ -1045,7 +1049,7 @@ class TvSessionManager:
             if self._is_hot():
                 return
             if not reconnect:
-                self._raise_if_cooling_down(interactive=interactive)
+                self._offline_backoff.raise_if_cooling_down(interactive=interactive)
             self._open_failed_once = False
             timed_out = False
             try:
@@ -1058,7 +1062,7 @@ class TvSessionManager:
                     timed_out = True
                     # Conta como TV sem resposta: entra na espera crescente em vez de a próxima
                     # tentativa vir logo em seguida.
-                    self._note_unreachable("o controle da TV não respondeu a tempo")
+                    self._offline_backoff.note_unreachable("o controle da TV não respondeu a tempo")
                     self._report_no_answer()
                     raise TvSessionError(
                         TV_UNREACHABLE, "a TV demorou para responder ao controle"
@@ -1084,18 +1088,6 @@ class TvSessionManager:
         if self._waking:
             self._waking = False
             self._emit()
-
-    def _raise_if_cooling_down(self, *, interactive: bool) -> None:
-        """TV offline e ainda dentro da espera: falha na hora, sem tocar na rede."""
-        if self._opening.offline_since is None:
-            return
-        now = self._clock.monotonic()
-        if now >= self._opening.next_attempt_at:
-            return
-        last = self._opening.last_attempt_at
-        if interactive and last is not None and now - last >= COMMAND_RETRY_FLOOR_SECONDS:
-            return
-        raise TvSessionError(TV_UNREACHABLE, "a TV está offline; tento de novo em instantes")
 
     async def _warm(
         self, *, interactive: bool = False, unattended: bool = False, reconnect: bool = False
@@ -1144,7 +1136,7 @@ class TvSessionManager:
             self._raise_if_repairing()
         elapsed = self._clock.monotonic() - started
         _log.info("sessão da TV aberta em %.2f s", elapsed)
-        self._note_online()
+        self._offline_backoff.note_online()
         self._state = SessionState.HOT
         self._set_connection("hot")
         if unattended:
@@ -1193,46 +1185,6 @@ class TvSessionManager:
             self._opening.last_certificate_refusal_at = now
         return self._opening.certificate_refusals >= self._certificate_refusals_needed
 
-    # --- TV offline: espera crescente e registro sem barulho -----------------------------------
-
-    def _retry_delay(self) -> float:
-        step = self._retry_steps[min(self._opening.count - 1, len(self._retry_steps) - 1)]
-        return max(0.0, step * (1 + self._jitter * (2 * self._rng() - 1)))
-
-    def _note_unreachable(self, reason: str) -> None:
-        now = self._clock.monotonic()
-        self._opening.count += 1
-        self._opening.next_attempt_at = now + self._retry_delay()
-        if self._opening.offline_since is None:
-            self._opening.offline_since = now
-            self._opening.last_summary = now
-            _log.warning("a TV ficou offline (%s); tento de novo com espera crescente", reason)
-        elif (
-            self._opening.last_summary is not None
-            and now - self._opening.last_summary >= self._offline_summary_seconds
-        ):
-            self._opening.last_summary = now
-            _log.info(
-                "a TV segue offline há %.0f min (%d tentativas)",
-                (now - self._opening.offline_since) / 60,
-                self._opening.count,
-            )
-
-    def _note_online(self) -> None:
-        if self._opening.offline_since is not None:
-            _log.info(
-                "a TV voltou depois de %.0f s offline (%d tentativas)",
-                self._clock.monotonic() - self._opening.offline_since,
-                self._opening.count,
-            )
-        self._reset_backoff()
-
-    def _reset_backoff(self) -> None:
-        self._opening.offline_since = None
-        self._opening.count = 0
-        self._opening.next_attempt_at = 0.0
-        self._opening.last_summary = None
-
     async def _open_channels(self) -> None:
         self._connection_generation += 1
         self._epoch += 1
@@ -1253,7 +1205,7 @@ class TvSessionManager:
             )
         self._raise_if_repairing()
         if code == TV_UNREACHABLE:
-            self._note_unreachable(message)
+            self._offline_backoff.note_unreachable(message)
         else:
             _log.warning("sessão da TV não abriu (%s): %s", code, message)
             blocked = "pareamento" if code == TV_NOT_PAIRED else "permissão"

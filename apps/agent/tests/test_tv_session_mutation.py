@@ -71,16 +71,16 @@ def test_the_cooldown_ends_exactly_at_the_next_attempt_time() -> None:
     manager, clock, _ = build()
     cooling(manager, clock, until=10, since=1)
     with pytest.raises(TvSessionError, match=r"^a TV está offline; tento de novo em instantes$"):
-        manager._raise_if_cooling_down(interactive=False)
+        manager._offline_backoff.raise_if_cooling_down(interactive=False)
     clock.advance(10)
-    manager._raise_if_cooling_down(interactive=False)
+    manager._offline_backoff.raise_if_cooling_down(interactive=False)
 
 
 def test_an_interactive_command_may_retry_exactly_at_the_retry_floor() -> None:
     manager, clock, _ = build()
     cooling(manager, clock, until=60, since=4.9)
     with pytest.raises(TvSessionError) as caught:
-        manager._raise_if_cooling_down(interactive=True)
+        manager._offline_backoff.raise_if_cooling_down(interactive=True)
     assert caught.value.code == TV_UNREACHABLE
     cooling(manager, clock, until=60, since=5.0)
-    manager._raise_if_cooling_down(interactive=True)
+    manager._offline_backoff.raise_if_cooling_down(interactive=True)

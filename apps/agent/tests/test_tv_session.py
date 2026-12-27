@@ -795,7 +795,7 @@ async def test_waking_is_cleared_when_the_opening_is_cancelled() -> None:
 async def test_an_unpaired_tv_is_not_waking() -> None:
     rig = Rig()
     await refused_until_not_paired(rig)
-    rig.manager._reset_backoff()  # a espera crescente já passou
+    rig.manager._offline_backoff.reset()  # a espera crescente já passou
     rig.states.clear()
     rig.remote.connect_errors = [TvUnreachable("a"), TvUnreachable("b")]
 
