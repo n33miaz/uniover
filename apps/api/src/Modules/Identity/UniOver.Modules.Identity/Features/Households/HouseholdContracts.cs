@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Identity.Domain;
 
 namespace UniOver.Modules.Identity.Features.Households;
 
@@ -53,6 +54,9 @@ internal sealed record HouseholdMemberResponse(
 
 /// <param name="Scopes">What the holder can give in the module.</param>
 internal sealed record HouseholdModuleResponse(string Module, IReadOnlyList<string> Scopes, IReadOnlyList<ShareableThing> Things);
+
+/// <param name="At">When the invite was used, read under the lock of the household.</param>
+internal sealed record HouseholdJoined(Household Household, DateTimeOffset At);
 
 /// <param name="Token">The secret of the link: only here, once.</param>
 internal sealed record HouseholdInviteCreatedResponse(Guid Id, string Token, DateTimeOffset ExpiresAt);

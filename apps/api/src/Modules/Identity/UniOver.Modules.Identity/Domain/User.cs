@@ -75,13 +75,17 @@ public sealed class User
     public string? TimeZone { get; private set; }
 
     public static User Create(string email, string displayName, string passwordHash, DateTimeOffset now) =>
-        Build(email, displayName, passwordHash, now, AccountRoles.Owner);
+        Build(IdGenerator.NewId(), email, displayName, passwordHash, now, AccountRoles.Owner);
 
     /// <summary>Conta de convidado: só faz o que as permissões concedidas a ela (<see cref="UserGrant"/>) dizem.</summary>
     public static User CreateGuest(string email, string displayName, string passwordHash, DateTimeOffset now) =>
-        Build(email, displayName, passwordHash, now, AccountRoles.Guest);
+        CreateGuest(IdGenerator.NewId(), email, displayName, passwordHash, now);
 
-    private static User Build(string email, string displayName, string passwordHash, DateTimeOffset now, string role)
+    /// <param name="id">For who needs the id before the instant in which the account is born.</param>
+    public static User CreateGuest(Guid id, string email, string displayName, string passwordHash, DateTimeOffset now) =>
+        Build(id, email, displayName, passwordHash, now, AccountRoles.Guest);
+
+    private static User Build(Guid id, string email, string displayName, string passwordHash, DateTimeOffset now, string role)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -89,7 +93,7 @@ public sealed class User
 
         return new User
         {
-            Id = IdGenerator.NewId(),
+            Id = id,
             Email = EmailRules.Normalize(email),
             DisplayName = displayName.Trim(),
             PasswordHash = passwordHash,
