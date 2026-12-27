@@ -55,7 +55,7 @@ internal enum HouseholdStatus
 /// </summary>
 internal sealed class HouseholdService(
     IdentityDbContext db, LoginAuditWriter audit, IEventBus events, TimeProvider time, IOptions<IdentityModuleOptions> options,
-    AccessGrantsService grants, UserAccessNotifier access, HouseholdThings things)
+    AccessGrantsService grants, UserAccessNotifier access, HouseholdThings things, HouseholdShareStore shares)
 {
     // Who receives something else after the change in progress; told by TellAsync, only after the commit.
     private readonly HashSet<Guid> _changed = [];
@@ -77,7 +77,7 @@ internal sealed class HouseholdService(
             orderby m.JoinedAt, m.UserId
             select new { Member = m, u.DisplayName }).ToListAsync(ct)).ToLookup(p => p.Member.HouseholdId);
         var ownId = households.SingleOrDefault(h => h.OwnerUserId == userId)?.Id;
-        var shares = await db.HouseholdShares.AsNoTracking().Where(s => s.HouseholdId == ownId).OrderBy(s => s.Id).ToListAsync(ct);
+        var householdShares = await db.HouseholdShares.AsNoTracking().Where(s => s.HouseholdId == ownId).OrderBy(s => s.Id).ToListAsync(ct);
 
         // Who was removed between the two readings has nothing to see any more.
         var seen = households.Where(h => people[h.Id].Any(p => p.Member.UserId == userId)).Select(h =>
@@ -91,9 +91,9 @@ internal sealed class HouseholdService(
                 .Select(p => new HouseholdMemberResponse(
                     p.Member.UserId, p.DisplayName, p.Member.UserId == h.OwnerUserId, p.Member.JoinedAt,
                     p.Details ? p.Member.Kind : null, p.Details ? p.Member.Until : null, p.Details ? p.Member.Length : null,
-                    p.Details ? p.Member.PausedAt is not null : null, isOwner ? Choices(shares, p.Member.UserId) : null));
+                    p.Details ? p.Member.PausedAt is not null : null, isOwner ? HouseholdShareStore.Choices(householdShares, p.Member.UserId) : null));
             return new HouseholdResponse(
-                h.Id, h.Name, isOwner ? "owner" : "member", [.. members], isOwner ? Choices(shares, userId: null) : null);
+                h.Id, h.Name, isOwner ? "owner" : "member", [.. members], isOwner ? HouseholdShareStore.Choices(householdShares, userId: null) : null);
         }).ToList();
         return new HouseholdsResponse(seen.SingleOrDefault(h => h.Id == ownId), [.. seen.Where(h => h.Id != ownId)]);
     }
@@ -139,14 +139,14 @@ internal sealed class HouseholdService(
             userId,
             async household =>
             {
-                var before = await SharesAsync(household.Id, userId: null, ct);
-                if (FamilyRules.GivesMore(HouseholdKinds.Family, before, HouseholdKinds.Family, Stored(choices!, forPerson: false))
+                var before = await shares.ReadAsync(household.Id, userId: null, ct);
+                if (FamilyRules.GivesMore(HouseholdKinds.Family, before, HouseholdKinds.Family, HouseholdShareStore.Stored(choices!, forPerson: false))
                     && !await confirmed())
                 {
                     return HouseholdStatus.ConfirmationRequired;
                 }
 
-                if (!await ReplaceSharesAsync(household.Id, userId: null, choices!, userId, ct))
+                if (!await shares.ReplaceAsync(household.Id, userId: null, choices!, userId, ct))
                 {
                     return HouseholdStatus.TooManyShares;
                 }
@@ -290,8 +290,8 @@ internal sealed class HouseholdService(
         }
 
         var (invite, household) = (found.Invite, found.Household);
-        var ofFamily = invite.Kind == HouseholdKinds.Family ? await SharesAsync(household.Id, userId: null, ct) : [];
-        var own = ChoicesOf(invite);
+        var ofFamily = invite.Kind == HouseholdKinds.Family ? await shares.ReadAsync(household.Id, userId: null, ct) : [];
+        var own = HouseholdShareStore.ChoicesOf(invite);
         var modules = ofFamily.Where(s => own.All(c => c.Module != s.Module)).Select(s => s.Module)
             .Concat(own.Where(c => c.Scopes.Count > 0).Select(c => c.Module)).Distinct(StringComparer.Ordinal);
         return (HouseholdStatus.Done, new HouseholdInvitePreviewResponse(
@@ -381,7 +381,7 @@ internal sealed class HouseholdService(
         }
 
         member.Set(invite.Kind, invite.Length, EndOf(invite, now, await ZoneAsync(household.OwnerUserId, ct)));
-        if (!await ReplaceSharesAsync(household.Id, userId, ChoicesOf(invite), invite.CreatedBy, ct))
+        if (!await shares.ReplaceAsync(household.Id, userId, HouseholdShareStore.ChoicesOf(invite), invite.CreatedBy, ct))
         {
             return (HouseholdStatus.TooManyShares, null);
         }
@@ -424,9 +424,9 @@ internal sealed class HouseholdService(
             {
                 var now = time.GetUtcNow();
                 var kind = request.Kind ?? member.Kind;
-                var ofFamily = await SharesAsync(household.Id, userId: null, ct);
-                var before = await SharesAsync(household.Id, memberId, ct);
-                var after = request.Shares is { } chosen ? Stored(chosen, forPerson: true) : before;
+                var ofFamily = await shares.ReadAsync(household.Id, userId: null, ct);
+                var before = await shares.ReadAsync(household.Id, memberId, ct);
+                var after = request.Shares is { } chosen ? HouseholdShareStore.Stored(chosen, forPerson: true) : before;
                 var (newLength, until) = request.Length is null
                     ? (member.Length, member.Until)
                     : (length, FamilyLengths.End(length, now, zone));
@@ -448,7 +448,7 @@ internal sealed class HouseholdService(
                 }
 
                 member.Set(kind, newLength, until);
-                if (request.Shares is { } shares && !await ReplaceSharesAsync(household.Id, memberId, shares, userId, ct))
+                if (request.Shares is { } choices && !await shares.ReplaceAsync(household.Id, memberId, choices, userId, ct))
                 {
                     return HouseholdStatus.TooManyShares;
                 }
@@ -677,36 +677,6 @@ internal sealed class HouseholdService(
 
     private static DateTimeOffset? EndOf(HouseholdInvite invite, DateTimeOffset now, TimeZoneInfo zone) =>
         invite.Until ?? FamilyLengths.End(invite.Length, now, zone);
-
-    private static List<HouseholdShareChoice> ChoicesOf(HouseholdInvite invite) =>
-        invite.SharesJson is { } json ? JsonSerializer.Deserialize<List<HouseholdShareChoice>>(json, JsonSerializerOptions.Web)! : [];
-
-    private static IReadOnlyList<HouseholdShareChoice> Choices(IEnumerable<HouseholdShare> shares, Guid? userId) =>
-        [.. shares.Where(s => s.UserId == userId).Select(s => new HouseholdShareChoice(s.Module, s.ItemId, s.Scopes))];
-
-    private static IReadOnlyList<StoredShare> Stored(IEnumerable<HouseholdShareChoice> choices, bool forPerson) =>
-        [.. choices.Select(c => new StoredShare(forPerson, c.Module, c.ItemId, c.Scopes))];
-
-    /// <summary>The rows of one person, or the ones of the whole family (null).</summary>
-    private async Task<IReadOnlyList<StoredShare>> SharesAsync(Guid householdId, Guid? userId, CancellationToken ct) =>
-        Stored(Choices(await db.HouseholdShares.AsNoTracking().Where(s => s.HouseholdId == householdId && s.UserId == userId).ToListAsync(ct), userId),
-            forPerson: userId is not null);
-
-    /// <summary>Puts these in the place of the ones of the person, or of the family (null). False beyond the limit of the family.</summary>
-    private async Task<bool> ReplaceSharesAsync(
-        Guid householdId, Guid? userId, IReadOnlyList<HouseholdShareChoice> choices, Guid grantedBy, CancellationToken ct)
-    {
-        await db.HouseholdShares.Where(s => s.HouseholdId == householdId && s.UserId == userId).ExecuteDeleteAsync(ct);
-        if (choices.Count > 0
-            && await db.HouseholdShares.CountAsync(s => s.HouseholdId == householdId, ct) + choices.Count > Limits.MaxShares)
-        {
-            return false;
-        }
-
-        db.HouseholdShares.AddRange(choices.Select(c => HouseholdShare.Create(
-            householdId, userId, c.Module, c.ItemId, c.Scopes.Distinct(StringComparer.Ordinal), grantedBy, time.GetUtcNow())));
-        return true;
-    }
 
     private async Task<bool> IsFullAsync(Guid householdId, DateTimeOffset now, CancellationToken ct) =>
         await db.HouseholdMembers.CountAsync(
