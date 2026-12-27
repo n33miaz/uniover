@@ -30,22 +30,7 @@ import {
   settleQueue,
   withIds,
 } from './shopping-reconcile';
-
-/** Uma pessoa do grupo, como vem no feed. */
-interface MemberRow {
-  readonly isOwner?: boolean;
-  readonly deleted?: boolean;
-}
-
-function readIds(value: unknown): readonly string[] {
-  if (typeof value !== 'string') return [];
-  try {
-    const ids: unknown = JSON.parse(value);
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+import { GroupOthers } from './shopping-store-others';
 
 /** Quantas operações vão num envio (o máximo que o servidor aceita). */
 export const BATCH_SIZE = 50;
@@ -145,8 +130,9 @@ export class ShoppingStore {
   private readonly lastPricesHelper = new LastPrices();
   /** O preço pago da última vez, por produto, para a compra aberta. */
   readonly lastPrices = this.lastPricesHelper.prices;
+  private readonly others = new GroupOthers();
   /** Há outra pessoa neste grupo (alguém que pode estar mexendo na lista agora). */
-  readonly shared = signal(false);
+  readonly shared = this.others.shared;
   /**
    * Conta cada mudança vista aqui: uma escrita da pessoa ou algo novo no feed. É o que diz a quem consulta o feed que a
    * lista está em uso (ver `LiveWatch`); a consulta que volta vazia não conta.
@@ -157,10 +143,6 @@ export class ShoppingStore {
   private pending: PendingOperation[] = [];
   private cursor = 0;
   private groupId: string | null = null;
-  /** As pessoas do grupo que não o criaram (para quem o criou, as outras; para as outras, elas mesmas). */
-  private others = new Set<string>();
-  /** O aparelho já leu o feed numa versão que não guardava as pessoas: elas são relidas uma vez (ver `recallOthers`). */
-  private othersUnknown = false;
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
@@ -188,9 +170,7 @@ export class ShoppingStore {
     this.pending = operations;
     this.cursor = typeof cursor?.value === 'number' ? cursor.value : 0;
     this.groupId = typeof groupId?.value === 'string' ? groupId.value : null;
-    this.others = new Set(readIds(others?.value));
-    this.othersUnknown = others === undefined && this.cursor > 0;
-    this.shared.set(this.others.size > 0);
+    this.others.load(others, this.cursor);
     this.publish();
     if (this.pending.length > 0) this.state.set(this.ports.online() ? 'pending' : 'offline');
     this.ready.set(true);
@@ -581,7 +561,12 @@ export class ShoppingStore {
   /** Traz o feed depois do cursor. O retrato e o cursor são gravados juntos: ou os dois avançam, ou nenhum. */
   private async pull(): Promise<void> {
     this.guard();
-    if (this.othersUnknown) await this.recallOthers();
+    if (this.others.unknown) {
+      await this.others.recall(
+        (after) => this.transport.changes(after),
+        (value) => this.db.meta.put({ key: 'others', value }),
+      );
+    }
     for (;;) {
       const page = await this.transport.changes(this.cursor);
       if (this.groupId !== null && page.groupId !== this.groupId && this.cursor > 0) {
@@ -606,13 +591,7 @@ export class ShoppingStore {
         }
       }
       if (page.items.length > 0) this.activity.update((count) => count + 1);
-      const others = new Set(this.others);
-      for (const change of page.items) {
-        const member = change.entityType === 'member' ? (change.payload as MemberRow | null) : null;
-        if (!member || member.isOwner) continue;
-        if (member.deleted) others.delete(change.entityId);
-        else others.add(change.entityId);
-      }
+      const others = this.others.after(page.items);
       await this.db.transaction('rw', this.db.entities, this.db.meta, async () => {
         await this.db.entities.bulkPut(rows);
         await this.db.meta.bulkPut([
@@ -621,8 +600,7 @@ export class ShoppingStore {
           { key: 'others', value: JSON.stringify([...others]) },
         ]);
       });
-      this.others = others;
-      this.shared.set(others.size > 0);
+      this.others.keep(others);
       this.server = applyChanges(this.server, page.items);
       this.cursor = page.nextCursor;
       this.groupId = page.groupId;
@@ -631,30 +609,6 @@ export class ShoppingStore {
       this.publish();
       if (!page.hasMore) return;
     }
-  }
-
-  /**
-   * As pessoas do grupo, relidas do começo do feed: só acontece uma vez, no aparelho que já tinha passado por elas
-   * antes de o app guardá-las. Nada do retrato muda; reler é só olhar de novo o que o servidor já contou.
-   */
-  private async recallOthers(): Promise<void> {
-    const others = new Set<string>();
-    let after = 0;
-    for (;;) {
-      const page = await this.transport.changes(after);
-      for (const change of page.items) {
-        const member = change.entityType === 'member' ? (change.payload as MemberRow | null) : null;
-        if (!member || member.isOwner) continue;
-        if (member.deleted) others.delete(change.entityId);
-        else others.add(change.entityId);
-      }
-      after = page.nextCursor;
-      if (!page.hasMore) break;
-    }
-    await this.db.meta.put({ key: 'others', value: JSON.stringify([...others]) });
-    this.others = others;
-    this.othersUnknown = false;
-    this.shared.set(others.size > 0);
   }
 
   private async reset(groupId: string): Promise<void> {
@@ -666,8 +620,7 @@ export class ShoppingStore {
         { key: 'others', value: '[]' },
       ]);
     });
-    this.others = new Set();
-    this.shared.set(false);
+    this.others.reset();
     this.server = emptySnapshot();
     this.cursor = 0;
     this.groupId = groupId;
