@@ -14,12 +14,18 @@ on:
     branches: [develop]
     paths:
       - 'apps/mobile/**'
+      # Agent files that apps/mobile/tests/tv-rules.test.mjs compares with the app.
+      - 'apps/agent/src/uniover_agent/adapters/tv_remote_keys.py'
+      - 'apps/agent/src/uniover_agent/core/tv/handler_types.py'
       - 'VERSION'
       - '.github/workflows/app-android.yml'
       - '.github/scripts/app-android/**'
   pull_request:
     paths:
       - 'apps/mobile/**'
+      # Agent files that apps/mobile/tests/tv-rules.test.mjs compares with the app.
+      - 'apps/agent/src/uniover_agent/adapters/tv_remote_keys.py'
+      - 'apps/agent/src/uniover_agent/core/tv/handler_types.py'
       - 'VERSION'
       - '.github/workflows/app-android.yml'
       - '.github/scripts/app-android/**'
