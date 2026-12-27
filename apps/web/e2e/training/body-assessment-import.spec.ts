@@ -62,15 +62,15 @@ test('leva à tela Corpo as medidas novas com lado, sem inventar e sem promover 
   await openTraining(page, '/treino/corpo');
   await page.getByRole('button', { name: 'Entendi' }).click();
   const map = page.locator('app-body-map-panel');
-  await expect(map.locator('.side-card', { hasText: /^\s*Braços/ })).toHaveAccessibleName(
+  await expect(map.locator('.region', { hasText: /^\s*Braços/ })).toHaveAccessibleName(
     /direito 35,0\s+cm, esquerdo 33,5\s+cm, direito maior em 1,5\s+cm/,
   );
-  // Antebraço só do lado direito: o cartão pede o outro lado em vez de inventar uma diferença.
-  await expect(map.locator('.side-card', { hasText: /^\s*Antebraços/ })).toHaveAccessibleName(
+  // Antebraço só do lado direito: a linha pede o outro lado em vez de inventar uma diferença.
+  await expect(map.locator('.region', { hasText: /^\s*Antebraços/ })).toHaveAccessibleName(
     /Registre os dois lados/,
   );
   // A panturrilha rejeitada não criou medida nenhuma.
-  await expect(map.locator('.side-card', { hasText: /^\s*Panturrilhas/ })).toHaveCount(0);
+  await expect(map.locator('.region', { hasText: /^\s*Panturrilhas/ })).toContainText('Sem medida');
 
   await page.getByRole('button', { name: 'Registros', exact: true }).click();
   await page.locator('app-body-section').nth(2).getByRole('button').first().click();

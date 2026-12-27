@@ -61,9 +61,9 @@ async function settled(page: Page, name: string): Promise<void> {
 }
 
 const mapPanel = (page: Page) => page.locator('app-body-map-panel');
-/** O cartão de simetria de uma região, achado pelo começo do texto ("Braços" não pode pegar "Antebraços"). */
-const sideCard = (page: Page, region: string) =>
-  mapPanel(page).locator('.side-card', { hasText: new RegExp(`^\\s*${region}`) });
+/** A linha de uma região, achado pelo começo do texto ("Braços" não pode pegar "Antebraços"). */
+const regionRow = (page: Page, region: string) =>
+  mapPanel(page).locator('.region', { hasText: new RegExp(`^\\s*${region}`) });
 const tapZone = (page: Page, muscle: string) =>
   mapPanel(page).locator(`.zone[data-muscle="${muscle}"] .tile`).first().click();
 
@@ -110,22 +110,22 @@ test('com uma medição só, o mapa diz o que falta e a simetria abre o históri
   await expect(mapPanel(page).getByRole('heading', { name: 'Mapa do Corpo' })).toBeVisible();
   await registerMeasures(page, '2026-09-01', FIRST);
 
-  // O cartão de Medidas não diz "Sem Registros" quando há medidas sem cintura: mostra a primeira registrada.
-  await expect(page.locator('.signal-card').first()).toContainText('Tórax · 01/09/2026');
+  // A linha de Medidas não diz "Sem Registros" quando há medidas sem cintura: mostra a primeira registrada.
+  await expect(page.locator('.signal').first()).toContainText('Tórax · 01/09/2026');
 
   // Com uma medição só o mapa não inventa evolução: diz o que falta, e a simetria já aparece.
   await expect(
     mapPanel(page).getByText('Registre outra medição para ver a evolução.'),
   ).toBeVisible();
   await expect(mapPanel(page).getByRole('list', { name: 'Legenda do mapa' })).toHaveCount(0);
-  // Localiza o cartão pela região (os valores mudam a cada medição) e confere o nome da primeira.
-  const arms = sideCard(page, 'Braços');
+  // Localiza a linha pela região (os valores mudam a cada medição) e confere o nome da primeira.
+  const arms = regionRow(page, 'Braços');
   await expect(arms).toHaveAccessibleName(
     /Braços.*direito 35,0\s+cm, esquerdo 33,5\s+cm, direito maior em 1,5\s+cm/,
   );
-  await expect(sideCard(page, 'Panturrilhas')).toHaveAccessibleName(/lados próximos/);
+  await expect(regionRow(page, 'Panturrilhas')).toHaveAccessibleName(/lados próximos/);
 
-  // Tocar no cartão de simetria abre o histórico daquela medida, com D e E.
+  // Tocar na linha da região abre o histórico daquela medida, com D e E.
   await arms.click();
   const history = page.getByRole('dialog', { name: 'Histórico de Braços' });
   await expect(history.getByRole('listitem')).toHaveCount(1);
@@ -182,7 +182,7 @@ test('o histórico dos braços mostra as duas medidas e a variação de cada lad
   await registerMeasures(page, '2026-10-01', SECOND);
 
   // O histórico dos braços mostra as duas medidas e a variação de cada lado.
-  await sideCard(page, 'Braços').click();
+  await regionRow(page, 'Braços').click();
   const armsHistory = page.getByRole('dialog', { name: 'Histórico de Braços' });
   await expect(armsHistory.getByRole('listitem')).toHaveCount(2);
   await expect(armsHistory.getByRole('listitem').first()).toContainText(/\+0,5\s+cm/);
@@ -235,7 +235,7 @@ test('tocar na panturrilha abre o histórico e dele se registra uma medida nova'
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('o mapa sem nenhuma medida nova fica neutro e não abre cartões de simetria', async ({
+test('o mapa sem nenhuma medida nova fica neutro e não compara os lados', async ({
   page,
   context,
 }) => {
@@ -246,11 +246,11 @@ test('o mapa sem nenhuma medida nova fica neutro e não abre cartões de simetri
   await expect(
     mapPanel(page).getByText('Registre outra medição para ver a evolução.'),
   ).toBeVisible();
-  await expect(mapPanel(page).getByRole('heading', { name: 'Direito × Esquerdo' })).toHaveCount(0);
+  await expect(mapPanel(page).locator('.side-note')).toHaveCount(0);
 
-  // Medida só do lado direito: o cartão aparece pedindo o outro lado, sem diferença inventada.
+  // Medida só do lado direito: a linha pede o outro lado, sem diferença inventada.
   await registerMeasures(page, '2026-10-01', { 'Braço D': '35' });
-  await expect(sideCard(page, 'Braços')).toHaveAccessibleName(/Registre os dois lados/);
+  await expect(regionRow(page, 'Braços')).toHaveAccessibleName(/Registre os dois lados/);
 });
 
 test('registra sem rede, guarda no aparelho e envia as medidas novas uma vez quando a rede volta', async ({
@@ -269,7 +269,7 @@ test('registra sem rede, guarda no aparelho e envia as medidas novas uma vez qua
   // Recarrega ainda sem rede: as medidas vêm do aparelho e o mapa continua mostrando a simetria.
   await page.goto('/treino/corpo');
   await expect(page.locator('app-training-page')).toBeVisible();
-  await expect(sideCard(page, 'Braços')).toHaveAccessibleName(/direito 35,0\s+cm/);
+  await expect(regionRow(page, 'Braços')).toHaveAccessibleName(/direito 35,0\s+cm/);
 
   server.offline = false;
   await goOnline(page);

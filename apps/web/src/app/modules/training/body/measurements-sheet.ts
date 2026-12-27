@@ -15,7 +15,9 @@ import { NAVY_BODY_FAT_ENABLED } from '../domain/body/body-features';
 import { type BodyEntryIssue, type FatMethod } from '../domain/body/body-limits';
 import { navyBodyFat } from '../domain/body/navy-body-fat';
 import { round1 } from '../domain/body/rounding';
+import { SlideSwitch } from '../../../shared/ui/slide-switch';
 import { TrainingSheet } from '../shell/training-sheet';
+import { type Choice, SlideRelease } from './choice-switch';
 import { parseDecimal, toFieldText } from './body-text';
 
 let nextMeasuresId = 0;
@@ -67,7 +69,7 @@ interface MeasureGroup {
 
 @Component({
   selector: 'app-body-measurements-sheet',
-  imports: [TrainingSheet],
+  imports: [TrainingSheet, SlideRelease, SlideSwitch],
   template: `
     <app-training-sheet [heading]="heading" [dismissLabel]="cancelLabel" (closed)="closed.emit()">
       <div class="ui-field">
@@ -87,7 +89,7 @@ interface MeasureGroup {
       </p>
       @for (group of groups(); track group.key) {
         <fieldset class="measure-group">
-          <legend>{{ group.title }}</legend>
+          <legend class="ui-section-label">{{ group.title }}</legend>
           <div class="measure-fields">
             @for (item of group.fields; track item.key) {
               <div class="ui-field">
@@ -115,33 +117,29 @@ interface MeasureGroup {
           (input)="set('fat', $any($event.target).value)"
         />
       </div>
-      <fieldset class="choice-group">
-        <legend i18n="@@training.body.fat.method">Método</legend>
-        <div class="choices">
-          <label class="choice" [for]="manualId">
-            <input
-              type="radio"
-              [id]="manualId"
-              [name]="methodName"
-              value="manual"
-              [checked]="fatMethod() === 'manual'"
-              (change)="fatMethod.set('manual')"
-            />
-            <span i18n="@@training.body.fat.manual">Informado por você</span>
-          </label>
-          <label class="choice" [for]="bioimpedanceId">
-            <input
-              type="radio"
-              [id]="bioimpedanceId"
-              [name]="methodName"
-              value="bioimpedance"
-              [checked]="fatMethod() === 'bioimpedance'"
-              (change)="fatMethod.set('bioimpedance')"
-            />
-            <span i18n="@@training.body.fat.bioimpedance">Bioimpedância</span>
-          </label>
+      <div class="ui-field">
+        <span class="choice-title" aria-hidden="true">{{ methodLabel }}</span>
+        <div
+          role="radiogroup"
+          [attr.aria-label]="methodLabel"
+          [appSlideSwitch]="methodIndex()"
+          [slideCount]="methods.length"
+          (slidePicked)="fatMethod.set(methods[$event].id)"
+        >
+          @for (option of methods; track option.id) {
+            <label class="choice">
+              <input
+                type="radio"
+                [name]="methodName"
+                [value]="option.id"
+                [checked]="$index === methodIndex()"
+                (change)="fatMethod.set(option.id)"
+              />
+              <span>{{ option.label }}</span>
+            </label>
+          }
         </div>
-      </fieldset>
+      </div>
       @if (canCalculateNavy()) {
         <p class="hint" i18n="@@training.body.fat.measure-guidance">
           Para esta estimativa, informe abdômen (homens) ou cintura (mulheres), pescoço e, para
@@ -172,7 +170,7 @@ interface MeasureGroup {
       </button>
     </app-training-sheet>
   `,
-  styleUrls: ['./choice.css', './measurements-sheet.css'],
+  styleUrls: ['../../../shared/ui/slide-switch.css', './choice.css', './measurements-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyMeasurementsSheet {
@@ -187,9 +185,6 @@ export class BodyMeasurementsSheet {
   private readonly uid = nextMeasuresId++;
   protected readonly dateId = `measure-date-${this.uid}`;
   protected readonly fatId = `measure-fat-${this.uid}`;
-  protected readonly methodName = `measure-method-${this.uid}`;
-  protected readonly manualId = `measure-method-manual-${this.uid}`;
-  protected readonly bioimpedanceId = `measure-method-bioimpedance-${this.uid}`;
   protected readonly errorId = `measure-error-${this.uid}`;
   protected readonly dateDraft = signal<string | null>(null);
   protected readonly drafts = signal<Record<DraftKey, string>>({
@@ -212,6 +207,13 @@ export class BodyMeasurementsSheet {
     thighSkinfoldMm: '',
   });
   protected readonly fatMethod = signal<FatMethod>('manual');
+  protected readonly methodLabel = $localize`:@@training.body.fat.method:Método`;
+  protected readonly methods: readonly Choice<FatMethod>[] = [
+    { id: 'manual', label: $localize`:@@training.body.fat.manual:Informado por você` },
+    { id: 'bioimpedance', label: $localize`:@@training.body.fat.bioimpedance:Bioimpedância` },
+  ];
+  protected readonly methodName = `measure-method-${this.uid}`;
+  protected readonly methodIndex = computed(() => (this.fatMethod() === 'bioimpedance' ? 1 : 0));
   protected readonly navyResult = signal<number | null>(null);
   protected readonly error = signal('');
 

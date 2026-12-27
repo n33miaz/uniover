@@ -40,7 +40,12 @@ async function fillProfile(page: Page): Promise<void> {
   await profile.getByLabel('Data de nascimento').fill('1995-06-15');
   await profile.getByRole('radio', { name: 'Feminino' }).check();
   await profile.getByRole('radio', { name: 'Masculino' }).check();
-  await profile.getByRole('radio', { name: '1,9' }).check();
+  await profile.getByRole('button', { name: /^Fator de Atividade/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Fator de Atividade' })
+    .getByRole('button', { name: '1,90' })
+    .click();
+  await expect(profile.getByRole('button', { name: /^Fator de Atividade/ })).toContainText('1,90');
   await profile.getByRole('button', { name: 'Salvar Perfil' }).click();
   await expect(profileSection(page).getByRole('button', { name: /Perfil 180 cm/ })).toBeVisible();
 }

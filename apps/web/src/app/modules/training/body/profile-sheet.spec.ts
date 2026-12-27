@@ -61,22 +61,29 @@ describe('BodyProfileSheet', () => {
 
   it('saves the profile with each activity factor it offers', async () => {
     open(saved);
-    const offered = el.querySelectorAll('.factors input').length;
+    const choices = () => {
+      el.querySelector<HTMLButtonElement>('app-choice-row > .ui-group button')!.click();
+      fixture.detectChanges();
+      return el.querySelectorAll<HTMLButtonElement>('app-choice-row li button');
+    };
+    const offered = choices().length;
     expect(offered).toBe(5);
 
     for (let index = 0; index < offered; index++) {
       TestBed.resetTestingModule();
       open(saved);
-      const radio = el.querySelectorAll<HTMLInputElement>('.factors input')[index];
+      const choice = choices()[index];
+      const factor = choice.textContent!.trim();
       const save = vi.spyOn(TestBed.inject(ProfileRepository), 'save');
 
-      radio.click();
+      choice.click();
+      fixture.detectChanges();
       el.querySelector<HTMLButtonElement>('button[sheetAction]')!.click();
 
       const result = await save.mock.results[0].value;
-      expect(result, radio.value).toMatchObject({
+      expect(result, factor).toMatchObject({
         status: 'saved',
-        profile: { activityFactor: Number(radio.value) },
+        profile: { activityFactor: Number(factor.replace(',', '.')) },
       });
     }
   });

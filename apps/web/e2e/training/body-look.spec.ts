@@ -1,0 +1,235 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import { openTraining, startTraining } from './support/training-pages';
+import type { TrainingServer } from './support/training-server';
+
+// A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
+test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
+
+/** O Corpo com as peças do resto do app: seletor que desliza, folhas, linhas e uma ação sob o polegar. */
+
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(Date.now());
+
+function seedDay(server: TrainingServer): void {
+  server.seed('body-entries', [
+    { id: '41000000-0000-4000-8000-000000000001', measuredOn: '2026-09-01', weightKg: 83.2 },
+    { id: '41000000-0000-4000-8000-000000000002', measuredOn: today(), weightKg: 82.4 },
+  ]);
+}
+
+async function openBody(page: Page): Promise<void> {
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+const tabs = (page: Page) => page.getByRole('group', { name: 'Seções do corpo' });
+const pill = (track: Locator) =>
+  track.evaluate((node) => {
+    const style = getComputedStyle(node, '::before');
+    return {
+      side: Math.round(new DOMMatrix(style.transform).e / parseFloat(style.width)),
+      transition: style.transitionDuration,
+    };
+  });
+
+for (const [width, height] of [
+  [360, 640],
+  [390, 664],
+] as const) {
+  test(`em ${width} x ${height} a ação de cada tela cabe inteira na primeira vista, e só há uma`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const server = await startTraining(context, page);
+    seedDay(server);
+    for (const [open, name] of [[openBody, 'Registrar Peso']] as const) {
+      await open(page);
+      await settle(page);
+      const main = page.locator('app-training-page .ui-btn.primary:visible');
+      await expect(main).toHaveCount(1);
+      await expect(main).toHaveText(new RegExp(name));
+      const box = (await main.boundingBox())!;
+      expect(box.height, name).toBeGreaterThanOrEqual(60);
+      expect(box.y + box.height, name).toBeLessThanOrEqual(
+        (await page.locator('app-tab-bar').boundingBox())!.y,
+      );
+      await expectNoHorizontalScroll(page);
+    }
+  });
+}
+
+test('as abas, o período e a face são a pílula que desliza, pelo toque e pelo teclado', async ({
+  page,
+  context,
+}) => {
+  const server = await startTraining(context, page);
+  seedDay(server);
+  await openBody(page);
+  for (const name of ['Seções do corpo', 'Período do gráfico', 'Face da silhueta'])
+    await expect(page.getByRole('group', { name })).toHaveClass(/slide-switch/);
+
+  expect((await pill(tabs(page))).side).toBe(0);
+  await tabs(page).getByRole('button', { name: 'Fotos' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(tabs(page).getByRole('button', { name: 'Fotos' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect.poll(async () => (await pill(tabs(page))).side).toBe(2);
+
+  // Arrastar a pílula escolhe o lado em que ela é solta.
+  const box = (await tabs(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(tabs(page).getByRole('button', { name: 'Registros' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+test('o mouse que sai apertado da trilha num salto não engole o próximo clique', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openBody(page);
+  await tabs(page).getByRole('button', { name: 'Registros' }).click();
+  await page.getByRole('button', { name: 'Preencher Perfil' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Seu Perfil' });
+  await settle(page);
+  const box = (await sheet.getByRole('radiogroup').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  const female = sheet.getByRole('radio', { name: 'Feminino' });
+  await female.click();
+  await expect(female).toBeChecked();
+});
+
+test('com menos movimento as abas trocam sem deslizar e o estado continua claro', async ({
+  page,
+  context,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await startTraining(context, page);
+  await openBody(page);
+  await tabs(page).getByRole('button', { name: 'Registros' }).click();
+  expect(await pill(tabs(page))).toEqual({ side: 1, transition: '0s' });
+  await expect(page.locator('.section-content')).not.toHaveClass(/forward/);
+});
+
+test('o peso de hoje se registra com um dedo: parte do último, soma 0,1 e segurar repete', async ({
+  page,
+  context,
+}) => {
+  const server = await startTraining(context, page);
+  seedDay(server);
+  await openBody(page);
+  await expect(page.locator('.weight-value')).toHaveText(/82,4/);
+  await page.getByRole('button', { name: 'Registrar Peso' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Registrar Peso' });
+  const field = sheet.getByLabel('Peso (kg)');
+  await expect(field).toHaveValue('82,4');
+  await settle(page);
+  await sheet.getByRole('button', { name: 'Diminuir 0,1 kg' }).click();
+  await expect(field).toHaveValue('82,3');
+
+  const more = (await sheet.getByRole('button', { name: 'Somar 0,1 kg' }).boundingBox())!;
+  expect(Math.min(more.width, more.height)).toBeGreaterThanOrEqual(60);
+  await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+  await page.mouse.down();
+  await expect(field).toHaveValue('82,5');
+  await page.mouse.up();
+  await sheet.getByRole('button', { name: 'Diminuir 0,1 kg' }).focus();
+  const held = await field.inputValue();
+  await page.keyboard.press('Enter');
+  await expect(field).not.toHaveValue(held);
+
+  await field.fill('81,9');
+  await sheet.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.locator('.weight-value')).toHaveText(/81,9/);
+});
+
+test('a forma de espera do Corpo tem a ordem e as alturas da tela', async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await startTraining(context, page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/v1/training/**', async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  const tops = (selectors: readonly string[]) =>
+    Promise.all(
+      selectors.map(async (selector) => {
+        const box = (await page.locator(selector).first().boundingBox())!;
+        return [Math.round(box.y), Math.round(box.height)];
+      }),
+    );
+  await openTraining(page, '/treino/corpo');
+  await expect(page.locator('app-body-skeleton')).toBeVisible();
+  const waiting = await tops(['.sk-weight', 'app-body-skeleton .ui-group']);
+  release();
+  await expect(page.locator('app-body-skeleton')).toHaveCount(0);
+  const ready = await tops(['.weight-card', '.signals']);
+  for (const [index, [y, height]] of ready.entries()) {
+    expect(Math.abs(y - waiting[index][0])).toBeLessThanOrEqual(2);
+    expect(Math.abs(height - waiting[index][1])).toBeLessThanOrEqual(2);
+  }
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [360, 390]) {
+    test(`telas e folhas em ${width} px, tema ${scheme}: sem rolagem lateral, alvos de 44 px e sem violação`, async ({
+      page,
+      context,
+    }) => {
+      await page.setViewportSize({ width, height: 664 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      const server = await startTraining(context, page);
+      seedDay(server);
+      const check = async () => {
+        await settle(page);
+        await expectNoHorizontalScroll(page);
+        expect(await smallTargets(page)).toEqual([]);
+        await expectNoA11yViolations(page);
+      };
+      const sheet = page.getByRole('dialog');
+      const leave = async () => {
+        await sheet.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(sheet).toHaveCount(0);
+      };
+      await openBody(page);
+      await check();
+      await page.getByRole('button', { name: 'Registrar Peso' }).click();
+      await check();
+      await leave();
+      await page.getByRole('button', { name: /^Medidas\b/ }).click();
+      await check();
+      await leave();
+      await tabs(page).getByRole('button', { name: 'Registros' }).click();
+      await page.getByRole('button', { name: 'Preencher Perfil' }).click();
+      await check();
+      await leave();
+      await page.getByRole('button', { name: 'Preencher Perfil' }).click();
+      // Os títulos cabem numa linha.
+      const lines = await sheet
+        .getByRole('heading')
+        .first()
+        .evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects().length;
+        });
+      expect(lines).toBe(1);
+    });
+  }
+}

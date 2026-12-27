@@ -23,19 +23,23 @@ describe('BodyPhotoPanel', () => {
     });
     const fixture = TestBed.createComponent(BodyPhotoPanel);
     const el = fixture.nativeElement as HTMLElement;
-    const save = () =>
-      el.querySelector<HTMLButtonElement>('.photo-actions button:last-child') ?? undefined;
+    const more = () => el.querySelector<HTMLButtonElement>('.photo-more') ?? undefined;
+    const save = () => {
+      more()!.click();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[aria-label^="Salvar foto"]')!.click();
+    };
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(save()).toBeDefined();
+      expect(more()).toBeDefined();
     });
 
-    save()!.click();
+    save();
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(el.textContent).toContain('Uma cópia da foto foi salva.');
     });
-    save()!.click();
+    save();
 
     await vi.waitFor(() => {
       fixture.detectChanges();

@@ -9,16 +9,16 @@ test('prioriza os sinais e leva às avaliações físicas', async ({ page, conte
   await openTraining(page, '/treino/corpo');
   await page.getByRole('button', { name: 'Entendi' }).click();
 
-  const signals = page.locator('.weight-card, .signal-card, .signal-row');
+  const signals = page.locator('.weight-card, .signal');
   await expect(signals).toHaveText([/Peso/, /Medidas/, /Gordura Corporal/, /Avaliações Físicas/]);
-  // O mapa mora dentro do Corpo, entre os sinais e os atalhos; não há mais atalho para uma tela só do mapa.
+  // O mapa mora dentro do Corpo, depois dos sinais; não há mais atalho para uma tela só do mapa.
   await expect(
     page.locator('app-body-map-panel').getByRole('heading', { name: 'Mapa do Corpo' }),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: /Mapa do Corpo/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Registrar Peso' })).toBeVisible();
-  // O nome acessível dos cartões de sinal é o texto visível (o axe exige que o aria-label o contenha).
-  await expect(page.locator('.signal-card').first()).toHaveAccessibleName(
+  // O nome acessível das linhas de sinal é o texto visível (o axe exige que o aria-label o contenha).
+  await expect(page.locator('.signal').first()).toHaveAccessibleName(
     /Medidas\s+Sem Registros\s+Registrar Medidas/,
   );
   await expect(
@@ -108,9 +108,10 @@ test('guarda, compara e apaga fotos de progresso, com e sem rede', async ({ page
   await upload.setInputFiles({ name: 'progresso-offline.png', mimeType: 'image/png', buffer: png });
   await expect(photos.locator('.photo-card')).toHaveCount(3);
   await photos
-    .getByRole('button', { name: /^Apagar foto de/ })
+    .getByRole('button', { name: /^Opções da foto de/ })
     .first()
     .click();
+  await photos.getByRole('button', { name: /^Apagar foto de/ }).click();
   await photos.getByRole('button', { name: 'Apagar Foto', exact: true }).click();
   await expect(photos.locator('.photo-card')).toHaveCount(2);
   await upload.setInputFiles({

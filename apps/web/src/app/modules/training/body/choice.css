@@ -1,44 +1,41 @@
-/* A escolha única das folhas do Corpo: a pílula inteira é o alvo do rádio. */
-.choice-group {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.choice-group legend {
-  margin-bottom: var(--space-2);
+/* A escolha única das folhas do Corpo: botões de opção de verdade sobre a pílula que desliza (`shared/ui/slide-switch`). */
+.choice-title {
   font-size: var(--fs-small);
   font-weight: 650;
 }
 
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .choice {
-  display: inline-flex;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
   min-height: var(--tap);
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--a-line);
+  padding: 0 var(--space-1);
   border-radius: var(--radius-pill);
-  color: var(--a-ink);
-  background: var(--a-surface);
+  color: var(--a-ink2);
+  font-size: clamp(0.8125rem, 3.7vw, 1rem);
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .choice:has(input:checked) {
-  border-color: var(--a-accent);
-  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+
+/* A opção de verdade cobre o lado inteiro, invisível: o toque cai nela. */
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .choice:has(input:focus-visible) {
-  outline: 2px solid var(--a-accent);
+  outline: 3px solid var(--a-accent);
   outline-offset: 2px;
 }
 
