@@ -443,7 +443,7 @@ public class UniOverTvTest {
         rule.setAccessible(true);
         for (boolean bound : new boolean[] { true, false }) {
             originBound = bound;
-            assertEquals(rule.invoke(null, bridge), UniOverTv.isOriginBound(bridge));
+            assertEquals(rule.invoke(null, bridge), TvPluginCalls.isOriginBound(bridge));
         }
     }
 

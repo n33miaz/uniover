@@ -7,7 +7,6 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
 import androidx.core.content.pm.PackageInfoCompat;
-import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
 import br.uniover.app.tv.adb.AdbTools;
 import br.uniover.app.tv.adb.AdbTvs;
@@ -23,8 +22,11 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 import java.util.function.Supplier;
+
+import static br.uniover.app.tv.core.TvPluginCalls.answer;
+import static br.uniover.app.tv.core.TvPluginCalls.isOriginBound;
+import static br.uniover.app.tv.core.TvPluginCalls.reject;
 
 /**
  * Lets the site control the TVs of the current network. The page asks by opaque ids and closed lists; it never gives or
@@ -156,7 +158,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         JSArray tvs = new JSArray();
         try {
             for (TvSessions.Listed listed : sessions.list()) {
-                tvs.put(shape(listed.status(), shape(listed.tv())));
+                tvs.put(shape(listed.status(), TvPluginCalls.shape(listed.tv())));
             }
         } catch (TvError e) {
             reject(call, e.code);
@@ -194,7 +196,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         answer(call, sessions.discover(call.getString("family")), found -> {
             JSArray tvs = new JSArray();
             for (FoundTv tv : found) {
-                tvs.put(shape(tv));
+                tvs.put(TvPluginCalls.shape(tv));
             }
             return new JSObject().put("tvs", tvs);
         });
@@ -222,7 +224,11 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             return;
         }
         boolean retry = Boolean.TRUE.equals(call.getBoolean("retry", false));
-        answer(call, sessions.pairFinish(call.getString("id"), code, retry), tv -> new JSObject().put("tv", shape(tv)));
+        answer(
+            call,
+            sessions.pairFinish(call.getString("id"), code, retry),
+            tv -> new JSObject().put("tv", TvPluginCalls.shape(tv))
+        );
     }
 
     @PluginMethod
@@ -498,39 +504,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         return false;
     }
 
-    /** The same rule as the other plugins of the app: the bridge answers only when it is bound to the origin of the site. */
-    static boolean isOriginBound(Bridge bridge) {
-        return (
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            !bridge.getConfig().isUsingLegacyBridge()
-        );
-    }
-
-    private static void reject(PluginCall call, String code) {
-        call.reject(code, code);
-    }
-
     private void command(PluginCall call, CompletableFuture<Void> work) {
         counter.add();
         answer(call, work, done -> new JSObject());
-    }
-
-    private static <T> void answer(PluginCall call, CompletableFuture<T> work, Function<T, JSObject> shape) {
-        work.whenComplete((value, error) -> {
-            if (error == null) {
-                call.resolve(shape.apply(value));
-            } else {
-                reject(call, TvSessions.asTvError(error).code);
-            }
-        });
-    }
-
-    private static JSObject shape(FoundTv tv) {
-        return new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name());
-    }
-
-    private static JSObject shape(PairedTv tv) {
-        return new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name());
     }
 
     private JSObject shape(TvStatus status, JSObject into) {
@@ -555,12 +531,12 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     @Override
     public void pairing(String foundId, String phase, PairedTv tv, String error) {
         JSObject event = new JSObject().put("id", foundId).put("phase", phase).put("error", error);
-        emit(PAIRING_EVENT, tv == null ? event : event.put("tv", shape(tv)));
+        emit(PAIRING_EVENT, tv == null ? event : event.put("tv", TvPluginCalls.shape(tv)));
     }
 
     @Override
     public void found(FoundTv tv) {
-        emit(FOUND_EVENT, shape(tv));
+        emit(FOUND_EVENT, TvPluginCalls.shape(tv));
     }
 
     private void emit(String event, JSObject data) {

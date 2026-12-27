@@ -45,7 +45,7 @@ public final class LocalWake {
 
     /** The same origin rule as the other plugins of the app. */
     public static boolean isOriginBound(Bridge bridge) {
-        return UniOverTv.isOriginBound(bridge);
+        return TvPluginCalls.isOriginBound(bridge);
     }
 
     public boolean hasNetwork() {
