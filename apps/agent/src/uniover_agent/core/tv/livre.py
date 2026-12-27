@@ -20,7 +20,6 @@ import asyncio
 import base64
 import json
 import logging
-import re
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -38,6 +37,29 @@ from uniover_agent.core.tv.livre_photo import (
     tv_livre_photo_handler,
 )
 from uniover_agent.core.tv.livre_protection import TCL_TV_PACKAGE, is_protected_for_disable
+from uniover_agent.core.tv.livre_shell import (
+    _BROADCAST,
+    _COMPONENT,
+    _DIGITS,
+    _FOREGROUND,
+    _HOME_ROLE_HOLDER,
+    _LAUNCHER_LEVEL,
+    _OPEN_LAUNCHER,
+    _OWNER_OF_COMPONENT,
+    _PID,
+    _QUERY_HOME,
+    _QUERY_LEVEL,
+    _RESOLVE_HOME,
+    _RESUMED_PACKAGE,
+    _VERSION_NAME,
+    FILES_DIR,
+    HOME_COMPONENT,
+    PACKAGE,
+    SLEEP_COMPONENT,
+    SLEEP_MINUTES_EXTRA,
+    _components,
+    _package_of,
+)
 from uniover_agent.core.tv.livre_state_file import LivreStateFile
 from uniover_agent.core.tv.livre_tcl import ensure_tcl_tv_package
 from uniover_agent.core.tv.livre_types import LivreApp, LivreError, LivreState
@@ -61,10 +83,6 @@ PUBLISHED_VERSION_FEATURE: Final = "tv.livre.state.published_version"
 # Quanto vale a versão publicada já lida; a leitura que falhou é refeita mais cedo.
 PUBLISHED_VERSION_TTL_SECONDS: Final = 300.0
 PUBLISHED_VERSION_RETRY_SECONDS: Final = 60.0
-PACKAGE: Final = "br.uniover.launcher"
-HOME_COMPONENT: Final = f"{PACKAGE}/.HomeActivity"
-SLEEP_COMPONENT: Final = f"{PACKAGE}/.SleepActivity"
-FILES_DIR: Final = f"/sdcard/Android/data/{PACKAGE}/files"
 MIN_SDK: Final = 28
 MAX_STATE_APPS: Final = 300
 MAX_SLEEP_MINUTES: Final = 720
@@ -72,49 +90,6 @@ MAX_SLEEP_MINUTES: Final = 720
 OLD_LAUNCHER_LEVEL: Final = 1
 AUDIT_LIMIT: Final = 50
 STARTUP_WAIT_SECONDS: Final = 1.5
-
-_COMPONENT: Final = re.compile(
-    r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/\.?[A-Za-z0-9_.$]+"
-)
-_VERSION_NAME: Final = re.compile(r"versionName=(\S{1,40})")
-_DIGITS: Final = re.compile(r"\d{1,3}")
-_PID: Final = re.compile(r"\d+")
-_OWNER_OF_COMPONENT: Final = re.compile(r"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)/")
-_HOME_ROLE_HOLDER: Final = re.compile(
-    r"name=android\.app\.role\.HOME\s+holders=([A-Za-z][A-Za-z0-9_.]+)"
-)
-_LAUNCHER_LEVEL: Final = re.compile(r'result=\d+, data="level=(\d{1,2})"')
-# O app da frente: o pacote da atividade retomada (`ActivityRecord{hash u0 pacote/.Atividade t12}`).
-_RESUMED_PACKAGE: Final = re.compile(
-    r"ResumedActivity[:=]\s*ActivityRecord\{\S+ u\d+ "
-    r"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)/"
-)
-_FOREGROUND: Final = 'dumpsys activity activities | grep -E "ResumedActivity"'
-_MAIN: Final = "-a android.intent.action.MAIN"
-_HOME_CATEGORY: Final = "-c android.intent.category.HOME"
-_RESOLVE_HOME: Final = f"cmd package resolve-activity --brief {_MAIN} {_HOME_CATEGORY}"
-_QUERY_HOME: Final = f"cmd package query-activities --brief {_MAIN} {_HOME_CATEGORY}"
-_OPEN_LAUNCHER: Final = f"am start -n {HOME_COMPONENT}"
-_BROADCAST: Final = (
-    f"am broadcast -n {PACKAGE}/.ConfigReceiver -a {PACKAGE}.action.APPLY_CONFIG --es config_b64 "
-)
-_QUERY_LEVEL: Final = f"am broadcast -n {PACKAGE}/.ConfigReceiver -a {PACKAGE}.action.QUERY"
-SLEEP_MINUTES_EXTRA: Final = f"{PACKAGE}.extra.MAX_MINUTES"
-
-
-def _package_of(component: str) -> str:
-    return component.split("/", 1)[0]
-
-
-def _components(text: str) -> list[str]:
-    """Os componentes `pacote/Atividade` de uma saída, na ordem e sem repetir."""
-    found: list[str] = []
-    for line in text.splitlines():
-        candidate = line.strip()
-        if _COMPONENT.fullmatch(candidate) and candidate not in found:
-            found.append(candidate)
-    return found
-
 
 # Ações que consultam ou mexem no launcher pelo ADB: já derrubaram o serviço do controle da TV.
 _REMOTE_RISK_ACTIONS: Final = frozenset({"install", "set-home", "restore", "apply", "set-apps"})
