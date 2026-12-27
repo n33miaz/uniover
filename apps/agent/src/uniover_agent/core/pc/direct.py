@@ -70,7 +70,6 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -79,12 +78,13 @@ from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
 from uniover_agent.core.pc import (
     direct_admission,
     direct_messages,
+    direct_pc_commands,
     direct_pointer,
     direct_protocol,
     direct_reasons,
     direct_summary,
 )
-from uniover_agent.core.pc.absolute import MAX_ABS_SEQ, TAP_TYPE
+from uniover_agent.core.pc.absolute import MAX_ABS_SEQ
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
     DEVICE_DENIED,
@@ -105,7 +105,6 @@ from uniover_agent.core.pc.direct_types import (
     TvCounts,
 )
 from uniover_agent.core.pc.direct_viewing import ScreenViewings
-from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.pc.peer_proof import proven_peer
 from uniover_agent.ports.pc_devices import ApprovalScope
@@ -129,7 +128,6 @@ MAX_KEY_REPEAT = direct_protocol.MAX_KEY_REPEAT
 _as_int = direct_protocol.as_int
 _as_millis = direct_protocol.as_millis
 _iso = direct_protocol.iso
-_is_release = direct_protocol.is_release
 
 PC_RTC_CAPABILITY: Final = direct_messages.PC_RTC_CAPABILITY
 TV_RTC_CAPABILITY: Final = direct_messages.TV_RTC_CAPABILITY
@@ -204,7 +202,7 @@ TOMBSTONE_MARGIN_SECONDS: Final = 60.0
 
 
 AnnounceReconcile = Callable[[ReconcileClaim], Awaitable[None]]
-Submit = Callable[[Command, Callable[[CommandResult], None] | None], None]
+Submit = direct_pc_commands.Submit
 TvSubmit = direct_admission.TvSubmit
 # O motivo e, de um canal com escopo `tv`, quantas teclas e textos da TV ele levou.
 NotifyClosed = Callable[[str, str, TvCounts | None], Awaitable[None]]
@@ -1345,13 +1343,22 @@ class PcDirectService:
                 send=self._send,
             )
             return
-        prepared = self._prepare_pc_command(
-            session, data, message_type, body, now=now, refuse=refuse
+        prepared = direct_pc_commands.prepare(
+            session,
+            data,
+            message_type,
+            body,
+            now=now,
+            refuse=refuse,
+            absolute=self._absolute,
+            screen_open_for=self._screen_open_for,
+            moves=self._moves,
+            validate=self._validate,
         )
         if prepared is None:
             return
         charges, accepted, is_tap, valid_body = prepared
-        self._dispatch_pc_command(
+        direct_pc_commands.dispatch(
             session,
             data,
             command_id,
@@ -1360,94 +1367,11 @@ class PcDirectService:
             charges=charges,
             accepted=accepted,
             is_tap=is_tap,
+            accept=self._accepted,
+            track_tap=self._track_tap,
+            send=self._send,
+            submit=self._submit,
         )
-
-    def _prepare_pc_command(  # noqa: PLR0911, PLR0913 - uma recusa por regra, cada uma com código
-        self,
-        session: _Session,
-        data: dict[str, Any],
-        message_type: Any,
-        body: Any,
-        *,
-        now: float,
-        refuse: Callable[..., None],
-    ) -> tuple[Any, Any, bool, dict[str, Any]] | None:
-        is_tap = message_type == TAP_TYPE and self._absolute
-        if (
-            not isinstance(message_type, str)
-            or (message_type not in INPUT_TYPES and not is_tap)
-            or not isinstance(body, dict)
-            # Um canal sem o escopo `pc` não leva comando do PC: a API não o concedeu.
-            or SCOPE_PC not in session.scopes
-        ):
-            refuse("not_allowed", violation=True)
-            return None
-        release = _is_release(message_type, body)
-        if is_tap and not release and not self._screen_open_for(session):
-            # A tela fechou (ou nunca abriu) neste canal: o app pode não saber ainda, não é abuso.
-            refuse("not_allowed")
-            return None
-        # Os tetos são conferidos já (a enxurrada é barrada antes de qualquer trabalho), mas só
-        # são COBRADOS depois de o pedido passar na idade, na prontidão e no esquema: uma recusa
-        # por `invalid_message`, `not_ready` ou `expired` não gasta vaga nem balde de ninguém.
-        charges = direct_admission.rate_charges(session, message_type, body, release=release)
-        if not all(rate.can(now, cost) for rate, cost in charges):
-            refuse("rate_limited")
-            return None
-        # Todo comando de entrada traz o instante do app (`ts`); sem ele não há como medir a idade.
-        sent_ms = _as_millis(data.get("ts"))
-        if sent_ms is None:
-            refuse("invalid_message", violation=True)
-            return None
-        age = direct_admission.age_of(session, sent_ms, release=release)
-        if age is None:
-            refuse("not_ready")  # a escala de relógio ainda não existe: só soltar passa
-            return None
-        if age > MAX_COMMAND_AGE_SECONDS:
-            refuse("expired")
-            return None
-        # O movimento que antecedeu o comando entra antes dele, mesmo se o ponteiro atrasou.
-        snapshot = data.get("p")
-        if isinstance(snapshot, dict):
-            self._moves.apply_snapshot(session, snapshot, heartbeat=False)
-            if session.closed:
-                return None  # a recusa do instantâneo estourou o limite: nada mais é despachado
-        accepted = self._validate(message_type, body, age)
-        if accepted is None:
-            refuse("invalid_message", violation=True)
-            return None
-        return charges, accepted, is_tap, body
-
-    def _dispatch_pc_command(  # noqa: PLR0913 - parâmetros diretos do comando já validado
-        self,
-        session: _Session,
-        data: dict[str, Any],
-        command_id: str,
-        body: dict[str, Any],
-        *,
-        now: float,
-        charges: Any,
-        accepted: Any,
-        is_tap: bool,
-    ) -> None:
-        for rate, cost in charges:
-            rate.charge(now, cost)
-        self._accepted(session)
-        session.remember(command_id)
-        start_drag = self._track_tap(session, data, body) if is_tap else None
-
-        def answered(result: CommandResult) -> None:
-            ok = result.status.value == "ok"
-            if ok and start_drag is not None:
-                start_drag()
-            payload: dict[str, Any] = {"k": "ack", "i": command_id, "ok": ok}
-            if not ok:
-                payload["c"] = result.code or result.status.value
-            session.answers[command_id] = payload
-            self._send(session, INPUT_CHANNEL, payload)
-
-        # O código do comando do app é a operação dele no registro (nunca o corpo).
-        self._submit(replace(accepted.command, operation_id=command_id), answered)
 
     def _track_tap(
         self, session: _Session, data: dict[str, Any], body: dict[str, Any]
