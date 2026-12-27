@@ -1,5 +1,5 @@
 import { createPublicKey, randomBytes, verify } from 'node:crypto';
-import { BrowserContext, Route } from '@playwright/test';
+import { BrowserContext } from '@playwright/test';
 import { missingIdempotencyKey } from '../idempotency-guard';
 import {
   ALL_PERMISSIONS,
@@ -11,6 +11,7 @@ import {
   SOON_MODULES,
   TV_CONTROL_ONLY,
 } from './identity-fixtures';
+import { json, problem } from './identity-replies';
 import { inCatalogOrder, normalizeName, permissionErrors } from './identity-rules';
 
 export {
@@ -182,33 +183,8 @@ export interface MockPersonHome {
   entries: { id: string; enabled: boolean }[];
 }
 
-const PROBLEM_BASE = 'https://uniover.app/problems/';
-
 function base64url(input: string | Buffer): string {
   return Buffer.from(input).toString('base64url');
-}
-
-function json(route: Route, status: number, body: unknown, headers: Record<string, string> = {}) {
-  return route.fulfill({
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
-    body: JSON.stringify(body),
-  });
-}
-
-function problem(
-  route: Route,
-  status: number,
-  kind: string,
-  title: string,
-  extra: Record<string, unknown> = {},
-  headers: Record<string, string> = {},
-) {
-  return route.fulfill({
-    status,
-    headers: { 'content-type': 'application/problem+json', ...headers },
-    body: JSON.stringify({ type: PROBLEM_BASE + kind, title, status, ...extra }),
-  });
 }
 
 /** A assinatura do navegador (r||s) confere com a chave pública (SPKI em base64url)? */
