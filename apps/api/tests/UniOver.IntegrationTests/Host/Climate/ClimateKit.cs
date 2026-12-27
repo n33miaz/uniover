@@ -1,14 +1,41 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Training;
 
 namespace UniOver.IntegrationTests.Host.Climate;
+
+/// <summary>O relógio do teste, que avisa quando o módulo começa a espera depois de ligar um aparelho.</summary>
+internal sealed class ClimateClock : TimeProvider
+{
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);
+
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
+
+    public TaskCompletionSource WaitStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public override DateTimeOffset GetUtcNow() => _time.GetUtcNow();
+
+    public void Advance(TimeSpan delta) => _time.Advance(delta);
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = _time.CreateTimer(callback, state, dueTime, period);
+        if (dueTime == Wait)
+        {
+            WaitStarted.TrySetResult();
+        }
+
+        return timer;
+    }
+}
 
 /// <summary>
 /// O Host real com o módulo de Clima ligado e a nuvem do fabricante em memória. O namespace fica sob <c>Host</c> porque a
@@ -30,13 +57,21 @@ internal static class ClimateKit
         ["Modules:Climate:TokenKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
     };
 
-    public static Task<TrainingApp> StartAsync(PostgresFixture postgres, FakeMaker maker, Dictionary<string, string?>? settings = null) =>
+    public static Task<TrainingApp> StartAsync(PostgresFixture postgres, FakeMaker maker, Dictionary<string, string?>? settings = null, ClimateClock? clock = null) =>
         TrainingApp.StartAsync(postgres, new TrainingAppOptions
         {
             FakeClock = true,
             Extra = settings ?? Settings(),
-            ConfigureServices = services => services.Configure<HttpClientFactoryOptions>(
-                HttpClientName, http => http.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = maker)),
+            ConfigureServices = services =>
+            {
+                services.Configure<HttpClientFactoryOptions>(
+                    HttpClientName, http => http.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = maker));
+                if (clock is not null)
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(clock);
+                }
+            },
         });
 
     public static async Task<string> OwnerAsync(TrainingApp app) => (await app.LoginAsync()).AccessToken;
@@ -67,6 +102,17 @@ internal static class ClimateKit
 
     public static Task<HttpResponseMessage> ControlAsync(TrainingApp app, string bearer, string id, object change) =>
         app.SendAsync(HttpMethod.Post, $"{Base}/units/{id}/state", change, bearer);
+
+    /// <summary>Os comandos que o fabricante recebeu, na ordem, e nenhum outro.</summary>
+    public static void ShouldSend(FakeMaker maker, params string[] expected)
+    {
+        var sent = maker.Controls.Select(c => JsonNode.Parse(c.Body!)).ToList();
+        sent.Should().HaveCount(expected.Length);
+        foreach (var (actual, wanted) in sent.Zip(expected))
+        {
+            JsonNode.DeepEquals(actual, JsonNode.Parse(wanted)).Should().BeTrue($"{actual?.ToJsonString()} deveria ser {wanted}");
+        }
+    }
 
     public static async Task<JsonElement> OkAsync(Task<HttpResponseMessage> pending)
     {

@@ -1,109 +1,122 @@
+using System.Text.Json;
+
 namespace UniOver.Modules.Climate.Domain;
 
-/// <summary>O que o aparelho diz de si agora. Nulo é "o aparelho não diz".</summary>
-internal sealed record ClimateState(bool Power, string? Mode, decimal? Target, decimal? Current, string? Fan, int? OffInMinutes)
+/// <summary>Um valor simples do JSON: verdadeiro ou falso, texto, número ou nulo. O resto fica como veio, e nenhum controle o aceita.</summary>
+internal static class ClimateValue
 {
-    public static ClimateState Unknown { get; } = new(false, null, null, null, null, null);
+    public static object? Of(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.String => element.GetString(),
+        JsonValueKind.Number when element.TryGetDecimal(out var number) => number,
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        _ => element,
+    };
 }
 
-/// <summary>A faixa de temperatura que o aparelho aceita e a propriedade que a grava.</summary>
-internal sealed record TargetRange(string Property, decimal Min, decimal Max, decimal Step)
+/// <summary>O que o aparelho diz de si agora, pelo id de cada controle. O que falta é "o aparelho não diz".</summary>
+internal sealed record ClimateState(decimal? Current, IReadOnlyDictionary<string, object> Values)
+{
+    public static ClimateState Unknown { get; } = new(null, new Dictionary<string, object>(StringComparer.Ordinal));
+
+    public object? this[string id] => Values.GetValueOrDefault(id);
+
+    public string? Mode => this[ClimateCatalog.Mode] as string;
+}
+
+/// <summary>A faixa de valores que o aparelho aceita e a propriedade que a grava.</summary>
+internal sealed record ValueRange(string Property, decimal Min, decimal Max, decimal Step)
 {
     public bool Accepts(decimal value) => value >= Min && value <= Max && (value - Min) % Step == 0;
 }
 
-/// <summary>O temporizador de desligar: o recurso dele e os limites que o aparelho informa (nulo: não informa).</summary>
+/// <summary>Uma função que o aparelho tem, com o que o fabricante precisa para a mudar.</summary>
+internal abstract record ClimateAbility(string Id)
+{
+    /// <summary>Se o valor serve para esta função no modo dado.</summary>
+    public abstract bool Accepts(object? value, string? mode);
+}
+
+internal sealed record SwitchAbility(string Id, string Resource, string Property, object On, object Off) : ClimateAbility(Id)
+{
+    public override bool Accepts(object? value, string? mode) => value is bool;
+}
+
+/// <param name="Options">O id de cada opção e onde o fabricante a grava, na ordem em que o aparelho as informa.</param>
+internal sealed record ChoiceAbility(string Id, string Resource, IReadOnlyDictionary<string, MakerOption> Options) : ClimateAbility(Id)
+{
+    public override bool Accepts(object? value, string? mode) => value is string option && Options.ContainsKey(option);
+}
+
+internal sealed record MakerOption(string Property, string Value);
+
+/// <param name="Any">A faixa que vale em qualquer modo; sem ela, vale a do modo em <paramref name="ByMode"/>.</param>
+internal sealed record RangeAbility(string Id, string Resource, ValueRange? Any, IReadOnlyDictionary<string, ValueRange> ByMode) : ClimateAbility(Id)
+{
+    public ValueRange? For(string? mode) => Any ?? (mode is null ? null : ByMode.GetValueOrDefault(mode));
+
+    public override bool Accepts(object? value, string? mode) => value is decimal number && For(mode)?.Accepts(number) == true;
+}
+
+/// <param name="Suffix">O fim do nome das propriedades no fabricante: <c>Start</c> ou <c>Stop</c>.</param>
 /// <param name="Unset">O aparelho aceita apagar o temporizador por nome, em vez de zerar as horas.</param>
-internal sealed record OffTimer(string Resource, bool HasMinutes, decimal? MaxHours, bool Unset)
+internal sealed record TimerAbility(string Id, string Resource, string Suffix, bool HasMinutes, decimal? MaxHours, bool Unset) : ClimateAbility(Id)
 {
-    public bool Accepts(int minutes) => (HasMinutes || minutes % 60 == 0) && (MaxHours is not { } max || minutes <= max * 60);
+    public decimal Max => Math.Min(ClimateRules.MaxTimerMinutes, (MaxHours ?? 24) * 60);
+
+    /// <summary>Nulo apaga o temporizador.</summary>
+    public override bool Accepts(object? value, string? mode) =>
+        value is null || (value is decimal minutes && minutes >= 1 && minutes <= Max && minutes % (HasMinutes ? 1 : 60) == 0);
 }
 
-/// <summary>
-/// O que UM aparelho aceita, lido do perfil dele: os nomes do contrato apontam para os valores do fabricante, na ordem em que
-/// o aparelho os informa. Nunca uma lista fixa.
-/// </summary>
-/// <param name="Target">A temperatura que vale em qualquer modo; sem ela, vale a do modo em <paramref name="TargetByMode"/>.</param>
-internal sealed record ClimateProfile(
-    bool Power,
-    IReadOnlyDictionary<string, string> Modes,
-    IReadOnlyDictionary<string, string> Fans,
-    string FanProperty,
-    TargetRange? Target,
-    IReadOnlyDictionary<string, TargetRange> TargetByMode,
-    OffTimer? OffTimer)
+internal sealed record InfoAbility(string Id) : ClimateAbility(Id)
 {
-    public TargetRange? TargetFor(string? mode) => Target ?? (mode is null ? null : TargetByMode.GetValueOrDefault(mode));
+    public override bool Accepts(object? value, string? mode) => false;
 }
 
-/// <summary>Um comando já conferido contra o perfil do aparelho. O fabricante recebe um de cada vez.</summary>
-internal abstract record ClimateOrder
+/// <summary>O que UM aparelho tem, lido do perfil dele e na ordem do catálogo. Nunca uma lista fixa.</summary>
+internal sealed class ClimateProfile(IEnumerable<ClimateAbility> abilities)
 {
-    public sealed record Power(bool On) : ClimateOrder;
+    public IReadOnlyList<ClimateAbility> Abilities { get; } = [.. abilities.OrderBy(a => ClimateCatalog.PositionOf(a.Id))];
 
-    public sealed record Mode(string Value) : ClimateOrder;
+    public T? Find<T>(string id)
+        where T : ClimateAbility => Abilities.OfType<T>().FirstOrDefault(a => a.Id == id);
+}
 
-    public sealed record Target(TargetRange Range, decimal Value) : ClimateOrder;
+/// <summary>Uma mudança já conferida contra o perfil do aparelho. O fabricante recebe uma de cada vez.</summary>
+/// <param name="Mode">O modo em que o aparelho estará: é ele que decide a propriedade da temperatura.</param>
+internal sealed record ClimateOrder(ClimateAbility Ability, object? Value, string? Mode)
+{
+    public bool TurnsOn => Ability.Id == ClimateCatalog.Power && Value is true;
 
-    public sealed record Fan(string Value) : ClimateOrder;
-
-    /// <summary>Zero apaga o temporizador.</summary>
-    public sealed record OffIn(int Minutes) : ClimateOrder;
+    public bool TurnsOff => Ability.Id == ClimateCatalog.Power && Value is false;
 }
 
 /// <summary>Transforma um pedido em comandos, ou o recusa inteiro: nada é enviado pela metade por algo que o aparelho não tem.</summary>
 internal static class ClimateRules
 {
-    public const int MaxOffTimerMinutes = 24 * 60;
+    public const int MaxTimerMinutes = 24 * 60;
+
+    /// <summary>Por que o aparelho não aceita a função agora; nulo quando aceita.</summary>
+    public static string? Blocked(ClimateAbility ability, object? power, string? mode) => ability switch
+    {
+        InfoAbility or { Id: ClimateCatalog.Power or ClimateCatalog.OnTimer } => null,
+        _ when power is false => "Ligue o ar",
+        RangeAbility range when range.For(mode) is null => ClimateCatalog.OnlyIn(range.ByMode.Keys),
+        _ => null,
+    };
 
     /// <summary>Os comandos na ordem de envio (ligar primeiro, desligar por último); nulo quando o aparelho não aceita algum.</summary>
-    public static IReadOnlyList<ClimateOrder>? Plan(
-        ClimateProfile profile, ClimateState state, bool? power, string? mode, decimal? target, string? fan)
+    public static IReadOnlyList<ClimateOrder>? Plan(ClimateProfile profile, ClimateState state, IReadOnlyDictionary<string, object?> changes)
     {
-        var orders = new List<ClimateOrder>();
-        if (mode is not null)
-        {
-            if (!profile.Modes.ContainsKey(mode))
-            {
-                return null;
-            }
-
-            orders.Add(new ClimateOrder.Mode(mode));
-        }
-
-        if (target is { } degrees)
-        {
-            if (profile.TargetFor(mode ?? state.Mode) is not { } range || !range.Accepts(degrees))
-            {
-                return null;
-            }
-
-            orders.Add(new ClimateOrder.Target(range, degrees));
-        }
-
-        if (fan is not null)
-        {
-            if (!profile.Fans.ContainsKey(fan))
-            {
-                return null;
-            }
-
-            orders.Add(new ClimateOrder.Fan(fan));
-        }
-
-        if (power is { } on)
-        {
-            if (!profile.Power)
-            {
-                return null;
-            }
-
-            orders.Insert(on ? 0 : orders.Count, new ClimateOrder.Power(on));
-        }
-
-        return orders;
+        // Ligar e trocar de modo no mesmo pedido liberam o que dependia deles; desligar vai por último e não bloqueia nada.
+        var power = changes.GetValueOrDefault(ClimateCatalog.Power) is true ? true : state[ClimateCatalog.Power];
+        var mode = changes.GetValueOrDefault(ClimateCatalog.Mode) as string ?? state.Mode;
+        var asked = profile.Abilities.Where(a => changes.ContainsKey(a.Id)).ToList();
+        return asked.Count == changes.Count && asked.All(a => Blocked(a, power, mode) is null && a.Accepts(changes[a.Id], mode))
+            ? [.. asked.Select(a => new ClimateOrder(a, changes[a.Id], mode)).OrderBy(o => o.TurnsOff)]
+            : null;
     }
-
-    public static IReadOnlyList<ClimateOrder>? PlanOffTimer(ClimateProfile profile, int minutes) =>
-        profile.OffTimer?.Accepts(minutes) == true ? [new ClimateOrder.OffIn(minutes)] : null;
 }

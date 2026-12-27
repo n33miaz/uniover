@@ -1,7 +1,9 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.OpenApi;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Climate.Domain;
 using UniOver.Modules.Identity.Contracts;
@@ -19,7 +21,8 @@ internal static class ClimateEndpoints
             .RequireAuthorization(ClimateAccess.Policy)
             .Produces<ClimateUnitsResponse>();
         group.MapPost("/units/{id:guid}/state", ChangeAsync)
-            .WithCommandAnswers();
+            .WithCommandAnswers()
+            .AddOpenApiOperationTransformer(DescribeSetAsync);
         group.MapPut("/units/{id:guid}/off-timer", SetOffTimerAsync)
             .WithCommandAnswers();
         group.MapDelete("/units/{id:guid}/off-timer", ClearOffTimerAsync)
@@ -38,7 +41,7 @@ internal static class ClimateEndpoints
             .Produces(StatusCodes.Status204NoContent);
     }
 
-    private static void WithCommandAnswers(this RouteHandlerBuilder route) => route
+    private static RouteHandlerBuilder WithCommandAnswers(this RouteHandlerBuilder route) => route
         .RequireAuthorization(ClimateAccess.Policy)
         .RequireRateLimiting(RateLimitPolicies.Commands)
         .Produces<ClimateUnitResponse>()
@@ -49,6 +52,20 @@ internal static class ClimateEndpoints
         .ProducesProblem(StatusCodes.Status429TooManyRequests)
         .ProducesProblem(StatusCodes.Status502BadGateway);
 
+    /// <summary>O gerador não descreve um valor de tipo livre: sem isto o cliente gerado receberia um <c>set</c> sempre vazio.</summary>
+    private static Task DescribeSetAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        if (context.Document?.Components?.Schemas?[nameof(ClimateChangeRequest)].Properties?["set"] is OpenApiSchema set)
+        {
+            set.AdditionalProperties = new OpenApiSchema
+            {
+                Type = JsonSchemaType.Boolean | JsonSchemaType.String | JsonSchemaType.Number | JsonSchemaType.Null,
+            };
+        }
+
+        return Task.CompletedTask;
+    }
+
     private static async Task<IResult> ReadAsync(ICurrentUser current, ClimateService climate, CancellationToken cancellationToken) =>
         current.UserId is { } userId
             ? TypedResults.Ok(await climate.ReadAsync(userId, cancellationToken))
@@ -56,26 +73,28 @@ internal static class ClimateEndpoints
 
     private static async Task<IResult> ChangeAsync(
         Guid id, ClimateChangeRequest change, HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken) =>
-        change is { Power: null, Mode: null, Target: null, Fan: null }
-            ? ClimateProblems.Invalid("state", "Informe ao menos um campo para mudar.")
-            : await CommandAsync(
-                id, (profile, state) => ClimateRules.Plan(profile, state, change.Power, change.Mode, change.Target, change.Fan),
-                response, current, climate, cancellationToken);
+        change.Changes() switch
+        {
+            null => ClimateProblems.Invalid("set", "Mande cada função de um jeito só."),
+            { Count: 0 } => ClimateProblems.Invalid("state", "Informe ao menos um campo para mudar."),
+            var changes => await CommandAsync(id, changes, response, current, climate, cancellationToken),
+        };
 
     private static async Task<IResult> SetOffTimerAsync(
         Guid id, ClimateOffTimerRequest timer, HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken) =>
-        timer.Minutes is < 1 or > ClimateRules.MaxOffTimerMinutes
-            ? ClimateProblems.Invalid("minutes", $"Use de 1 a {ClimateRules.MaxOffTimerMinutes} minutos.")
-            : await CommandAsync(
-                id, (profile, _) => ClimateRules.PlanOffTimer(profile, timer.Minutes), response, current, climate, cancellationToken);
+        timer.Minutes is < 1 or > ClimateRules.MaxTimerMinutes
+            ? ClimateProblems.Invalid("minutes", $"Use de 1 a {ClimateRules.MaxTimerMinutes} minutos.")
+            : await CommandAsync(id, OffTimer(timer.Minutes), response, current, climate, cancellationToken);
 
     private static Task<IResult> ClearOffTimerAsync(
         Guid id, HttpResponse response, ICurrentUser current, ClimateService climate, CancellationToken cancellationToken) =>
-        CommandAsync(id, (profile, _) => ClimateRules.PlanOffTimer(profile, 0), response, current, climate, cancellationToken);
+        CommandAsync(id, OffTimer(null), response, current, climate, cancellationToken);
+
+    private static Dictionary<string, object?> OffTimer(decimal? minutes) => new() { [ClimateCatalog.OffTimer] = minutes };
 
     private static async Task<IResult> CommandAsync(
         Guid id,
-        Func<ClimateProfile, ClimateState, IReadOnlyList<ClimateOrder>?> plan,
+        IReadOnlyDictionary<string, object?> changes,
         HttpResponse response,
         ICurrentUser current,
         ClimateService climate,
@@ -86,7 +105,7 @@ internal static class ClimateEndpoints
             return ClimateProblems.Unauthenticated();
         }
 
-        var result = await climate.CommandAsync(userId, id, plan, cancellationToken);
+        var result = await climate.CommandAsync(userId, id, changes, cancellationToken);
         return result.Unit is { } unit ? TypedResults.Ok(unit) : ClimateProblems.Of(result, response);
     }
 

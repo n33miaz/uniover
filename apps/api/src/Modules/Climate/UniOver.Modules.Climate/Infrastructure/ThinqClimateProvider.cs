@@ -19,6 +19,7 @@ internal sealed partial class ThinqClimateProvider(
     /// <summary>O nome do cliente no <c>HttpClientFactory</c> (os testes trocam só o manipulador dele).</summary>
     public const string Name = "climate-maker";
 
+    private const string List = "devices";
     private const int MaxResponseBytes = 1024 * 1024;
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A nuvem do ar-condicionado recusou a chamada ({Status}, código {Code}).")]
@@ -37,7 +38,7 @@ internal sealed partial class ThinqClimateProvider(
 
     public async Task<ClimateFetch<IReadOnlyList<ListedUnit>>> ListAsync(ClimateAccount account, CancellationToken cancellationToken)
     {
-        var (status, response) = await CallAsync(account, HttpMethod.Get, "devices", null, cancellationToken);
+        var (status, response) = await CallAsync(account, HttpMethod.Get, List, null, cancellationToken);
         return new(status, status == ClimateStatus.Ok ? ThinqMapping.Units(response) : null);
     }
 
@@ -47,15 +48,16 @@ internal sealed partial class ThinqClimateProvider(
         return new(status, status == ClimateStatus.Ok ? ThinqMapping.Profile(response) : null);
     }
 
-    public async Task<ClimateFetch<ClimateState>> StateAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken)
+    public async Task<ClimateFetch<ClimateState>> StateAsync(
+        ClimateAccount account, string makerId, ClimateProfile profile, CancellationToken cancellationToken)
     {
         var (status, response) = await CallAsync(account, HttpMethod.Get, Device(makerId, "state"), null, cancellationToken);
-        return new(status, status == ClimateStatus.Ok ? ThinqMapping.State(response) : null);
+        return new(status, status == ClimateStatus.Ok ? ThinqMapping.State(response, profile) : null);
     }
 
     public async Task<ClimateStatus> SendAsync(
-        ClimateAccount account, string makerId, ClimateProfile profile, ClimateOrder order, CancellationToken cancellationToken) =>
-        (await CallAsync(account, HttpMethod.Post, Device(makerId, "control"), ThinqMapping.Payload(profile, order), cancellationToken)).Status;
+        ClimateAccount account, string makerId, ClimateOrder order, CancellationToken cancellationToken) =>
+        (await CallAsync(account, HttpMethod.Post, Device(makerId, "control"), ThinqMapping.Payload(order), cancellationToken)).Status;
 
     private static string Device(string makerId, string action) => $"devices/{Uri.EscapeDataString(makerId)}/{action}";
 
@@ -95,7 +97,7 @@ internal sealed partial class ThinqClimateProvider(
                 && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var found) && found.ValueKind == JsonValueKind.String
                     ? found.GetString()
                     : null;
-            var status = ThinqMapping.StatusOf(code);
+            var status = ThinqMapping.StatusOf(code, path == List);
 
             // Só o número do código chega ao log: o texto que veio de fora fica de fora.
             LogRefused(logger, status, int.TryParse(code, out var number) ? number : (int)response.StatusCode);

@@ -22,10 +22,17 @@ The official cloud is the only one that works away from home with every computer
 - The API makes the same few HTTPS calls as the SDK: list, profile, state and control. The address is fixed in the code by region.
 - What the screen may offer comes from the profile of each unit. When a unit has a temperature only for some modes, `min`, `max`
   and `step` are null in the others.
+- Each unit is described by one list, `controls`, with the rules of
+  [section 7 of the study](air-conditioner-features.md#7-the-contract-that-is-missing). The closed list of ids, places and words is
+  in `Domain/ClimateCatalog.cs`. `state` and `can` come from the same values, for the screen that reads only them.
+- A command takes the fixed fields, or `set` from the id of a control to its value. An id that the unit does not have, a value out of
+  the limits or a blocked control answers 422, and one function in both forms answers 400, before any call to the maker.
+- With the unit off, every control is blocked except the power and the timer that turns it on. The same request may turn it on.
 - Nothing runs in the background. The first read of a home with N units makes 1 + 2N calls and the next ones 1 + N; reads within
   5 seconds, or at the same time, share one. A command with one change makes 2 calls when the last read is that recent.
 - After "too many calls" the module waits 60 seconds and answers `busy` with the last known state. A maker that does not answer
-  shows as `busy` too, because the contract has no other word for it.
+  shows as `busy` too, because the contract has no other word for it. Code 1309 on the list of units is `refused`: the token has no
+  permission to list them.
 
 ## Turning it on
 
@@ -37,7 +44,8 @@ The module is **off**, and every route answers 404. It takes these settings, the
 | `Modules__Climate__ApiKey` | The value of the `x-api-key` header |
 | `Modules__Climate__TokenKey` | 32 random bytes in base64. Changing it makes every person connect again |
 
-`Modules__Climate__Provider=Simulated` gives three units in memory, to build the screen. Production refuses to start with it.
+`Modules__Climate__Provider=Simulated` gives six units in memory, to build the screen: among them one that only
+cools and has no swing, one that also heats, and one with four ways. Production refuses to start with it.
 
 ## Open points
 
@@ -48,9 +56,13 @@ The module is **off**, and every route answers 404. It takes these settings, the
 ## Not proven with a real unit
 
 - **The state right after a command.** The API reads the unit again at once. An older unit may still tell the previous state.
-- **Several changes in one request.** They go one by one, power first. The official Home Assistant integration waits 2 seconds
-  after turning a unit on; this module does not wait, so the maker may refuse the second change.
+- **Several changes in one request.** They go one by one, power first. After turning a unit on, the module waits
+  2 seconds before the next change, as the official Home Assistant integration does. The answer takes that much longer.
 - **Clearing the off timer.** When the profile accepts `UNSET` it is used; otherwise the hours and minutes go as zero.
+- **The automatic wind.** `NATURE` is taken as the automatic one. When the detailed list has neither `NATURE` nor `AUTO`, it goes
+  by `windStrength` and is read from there.
+- **What is left out of the controls.** `ENERGY_SAVING` as a mode, because nothing says which mode comes after it; `usedTime` of the
+  filter, which may be the time left; air purifying, which the maker does not tell back.
 - **Error codes.** 2207 and 2301 to 2305 mean "not accepted now". The SDK names 2208 to 2214 as failure, delay and
   synchronization, so they are answered as a failure of the maker.
 

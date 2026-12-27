@@ -230,6 +230,19 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_token_without_permission_to_list_the_units_is_refused()
+    {
+        var maker = new FakeMaker();
+        await using var app = await StartAsync(postgres, maker);
+        var owner = await OwnerAsync(app);
+        await ConnectedAsync(app, owner);
+        maker.Instead = _ => FakeMaker.Error("1309", HttpStatusCode.Forbidden);
+
+        (await UnitsAsync(app, owner)).GetProperty("connection").GetString().Should().Be("refused");
+        await ProblemAsync(ConnectAsync(app, owner), HttpStatusCode.UnprocessableEntity, "climate-token-refused");
+    }
+
+    [Fact]
     public async Task Disconnecting_erases_the_token_and_the_ids()
     {
         await using var app = await StartAsync(postgres, new FakeMaker());
@@ -250,12 +263,17 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
     public async Task A_command_sends_only_what_changed_and_answers_with_the_unit_read_again()
     {
         var maker = new FakeMaker();
-        await using var app = await StartAsync(postgres, maker);
+        var clock = new ClimateClock();
+        await using var app = await StartAsync(postgres, maker, clock: clock);
         var owner = await OwnerAsync(app);
         await ConnectedAsync(app, owner);
         var id = await IdOfAsync(app, owner, "Sala");
 
-        var unit = await OkAsync(ControlAsync(app, owner, id, new { power = true, mode = "heat", target = 22, fan = "high" }));
+        var pending = OkAsync(ControlAsync(app, owner, id, new { power = true, mode = "heat", target = 22, fan = "high" }));
+        await clock.WaitStarted.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        ShouldSend(maker, """{"operation":{"airConOperationMode":"POWER_ON"}}""");
+        clock.Advance(ClimateClock.Wait);
+        var unit = await pending;
 
         unit.GetProperty("id").GetString().Should().Be(id);
         unit.GetProperty("state").GetProperty("mode").GetString().Should().Be("heat");
@@ -341,10 +359,8 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
         maker.Controls.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData("1306")]
-    [InlineData("1309")]
-    public async Task After_too_many_calls_the_module_waits_with_the_last_known_state(string code)
+    [Fact]
+    public async Task After_too_many_calls_the_module_waits_with_the_last_known_state()
     {
         var maker = new FakeMaker();
         await using var app = await StartAsync(postgres, maker);
@@ -352,7 +368,7 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
         await ConnectedAsync(app, owner);
         var id = await IdOfAsync(app, owner, "Sala");
         var readAt = app.Time!.GetUtcNow();
-        maker.Instead = _ => FakeMaker.Error(code, HttpStatusCode.TooManyRequests);
+        maker.Instead = _ => FakeMaker.Error("1306", HttpStatusCode.TooManyRequests);
         app.Time.Advance(TimeSpan.FromSeconds(10));
 
         var busy = await UnitsAsync(app, owner);
@@ -458,7 +474,7 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task The_simulated_provider_has_three_units_with_different_abilities()
+    public async Task The_simulated_provider_has_units_with_different_abilities()
     {
         var maker = new FakeMaker();
         var settings = Settings();
@@ -469,9 +485,13 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
         await ConnectedAsync(app, owner);
 
         var units = (await UnitsAsync(app, owner)).GetProperty("units").EnumerateArray().ToList();
-        units.Should().HaveCount(3);
+        units.Should().HaveCount(6);
         units.Select(u => u.GetProperty("can").GetRawText()).Should().OnlyHaveUniqueItems();
-        var changed = await OkAsync(ControlAsync(app, owner, units[0].GetProperty("id").GetString()!, new { power = true, target = 20 }));
+        ControlIds(units[3]).Should().Equal("power", "mode", "target", "fan");
+        ControlIds(units[4]).Should().Equal("power", "mode", "target", "fan", "swingVertical", "offTimer");
+        ControlIds(units[5]).Should().Equal("power", "mode", "target", "fan", "swirl", "offTimer", "filterLeft", "fault");
+        var changed = await OkAsync(ControlAsync(app, owner, units[0].GetProperty("id").GetString()!, new { target = 20, set = new { offTimer = 45 } }));
+        changed.GetProperty("state").GetProperty("offInMinutes").GetInt32().Should().Be(45);
         changed.GetProperty("state").GetProperty("target").GetDecimal().Should().Be(20);
         maker.Calls.Should().BeEmpty();
     }
@@ -490,15 +510,8 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
         (await start.Should().ThrowAsync<Microsoft.Extensions.Options.OptionsValidationException>()).Which.Message.Should().Contain("Modules:Climate");
     }
 
-    private static void ShouldSend(FakeMaker maker, params string[] expected)
-    {
-        var sent = maker.Controls.Select(c => JsonNode.Parse(c.Body!)).ToList();
-        sent.Should().HaveCount(expected.Length);
-        foreach (var (actual, wanted) in sent.Zip(expected))
-        {
-            JsonNode.DeepEquals(actual, JsonNode.Parse(wanted)).Should().BeTrue($"{actual?.ToJsonString()} deveria ser {wanted}");
-        }
-    }
+    private static IEnumerable<string?> ControlIds(JsonElement unit) =>
+        unit.GetProperty("controls").EnumerateArray().Select(c => c.GetProperty("id").GetString());
 
     private static string WithoutTrace(string problem)
     {

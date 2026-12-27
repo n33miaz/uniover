@@ -4,25 +4,31 @@ using UniOver.Modules.Climate.Domain;
 namespace UniOver.Modules.Climate.Infrastructure;
 
 /// <summary>
-/// Três aparelhos de mentira com capacidades diferentes, por conexão e só em memória: serve para desenvolver a tela sem conta no
+/// Aparelhos de mentira com capacidades diferentes, por conexão e só em memória: serve para desenvolver a tela sem conta no
 /// fabricante. A configuração de produção o recusa na partida.
 /// </summary>
 internal sealed class SimulatedClimateProvider : IClimateProvider
 {
-    private static readonly Dictionary<string, TargetRange> NoTargets = [];
-
     private static readonly (ListedUnit Unit, ClimateProfile Profile, ClimateState State)[] Units =
     [
         (new("completo", "Sala"),
-            new(true, Same("cool", "heat", "dry", "fan", "auto"), Same("auto", "low", "medium", "high"), string.Empty,
-                new(string.Empty, 16, 30, 0.5m), NoTargets, new(string.Empty, true, null, false)),
-            new(true, "cool", 23, 25.5m, "auto", null)),
+            new([Switch("power"), Choice("mode", "cool", "heat", "dry", "fan", "auto"), Degrees(16, 30, 0.5m), Choice("fan", "auto", "low", "medium", "high"), OffTimer()]),
+            Now(25.5m, ("power", true), ("mode", "cool"), ("target", 23m), ("fan", "auto"))),
         (new("frio", "Quarto"),
-            new(true, Same("cool", "fan"), Same("low", "high"), string.Empty, new(string.Empty, 18, 30, 1), NoTargets, null),
-            new(false, "cool", 22, 27, "low", null)),
+            new([Switch("power"), Choice("mode", "cool", "fan"), Degrees(18, 30, 1), Choice("fan", "low", "high")]),
+            Now(27, ("power", false), ("mode", "cool"), ("target", 22m), ("fan", "low"))),
         (new("simples", "Escritório"),
-            new(true, Same("cool", "heat"), Same(), string.Empty, new(string.Empty, 17, 28, 1), NoTargets, new(string.Empty, false, 12, false)),
-            new(true, "heat", 21, null, null, 120)),
+            new([Switch("power"), Choice("mode", "cool", "heat"), Degrees(17, 28, 1), OffTimer(hasMinutes: false, maxHours: 12)]),
+            Now(null, ("power", true), ("mode", "heat"), ("target", 21m), ("offTimer", 120m))),
+        (new("so-frio", "Varanda"),
+            new([Switch("power"), Choice("mode", "cool", "dry", "fan"), Degrees(18, 30, 1, "cool"), Choice("fan", "auto", "breeze", "low", "medium", "high")]),
+            Now(25, ("power", true), ("mode", "cool"), ("target", 19m), ("fan", "auto"))),
+        (new("quente", "Suíte"),
+            new([Switch("power"), Choice("mode", "cool", "heat", "dry"), Degrees(16, 30, 0.5m, "cool", "heat"), Choice("fan", "low", "high"), Switch("swingVertical"), OffTimer()]),
+            Now(21.5m, ("power", true), ("mode", "dry"), ("fan", "low"), ("swingVertical", false), ("offTimer", 90m))),
+        (new("quatro-vias", "Loja"),
+            new([Switch("power"), Choice("mode", "cool", "dry"), Degrees(18, 30, 1), Choice("fan", "low", "high"), Switch("swirl"), OffTimer(), new InfoAbility("filterLeft"), new InfoAbility("fault")]),
+            Now(27, ("power", false), ("mode", "cool"), ("target", 23m), ("fan", "high"), ("swirl", false), ("filterLeft", 67m), ("fault", false))),
     ];
 
     private readonly ConcurrentDictionary<(string ClientId, string MakerId), ClimateState> _states = new();
@@ -35,27 +41,45 @@ internal sealed class SimulatedClimateProvider : IClimateProvider
     public Task<ClimateFetch<ClimateProfile>> ProfileAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken) =>
         Task.FromResult(new ClimateFetch<ClimateProfile>(ClimateStatus.Ok, Of(makerId).Profile));
 
-    public Task<ClimateFetch<ClimateState>> StateAsync(ClimateAccount account, string makerId, CancellationToken cancellationToken) =>
+    public Task<ClimateFetch<ClimateState>> StateAsync(
+        ClimateAccount account, string makerId, ClimateProfile profile, CancellationToken cancellationToken) =>
         Task.FromResult(new ClimateFetch<ClimateState>(ClimateStatus.Ok, _states.GetValueOrDefault((account.ClientId, makerId), Of(makerId).State)));
 
-    public Task<ClimateStatus> SendAsync(
-        ClimateAccount account, string makerId, ClimateProfile profile, ClimateOrder order, CancellationToken cancellationToken)
+    public Task<ClimateStatus> SendAsync(ClimateAccount account, string makerId, ClimateOrder order, CancellationToken cancellationToken)
     {
         _states.AddOrUpdate((account.ClientId, makerId), _ => Apply(Of(makerId).State, order), (_, state) => Apply(state, order));
         return Task.FromResult(ClimateStatus.Ok);
     }
 
-    private static ClimateState Apply(ClimateState state, ClimateOrder order) => order switch
+    private static ClimateState Apply(ClimateState state, ClimateOrder order)
     {
-        ClimateOrder.Power power => state with { Power = power.On, OffInMinutes = power.On ? state.OffInMinutes : null },
-        ClimateOrder.Mode mode => state with { Mode = mode.Value },
-        ClimateOrder.Target target => state with { Target = target.Value },
-        ClimateOrder.Fan fan => state with { Fan = fan.Value },
-        ClimateOrder.OffIn off => state with { OffInMinutes = off.Minutes == 0 ? null : off.Minutes },
-        _ => state,
-    };
+        var values = state.Values.ToDictionary(StringComparer.Ordinal);
+        values.Remove(order.TurnsOff ? ClimateCatalog.OffTimer : order.Ability.Id);
+        if (order.Value is { } value)
+        {
+            values[order.Ability.Id] = value;
+        }
+
+        return state with { Values = values };
+    }
 
     private static (ListedUnit Unit, ClimateProfile Profile, ClimateState State) Of(string makerId) => Units.Single(u => u.Unit.MakerId == makerId);
 
-    private static Dictionary<string, string> Same(params string[] names) => names.ToDictionary(n => n, StringComparer.Ordinal);
+    private static SwitchAbility Switch(string id) => new(id, string.Empty, string.Empty, true, false);
+
+    private static ChoiceAbility Choice(string id, params string[] options) =>
+        new(id, string.Empty, options.ToDictionary(o => o, o => new MakerOption(string.Empty, o), StringComparer.Ordinal));
+
+    /// <param name="modes">Os modos que têm temperatura; nenhum quer dizer todos.</param>
+    private static RangeAbility Degrees(decimal min, decimal max, decimal step, params string[] modes)
+    {
+        var range = new ValueRange(string.Empty, min, max, step);
+        return new(ClimateCatalog.Target, string.Empty, modes.Length == 0 ? range : null, modes.ToDictionary(m => m, _ => range, StringComparer.Ordinal));
+    }
+
+    private static TimerAbility OffTimer(bool hasMinutes = true, decimal? maxHours = null) =>
+        new(ClimateCatalog.OffTimer, string.Empty, string.Empty, hasMinutes, maxHours, false);
+
+    private static ClimateState Now(decimal? current, params (string Id, object Value)[] values) =>
+        new(current, values.ToDictionary(v => v.Id, v => v.Value, StringComparer.Ordinal));
 }

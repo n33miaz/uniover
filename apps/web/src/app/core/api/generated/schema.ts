@@ -21307,6 +21307,9 @@ export interface components {
       fan: null | string;
       mode: null | string;
       power: null | boolean;
+      set?: null | {
+        [key: string]: null | boolean | number | string;
+      };
       /** Format: double */
       target: null | number | string;
     };
@@ -21314,9 +21317,29 @@ export interface components {
       country?: null | string;
       token?: null | string;
     };
+    ClimateControlResponse: {
+      blocked?: null | string;
+      id: string;
+      kind: string;
+      label: string;
+      /** Format: double */
+      max?: null | number | string;
+      /** Format: double */
+      min?: null | number | string;
+      options?: null | components['schemas']['ClimateOptionResponse'][];
+      place: string;
+      /** Format: double */
+      step?: null | number | string;
+      unit?: null | string;
+      value: unknown;
+    };
     ClimateOffTimerRequest: {
       /** Format: int32 */
       minutes: number | string;
+    };
+    ClimateOptionResponse: {
+      id: string;
+      label: string;
     };
     ClimateStateResponse: {
       /** Format: double */
@@ -21333,6 +21356,7 @@ export interface components {
     };
     ClimateUnitResponse: {
       can: components['schemas']['ClimateAbilitiesResponse'];
+      controls: components['schemas']['ClimateControlResponse'][];
       id: string;
       name: string;
       online: boolean;

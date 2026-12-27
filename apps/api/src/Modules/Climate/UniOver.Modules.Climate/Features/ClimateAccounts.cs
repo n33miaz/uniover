@@ -11,8 +11,9 @@ internal sealed record KnownUnit(
         Id.ToString(),
         Name,
         Online,
-        new(State.Power, State.Mode, State.Target, State.Current, State.Fan, State.OffInMinutes, ReadAt),
-        ClimateAbilitiesResponse.From(Profile, State.Mode));
+        ClimateStateResponse.From(State, ReadAt),
+        ClimateAbilitiesResponse.From(Profile, State.Mode),
+        [.. (Profile?.Abilities ?? []).Select(ability => ClimateControlResponse.From(ability, State))]);
 }
 
 /// <summary>
