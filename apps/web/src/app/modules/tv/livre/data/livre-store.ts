@@ -38,6 +38,13 @@ import {
   StaleRequest,
 } from './livre-store-types';
 import { LivreSupportRetry } from './livre-support-retry';
+import {
+  dropPhotoWallpaper,
+  withWallpaperColor,
+  withWallpaperColors,
+  withWallpaperDim,
+  withWallpaperType,
+} from './livre-wallpaper';
 
 export type { LivreAction, LivreBlock, LivreNotice } from './livre-store-types';
 
@@ -424,7 +431,7 @@ export class TvLivreStore {
       const url = await this.live(epoch, toDataUrl(fit.blob));
       this._photoUrl.set(url);
       this._view.update((view) => (view ? { ...view, hasPhoto: true } : view));
-      this.edit((draft) => ({ ...draft, wallpaper: { ...draft.wallpaper, type: 'photo' } }));
+      this.edit((draft) => withWallpaperType(draft, 'photo'));
       return $localize`:@@tv-livre.photo.saved:Foto salva.`;
     });
   }
@@ -434,43 +441,28 @@ export class TvLivreStore {
       await this.live(epoch, this.api.deletePhoto());
       this._photoUrl.set(null);
       this._view.update((view) => (view ? { ...view, hasPhoto: false } : view));
-      // Sem foto, o fundo volta ao degradê (o launcher faria o mesmo, e a API não aplica foto que não existe).
-      this.edit((draft) =>
-        draft.wallpaper.type === 'photo'
-          ? { ...draft, wallpaper: { ...draft.wallpaper, type: 'gradient' } }
-          : draft,
-      );
+      this.edit(dropPhotoWallpaper);
       return $localize`:@@tv-livre.photo.removed:Foto removida.`;
     });
   }
 
   setWallpaperType(type: 'gradient' | 'photo'): void {
-    this.edit((draft) => ({ ...draft, wallpaper: { ...draft.wallpaper, type } }));
+    this.edit((draft) => withWallpaperType(draft, type));
   }
 
   /** Troca uma das duas cores do degradê; um valor que não é `#rrggbb` é ignorado. */
   setColor(index: 0 | 1, value: string): void {
     const color = normalizeColor(value);
     if (color === null) return;
-    this.edit((draft) => {
-      const colors = [
-        draft.wallpaper.colors[0],
-        draft.wallpaper.colors[1] ?? draft.wallpaper.colors[0],
-      ];
-      colors[index] = color;
-      return { ...draft, wallpaper: { ...draft.wallpaper, type: 'gradient', colors } };
-    });
+    this.edit((draft) => withWallpaperColor(draft, index, color));
   }
 
   setColors(first: string, second: string): void {
-    this.edit((draft) => ({
-      ...draft,
-      wallpaper: { ...draft.wallpaper, type: 'gradient', colors: [first, second] },
-    }));
+    this.edit((draft) => withWallpaperColors(draft, first, second));
   }
 
   setDim(dim: number): void {
-    this.edit((draft) => ({ ...draft, wallpaper: { ...draft.wallpaper, dim } }));
+    this.edit((draft) => withWallpaperDim(draft, dim));
   }
 
   setAppChosen(name: string, chosen: boolean): void {
