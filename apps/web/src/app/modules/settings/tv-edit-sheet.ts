@@ -24,21 +24,12 @@ import {
 } from '../../shared/ui/dialog-motion';
 import { Router } from '@angular/router';
 import { cleanupKindText, cleanupOutcomeText } from '../../shared/tv-cleanup-text';
-import { FOCUS_APP_NAMES } from './focus-app-names';
 import { SettingsGlyph } from './settings-glyph';
 import { Step, errorText } from './tv-edit-sheet-errors';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { TvPermissionSheet } from '../../core/tv-permission/tv-permission-sheet';
+import { SystemApi, TvAppOption, TvCleanupReportItem, TvComputer, TvItem } from './system-api';
 import {
-  SystemApi,
-  TvAppOption,
-  TvCleanupReportItem,
-  TvComputer,
-  TvFocusCatalog,
-  TvItem,
-} from './system-api';
-import {
-  CatalogRow,
   FOCUS_CATALOG_CAPABILITY,
   FOCUS_CLOSES_CAPABILITY,
   LEGACY_DEFAULT_TV_NAME,
@@ -48,6 +39,7 @@ import {
   editableNickname,
   sameSet,
 } from './tv-edit-sheet-model';
+import { TvEditSheetFocusCatalog } from './tv-edit-sheet-focus-catalog';
 import { isOwnTv } from './tv-ownership';
 
 /**
@@ -118,24 +110,6 @@ export class TvEditSheet implements OnInit {
   protected readonly supportsFocusCatalog = computed(
     () => this.tv()?.capabilities.includes(FOCUS_CATALOG_CAPABILITY) === true,
   );
-  /** O catálogo como está no servidor (`null` até chegar, ou se não deu para ler: aí a lista não aparece). */
-  private readonly savedCatalog = signal<TvFocusCatalog | null>(null);
-  /** O que o administrador marcou agora, antes de salvar. */
-  protected readonly catalog = signal<readonly string[]>([]);
-  /** Os apps do catálogo primeiro, depois os outros instalados: cada um com um interruptor. */
-  protected readonly catalogRows = computed<readonly CatalogRow[]>(() => {
-    if (this.savedCatalog() === null) return [];
-    const chosen = new Set(this.catalog());
-    const labels = new Map(this.apps().map((app) => [app.package, app.label]));
-    const rows = [...new Set([...chosen, ...labels.keys()])].map((name) => ({
-      package: name,
-      label: labels.get(name) ?? FOCUS_APP_NAMES[name] ?? name,
-      on: chosen.has(name),
-    }));
-    return rows.sort(
-      (a, b) => Number(b.on) - Number(a.on) || a.label.localeCompare(b.label, 'pt-BR'),
-    );
-  });
   protected readonly shortAnimations = linkedSignal(
     () => this.tv()?.shortAnimationsEnabled ?? false,
   );
@@ -143,6 +117,8 @@ export class TvEditSheet implements OnInit {
     () => this.tv()?.restrictedBackgroundPackages ?? [],
   );
   protected readonly apps = signal<readonly TvAppOption[]>([]);
+  private readonly focusCatalog = new TvEditSheetFocusCatalog(this.api, this.apps);
+  protected readonly catalogRows = this.focusCatalog.rows;
   /** A lista de apps tem três estados distintos: chegando, com erro (com nova tentativa) e pronta (talvez vazia). */
   protected readonly appsState = signal<'loading' | 'error' | 'ready'>('loading');
 
@@ -243,15 +219,9 @@ export class TvEditSheet implements OnInit {
         this.shortAnimations() !== (this.current()?.shortAnimationsEnabled ?? false) ||
         !sameSet(this.restrictedPackages(), this.current()?.restrictedBackgroundPackages ?? [])),
   );
-  private readonly catalogChanged = computed(() => {
-    const saved = this.savedCatalog();
-    return (
-      !this.creating() &&
-      this.supportsFocusCatalog() &&
-      saved !== null &&
-      !sameSet(this.catalog(), saved.packages)
-    );
-  });
+  private readonly catalogChanged = computed(
+    () => !this.creating() && this.supportsFocusCatalog() && this.focusCatalog.changed(),
+  );
   protected readonly canSave = computed(() => {
     if (this.busy() || this.leaving() || this.confirmingRemove()) return false;
     const name = this.name().trim();
@@ -288,7 +258,7 @@ export class TvEditSheet implements OnInit {
     }
     void this.loadReports();
     void this.loadApps();
-    void this.loadFocusCatalog();
+    void this.focusCatalog.load(this.current());
     if (this.creating()) void this.searchNearby();
   }
 
@@ -413,20 +383,15 @@ export class TvEditSheet implements OnInit {
   }
 
   protected isInCatalog(packageName: string): boolean {
-    return this.catalog().includes(packageName);
+    return this.focusCatalog.chosen().includes(packageName);
   }
 
   protected toggleCatalog(packageName: string, event: Event): void {
-    const on = (event.target as HTMLInputElement).checked;
-    this.catalog.update((items) =>
-      on ? [...new Set([...items, packageName])] : items.filter((item) => item !== packageName),
-    );
+    this.focusCatalog.toggle(packageName, (event.target as HTMLInputElement).checked);
   }
 
-  /** "Voltar ao Padrão" do catálogo: a lista de fábrica do agente (a API a entrega junto do catálogo). */
   protected restoreFocusCatalog(): void {
-    const saved = this.savedCatalog();
-    if (saved) this.catalog.set(saved.defaults);
+    this.focusCatalog.restore();
   }
 
   protected restoreLightSettings(): void {
@@ -523,7 +488,7 @@ export class TvEditSheet implements OnInit {
                 restrictedBackgroundPackages: this.restrictedPackages(),
               }
             : {}),
-          ...(this.catalogChanged() ? { focusPackages: this.catalog() } : {}),
+          ...(this.catalogChanged() ? { focusPackages: this.focusCatalog.chosen() } : {}),
         });
         this.dirty = true;
         this.current.set(tv);
@@ -578,19 +543,6 @@ export class TvEditSheet implements OnInit {
       this.reports.set(await this.api.tvCleanupReports(tv.id));
     } catch {
       this.reportsFailed.set(true);
-    }
-  }
-
-  /** O catálogo só se lê onde ele existe: numa Android TV que já existe (Samsung e Roku não têm o Modo Foco). */
-  private async loadFocusCatalog(): Promise<void> {
-    const tv = this.current();
-    if (!tv || tv.kind === 'samsung' || tv.kind === 'roku') return;
-    try {
-      const saved = await this.api.tvFocusCatalog(tv.id);
-      this.savedCatalog.set(saved);
-      this.catalog.set(saved.packages);
-    } catch {
-      // Sem o catálogo a lista não aparece; o resto da folha segue como sempre.
     }
   }
 
