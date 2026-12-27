@@ -50,6 +50,21 @@ public class SamsungAppsTest {
     }
 
     @Test
+    public void skipsAnAppWithANullName() throws Exception {
+        assertEquals(List.of(), SamsungApps.listed(event(new JSONObject("{\"appId\":\"nullName\",\"name\":null}"))));
+    }
+
+    @Test
+    public void skipsAnAppWithANullId() throws Exception {
+        assertEquals(List.of(), SamsungApps.listed(event(new JSONObject("{\"appId\":null,\"name\":\"Null id\"}"))));
+    }
+
+    @Test
+    public void anAnswerWithANullNameMeansNotInstalled() {
+        assertNull(SamsungApps.installed("111299001912", "{\"name\":null}"));
+    }
+
+    @Test
     public void acceptsIdsThatAreSafeInAPath() throws Exception {
         for (String id : new String[] { "a", "7", "org.tizen.browser", "a_b-c.d", "a".repeat(128) }) {
             assertEquals(id, List.of(new TvApp(id, "App")), SamsungApps.listed(event(app(id, "App"))));
