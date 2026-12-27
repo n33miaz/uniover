@@ -17,25 +17,10 @@ import {
   ASSESSMENT_DOCUMENTS_MAX_BYTES,
   PhysicalAssessmentRepository,
 } from '../../data/physical-assessments/physical-assessment-repository';
-import { KIND_LABELS, measureLabel, measureType } from './assessment-format';
+import { assessmentFrom, emptyFormDraft, formDraftFrom } from './assessment-editor-draft';
+import { KIND_LABELS, measureLabel } from './assessment-format';
 import { TrainingGlyph } from '../../shell/training-glyph';
 import { AssessmentFormSkeleton } from './assessment-skeletons';
-
-interface AssessmentFormDraft {
-  assessedOn: string;
-  origin: string;
-  professional: string;
-  reportedAgeYears: string;
-  statedGoal: string;
-  activityStatus: string;
-  plannedFrequencyPerWeek: string;
-  notes: string;
-}
-
-function todayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
 
 @Component({
   selector: 'app-physical-assessment-editor-page',
@@ -354,16 +339,7 @@ export class PhysicalAssessmentEditorPage {
     this.edits();
     return this.saving() || !this.dirty() || !this.draft.assessedOn;
   });
-  protected readonly draft: AssessmentFormDraft = {
-    assessedOn: todayKey(),
-    origin: '',
-    professional: '',
-    reportedAgeYears: '',
-    statedGoal: '',
-    activityStatus: '',
-    plannedFrequencyPerWeek: '',
-    notes: '',
-  };
+  protected readonly draft = emptyFormDraft();
   protected readonly editTitle = $localize`:@@training.assessments.edit-title:Editar Avaliação`;
   protected readonly newTitle = $localize`:@@training.assessments.new-title:Nova Avaliação`;
   protected readonly unitLabel = $localize`:@@training.assessments.unit:Unidade`;
@@ -525,23 +501,8 @@ export class PhysicalAssessmentEditorPage {
     }
     // O que está sendo salvo: é com isto que o editor passa a se comparar, e mexer durante o salvamento continua contando.
     const saved = this.snapshot();
-    const measurements = this.measures()
-      .filter((row) => row.type.trim() && String(row.reportedValue).trim())
-      .map((row) => ({ ...row, type: measureType(row.type), unit: row.unit.trim() }));
     const row = await this.repository.save(
-      {
-        assessedOn: this.draft.assessedOn,
-        origin: this.draft.origin.trim() || null,
-        professional: this.draft.professional.trim() || null,
-        reportedAgeYears: this.draft.reportedAgeYears ? Number(this.draft.reportedAgeYears) : null,
-        statedGoal: this.draft.statedGoal.trim() || null,
-        activityStatus: this.draft.activityStatus.trim() || null,
-        plannedFrequencyPerWeek: this.draft.plannedFrequencyPerWeek
-          ? Number(this.draft.plannedFrequencyPerWeek)
-          : null,
-        notes: this.draft.notes.trim() || null,
-        measurements,
-      },
+      assessmentFrom(this.draft, this.measures()),
       this.persistedId,
     );
     this.persistedId = row.id;
@@ -564,17 +525,7 @@ export class PhysicalAssessmentEditorPage {
       this.status.set($localize`:@@training.assessments.not-found:Avaliação Não Encontrada.`);
       return;
     }
-    Object.assign(this.draft, {
-      assessedOn: row.assessedOn,
-      origin: row.origin ?? '',
-      professional: row.professional ?? '',
-      reportedAgeYears: row.reportedAgeYears == null ? '' : String(row.reportedAgeYears),
-      statedGoal: row.statedGoal ?? '',
-      activityStatus: row.activityStatus ?? '',
-      plannedFrequencyPerWeek:
-        row.plannedFrequencyPerWeek == null ? '' : String(row.plannedFrequencyPerWeek),
-      notes: row.notes ?? '',
-    });
+    Object.assign(this.draft, formDraftFrom(row));
     // The field shows the name of the measure; the code goes back in when it is saved.
     this.measures.set(
       (row.measurements ?? []).map((item) => ({ ...item, type: measureLabel(item.type) })),
