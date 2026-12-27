@@ -90,17 +90,21 @@ class SharedSearch:
 
 
 def opaque_id(tv: DiscoveredTv) -> str:
-    basis = f"{tv.kind}:{tv.id_hint or tv.host}"
+    # `address:` comes before the kind, so an identifier with the text of an address is another id.
+    basis = f"{tv.kind}:{tv.id_hint}" if tv.id_hint else f"address:{tv.kind}:{tv.host}"
     return hashlib.sha256(f"uniover-nearby:{basis}".encode()).hexdigest()[:_ID_LENGTH]
 
 
 def ambiguous_ids(tvs: Iterable[DiscoveredTv]) -> frozenset[str]:
-    """The opaque ids of the TVs with an identifier or MAC that more than one address answers with.
+    """The opaque ids of the TVs whose id, identifier or MAC more than one address answers with.
 
     The kind does not matter; one address answering as two kinds is a single TV.
     """
-    answers = [(tv, {normalize_id(known) for known in tv.ids}) for tv in tvs]
-    hosts: defaultdict[str, set[str]] = defaultdict(set)
+    answers = [
+        (tv, {("opaque", opaque_id(tv)), *(("known", normalize_id(known)) for known in tv.ids)})
+        for tv in tvs
+    ]
+    hosts: defaultdict[tuple[str, str], set[str]] = defaultdict(set)
     for tv, ids in answers:
         for known in ids:
             hosts[known].add(tv.host)

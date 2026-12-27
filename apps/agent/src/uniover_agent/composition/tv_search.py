@@ -96,10 +96,11 @@ def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> Disc
     """
     for record in known:
         ids = tv_ids(record)
-        found = (tv for tv in tvs if (record.get("tv_kind") or tv.kind) == tv.kind)
-        match = next((tv for tv in found if ids & {normalize_id(i) for i in tv.ids}), None)
-        if match is not None:
-            return None if opaque_id(match) in ambiguous_ids(tvs) else match
+        found = [tv for tv in tvs if (record.get("tv_kind") or tv.kind) == tv.kind]
+        matches = [tv for tv in found if ids & {normalize_id(i) for i in tv.ids}]
+        if matches:
+            alone = len({tv.host for tv in matches}) == 1
+            return matches[0] if alone and opaque_id(matches[0]) not in ambiguous_ids(tvs) else None
     return None
 
 
