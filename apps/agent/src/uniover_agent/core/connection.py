@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from uniover_agent.core import connection_hello
 from uniover_agent.core.connection_outage import OutageLog
 from uniover_agent.core.diagnostics import DiagnosticsRecorder, describe_exception
 from uniover_agent.core.envelopes import EnvelopeFactory
@@ -36,10 +37,8 @@ from uniover_agent.ports import (
     TransportError,
 )
 
-# A capacidade que leva os ajustes do mouse no `hello` (ver `pc.mouse.v1` no contrato).
-_PC_MOUSE_CAPABILITY: Final = "pc.mouse.v1"
-# O maior `uptimeSeconds` que o contrato do `hello` aceita (10 anos): fora disso o campo não vai.
-UPTIME_SECONDS_MAX: Final = 315_360_000
+# Definido com o anúncio; segue público aqui.
+UPTIME_SECONDS_MAX: Final = connection_hello.UPTIME_SECONDS_MAX
 _log = logging.getLogger(__name__)
 
 REVOKED_MESSAGE: Final = "token revogado ou inválido; rode `uniover-agent pair`"
@@ -146,7 +145,7 @@ class Backoff:
 class ConnectionSupervisor:
     """Mantém o canal aberto: conecta, anuncia (`agent.hello.v1`), processa e reconecta."""
 
-    def __init__(  # noqa: PLR0913, PLR0915 - dependências injetadas, todas necessárias
+    def __init__(  # noqa: PLR0913 - dependências injetadas, todas necessárias
         self,
         transport: Transport,
         process_message: Callable[[str | bytes], Awaitable[None]],
@@ -204,10 +203,6 @@ class ConnectionSupervisor:
         self._process = process_message
         self._envelopes = envelopes
         self._clock = clock
-        self._agent_version = agent_version
-        # Pode ser uma função: o `hello` (repetido a cada 5 minutos) passa a declarar uma capacidade
-        # nova assim que a API disser que a aceita, sem reiniciar o agente.
-        self._capabilities = capabilities
         self._policy = policy or BackoffPolicy()
         self._random = random
         self._backoff = Backoff(self._policy, random)
@@ -221,19 +216,17 @@ class ConnectionSupervisor:
         # Fica fora de `clock.sleep` porque o relógio falso avança na hora e inundaria o canal.
         self._keepalive_sleep = keepalive_sleep
         self._rehello_interval = rehello_interval
-        # Opcionais do `hello` (sistema do PC; tipo e endereço da TV): só aparecem na tela do dono.
-        self._os_description = os_description
-        self._tv = tv
-        # Os ajustes do mouse do Windows (lidos a cada `hello`, só com a capacidade declarada).
-        self._pc_mouse = pc_mouse
-        # Há quanto tempo o PC está ligado, lido a cada `hello` (`None`: o campo não vai, como numa
-        # API que não o aceita). A API transforma em "ligado desde" com o relógio dela.
-        self._uptime_seconds = uptime_seconds
-        # O MAC que outro aparelho da rede mira para acordar este PC, lido a cada `hello` (a placa
-        # em uso muda). `None`: o campo não vai.
-        self._wake_mac = wake_mac
-        # Lido a cada `hello`: o estado da auto-atualização muda com o tempo.
-        self._update_status = update_status
+        self._announcement = connection_hello.HelloBuilder(
+            envelopes,
+            agent_version=agent_version,
+            capabilities=capabilities,
+            os_description=os_description,
+            tv=tv,
+            pc_mouse=pc_mouse,
+            uptime_seconds=uptime_seconds,
+            wake_mac=wake_mac,
+            update_status=update_status,
+        )
         # Falhas de conexão antes do primeiro `hello` deste processo: a API ainda não ouviu o agente
         # e o laço abaixo as engole. Quem recebe (exceção, se foi inesperada, quantas já houve) pode
         # deixar um rastro para o dono. Nunca é chamado depois do primeiro `hello`.
@@ -399,93 +392,15 @@ class ConnectionSupervisor:
             except TimeoutError:
                 raise TransportError("o reenvio do hello passou do prazo") from None
 
-    def _declared(self) -> tuple[str, ...]:
-        source = self._capabilities
-        return tuple(source() if callable(source) else source)
-
-    def _mouse_for(self, declared: Sequence[str]) -> dict[str, Any] | None:
-        """`pcMouse` só vai com `pc.mouse.v1` declarada (uma API que não a lista recusaria o campo);
-        uma leitura que falha só deixa o `hello` sem ele."""
-        if self._pc_mouse is None or _PC_MOUSE_CAPABILITY not in declared:
-            return None
-        try:
-            return self._pc_mouse()
-        except Exception:
-            _log.exception("não consegui ler os ajustes do mouse")
-            return None
-
-    def _uptime_for_hello(self) -> int | None:
-        """O tempo ligado, se lido e dentro do contrato; uma leitura que falha ou foge da faixa só
-        deixa o `hello` sem ele (o agente nunca deixa de conectar por isso)."""
-        if self._uptime_seconds is None:
-            return None
-        try:
-            seconds = self._uptime_seconds()
-        except Exception:
-            _log.exception("não consegui ler há quanto tempo o PC está ligado")
-            return None
-        if seconds is None or isinstance(seconds, bool) or not isinstance(seconds, int):
-            return None
-        if not 0 <= seconds <= UPTIME_SECONDS_MAX:
-            _log.warning("tempo ligado fora do contrato (%s s); o hello segue sem ele", seconds)
-            return None
-        return seconds
-
-    def _wake_mac_for_hello(self) -> str | None:
-        """O MAC de acordar este PC; uma leitura que falha só deixa o `hello` sem ele."""
-        if self._wake_mac is None:
-            return None
-        try:
-            return self._wake_mac()
-        except Exception:
-            _log.exception("não consegui ler o MAC para acordar este PC")
-            return None
-
     def _hello(
         self, instance_id: str | None = None, swap_from: str | None = None
     ) -> dict[str, Any]:
         """Com `swap_from`, o anúncio da candidata de uma troca de conexão."""
-        declared = self._declared()
-        pc_mouse = self._mouse_for(declared)
-        uptime_seconds = self._uptime_for_hello()
-        wake_mac = self._wake_mac_for_hello()
-        update: dict[str, Any] | None = None
-        if self._update_status is not None:
-            try:
-                update = self._update_status()
-            except Exception:
-                _log.exception("não consegui ler o estado da atualização")
-        try:
-            return self._envelopes.hello(
-                self._agent_version,
-                declared,
-                os_description=self._os_description,
-                tv=self._tv,
-                update=update,
-                instance_id=instance_id or self._hello_instance_id(),
-                handover=self._handover_pending or swap_from is not None,
-                swap_from=swap_from,
-                pc_mouse=pc_mouse,
-                uptime_seconds=uptime_seconds,
-                wake_mac=wake_mac,
-            )
-        except ValueError:
-            if update is None:
-                raise
-            # Sem o estado da atualização o agente ainda conecta, nunca fica fora do ar por ele.
-            _log.warning("estado da atualização fora do contrato; o hello segue sem ele")
-            return self._envelopes.hello(
-                self._agent_version,
-                declared,
-                os_description=self._os_description,
-                tv=self._tv,
-                instance_id=instance_id or self._hello_instance_id(),
-                handover=self._handover_pending or swap_from is not None,
-                swap_from=swap_from,
-                pc_mouse=pc_mouse,
-                uptime_seconds=uptime_seconds,
-                wake_mac=wake_mac,
-            )
+        return self._announcement.build(
+            instance_id=instance_id or self._hello_instance_id(),
+            handover=self._handover_pending or swap_from is not None,
+            swap_from=swap_from,
+        )
 
     def _hello_instance_id(self) -> str | None:
         """O identificador da execução só viaja enquanto ela é candidata (o `hello` de passagem)."""
