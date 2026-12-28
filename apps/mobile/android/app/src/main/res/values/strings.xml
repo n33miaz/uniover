@@ -16,6 +16,8 @@
     <string name="tv_access_wrong">Código incorreto. Confira na tela do PC.</string>
     <string name="tv_access_cancel">Cancelar</string>
     <string name="tv_access_confirm">Confirmar</string>
+    <string name="vacuum_key_title">Usar este robô pelo PC</string>
+    <string name="vacuum_key_code">Digite o código que aparece na tela do seu PC.</string>
     <!-- Where the key that TVs know this phone by is kept: keystore, or wrapped (a software key, encrypted). -->
     <string name="tv_key_mode" translatable="false">keystore</string>
     <string name="asset_statements" translatable="false">[{\"include\": \"https://uniover.onrender.com/.well-known/assetlinks.json\"}]</string>

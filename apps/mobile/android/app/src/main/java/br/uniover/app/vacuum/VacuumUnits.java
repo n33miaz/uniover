@@ -1,5 +1,7 @@
 package br.uniover.app.vacuum;
 
+import br.uniover.app.seal.CodeWindow;
+import br.uniover.app.seal.KeySeal;
 import br.uniover.app.tv.core.Futures;
 import br.uniover.app.tv.core.HomeUnits;
 import br.uniover.app.tv.core.NetworkAccess;
@@ -56,6 +58,21 @@ final class VacuumUnits extends HomeUnits {
 
     CompletableFuture<List<Control>> command(String id, String control, Object value) {
         return reach(id, robot -> family.command(robot, control, value));
+    }
+
+    /**
+     * The key of a robot sealed to one PC, after {@code window} heard its code. The robot is looked for again then: it may have
+     * been forgotten, and nothing keeps its key while the window is open. No {@code seal} is busy, so a second one is not refused.
+     */
+    CompletableFuture<String> giveKey(String id, KeySeal seal, CodeWindow.Request window) {
+        return alone(seal, () -> {
+            shown();
+            if (!family.knows(unit(id))) {
+                throw new TvError(VacuumCodes.NOT_KNOWN);
+            }
+            window.ask(seal);
+            return seal.seal(family.forPc(unit(id)));
+        });
     }
 
     /**
