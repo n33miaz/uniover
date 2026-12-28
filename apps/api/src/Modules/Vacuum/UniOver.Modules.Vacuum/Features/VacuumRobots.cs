@@ -1,0 +1,105 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Vacuum.Audit;
+using UniOver.Modules.Vacuum.Domain;
+using UniOver.Modules.Vacuum.Persistence;
+using UniOver.SharedKernel;
+
+namespace UniOver.Modules.Vacuum.Features;
+
+/// <summary>The robots of an account. The account always comes from the session, and a robot is only looked for among its own.</summary>
+internal sealed class VacuumRobots(VacuumDbContext db, TimeProvider time)
+{
+    public Task<List<VacuumRobot>> ListAsync(Guid ownerId, CancellationToken cancellationToken) =>
+        db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(cancellationToken);
+
+    /// <summary>The robot with this hash: the one the account already has, as it is, or a new one.</summary>
+    public async Task<VacuumRobot> AddAsync(Guid ownerId, string name, string hash, CancellationToken cancellationToken)
+    {
+        var known = db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId && r.Hash == hash);
+        if (await known.SingleOrDefaultAsync(cancellationToken) is { } robot)
+        {
+            return robot;
+        }
+
+        robot = new VacuumRobot { Id = IdGenerator.NewId(), OwnerId = ownerId, Name = name, Hash = hash, CreatedAt = time.GetUtcNow() };
+        db.Robots.Add(robot);
+        Record(VacuumAuditActions.RobotAdd, robot);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return robot;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Another request of the account added it between the read and the write.
+            return await known.SingleAsync(cancellationToken);
+        }
+    }
+
+    /// <returns>False when the account has no such robot.</returns>
+    public Task<bool> RenameAsync(Guid ownerId, Guid id, string name, CancellationToken cancellationToken) =>
+        ChangeAsync(ownerId, id, robot =>
+        {
+            if (robot.Name != name)
+            {
+                robot.Name = name;
+                Record(VacuumAuditActions.RobotRename, robot);
+            }
+        }, cancellationToken);
+
+    /// <returns>False when the account has no such robot.</returns>
+    public Task<bool> RemoveAsync(Guid ownerId, Guid id, CancellationToken cancellationToken) =>
+        ChangeAsync(ownerId, id, robot =>
+        {
+            db.Robots.Remove(robot);
+            Record(VacuumAuditActions.RobotRemove, robot);
+        }, cancellationToken);
+
+    public Task ForgetAccountAsync(Guid ownerId, CancellationToken cancellationToken) =>
+        db.Robots.Where(r => r.OwnerId == ownerId).ExecuteDeleteAsync(cancellationToken);
+
+    private async Task<bool> ChangeAsync(Guid ownerId, Guid id, Action<VacuumRobot> change, CancellationToken cancellationToken)
+    {
+        if (await db.Robots.SingleOrDefaultAsync(r => r.Id == id && r.OwnerId == ownerId, cancellationToken) is not { } robot)
+        {
+            return false;
+        }
+
+        change(robot);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Removed by another request after it was read: nothing of this one was written.
+            return false;
+        }
+    }
+
+    /// <summary>Written with the change itself, or not at all.</summary>
+    private void Record(string action, VacuumRobot robot) => db.RobotAudit.Add(new VacuumRobotAuditEntry
+    {
+        Id = IdGenerator.NewId(),
+        Event = action,
+        ActorUserId = robot.OwnerId,
+        RobotId = robot.Id,
+        OccurredAt = time.GetUtcNow(),
+    });
+}
+
+/// <summary>Erases the robots of an account that was removed. A paused one keeps them, whatever permissions it still has.</summary>
+internal sealed class VacuumAccountListener(VacuumRobots robots, IAccountRoleDirectory directory) : IUserAccessListener
+{
+    public async Task ChangedAsync(UserAccessChange change, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (change.Kind == UserAccessChangeKind.AccountDisabled && await directory.IsRemovedAsync(change.UserId, cancellationToken))
+        {
+            await robots.ForgetAccountAsync(change.UserId, cancellationToken);
+        }
+    }
+}

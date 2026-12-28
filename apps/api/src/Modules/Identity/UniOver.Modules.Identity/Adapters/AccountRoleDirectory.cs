@@ -19,6 +19,9 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
                 u.Id, u.Role == AccountRoles.Owner, db.GuestInvites.Any(i => i.UsedBy == u.Id && i.TvIds.Length > 0)))
             .ToListAsync(cancellationToken);
 
+    public Task<bool> IsRemovedAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        db.Users.AnyAsync(u => u.Id == userId && u.DisabledAt != null, cancellationToken);
+
     public async Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default) =>
         PermissionCatalog.IsKnown(modulePermission)
         && await db.Users.AsNoTracking()

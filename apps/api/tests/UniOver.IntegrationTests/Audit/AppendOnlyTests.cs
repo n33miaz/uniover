@@ -77,6 +77,8 @@ public sealed class AppendOnlyTests(PostgresFixture postgres)
             "DELETE FROM devices.pairing_audit",
             "UPDATE shopping.member_audit SET event = 'x'",
             "DELETE FROM shopping.member_audit",
+            "UPDATE vacuum.robot_audit SET event = 'x'",
+            "DELETE FROM vacuum.robot_audit",
         })
         {
             var act = async () => await ExecuteAsync(database.RuntimeConnection, sql);
@@ -310,8 +312,9 @@ public sealed class AppendOnlyTests(PostgresFixture postgres)
     [Fact]
     public void TheAppendOnlyRegistry_NamesEveryAuditTable()
     {
-        AppendOnlyTables.All.Keys.Should().BeEquivalentTo("identity", "devices", "tv", "shopping");
+        AppendOnlyTables.All.Keys.Should().BeEquivalentTo("identity", "devices", "tv", "shopping", "vacuum");
         AppendOnlyTables.Of("shopping").Should().Equal("member_audit");
+        AppendOnlyTables.Of("vacuum").Should().Equal("robot_audit");
         AppendOnlyTables.Of("identity").Should().Equal("login_audit");
         AppendOnlyTables.Of("devices").Should().Equal("pairing_audit");
         AppendOnlyTables.Of("tv").Should().Equal("command_audit", "tv_removal_audit");

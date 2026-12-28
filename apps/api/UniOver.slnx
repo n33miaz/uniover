@@ -21,6 +21,8 @@
     <Project Path="src/Modules/Shopping/UniOver.Modules.Shopping.Contracts/UniOver.Modules.Shopping.Contracts.csproj" />
     <Project Path="src/Modules/Climate/UniOver.Modules.Climate/UniOver.Modules.Climate.csproj" />
     <Project Path="src/Modules/Climate/UniOver.Modules.Climate.Contracts/UniOver.Modules.Climate.Contracts.csproj" />
+    <Project Path="src/Modules/Vacuum/UniOver.Modules.Vacuum/UniOver.Modules.Vacuum.csproj" />
+    <Project Path="src/Modules/Vacuum/UniOver.Modules.Vacuum.Contracts/UniOver.Modules.Vacuum.Contracts.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/UniOver.ArchitectureTests/UniOver.ArchitectureTests.csproj" />
@@ -31,5 +33,6 @@
     <Project Path="tests/UniOver.Modules.Training.Tests/UniOver.Modules.Training.Tests.csproj" />
     <Project Path="tests/UniOver.Modules.Shopping.Tests/UniOver.Modules.Shopping.Tests.csproj" />
     <Project Path="tests/UniOver.Modules.Climate.Tests/UniOver.Modules.Climate.Tests.csproj" />
+    <Project Path="tests/UniOver.Modules.Vacuum.Tests/UniOver.Modules.Vacuum.Tests.csproj" />
   </Folder>
 </Solution>

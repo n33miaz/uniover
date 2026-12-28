@@ -42,7 +42,12 @@ public sealed class RetentionTests(PostgresFixture postgres)
         "shopping", "member_audit", AuditRetentionPolicy.SecurityDays, "event",
         "INSERT INTO shopping.member_audit (id, event, actor_user_id, target_user_id, occurred_at) VALUES (gen_random_uuid(), '{1}', gen_random_uuid(), gen_random_uuid(), now() - make_interval(days => {0}))");
 
-    public static TheoryData<AuditSchema> Schemas => [Identity, Devices, Tv, Shopping];
+    // A do Aspirador também não.
+    private static readonly AuditSchema Vacuum = new(
+        "vacuum", "robot_audit", AuditRetentionPolicy.SecurityDays, "event",
+        "INSERT INTO vacuum.robot_audit (id, event, actor_user_id, robot_id, occurred_at) VALUES (gen_random_uuid(), '{1}', gen_random_uuid(), gen_random_uuid(), now() - make_interval(days => {0}))");
+
+    public static TheoryData<AuditSchema> Schemas => [Identity, Devices, Tv, Shopping, Vacuum];
 
     private static Task InsertAsync(string connection, AuditSchema schema, int ageDays, string mark) =>
         ExecuteAsync(connection, string.Format(System.Globalization.CultureInfo.InvariantCulture, schema.InsertTemplate, ageDays, mark));
@@ -227,7 +232,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
     public async Task ThePurgeService_CallsTheFunctionsThroughTheRealApplicationConnection()
     {
         var database = await MigratedDatabaseAsync(postgres);
-        foreach (var schema in new[] { Identity, Devices, Tv, Shopping })
+        foreach (var schema in new[] { Identity, Devices, Tv, Shopping, Vacuum })
         {
             await InsertAsync(database.OwnerConnection, schema, schema.FloorDays + 10, "vencida");
             await InsertAsync(database.OwnerConnection, schema, 2, "recente");
@@ -238,9 +243,9 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "devices_pc_sharing", "tv_inbox", "tv_share_links");
+        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "vacuum.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "devices_pc_sharing", "tv_inbox", "tv_share_links");
         results.Should().OnlyContain(r => r.Succeeded);
-        foreach (var schema in new[] { Identity, Devices, Tv, Shopping })
+        foreach (var schema in new[] { Identity, Devices, Tv, Shopping, Vacuum })
         {
             var marks = await MarksAsync(database.OwnerConnection, schema);
 
@@ -279,7 +284,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Should().HaveCount(15, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do compartilhamento de PC, do inbox da TV, dos links de compartilhar a TV e dos convites de Compras");
+        results.Should().HaveCount(16, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do compartilhamento de PC, do inbox da TV, dos links de compartilhar a TV e dos convites de Compras");
         results.Should().OnlyContain(r => !r.Succeeded && r.Error != null && !r.Error.Contains(' ', StringComparison.Ordinal));
     }
 

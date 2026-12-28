@@ -16,8 +16,12 @@ public class OpenApiContractTests
     private const string UpdateVariable = "UNIOVER_UPDATE_CONTRACTS";
     private const string OutputVariable = "UNIOVER_OPENAPI_OUTPUT";
 
-    /// <summary>O contrato descreve também as rotas do módulo que vem desligado.</summary>
-    private static readonly Dictionary<string, string?> WithEveryModule = new() { ["Modules:Climate:Enabled"] = "true" };
+    /// <summary>O contrato descreve também as rotas dos módulos que vêm desligados.</summary>
+    private static readonly Dictionary<string, string?> WithEveryModule = new()
+    {
+        ["Modules:Climate:Enabled"] = "true",
+        ["Modules:Vacuum:Enabled"] = "true",
+    };
 
     [Fact]
     public async Task OpenApiDocument_MatchesTheVersionedContract()

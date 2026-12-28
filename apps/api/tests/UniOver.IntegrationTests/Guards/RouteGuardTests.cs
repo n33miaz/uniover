@@ -699,9 +699,26 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         "PUT /api/v1/climate/energy/price",
     ];
 
+    // Aspirador: como a do Clima.
+    private static readonly string[] VacuumRoutes =
+    [
+        "GET /api/v1/vacuum/robots",
+        "POST /api/v1/vacuum/robots",
+        "PATCH /api/v1/vacuum/robots/{id:guid}",
+        "DELETE /api/v1/vacuum/robots/{id:guid}",
+    ];
+
     [Theory]
     [MemberData(nameof(Environments))]
-    public async Task EveryClimateRoute_DeclaresItsPermission_AndNoOtherRouteCarriesIt(string environment)
+    public Task EveryClimateRoute_DeclaresItsPermission_AndNoOtherRouteCarriesIt(string environment) =>
+        OnlyTheseRoutesCarryAsync(environment, "module:climate", "/api/v1/climate", ClimateRoutes);
+
+    [Theory]
+    [MemberData(nameof(Environments))]
+    public Task EveryVacuumRoute_DeclaresItsPermission_AndNoOtherRouteCarriesIt(string environment) =>
+        OnlyTheseRoutesCarryAsync(environment, "module:vacuum", "/api/v1/vacuum", VacuumRoutes);
+
+    private async Task OnlyTheseRoutesCarryAsync(string environment, string permission, string prefix, string[] expected)
     {
         await using var factory = await StartAsync(environment);
         var policies = factory.Services.GetRequiredService<IAuthorizationPolicyProvider>();
@@ -711,13 +728,13 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
             var authorize = route.Metadata.GetOrderedMetadata<IAuthorizeData>();
             var policy = authorize.Count == 0 ? null : await AuthorizationPolicy.CombineAsync(policies, authorize);
             var permissions = policy?.Requirements.OfType<PermissionRequirement>().Select(r => r.Permission).ToList() ?? [];
-            if (!permissions.Contains("module:climate"))
+            if (!permissions.Contains(permission))
             {
-                RouteInspector.Pattern(route).Should().NotStartWith("/api/v1/climate", "toda rota do Clima exige a permissão dele");
+                RouteInspector.Pattern(route).Should().NotStartWith(prefix, "toda rota do módulo exige a permissão dele");
                 continue;
             }
 
-            permissions.Should().Equal("module:climate");
+            permissions.Should().Equal(permission);
             policy!.Requirements.OfType<AccountRoleRequirement>().Should().NotBeEmpty();
             var method = RouteInspector.Methods(route).Single();
             carrying.Add($"{method} {RouteInspector.Pattern(route)}");
@@ -727,7 +744,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
             }
         }
 
-        carrying.Should().BeEquivalentTo(ClimateRoutes);
+        carrying.Should().BeEquivalentTo(expected);
     }
 
     [Theory]

@@ -1,18 +1,19 @@
 using Microsoft.AspNetCore.Authorization;
 using UniOver.BuildingBlocks.Web;
-using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Identity.Domain;
 
 namespace UniOver.Modules.Identity.Security;
 
 /// <summary>
-/// O dono tem <see cref="ClimateAccess"/> como tem as outras permissões. A conferência compartilhada só responde pelo dono nas
-/// permissões do catálogo dela; a do convidado, que lê o banco, já serve para esta.
+/// O dono tem as permissões de <see cref="PermissionCatalog.OwnModules"/> como tem as outras. A conferência compartilhada só responde
+/// pelo dono nas permissões do catálogo dela; a do convidado, que lê o banco, já serve para estas.
 /// </summary>
-internal sealed class ClimateAccessHandler : AuthorizationHandler<PermissionRequirement>
+internal sealed class ModuleAccessHandler : AuthorizationHandler<PermissionRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
-        if (requirement is { Permission: ClimateAccess.Module, Alternatives.Count: 0 }
+        if (requirement.Alternatives.Count == 0
+            && PermissionCatalog.OwnModules.Contains(requirement.Permission)
             && context.User.Identity?.IsAuthenticated == true
             && AccountRoles.Of(context.User) == AccountRoles.Owner)
         {
