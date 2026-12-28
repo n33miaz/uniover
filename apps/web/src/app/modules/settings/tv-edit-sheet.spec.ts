@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TvComputer, TvItem } from './system-api';
-import { DEFAULT_TV, FREE, OWN, TV, setupTvEditSheet } from './tv-edit-sheet-testing';
+import { DEFAULT_TV, FREE, OWN, TV, setupTvEditSheet } from './tv-edit-sheet-test-kit';
 
 const PROBLEM = 'https://uniover.app/problems/';
 

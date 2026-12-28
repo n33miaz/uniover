@@ -1,5 +1,5 @@
 import { TvItem } from './system-api';
-import { DEFAULT_TV, FREE, OWN, TV, setupTvEditSheet } from './tv-edit-sheet-testing';
+import { DEFAULT_TV, FREE, OWN, TV, setupTvEditSheet } from './tv-edit-sheet-test-kit';
 
 describe('TvEditSheet', () => {
   const { permission, render } = setupTvEditSheet();
