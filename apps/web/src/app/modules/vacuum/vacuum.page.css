@@ -66,8 +66,10 @@ app-vacuum-forget {
 
 /* The room between the header and the ring. What is left over in height goes to the gaps around the ring, as in the TV. */
 .strip {
+  /* Three lines of a notice and its border: what the widest font of a system needs on a 360 px screen. */
+  --notice-room: calc(3 * 1.25 * 0.95rem + 2px);
   display: grid;
-  flex: 1 0 48px;
+  flex: 1 0 var(--notice-room);
   align-content: center;
   justify-items: center;
   color: var(--a-ink2);

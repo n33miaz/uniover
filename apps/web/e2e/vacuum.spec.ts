@@ -149,6 +149,36 @@ for (const [width, height] of [
   });
 }
 
+// The fonts of a system decide where a sentence breaks: the narrow text stands for the widest of them.
+for (const [width, height] of [
+  [390, 664],
+  [360, 640],
+] as const) {
+  test(`a notice of three lines moves nothing in ${width} x ${height}`, async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await installFakeVacuum(context, { units: [ROOM], state: CLEANING });
+    await open(page);
+    const pieces = ['.head', '.ring', '.keys', '.air'];
+    const before = await edges(page, pieces);
+
+    await failWith(page, 'command', 'uncertain');
+    await key(page, 'Pausar').click();
+    const alert = page.getByRole('alert');
+    await expect(alert).toBeVisible();
+    // Through the object model: the policy of the page refuses a style sheet of the test.
+    const lines = await alert.evaluate((text) => {
+      Object.assign(text.style, { flex: 'none', width: '7.5em' });
+      return Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight));
+    });
+    await settle(page);
+    expect(lines).toBe(3);
+    expect(await edges(page, pieces)).toEqual(before);
+  });
+}
+
 test('a screen too low scrolls, and a lying one has two columns', async ({ context, page }) => {
   await installFakeVacuum(context, { units: [ROOM] });
   await page.setViewportSize({ width: 360, height: 440 });
