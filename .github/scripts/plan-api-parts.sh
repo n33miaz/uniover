@@ -15,13 +15,17 @@
 #      superfície HTTP inteira (o contrato OpenAPI), que qualquer código de produção da API pode mudar.
 #
 # Saída (também gravada em GITHUB_OUTPUT quando definido):
-#   has_parts=true|false
 #   parts=<nomes separados por vírgula>
-#   api_matrix={"include":[{"name":"..."}]}
+#   api_parts=<the chosen ones the `api` job runs after its own tests, separated by commas>
+#   has_parts=true|false (whether the matrix has any part)
+#   api_matrix={"include":[{"name":"..."}]} (the other chosen parts, one `api-integration` job each)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg="${PARTITIONS_FILE:-$here/api-partitions.json}"
+# Short parts (about 30 s of tests): the `api` job has already compiled the solution, a job of their own would do it again.
+# A name that is no longer in the configuration only leaves its part in the matrix.
+in_api_job='["agent-protocol","guards"]'
 
 if [ ! -f "$cfg" ]; then
   echo "::error::arquivo de partições não encontrado: $cfg"
@@ -42,7 +46,7 @@ else
   raw_files="$(cat)"
 fi
 
-out=$(jq -rn --slurpfile cfg "$cfg" --arg files "$raw_files" '
+out=$(jq -rn --slurpfile cfg "$cfg" --argjson in_api_job "$in_api_job" --arg files "$raw_files" '
   def escape_re: gsub("(?<c>[.+^$()|\\[\\]{}\\\\])"; "\\\(.c)");
   def glob_to_re:
     "^" + (
@@ -95,9 +99,11 @@ out=$(jq -rn --slurpfile cfg "$cfg" --arg files "$raw_files" '
     )
   ) as $picked |
   [ $all_names[] | . as $n | select(($picked | index($n)) != null) ] as $ordered |
-  "has_parts=\(($ordered | length) > 0)",
+  ($ordered - $in_api_job) as $matrix |
+  "has_parts=\(($matrix | length) > 0)",
   "parts=\($ordered | join(","))",
-  "api_matrix=\({include: [$ordered[] | {name: .}]} | tojson)"
+  "api_parts=\($ordered - $matrix | join(","))",
+  "api_matrix=\({include: [$matrix[] | {name: .}]} | tojson)"
 ' | tr -d '\r')
 
 printf '%s\n' "$out"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Conferência das partes do teste da API: somadas, elas são exatamente a suíte inteira (nenhum teste de fora,
-# nenhum repetido). Roda no job da parte "rest", depois do build, e só lista testes: não executa nenhum.
+# nenhum repetido). Roda nos jobs `api` e da parte "rest", depois do build, e só lista testes: não executa nenhum.
 #
 # Como a conta fecha: as partes nomeadas em api-partitions.json pegam namespaces do projeto de integração e a parte
 # "rest" é o complemento (--filter-not-namespace dos mesmos padrões, sobre a solução inteira). Projeto de teste

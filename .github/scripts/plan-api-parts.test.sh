@@ -24,15 +24,27 @@ matrix_of() {
   fi
 }
 
+# split_parts <in_api|in_matrix> <parts, comma-separated>: the ones the `api` job runs, or the ones left to the matrix.
+split_parts() {
+  local where part out=""
+  for part in ${2//,/ }; do
+    case "$part" in agent-protocol|guards) where="in_api" ;; *) where="in_matrix" ;; esac
+    if [ "$where" = "$1" ]; then out+="${out:+,}$part"; fi
+  done
+  printf '%s' "$out"
+}
+
 # check <partes esperadas separadas por vírgula> <descrição> [arquivos...]
 check() {
   local expected_parts="$1" label="$2"
   shift 2
-  local expected_has="true" expected_matrix output actual_has actual_parts actual_matrix
-  if [ -z "$expected_parts" ]; then
+  local expected_has="true" expected_api expected_matrix output actual_has actual_parts actual_api actual_matrix
+  expected_api="$(split_parts in_api "$expected_parts")"
+  expected_matrix="$(split_parts in_matrix "$expected_parts")"
+  if [ -z "$expected_matrix" ]; then
     expected_has="false"
   fi
-  expected_matrix="$(matrix_of "$expected_parts")"
+  expected_matrix="$(matrix_of "$expected_matrix")"
   total=$((total + 1))
 
   if [ "$#" -eq 0 ]; then
@@ -43,14 +55,15 @@ check() {
 
   actual_has="$(printf '%s\n' "$output" | sed -n 's/^has_parts=//p' | tail -n1)"
   actual_parts="$(printf '%s\n' "$output" | sed -n 's/^parts=//p' | tail -n1)"
+  actual_api="$(printf '%s\n' "$output" | sed -n 's/^api_parts=//p' | tail -n1)"
   actual_matrix="$(printf '%s\n' "$output" | sed -n 's/^api_matrix=//p' | tail -n1)"
 
-  if [ "$actual_has" = "$expected_has" ] && [ "$actual_parts" = "$expected_parts" ] && [ "$actual_matrix" = "$expected_matrix" ]; then
+  if [ "$actual_has" = "$expected_has" ] && [ "$actual_parts" = "$expected_parts" ] && [ "$actual_api" = "$expected_api" ] && [ "$actual_matrix" = "$expected_matrix" ]; then
     echo "ok   - $label"
   else
     echo "FAIL - $label"
-    echo "       esperado: has_parts=$expected_has parts=$expected_parts api_matrix=$expected_matrix"
-    echo "       obtido:   has_parts=$actual_has parts=$actual_parts api_matrix=$actual_matrix"
+    echo "       esperado: has_parts=$expected_has parts=$expected_parts api_parts=$expected_api api_matrix=$expected_matrix"
+    echo "       obtido:   has_parts=$actual_has parts=$actual_parts api_parts=$actual_api api_matrix=$actual_matrix"
     failures=$((failures + 1))
   fi
 }
@@ -187,6 +200,30 @@ else
   echo "FAIL - campos opcionais ausentes no JSON usam os padrões"
   failures=$((failures + 1))
 fi
+
+# The parts the `api` job runs, each one alone too: no path of the real configuration chooses `guards` by itself.
+printf '%s' '{"parts":[{"name":"tv","paths":["apps/api/tv"]},{"name":"agent-protocol","paths":["apps/api/protocol"]},
+  {"name":"guards","paths":["apps/api/guards"]}]}' > "$work/partitions.json"
+# check_api <has_parts> <api_parts> <parts of the matrix> <label> [paths...]
+check_api() {
+  local expected actual
+  expected="has_parts=$1 api_parts=$2 api_matrix=$(matrix_of "$3")"
+  actual="$(printf '%s\n' "${@:5}" | env -u GITHUB_OUTPUT PARTITIONS_FILE="$work/partitions.json" bash "$script" \
+    | grep -v '^parts=' | paste -sd ' ')"
+  total=$((total + 1))
+  if [ "$actual" = "$expected" ]; then
+    echo "ok   - $4"
+  else
+    printf 'FAIL - %s\n       expected: %s\n       got:      %s\n' "$4" "$expected" "$actual"
+    failures=$((failures + 1))
+  fi
+}
+check_api false "agent-protocol" "" "agent-protocol alone goes to the api job" "apps/api/protocol"
+check_api false "guards" "" "guards alone goes to the api job" "apps/api/guards"
+check_api false "agent-protocol,guards" "" "both small parts go to the api job" "apps/api/guards" "apps/api/protocol"
+check_api true "agent-protocol,guards" "tv" "both small parts with another part: only the other is in the matrix" \
+  "apps/api/guards" "apps/api/protocol" "apps/api/tv"
+check_api false "" "" "no part: nothing for the api job nor for the matrix" "apps/web/a.ts"
 
 # Validação de erro em configuração inválida
 fails_cfg() {
