@@ -28,6 +28,7 @@ import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TvStatus, TvStore } from '../data/tv-store';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvLinkState, TvSummary } from '../data/tv-types';
+import { ReceivedFrom } from '../../../shared/ui/received-from';
 import { StatusDot } from '../../../shared/ui/status-dot';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
@@ -54,7 +55,7 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
  */
 @Component({
   selector: 'app-tv-switcher',
-  imports: [StatusDot, TvIcon],
+  imports: [ReceivedFrom, StatusDot, TvIcon],
   host: { '(focusout)': 'onFocusOut($event)' },
   templateUrl: './tv-switcher.html',
   styleUrl: './tv-switcher.css',

@@ -118,23 +118,26 @@ test.describe('na tela', () => {
   }
 
   for (const width of [360, 390]) {
-    test(`nenhuma palavra dos botões do menu se parte ao meio em ${width} px`, async ({ page }) => {
+    test(`nenhum nome dos botões do menu se parte em duas linhas em ${width} px`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 664 });
+      tv.tvs![0].isOwner = true;
       await openTv(page);
       await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-      const label = page.getByRole('button', { name: 'Compartilhar TV' }).locator('span');
-      await expect(label).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Compartilhar TV' })).toBeVisible();
       await settle(page);
-      // Uma palavra inteira tem uma caixa só; partida em duas linhas, tem duas.
-      const boxes = await label.evaluate((span) => {
-        const text = span.firstChild!;
-        const start = text.textContent!.indexOf('Compartilhar');
-        const range = document.createRange();
-        range.setStart(text, start);
-        range.setEnd(text, start + 'Compartilhar'.length);
-        return range.getClientRects().length;
-      });
-      expect(boxes).toBe(1);
+      // Um nome inteiro tem uma caixa só; partido em duas linhas, tem duas.
+      const boxes = await page.locator('.tile span').evaluateAll((spans) =>
+        spans.map((span) => {
+          const range = document.createRange();
+          range.selectNodeContents(span.firstChild!);
+          return [span.textContent, range.getClientRects().length];
+        }),
+      );
+      expect(boxes).toContainEqual(['Compartilhar TV', 1]);
+      expect(boxes.filter(([, lines]) => lines !== 1)).toEqual([]);
+      await expectNoHorizontalScroll(page);
     });
   }
 

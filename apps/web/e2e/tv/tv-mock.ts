@@ -4,7 +4,6 @@ import {
   FOCUS_DEFAULTS,
   HOT_STATE,
   MockFailure,
-  MockShareLink,
   MockTv,
   SHORTCUTS,
   TvMock,
@@ -475,6 +474,9 @@ async function handleTvs(
       capabilities: tv.capabilities,
       allowBackgroundAppClosing: tv.allowBackgroundAppClosing ?? false,
       permissionNeeded: tv.permissionNeeded ?? false,
+      isOwner: tv.isOwner,
+      sharedBy: tv.sharedBy,
+      until: tv.until,
     }));
     await json(route, 200, { items });
     return true;
@@ -537,9 +539,9 @@ async function handleTvs(
     return true;
   }
 
-  const sharing = /^\/tvs\/([^/]+)\/(members|share-links)(?:\/([^/]+))?$/.exec(path);
-  if (sharing) {
-    await handleSharing(route, mock, identity, request, sharing);
+  const members = /^\/tvs\/([^/]+)\/members$/.exec(path);
+  if (members) {
+    await handleMembers(route, mock, identity, request, members[1]);
     return true;
   }
 
@@ -685,63 +687,36 @@ async function handleTvs(
 }
 
 /**
- * Quem usa uma TV e os links que a compartilham: só de quem é dono dela (a TV de outra conta é como uma que não existe).
- * Mudar as pessoas e criar um link pedem a confirmação: a passkey do administrador, a senha das outras contas.
+ * Quem usa uma TV: só de quem é dono dela (a TV de outra conta é como uma que não existe). Mudar as pessoas pede a
+ * confirmação: a passkey do administrador, a senha das outras contas.
  */
-async function handleSharing(
+async function handleMembers(
   route: Route,
   mock: TvMock,
   identity: IdentityMock,
   { method, body }: TvRequest,
-  [, tvId, resource, linkId]: RegExpExecArray,
+  tvId: string,
 ): Promise<void> {
   const owner = identity.role === 'owner';
   const tv = mock.tvs?.find((item) => item.id === tvId);
   if (!tv || !(owner || mock.ownPcs.some((pc) => pc.slug === tv.agentSlug))) {
     return problem(route, { status: 404, kind: 'not-found' });
   }
-  if ((method === 'PUT' || method === 'POST') && !identity.stepUpValid) {
-    return problem(route, {
-      status: 403,
-      kind: 'step-up-required',
-      extra: { code: 'step_up_required', action: owner ? 'tv.bind-agent' : 'devices.pair-self' },
-    });
-  }
-
-  if (resource === 'members') {
-    if (method === 'PUT') {
-      mock.members[tv.id] = Array.isArray(body?.['userIds']) ? (body['userIds'] as string[]) : [];
+  if (method === 'PUT') {
+    if (!identity.stepUpValid) {
+      return problem(route, {
+        status: 403,
+        kind: 'step-up-required',
+        extra: { code: 'step_up_required', action: owner ? 'tv.bind-agent' : 'devices.pair-self' },
+      });
     }
-    const userIds = mock.members[tv.id] ?? [];
-    const members = userIds
-      .filter((userId) => mock.names[userId])
-      .map((userId) => ({ userId, displayName: mock.names[userId] }));
-    return json(route, 200, { userIds, members });
+    mock.members[tv.id] = Array.isArray(body?.['userIds']) ? (body['userIds'] as string[]) : [];
   }
-
-  if (method === 'POST') {
-    const count = mock.requests.filter(
-      (r) => r.method === 'POST' && r.path.endsWith('/share-links'),
-    );
-    const link: MockShareLink = {
-      id: `link-${count.length}`,
-      tvId: tv.id,
-      secret: `segredo-de-teste-${String(count.length).padStart(26, '0')}`,
-      createdAt: '2026-12-23T10:00:00Z',
-      expiresAt: '2026-12-25T10:00:00Z',
-    };
-    mock.shareLinks.push(link);
-    return json(route, 200, { id: link.id, secret: link.secret, expiresAt: link.expiresAt });
-  }
-  if (method === 'DELETE') {
-    const index = mock.shareLinks.findIndex((link) => link.tvId === tv.id && link.id === linkId);
-    if (index >= 0) mock.shareLinks.splice(index, 1);
-    return route.fulfill({ status: 204 });
-  }
-  const items = mock.shareLinks
-    .filter((link) => link.tvId === tv.id)
-    .map(({ id, createdAt, expiresAt }) => ({ id, createdAt, expiresAt }));
-  return json(route, 200, { items });
+  const userIds = mock.members[tv.id] ?? [];
+  const members = userIds
+    .filter((userId) => mock.names[userId])
+    .map((userId) => ({ userId, displayName: mock.names[userId] }));
+  return json(route, 200, { userIds, members });
 }
 
 /**

@@ -19,6 +19,11 @@ export interface MockTv {
   kind: 'android' | 'samsung' | null;
   online: boolean;
   capabilities: string[];
+  /** De quem é a TV, como a API de hoje diz; ausentes, como na de antes, vale o computador dela. */
+  isOwner?: boolean;
+  /** Quem a compartilhou e o fim do acesso (`null` ou ausente: sem fim). */
+  sharedBy?: string;
+  until?: string | null;
   /** Fechar apps em segundo plano na limpeza desta TV; ausente vale desligado, como na API. */
   allowBackgroundAppClosing?: boolean;
   /** Modo Foco e o fechamento dos outros apps nele; ausentes valem desligado, como na API. */
@@ -41,10 +46,8 @@ export interface MockTv {
 export interface MockShareLink {
   id: string;
   tvId: string;
-  /** O segredo do link, que a API só devolve na criação. */
+  /** O segredo do link, que vai no corpo de quem o aceita. */
   secret: string;
-  createdAt: string;
-  expiresAt: string;
 }
 
 export interface MockHistoryRow {
@@ -135,7 +138,7 @@ export interface TvMock {
   members: Record<string, string[]>;
   /** O nome de cada conta em `members`; um id sem nome aqui é uma conta que a API não soube nomear. */
   names: Record<string, string>;
-  /** Os links de uso único que esperam alguém; aceitar ou cancelar tira o link daqui. */
+  /** Os links de uso único que esperam alguém; aceitar tira o link daqui. */
   shareLinks: MockShareLink[];
   layouts: Record<string, Record<string, unknown>>;
   /** Enquanto houver uma promessa aqui, `GET /shortcuts` espera por ela (para ver a TV nova ainda sem atalhos). */

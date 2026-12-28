@@ -90,47 +90,6 @@ async function expectSound(page: Page, shot: string) {
   await expectNoA11yViolations(page);
 }
 
-test('the administrator chooses who uses the TV in the share sheet, by the keyboard, in one request', async ({
-  page,
-}) => {
-  await page.goto('/tv');
-  await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-  await page.getByRole('button', { name: 'Compartilhar TV' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Compartilhar TV' });
-  const long = sheet.getByRole('switch', { name: LONG_NAME });
-  await expect(sheet.getByRole('switch', { name: 'Bruno' })).toBeChecked();
-  await expect(long).not.toBeChecked();
-  await expect(sheet.getByText('Pausado')).toBeVisible();
-  await expect(sheet.getByRole('switch', { name: 'Cris' })).toHaveAccessibleDescription(
-    /Ainda não vê a TV/,
-  );
-  // O nome comprido fica numa linha só: a linha dele tem a altura das outras.
-  const height = async (name: string) =>
-    (await sheet.locator('label', { hasText: name }).boundingBox())!.height;
-  expect(await height(LONG_NAME)).toBeCloseTo(await height('Bruno'), 1);
-  await expectSound(page, 'sheet');
-
-  await long.focus();
-  await page.keyboard.press('Space');
-  await sheet.getByRole('switch', { name: 'Bruno' }).focus();
-  await page.keyboard.press('Space');
-  expect(writes()).toEqual([]);
-  // Alguém aceitou um link com a folha aberta.
-  tv.members[SALA.id] = [BRUNO, BY_LINK];
-
-  await sheet.getByRole('button', { name: 'Salvar' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(sheet.getByRole('group', { name: 'Tirar Bruno desta TV?' })).toBeFocused();
-  await expectSound(page, 'ask');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
-  await expect(sheet.getByText('Pronto. A lista desta TV foi salva.')).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Salvar' })).toBeFocused();
-  expect(writes()).toEqual([{ userIds: [BY_LINK, LONG] }]);
-});
-
 test('the sheet that edits a TV shows the same rows and asks before it takes somebody out', async ({
   page,
 }) => {

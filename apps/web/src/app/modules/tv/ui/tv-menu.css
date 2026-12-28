@@ -4,11 +4,6 @@
   gap: var(--space-3);
 }
 
-/* A folha de compartilhar abre por cima do menu e não ocupa lugar nele. */
-app-tv-panel {
-  position: absolute;
-}
-
 /* Um grupo sem linhas (permissões que não deixam nenhuma) não deixa um cartão vazio. */
 .ui-group:empty {
   display: none;
@@ -36,16 +31,17 @@ h3 {
 }
 
 /*
- * As ações lado a lado: duas colunas, e o último botão sozinho na fileira ocupa a largura toda (uma TV que só tem Limpar).
- * Cada botão é um alvo de pelo menos 44 px, e o nome pode quebrar em duas linhas ("Conectar nova TV").
+ * As ações lado a lado: dois botões da mesma largura, e o que fica sozinho na fileira a ocupa toda (uma TV que só tem Limpar).
+ * Cada botão é um alvo de pelo menos 44 px. O nome fica numa linha só: onde os dois não cabem, o segundo desce.
  */
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 .tile {
   display: flex;
+  flex: 1 1 40%;
   align-items: center;
   gap: var(--space-1);
   min-height: 46px;
@@ -55,26 +51,20 @@ h3 {
   background: var(--a-surface);
   color: var(--a-ink);
   font: inherit;
-  /* "Compartilhar TV" cabe inteiro na coluna de um telefone estreito. */
   font-size: min(var(--fs-small), 3.5vw);
   font-weight: 650;
   line-height: 1.2;
+  white-space: nowrap;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
-}
-.tile:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
 }
 .tile app-tv-icon {
   flex: none;
   width: 20px;
   height: 20px;
   color: var(--a-accent-ink);
-}
-.tile span {
-  min-width: 0;
-  overflow-wrap: break-word;
 }
 .tile:active {
   background: var(--a-elev);

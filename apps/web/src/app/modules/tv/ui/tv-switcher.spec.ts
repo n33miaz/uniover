@@ -119,6 +119,28 @@ describe('TvSwitcher', () => {
     expect(root.querySelector('app-status-dot svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('says under the name of a received TV whose it is and until when, also among the hidden ones', () => {
+    mount();
+    const until = new Date();
+    until.setDate(until.getDate() + 1);
+    until.setHours(18, 0, 0, 0);
+    store.tvs.set([
+      CASA,
+      { ...AMIGO, isOwner: false, sharedBy: 'Bia', until: until.toISOString() },
+      { ...OFFLINE, isOwner: false, sharedBy: 'Caio' },
+    ]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.hid-toggle')!.click();
+    fixture.detectChanges();
+    const under = rows().map((row) =>
+      row
+        .querySelector('.ui-row-title + app-received-from')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim(),
+    );
+    expect(under).toEqual([undefined, 'De Bia Até amanhã, 18h', 'De Caio']);
+  });
+
   it('asks to switch to the TV that was touched, and opens the nickname for the one in use', () => {
     mount();
     rows()[1].click();

@@ -1,4 +1,4 @@
-import { Component, computed, inject, linkedSignal, output } from '@angular/core';
+import { Component, computed, inject, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AppHandover } from '../../../core/native/app-handover/app-handover.service';
 import { SessionState } from '../../../core/session/session-state';
@@ -11,9 +11,9 @@ import { TvStore } from '../data/tv-store';
 import { TvSelection } from '../data/tv-selection';
 import { tvHasLivre } from '../livre/data/livre-types';
 import { AdminMark } from '../../../shared/ui/admin-mark';
+import { ReceivedFrom } from '../../../shared/ui/received-from';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { TvPanel } from './tv-panel';
-import { TvShareSheet } from './tv-share-sheet';
 
 /**
  * O que o menu pede à tela (o menu fecha antes): abrir o painel Apps, o Mais botões, a folha Personalizar, a de limpar a TV
@@ -34,7 +34,7 @@ export const TV_BINDING_ROUTE = '/ajustes/sistema';
  */
 @Component({
   selector: 'app-tv-menu',
-  imports: [AdminMark, RouterLink, TvIcon, TvPanel, TvShareSheet],
+  imports: [AdminMark, ReceivedFrom, RouterLink, TvIcon],
   templateUrl: './tv-menu.html',
   styleUrl: './tv-menu.css',
 })
@@ -65,16 +65,20 @@ export class TvMenu {
   );
   /** The same entry for the other accounts: a block of its own, not "Para todos". */
   protected readonly ownEntry = computed(() => (this.isGuest() ? this.ownPcs.entry() : null));
-  /** A TV em uso, se é desta conta: a API diz isso, com ou sem computador. A de antes só dizia o computador, e só ao dono. */
-  protected readonly ownedTv = computed(() => {
+  /**
+   * "Convidar" da família com a TV em uso escolhida, se ela é desta conta: a API diz isso, com ou sem computador. A de antes
+   * só dizia o computador, e só ao dono.
+   */
+  protected readonly shareOf = computed(() => {
     const tv = this.selection.selected();
-    return tv && (tv.isOwner ?? tv.agentSlug !== null) ? tv.id : null;
+    return tv && (tv.isOwner ?? tv.agentSlug !== null)
+      ? { modulo: 'module:tv', coisa: tv.id }
+      : null;
   });
-  private readonly shareOf = computed(() => `${this.session.accountId()} ${this.ownedTv()}`);
-  /** A folha de compartilhar, sobre o menu. Fecha se a conta ou a TV mudar: o link novo é só de quem o criou. */
-  protected readonly shareOpen = linkedSignal<string, boolean>({
-    source: this.shareOf,
-    computation: () => false,
+  /** A TV em uso, se outra pessoa a compartilhou: o menu diz de quem é e até quando, também para quem só tem ela. */
+  protected readonly received = computed(() => {
+    const tv = this.selection.selected();
+    return tv?.sharedBy ? tv : null;
   });
   private readonly panel = inject(TvPanel, { optional: true });
   /** Mesma regra da página: sem TV configurada, ou lista vazia com o agente fora do ar. */
@@ -112,11 +116,6 @@ export class TvMenu {
       !this.access.control() &&
       this.prefs.dismissedSuggestions().length > 0,
   );
-
-  protected shareClosed(): void {
-    this.shareOpen.set(false);
-    this.panel?.close();
-  }
 
   /** The choice is kept on this device; closing the menu shows it was taken. */
   protected chooseApp(use: boolean): void {

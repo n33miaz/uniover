@@ -1,8 +1,21 @@
 <!--
   Quatro blocos. O controle (o que é da pessoa e vale só para ela, neste aparelho); na TV (ações que acontecem na própria TV,
   em botões lado a lado, para o menu caber sem rolar); para todos (o que muda para quem usa a TV, só do administrador); e a
-  ajuda. Sem permissão para nenhuma linha o botão que abre este menu nem aparece.
+  ajuda. Antes deles, só numa TV recebida, o nome dela com quem a compartilhou e até quando. Sem permissão para nenhuma linha o
+  botão que abre este menu nem aparece.
 -->
+@if (received(); as tv) {
+  <div class="ui-group">
+    <div class="ui-row">
+      <span class="ui-tile"><app-tv-icon name="tv" /></span>
+      <span class="ui-row-text">
+        <span class="ui-row-title">{{ prefs.title() }}</span>
+        <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
+      </span>
+    </div>
+  </div>
+}
+
 @if (access.apps() || access.control() || canRestoreHere()) {
   <div class="ui-group">
     @if (access.apps()) {
@@ -84,19 +97,14 @@
   </section>
 }
 
-@if (isGuest() && ownedTv()) {
+@if (isGuest() && shareOf(); as query) {
   <div class="ui-group">
-    <button
-      type="button"
-      class="ui-row"
-      [attr.aria-haspopup]="'dialog'"
-      (click)="shareOpen.set(true)"
-    >
+    <a class="ui-row" routerLink="/familia/convidar" [queryParams]="query">
       <span class="ui-tile"><app-tv-icon name="arrow-up" /></span>
       <span class="ui-row-text">
         <span class="ui-row-title" i18n="@@tv.menu.share">Compartilhar TV</span>
       </span>
-    </button>
+    </a>
   </div>
 }
 
@@ -136,7 +144,7 @@
           <span class="ui-row-title">{{ bindingLabel() }}</span>
         </span>
       </a>
-      @if (canAdd() && !ownedTv()) {
+      @if (canAdd() && !shareOf()) {
         <button
           type="button"
           class="ui-row"
@@ -151,17 +159,12 @@
       }
     </div>
     <!-- Lado a lado, para o menu mais cheio continuar cabendo sem rolar. -->
-    @if (ownedTv()) {
+    @if (shareOf(); as query) {
       <div class="tiles">
-        <button
-          type="button"
-          class="tile"
-          [attr.aria-haspopup]="'dialog'"
-          (click)="shareOpen.set(true)"
-        >
+        <a class="tile" routerLink="/familia/convidar" [queryParams]="query">
           <app-tv-icon name="arrow-up" />
           <span i18n="@@tv.menu.share">Compartilhar TV</span>
-        </button>
+        </a>
         @if (canAdd()) {
           <button
             type="button"
@@ -220,10 +223,4 @@
       </span>
     </button>
   </div>
-}
-
-@if (shareOpen() && ownedTv(); as tvId) {
-  <app-tv-panel heading="Compartilhar TV" i18n-heading="@@tv.menu.share" (closed)="shareClosed()">
-    <app-tv-share-sheet [tvId]="tvId" />
-  </app-tv-panel>
 }

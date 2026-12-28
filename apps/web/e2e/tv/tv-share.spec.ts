@@ -1,14 +1,16 @@
-import { Browser, BrowserContext, Page } from '@playwright/test';
+import { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import { expectSound as expectFamilySound } from '../family/family-checks';
+import { ROOM_TV, mockFamilyApi } from '../family/family-mock';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
 
 const ALICE = '00000000-0000-4000-8000-000000000081';
 const BRUNO = '00000000-0000-4000-8000-000000000082';
 const MINE: MockTv = {
-  id: '33333333-3333-4333-8333-333333333333',
-  name: 'TV da Alice',
+  id: ROOM_TV,
+  name: 'TV da Sala',
   isDefault: false,
   agentSlug: 'pc-alice',
   kind: 'android',
@@ -27,6 +29,8 @@ async function account(
   permissions = ['module:tv', 'tv:control'],
 ): Promise<{ identity: IdentityMock; tv: TvMock }> {
   const identity = await mockIdentityApi(context);
+  // Antes do simulador da TV: as rotas da TV são as dele.
+  await mockFamilyApi(context, identity);
   const tv = await mockTvApi(context, identity);
   await installFakeEventSource(page);
   identity.guests.push({
@@ -77,41 +81,61 @@ async function expectSound(page: Page, shot: string) {
   await expectNoA11yViolations(page);
 }
 
-test('the owner of a TV shares it with a link that one other account accepts', async ({
+/** Cada texto cabe inteiro na linha dele: nem cortado, nem partido em duas. */
+async function expectOneLine(texts: Locator) {
+  await expect(texts.first()).toBeVisible();
+  const bad = await texts.evaluateAll((items) =>
+    items
+      .filter((item) => {
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const tops = [...range.getClientRects()].map((rect) => rect.top);
+        // Duas linhas ficam a mais de 6 px uma da outra; dentro de uma só, as caixas diferem em 1.
+        return (
+          Math.max(...tops) - Math.min(...tops) > 6 ||
+          item.scrollWidth > Math.ceil(item.getBoundingClientRect().width) + 1
+        );
+      })
+      .map((item) => item.textContent),
+  );
+  expect(bad).toEqual([]);
+}
+
+async function openMenu(page: Page) {
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Mais opções' });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+test('the owner of a TV shares it by the family, and removes there who came by an old link', async ({
   browser,
   context,
   page,
 }) => {
   // Duas contas e quatro telas conferidas: no WebKit não cabe no tempo padrão.
   test.slow();
+  await page.setViewportSize({ width: 360, height: 740 });
   const { identity, tv } = await account(context, page, ALICE);
+  tv.tvs![0].isOwner = true;
   tv.members[MINE.id] = [ALICE];
   tv.names = { [ALICE]: 'Alice', [BRUNO]: 'Bruno' };
   tv.ownPcs = [{ slug: 'pc-alice', name: 'pc-da-alice', online: true }];
 
   await page.goto('/tv');
-  await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-  await page.getByRole('button', { name: 'Compartilhar TV' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Compartilhar TV' });
-  await expect(sheet.getByText('Você', { exact: true })).toBeVisible();
-  await expectSound(page, 'sheet');
+  const share = (await openMenu(page)).getByRole('link', { name: 'Compartilhar TV' });
+  await expectOneLine(share.locator('.ui-row-title'));
+  await expectSound(page, 'menu');
+  await share.click();
+  await expect(page).toHaveURL(/\/familia\/convidar\?/);
+  await expect(page.getByRole('switch', { name: 'TV da Sala' })).toBeChecked();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+  await expectFamilySound(page);
 
-  await sheet.getByRole('button', { name: 'Criar Link' }).click();
-  await expect(sheet.getByLabel('Confirme com a sua senha')).toBeFocused();
-  await sheet.getByLabel('Confirme com a sua senha').fill(GUEST.password);
-  await sheet.getByRole('button', { name: 'Confirmar' }).click();
-  const field = sheet.getByLabel('Link para compartilhar a TV');
-  await expect(field).toHaveValue(/\/tv\/convite#/);
-  await expect(sheet.locator('.links li')).toHaveCount(1);
-  await expectSound(page, 'new-link');
-  expect(identity.passwordConfirmations.map((item) => item.action)).toEqual(['devices.pair-self']);
-
-  const link = new URL(await field.inputValue());
-  const secret = link.hash.slice(1);
-  expect(link.search).toBe('');
-
+  const secret = 'segredo-de-teste-de-antes-000000000000';
+  tv.shareLinks.push({ id: 'link-7', tvId: MINE.id, secret });
   const other = await friend(browser, tv);
+  other.tv.tvs = [{ ...MINE, isOwner: false }];
   const seen: string[] = [];
   other.page.on('request', (request) => seen.push(request.url()));
   await other.page.goto(`/tv/convite#${secret}`);
@@ -129,9 +153,9 @@ test('the owner of a TV shares it with a link that one other account accepts', a
   expect(await other.page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(secret);
 
   // Quem recebeu a TV não é dono dela: não a compartilha. E o link não vale de novo.
-  await other.page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-  await expect(other.page.getByRole('dialog', { name: 'Mais opções' })).toBeVisible();
-  await expect(other.page.getByRole('button', { name: 'Compartilhar TV' })).toHaveCount(0);
+  await expect(
+    (await openMenu(other.page)).getByRole('link', { name: 'Compartilhar TV' }),
+  ).toHaveCount(0);
   await other.page.goto('about:blank');
   await other.page.goto(`/tv/convite#${secret}`);
   await other.page.getByRole('button', { name: 'Aceitar a TV' }).click();
@@ -139,17 +163,55 @@ test('the owner of a TV shares it with a link that one other account accepts', a
   await expectSound(other.page, 'refused');
   await other.context.close();
 
-  // O dono vê quem entrou e tira.
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-  await page.getByRole('button', { name: 'Compartilhar TV' }).click();
-  const person = sheet.locator('.members li').filter({ hasText: 'Bruno' });
-  await person.getByRole('button', { name: 'Remover', exact: true }).click();
-  await expect(person).toContainText('Remover o acesso?');
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
+  // O dono vê em "De antes" quem entrou, e tira.
+  identity.stepUpValid = true;
+  await page.goto('/familia');
+  const person = page.getByRole('listitem').filter({ hasText: 'Bruno' });
+  await expect(person).toContainText('TV da Sala');
+  await person.getByRole('button', { name: 'Remover' }).click();
+  await person.getByRole('button', { name: 'Remover' }).click();
   await expect(person).toHaveCount(0);
   expect(tv.members[MINE.id]).toEqual([ALICE]);
+});
+
+test('a TV received from another person says whose it is and until when, with no text broken', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const { tv } = await account(context, page, BRUNO);
+  const until = new Date();
+  until.setDate(until.getDate() + 1);
+  until.setHours(23, 59, 0, 0);
+  const received = { ...MINE, isOwner: false, sharedBy: 'Alice' };
+  tv.tvs = [
+    { ...received, until: until.toISOString() },
+    { ...received, id: MINE.id.replace(/.$/, '9'), name: 'TV do Quarto', kind: 'samsung' },
+  ];
+  tv.members = Object.fromEntries(tv.tvs.map(({ id }) => [id, [BRUNO]]));
+  await page.goto('/tv');
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const menu = await openMenu(page);
+    await expect(menu.locator('app-received-from')).toHaveText(/De Alice\s+Até amanhã, 23h59/);
+    await expect(menu.getByText('Compartilhar TV')).toHaveCount(0);
+    await expectOneLine(menu.locator('.ui-row-title, app-received-from .ui-row-sub > span'));
+    await expectSound(page, `received-menu-${colorScheme}`);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+
+    await page.locator('.tv > header.head h1 button').click();
+    const list = page.getByRole('dialog', { name: 'Escolher a TV' });
+    await expect(list.locator('app-received-from')).toHaveText([
+      /De Alice\s+Até amanhã, 23h59/,
+      /^\s*De Alice\s*$/,
+    ]);
+    await expectOneLine(list.locator('.ui-row-title, app-received-from .ui-row-sub > span'));
+    await expectSound(page, `received-list-${colorScheme}`);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+  }
 });
 
 test('the link survives the sign-in without touching web storage, and a reload asks for it again', async ({
@@ -163,8 +225,6 @@ test('the link survives the sign-in without touching web storage, and a reload a
     id: 'link-8',
     tvId: MINE.id,
     secret,
-    createdAt: '2026-12-23T10:00:00Z',
-    expiresAt: '2026-12-25T10:00:00Z',
   });
   const saved = () => page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
   const signIn = async () => {
@@ -203,8 +263,6 @@ test('an account without the TV module is told so, and the link is not spent', a
     id: 'link-9',
     tvId: MINE.id,
     secret,
-    createdAt: '2026-12-23T10:00:00Z',
-    expiresAt: '2026-12-25T10:00:00Z',
   });
   const other = await friend(browser, tv, ['module:shopping']);
   await other.page.goto(`/tv/convite#${secret}`);
