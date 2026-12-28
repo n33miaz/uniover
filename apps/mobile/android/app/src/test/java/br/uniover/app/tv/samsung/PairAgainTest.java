@@ -142,6 +142,30 @@ public class PairAgainTest {
     }
 
     @Test
+    public void anEntryEndsWithItsRestAlsoAfterTheClockStartedAgain() throws Exception {
+        now = 5_000;
+        open().add(TV);
+        now += options.refusedRestMs - 1;
+        assertTrue(open().has(TV));
+        now++;
+        assertFalse(open().has(TV));
+        // The phone restarted: its clock is behind what was stored.
+        now = 100;
+        assertFalse(open().has(TV));
+    }
+
+    @Test
+    public void restartingThePhoneDoesNotHoldARefusalForEver() throws Exception {
+        long[] date = { 1_000_000_000_000L };
+        now = 5_000;
+        new PairAgain(file, vault, options, () -> now, () -> date[0]).add(TV);
+        // A day later the phone, restarted meanwhile, has been on as long as when the refusal came, and a bit more.
+        date[0] += options.refusedRestMs;
+        now = 6_000;
+        assertFalse(new PairAgain(file, vault, options, () -> now, () -> date[0]).has(TV));
+    }
+
+    @Test
     public void aReadThatFailsIsReportedAndTriedAgain() throws Exception {
         open().add(TV);
         PairAgain pairAgain = open();

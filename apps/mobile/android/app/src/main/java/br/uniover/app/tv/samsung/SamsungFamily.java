@@ -95,7 +95,8 @@ public final class SamsungFamily implements TvFamily {
             new File(folder, "tv-samsung-pair-again"),
             vault,
             options,
-            SystemClock::elapsedRealtime
+            SystemClock::elapsedRealtime,
+            options.date
         );
     }
 
@@ -324,9 +325,9 @@ public final class SamsungFamily implements TvFamily {
     /**
      * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, or give up,
      * without having asked anything. Any other that does not accept may have the question on the screen: the same
-     * connection waits a little more. After a refusal, or a question that ended without an answer, the TV is not opened
-     * again before a new pairing. One that said nothing may only be slow: it is opened a few more times, with a rest
-     * between them, see {@link PairAgain}.
+     * connection waits a little more. After a refusal the TV is not opened again before a long rest. One that said
+     * nothing, or gave up its question, may only be slow: it is opened a few more times, with a rest between them, before
+     * a long rest of its own, see {@link PairAgain}. A new pairing ends any rest.
      */
     private void waitAccept(RemoteChannel channel, InetAddress address) throws TvError {
         RemoteChannel.Answer answer = channel.answer(limits.connectMs);
@@ -343,10 +344,13 @@ public final class SamsungFamily implements TvFamily {
         }
         switch (answer) {
             case ACCEPTED -> pairAgain.accepted(channel.certificate());
-            case REFUSED, GAVE_UP -> {
+            case REFUSED -> {
                 pairAgain.add(channel.certificate());
                 throw new TvError(TvError.NOT_PAIRED);
             }
+            case GAVE_UP -> throw new TvError(
+                pairAgain.gaveUp(channel.certificate()) ? TvError.NOT_PAIRED : TvError.UNREACHABLE
+            );
             case FAILED, CUT, SILENT -> throw new TvError(
                 pairAgain.silent(channel.certificate(), on) ? TvError.NOT_PAIRED : TvError.UNREACHABLE
             );
@@ -359,7 +363,7 @@ public final class SamsungFamily implements TvFamily {
         try {
             pairAgain.remove(tv.data().get(PairedTv.CERTIFICATE));
         } catch (TvError e) {
-            // Only a new pairing brings this TV back, and that removes it too.
+            // A new pairing removes it too, and its rest ends by itself.
         }
     }
 }
