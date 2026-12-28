@@ -12,16 +12,17 @@ const web = fileURLToPath(new URL('..', import.meta.url));
 const src = path.join(web, 'src');
 const posix = (file) => file.replaceAll('\\', '/');
 
-/** Files that `vmThreads` cannot run: they redefine `location` or `window`, or need what the pool does not offer. */
+/**
+ * Files that `vmThreads` cannot run: they redefine `location` or `window`, or need what the pool does not offer.
+ * An entry is a name or a glob; a part taken out of a listed file has to keep the first name of that file.
+ */
 export const CURRENT_POOL = [
   'app/core/auth/auth-api.spec.ts',
   'app/core/pwa/module-launch-home.spec.ts',
-  'app/core/pwa/pwa-update.auto-apply.spec.ts',
-  'app/core/pwa/pwa-update.service.spec.ts',
-  'app/core/pwa/pwa-update.writes-in-flight.spec.ts',
+  'app/core/pwa/pwa-update.*.spec.ts',
   'app/core/pwa/sw-precache.spec.ts',
   'app/modules/videos/instagram-export-zip.spec.ts',
-  'app/modules/videos/video-inbox.page.spec.ts',
+  'app/modules/videos/video-inbox.page*.spec.ts',
   'app/modules/videos/zip-reader.spec.ts',
 ];
 
@@ -33,11 +34,17 @@ export const listSpecs = () => globSync('**/*.{spec,test}.ts', { cwd: src }).map
 
 const flags = (name, values) => values.flatMap((value) => [name, value]);
 
+/** The spec files that the entries of CURRENT_POOL match, each one once. */
+export function poolFiles(specs, entries) {
+  const gone = entries.filter(
+    (entry) => !specs.some((file) => path.posix.matchesGlob(file, entry)),
+  );
+  if (gone.length) throw new Error(`Listed in CURRENT_POOL but not found: ${gone.join(', ')}`);
+  return specs.filter((file) => entries.some((entry) => path.posix.matchesGlob(file, entry)));
+}
+
 /** Arguments of each run, or null for a run without files. Paths are relative to `src`. */
 export function planRuns(specs, listed, includes = []) {
-  const gone = listed.filter((file) => !specs.includes(file));
-  if (gone.length) throw new Error(`Listed in CURRENT_POOL but not found: ${gone.join(', ')}`);
-
   const matches = (include) => {
     const pattern = posix(include)
       .replace(/^(\.\/)?(src\/)?/, '')
@@ -99,7 +106,7 @@ function main() {
     options: { include: { type: 'string', multiple: true } },
   }).values;
   const specs = listSpecs();
-  const { vmThreads, current } = planRuns(specs, CURRENT_POOL, include);
+  const { vmThreads, current } = planRuns(specs, poolFiles(specs, CURRENT_POOL), include);
 
   // One worker, so that the second probe runs where the first one left its marks.
   if (!include.length) {
