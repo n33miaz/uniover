@@ -215,18 +215,13 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
 
 test('the owner of a TV without a computer has the way to share it', async ({ context, page }) => {
   listed.push(SALA);
-  await context.route(`**/api/v1/tv/tvs/${SALA.id}/members`, (route) =>
-    route.fulfill({ json: { userIds: [], members: [] } }),
-  );
-  await context.route(`**/api/v1/tv/tvs/${SALA.id}/share-links`, (route) =>
-    route.fulfill({ json: { items: [] } }),
-  );
   await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
   await page.goto('/tv');
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-  await page.getByRole('button', { name: 'Compartilhar TV' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Compartilhar TV' });
-  await expect(sheet.getByRole('button', { name: 'Criar Link' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Compartilhar TV' })).toHaveAttribute(
+    'href',
+    `/familia/convidar?modulo=module:tv&coisa=${SALA.id}`,
+  );
   await expectNoHorizontalScroll(page);
 });
 

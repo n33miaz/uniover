@@ -13,6 +13,9 @@
         <span class="ui-tile"><app-tv-icon name="tv" /></span>
         <span class="ui-row-text">
           <strong class="ui-row-title">{{ label(tv) }}</strong>
+          @if (tv.sharedBy) {
+            <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
+          }
           @if (detail(tv); as details) {
             <span class="ui-row-sub detail">{{ details }}</span>
           }
@@ -106,6 +109,9 @@
                     <span class="ui-tile"><app-tv-icon name="tv" /></span>
                     <span class="ui-row-text">
                       <strong class="ui-row-title">{{ label(tv) }}</strong>
+                      @if (tv.sharedBy) {
+                        <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
+                      }
                       @if (detail(tv); as details) {
                         <span class="ui-row-sub detail">{{ details }}</span>
                       }

@@ -202,6 +202,78 @@ describe('TvMenu', () => {
     expect(root.querySelector('a[href="/conectar"]')).toBeNull();
   });
 
+  describe('sharing the TV', () => {
+    const share = () =>
+      [...root.querySelectorAll<HTMLAnchorElement>('a.ui-row, a.tile')].filter(
+        (link) => link.textContent?.trim() === 'Compartilhar TV',
+      );
+    const accounts = [
+      ['the administrator', null],
+      ['another account', GUEST_TV],
+    ] as const;
+
+    it.each(accounts)('opens "Convidar" of the family with this TV chosen, for %s', (_, guest) => {
+      mount(guest);
+      useTv(['tv.remote', 'tv.kind.android'], { isOwner: true });
+      expect(share()).toHaveLength(1);
+      const address = new URL(share()[0].href);
+      expect(address.pathname).toBe('/familia/convidar');
+      expect(Object.fromEntries(address.searchParams)).toEqual({
+        modulo: 'module:tv',
+        coisa: 'tv',
+      });
+    });
+
+    it.each(accounts)('is there for a TV without a computer of %s', (_, guest) => {
+      mount(guest);
+      useTv([], { isOwner: true, agentSlug: null, appOnly: true });
+      expect(share()).toHaveLength(1);
+    });
+
+    it.each(accounts)('is not there for a TV that %s received', (_, guest) => {
+      mount(guest);
+      useTv(['tv.remote', 'tv.kind.android'], { isOwner: false, sharedBy: 'Bia' });
+      expect(rows()).not.toContain('Compartilhar TV');
+      // A server that does not say whose the TV is, and names no computer to who is not the owner.
+      useTv(['tv.remote', 'tv.kind.android'], { agentSlug: null });
+      expect(rows()).not.toContain('Compartilhar TV');
+    });
+  });
+
+  describe('a TV received from another person', () => {
+    const received = () =>
+      root.querySelector('app-received-from')?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('has its name with whose it is and until when', () => {
+      mount(GUEST_TV);
+      const until = new Date();
+      until.setDate(until.getDate() + 1);
+      until.setHours(18, 0, 0, 0);
+      useTv([], {
+        nickname: 'Sala',
+        standardName: 'TV 1',
+        isOwner: false,
+        sharedBy: 'Bia',
+        until: until.toISOString(),
+      });
+      expect(rows()[0]).toBe('Sala');
+      expect(received()).toBe('De Bia Até amanhã, 18h');
+    });
+
+    it('says only whose it is when it has no end', () => {
+      mount(GUEST_TV);
+      useTv([], { nickname: 'Sala', standardName: 'TV 1', isOwner: false, sharedBy: 'Bia' });
+      expect(received()).toBe('De Bia');
+    });
+
+    it('says nothing for a TV of the own account', () => {
+      mount(GUEST_TV);
+      useTv([], { nickname: 'Sala', standardName: 'TV 1', isOwner: true });
+      expect(received()).toBeUndefined();
+      expect(rows()).not.toContain('Sala');
+    });
+  });
+
   describe('the actions on the TV', () => {
     it('are side by side in their own block, named for what they open on the TV', () => {
       mount();
