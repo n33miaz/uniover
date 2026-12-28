@@ -29,8 +29,10 @@ export const CLIENT_HEADER_VALUE = 'web';
 /** Tipos gerados do OpenAPI da API (`npm --prefix contracts run generate`): nunca editados à mão. */
 type Schemas = components['schemas'];
 
-/** Única rota pública além do login e do refresh que também exige o cabeçalho do cliente. */
+/** As rotas públicas além do login e do refresh que também exigem o cabeçalho do cliente. */
 const ACCEPT_INVITE_PATH = '/guest-invites/accept';
+const ACCEPT_FAMILY_INVITE_PATH = '/household/invites/accept-new';
+const PUBLIC_POSTS = [ACCEPT_INVITE_PATH, ACCEPT_FAMILY_INVITE_PATH];
 
 /** Renovação e desafio: um 401 daqui encerra a sessão no aparelho, então precisa ter sido escrito pela API. */
 const REFRESH_PATH = '/auth/refresh';
@@ -219,6 +221,17 @@ export class AuthApi {
   acceptInvite(token: string, email: string, password: string): Promise<TokenResponse> {
     const body: Schemas['AcceptGuestInviteRequest'] = { token, email, password };
     return this.openSession(ACCEPT_INVITE_PATH, body);
+  }
+
+  /** The link of a family for who has no account: the same rules, and the person also says their name. */
+  acceptFamilyInvite(
+    token: string,
+    name: string,
+    email: string,
+    password: string,
+  ): Promise<TokenResponse> {
+    const body: Schemas['HouseholdNewAccountRequest'] = { token, name, email, password };
+    return this.openSession(ACCEPT_FAMILY_INVITE_PATH, body);
   }
 
   /** Computador sem sessão pede um QR de entrada. O `pollSecret` só este navegador guarda; o `code` vai no QR. */
@@ -441,7 +454,7 @@ export class AuthApi {
       ...options.headers,
     };
     if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
-    if (method === 'POST' && (path.startsWith('/auth/') || path === ACCEPT_INVITE_PATH)) {
+    if (method === 'POST' && (path.startsWith('/auth/') || PUBLIC_POSTS.includes(path))) {
       headers[CLIENT_HEADER] = CLIENT_HEADER_VALUE;
       // Entrada e renovação dizem o aparelho e se o app está instalado: é o que o dono vê em Pessoas e Sessões. A API
       // ignora o que não reconhece, então um valor estranho nunca atrapalha a renovação.

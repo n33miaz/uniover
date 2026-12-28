@@ -1,0 +1,47 @@
+h1 {
+  margin-bottom: var(--space-4);
+  font-size: var(--auth-title);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0 0 var(--space-4);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  text-align: center;
+  text-wrap: balance;
+}
+
+h2.text {
+  margin-top: var(--space-4);
+}
+
+/* What the person came to read: the biggest text after the title. */
+.uses {
+  margin: calc(-1 * var(--space-3)) 0 var(--space-3);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.end {
+  margin-bottom: var(--space-6);
+}
+
+.bone {
+  display: block;
+  height: var(--tap);
+  border-radius: var(--radius);
+}
+
+/* The lines of the question: the card is born with the height it will have. */
+.bone.lines {
+  height: 6rem;
+  margin-bottom: var(--space-4);
+}

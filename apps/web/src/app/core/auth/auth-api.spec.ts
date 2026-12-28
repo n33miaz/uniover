@@ -264,6 +264,21 @@ describe('AuthApi', () => {
     for (const [called] of fetchFn.mock.calls) expect(called).not.toContain('segredo');
   });
 
+  it('creates an account by the link of a family with the client header, the secret only in the body', async () => {
+    fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
+    await api().acceptFamilyInvite('segredo', 'Ana', 'ana@exemplo.com', 'uma-senha-longa');
+    const { url, init, headers } = lastCall();
+    expect(url).toBe('/api/v1/identity/household/invites/accept-new');
+    expect(headers['X-UniOver-Client']).toBe('web');
+    expect(headers['Authorization']).toBeUndefined();
+    expect(JSON.parse(init.body as string)).toEqual({
+      token: 'segredo',
+      name: 'Ana',
+      email: 'ana@exemplo.com',
+      password: 'uma-senha-longa',
+    });
+  });
+
   it('uses the verbs and paths of the invite and guest endpoints, all with the Bearer token', async () => {
     fetchFn.mockResolvedValue(reply(200, []));
     await api().guestInvites('jwt');

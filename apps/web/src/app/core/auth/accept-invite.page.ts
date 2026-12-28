@@ -2,7 +2,6 @@ import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
-  ElementRef,
   Injector,
   afterNextRender,
   computed,
@@ -18,28 +17,17 @@ import { ModuleRegistry } from '../modules/module-registry';
 import { AppHandover } from '../native/app-handover/app-handover.service';
 import { INSTALL_ENV } from '../pwa/install-hint.service';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
-import { InviteError, inviteBanner } from './accept-invite-banner';
-import { ApiProblem } from './api-problem';
-import { AuthField } from './auth-field';
-import { AuthGlyph, AuthGlyphName } from './auth-glyph';
+import { problemOf } from './api-problem';
 import { AuthLayout } from './auth-layout';
-import { AuthCountdown, AuthNotice } from './auth-notice';
 import { AuthState } from './auth-state';
-import { isPlausibleEmail } from './auth-validation';
 import { AuthService } from './auth.service';
-import { createCountdown, describeWait, formatCountdown } from './countdown';
+import { INVITE_SECRET, InviteAccount } from './invite-account';
+import { InviteForm } from './invite-form';
 import { inviteProgress } from './invite-progress';
 import { InviteReady, inviteStep } from './invite-ready';
-import { MIN_PASSWORD_LENGTH, checkPassword } from './password-strength';
-
-/** O segredo do convite é base64url de 32 bytes (43 caracteres); qualquer coisa fora disso nem é enviada. */
-const INVITE_SECRET = /^[A-Za-z0-9_-]{20,64}$/;
 
 /** Quanto o "tudo pronto" sem nada a ler fica na tela antes de seguir sozinho (o botão "Continuar" segue na hora). */
 export const WELCOME_MS = 1_200;
-
-/** Silêncio depois da última tecla para o leitor de tela falar do estado da senha: sem isto ele narraria cada letra. */
-const ANNOUNCE_DELAY_MS = 900;
 
 type InviteView = 'form' | 'missing' | 'incomplete' | 'gone' | 'welcome';
 /** O módulo do catálogo que o link nomeou. */
@@ -47,15 +35,6 @@ interface InvitedModule {
   readonly id: string;
   readonly title: string;
   readonly path: string;
-}
-
-type Rule = 'pending' | 'met' | 'invalid';
-
-/** O que o leitor de tela já ouviu sobre a senha: só se anuncia o que mudou desde então. */
-interface PasswordAnnouncement {
-  readonly met: boolean;
-  readonly level: number;
-  readonly match: boolean;
 }
 
 /**
@@ -74,12 +53,14 @@ interface PasswordAnnouncement {
  */
 @Component({
   selector: 'app-accept-invite-page',
-  imports: [RouterLink, AuthLayout, AuthField, AuthGlyph, AuthNotice, AuthState, InviteReady],
+  imports: [RouterLink, AuthLayout, AuthState, InviteForm, InviteReady],
+  providers: [InviteAccount],
   templateUrl: './accept-invite.page.html',
   styleUrl: './accept-invite.page.css',
 })
 export class AcceptInvitePage {
   private readonly auth = inject(AuthService);
+  private readonly account = inject(InviteAccount);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly registry = inject(ModuleRegistry);
@@ -87,11 +68,6 @@ export class AcceptInvitePage {
   private readonly handover = inject(AppHandover);
   private readonly win = inject(DOCUMENT).defaultView;
 
-  private readonly emailField = viewChild<AuthField>('emailField');
-  private readonly passwordField = viewChild<AuthField>('passwordField');
-  private readonly confirmationField = viewChild<AuthField>('confirmationField');
-  private readonly sendButton = viewChild<ElementRef<HTMLElement>>('sendButton');
-  private readonly notice = viewChild(AuthNotice);
   private readonly stateBox = viewChild(AuthState);
   private readonly ready = viewChild(InviteReady);
 
@@ -117,112 +93,7 @@ export class AcceptInvitePage {
   protected readonly withoutApp = this.route.snapshot.queryParamMap.has(this.handover.mark);
 
   protected readonly view = signal<InviteView>('form');
-  protected readonly minLength = MIN_PASSWORD_LENGTH;
 
-  protected readonly email = signal('');
-  protected readonly password = signal('');
-  protected readonly confirmation = signal('');
-  protected readonly emailTouched = signal(false);
-  protected readonly confirmationTouched = signal(false);
-  /** Já tentou enviar: a partir daí os avisos de campo aparecem sem esperar o foco sair. */
-  protected readonly submitted = signal(false);
-  protected readonly busy = signal(false);
-  protected readonly error = signal<InviteError | null>(null);
-  /** A API recusou o e-mail (409): o aviso fica no campo até a pessoa editá-lo. */
-  protected readonly emailTaken = signal(false);
-  /** O que o leitor de tela ouve sobre a senha (região cortês, atualizada só quando a digitação para). */
-  protected readonly announcement = signal('');
-
-  private readonly wait = createCountdown();
-  private readonly waitTotal = signal(0);
-  protected readonly blocked = computed(() => this.wait.remaining() > 0);
-  protected readonly countdown = computed<AuthCountdown>(() => ({
-    label: formatCountdown(this.wait.remaining()),
-    words: describeWait(this.waitTotal()),
-    total: this.waitTotal(),
-  }));
-
-  protected readonly check = computed(() => checkPassword(this.password()));
-  protected readonly strengthLabel = computed(() => {
-    switch (this.check().level) {
-      case 1:
-        return $localize`:@@auth.invite.strength.weak:Fraca`;
-      case 2:
-        return $localize`:@@auth.invite.strength.fair:Razoável`;
-      case 3:
-        return $localize`:@@auth.invite.strength.good:Boa`;
-      case 4:
-        return $localize`:@@auth.invite.strength.strong:Forte`;
-      default:
-        return null;
-    }
-  });
-  protected readonly lengthRule = computed<Rule>(() =>
-    this.check().meetsMinimum ? 'met' : this.submitted() ? 'invalid' : 'pending',
-  );
-
-  protected readonly matches = computed(
-    () => this.confirmation().length > 0 && this.confirmation() === this.password(),
-  );
-  /**
-   * Situação da confirmação, em texto e tom. Conferir aparece na hora (é boa notícia); a divergência só depois de o
-   * campo perder o foco (tom de aviso, âmbar) ou de um envio recusado (tom de erro, como as mensagens dos outros
-   * campos), e some assim que as senhas conferem. Esta é a única indicação da divergência: o envio recusado não
-   * abre faixa no alto, que ficaria repetindo a mesma coisa.
-   */
-  protected readonly confirmationStatus = computed<{
-    readonly tone: 'ok' | 'warn' | 'bad';
-    readonly icon: AuthGlyphName;
-    readonly text: string;
-  } | null>(() => {
-    if (this.matches()) {
-      return {
-        tone: 'ok',
-        icon: 'check-circle',
-        text: $localize`:@@auth.invite.confirmation-match:As senhas conferem.`,
-      };
-    }
-    if (!this.confirmationTouched() && !this.submitted()) return null;
-    if (this.confirmation() === this.password()) return null;
-    const refused = this.submitted();
-    return {
-      tone: refused ? 'bad' : 'warn',
-      icon: refused ? 'alert-circle' : 'warning',
-      text:
-        this.confirmation().length === 0
-          ? $localize`:@@auth.invite.confirmation-empty:Repita a senha para conferir.`
-          : $localize`:@@auth.invite.confirmation-mismatch:As senhas ainda não são iguais.`,
-    };
-  });
-  /** O campo da confirmação fica reprovado (borda e `aria-invalid`) sempre que o texto abaixo dele é de aviso ou de erro. */
-  protected readonly confirmationInvalid = computed(() => {
-    const tone = this.confirmationStatus()?.tone;
-    return tone === 'warn' || tone === 'bad';
-  });
-
-  protected readonly emailError = computed(() => {
-    if (this.emailTaken()) {
-      return $localize`:@@auth.invite.email-taken-field:Escolha outro e-mail.`;
-    }
-    if (!this.emailTouched() && !this.submitted()) return null;
-    const value = this.email().trim();
-    if (value.length === 0) return $localize`:@@auth.invite.email-required:Informe o seu e-mail.`;
-    return isPlausibleEmail(value)
-      ? null
-      : $localize`:@@auth.invite.email-format:Confira o e-mail: algo como nome@exemplo.com.`;
-  });
-
-  protected readonly banner = computed(() =>
-    inviteBanner({
-      emailTaken: this.emailTaken(),
-      error: this.error(),
-      waitTotal: this.waitTotal(),
-      blocked: this.blocked(),
-    }),
-  );
-
-  private announced: PasswordAnnouncement = { met: false, level: 0, match: false };
-  private announceTimer: ReturnType<typeof setTimeout> | undefined;
   private welcomeTimer: ReturnType<typeof setTimeout> | undefined;
   private continued = false;
 
@@ -246,54 +117,26 @@ export class AcceptInvitePage {
       this.view.set('missing');
     });
     inject(DestroyRef).onDestroy(() => {
-      this.wait.stop();
-      clearTimeout(this.announceTimer);
       clearTimeout(this.welcomeTimer);
     });
   }
 
-  /** A cada mudança nas senhas: a ajuda que aparece ou some muda a altura, e a fala espera a digitação parar. */
-  protected passwordTyped(): void {
-    this.scheduleAnnouncement();
-    // Com o teclado aberto, a linha nova empurraria o botão de enviar para baixo dele; onde ele já aparece, nada se mexe.
-    afterNextRender(() => this.sendButton()?.nativeElement.scrollIntoView?.({ block: 'nearest' }), {
-      injector: this.injector,
-    });
-  }
-
-  private scheduleAnnouncement(): void {
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => this.announce(), ANNOUNCE_DELAY_MS);
-  }
-
-  protected editEmail(): void {
-    this.emailTaken.set(false);
-  }
-
-  protected async submit(event: Event): Promise<void> {
-    event.preventDefault();
+  /** Envia o convite com o que o formulário tem; o que ele não trata (o convite que não vale mais) aparece aqui. */
+  protected readonly create = async (): Promise<boolean> => {
     const secret = this.#secret;
-    if (this.busy() || this.blocked() || secret === null) return;
-
-    this.submitted.set(true);
-    this.error.set(null);
-    // Dado inválido: o foco vai para o primeiro campo com problema, sem ir ao servidor.
-    if (this.emailError()) return this.emailField()?.focus();
-    if (!this.check().meetsMinimum) return this.refuse('too-short', this.passwordField());
-    if (this.password() !== this.confirmation()) return this.refuseConfirmation();
-
-    this.busy.set(true);
+    if (secret === null) return false;
     try {
-      await this.auth.acceptInvite(secret, this.email().trim(), this.password());
-      this.password.set('');
-      this.confirmation.set('');
-      this.welcome();
+      await this.auth.acceptInvite(secret, this.account.email().trim(), this.account.password());
     } catch (error) {
-      this.fail(error);
-    } finally {
-      this.busy.set(false);
+      if (problemOf(error)?.status !== 410) throw error;
+      // Vencido, já usado ou revogado: a API não diz qual, e o convite não serve mais para nada.
+      this.view.set('gone');
+      afterNextRender(() => this.stateBox()?.focus(), { injector: this.injector });
+      return false;
     }
-  }
+    this.welcome();
+    return true;
+  };
 
   /** Segue para o app: com dica de módulo, direto a ele (o convite da TV cai no controle); sem ela, à Início. */
   protected continueToApp(): void {
@@ -336,8 +179,7 @@ export class AcceptInvitePage {
     clearTimeout(this.welcomeTimer);
     inviteProgress.clear(this.win);
     this.view.set(valid ? 'form' : 'incomplete');
-    // O limite é do servidor, por IP, e não do convite: enquanto a espera corre, o aviso continua explicando o botão.
-    if (!this.blocked()) this.error.set(null);
+    this.account.renew();
     void this.router.navigate([], { relativeTo: this.route, replaceUrl: true });
   }
 
@@ -349,91 +191,5 @@ export class AcceptInvitePage {
     inviteProgress.save(this.win, this.invited()?.id ?? null);
     afterNextRender(() => this.ready()?.focus(), { injector: this.injector });
     if (this.leaving()) this.welcomeTimer = setTimeout(() => this.continueToApp(), WELCOME_MS);
-  }
-
-  private refuse(kind: InviteError, field: AuthField | undefined): void {
-    this.error.set(kind);
-    field?.focus();
-  }
-
-  /**
-   * Senhas diferentes: a explicação já está no campo (o texto abaixo dele), então não há faixa. O foco espera a tela
-   * desenhar essa explicação, para o leitor de tela ler o campo já com ela ligada (`aria-describedby`). Se o campo já
-   * estava em foco (o envio saiu do próprio campo), o foco não muda nada e ninguém ouviria o motivo: ele vai então
-   * para a região cortês, que antes era coberta pelo alerta da faixa.
-   */
-  private refuseConfirmation(): void {
-    const field = this.confirmationField();
-    if (field?.isFocused()) {
-      this.speak(this.confirmationStatus()?.text ?? '');
-      return;
-    }
-    afterNextRender(() => field?.focus(), { injector: this.injector });
-  }
-
-  /** Fala na região cortês mesmo repetindo a frase de antes: esvazia primeiro, para o leitor de tela notar a troca. */
-  private speak(text: string): void {
-    this.announcement.set('');
-    afterNextRender(() => this.announcement.set(text), { injector: this.injector });
-  }
-
-  private fail(error: unknown): void {
-    const problem = error instanceof ApiProblem ? error : null;
-    switch (problem?.status) {
-      case 410:
-        // Vencido, já usado ou revogado: a API não diz qual, e o convite não serve mais para nada.
-        this.view.set('gone');
-        afterNextRender(() => this.stateBox()?.focus(), { injector: this.injector });
-        return;
-      case 409:
-        this.emailTaken.set(true);
-        afterNextRender(() => this.emailField()?.focus(true), { injector: this.injector });
-        return;
-      case 400:
-        this.error.set('bad-request');
-        break;
-      case 429:
-        this.error.set('rate-limited');
-        this.waitTotal.set(Math.max(0, Math.ceil(problem.retryAfterSeconds ?? 0)));
-        this.wait.start(this.waitTotal());
-        break;
-      default:
-        this.error.set(problem?.isNetwork ? 'network' : 'failed');
-    }
-    // O erro é anunciado (role="alert") e recebe o foco, para quem usa leitor de tela ou teclado.
-    afterNextRender(() => this.notice()?.focus(), { injector: this.injector });
-  }
-
-  /** Fala só o que mudou desde a última vez: requisito cumprido ou pendente, força nova, senhas que passaram a conferir. */
-  private announce(): void {
-    const check = this.check();
-    const now: PasswordAnnouncement = {
-      met: check.meetsMinimum,
-      level: check.level,
-      match: this.matches(),
-    };
-    const before = this.announced;
-    const parts: string[] = [];
-    if (now.met !== before.met) {
-      parts.push(
-        now.met
-          ? $localize`:@@auth.invite.live.met:Requisito cumprido: ao menos ${MIN_PASSWORD_LENGTH}:min: caracteres.`
-          : $localize`:@@auth.invite.live.unmet:Requisito pendente: ao menos ${MIN_PASSWORD_LENGTH}:min: caracteres.`,
-      );
-    }
-    if (now.met && now.level !== before.level) {
-      parts.push(
-        $localize`:@@auth.invite.live.strength:Força da senha: ${this.strengthLabel()}:label:.`,
-      );
-    }
-    if (now.match !== before.match && this.confirmation().length > 0) {
-      parts.push(
-        now.match
-          ? $localize`:@@auth.invite.live.match:As senhas conferem.`
-          : $localize`:@@auth.invite.live.mismatch:As senhas não conferem.`,
-      );
-    }
-    this.announced = now;
-    if (parts.length > 0) this.announcement.set(parts.join(' '));
   }
 }

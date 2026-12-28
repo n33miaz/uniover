@@ -1,0 +1,86 @@
+<app-auth-layout [attr.data-screen-ready]="'auth-invite'">
+  @if (view() === 'ready') {
+    <app-invite-ready [step]="step" [path]="path()" (proceed)="proceed()" />
+  } @else {
+    @if (preview(); as invite) {
+      <h1>{{ invite.name }}</h1>
+    } @else {
+      <h1 i18n="@@family.enter.title">Convite de Família</h1>
+    }
+
+    @switch (view()) {
+      @case ('opening') {
+        <p class="ui-visually-hidden" role="status" i18n="@@family.loading">Abrindo…</p>
+        <span appSkeleton class="ui-wait bone lines"></span>
+        <span appSkeleton class="ui-wait bone"></span>
+      }
+      @case ('new') {
+        <p class="text" i18n="@@family.enter.lead">Para usar as coisas de uma família.</p>
+        <a
+          class="ui-btn secondary block"
+          routerLink="/entrar"
+          [queryParams]="signIn"
+          i18n="@@family.enter.sign-in"
+          >Já tem conta? Entre nela.</a
+        >
+        <h2 class="text" i18n="@@family.enter.create">Não tem? Crie aqui.</h2>
+        <app-invite-form [asks]="'name'" [create]="create" />
+      }
+      @case ('ask') {
+        <p class="text" i18n="@@family.enter.uses">Você vai usar</p>
+        &ngsp;
+        <p class="uses">{{ uses() }}</p>
+        &ngsp;
+        <p class="text end">{{ until() }}</p>
+        <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
+        <button
+          type="button"
+          class="ui-btn primary block"
+          [disabled]="entering() || account.blocked()"
+          [attr.aria-busy]="entering()"
+          (click)="enter()"
+        >
+          @if (entering()) {
+            <span class="ui-spinner" aria-hidden="true"></span>
+            <span i18n="@@family.enter.busy">Entrando…</span>
+          } @else {
+            <span i18n="@@family.enter.submit">Entrar</span>
+          }
+        </button>
+      }
+      @case ('stopped') {
+        <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
+        @switch (way()) {
+          @case ('retry') {
+            <button
+              type="button"
+              class="ui-btn primary block"
+              [disabled]="account.blocked()"
+              (click)="start()"
+              i18n="@@family.retry"
+            >
+              Tentar de Novo
+            </button>
+          }
+          @case ('sign-in') {
+            <a
+              class="ui-btn primary block"
+              routerLink="/entrar"
+              [queryParams]="signIn"
+              i18n="@@family.enter.use-account"
+              >Entrar com Minha Conta</a
+            >
+          }
+          @case ('families') {
+            <a class="ui-btn primary block" routerLink="/familia" i18n="@@family.enter.families"
+              >Abrir Família</a
+            >
+          }
+          @default {
+            <a class="ui-btn block" routerLink="/" i18n="@@family.enter.home">Ir para o Início</a>
+          }
+        }
+      }
+    }
+  }
+</app-auth-layout>
