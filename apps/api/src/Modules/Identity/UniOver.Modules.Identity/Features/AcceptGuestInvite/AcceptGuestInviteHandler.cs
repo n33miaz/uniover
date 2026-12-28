@@ -51,7 +51,6 @@ internal sealed class AcceptGuestInviteHandler(
         ArgumentNullException.ThrowIfNull(command);
 
         var settings = options.Value;
-        var now = time.GetUtcNow();
 
         // O convite é conferido ANTES do hash da senha (caro): quem chuta segredos não faz o servidor gastar CPU de PBKDF2.
         var tokenHash = SecretTokens.Hash(command.Token);
@@ -61,7 +60,7 @@ internal sealed class AcceptGuestInviteHandler(
         }
 
         var invite = await db.GuestInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == tokenHash, cancellationToken);
-        if (invite is null || invite.StatusAt(now) != InviteStatus.Pending)
+        if (invite is null || invite.StatusAt(time.GetUtcNow()) != InviteStatus.Pending)
         {
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
@@ -74,9 +73,8 @@ internal sealed class AcceptGuestInviteHandler(
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
 
-        var passwordHash = passwords.Hash(command.Password);
-
-        var user = User.CreateGuest(command.Email, invite.Label, passwordHash, now);
+        // Before the transaction, so no row is held meanwhile.
+        var (userId, passwordHash) = (IdGenerator.NewId(), passwords.Hash(command.Password));
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
@@ -89,12 +87,16 @@ internal sealed class AcceptGuestInviteHandler(
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
 
-        // Quem encontra o convite ainda livre o reivindica; o outro, ao reavaliar a condição, encontra zero linhas.
+        // The clock is read under the lock of the invite, the last one waited for: the hash and the waits may outlast the invite.
         var inviteId = invite.Id;
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.guest_invites WHERE id = {inviteId} FOR UPDATE", cancellationToken);
+        var now = time.GetUtcNow();
+
+        // Quem encontra o convite ainda livre o reivindica; o outro, ao reavaliar a condição, encontra zero linhas.
         var claimed = await db.GuestInvites
             .Where(i => i.Id == inviteId && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
             .ExecuteUpdateAsync(
-                s => s.SetProperty(i => i.UsedAt, now).SetProperty(i => i.UsedBy, user.Id),
+                s => s.SetProperty(i => i.UsedAt, now).SetProperty(i => i.UsedBy, userId),
                 cancellationToken);
         if (claimed != 1)
         {
@@ -102,6 +104,7 @@ internal sealed class AcceptGuestInviteHandler(
         }
 
         // Sem commit nas saídas abaixo: a transação desfaz a reivindicação e o convite segue valendo.
+        var user = User.CreateGuest(userId, command.Email, invite.Label, passwordHash, now);
         var email = user.Email;
         if (await db.Users.AnyAsync(u => u.Email == email, cancellationToken))
         {

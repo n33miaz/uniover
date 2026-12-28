@@ -19,20 +19,22 @@ internal static class GuestSeed
 
     public static string NewEmail() => "convidado-" + Guid.NewGuid().ToString("N")[..8] + "@uniover.test";
 
-    /// <summary>Cria um convite pendente em nome do dono semeado e devolve o id e o segredo do link.</summary>
+    /// <summary>Cria um convite pendente em nome do dono semeado (ou de <paramref name="createdBy"/>) e devolve o id e o segredo do link.</summary>
     public static async Task<(Guid InviteId, string Token)> InsertInviteAsync(
         TestDatabase database,
         DateTimeOffset now,
         string label = "Convidada",
         TimeSpan? validFor = null,
-        IReadOnlyCollection<string>? permissions = null)
+        IReadOnlyCollection<string>? permissions = null,
+        Guid? createdBy = null)
     {
         ArgumentNullException.ThrowIfNull(database);
 
         await using var db = IdentityApp.CreateContext(database.OwnerConnection);
-        var owner = await db.Users.SingleAsync(u => u.Role == AccountRoles.Owner, TestContext.Current.CancellationToken);
+        var creatorId = createdBy
+            ?? (await db.Users.SingleAsync(u => u.Role == AccountRoles.Owner, TestContext.Current.CancellationToken)).Id;
         var (secret, hash) = SecretTokens.Generate();
-        var invite = GuestInvite.Create(owner.Id, label, hash, now, validFor ?? TimeSpan.FromHours(48), permissions);
+        var invite = GuestInvite.Create(creatorId, label, hash, now, validFor ?? TimeSpan.FromHours(48), permissions);
         db.GuestInvites.Add(invite);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         return (invite.Id, secret);
