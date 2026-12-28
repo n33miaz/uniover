@@ -15,7 +15,7 @@ from typing import Any
 
 from uniover_agent.adapters import pc_screen_process
 from uniover_agent.adapters.fakes import FakeSecretStore
-from uniover_agent.composition import connection
+from uniover_agent.composition import connection, pc_direct
 from uniover_agent.composition import pc as pc_composition
 from uniover_agent.main import main
 
@@ -59,6 +59,8 @@ def swap_windows() -> None:
     composition: Any = pc_composition
     # Only the composition of the PC believes it is on Windows: it offers the screen nowhere else.
     composition.sys = SimpleNamespace(platform="win32", stderr=sys.stderr)
+    direct: Any = pc_direct
+    direct.sys = composition.sys
     composed: Any = connection
     composed.build_pc = partial(
         composition.build_pc,
