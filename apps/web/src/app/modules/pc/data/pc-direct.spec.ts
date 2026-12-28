@@ -14,152 +14,27 @@ import {
   MAX_CLOUD_IDLE_MS,
   PC_RTC_CAPABILITY,
   newCloudEpoch,
-  PC_RTC_FACTORY,
   PING_MS,
   POINTER_TAIL_MS,
+  PC_RTC_FACTORY,
   PcDirect,
-  PcDirectSignaling,
   STABLE_MS,
   STALL_MS,
   STALLED_FIRST_RETRY_MS,
 } from './pc-direct';
-
-/**
- * Os construtores de evento do jsdom deste arquivo, guardados ao carregar. Um aviso que ainda estava agendado quando o ambiente
- * é desmontado (o fechamento depois do `bye`, por exemplo) acharia no global um `Event` de outro ambiente, que o `EventTarget`
- * do jsdom recusa.
- */
-const JsdomEvent = Event;
-const JsdomMessageEvent = MessageEvent;
-
-/** Um canal de dados de mentira: guarda o que se manda e deixa o teste abrir, fechar e responder. */
-class FakeChannel extends EventTarget {
-  readyState: 'connecting' | 'open' | 'closed' = 'connecting';
-  bufferedAmount = 0;
-  readonly sent: Record<string, unknown>[] = [];
-  /** O agente de mentira responde cada sinal de vida (com a escala de relógio já firmada). */
-  respond = true;
-  constructor(
-    readonly label: string,
-    readonly options: { ordered?: boolean; maxRetransmits?: number },
-  ) {
-    super();
-  }
-  send(text: string): void {
-    const message = JSON.parse(text) as Record<string, unknown>;
-    this.sent.push(message);
-    if (this.label === 'pointer' && this.respond && message['k'] === 'ping') {
-      queueMicrotask(() => this.receive({ k: 'pong', n: message['n'], c: true }));
-    }
-  }
-  close(): void {
-    if (this.readyState === 'closed') return;
-    this.readyState = 'closed';
-    this.dispatchEvent(new JsdomEvent('close'));
-  }
-  open(): void {
-    this.readyState = 'open';
-    this.dispatchEvent(new JsdomEvent('open'));
-  }
-  receive(message: unknown): void {
-    this.dispatchEvent(new JsdomMessageEvent('message', { data: JSON.stringify(message) }));
-  }
-  last(kind: string): Record<string, unknown> | undefined {
-    return [...this.sent].reverse().find((message) => message['k'] === kind);
-  }
-}
-
-class FakeConnection extends EventTarget {
-  iceGatheringState: 'new' | 'complete' = 'complete';
-  connectionState: 'new' | 'connected' | 'failed' | 'closed' | 'disconnected' = 'new';
-  localDescription: { type: string; sdp: string } | null = null;
-  remoteDescription: { type: string; sdp: string } | null = null;
-  readonly channels: FakeChannel[] = [];
-  closed = false;
-  createDataChannel(label: string, options: { ordered?: boolean; maxRetransmits?: number }) {
-    const channel = new FakeChannel(label, options);
-    this.channels.push(channel);
-    return channel;
-  }
-  createOffer() {
-    return Promise.resolve({
-      type: 'offer',
-      sdp: 'v=0\r\nm=application\r\na=fingerprint:sha-256 AA',
-    });
-  }
-  setLocalDescription(description: { type: string; sdp: string }) {
-    this.localDescription = description;
-    return Promise.resolve();
-  }
-  setRemoteDescription(description: { type: string; sdp: string }) {
-    this.remoteDescription = description;
-    return Promise.resolve();
-  }
-  close(): void {
-    this.closed = true;
-    this.connectionState = 'closed';
-  }
-  channel(label: string): FakeChannel {
-    return this.channels.find((c) => c.label === label)!;
-  }
-}
+import {
+  type FakeChannel,
+  type FakeConnection,
+  openChannel,
+  setup,
+  stopCreated,
+} from './pc-direct-test-kit';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-/** Os canais criados no teste. O serviço é da raiz e só a tela o para: sem parar aqui, o sinal de vida segue depois do teste. */
-const created: PcDirect[] = [];
-
-function setup(initial: PcStatus | null = status({ capabilities: [PC_RTC_CAPABILITY] })) {
-  const current = signal<PcStatus | null>(initial);
-  const connections: FakeConnection[] = [];
-  const signaling = {
-    offer: vi.fn(() => Promise.resolve({ sessionId: 's1', sdp: 'ANSWER', token: 'tok-1' })),
-    close: vi.fn(() => Promise.resolve()),
-  };
-  TestBed.configureTestingModule({
-    providers: [
-      { provide: PcAvailability, useValue: { status: current.asReadonly() } },
-      { provide: PcDirectSignaling, useValue: signaling },
-      {
-        provide: PC_RTC_FACTORY,
-        useValue: () => {
-          const connection = new FakeConnection();
-          connections.push(connection);
-          return connection as unknown as RTCPeerConnection;
-        },
-      },
-    ],
-  });
-  const direct = TestBed.inject(PcDirect);
-  created.push(direct);
-  return { direct, signaling, connections, current };
-}
-
-/** Abre o canal até o fim: oferta, resposta, os dois canais abertos e o `ready` do agente. */
-async function openChannel(
-  direct: PcDirect,
-  connections: FakeConnection[],
-  index = 0,
-  ready: Record<string, unknown> = {},
-) {
-  direct.start();
-  await vi.waitFor(() => expect(connections[index]?.channels).toHaveLength(2));
-  const connection = connections[index]!;
-  await vi.waitFor(() => expect(connection.remoteDescription).not.toBeNull());
-  connection.channel('pointer').open();
-  connection.channel('input').open();
-  await vi.waitFor(() => expect(connection.channel('input').last('auth')).toBeDefined());
-  connection.channel('input').receive({ k: 'ready', ...ready });
-  await vi.waitFor(() => expect(direct.mode()).toBe('direct'));
-  return { connection, pointer: connection.channel('pointer'), input: connection.channel('input') };
-}
-
 afterEach(() => {
   // Antes de voltar ao relógio real: o que parar agendar com o relógio falso some junto com ele.
-  for (const direct of created.splice(0)) {
-    direct.stop('pc');
-    direct.stop('tv');
-  }
+  stopCreated();
   vi.useRealTimers();
 });
 
@@ -1343,73 +1218,6 @@ describe('PcDirect: what the agent of the channel accepts', () => {
     second.channel('input').receive({ k: 'ready' });
     await vi.waitFor(() => expect(direct.mode()).toBe('direct'));
     expect(direct.accepts('pc.text.v2')).toBe(false);
-  });
-});
-
-describe('PcDirect touch on the screen image', () => {
-  const TARGET = { m: 1, l: 0x1234_abcd, u: 100, v: 200, w: 1920, h: 1080 };
-  const LISTED = { caps: ['pc.tap.v1', 'pc.pointer.abs.v1'] };
-
-  it('only sends the absolute position to an agent that listed it in the ready', async () => {
-    const { direct, connections } = setup();
-    const { pointer } = await openChannel(direct, connections);
-    expect(() => direct.sendAbsolute(TARGET)).toThrow(DirectNotSent);
-    expect(pointer.sent.filter((m) => m['k'] === 'abs')).toHaveLength(0);
-    expect(direct.accepts('pc.tap.v1')).toBe(false);
-  });
-
-  it('sends positions on the pointer channel with a growing sequence number', async () => {
-    const { direct, connections } = setup();
-    const { pointer } = await openChannel(direct, connections, 0, LISTED);
-    direct.sendAbsolute(TARGET);
-    direct.sendAbsolute({ ...TARGET, u: 300 });
-    expect(pointer.sent.filter((m) => m['k'] === 'abs')).toEqual([
-      { k: 'abs', s: 1, ...TARGET },
-      { k: 'abs', s: 2, ...TARGET, u: 300 },
-    ]);
-  });
-
-  it('the tap carries the highest position number already sent, so a late position cannot pass it', async () => {
-    const { direct, connections } = setup();
-    const { input } = await openChannel(direct, connections, 0, LISTED);
-    direct.sendAbsolute(TARGET);
-    direct.sendAbsolute(TARGET);
-    void direct
-      .command('pc.tap.v1', { ...TARGET, button: 'LEFT', action: 'UP' })
-      .catch(() => undefined);
-    expect(input.last('cmd')).toMatchObject({
-      t: 'pc.tap.v1',
-      a: 2,
-      b: { ...TARGET, button: 'LEFT', action: 'UP' },
-    });
-    expect(direct.accepts('pc.tap.v1')).toBe(true);
-  });
-
-  it('skips a position when the channel buffer is full without using its number', async () => {
-    const { direct, connections } = setup();
-    const { pointer } = await openChannel(direct, connections, 0, LISTED);
-    pointer.bufferedAmount = 10_000_000;
-    direct.sendAbsolute(TARGET);
-    pointer.bufferedAmount = 0;
-    direct.sendAbsolute(TARGET);
-    expect(pointer.sent.filter((m) => m['k'] === 'abs')).toEqual([{ k: 'abs', s: 1, ...TARGET }]);
-  });
-
-  it('a refusal for a changed monitor layout comes back as an agent error the screen can read', async () => {
-    const { direct, connections } = setup();
-    const { input } = await openChannel(direct, connections, 0, LISTED);
-    const sending = direct.command('pc.tap.v1', { ...TARGET, button: 'LEFT', action: 'CLICK' });
-    input.receive({ k: 'ack', i: input.last('cmd')!['i'], ok: false, c: 'stale_layout' });
-    const error = (await sending.catch((e: unknown) => e)) as HttpErrorResponse;
-    expect(error.error).toEqual({ agentError: 'stale_layout' });
-  });
-
-  it('nothing goes out with the channel closed', () => {
-    const { direct } = setup();
-    expect(() => direct.sendAbsolute(TARGET)).toThrow(DirectNotSent);
-    return expect(
-      direct.command('pc.tap.v1', { ...TARGET, button: 'LEFT', action: 'CLICK' }),
-    ).rejects.toBeInstanceOf(DirectNotSent);
   });
 });
 
