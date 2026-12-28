@@ -11,7 +11,7 @@
       >
         <app-tv-icon name="arrow-back" />
       </a>
-      @if (more().length > 0) {
+      @if (hasMore()) {
         <button
           type="button"
           class="circle bare"
@@ -100,9 +100,14 @@
     </app-loading-frame>
   } @else {
     <div class="remote" [class.blank]="blank() !== null">
-      @if (unit()) {
+      @if (unit(); as unit) {
         <!-- The place of the notices, and of the lines that say what the unit does: nothing moves when they come or go. -->
-        <div class="strip">
+        <div class="strip" [class.received]="unit.sharedBy">
+          <app-received-from
+            [class.ui-visually-hidden]="notice()"
+            [owner]="owner()"
+            [until]="unit.until"
+          />
           @if (notice(); as notice) {
             <p class="notice" [class.warn]="notice.warn" role="alert">
               <app-tv-icon name="info" />
@@ -227,6 +232,7 @@
     <app-climate-switch-sheet
       [units]="store.units()"
       [current]="unit.id"
+      [holders]="store.holders()"
       [now]="now()"
       (picked)="chosen.set($event)"
       (closed)="switching.set(false)"
@@ -235,11 +241,25 @@
   @if (turningOff(); as unit) {
     <app-climate-off-sheet [unit]="unit" [now]="now()" (closed)="offSheet.set(null)" />
   }
-  @if (moreOpen() && more().length > 0 && unit(); as unit) {
+  @if (moreOpen() && hasMore() && unit(); as unit) {
     <app-climate-sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
       <div class="more">
         @for (group of more(); track group[0].place) {
           <app-climate-controls [unit]="unit" [controls]="group" [now]="now()" [inSheet]="true" />
+        }
+        @if (canShare()) {
+          <div class="ui-group">
+            <a
+              class="ui-row"
+              routerLink="/familia/convidar"
+              [queryParams]="{ modulo: 'module:climate', coisa: unit.id }"
+            >
+              <span class="ui-row-text">
+                <span class="ui-row-title" i18n="@@climate.share">Compartilhar</span>
+              </span>
+              <app-tv-icon class="go" name="right" />
+            </a>
+          </div>
         }
         <p role="status">{{ progress() }}</p>
       </div>

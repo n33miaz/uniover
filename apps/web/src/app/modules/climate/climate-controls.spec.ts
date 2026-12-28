@@ -72,7 +72,10 @@ describe('ClimatePage controls', () => {
     expect(all('.modes button')).toEqual(['Frio', 'Seco', 'Vento']);
     expect(all('.winds button')).toEqual(['Auto', 'Leve', '1', '2', '3']);
     expect(el.querySelector('app-climate-controls')).toBeNull();
-    expect(button('Mais opções')).toBeUndefined();
+    await more();
+    expect(all('dialog .ui-row')).toEqual(['Compartilhar']);
+    button('Fechar')!.click();
+    await tick();
     button('Vento Leve')!.click();
     await tick();
     expect(button('Vento Leve')!.getAttribute('aria-pressed')).toBe('true');
@@ -113,6 +116,7 @@ describe('ClimatePage controls', () => {
       'Desligar em Sem hora',
       'Filtro 67%',
       'Defeito Nenhum',
+      'Compartilhar',
     ]);
     expect(toggle('Econômico').checked).toBe(true);
     toggle('Econômico').click();
@@ -243,7 +247,7 @@ describe('ClimatePage controls', () => {
     expect(state('Sala').request.body).toEqual({ set: { x2: 'b' } });
 
     await more();
-    expect(all('dialog .ui-row')).toEqual(['Jardim']);
+    expect(all('dialog .ui-row')).toEqual(['Jardim', 'Compartilhar']);
   });
 
   it('opens a sheet for a choice too long for one line, and for more winds than fit', async () => {
@@ -298,7 +302,10 @@ describe('ClimatePage controls', () => {
     await open(makeUnit('Sala'));
     expect(all('.winds button')).toEqual(['Auto', '1', '2', '3']);
     expect(el.querySelector('app-climate-controls')).toBeNull();
-    expect(button('Mais opções')).toBeUndefined();
+    await more();
+    expect(all('dialog .ui-row')).toEqual(['Compartilhar']);
+    button('Fechar')!.click();
+    await tick();
     button('Vento 1')!.click();
     await tick();
     expect(state('Sala').request.body).toEqual({ fan: 'low' });

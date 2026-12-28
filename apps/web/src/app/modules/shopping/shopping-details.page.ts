@@ -8,17 +8,11 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { problemOf } from '../../core/auth/api-problem';
-import { QrCode } from '../../core/auth/qr/qr-code';
-import { AdminMark } from '../../shared/ui/admin-mark';
 import { SessionState } from '../../core/session/session-state';
+import { AdminMark } from '../../shared/ui/admin-mark';
+import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { ShoppingEconomizeApi, type EconomizeImport } from './shopping-economize-api';
-import { ShoppingPeople } from './shopping-people';
-import { formatDay } from './shopping-format';
-import {
-  ShoppingPeopleApi,
-  type CreatedGroupInvite,
-  type GroupInvite,
-} from './shopping-people-api';
+import { ShoppingPeopleApi, type ShoppingGroup } from './shopping-people-api';
 import { ShoppingSession } from './shopping-session';
 
 /** De quanto em quanto tempo o andamento da busca no Economize é consultado, com a tela à vista. */
@@ -28,13 +22,13 @@ export const IMPORT_POLL_MS = 2_000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 /**
- * Detalhes de Compras, como uma configuração do módulo: quem vê e mexe nas suas listas, no Mercado Agora e no histórico
- * (as pessoas do grupo), o convite por link ou QR para alguém entrar e, para o administrador, trazer as compras do
- * Economize. Quem entra pelo convite vê e mexe em tudo do grupo: não há papel por parte (lista, mercado, histórico).
+ * Detalhes de Compras, como uma configuração do módulo: dar a lista a alguém, o que se faz em "Convidar" da Família com
+ * ela já escolhida, e, para o administrador, trazer as compras do Economize. Só quem criou a lista a dá; quem a recebeu
+ * não a passa adiante.
  */
 @Component({
   selector: 'app-shopping-details-page',
-  imports: [AdminMark, QrCode, RouterLink, ShoppingPeople],
+  imports: [AdminMark, RouterLink, Skeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./shopping-screen.css', './shopping-details.page.css'],
   templateUrl: './shopping-details.page.html',
@@ -45,25 +39,11 @@ export class ShoppingDetailsPage {
   private readonly session = inject(ShoppingSession);
   private readonly account = inject(SessionState);
 
-  /** O administrador da instalação (pode criar contas novas e trazer do Economize). */
+  /** O administrador da instalação (pode trazer do Economize). */
   protected readonly admin = computed(() => this.account.role() === 'owner');
-  /** Quem criou o grupo (só ele convida). */
-  protected readonly groupOwner = signal(false);
-  protected readonly invite = signal<CreatedGroupInvite | null>(null);
-  protected readonly inviteBusy = signal(false);
-  protected readonly inviteNotice = signal<string | null>(null);
-  protected readonly copied = signal(false);
-  /** Os convites que ainda esperam alguém (menos o que está à vista com o QR), cada um com "Cancelar". */
-  private readonly pendingInvites = signal<readonly GroupInvite[]>([]);
-  protected readonly waiting = computed(() => {
-    const shown = this.invite()?.id;
-    return this.pendingInvites().filter((pending) => pending.id !== shown);
-  });
-  protected readonly link = computed(() => {
-    const invite = this.invite();
-    return invite ? `${location.origin}/compras/convite#${invite.token}` : '';
-  });
-  protected readonly canShare = typeof navigator !== 'undefined' && 'share' in navigator;
+  /** A lista aberta: `undefined` enquanto é lida, `null` quando não deu para ler. */
+  protected readonly group = signal<ShoppingGroup | null | undefined>(undefined);
+  protected readonly next = 'M9 6l6 6-6 6';
 
   /** A busca no Economize: escondida depois que a API disser que a integração está desligada. */
   protected readonly economizeOff = signal(false);
@@ -91,94 +71,7 @@ export class ShoppingDetailsPage {
   }
 
   private async loadGroup(): Promise<void> {
-    try {
-      this.groupOwner.set((await this.people.group()).isOwner);
-    } catch {
-      this.groupOwner.set(false);
-    }
-    await this.loadInvites();
-  }
-
-  private async loadInvites(): Promise<void> {
-    if (!this.groupOwner()) {
-      this.pendingInvites.set([]);
-      return;
-    }
-    try {
-      this.pendingInvites.set(await this.people.invites());
-    } catch {
-      // Sem a lista, a tela segue: o convite novo e o QR não dependem dela.
-    }
-  }
-
-  protected until(invite: GroupInvite): string {
-    return formatDay(invite.expiresAt);
-  }
-
-  protected cancelLabel(invite: GroupInvite): string {
-    return $localize`:@@shopping.invite.cancel-pending-label:Cancelar o convite que vale até ${this.until(invite)}:day:`;
-  }
-
-  protected changed(): void {
-    void this.session.store()?.sync();
-    void this.loadGroup();
-  }
-
-  protected async createInvite(): Promise<void> {
-    if (this.inviteBusy()) return;
-    this.inviteBusy.set(true);
-    this.inviteNotice.set(null);
-    this.copied.set(false);
-    try {
-      this.invite.set(await this.people.createInvite());
-      void this.loadInvites();
-    } catch (error) {
-      const problem = problemOf(error);
-      this.inviteNotice.set(
-        problem?.isNetwork
-          ? $localize`:@@shopping.people.offline:Sem sinal. Tente de novo quando voltar.`
-          : problem?.kind === 'shopping-too-many-invites'
-            ? $localize`:@@shopping.invite.too-many:Há convites demais esperando. Cancele algum antes.`
-            : $localize`:@@shopping.people.failed:Não deu certo. Tente de novo.`,
-      );
-    } finally {
-      this.inviteBusy.set(false);
-    }
-  }
-
-  /** Cancela o convite à vista (sem argumento) ou um dos que esperam. */
-  protected async revokeInvite(id = this.invite()?.id): Promise<void> {
-    if (!id) return;
-    this.inviteNotice.set(null);
-    try {
-      await this.people.revokeInvite(id);
-      if (this.invite()?.id === id) this.invite.set(null);
-      this.pendingInvites.update((list) => list.filter((pending) => pending.id !== id));
-    } catch {
-      this.inviteNotice.set($localize`:@@shopping.people.failed:Não deu certo. Tente de novo.`);
-    }
-  }
-
-  protected async copy(): Promise<void> {
-    this.inviteNotice.set(null);
-    try {
-      await navigator.clipboard.writeText(this.link());
-      this.copied.set(true);
-    } catch {
-      this.copied.set(false);
-      this.inviteNotice.set($localize`:@@shopping.people.failed:Não deu certo. Tente de novo.`);
-    }
-  }
-
-  protected async share(): Promise<void> {
-    try {
-      await navigator.share({
-        title: $localize`:@@shopping.invite.share-title:Compras no UniOver`,
-        url: this.link(),
-      });
-    } catch {
-      // A pessoa fechou a folha de compartilhar: nada a fazer.
-    }
+    this.group.set(await this.people.group().catch(() => null));
   }
 
   // ---- Economize ----

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { Locator, Page, TestInfo } from '@playwright/test';
 import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
+import { mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -286,39 +287,28 @@ test('sem sinal, a compra passada volta para a lista; com o sinal de volta, cada
 });
 
 test.describe('Compras: Detalhes', () => {
-  test('quem criou o grupo adiciona e tira pessoas e gera o convite com QR', async ({
+  test('"Compartilhar" abre "Convidar" da Família com a lista escolhida', async ({
+    context,
     page,
-  }, testInfo) => {
+  }) => {
+    await mockFamilyApi(context, identity);
+    await page.setViewportSize({ width: 360, height: 740 });
     await page.goto('/compras/detalhes');
-    const members = page.locator('.members').locator('.ui-row-title');
-    await expect(members).toHaveText(['Neemias', 'Raphael']);
-    await rowButton(page, 'Adicionar', 'Carla').click();
-    await expect(members).toHaveText(['Neemias', 'Raphael', 'Carla']);
-    await rowButton(page, 'Tirar', 'Raphael').click();
-    await expect(page.getByText('Tirar Raphael do grupo?')).toBeVisible();
-    expect(shopping.memberCalls).toEqual(['add:u-carla']);
-    await page.getByRole('button', { name: 'Tirar do Grupo' }).click();
-    await expect(members).toHaveText(['Neemias', 'Carla']);
-    expect(shopping.memberCalls).toEqual(['add:u-carla', 'remove:u-raphael']);
+    await page.getByRole('link', { name: 'Compartilhar' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Convidar' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Lista de compras' })).toBeChecked();
+    await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+  });
 
-    await page.getByRole('button', { name: 'Gerar Convite' }).click();
-    await expect(page.getByRole('img', { name: 'QR do convite para as Compras' })).toBeVisible();
-    await page.locator('.invite').scrollIntoViewIfNeeded();
-    expect(shopping.invites).toHaveLength(1);
-    await expectNoHorizontalScroll(page);
-    await shot(page, testInfo, 'detalhes');
-
-    await page.getByRole('button', { name: 'Cancelar Convite' }).click();
-    await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeVisible();
-    expect(shopping.invites[0].revoked).toBe(true);
+  test('quem recebeu a lista não tem como passá-la adiante', async ({ page }) => {
+    shopping.group = { ...shopping.group, isOwner: false };
+    await page.goto('/compras/detalhes');
+    await expect(page.locator('.members .ui-row')).toHaveText([/Família/]);
+    await expect(page.getByRole('link', { name: 'Compartilhar' })).toHaveCount(0);
   });
 
   test('o link do convite leva para dentro das Compras', async ({ page }) => {
-    shopping.invites.push({
-      id: 'inv-9',
-      token: 'convite-valido-000000000000000000',
-      revoked: false,
-    });
+    shopping.invites.push('convite-valido-000000000000000000');
     await page.goto('/compras/convite#convite-valido-000000000000000000');
     await expect(page).toHaveURL(/\/compras$/);
   });
@@ -328,7 +318,7 @@ test.describe('Compras: Detalhes', () => {
   }) => {
     identity.loggedIn = false;
     const token = 'convite-de-quem-nao-entrou-000000000';
-    shopping.invites.push({ id: 'inv-8', token, revoked: false });
+    shopping.invites.push(token);
     const accepted: string[] = [];
     page.on('request', (request) => {
       if (request.url().endsWith('/group/invites/accept')) {
@@ -362,26 +352,6 @@ test.describe('Compras: Detalhes', () => {
     expect(visited.slice(cleaned).filter((url) => url.includes(token))).toEqual([]);
     expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(token);
     expect(await page.evaluate(() => location.hash)).toBe('');
-  });
-
-  test('quem só participa vê as pessoas e pode sair, com um segundo toque', async ({ page }) => {
-    shopping.people = [
-      { userId: 'u-raphael', name: 'Raphael', isOwner: true, isMember: true },
-      { userId: 'u1', name: 'Neemias', isOwner: false, isMember: true },
-    ];
-    await page.goto('/compras/detalhes');
-
-    await expect(page.locator('.members').locator('.ui-row-title')).toHaveText([
-      'Raphael',
-      'Neemias',
-    ]);
-    await expect(page.getByRole('button', { name: /^Tirar/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Gerar Convite' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Sair do Grupo' }).click();
-    expect(shopping.memberCalls).toEqual([]);
-    await page.getByRole('button', { name: 'Sair mesmo? Toque de novo' }).click();
-    await expect(page.locator('.members').locator('.ui-row-title')).toHaveText(['Neemias']);
-    expect(shopping.memberCalls).toEqual(['leave']);
   });
 });
 
@@ -750,20 +720,22 @@ test.describe('Compras: o padrão das telas', () => {
     await expect(page).toHaveURL(/\/compras\/mercado$/);
   });
 
-  test('Detalhes: alvos de 44 px, com o convite à vista', async ({ page }) => {
-    await page.goto('/compras/detalhes');
-    await page.getByRole('button', { name: 'Gerar Convite' }).click();
-    await expect(page.getByRole('img', { name: 'QR do convite para as Compras' })).toBeVisible();
-    // As pessoas e o convite usam a mesma largura.
-    expect((await boxOf(page.locator('.members'))).width).toBe(
-      (await boxOf(page.locator('.invite'))).width,
-    );
-    // A marca "Admin" cabe dentro do botão, na linha do nome dele.
-    const link = page.getByRole('link', { name: /Contas e Acessos/ });
-    const [button, tag] = [await boxOf(link), await boxOf(link.locator('app-admin-mark'))];
-    expect(Math.abs(tag.y + tag.height / 2 - (button.y + button.height / 2))).toBeLessThan(3);
-    await expectStandard(page);
-  });
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Detalhes em 360 px: cada texto inteiro, numa linha só, ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 664 });
+      await page.goto('/compras/detalhes');
+      await expect(page.getByRole('link', { name: 'Compartilhar' })).toBeVisible();
+      await settle(page);
+      for (const text of await page.locator('.members .ui-row-text > span').all()) {
+        expect((await boxOf(text)).height).toBeLessThan(28);
+        expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      }
+      await expectStandard(page);
+    });
+  }
 
   test('o convite recusado: o aviso e o botão não se encostam', async ({ page }) => {
     await page.goto('/compras/convite#convite-que-ninguem-criou-0000000');
@@ -796,19 +768,11 @@ async function heightAtExit(page: Page, leave: () => Promise<void>): Promise<num
   return (await height())!;
 }
 
-test('Compras: a linha que sai do mercado e a pessoa que sai do grupo recolhem até o fim', async ({
-  page,
-}) => {
+test('Compras: a linha que sai do mercado recolhe até o fim', async ({ page }) => {
   seedShopping(true);
   await page.goto('/compras/mercado');
   await expect(page.locator('li.row')).toHaveCount(6);
   expect(await heightAtExit(page, () => pick(page, 'Banana').click())).toBeLessThan(4);
-
-  await page.goto('/compras/detalhes');
-  await rowButton(page, 'Tirar', 'Raphael').click();
-  const remove = page.getByRole('button', { name: 'Tirar do Grupo' });
-  await expect(remove).toBeVisible();
-  expect(await heightAtExit(page, () => remove.click())).toBeLessThan(4);
 });
 
 test('Compras: o item que sai da lista recolhe, e com menos movimento some na hora', async ({

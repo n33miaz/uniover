@@ -31,6 +31,15 @@
   font-size: var(--fs-small);
   text-align: center;
 }
+.more .ui-row:focus-visible {
+  outline-offset: -3px;
+}
+.go {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--a-ink3);
+}
 /* The steps to connect are read from the top, and as long as they need. */
 .climate.free {
   gap: var(--space-4);
@@ -104,6 +113,10 @@ app-climate-off-sheet {
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+/* One line more: whose the unit is stays above what it does. */
+.strip.received {
+  flex-basis: 66px;
 }
 .blank .strip {
   flex-grow: 0;
