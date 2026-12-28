@@ -35,8 +35,9 @@ internal static class PcSharingApp
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static Task<TransportApp> StartAsync(PostgresFixture postgres, Dictionary<string, string?>? settings = null) =>
-        TransportApp.StartAsync(postgres, new DevicesAppOptions { PcScreen = true, ExtraSettings = settings });
+    public static Task<TransportApp> StartAsync(
+        PostgresFixture postgres, Dictionary<string, string?>? settings = null, DateTimeOffset? start = null) =>
+        TransportApp.StartAsync(postgres, new DevicesAppOptions { PcScreen = true, ExtraSettings = settings, Start = start });
 
     public static async Task<PcOwner> OwnerAsync(this TransportApp app, string label, params string[] capabilities)
     {

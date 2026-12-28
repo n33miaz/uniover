@@ -26,6 +26,8 @@ internal sealed record DevicesAppOptions
 {
     public string Environment { get; init; } = "Development";
 
+    public DateTimeOffset? Start { get; init; }
+
     /// <summary><c>false</c> dispensa a passkey ao aprovar (só vale em Development); o padrão é o do appsettings.</summary>
     public bool? RequireStepUp { get; init; }
 
@@ -125,8 +127,8 @@ internal sealed class DevicesApp : IAsyncDisposable
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";
-        var time = new FakeTimeProvider(
-            new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero));
+        var start = options.Start ?? new DateTimeOffset(DateTimeOffset.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        var time = new FakeTimeProvider(start);
         var logs = new CapturingLoggerProvider();
 
         var settings = new Dictionary<string, string?>
