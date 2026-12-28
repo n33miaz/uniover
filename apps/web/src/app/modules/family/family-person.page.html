@@ -164,6 +164,11 @@
       </button>
 
       @if (member(); as member) {
+        @if (usesPc() && (removing() || member.paused)) {
+          <p class="ui-notice warn" role="status" i18n="@@family.tv-through-pc">
+            Uma TV adicionada por um PC seu continua ligada à conta. Remova a TV à parte.
+          </p>
+        }
         @if (removing()) {
           <app-family-ask
             question="Remover esta pessoa? O acesso para agora."

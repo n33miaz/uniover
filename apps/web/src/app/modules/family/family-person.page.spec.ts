@@ -253,6 +253,36 @@ describe('invite and person', () => {
     expect(url()).toBe('/familia');
   });
 
+  const PC_ROW = { module: 'module:pc', itemId: null, scopes: ['control'] };
+  const TV_STAYS = 'continua ligada à conta';
+
+  it.each([
+    ['their own', member(DAUGHTER, 'Bia', { shares: [PC_ROW] }), [ALL_TVS]],
+    ['the one of the family', member(DAUGHTER, 'Bia'), [PC_ROW]],
+  ])(
+    'says that a TV added through a PC stays, on pause and removal, when the PC is %s',
+    async (_, person, shares) => {
+      server.own = household([person], shares);
+      const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+      expect(words(screen.el)).not.toContain(TV_STAYS);
+      await tap(screen, 'Remover');
+      expect(words(screen.el)).toContain(TV_STAYS);
+      await tap(screen, 'Voltar');
+      await tap(screen, 'Pausar');
+      expect(words(screen.el)).toContain(TV_STAYS);
+    },
+  );
+
+  it('says nothing about TVs when the person uses no PC', async () => {
+    server.own = household(
+      [member(DAUGHTER, 'Bia', { shares: [{ module: 'module:pc', itemId: null, scopes: [] }] })],
+      [ALL_TVS, PC_ROW],
+    );
+    const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+    await tap(screen, 'Remover');
+    expect(words(screen.el)).not.toContain(TV_STAYS);
+  });
+
   it('says that a person is not there any more', async () => {
     server.own = household([]);
     const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
