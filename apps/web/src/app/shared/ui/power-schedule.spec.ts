@@ -103,6 +103,14 @@ describe('PowerSchedule', () => {
     expect(host.cancelled).toBe(1);
   });
 
+  it('shows the date too when the shutdown comes after midnight', () => {
+    host.active.set({ at: new Date(2026, 10, 8, 0, 15, 0).toISOString(), cancellable: true });
+    fixture.detectChanges();
+    expect(root.querySelector('.schedule-active > span')!.textContent).toBe(
+      'Desliga às 08/11/2026, 00:15',
+    );
+  });
+
   it('offers no time without somebody to keep it, and nothing to touch while a request is out', () => {
     host.active.set({ at: new Date(2026, 10, 7, 22, 0, 0).toISOString(), cancellable: true });
     host.busy.set(true);
