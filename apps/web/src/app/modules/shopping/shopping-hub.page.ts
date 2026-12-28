@@ -22,7 +22,7 @@ const ICONS = {
 
 /**
  * A entrada de Compras: três caminhos grandes, um toque cada. Lista (para comprar depois), Mercado Agora (a compra em
- * andamento, ou começar uma) e, menor, o Histórico. Detalhes (quem vê, convites) fica no canto, como uma configuração.
+ * andamento, ou começar uma) e, menor, o Histórico. Detalhes (compartilhar, família) fica no canto, como uma configuração.
  */
 @Component({
   selector: 'app-shopping-hub-page',
@@ -121,7 +121,7 @@ const ICONS = {
         ></span>
         <span class="ui-row-text">
           <span class="ui-row-title" i18n="@@shopping.details.title">Detalhes</span>
-          <span class="ui-row-sub" i18n="@@shopping.hub.details-hint">Quem vê e convites</span>
+          <span class="ui-row-sub" i18n="@@shopping.hub.details-hint">Compartilhar e família</span>
         </span>
         <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
           <path [attr.d]="icons.next" />

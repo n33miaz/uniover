@@ -13,6 +13,7 @@ import { Router, RouterLink } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ClockService } from '../../core/time/clock.service';
 import { PressFx } from '../../shared/ui/press-fx';
+import { ReceivedFrom } from '../../shared/ui/received-from';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { StatusDot } from '../../shared/ui/status-dot';
@@ -81,6 +82,7 @@ interface Blank {
     ClimateSwitchSheet,
     LoadingFrame,
     PressFx,
+    ReceivedFrom,
     RouterLink,
     Skeleton,
     StatusDot,
@@ -178,6 +180,13 @@ export class ClimatePage {
     const unit = this.reached();
     return unit ? controlsInMore(unit) : [];
   });
+  /** Only one's own unit is given to others; a received one is not passed on. */
+  protected readonly canShare = computed(() => {
+    const unit = this.shown();
+    return !!unit && !unit.sharedBy;
+  });
+  protected readonly hasMore = computed(() => this.more().length > 0 || this.canShare());
+  protected readonly owner = computed(() => this.store.holders()[this.unit()?.sharedBy ?? '']);
   protected readonly moreTitle = $localize`:@@climate.more.title:Mais`;
   protected readonly moreOpen = signal(false);
   protected readonly powerLabel = computed(() => {

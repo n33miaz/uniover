@@ -65,6 +65,10 @@ export interface ClimateUnit {
   readonly can: ClimateAbilities;
   /** Absent in the answer of an older API: then the page has only what `state` and `can` say. */
   readonly controls?: readonly ClimateControl[];
+  /** The account that shares a received unit; absent in one's own. */
+  readonly sharedBy?: string;
+  /** The first instant without the access to a received unit; absent when it has no end. */
+  readonly until?: string;
 }
 
 export interface ClimateUnits {

@@ -1,93 +1,38 @@
 <section class="screen" [attr.data-screen-ready]="'shopping'">
-  <app-shopping-people (changed)="changed()" />
-
-  @if (groupOwner()) {
-    <section class="block ui-rise">
-      <h2 class="ui-section-label" i18n="@@shopping.invite.title">Convidar</h2>
-      <p class="hint" i18n="@@shopping.details.who-hint">
-        Quem está no grupo vê e mexe na lista, no Mercado Agora e no histórico.
-      </p>
-      @if (invite(); as current) {
-        <div class="ui-card invite ui-rise">
-          <app-qr-code
-            [value]="link()"
-            label="QR do convite para as Compras"
-            i18n-label="@@shopping.invite.qr-label"
-          />
-          <p class="hint" i18n="@@shopping.invite.qr-hint">
-            A pessoa aponta a câmera. Vale 7 dias, para uma pessoa.
-          </p>
-          <div class="row">
-            @if (canShare) {
-              <button
-                type="button"
-                class="ui-btn primary"
-                (click)="share()"
-                i18n="@@shopping.invite.share"
-              >
-                Enviar Link
-              </button>
-            }
-            <button type="button" class="ui-btn" [class.primary]="!canShare" (click)="copy()">
-              @if (copied()) {
-                <ng-container i18n="@@shopping.invite.copied">Copiado</ng-container>
-              } @else {
-                <ng-container i18n="@@shopping.invite.copy">Copiar Link</ng-container>
-              }
-            </button>
-          </div>
-          <button
-            type="button"
-            class="ui-btn block quiet-bad"
-            (click)="revokeInvite()"
-            i18n="@@shopping.invite.revoke"
+  <section class="block">
+    <h2 class="ui-section-label" i18n="@@shopping.people.members">Quem Divide a Lista</h2>
+    <div class="ui-group members">
+      @if (group(); as list) {
+        @if (list.isOwner) {
+          <a
+            class="ui-row"
+            routerLink="/familia/convidar"
+            [queryParams]="{ modulo: 'module:shopping', coisa: list.id }"
           >
-            Cancelar Convite
-          </button>
-        </div>
-      } @else {
-        <button
-          type="button"
-          class="ui-btn primary block"
-          [disabled]="inviteBusy()"
-          (click)="createInvite()"
-          i18n="@@shopping.invite.create"
-        >
-          Gerar Convite
-        </button>
-      }
-      @if (waiting().length > 0) {
-        <h3 class="ui-section-label" i18n="@@shopping.invite.waiting">Esperando alguém</h3>
-        <ul class="ui-group waiting">
-          @for (pending of waiting(); track pending.id) {
-            <li class="ui-row">
-              <span class="ui-row-text ui-row-title" i18n="@@shopping.invite.until"
-                >Vale até {{ until(pending) }}</span
+            <span class="ui-row-text">
+              <span class="ui-row-title" i18n="@@shopping.share">Compartilhar</span>
+              <span class="ui-row-sub" i18n="@@shopping.share.hint"
+                >Lista, Mercado Agora e Histórico</span
               >
-              <button
-                type="button"
-                class="ui-btn quiet-bad"
-                (click)="revokeInvite(pending.id)"
-                [attr.aria-label]="cancelLabel(pending)"
-                i18n="@@shopping.invite.cancel-pending"
-              >
-                Cancelar
-              </button>
-            </li>
-          }
-        </ul>
+            </span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="next" />
+            </svg>
+          </a>
+        }
+      } @else if (group() === undefined) {
+        <div class="ui-row"><span appSkeleton class="bone"></span></div>
       }
-      @if (inviteNotice(); as text) {
-        <p class="ui-notice warn" role="alert">{{ text }}</p>
-      }
-      @if (admin()) {
-        <a class="ui-btn block" routerLink="/ajustes/pessoas"
-          ><ng-container i18n="@@shopping.invite.people-link">Contas e Acessos</ng-container
-          ><app-admin-mark
-        /></a>
-      }
-    </section>
-  }
+      <a class="ui-row" routerLink="/familia">
+        <span class="ui-row-text">
+          <span class="ui-row-title" i18n="@@shopping.family">Família</span>
+        </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+          <path [attr.d]="next" />
+        </svg>
+      </a>
+    </div>
+  </section>
 
   @if (admin()) {
     <section class="block">

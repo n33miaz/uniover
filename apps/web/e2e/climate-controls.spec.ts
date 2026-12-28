@@ -1,8 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
-import { cools, fourWays, heats, withControl } from '../src/app/modules/climate/climate-test-kit';
+import {
+  cools,
+  fourWays,
+  heats,
+  makeUnit,
+  withControl,
+} from '../src/app/modules/climate/climate-test-kit';
 import type { ClimateUnit } from '../src/app/modules/climate/climate-types';
-import { mockIdentityApi } from './auth/identity-mock';
+import { type IdentityMock, mockIdentityApi } from './auth/identity-mock';
 import { ClimateMock, mockClimateApi } from './climate-mock';
+import { HOLDER, mockFamilyApi, person } from './family/family-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource } from './tv/tv-mock';
@@ -10,10 +17,12 @@ import { installFakeEventSource } from './tv/tv-mock';
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
 
+let identity: IdentityMock;
 let climate: ClimateMock;
 
 test.beforeEach(async ({ context, page }) => {
-  (await mockIdentityApi(context)).loggedIn = true;
+  identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
   climate = await mockClimateApi(context);
   await installFakeEventSource(page);
 });
@@ -217,6 +226,7 @@ test('a screen reader hears the name, the state and why a control is blocked', a
       - list:
         - listitem: Filtro 67%
         - listitem: Defeito Nenhum
+      - link "Compartilhar"
   `);
 });
 
@@ -252,3 +262,59 @@ test('turns every unit off with one request and names the one that stayed on', a
   await expectNoA11yViolations(page);
   expect(climate.requests.filter(({ path }) => path === 'units/off')).toHaveLength(1);
 });
+
+test('"Compartilhar" opens "Convidar" of the family with the unit chosen', async ({
+  context,
+  page,
+}) => {
+  await mockFamilyApi(context, identity);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page, makeUnit('00000000-0000-4000-8000-000000000131', { name: 'Ar da Sala' }));
+  const sheet = await more(page);
+  expect(await smallTargets(page)).toEqual([]);
+  await expectNoA11yViolations(page);
+  await sheet.getByRole('link', { name: 'Compartilhar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Convidar' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Ar da Sala' })).toBeChecked();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a received unit says whose it is and until when, in one line, ${colorScheme}`, async ({
+    context,
+    page,
+  }) => {
+    (await mockFamilyApi(context, identity)).others = [
+      { members: [person(HOLDER, 'Bia', { isOwner: true })] },
+    ];
+    const end = new Date();
+    end.setDate(end.getDate() + 3);
+    end.setHours(23, 59, 0, 0);
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 360, height: 640 });
+    const sala = makeUnit('Sala', { sharedBy: HOLDER, until: end.toISOString() });
+    await open(page, sala, makeUnit('Quarto', { sharedBy: HOLDER }), makeUnit('Loja'));
+    const said = page.locator('.strip app-received-from');
+    await expect(said).toHaveText(/^\s*De Bia\s+Até .+, 23h59\s*$/);
+    expect((await box(said)).height).toBeLessThan(28);
+    await expect(page.getByRole('button', { name: 'Mais opções' })).toHaveCount(0);
+
+    // What the unit does comes and goes under it, and nothing else moves.
+    const before = await box(page.locator('.ring'));
+    climate.units[0] = { ...sala, state: { ...sala.state, offInMinutes: 90 } };
+    await page.getByRole('button', { name: 'Mais um grau' }).click();
+    await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+    await expect(page.getByText(/^Desliga em/)).toBeVisible();
+    expect(await box(page.locator('.ring'))).toEqual(before);
+    await expectNoHorizontalScroll(page);
+    await expectNoA11yViolations(page);
+
+    await page.getByRole('button', { name: 'Sala, trocar de ar' }).click();
+    const lines = page.getByRole('dialog').locator('app-received-from');
+    await expect(lines).toHaveText([/De Bia\s+Até .+, 23h59/, /^\s*De Bia\s*$/]);
+    await settle(page);
+    for (const at of [0, 1]) expect((await box(lines.nth(at))).height).toBeLessThan(28);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoA11yViolations(page);
+  });
+}

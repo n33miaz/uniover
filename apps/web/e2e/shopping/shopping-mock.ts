@@ -34,13 +34,6 @@ const sameName = (a: unknown, b: unknown): boolean =>
     .trim()
     .toLocaleLowerCase('pt-BR');
 
-export interface MockPerson {
-  userId: string;
-  name: string;
-  isOwner: boolean;
-  isMember: boolean;
-}
-
 export interface ShoppingMock {
   /** O que o servidor tem, por tipo (`product`, `listItem`, `purchase`, `purchaseItem`). */
   rows(type: string): readonly Row[];
@@ -50,11 +43,10 @@ export interface ShoppingMock {
   readonly batches: string[][];
   /** As operações desta espécie são recusadas (409) enquanto estiver aqui. */
   refuseKind: string | null;
-  people: MockPerson[];
-  /** Os pedidos de pessoas: `add:<id>`, `remove:<id>`, `leave`. */
-  readonly memberCalls: string[];
-  /** Os convites criados (o segredo de cada um) e os cancelados. */
-  readonly invites: { readonly id: string; readonly token: string; revoked: boolean }[];
+  /** A lista aberta: o id dela e se foi esta conta que a criou. */
+  group: { id: string; isOwner: boolean };
+  /** Os segredos dos convites de antes que ainda valem. */
+  readonly invites: string[];
   /** A resposta do conselho do Economize (`GET /advice`). */
   advice: Record<string, unknown>;
 }
@@ -109,12 +101,7 @@ export async function mockShoppingApi(
     put,
     batches: [],
     refuseKind: null,
-    people: [
-      { userId: OWNER_ID, name: 'Neemias', isOwner: true, isMember: true },
-      { userId: 'u-raphael', name: 'Raphael', isOwner: false, isMember: true },
-      { userId: 'u-carla', name: 'Carla', isOwner: false, isMember: false },
-    ],
-    memberCalls: [],
+    group: { id: '00000000-0000-4000-8000-000000000141', isOwner: true },
     invites: [],
     advice: { available: false, reason: 'disabled' },
   };
@@ -306,71 +293,14 @@ export async function mockShoppingApi(
       return problem(route, 400, 'idempotency-key-required');
     }
 
-    const me = mock.people.find((person) => person.userId === OWNER_ID);
-    const owner = me?.isOwner ?? true;
     if (method === 'GET' && path === '/group') {
-      return json(route, 200, { id: 'g1', ownerUserId: OWNER_ID, isOwner: owner });
-    }
-    if (method === 'GET' && path === '/group/people') {
-      return json(
-        route,
-        200,
-        mock.people.filter((person) => person.isMember || owner),
-      );
-    }
-    const member = /^\/group\/members\/([^/]+)$/.exec(path);
-    if (method === 'PUT' && member) {
-      const body = request.postDataJSON() as { operationId?: string; deleted?: boolean };
-      const person = mock.people.find((candidate) => candidate.userId === member[1]);
-      if (!person || !body.operationId) return problem(route, 404, 'not-found');
-      mock.memberCalls.push(`${body.deleted ? 'remove' : 'add'}:${person.userId}`);
-      person.isMember = !body.deleted;
-      return json(route, 200, { userId: person.userId, isOwner: false, deleted: !!body.deleted });
+      return json(route, 200, { ...mock.group, ownerUserId: OWNER_ID });
     }
     if (method === 'GET' && path === '/advice') return json(route, 200, mock.advice);
-    if (method === 'GET' && path === '/group/invites') {
-      return json(
-        route,
-        200,
-        mock.invites
-          .filter((invite) => !invite.revoked)
-          .map((invite) => ({
-            id: invite.id,
-            createdAt: '2026-11-12T12:00:00Z',
-            expiresAt: '2026-11-19T12:00:00Z',
-          })),
-      );
-    }
-    if (method === 'POST' && path === '/group/invites') {
-      const invite = {
-        id: `inv-${mock.invites.length + 1}`,
-        token: `convite-de-teste-${String(mock.invites.length + 1).padStart(26, '0')}`,
-        revoked: false,
-      };
-      mock.invites.push(invite);
-      return json(route, 200, {
-        id: invite.id,
-        token: invite.token,
-        expiresAt: '2026-11-19T12:00:00Z',
-      });
-    }
-    const revoke = /^\/group\/invites\/([^/]+)\/revoke$/.exec(path);
-    if (method === 'POST' && revoke) {
-      const invite = mock.invites.find((candidate) => candidate.id === revoke[1]);
-      if (!invite) return problem(route, 404, 'not-found');
-      invite.revoked = true;
-      return route.fulfill({ status: 204 });
-    }
     if (method === 'POST' && path === '/group/invites/accept') {
-      const body = request.postDataJSON() as { token?: string };
-      const invite = mock.invites.find((candidate) => candidate.token === body.token);
-      if (!invite || invite.revoked) return problem(route, 410, 'shopping-invite-invalid');
-      return json(route, 200, { id: 'g1', ownerUserId: 'u-raphael', isOwner: false });
-    }
-    if (method === 'POST' && path === '/group/leave') {
-      mock.memberCalls.push('leave');
-      mock.people = [{ userId: OWNER_ID, name: 'Neemias', isOwner: true, isMember: true }];
-      return json(route, 200, { id: 'g2', ownerUserId: OWNER_ID, isOwner: true });
+      const { token } = request.postDataJSON() as { token: string };
+      if (!mock.invites.includes(token)) return problem(route, 410, 'shopping-invite-invalid');
+      return json(route, 200, { ...mock.group, ownerUserId: 'u-ana', isOwner: false });
     }
     if (method === 'GET' && path === '/changes') {
       const after = Number(url.searchParams.get('after') ?? 0);

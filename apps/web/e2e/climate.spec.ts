@@ -221,7 +221,7 @@ test('a screen too low scrolls, and a lying one has two columns', async ({ page 
 test('the keyboard reaches every key in the order of the screen', async ({ page }) => {
   await open(page);
   const names: string[] = [];
-  for (let press = 0; press < 15; press++) {
+  for (let press = 0; press < 16; press++) {
     await page.keyboard.press('Tab');
     names.push(
       await page.evaluate(() => {
@@ -232,6 +232,7 @@ test('the keyboard reaches every key in the order of the screen', async ({ page 
   }
   expect(names).toEqual([
     'Voltar ao Início',
+    'Mais opções',
     'Sala, trocar de ar',
     'Desligar Sala',
     'Temperatura',

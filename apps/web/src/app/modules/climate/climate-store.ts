@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
+import type { components } from '../../core/api/generated/schema';
 import { problemOf } from '../../core/auth/api-problem';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { failureText, stayedOnText } from './climate-labels';
@@ -17,6 +18,7 @@ import {
 } from './climate-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/climate`;
+const FAMILY = `${APP_CONFIG.apiBase}/v1/identity/household`;
 
 /** How long the degrees rest before they are sent: quick touches become one request with the last value. */
 export const TARGET_DELAY_MS = 600;
@@ -59,6 +61,8 @@ export class ClimateStore {
   /** The API answered 404: the module is off. */
   readonly gone = signal(false);
   readonly note = signal<ClimateNote | null>(null);
+  /** The name of who shares each received unit, by the account: the units tell only its id. */
+  readonly holders = signal<Readonly<Record<string, string>>>({});
   readonly units = computed(() =>
     this.read().map((unit) => withChange(unit, this.chosen()[unit.id] ?? {})),
   );
@@ -74,10 +78,27 @@ export class ClimateStore {
       this.read.set(units);
       this.connection.set(connection);
       this.note.set(null);
+      if (units.some(({ sharedBy }) => sharedBy && !this.holders()[sharedBy]))
+        void this.readHolders();
     } catch (error) {
       if (turn !== this.turn) return;
       if (problemOf(error)?.status === 404) this.gone.set(true);
       else this.note.set({ kind: 'failed', unit: null, text: failureText(error) });
+    }
+  }
+
+  /** Without the names the units work the same; the next reading asks again. */
+  private async readHolders(): Promise<void> {
+    try {
+      const { others } = await firstValueFrom(
+        this.http.get<components['schemas']['HouseholdsResponse']>(FAMILY),
+      );
+      const holders = others.flatMap(({ members }) => members.filter(({ isOwner }) => isOwner));
+      this.holders.set(
+        Object.fromEntries(holders.map(({ userId, displayName }) => [userId, displayName])),
+      );
+    } catch {
+      // The line under the name stays away.
     }
   }
 

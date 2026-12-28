@@ -3,7 +3,6 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ApiProblem } from '../../core/auth/api-problem';
 import { SessionState } from '../../core/session/session-state';
 import { IMPORT_POLL_MS, ShoppingDetailsPage } from './shopping-details.page';
 import { ShoppingPeopleApi } from './shopping-people-api';
@@ -15,12 +14,7 @@ describe('ShoppingDetailsPage', () => {
   let fixture: ComponentFixture<ShoppingDetailsPage>;
   let el: HTMLElement;
   let http: HttpTestingController;
-  let people: {
-    isOwner: boolean;
-    revoked: string[];
-    createFails: unknown;
-    pending: { id: string; createdAt: string; expiresAt: string }[];
-  };
+  let group: () => Promise<{ id: string; isOwner: boolean }>;
 
   async function render(role: 'owner' | 'guest' = 'owner'): Promise<void> {
     TestBed.configureTestingModule({
@@ -33,16 +27,7 @@ describe('ShoppingDetailsPage', () => {
         {
           provide: ShoppingPeopleApi,
           useValue: {
-            group: async () => ({ id: 'g1', isOwner: people.isOwner }),
-            people: async () => [{ userId: 'me', name: 'Neemias', isOwner: true, isMember: true }],
-            createInvite: async () => {
-              if (people.createFails) throw people.createFails;
-              return { id: 'inv-1', token: 'segredo_do_convite_123456', expiresAt: '2026-11-19' };
-            },
-            invites: async () => people.pending.filter((p) => !people.revoked.includes(p.id)),
-            revokeInvite: async (id: string) => {
-              people.revoked.push(id);
-            },
+            group: () => group(),
           },
         },
       ],
@@ -68,7 +53,7 @@ describe('ShoppingDetailsPage', () => {
     );
 
   beforeEach(() => {
-    people = { isOwner: true, revoked: [], createFails: null, pending: [] };
+    group = async () => ({ id: 'list-1', isOwner: true });
   });
 
   afterEach(() => {
@@ -76,75 +61,42 @@ describe('ShoppingDetailsPage', () => {
     vi.useRealTimers();
   });
 
-  it('the group owner makes an invite and shows its QR and link; cancelling drops it', async () => {
-    await render();
-    button('Gerar Convite')!.click();
-    await settle();
+  const link = (label: string): HTMLAnchorElement | undefined =>
+    Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes(label));
 
-    expect(el.querySelector('app-qr-code svg')).not.toBeNull();
-    expect(text()).toContain('Vale 7 dias');
-    button('Cancelar Convite')!.click();
-    await settle();
-    expect(people.revoked).toEqual(['inv-1']);
-    expect(el.querySelector('app-qr-code')).toBeNull();
+  it('"Compartilhar" opens the invite of the family with this list chosen', async () => {
+    await render();
+    expect(link('Compartilhar')!.getAttribute('href')).toBe(
+      '/familia/convidar?modulo=module:shopping&coisa=list-1',
+    );
+    expect(link('Família')!.getAttribute('href')).toBe('/familia');
   });
 
-  it('says so when the link could not be copied', async () => {
-    await render();
-    button('Gerar Convite')!.click();
-    await settle();
-    vi.stubGlobal('navigator', {
-      clipboard: { writeText: () => Promise.reject(new Error('blocked')) },
-    });
-    try {
-      button('Copiar Link')!.click();
-      await settle();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não deu certo');
-    expect(button('Copiar Link')).toBeDefined();
-  });
-
-  it('lists the invites still waiting, each with its own Cancelar', async () => {
-    people.pending = [
-      { id: 'inv-a', createdAt: '2026-11-10T12:00:00Z', expiresAt: '2026-11-17T12:00:00Z' },
-      { id: 'inv-b', createdAt: '2026-11-11T12:00:00Z', expiresAt: '2026-11-18T12:00:00Z' },
-    ];
-    await render();
-    expect(text()).toContain('Esperando alguém');
-    const cancels = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.waiting button'));
-    expect(cancels()).toHaveLength(2);
-    expect(cancels()[0].textContent?.trim()).toBe('Cancelar');
-    expect(cancels()[0].getAttribute('aria-label')).toContain('Cancelar o convite que vale até');
-
-    cancels()[0].click();
-    await settle();
-    expect(people.revoked).toEqual(['inv-a']);
-    expect(cancels()).toHaveLength(1);
-  });
-
-  it('a member who did not create the group is not asked for the invites', async () => {
-    people.isOwner = false;
-    people.pending = [{ id: 'inv-a', createdAt: '2026-11-10', expiresAt: '2026-11-17' }];
+  it('who did not create the list cannot give it, and an account that is not an administrator sees no Economize', async () => {
+    group = async () => ({ id: 'list-1', isOwner: false });
     await render('guest');
-    expect(el.querySelector('.waiting')).toBeNull();
-  });
-
-  it('says plainly when there are too many invites waiting', async () => {
-    people.createFails = new ApiProblem(409, 'shopping-too-many-invites', 'x');
-    await render();
-    button('Gerar Convite')!.click();
-    await settle();
-    expect(text()).toContain('Há convites demais esperando');
-  });
-
-  it('a member who did not create the group sees no invite, and a guest sees no Economize', async () => {
-    people.isOwner = false;
-    await render('guest');
-    expect(button('Gerar Convite')).toBeUndefined();
+    expect(link('Compartilhar')).toBeUndefined();
+    expect(link('Família')).toBeDefined();
     expect(text()).not.toContain('Economize');
+  });
+
+  it('keeps the place of the entry while the list is read, and gives it up when it cannot be', async () => {
+    let fail!: (error: Error) => void;
+    group = () => new Promise((_, reject) => (fail = reject));
+    await render();
+    expect(el.querySelectorAll('.members .ui-row')).toHaveLength(2);
+    expect(link('Compartilhar')).toBeUndefined();
+    fail(new Error('offline'));
+    await settle();
+    expect(el.querySelectorAll('.members .ui-row')).toHaveLength(1);
+    expect(link('Compartilhar')).toBeUndefined();
+  });
+
+  it('has nothing left of the people and the invites of the group', async () => {
+    await render();
+    expect(el.querySelector('app-shopping-people, app-qr-code')).toBeNull();
+    expect(button('Gerar Convite')).toBeUndefined();
+    expect(button('Sair do Grupo')).toBeUndefined();
   });
 
   it('fetches from the Economize and follows the progress every 2 s until it finishes', async () => {
