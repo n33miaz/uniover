@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 import { authGuard, visitorGuard } from './core/auth/auth.guard';
 import { moduleGuard } from './core/auth/role.guard';
 import { welcomeGuard } from './core/auth/welcome.guard';
@@ -46,6 +47,15 @@ export const routes: Routes = [
     // How to install the app on each system: public, outside the shell and with no guard.
     path: 'instalar',
     loadComponent: () => import('./modules/install/install.page').then((m) => m.InstallPage),
+  },
+  {
+    // The link of a family (`?m=familia`) has its own page; every other `m`, or none, goes on to the next route.
+    path: 'convite',
+    canMatch: [
+      () => inject(Router).getCurrentNavigation()?.extractedUrl.queryParams['m'] === 'familia',
+    ],
+    loadComponent: () =>
+      import('./modules/family/family-enter.page').then((m) => m.FamilyEnterPage),
   },
   {
     // O convite chega por link, sem sessão: fica fora da casca e do guarda de login.

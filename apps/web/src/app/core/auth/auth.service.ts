@@ -197,6 +197,16 @@ export class AuthService {
     await this.signInWithTokens(await this.api.acceptInvite(token, email, password));
   }
 
+  /** The same for the link of a family. */
+  async acceptFamilyInvite(
+    token: string,
+    name: string,
+    email: string,
+    password: string,
+  ): Promise<void> {
+    await this.signInWithTokens(await this.api.acceptFamilyInvite(token, name, email, password));
+  }
+
   /**
    * Abre a sessão com os tokens de uma entrada que acabou de dar certo (senha, convite ou QR confirmado no celular): o
    * token de acesso fica em memória, a renovação é agendada e a conta é lida. O cookie de refresh já veio na resposta.
