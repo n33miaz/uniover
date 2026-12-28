@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
+import { afterEach, beforeEach, vi } from 'vitest';
 import {
   PWA_ENABLED,
   PwaUpdateService,
