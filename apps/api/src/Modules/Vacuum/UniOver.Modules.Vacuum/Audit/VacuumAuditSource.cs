@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Vacuum.Domain;
+using UniOver.Modules.Vacuum.Features;
 using UniOver.Modules.Vacuum.Persistence;
 using UniOver.SharedKernel.Audit;
 
@@ -13,7 +14,9 @@ internal static class VacuumAuditActions
     public const string RobotRename = "vacuum.robot.rename";
     public const string RobotRemove = "vacuum.robot.remove";
 
-    public static IReadOnlyList<string> All { get; } = [RobotAdd, RobotRename, RobotRemove];
+    public const string RobotCommand = "vacuum.robot.command";
+
+    public static IReadOnlyList<string> All { get; } = [RobotAdd, RobotRename, RobotRemove, RobotCommand];
 }
 
 /// <summary>The trail of the robots for the administrator, kept as long as the other trails of security (<c>vacuum.purge_audit</c>).</summary>
@@ -24,13 +27,20 @@ internal sealed class VacuumAuditSource(VacuumDbContext db) : IAuditSource
     public async Task<IReadOnlyList<AuditRecord>> ReadAsync(AuditQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (query.Outcome is { } outcome && outcome != AuditOutcome.Success)
+        IQueryable<VacuumRobotAuditEntry> rows = db.RobotAudit.AsNoTracking();
+        switch (query.Outcome)
         {
-            // Only what was done is written.
-            return [];
+            case AuditOutcome.Success:
+                rows = rows.Where(r => r.Outcome == null || r.Outcome == VacuumOutcomes.Done);
+                break;
+            case AuditOutcome.Failure:
+                rows = rows.Where(r => r.Outcome != null && r.Outcome != VacuumOutcomes.Done);
+                break;
+            case AuditOutcome.Denied:
+                // What a person may not do is not written.
+                return [];
         }
 
-        IQueryable<VacuumRobotAuditEntry> rows = db.RobotAudit.AsNoTracking();
         if (query.From is { } from)
         {
             rows = rows.Where(r => r.OccurredAt >= from);
@@ -70,6 +80,8 @@ internal sealed class VacuumAuditSource(VacuumDbContext db) : IAuditSource
             .ToListAsync(cancellationToken);
 
         return [.. found.Select(r => new AuditRecord(
-            r.Id, r.OccurredAt, VacuumModule.Name, r.Event, r.ActorUserId, r.RobotId.ToString(), null, AuditOutcome.Success, null, null, null))];
+            r.Id, r.OccurredAt, VacuumModule.Name, r.Event, r.ActorUserId, r.RobotId.ToString(), null,
+            r.Outcome is null or VacuumOutcomes.Done ? AuditOutcome.Success : AuditOutcome.Failure,
+            r.Outcome is null ? null : $"{r.Control}={r.Outcome}", null, null))];
     }
 }

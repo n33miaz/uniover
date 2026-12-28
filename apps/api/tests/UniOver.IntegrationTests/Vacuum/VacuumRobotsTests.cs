@@ -33,6 +33,11 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
         (HttpMethod.Post, Robots),
         (HttpMethod.Patch, $"{Robots}/{Guid.Empty}"),
         (HttpMethod.Delete, $"{Robots}/{Guid.Empty}"),
+        (HttpMethod.Post, $"{Robots}/{Guid.Empty}/carriers"),
+        (HttpMethod.Put, $"{Robots}/{Guid.Empty}/carriers/pc/key"),
+        (HttpMethod.Delete, $"{Robots}/{Guid.Empty}/carriers/pc"),
+        (HttpMethod.Get, $"{Robots}/{Guid.Empty}/state"),
+        (HttpMethod.Post, $"{Robots}/{Guid.Empty}/commands"),
     ];
 
     private Task<TrainingApp> StartAsync(Action<IServiceCollection>? services = null) =>
@@ -87,7 +92,7 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
         var other = await AddAsync(app, owner, "Quarto", HashB);
 
         again.GetRawText().Should().Be(first.GetRawText());
-        first.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["id", "name", "owned", "hash"]);
+        first.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["id", "name", "owned", "hash", "carriers"]);
         first.GetProperty("name").GetString().Should().Be("Robô da Sala");
         first.GetProperty("owned").GetBoolean().Should().BeTrue();
         first.GetProperty("hash").GetString().Should().Be(HashA);
@@ -268,7 +273,7 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
     }
 
     private static object? Body(HttpMethod method) =>
-        method == HttpMethod.Post || method == HttpMethod.Patch ? new { name = "Sala", hash = HashA } : null;
+        method != HttpMethod.Get && method != HttpMethod.Delete ? new { name = "Sala", hash = HashA } : null;
 
     private static string Id(JsonElement robot) => robot.GetProperty("id").GetString()!;
 

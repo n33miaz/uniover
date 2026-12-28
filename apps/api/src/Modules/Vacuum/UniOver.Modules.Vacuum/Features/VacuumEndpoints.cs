@@ -10,9 +10,11 @@ namespace UniOver.Modules.Vacuum.Features;
 
 /// <param name="Owned">Whether the robot is of the account that asks.</param>
 /// <param name="Hash">What the app calculated for this robot in this account.</param>
-internal sealed record VacuumRobotResponse(Guid Id, string Name, bool Owned, string Hash)
+/// <param name="Carriers">The PCs of the holder with the key of this robot.</param>
+internal sealed record VacuumRobotResponse(Guid Id, string Name, bool Owned, string Hash, IReadOnlyList<VacuumCarrierResponse> Carriers)
 {
-    public static VacuumRobotResponse Of(VacuumRobot robot) => new(robot.Id, robot.Name, Owned: true, robot.Hash);
+    public static VacuumRobotResponse Of(VacuumRobot robot, ILookup<Guid, VacuumCarrierResponse> carriers) =>
+        new(robot.Id, robot.Name, Owned: true, robot.Hash, [.. carriers[robot.Id]]);
 }
 
 internal sealed record VacuumRobotsResponse(IReadOnlyList<VacuumRobotResponse> Robots);
@@ -50,15 +52,25 @@ internal static class VacuumEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+        group.MapVacuumCarriers();
     }
 
-    private static async Task<IResult> ListAsync(ICurrentUser current, VacuumRobots robots, CancellationToken cancellationToken) =>
-        current.UserId is { } userId
-            ? TypedResults.Ok(new VacuumRobotsResponse([.. (await robots.ListAsync(userId, cancellationToken)).Select(VacuumRobotResponse.Of)]))
-            : Unauthenticated();
+    private static async Task<IResult> ListAsync(
+        ICurrentUser current, VacuumRobots robots, VacuumCarriers carriers, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return Unauthenticated();
+        }
+
+        var pcs = await carriers.ListAsync(userId, cancellationToken);
+        return TypedResults.Ok(new VacuumRobotsResponse(
+            [.. (await robots.ListAsync(userId, cancellationToken)).Select(robot => VacuumRobotResponse.Of(robot, pcs))]));
+    }
 
     private static async Task<IResult> AddAsync(
-        VacuumRobotRequest request, ICurrentUser current, IAccessGrants grants, VacuumRobots robots, CancellationToken cancellationToken)
+        VacuumRobotRequest request, ICurrentUser current, IAccessGrants grants, VacuumRobots robots, VacuumCarriers carriers,
+        CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
         {
@@ -82,7 +94,7 @@ internal static class VacuumEndpoints
         }
 
         return await robots.AddAsync(userId, name, request.Hash!, cancellationToken) is { } robot
-            ? TypedResults.Ok(VacuumRobotResponse.Of(robot))
+            ? TypedResults.Ok(VacuumRobotResponse.Of(robot, await carriers.ListAsync(userId, cancellationToken)))
             : Results.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: $"Sua conta já tem {VacuumRobot.MaxPerAccount} robôs. Remova um para conectar outro.");
@@ -107,12 +119,12 @@ internal static class VacuumEndpoints
     private static IResult Answer(bool found) =>
         found ? TypedResults.NoContent() : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Robô não encontrado.");
 
-    private static IResult Unauthenticated() =>
+    internal static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");
 
     private static ProblemHttpResult InvalidName() =>
         Invalid("name", $"Informe um nome de até {VacuumRobot.NameMaxLength} caracteres, sem caracteres invisíveis.");
 
-    private static ProblemHttpResult Invalid(string field, string message) =>
+    internal static ProblemHttpResult Invalid(string field, string message) =>
         ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
 }

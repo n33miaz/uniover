@@ -51,5 +51,11 @@ public sealed class VacuumRobotAuditEntry
     /// <summary>Without a foreign key: the line stays after the robot is removed.</summary>
     public Guid RobotId { get; set; }
 
+    /// <summary>What a command asked for, by the id of the control; null in what is not a command.</summary>
+    public string? Control { get; set; }
+
+    /// <summary>How a command ended: <c>done</c>, <c>uncertain</c> or the code of the refusal; null in what is not a command.</summary>
+    public string? Outcome { get; set; }
+
     public DateTimeOffset OccurredAt { get; set; }
 }
