@@ -10,6 +10,7 @@ import {
 } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { trackPosts } from './in-flight';
+import { bottomKey, openKeys } from './pc-keys';
 import { openPc, status } from './pc-open';
 import { PcMock, READY, mockPcApi } from './pc-mock';
 
@@ -30,16 +31,6 @@ test.beforeEach(async ({ context, page }) => {
   await mockTvApi(context, identity);
   await installFakeEventSource(page);
 });
-
-/** The round keys at the bottom of the remote (left to right: Teclado, Atalhos, Mídia, Transferência). */
-const bottomKey = (page: Page, key: 'keyboard' | 'shortcuts' | 'media' | 'clipboard') =>
-  page.locator(`app-pc-bottom-keys [data-key="${key}"]`);
-/** The row of keys (Enter, Apagar, Esc, Tab, Mais teclas) only exists with the phone keyboard open. */
-async function openKeys(page: Page) {
-  if ((await page.locator('app-pc-action-bar').count()) > 0) return;
-  await bottomKey(page, 'keyboard').click();
-  await expect(page.locator('app-pc-action-bar')).toBeVisible();
-}
 
 /** Arms a key for the next one, in the row over the phone keyboard. */
 async function arm(page: Page, name: 'Ctrl' | 'Alt' | 'Win') {
@@ -2372,125 +2363,6 @@ test.describe('Teclas do pc.key.v2', () => {
       return { style: style.outlineStyle, width: style.outlineWidth };
     });
     expect(outline.style === 'none' || outline.width === '0px').toBe(true);
-  });
-});
-
-test.describe('Texto colado longo num PC com área de transferência', () => {
-  const LONG = 'Um texto longo colado do chat, com acento e emoji 😀 que passa de quarenta letras.';
-  const declare = (system?: 'windows' | 'macos') => {
-    pc.status = {
-      ...READY,
-      apps: [...READY.apps],
-      capabilities: ['pc.key.v2', 'pc.text.v2', 'pc.text.v3', 'pc.clipboard.v1'],
-      ...(system ? { system } : {}),
-    };
-  };
-
-  async function openKeyboard(page: Page) {
-    await openKeys(page);
-    const field = page.getByLabel('Digitar no PC');
-    await expect(field).toBeFocused();
-    return field;
-  }
-
-  test('vai inteiro pela área de transferência do PC e um Ctrl+V, sem lotes de texto', async ({
-    page,
-  }) => {
-    declare('windows');
-    await openPc(page);
-    const field = await openKeyboard(page);
-    await page.keyboard.insertText(`${LONG}\nsegunda linha`);
-    await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'V', modifiers: ['CTRL'] }]);
-    // No Windows a quebra de linha vai como CRLF, o que os programas dele esperam ao colar.
-    expect(pc.sent('/clipboard/write')).toEqual([{ text: `${LONG}\r\nsegunda linha` }]);
-    expect(pc.sent('/text')).toEqual([]);
-    // A área foi gravada antes de a tecla sair.
-    const order = pc.requests
-      .filter((r) => r.path === '/clipboard/write' || r.path === '/key')
-      .map((r) => r.path);
-    expect(order).toEqual(['/clipboard/write', '/key']);
-    await expect(field).toBeFocused();
-    // O texto curto digitado depois segue ao vivo.
-    await page.keyboard.type('ok');
-    await expect
-      .poll(() =>
-        pc
-          .sent('/text')
-          .map((body) => body['text'])
-          .join(''),
-      )
-      .toBe('ok');
-  });
-
-  test('num Mac o colar é ⌘V', async ({ page }) => {
-    declare('macos');
-    await openPc(page);
-    await openKeyboard(page);
-    await page.keyboard.insertText(LONG);
-    await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'V', modifiers: ['WIN'] }]);
-    expect(pc.sent('/clipboard/write')).toEqual([{ text: LONG }]);
-  });
-
-  test('um texto curto colado segue digitado ao vivo, sem tocar na área de transferência', async ({
-    page,
-  }) => {
-    declare('windows');
-    await openPc(page);
-    await openKeyboard(page);
-    await page.keyboard.insertText('palavra curta');
-    await expect
-      .poll(() =>
-        pc
-          .sent('/text')
-          .map((body) => body['text'])
-          .join(''),
-      )
-      .toBe('palavra curta');
-    expect(pc.sent('/clipboard/write')).toEqual([]);
-    expect(pc.sent('/key')).toEqual([]);
-  });
-
-  test('sem a área de transferência no PC o texto longo vai em lotes, como antes', async ({
-    page,
-  }) => {
-    pc.status = {
-      ...READY,
-      apps: [...READY.apps],
-      capabilities: ['pc.key.v2', 'pc.text.v2', 'pc.text.v3'],
-    };
-    await openPc(page);
-    await openKeyboard(page);
-    await page.keyboard.insertText(LONG);
-    await expect
-      .poll(() =>
-        pc
-          .sent('/text')
-          .map((body) => body['text'])
-          .join(''),
-      )
-      .toBe(LONG);
-    expect(pc.sent('/clipboard/write')).toEqual([]);
-    expect(pc.sent('/key')).toEqual([]);
-  });
-
-  test('se a área de transferência falhar, o texto vai digitado e nenhum Ctrl+V sai', async ({
-    page,
-  }) => {
-    declare('windows');
-    pc.commandFailure = { status: 504, kind: 'timeout' };
-    pc.failOnly = (request) => request.path === '/clipboard/write';
-    await openPc(page);
-    await openKeyboard(page);
-    await page.keyboard.insertText(LONG);
-    await expect
-      .poll(() =>
-        pc
-          .sent('/text')
-          .map((body) => body['text'])
-          .join(''),
-      )
-      .toBe(LONG);
-    expect(pc.sent('/key')).toEqual([]);
   });
 });
 
