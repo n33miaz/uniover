@@ -18,6 +18,10 @@ const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reaso
     fields: ['input [attr.id]=fieldId()'],
     reason: 'sign-in and account fields, not yet sent',
   },
+  'modules/family/family-length.ts': {
+    fields: ['select id=family-length', 'select id=family-hours', 'input id=family-date'],
+    reason: 'length of the access not yet sent',
+  },
   'modules/pc/pages/clipboard.page.ts': {
     fields: ['textarea i18n-aria-label=@@pc.clipboard.write-label'],
     reason: 'text for the PC clipboard, emptied once sent',
