@@ -17,9 +17,8 @@ network. To hear mDNS the system joins its group, and may tell the network so, i
 It ends with 0 when a device was found, 1 when none was, and 2 when it could not listen.
 """
 
-# The format of the messages, the key of the announcement and the question were adapted from
-# tinytuya 1.22.0 (https://github.com/jasonacox/tinytuya); see also assets-third-party/tinytuya.
-# Its notice:
+# The question to the devices was adapted from tinytuya 1.22.0
+# (https://github.com/jasonacox/tinytuya); see also assets-third-party/tinytuya. Its notice:
 #
 # MIT License
 #
@@ -45,16 +44,13 @@ It ends with 0 when a device was found, 1 when none was, and 2 when it could not
 
 import argparse
 import asyncio
-import binascii
 import contextlib
-import hashlib
 import ipaddress
 import json
 import re
 import secrets
 import select
 import socket
-import struct
 import sys
 import time
 from collections.abc import Sequence
@@ -62,9 +58,6 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any, Final
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from zeroconf import (
     Error,
@@ -77,26 +70,25 @@ from zeroconf import (
 from zeroconf.asyncio import AsyncServiceInfo
 
 from uniover_agent.adapters.tv_discovery import MDNS_MAX_WAITING, scan_targets
+from uniover_agent.adapters.vacuum_tuya import (
+    ANNOUNCEMENT_KEY,
+    HEADER_6699,
+    NONCE_BYTES,
+    PORTS,
+    PREFIX_6699,
+    SUFFIX_6699,
+    open_port,
+    read_message,
+)
 from uniover_agent.core.pc.lan import is_rfc1918_or_ula
 
 ASK_PORT: Final = 7000
-PORTS: Final = (6666, 6667, ASK_PORT)
 LISTEN_SECONDS: Final = 20.0
 MAX_LISTEN_SECONDS: Final = 3600.0
 MAX_MESSAGE_BYTES: Final = 65535
 MDNS_PORT: Final = 5353
 EWELINK_SERVICE: Final = "_ewelink._tcp.local."
 
-# The same for every device and published: it hides nothing, it only is the format.
-ANNOUNCEMENT_KEY: Final = hashlib.md5(b"yGAdlopoPVldABfn", usedforsecurity=False).digest()
-HEADER_55AA: Final = struct.Struct(">4I")  # prefix, sequence, command, length of what follows
-END_55AA: Final = struct.Struct(">2I")  # CRC-32, suffix
-HEADER_6699: Final = struct.Struct(">IHIII")  # prefix, unknown, sequence, command, length
-PREFIX_55AA: Final = b"\x00\x00\x55\xaa"
-PREFIX_6699: Final = b"\x00\x00\x66\x99"
-SUFFIX_6699: Final = b"\x00\x00\x99\x66"
-RETURN_CODE_BYTES: Final = 4
-NONCE_BYTES: Final = 12
 ASK_COMMAND: Final = 0x25
 
 # Section 1 of docs/plans/robot-vacuum.md.
@@ -124,54 +116,6 @@ class Device:
 
 
 # --- messages ---
-
-
-def _open_55aa(message: bytes) -> bytes:
-    """Versions 3.1 (plain) to 3.4 (AES-ECB)."""
-    *_, length = HEADER_55AA.unpack_from(message)
-    end = HEADER_55AA.size + length - END_55AA.size
-    crc, _ = END_55AA.unpack_from(message, end)
-    if crc != binascii.crc32(message[:end]):
-        raise ValueError("wrong checksum")
-    payload = message[HEADER_55AA.size + RETURN_CODE_BYTES : end]
-    return payload if payload.startswith(b"{") else _open_ecb(payload)
-
-
-def _open_ecb(data: bytes) -> bytes:
-    decryptor = Cipher(algorithms.AES(ANNOUNCEMENT_KEY), modes.ECB()).decryptor()  # noqa: S305
-    unpadder = padding.PKCS7(128).unpadder()
-    padded = decryptor.update(data) + decryptor.finalize()
-    return unpadder.update(padded) + unpadder.finalize()
-
-
-def _open_6699(message: bytes) -> bytes:
-    """Version 3.5 (AES-GCM)."""
-    *_, length = HEADER_6699.unpack_from(message)
-    end = HEADER_6699.size + length
-    if message[end : end + len(SUFFIX_6699)] != SUFFIX_6699:
-        raise ValueError("cut in the middle")
-    start = HEADER_6699.size + NONCE_BYTES
-    nonce = message[HEADER_6699.size : start]
-    header = message[len(PREFIX_6699) : HEADER_6699.size]
-    payload = AESGCM(ANNOUNCEMENT_KEY).decrypt(nonce, message[start:end], header)
-    if not payload.startswith(b"{"):
-        payload = payload[RETURN_CODE_BYTES:]
-    return payload.rstrip(b"\x00")
-
-
-def read_message(message: bytes) -> dict[str, Any] | None:
-    """The fields of one message; `None` when it is broken or of something else."""
-    try:
-        if message.startswith(PREFIX_55AA):
-            payload = _open_55aa(message)
-        elif message.startswith(PREFIX_6699):
-            payload = _open_6699(message)
-        else:
-            payload = _open_ecb(message)
-        fields = json.loads(payload)
-    except ValueError, struct.error, InvalidTag, RecursionError:
-        return None
-    return fields if isinstance(fields, dict) else None
 
 
 def plain(value: object) -> str | None:
@@ -221,18 +165,6 @@ def home_networks() -> list[ipaddress.IPv4Interface]:
 
 def at_home(address: str, networks: Sequence[ipaddress.IPv4Interface]) -> bool:
     return any(ipaddress.ip_address(address) in card.network for card in networks)
-
-
-def open_port(port: int) -> socket.socket:
-    """Fails when another program has the port: sharing it could leave one of the two deaf."""
-    opened = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        opened.bind(("", port))
-        opened.setblocking(False)
-    except OSError:
-        opened.close()
-        raise
-    return opened
 
 
 def ask(networks: Sequence[ipaddress.IPv4Interface], port: int) -> bool:

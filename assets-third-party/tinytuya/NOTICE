@@ -6,10 +6,10 @@ Licença:    MIT; veja o arquivo LICENSE desta pasta, copiado do pacote de orige
 Versão:     1.22.0 (SHA-256 8152f462a2cec2be27e652ef1579277449535edffbf340383134a88ca51ceebe)
 Obtido em:  27/12/2026
 
-Nenhum arquivo de código da origem está nesta pasta nem é instalado. A ferramenta apps/agent/tools/probe_tuya.py adapta
-da origem o formato das mensagens, a chave do anúncio e a pergunta por difusão (tinytuya/core/header.py,
-message_helper.py, udp_helper.py, crypto_helper.py e tinytuya/scanner.py), e traz o mesmo aviso no próprio arquivo,
-porque o pacote do agente não leva esta pasta. O app Android adapta, além disso, o formato das mensagens de leitura e de
-comando da versão 3.3 (tinytuya/core/XenonDevice.py e command_types.py) no pacote br.uniover.app.vacuum.tuya, com o mesmo
-aviso em TuyaFrame.java. A classe TuyaCloud.java desse pacote adapta os endereços por região, a assinatura e as duas chamadas
+Nenhum arquivo de código da origem está nesta pasta nem é instalado. O módulo uniover_agent.adapters.vacuum_tuya do agente
+adapta da origem o formato das mensagens, a chave do anúncio (tinytuya/core/header.py, message_helper.py, udp_helper.py e
+crypto_helper.py) e as mensagens de leitura e de comando da versão 3.3 (tinytuya/core/XenonDevice.py e command_types.py).
+A ferramenta apps/agent/tools/probe_tuya.py importa dele a abertura dos anúncios e adapta a pergunta por difusão
+(tinytuya/scanner.py). Os dois trazem o mesmo aviso no próprio arquivo, porque o pacote do agente não leva esta pasta. O
+app Android adapta o mesmo formato no pacote br.uniover.app.vacuum.tuya, com o mesmo aviso em TuyaFrame.java. A classe TuyaCloud.java desse pacote adapta os endereços por região, a assinatura e as duas chamadas
 que trazem a chave de um aparelho (tinytuya/Cloud.py, no commit ff54fa9d323e215522e6711dce52cc1aedd85c15).
