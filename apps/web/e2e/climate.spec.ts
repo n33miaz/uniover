@@ -37,6 +37,20 @@ async function open(page: Page) {
 }
 
 test('from the card of the home to a changed degree and a schedule', async ({ page }) => {
+  // A fixed afternoon: near midnight the shutdown falls on another day and its text gains the date.
+  const now = new Date(2026, 10, 7, 15, 10, 0);
+  await page.clock.install({ time: now });
+  // The mock stamps its answers with the hour of the machine; this timer has to count from the hour of the page.
+  await page.route('**/api/v1/climate/units/u-1/off-timer', (route) => {
+    const request = route.request();
+    const body = request.postDataJSON() as { minutes: number };
+    climate.requests.push({ method: request.method(), path: 'units/u-1/off-timer', body });
+    const [unit] = climate.units;
+    const state = { ...unit.state, offInMinutes: body.minutes, readAt: now.toISOString() };
+    climate.units[0] = { ...unit, state };
+    return route.fulfill({ json: climate.units[0] });
+  });
+
   await page.goto('/');
   await page.getByRole('link', { name: 'Ar: Abrir controle' }).click();
   await expect(page).toHaveURL(/\/ar$/);
