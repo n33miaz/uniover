@@ -31,6 +31,9 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
 
     private static readonly TimeSpan Step = TimeSpan.FromSeconds(30);
 
+    /// <summary>The limits count by the hour and the day: these tests start far from midnight, whatever the hour of the machine.</summary>
+    private static readonly DateTimeOffset Noon = new(2026, 10, 29, 12, 0, 0, TimeSpan.Zero);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // ---- helpers ----
@@ -51,24 +54,15 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
             .Single(m => m.GetProperty("module").GetString() == AccessPermissions.PcModule);
     }
 
-    /// <summary>The same limit for every day: minutes, or hours that are far from now.</summary>
+    /// <summary>The same limit for every day: minutes, or hours that are far from <see cref="Noon"/>.</summary>
     private static async Task LimitAsync(TransportApp app, GuestSession person, int? minutes)
     {
-        var closed = app.App.Time.GetUtcNow().Hour < 12 ? new { from = "20:00", to = "21:00" } : new { from = "02:00", to = "03:00" };
+        var closed = new { from = "02:00", to = "03:00" };
         var days = Enum.GetNames<DayOfWeek>().Select(day => new { day = day.ToLowerInvariant(), minutes, hours = minutes is null ? new[] { closed } : [] });
         using var response = await app.SendAsync(
             HttpMethod.Put, $"/api/v1/identity/guests/{person.UserId}/limits", app.Login.AccessToken,
             new { timeZone = "Etc/UTC", modules = new[] { new { module = AccessPermissions.PcModule, days } } });
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(Ct));
-    }
-
-    /// <summary>The use of the tests lasts minutes: it must not cross the midnight of the limits.</summary>
-    private static void AwayFromMidnight(TransportApp app)
-    {
-        if (app.App.Time.GetUtcNow() is { Hour: 23 } now)
-        {
-            app.App.Time.Advance(TimeSpan.FromMinutes(61 - now.Minute));
-        }
     }
 
     private static async Task PassAsync(TransportApp app, FakeAgent agent, TimeSpan total)
@@ -282,8 +276,7 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
     [Fact]
     public async Task WhenTheMinutesEnd_TheControlTheScreenAndTheFilesOfAnOpenChannelEnd()
     {
-        await using var app = await PcSharingApp.StartAsync(postgres);
-        AwayFromMidnight(app);
+        await using var app = await PcSharingApp.StartAsync(postgres, start: Noon);
         await using var alice = await app.OwnerAsync("Alice");
         await LimitAsync(app, alice.Session, 6);
         var (control, _) = await app.OpenChannelAsync(alice, alice.Bearer);
@@ -312,8 +305,7 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
     [InlineData(false)]
     public async Task WhenTheMinutesOfTheCommandsEnd_WhatIsHeldIsReleased(bool ownPc)
     {
-        await using var app = await PcSharingApp.StartAsync(postgres);
-        AwayFromMidnight(app);
+        await using var app = await PcSharingApp.StartAsync(postgres, start: Noon);
         await using var alice = await app.OwnerAsync("Alice");
         var person = ownPc ? alice.Session : await app.PersonAsync("Bruno");
         var bearer = person.Login.AccessToken;
@@ -344,7 +336,7 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
     [InlineData(true, "pc-direct-forbidden")]
     public async Task TheDirectChannel_SaysWhetherItWasTheTimeOrThePermission(bool lost, string type)
     {
-        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var app = await PcSharingApp.StartAsync(postgres, start: Noon);
         await using var alice = await app.OwnerAsync("Alice");
 
         // With the TV still open the route lets the person in, and the refusal is the one of the handler.
@@ -378,7 +370,7 @@ public sealed class PcUsageTimeTests(PostgresFixture postgres)
         {
             [UnlockSection + "Enabled"] = "true",
             [UnlockSection + "SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-        });
+        }, Noon);
         await using var alice = await app.OwnerAsync("Alice");
         var url = $"/api/v1/devices/agents/{alice.Pc.Id}/unlock-trust";
         using (var open = await app.SendAsync(HttpMethod.Get, url, alice.Bearer))
