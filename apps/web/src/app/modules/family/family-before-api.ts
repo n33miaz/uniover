@@ -1,0 +1,142 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type { components } from '../../core/api/generated/schema';
+import { problemOf } from '../../core/auth/api-problem';
+import { APP_CONFIG } from '../../core/config/app-config';
+import { PcHttp, pcUrl } from '../../core/direct/pc-http';
+import { uuidV7 } from '../../core/offline-queue/uuid-v7';
+import { SessionState } from '../../core/session/session-state';
+
+type Schemas = components['schemas'];
+
+/** Something of this account that a person uses by the routes from before the family. */
+export interface OldUse {
+  readonly kind: 'tv' | 'pc' | 'list';
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface OldPerson {
+  readonly userId: string;
+  readonly name: string;
+  readonly uses: readonly OldUse[];
+}
+
+type Found = readonly { readonly userId: string; readonly name: string; readonly use: OldUse }[];
+
+const API = `${APP_CONFIG.apiBase}/v1`;
+const LIST: OldUse = {
+  kind: 'list',
+  id: 'list',
+  name: $localize`:@@family.all.shopping:Lista de compras`,
+};
+
+const tvMembers = (id: string) => `${API}/tv/tvs/${encodeURIComponent(id)}/members`;
+const pcMembers = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/members`);
+const nobody = (): Found => [];
+
+/** Who uses a TV, a PC or the list of this account without being in the family: only the old routes know, and take away. */
+@Injectable({ providedIn: 'root' })
+export class FamilyBeforeApi {
+  private readonly http = inject(HttpClient);
+  private readonly pcHttp = inject(PcHttp);
+  private readonly me = inject(SessionState).accountId;
+
+  /** One entry for each person. An old route that refuses, fails or is gone says nobody of that kind. */
+  async people(): Promise<OldPerson[]> {
+    const found = await Promise.all([
+      this.tvs().catch(nobody),
+      this.pcs().catch(nobody),
+      this.list().catch(nobody),
+    ]);
+    const people = new Map<string, OldPerson>();
+    for (const { userId, name, use } of found.flat()) {
+      if (userId === this.me()) continue;
+      const known = people.get(userId);
+      people.set(userId, {
+        userId,
+        name: known?.name || name,
+        uses: [...(known?.uses ?? []), use],
+      });
+    }
+    return [...people.values()];
+  }
+
+  /** Not being there any more is the same result. */
+  async remove(userId: string, use: OldUse): Promise<void> {
+    try {
+      await this.take(userId, use);
+    } catch (error) {
+      if (problemOf(error)?.status !== 404) throw error;
+    }
+  }
+
+  private async take(userId: string, { kind, id }: OldUse): Promise<void> {
+    const person = encodeURIComponent(userId);
+    if (kind === 'pc') {
+      await firstValueFrom(this.http.delete(`${pcMembers(id)}/${person}`));
+    } else if (kind === 'list') {
+      const body: Schemas['MemberRequest'] = { operationId: uuidV7(), deleted: true };
+      await firstValueFrom(this.http.put(`${API}/shopping/group/members/${person}`, body));
+    } else {
+      // The route takes the whole list: the one of now, or who entered meanwhile would go out too.
+      const { userIds } = await this.get<Schemas['TvMembersResponse']>(tvMembers(id));
+      if (!userIds.includes(userId)) return;
+      const body: Schemas['UpdateTvMembersRequest'] = {
+        userIds: userIds.filter((other) => other !== userId),
+      };
+      await firstValueFrom(this.http.put(tvMembers(id), body));
+    }
+  }
+
+  private async tvs(): Promise<Found> {
+    const { items } = await this.get<Schemas['TvListResponse']>(`${API}/tv/tvs`);
+    return this.each(
+      items.filter(({ isOwner }) => isOwner),
+      async ({ id, name }) => {
+        const { userIds, members } = await this.get<Schemas['TvMembersResponse']>(tvMembers(id));
+        return userIds.map((userId) => ({
+          userId,
+          name: members.find((member) => member.userId === userId)?.displayName ?? '',
+          use: { kind: 'tv', id, name },
+        }));
+      },
+    );
+  }
+
+  private async pcs(): Promise<Found> {
+    // Names no PC: the list is of the account, whatever PC is chosen.
+    const status = await firstValueFrom(
+      this.pcHttp.get<Schemas['PcStatusResponse'] | null>('status', { pc: null }),
+    );
+    return this.each(
+      (status?.pcs ?? []).filter(({ shared }) => !shared),
+      async ({ agentId: id, name }) => {
+        const { items } = await this.get<Schemas['PcMemberList']>(pcMembers(id));
+        return items.map(({ userId, displayName }) => ({
+          userId,
+          name: displayName,
+          use: { kind: 'pc', id, name },
+        }));
+      },
+    );
+  }
+
+  private async list(): Promise<Found> {
+    const people = await this.get<Schemas['PersonResponse'][]>(`${API}/shopping/group/people`);
+    if (!people.some(({ userId, isOwner }) => isOwner && userId === this.me())) return [];
+    return people
+      .filter(({ isMember }) => isMember)
+      .map(({ userId, name }) => ({ userId, name, use: LIST }));
+  }
+
+  /** The people of each thing; one that cannot be read does not hide the others. */
+  private async each<T>(things: readonly T[], read: (thing: T) => Promise<Found>): Promise<Found> {
+    return (await Promise.all(things.map((thing) => read(thing).catch(nobody)))).flat();
+  }
+
+  private get<T>(url: string): Promise<T> {
+    return firstValueFrom(this.http.get<T>(url));
+  }
+}

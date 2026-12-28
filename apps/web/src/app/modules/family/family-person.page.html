@@ -132,6 +132,16 @@
 
       @if (error(); as error) {
         <p class="ui-notice bad" role="alert">{{ error }}</p>
+        @if (tooManyLinks()) {
+          <a
+            class="ui-btn block"
+            routerLink="/familia"
+            [fragment]="links"
+            i18n="@@family.see-links"
+          >
+            Ver Links
+          </a>
+        }
       }
 
       <button

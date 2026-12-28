@@ -11,6 +11,8 @@ export type Member = Schemas['HouseholdMemberResponse'];
 export type Share = Schemas['HouseholdShareChoice'];
 /** A module that the account can give, with its things. */
 export type Offer = Schemas['HouseholdModuleResponse'];
+/** A link that nobody used yet. The secret was only in the answer that created it. */
+export type Invite = Schemas['HouseholdInviteResponse'];
 export type Kind = 'family' | 'guest';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/identity/household`;
@@ -42,6 +44,14 @@ export class FamilyApi {
     return firstValueFrom(
       this.http.post<Schemas['HouseholdInviteCreatedResponse']>(`${BASE}/invites`, body),
     );
+  }
+
+  invites(): Promise<Invite[]> {
+    return firstValueFrom(this.http.get<Invite[]>(`${BASE}/invites`));
+  }
+
+  revokeInvite(id: string): Promise<unknown> {
+    return this.post(`invites/${encodeURIComponent(id)}/revoke`);
   }
 
   change(userId: string, body: Schemas['HouseholdMemberRequest']): Promise<unknown> {
@@ -78,7 +88,7 @@ export function familyError(error: unknown): string {
     case 'household-too-many-shares':
       return $localize`:@@family.too-many-shares:Há coisas demais na família. Tire alguma antes.`;
     case 'too-many-invites':
-      return $localize`:@@family.too-many-invites:Há links demais esperando. Tente de novo quando um for usado ou vencer.`;
+      return $localize`:@@family.too-many-invites:Há links demais esperando. Cancele um.`;
   }
   return problem?.isNetwork
     ? $localize`:@@family.offline:Sem sinal. Tente de novo quando voltar.`

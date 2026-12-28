@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { problemOf } from '../../core/auth/api-problem';
 import { QrCode } from '../../core/auth/qr/qr-code';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
@@ -12,6 +13,7 @@ import type { Member, Offer, Share } from './family-api';
 import { FamilyAsk } from './family-ask';
 import { FamilyConfirm } from './family-confirm';
 import { FamilyLength } from './family-length';
+import { LINKS } from './family-links';
 import { firstShares, givable, offersOf, onlyForPerson, sameShares, usedBy } from './family-shares';
 import { FamilyThings } from './family-things';
 import { familyLink, untilText } from './family-words';
@@ -33,6 +35,7 @@ const FOREVER = 'forever';
     FamilyThings,
     LoadingFrame,
     QrCode,
+    RouterLink,
     Skeleton,
     SlideSwitch,
   ],
@@ -52,6 +55,9 @@ export class FamilyPersonPage {
   protected readonly state = signal<'loading' | 'failed' | 'gone' | 'ready'>('loading');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** The error is about the links that wait: the way to them goes with it. */
+  protected readonly tooManyLinks = signal(false);
+  protected readonly links = LINKS;
   protected readonly removing = signal(false);
   protected readonly link = signal<string | null>(null);
   protected readonly copied = signal(false);
@@ -216,6 +222,7 @@ export class FamilyPersonPage {
     try {
       await this.confirm().run(work);
     } catch (error) {
+      this.tooManyLinks.set(problemOf(error)?.kind === 'too-many-invites');
       this.error.set(familyError(error));
     } finally {
       this.busy.set(false);

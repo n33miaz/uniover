@@ -76,6 +76,12 @@
       </section>
     }
 
+    <app-family-before />
+
+    @if (own()) {
+      <app-family-links (used)="load()" />
+    }
+
     @if (alsoIn().length > 0) {
       <section>
         <h2 class="ui-section-label" i18n="@@family.also-in">Você também está em</h2>
