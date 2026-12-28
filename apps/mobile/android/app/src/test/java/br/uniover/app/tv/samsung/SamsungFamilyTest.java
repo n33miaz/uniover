@@ -329,6 +329,8 @@ public class SamsungFamilyTest {
 
     @Test
     public void aTvThatForgotThePhoneIsAskedAgainOnlyByAPairing() throws Exception {
+        // One question the TV gave up is enough here: the long rest starts at once.
+        options.silentOpenings = 1;
         for (FakeSamsungTv.Allow answer : List.of(FakeSamsungTv.Allow.REFUSE, FakeSamsungTv.Allow.GIVE_UP)) {
             tv.allow = FakeSamsungTv.Allow.ACCEPT;
             PairedTv paired = pair();

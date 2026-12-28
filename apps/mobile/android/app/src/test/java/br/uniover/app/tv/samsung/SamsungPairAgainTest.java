@@ -5,11 +5,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.SealedFile;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvPairing;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
@@ -47,6 +50,103 @@ public class SamsungPairAgainTest {
         bench.accepts();
         bench.tv.allow = FakeSamsungTv.Allow.SILENCE;
         bench.limits.pairWaitMs = 5_000;
+    }
+
+    /** The TV gives up at once on the first opening, and knows the token at the next one. */
+    private void aTimeoutLeavesTheTokenInUse() {
+        bench.answers(FakeSamsungTv.Allow.GIVE_UP);
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals("no second question right away", TvError.UNREACHABLE, bench.result());
+        assertEquals(1, bench.openings());
+        SystemClock.sleep(bench.options.gaveUpRestMs);
+        bench.accepts();
+        assertEquals("open", bench.result());
+        assertEquals(2, bench.openings());
+    }
+
+    @Test
+    public void aTimeoutOfATvThatIsOnIsNotAVerdict() {
+        aTimeoutLeavesTheTokenInUse();
+    }
+
+    @Test
+    public void aTimeoutOfATvThatTellsNoPowerIsNotAVerdict() {
+        bench.tv.power = "";
+        aTimeoutLeavesTheTokenInUse();
+    }
+
+    /** Nothing is tried before {@code rest}, also after a restart; then the token is tried exactly once. */
+    private void assertOneTryAfter(long rest, FakeSamsungTv.Allow answer) throws Exception {
+        int before = bench.openings();
+        bench.restart();
+        SystemClock.sleep(rest - 1_000);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals("nothing is asked during the rest", before, bench.openings());
+        SystemClock.sleep(1_000);
+        bench.answers(answer);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals("one try", before + 1, bench.openings());
+    }
+
+    @Test
+    public void threeSilencesRestAndThenTheTokenIsTriedAgain() throws Exception {
+        bench.silence();
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        SystemClock.sleep(bench.options.silentRestMs[1]);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertOneTryAfter(bench.options.unansweredRestMs, FakeSamsungTv.Allow.SILENCE);
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.accepts();
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void threeTimeoutsInARowRestLong() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.GIVE_UP);
+        for (int i = 1; i < bench.options.silentOpenings; i++) {
+            assertEquals(TvError.UNREACHABLE, bench.result());
+            SystemClock.sleep(bench.options.gaveUpRestMs);
+        }
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertOneTryAfter(bench.options.unansweredRestMs, FakeSamsungTv.Allow.GIVE_UP);
+    }
+
+    @Test
+    public void aRefusalAsksOnlyOnceEachLongRest() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertOneTryAfter(bench.options.refusedRestMs, FakeSamsungTv.Allow.REFUSE);
+        // A try without an answer does not shorten the rest of a refusal.
+        SystemClock.sleep(bench.options.refusedRestMs);
+        bench.silence();
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertOneTryAfter(bench.options.refusedRestMs, FakeSamsungTv.Allow.REFUSE);
+    }
+
+    @Test
+    public void theLongRestFollowsTheDate() {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        bench.dateAhead = bench.options.refusedRestMs;
+        bench.accepts();
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void aTvLeftByAnOlderVersionGetsANewTry() throws Exception {
+        String certificate = bench.tvs.get(SamsungBench.ID).data().get(PairedTv.CERTIFICATE);
+        new SealedFile(new File(folder.getRoot(), "tv-samsung-pair-again"), bench.vault)
+            .write(certificate.getBytes(StandardCharsets.US_ASCII));
+        bench.restart();
+        assertEquals("open", bench.result());
+        // And it left the list: one silence later it is only resting.
+        bench.silence();
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        bench.restart();
+        bench.accepts();
+        assertEquals("open", bench.result());
     }
 
     @Test

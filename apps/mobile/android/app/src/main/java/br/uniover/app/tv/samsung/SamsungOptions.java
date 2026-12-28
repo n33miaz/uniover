@@ -1,5 +1,7 @@
 package br.uniover.app.tv.samsung;
 
+import java.util.function.LongSupplier;
+
 /** Every port, wait and size of this family, with its default. */
 final class SamsungOptions {
 
@@ -18,8 +20,16 @@ final class SamsungOptions {
     long acceptMs = 30_000;
     /** The rest after each opening in a row that the TV accepted and left without an answer; the last one repeats. */
     long[] silentRestMs = { 0, 60_000 };
-    /** After this many of them in a row, by a TV that is on, only a new pairing opens it again. */
+    /** After this many openings in a row without an accept, by a TV that is on, it is left alone for a long rest. */
     int silentOpenings = 3;
+    /** The rest after the TV gave up its question once: it may still be on the screen. */
+    long gaveUpRestMs = 60_000;
+    /** The long rest of a TV that never answered; after it the token is tried once more. */
+    long unansweredRestMs = 30 * 60_000;
+    /** The long rest after somebody refused on the TV; after it the token is tried once more. */
+    long refusedRestMs = 24 * 60 * 60_000;
+    /** The date and time, which times the long rests: unlike the uptime, it goes on when the phone restarts. */
+    LongSupplier date = () -> System.currentTimeMillis();
     /** How long the first text of a connection waits for the TV to tell whether its keyboard is open. */
     long textAnswerMs = 1_000;
     long appListMs = 5_000;

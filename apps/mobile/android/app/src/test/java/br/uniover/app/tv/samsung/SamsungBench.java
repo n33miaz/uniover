@@ -1,5 +1,6 @@
 package br.uniover.app.tv.samsung;
 
+import android.os.SystemClock;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
@@ -42,6 +43,8 @@ public final class SamsungBench implements AutoCloseable {
     public final AtomicInteger dropped = new AtomicInteger();
     /** Runs at each HTTP connection, before its answer. */
     public volatile Runnable whenAsked = () -> {};
+    /** How far the date is ahead of the uptime of the test. */
+    volatile long dateAhead;
 
     final TvLimits limits = new TvLimits();
     final SamsungOptions options = new SamsungOptions();
@@ -49,7 +52,7 @@ public final class SamsungBench implements AutoCloseable {
     final PairedTvs tvs;
     SamsungFamily family;
     private final File folder;
-    private final MemoryVault vault = new MemoryVault();
+    final MemoryVault vault = new MemoryVault();
     private final NetworkAccess network = new NetworkAccess() {
         @Override
         public LocalNetwork current() {
@@ -82,6 +85,7 @@ public final class SamsungBench implements AutoCloseable {
         tv = new FakeSamsungTv(FakeSamsungTv.keys(new File(folder, "keys")), rest);
         tv.ports(options);
         options.powerPollMs = 1;
+        options.date = () -> SystemClock.elapsedRealtime() + dateAhead;
         tvs = new PairedTvs(new File(folder, "tvs"), vault);
         restart();
         tvs.put(pair());
