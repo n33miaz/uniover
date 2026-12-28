@@ -24,6 +24,7 @@ using UniOver.Modules.Training.Ports;
 using UniOver.Modules.Training.Ports.Foods;
 using UniOver.Modules.Shopping.Persistence;
 using UniOver.Modules.Shopping.Infrastructure;
+using UniOver.Modules.Vacuum.Persistence;
 
 namespace UniOver.IntegrationTests.Training;
 
@@ -127,10 +128,10 @@ internal sealed class TrainingApp : IAsyncDisposable
         options ??= new TrainingAppOptions();
 
         // O despachante da outbox do Devices varre o schema dele na partida; migrado, a partida fica sem ruído de erro.
-        // O Host compõe Compras e Clima; migrá-los aqui mantém esta fábrica fiel ao banco real sem iniciar serviço algum.
+        // O Host compõe Compras, Clima e Aspirador; migrá-los aqui mantém esta fábrica fiel ao banco real sem iniciar serviço algum.
         Func<string, DbContext>[] modules = options.MigrateTraining
-            ? [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext, CreateContext]
-            : [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext];
+            ? [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext, CreateVacuumContext, CreateContext]
+            : [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateClimateContext, CreateVacuumContext];
         var database = await postgres.CreateMigratedDatabaseAsync(modules);
 
         var password = IdentityApp.NewPassword();
@@ -231,6 +232,13 @@ internal sealed class TrainingApp : IAsyncDisposable
         var builder = new DbContextOptionsBuilder<ClimateDbContext>();
         ModuleDatabase.Configure(builder, connection, ClimateDbContext.SchemaName, typeof(ClimateDbContext).Assembly);
         return new ClimateDbContext(builder.Options);
+    }
+
+    public static VacuumDbContext CreateVacuumContext(string connection)
+    {
+        var builder = new DbContextOptionsBuilder<VacuumDbContext>();
+        ModuleDatabase.Configure(builder, connection, VacuumDbContext.SchemaName, typeof(VacuumDbContext).Assembly);
+        return new VacuumDbContext(builder.Options);
     }
 
     /// <summary>Contexto com o papel dono, só para o teste inspecionar o banco.</summary>

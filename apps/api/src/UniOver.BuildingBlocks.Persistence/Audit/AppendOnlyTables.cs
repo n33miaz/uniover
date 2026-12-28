@@ -25,6 +25,7 @@ public static class AppendOnlyTables
             ["devices"] = ["pairing_audit"],
             ["tv"] = ["command_audit", "tv_removal_audit"],
             ["shopping"] = ["member_audit"],
+            ["vacuum"] = ["robot_audit"],
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Todas as tabelas só-inclusão, por schema.</summary>

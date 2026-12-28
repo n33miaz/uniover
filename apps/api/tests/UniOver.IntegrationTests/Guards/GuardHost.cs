@@ -25,8 +25,9 @@ internal static class GuardHost
             ["RateLimiting:commands:Permitted"] = "100000",
             ["RENDER_GIT_COMMIT"] = deployedCommit,
 
-            // O módulo vem desligado, e desligado não mapeia as rotas: a varredura precisa vê-las.
+            // Estes módulos vêm desligados, e desligados não mapeiam as rotas: a varredura precisa vê-las.
             ["Modules:Climate:Enabled"] = "true",
+            ["Modules:Vacuum:Enabled"] = "true",
         };
 
         var factory = new EdgeFactory(environment, settings);

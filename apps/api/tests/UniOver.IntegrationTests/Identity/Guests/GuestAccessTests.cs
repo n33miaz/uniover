@@ -159,6 +159,9 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// <summary>Clima: o convidado entra por papel em todas as rotas, e cada uma só abre com <c>module:climate</c>.</summary>
     private const string ClimatePrefix = "/api/v1/climate/";
 
+    /// <summary>Aspirador: como o Clima, com <c>module:vacuum</c>.</summary>
+    private const string VacuumPrefix = "/api/v1/vacuum/";
+
     private static readonly string[] ShoppingOwnerRoutes =
     [
         "/api/v1/shopping/advice",
@@ -234,6 +237,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || OwnAgentRoutes.Contains(pattern)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || pattern.StartsWith(ClimatePrefix, StringComparison.Ordinal)
+        || pattern.StartsWith(VacuumPrefix, StringComparison.Ordinal)
         || GuestSessionRoutes.Contains(pattern)
         || IsGuestHouseholdRoute(method, pattern)
         || IsPeopleManagerRoute(method, pattern)
@@ -402,7 +406,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
                 && !p.StartsWith("/api/v1/pc/", StringComparison.Ordinal) && !p.StartsWith(ShoppingPrefix, StringComparison.Ordinal)
-                && !p.StartsWith(ClimatePrefix, StringComparison.Ordinal) && !p.Contains("/devices/", StringComparison.Ordinal))
+                && !p.StartsWith(ClimatePrefix, StringComparison.Ordinal) && !p.StartsWith(VacuumPrefix, StringComparison.Ordinal)
+                && !p.Contains("/devices/", StringComparison.Ordinal))
             .Distinct().Should().BeEquivalentTo(GuestSessionRoutes.Concat(GuestHouseholdRoutes.Concat(PeopleManagerRoutes).Select(r => r.Pattern).Distinct()));
 
         // Em Compras o convidado entra por papel em todas as rotas, menos as do Economize (só do administrador), e cada uma

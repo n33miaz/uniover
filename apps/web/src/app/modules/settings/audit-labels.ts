@@ -238,6 +238,13 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.shopping-invite-create:Convite de compras criado`;
     case 'shopping.invite.revoke':
       return $localize`:@@settings.audit.action.shopping-invite-revoke:Convite de compras cancelado`;
+    // Aspirador
+    case 'vacuum.robot.add':
+      return $localize`:@@settings.audit.action.vacuum-robot-add:Robô aspirador incluído`;
+    case 'vacuum.robot.rename':
+      return $localize`:@@settings.audit.action.vacuum-robot-rename:Nome do robô aspirador alterado`;
+    case 'vacuum.robot.remove':
+      return $localize`:@@settings.audit.action.vacuum-robot-remove:Robô aspirador removido`;
     default:
       return pcActionLabel(code);
   }
@@ -257,6 +264,8 @@ export function moduleLabel(code: string): string {
       return $localize`:@@settings.audit.module.devices:Dispositivos`;
     case 'tv':
       return $localize`:@@settings.audit.module.tv:TV`;
+    case 'vacuum':
+      return $localize`:@@settings.audit.module.vacuum:Aspirador`;
     case 'shopping':
       return $localize`:@@settings.audit.module.shopping:Compras`;
     default:

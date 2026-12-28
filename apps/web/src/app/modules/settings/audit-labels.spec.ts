@@ -44,6 +44,17 @@ const DEVICES_ACTIONS = Array.from(
   DEVICES_SOURCE.matchAll(/\(PairingEvents\.\w+,\s*"([^"]+)"\)/g),
   (match) => match[1],
 );
+const VACUUM_SOURCE = readFileSync(
+  resolve(
+    process.cwd(),
+    '../api/src/Modules/Vacuum/UniOver.Modules.Vacuum/Audit/VacuumAuditSource.cs',
+  ),
+  'utf8',
+);
+const VACUUM_ACTIONS = Array.from(
+  VACUUM_SOURCE.matchAll(/public const string \w+ = "(vacuum\.[^"]+)";/g),
+  (match) => match[1],
+);
 const TV_ACTIONS = [
   'tv.add',
   'tv.remove',
@@ -124,7 +135,15 @@ describe('action labels', () => {
     expect(IDENTITY_ACTIONS).toContain('refresh_proof_requested');
   });
 
-  it.each([...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS])(
+  it('reads every vacuum action of the API', () => {
+    expect(VACUUM_ACTIONS).toEqual([
+      'vacuum.robot.add',
+      'vacuum.robot.rename',
+      'vacuum.robot.remove',
+    ]);
+  });
+
+  it.each([...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS, ...VACUUM_ACTIONS])(
     'has a plain-language name for %s, and it is not the code',
     (code) => {
       const label = knownActionLabel(code);
@@ -135,8 +154,8 @@ describe('action labels', () => {
   );
 
   it('gives every action a different name, so two rows are never confused', () => {
-    const labels = [...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS].map((c) =>
-      knownActionLabel(c),
+    const labels = [...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS, ...VACUUM_ACTIONS].map(
+      (c) => knownActionLabel(c),
     );
     expect(new Set(labels).size).toBe(labels.length);
   });
@@ -162,6 +181,7 @@ describe('module and outcome', () => {
     expect(moduleLabel('identity')).toBe('Conta e acesso');
     expect(moduleLabel('devices')).toBe('Dispositivos');
     expect(moduleLabel('tv')).toBe('TV');
+    expect(moduleLabel('vacuum')).toBe('Aspirador');
     expect(moduleLabel('novo')).toBe('Outro módulo');
   });
 

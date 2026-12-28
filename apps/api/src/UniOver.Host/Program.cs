@@ -10,6 +10,7 @@ using UniOver.Modules.Identity;
 using UniOver.Modules.Shopping;
 using UniOver.Modules.Training;
 using UniOver.Modules.Tv;
+using UniOver.Modules.Vacuum;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,6 +47,8 @@ builder.Services.AddShoppingModule(builder.Configuration);
 // [composição: shopping]
 builder.Services.AddClimateModule(builder.Configuration);
 // [composição: climate]
+builder.Services.AddVacuumModule(builder.Configuration);
+// [composição: vacuum]
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddDevicesModule(builder.Configuration);
 // [composição: devices-transport]
@@ -94,6 +97,7 @@ app.MapTvEndpoints();
 app.MapTrainingEndpoints();
 app.MapShoppingEndpoints();
 app.MapClimateEndpoints();
+app.MapVacuumEndpoints();
 app.MapIdentityEndpoints();
 app.MapDevicesEndpoints();
 app.MapDevicesTransport();

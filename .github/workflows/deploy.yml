@@ -497,6 +497,7 @@ jobs:
               ("devices", 180),
               ("tv", 30),
               ("shopping", 180),
+              ("vacuum", 180),
           ]
 
           KEYS = {

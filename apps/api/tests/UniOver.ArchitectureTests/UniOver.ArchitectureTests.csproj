@@ -15,6 +15,7 @@
     <ProjectReference Include="..\..\src\Modules\Tv\UniOver.Modules.Tv\UniOver.Modules.Tv.csproj" />
     <ProjectReference Include="..\..\src\Modules\Shopping\UniOver.Modules.Shopping\UniOver.Modules.Shopping.csproj" />
     <ProjectReference Include="..\..\src\Modules\Climate\UniOver.Modules.Climate\UniOver.Modules.Climate.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Vacuum\UniOver.Modules.Vacuum\UniOver.Modules.Vacuum.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />

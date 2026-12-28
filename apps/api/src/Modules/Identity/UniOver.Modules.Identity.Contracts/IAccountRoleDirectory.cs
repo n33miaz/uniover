@@ -28,4 +28,7 @@ public interface IAccountRoleDirectory
     /// removed account never does, and a paused one does not until it is resumed.
     /// </summary>
     Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the account was removed, and not only paused: <see cref="UserAccessChangeKind.AccountDisabled"/> says both.</summary>
+    Task<bool> IsRemovedAsync(Guid userId, CancellationToken cancellationToken = default);
 }

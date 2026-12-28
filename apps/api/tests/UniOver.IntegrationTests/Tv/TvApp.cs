@@ -219,8 +219,9 @@ internal sealed class TvApp : IAsyncDisposable
             ["RateLimiting:commands:Permitted"] = options.CommandsPermitted.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Logging:LogLevel:Default"] = "Debug",
 
-            // Desligado (o padrão) o Clima não mapeia as rotas, e a varredura do acesso do convidado precisa vê-las.
+            // Desligados (o padrão) o Clima e o Aspirador não mapeiam as rotas, e a varredura do acesso do convidado precisa vê-las.
             ["Modules:Climate:Enabled"] = "true",
+            ["Modules:Vacuum:Enabled"] = "true",
 
             // O IP real do cliente só aparece na auditoria com os cabeçalhos de proxy ligados.
             ["ForwardedHeaders:Enabled"] = "true",

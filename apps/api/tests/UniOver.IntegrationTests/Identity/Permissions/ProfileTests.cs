@@ -43,7 +43,7 @@ public sealed class ProfileTests(PostgresFixture postgres)
         me.GetProperty("role").GetString().Should().Be("owner");
         me.GetProperty("email").GetString().Should().Be(app.OwnerEmail);
         me.GetProperty("displayNameConfirmed").GetBoolean().Should().BeFalse("o dono ainda não escolheu o nome");
-        Strings(me.GetProperty("permissions")).Should().Equal([.. AccessPermissions.All, "module:climate"]);
+        Strings(me.GetProperty("permissions")).Should().Equal([.. AccessPermissions.All, "module:climate", "module:vacuum"]);
         me.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             ["id", "email", "displayName", "role", "displayNameConfirmed", "permissions", "manages"]);
     }

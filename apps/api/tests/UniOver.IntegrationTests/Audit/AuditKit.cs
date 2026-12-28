@@ -25,13 +25,13 @@ internal static class AuditKit
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>Um banco novo com Identity, Devices, Tv e Shopping migrados pelo papel dono (o que a esteira faz em produção).</summary>
+    /// <summary>Um banco novo com Identity, Devices, Tv, Shopping e Vacuum migrados pelo papel dono (o que a esteira faz em produção).</summary>
     public static async Task<TestDatabase> MigratedDatabaseAsync(PostgresFixture postgres)
     {
         ArgumentNullException.ThrowIfNull(postgres);
 
         var database = await postgres.CreateMigratedDatabaseAsync(
-            IdentityApp.CreateContext, DevicesApp.CreateContext, TvApp.CreateContext, TrainingApp.CreateShoppingContext);
+            IdentityApp.CreateContext, DevicesApp.CreateContext, TvApp.CreateContext, TrainingApp.CreateShoppingContext, TrainingApp.CreateVacuumContext);
 
         NpgsqlConnection.ClearAllPools();
         return database;
