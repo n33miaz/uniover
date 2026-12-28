@@ -7,11 +7,15 @@ import { ShoppingSession } from './shopping-session';
   selector: 'app-shopping-list-switch',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
+    /* No box of its own: with nothing to draw it is no item of the column and adds no gap. */
+    :host {
+      display: contents;
+    }
+
     .lists {
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-2);
-      margin-bottom: var(--space-3);
     }
   `,
   template: `
