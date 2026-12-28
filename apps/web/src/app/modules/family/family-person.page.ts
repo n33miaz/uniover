@@ -114,6 +114,17 @@ export class FamilyPersonPage {
     return until ? untilText(until, this.now()) : null;
   });
 
+  /** A TV added through a PC of the family does not leave with the access: who pauses or removes is told. */
+  protected readonly usesPc = computed(() => {
+    const member = this.member();
+    return (
+      !!member &&
+      usedBy(member.kind as Kind, member.shares ?? [], this.ofFamily()).some(
+        ({ module }) => module === 'module:pc',
+      )
+    );
+  });
+
   /** Only what changed for the person: sending the same length again would start the time over. */
   private readonly change = computed(() => {
     const member = this.member();
