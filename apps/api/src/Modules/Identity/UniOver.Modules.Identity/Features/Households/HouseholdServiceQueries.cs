@@ -10,8 +10,12 @@ internal static class HouseholdServiceQueries
     public static Task<HouseholdMember?> ActiveMemberAsync(IdentityDbContext db, Guid householdId, Guid userId, CancellationToken ct) =>
         db.HouseholdMembers.SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.UserId == userId && m.RemovedAt == null, ct);
 
+    /// <summary>Those that can still be accepted: neither the link nor the access it gives, when its end is fixed, is over.</summary>
+    public static IQueryable<HouseholdInvite> Open(IQueryable<HouseholdInvite> invites, DateTimeOffset now) =>
+        invites.Where(i => i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now && (i.Until == null || i.Until > now));
+
     public static IQueryable<HouseholdInvite> Pending(IdentityDbContext db, Guid householdId, DateTimeOffset now) =>
-        db.HouseholdInvites.Where(i => i.HouseholdId == householdId && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now);
+        Open(db.HouseholdInvites, now).Where(i => i.HouseholdId == householdId);
 
     public static Task<Household?> LockAsync(IdentityDbContext db, Guid householdId, CancellationToken ct) =>
         db.Households
