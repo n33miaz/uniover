@@ -3,15 +3,21 @@ package br.uniover.app.vacuum;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageInfo;
+import android.os.Looper;
+import android.widget.EditText;
 import br.uniover.app.MainActivity;
 import br.uniover.app.MainActivityPasskeysTest;
+import br.uniover.app.R;
 import br.uniover.app.climate.FakeAccess;
 import br.uniover.app.climate.UniOverClimateTest;
 import br.uniover.app.climate.UniOverClimateTest.FakeCall;
+import br.uniover.app.seal.KeySealTest;
 import br.uniover.app.tv.core.HomeUnits;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
@@ -29,6 +35,7 @@ import com.getcapacitor.PluginMethod;
 import java.io.File;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -40,8 +47,10 @@ import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
 
@@ -156,7 +165,7 @@ public class UniOverVacuumTest {
     @Test
     public void saysWhatTheAppCanDoAndWhatItFinds() throws Exception {
         JSObject info = call(plugin::info, "info").done();
-        assertEquals(2, info.getInt("version"));
+        assertEquals(3, info.getInt("version"));
         assertEquals("tuya", info.getJSONArray("families").getString(0));
         assertFalse(info.getBoolean("needsPermission"));
         JSONObject found = call(plugin::discover, "discover").done().getJSONArray("units").getJSONObject(0);
@@ -307,5 +316,174 @@ public class UniOverVacuumTest {
             assertFalse(part, said.toString().contains(part));
         }
         assertEquals("only the robots are kept", 1, folder.getRoot().list().length);
+    }
+
+    // --- the key for a PC -----------------------------------------------------------------------------
+
+    private static void idle() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static JSONObject vector(int index) throws Exception {
+        return KeySealTest.contract("vacuum").getJSONArray("vectors").getJSONObject(index);
+    }
+
+    /** The delivery of the first vector of the contract, whose code and private key are known. */
+    private FakeCall give(String id, String publicKey) throws Exception {
+        JSONArray values = vector(0).getJSONArray("values");
+        Object[] data = {
+            "id", id,
+            "agentId", values.getString(1),
+            "robotId", values.getString(2),
+            "transferId", values.getString(3),
+            "publicKey", publicKey,
+            "code", code()
+        };
+        return call(plugin::giveKey, "giveKey", data);
+    }
+
+    private FakeCall give(String id) throws Exception {
+        return give(id, vector(0).getString("agentPublicKey"));
+    }
+
+    private static String code() throws Exception {
+        return vector(0).getString("code");
+    }
+
+    /** The window that opens after {@code before}: the robot is looked for in another thread. */
+    private static AlertDialog window(AlertDialog before) {
+        long until = System.nanoTime() + 10_000_000_000L;
+        while (System.nanoTime() - until < 0) {
+            idle();
+            AlertDialog now = ShadowAlertDialog.getLatestAlertDialog();
+            if (now != null && now != before) {
+                return now;
+            }
+            LockSupport.parkNanos(1_000_000);
+        }
+        throw new AssertionError("no window");
+    }
+
+    private static EditText field(AlertDialog window) {
+        return window.findViewById(android.R.id.edit);
+    }
+
+    private static void type(AlertDialog window, String code) {
+        field(window).setText(code);
+        window.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        idle();
+    }
+
+    @Test
+    public void sealsTheKeyAfterTheCodeOfThePcAndAnswersNothingElse() throws Exception {
+        String id = connected();
+        int before = robot.connections.size();
+        ShadowLog.clear();
+        FakeCall give = give(id);
+        AlertDialog window = window(null);
+        assertEquals("Digite o código que aparece na tela do seu PC.", Shadows.shadowOf(window).getMessage().toString());
+        assertEquals("the page does not fill it", "", field(window).getText().toString());
+        type(window, code().toLowerCase().replace("-", " "));
+        assertFalse(window.isShowing());
+        JSObject answer = give.done();
+        assertEquals("nothing else leaves the app", 1, answer.length());
+        JSONObject content = new JSONObject(KeySealTest.open(vector(0), answer.getString("sealed")));
+        assertEquals(5, content.length());
+        assertEquals(FakeTuya.KEY, content.getString("key"));
+        assertEquals(FakeTuya.DEVICE, content.getString("device"));
+        assertEquals(FakeTuya.KNOWN, content.getString("product"));
+        assertEquals("3.3", content.getString("version"));
+        assertEquals("127.0.0.1", content.getString("address"));
+        assertEquals("the robot is not asked", before, robot.connections.size());
+        for (ShadowLog.LogItem item : ShadowLog.getLogs()) {
+            assertFalse((item.msg + item.throwable).contains(FakeTuya.KEY));
+        }
+    }
+
+    @Test
+    public void aWrongCodeLeavesTheFieldAndTheFifthClosesTheWindow() throws Exception {
+        FakeCall give = give(connected());
+        AlertDialog window = window(null);
+        String another = vector(1).getString("code");
+        for (int i = 0; i < 4; i++) {
+            field(window).setError(null);
+            type(window, another);
+            assertTrue(window.isShowing());
+            assertEquals(controller.get().getString(R.string.tv_access_wrong), field(window).getError().toString());
+        }
+        type(window, another);
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CODE_REFUSED, give.outcome());
+    }
+
+    @Test
+    public void theFifthCodeStillServes() throws Exception {
+        FakeCall give = give(connected());
+        AlertDialog window = window(null);
+        for (int i = 0; i < 4; i++) {
+            type(window, "");
+        }
+        type(window, code());
+        assertEquals("ok", give.outcome());
+    }
+
+    @Test
+    public void leavingTheAppThePageOrTheWindowCancels() throws Exception {
+        String id = connected();
+        FakeCall give = give(id);
+        AlertDialog window = window(null);
+        window.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        idle();
+        assertEquals(TvError.CANCELLED, give.outcome());
+
+        give = give(id);
+        window = window(window);
+        plugin.removeAllListeners();
+        idle();
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CANCELLED, give.outcome());
+
+        give = give(id);
+        window = window(window);
+        controller.pause().stop();
+        idle();
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CANCELLED, give.outcome());
+        assertEquals(TvError.HIDDEN, give(id).outcome());
+        idle();
+        assertEquals("none opens out of sight", window, ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void aSecondCallCancelsTheOpenWindow() throws Exception {
+        String id = connected();
+        FakeCall first = give(id);
+        AlertDialog before = window(null);
+        FakeCall second = give(id);
+        AlertDialog window = window(before);
+        assertFalse(before.isShowing());
+        assertEquals(TvError.CANCELLED, first.outcome());
+        type(window, code());
+        assertEquals("ok", second.outcome());
+    }
+
+    @Test
+    public void refusesBeforeTheWindowWhatCannotBeSealed() throws Exception {
+        String id = connected();
+        assertEquals(TvError.INVALID, give(id, "BPKJ").outcome());
+        assertEquals(TvError.INVALID, call(plugin::giveKey, "giveKey", "id", id).outcome());
+        assertEquals(HomeUnits.UNKNOWN_UNIT, give("outro").outcome());
+        idle();
+        assertNull(ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void aRobotForgottenWithTheWindowOpenIsNotGiven() throws Exception {
+        String id = connected();
+        FakeCall give = give(id);
+        AlertDialog window = window(null);
+        assertEquals("ok", call(plugin::forget, "forget", "id", id).outcome());
+        type(window, code());
+        assertEquals(HomeUnits.UNKNOWN_UNIT, give.outcome());
     }
 }
