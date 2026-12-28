@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { beforeEach, vi } from 'vitest';
 import { TvPeople, TvPerson } from '../../core/tv-people/tv-people';
 import { TvPermissionService } from '../../core/tv-permission/tv-permission.service';
 import { SystemApi, TvComputer, TvItem } from './system-api';
