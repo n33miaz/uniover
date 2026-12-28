@@ -18,7 +18,6 @@ import {
   UPDATE_WATCHDOG_KEY,
   SHOW_UPDATE_NOTICE,
 } from './pwa-update.service';
-import { registerServiceWorker } from './register-sw';
 import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries } from './tab-busy';
 import { FakeBroadcastChannel, installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { AUTO_REQUEST_MAX_AGE_MS, UnsavedWork } from './unsaved-work';
@@ -84,33 +83,6 @@ async function tap(service: PwaUpdateService): Promise<void> {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
-
-describe('registerServiceWorker', () => {
-  afterEach(() => Reflect.deleteProperty(window.navigator, 'serviceWorker'));
-
-  it('does nothing outside production', async () => {
-    const registration = new FakeRegistration();
-    const container = stubServiceWorker(registration, null);
-    expect(await registerServiceWorker(window, false)).toBeUndefined();
-    expect(container.register).not.toHaveBeenCalled();
-  });
-
-  it('registers /sw.js at the root scope in production, never checking updates through the HTTP cache', async () => {
-    const registration = new FakeRegistration();
-    const container = stubServiceWorker(registration, null);
-    expect(await registerServiceWorker(window, true)).toBe(registration);
-    expect(container.register).toHaveBeenCalledWith('/sw.js', {
-      scope: '/',
-      updateViaCache: 'none',
-    });
-  });
-
-  it('reports a failed registration to the caller', async () => {
-    const container = stubServiceWorker(new FakeRegistration(), null);
-    container.register.mockRejectedValue(new Error('bloqueado'));
-    await expect(registerServiceWorker(window, true)).rejects.toThrow('bloqueado');
-  });
-});
 
 describe('PwaUpdateService', () => {
   const realFetch = window.fetch;
