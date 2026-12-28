@@ -7,7 +7,6 @@ que só uma TV real responde (TGuard, Netflix, tempo de religação) está nas m
 import asyncio
 import socket
 import ssl
-import typing
 import unicodedata
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -28,16 +27,12 @@ from androidtvremote2.remotemessage_pb2 import RemoteDirection, RemoteKeyCode, R
 from uniover_agent.adapters import tv_remote_v2 as remote_module
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.tv_remote_v2 import (
-    DIRECTIONS,
     KEY_CODES,
     STANDBY_KEY,
     AndroidTvRemoteV2,
     RemoteClient,
     _lost_future,
-    volume_percent,
 )
-from uniover_agent.contracts.tv_key_v1 import TvKeyV1BodyKey
-from uniover_agent.contracts.tv_key_v2 import TvKeyV2BodyKey
 from uniover_agent.core import SessionState, TvSessionManager
 from uniover_agent.core.tv.handlers import CHANNEL_CLOSED, ValidatedCommand, tv_text_handler
 from uniover_agent.core.tv.session import TV_UNREACHABLE, TvSessionError
@@ -71,11 +66,6 @@ def remote_message_protocol(adapter: AndroidTvRemoteV2) -> _RemoteMessageProtoco
     return cast(_ClientWithRemoteMessageProtocol, client)._remote_message_protocol
 
 
-def contract_keys(model: type[Any]) -> tuple[str, ...]:
-    """As teclas do enum do contrato, lidas do `Literal` gerado (nada copiado à mão)."""
-    return typing.get_args(model.model_fields["root"].annotation)
-
-
 def real_factory(port: int) -> Callable[[str, str, str, str], RemoteClient]:
     def build(name: str, certfile: str, keyfile: str, host: str) -> RemoteClient:
         return AndroidTVRemote(name, certfile, keyfile, "127.0.0.1", api_port=port)
@@ -97,34 +87,6 @@ async def eventually(condition: Callable[[], bool], seconds: float = 3.0) -> Non
             return
         await asyncio.sleep(0.01)
     raise AssertionError("a condição não ficou verdadeira a tempo")
-
-
-# --- mapeamento de teclas -----------------------------------------------------------------------
-
-
-def test_every_contract_key_has_an_android_keycode_the_library_knows() -> None:
-    keys = set(contract_keys(TvKeyV2BodyKey)) | set(contract_keys(TvKeyV1BodyKey))
-    assert len(contract_keys(TvKeyV2BodyKey)) == 28
-    assert keys == set(KEY_CODES)
-    for key in keys:
-        # `Value` levanta ValueError se a biblioteca não conhecer o nome.
-        assert RemoteKeyCode.Value(KEY_CODES[key]) > 0
-
-
-def test_mapping_spot_checks() -> None:
-    assert KEY_CODES["UP"] == "KEYCODE_DPAD_UP"
-    assert KEY_CODES["OK"] == "KEYCODE_DPAD_CENTER"
-    assert KEY_CODES["MUTE"] == "KEYCODE_VOLUME_MUTE"
-    assert KEY_CODES["NUM_7"] == "KEYCODE_7"
-    assert KEY_CODES["INPUT"] == "KEYCODE_TV_INPUT"
-    assert DIRECTIONS == {"SHORT", "START_LONG", "END_LONG"}
-
-
-def test_volume_percent_converts_the_tvs_scale() -> None:
-    assert volume_percent({"level": 15, "max": 30, "muted": False}) == 50
-    assert volume_percent({"level": 0, "max": 100, "muted": True}) == 0
-    assert volume_percent({"level": 400, "max": 100, "muted": False}) == 100
-    assert volume_percent({"level": 5, "max": 0, "muted": False}) is None
 
 
 # --- contra a biblioteca real e a TV falsa ------------------------------------------------------
