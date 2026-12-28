@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Roda uma parte do teste da API, com cobertura. Uso: run-api-tests.sh <parte>
+# Roda uma parte do teste da API, com cobertura. Uso: run-api-tests.sh <parte> [--no-build]
 #
 # <parte> é um nome de api-partitions.json (recorte do projeto de integração por namespace) ou "rest", o
 # complemento: a solução inteira menos os namespaces das outras partes. O projeto de integração (um container de
@@ -7,7 +7,8 @@
 # jobs é o que o encurta. Os demais projetos de teste (segundos) e os namespaces não reivindicados ficam no "rest".
 #
 # O "rest" supõe a solução já compilada pelo passo anterior do job (dotnet build -warnaserror); as outras partes
-# compilam só o que o projeto de integração puxa. Um tipo de filtro por comando: misturar --filter-namespace com
+# compilam só o que o projeto de integração puxa, ou nada com --no-build (job `api`, que já compilou a solução).
+# Um tipo de filtro por comando: misturar --filter-namespace com
 # --filter-class combina por E e roda zero testes (código de saída 8). As exceções são excludeNamespaces e excludeClasses,
 # que usam o E (namespace E NÃO classe). Uma parte com "classes" (ex.: tv-b, que divide o namespace Tv com a parte tv)
 # roda só com --filter-class, sem filtro de namespace; os "namespaces" dela servem ao rest e às conferências.
@@ -25,7 +26,7 @@ jqr() { jq -r "$@" | tr -d '\r'; }
 
 # Pasta fixa: o upload da cobertura procura apps/api/TestResults/*.cobertura.xml, rode a parte em solução ou em projeto.
 # --output Detailed lista cada teste com a duração: o log do job dá o tempo por classe para equilibrar as partes.
-common=(--coverage --coverage-output-format cobertura --results-directory "$PWD/TestResults" --output Detailed)
+common=("${@:2}" --coverage --coverage-output-format cobertura --results-directory "$PWD/TestResults" --output Detailed)
 
 if [ "$part" = "rest" ]; then
   mapfile -t claimed < <(jqr '.parts[].namespaces[]' "$cfg")

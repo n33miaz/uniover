@@ -4,8 +4,9 @@ name: CI
 # mais lento (~5 a 17 min) por subir o Postgres nas partes de integração atingidas. A rodada completa (todas as partes
 # da API toda noite, E2E completo nos dois projetos, suíte inteira do agente com cobertura, auditoria de PWA, APK do
 # lançador e varredura da imagem) roda uma vez por noite em nightly.yml, fora do notebook do dono.
-#   api              compila a solução inteira com avisos como erro, confere as partes e roda os testes sem Docker
-#   api-integration  partes de integração com Postgres (.github/scripts/api-partitions.json) dos módulos tocados
+#   api              compila a solução inteira com avisos como erro, confere as partes, roda os testes sem Docker e, quando
+#                    escolhidas, as partes curtas de integração (guards e agent-protocol)
+#   api-integration  as outras partes de integração com Postgres (.github/scripts/api-partitions.json) dos módulos tocados
 #   web              lint, testes unitários, build de produção (com o orçamento do pacote inicial do angular.json)
 #   e2e              fumaça: um projeto (iphone-12) e só as telas críticas de .github/scripts/e2e-smoke.json
 #   agent            ruff, tipos (como no Windows), fronteiras do núcleo e o pytest sem cobertura (sem os módulos só do Windows)
@@ -47,6 +48,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       api_integration: ${{ steps.api_parts.outputs.has_parts }}
       api_matrix: ${{ steps.api_parts.outputs.api_matrix }}
+      api_parts: ${{ steps.api_parts.outputs.api_parts }}
       web: ${{ steps.filter.outputs.web }}
       agent: ${{ steps.filter.outputs.agent }}
       contracts: ${{ steps.filter.outputs.contracts }}
@@ -223,13 +225,14 @@ jobs:
         run: node .github/scripts/check-adrs.mjs adr
       - run: node scripts/check-registries.mjs && node --test scripts/check-registries.test.mjs
 
-  # Rápido e sem Docker: compila a solução inteira com avisos como erro, confere a cobertura das partes e roda todos os
-  # projetos de teste menos o de integração (que roda em api-integration só para as partes tocadas).
+  # Compila a solução inteira com avisos como erro, confere a cobertura das partes e roda todos os projetos de teste menos o
+  # de integração, sem Docker. Do de integração, roda depois só as partes curtas que `changes` escolheu (`api_parts`); as
+  # outras rodam em api-integration.
   # Os scripts rodam de dentro de apps/api: o global.json de lá liga o Microsoft.Testing.Platform no dotnet test.
   api:
     name: api
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.api_parts != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -246,14 +249,29 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('apps/api/Directory.Packages.props', 'apps/api/global.json') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Compilar a solução inteira (avisos como erro)
+        id: build
         working-directory: apps/api
         run: dotnet build UniOver.slnx -warnaserror
       - name: Conferir que as partes somam a suíte inteira
         run: bash .github/scripts/check-api-parts.sh
       - name: Testes (sem o projeto de integração)
         run: bash .github/scripts/run-api-unit-tests.sh --no-build
+      # Runs even when a step after the build failed, and each part whatever the result of the other: every result shows.
+      - name: Test the short integration parts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.api_parts != '' }}
+        env:
+          PARTS: ${{ needs.changes.outputs.api_parts }}
+        run: |
+          failed=0
+          for part in ${PARTS//,/ }; do
+            echo "::group::$part"
+            bash .github/scripts/run-api-tests.sh "$part" --no-build || { failed=1; echo "::error::API part $part failed."; }
+            echo "::endgroup::"
+          done
+          exit "$failed"
 
-  # Integração da API com Postgres em container: roda apenas as partes selecionadas em `changes` (.github/scripts/plan-api-parts.sh).
+  # Integração da API com Postgres em container: roda apenas as partes selecionadas em `changes` (.github/scripts/plan-api-parts.sh),
+  # menos as curtas, que rodam no job `api`.
   # Quando nenhuma parte se aplica, o job fica pulado e `ci-ok` o trata como verde; se alguma parte falhar, `ci-ok` falha.
   api-integration:
     name: api-integration (${{ matrix.name }})
