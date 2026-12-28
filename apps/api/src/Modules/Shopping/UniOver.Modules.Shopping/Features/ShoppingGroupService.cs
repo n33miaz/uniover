@@ -50,6 +50,15 @@ internal sealed class ShoppingGroupService(
         return await FindAsync(access, cancellationToken) is { } member ? Describe(access, member) : null;
     }
 
+    /// <summary>The person's own list when it is the group named, whichever is open; it never creates one.</summary>
+    public async Task<OpenList?> FindOwnAsync(Guid userId, Guid groupId, CancellationToken cancellationToken)
+    {
+        var access = await AccessAsync(userId, cancellationToken);
+        return access.Own && await OwnMemberAsync(userId, cancellationToken) is { } own && own.GroupId == groupId
+            ? Describe(access, own)
+            : null;
+    }
+
     /// <summary>The person's own list, whichever is open; null when the module is not stored in the account.</summary>
     public async Task<ShoppingMember?> OwnAsync(Guid userId, CancellationToken cancellationToken) =>
         (await AccessAsync(userId, cancellationToken)).Own

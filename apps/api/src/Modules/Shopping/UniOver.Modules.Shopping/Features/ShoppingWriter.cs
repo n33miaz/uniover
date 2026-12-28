@@ -7,7 +7,7 @@ using UniOver.Modules.Shopping.Persistence;
 
 namespace UniOver.Modules.Shopping.Features;
 
-/// <summary>O que uma escrita enxerga: o grupo aberto por quem chama (nunca um grupo vindo do cliente) e a hora do servidor.</summary>
+/// <summary>O que uma escrita enxerga: o grupo em que ela cai, sempre um que quem chama alcança, e a hora do servidor.</summary>
 internal sealed class ShoppingScope(Guid groupId, Guid actorId, bool isOwner, DateTimeOffset now)
 {
     private readonly List<(string EntityType, Guid EntityId, object Payload)> _changes = [];
@@ -45,7 +45,10 @@ internal sealed class ShoppingWriter(ShoppingDbContext db, ShoppingGroupService 
 {
     private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
 
-    /// <param name="madeFor">The group the client made the write for. It only refuses: a write made for one list never lands in another.</param>
+    /// <param name="madeFor">
+    /// The group the client made the write for. A write made for one list never lands in another: it goes to the open one or, when it
+    /// names the person's own, to that one (what waited offline is kept after a received list opens). Any other is refused.
+    /// </param>
     /// <param name="apply">Valida e altera as entidades; devolve a resposta e se a escrita assenta.</param>
     /// <param name="replay">A resposta de uma operação já aplicada: o estado atual do registro, lido só dentro do grupo.</param>
     /// <param name="alsoLockGroup">
@@ -70,19 +73,20 @@ internal sealed class ShoppingWriter(ShoppingDbContext db, ShoppingGroupService 
 
         // Who receives a list has more than one: a write that does not name its group could be for any of them.
         if (await groups.GetForUserAsync(userId, cancellationToken) is not { } open
-            || (madeFor is { } named ? named != open.GroupId : !open.IsOnlyOne && !aboutPeople))
+            || (madeFor is null && !open.IsOnlyOne && !aboutPeople)
+            || await TargetAsync(open) is not { } target)
         {
             return ShoppingProblems.MembershipChanged();
         }
 
-        var groupId = open.GroupId;
+        var groupId = target.GroupId;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await ShoppingGroupLocks.LockAsync(db, alsoLockGroup is { } other ? new[] { groupId, other } : [groupId], cancellationToken);
 
         // Relido com o grupo travado: a remoção de uma pessoa também passa por aqui, então não há escrita de quem já saiu.
         // What was received is asked again too: an access that ended while the write waited is refused.
-        var member = await groups.FindForUserAsync(userId, cancellationToken);
+        var member = await TargetAsync(await groups.FindForUserAsync(userId, cancellationToken));
         if (member?.GroupId != groupId)
         {
             return ShoppingProblems.MembershipChanged();
@@ -131,5 +135,10 @@ internal sealed class ShoppingWriter(ShoppingDbContext db, ShoppingGroupService 
         }
 
         return step.Result;
+
+        async Task<OpenList?> TargetAsync(OpenList? now) =>
+            madeFor is not { } named || named == now?.GroupId ? now
+            : aboutPeople ? null
+            : await groups.FindOwnAsync(userId, named, cancellationToken);
     }
 }

@@ -8,6 +8,8 @@ const CHANGED = 'https://uniover.test/problems/shopping-membership-changed';
 /** A server with more than one list for the account: it takes only what was made for the one that is open. */
 class ListsServer {
   open = 'own';
+  /** A list of the account takes what names it also while another one is open. */
+  readonly owned = new Set<string>();
   /** The answer to the next send is lost, before anything is applied. */
   dropSend = false;
   readonly feeds: Record<string, Change[]> = { own: [], family: [] };
@@ -17,10 +19,11 @@ class ListsServer {
     if (this.dropSend) throw new Error('sem rede');
     return operations.map((operation) => {
       this.sent.push(operation.groupId);
-      if (operation.groupId !== this.open) {
+      const group = operation.groupId!;
+      if (group !== this.open && !this.owned.has(group)) {
         return { operationId: operation.id, status: 409, type: CHANGED };
       }
-      this.put(this.open, operation.entityId, operation.body);
+      this.put(group, operation.entityId, operation.body);
       return { operationId: operation.id, status: 200, entityId: operation.entityId };
     });
   }
@@ -93,6 +96,38 @@ describe('ShoppingStore with more than one list', () => {
     expect(server.names('family')).toEqual(['Arroz']);
     expect(shown()).toEqual(['Arroz']);
     expect(store.notice()).toBe('refused');
+    expect(store.pendingCount()).toBe(0);
+  });
+
+  it('a write the server takes for a list that is not open is not drawn over the open one', async () => {
+    server.owned.add('own');
+    online = false;
+    await store.enqueue('product', 'milk', named('Leite'));
+    await store.settled();
+    server.open = 'family';
+    // This device reads the received list while the write still waits.
+    server.dropSend = true;
+    online = true;
+    store.close();
+    db = new ShoppingDb('uniover-shopping-test', { indexedDB, IDBKeyRange: FakeIDBKeyRange });
+    store = new ShoppingStore(db, server, {
+      online: () => true,
+      canSend: () => true,
+      now: () => 1_700_000_000_000,
+      newId: () => `op-${++ids}`,
+      lock: async () => ({ ran: false }),
+    });
+    await store.load();
+    await store.sync();
+    expect(shown()).toEqual(['Arroz']);
+
+    server.dropSend = false;
+    store.close();
+    await open();
+    await store.sync();
+
+    expect(server.names('own')).toEqual(['Feijão', 'Leite']);
+    expect(shown()).toEqual(['Arroz']);
     expect(store.pendingCount()).toBe(0);
   });
 
