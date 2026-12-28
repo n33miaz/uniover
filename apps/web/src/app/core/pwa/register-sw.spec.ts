@@ -67,3 +67,54 @@ describe('registerServiceWorker with Trusted Types', () => {
     expect(register).toHaveBeenCalledExactlyOnceWith('/sw.js', OPTIONS);
   });
 });
+
+describe('registerServiceWorker', () => {
+  afterEach(() => Reflect.deleteProperty(window.navigator, 'serviceWorker'));
+
+  class FakeWorker extends EventTarget {
+    state = 'installing';
+    postMessage = vi.fn();
+  }
+
+  class FakeRegistration {
+    waiting: FakeWorker | null = null;
+    installing: FakeWorker | null = null;
+    update = vi.fn().mockResolvedValue(undefined);
+    unregister = vi.fn().mockResolvedValue(true);
+  }
+
+  function stubServiceWorker(registration: FakeRegistration, controller: object | null) {
+    const container = Object.assign(new EventTarget(), {
+      controller,
+      register: vi.fn().mockResolvedValue(registration),
+    });
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      value: container,
+      configurable: true,
+    });
+    return container;
+  }
+
+  it('does nothing outside production', async () => {
+    const registration = new FakeRegistration();
+    const container = stubServiceWorker(registration, null);
+    expect(await registerServiceWorker(window, false)).toBeUndefined();
+    expect(container.register).not.toHaveBeenCalled();
+  });
+
+  it('registers /sw.js at the root scope in production, never checking updates through the HTTP cache', async () => {
+    const registration = new FakeRegistration();
+    const container = stubServiceWorker(registration, null);
+    expect(await registerServiceWorker(window, true)).toBe(registration);
+    expect(container.register).toHaveBeenCalledWith('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+  });
+
+  it('reports a failed registration to the caller', async () => {
+    const container = stubServiceWorker(new FakeRegistration(), null);
+    container.register.mockRejectedValue(new Error('bloqueado'));
+    await expect(registerServiceWorker(window, true)).rejects.toThrow('bloqueado');
+  });
+});
