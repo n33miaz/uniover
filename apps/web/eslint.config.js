@@ -71,6 +71,30 @@ module.exports = defineConfig([
     },
   },
   {
+    // O build do app compila tudo em src/ que não é .spec.ts, sem os tipos do Vitest: um global dos testes só falharia lá.
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/*.spec.ts', 'src/**/*.d.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'vi',
+          'describe',
+          'it',
+          'test',
+          'expect',
+          'beforeEach',
+          'afterEach',
+          'beforeAll',
+          'afterAll',
+        ].map((name) => ({
+          name,
+          message: "Importe de 'vitest', em um arquivo com nome *-test-kit.ts.",
+        })),
+      ],
+    },
+  },
+  {
     files: ['src/app/**/*.html'],
     extends: [angular.configs.templateRecommended, angular.configs.templateAccessibility],
     rules: {
