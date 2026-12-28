@@ -1,4 +1,4 @@
-import { Component, computed, input, model, signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, model } from '@angular/core';
 import type { Kind, Offer, Share } from './family-api';
 import { optionsOf, rowsOf, withModule, withOption, withThing } from './family-shares';
 
@@ -119,8 +119,13 @@ export class FamilyThings {
   readonly kind = input.required<Kind>();
   readonly shares = model.required<readonly Share[]>();
 
+  /** The module whose list starts open. */
+  readonly unfolded = input<string | null>(null);
+
   /** The modules with the list of things open. */
-  protected readonly open = signal<ReadonlySet<string>>(new Set());
+  protected readonly open = linkedSignal<ReadonlySet<string>>(
+    () => new Set([this.unfolded()].filter((module) => module !== null)),
+  );
 
   protected readonly items = computed(() =>
     this.offers().map((offer) => {
@@ -138,7 +143,7 @@ export class FamilyThings {
             : labels.all,
         pick: single ? null : labels.pick,
         /** The family also receives what is connected later. */
-        later: single && !!labels && this.kind() === 'family',
+        later: single && !!labels && this.kind() === 'family' && (all || rows.length === 0),
         on: single ? rows.length > 0 : all,
         has: (id: string) => all || rows.some(({ itemId }) => itemId === id),
         options: (rows.length > 0 ? optionsOf(offer) : []).map((id) => ({

@@ -12,8 +12,8 @@ import {
 import { ActivatedRoute } from '@angular/router';
 import { problemOf } from '../../core/auth/api-problem';
 import { ClockService } from '../../core/time/clock.service';
+import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Invite } from './family-api';
-import { untilText } from './family-words';
 
 /** The part of the address of "Família" that opens it at this group. */
 export const LINKS = 'links';

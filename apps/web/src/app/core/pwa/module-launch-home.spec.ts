@@ -265,6 +265,8 @@ describe('ModuleLaunchHome', () => {
     '/redefinir-senha',
     '/convite',
     '/compras/convite',
+    '/tv/convite',
+    '/pc/convite',
     '/ajustes/seguranca',
   ])(
     'never leaves %s when the person returns to the app (one-time secrets live only in that screen)',

@@ -1,14 +1,13 @@
-import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { StepUpService } from '../../core/auth/step-up/step-up.service';
-import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { GuestsSection } from './guests-section';
 import { PeopleApi } from './people-api';
-import { COMPLETE_ACCESS, TV_CONTROL_ONLY } from './people-permissions';
+import { TV_CONTROL_ONLY } from './people-permissions';
 
 const PROBLEM = 'https://uniover.app/problems/';
 
@@ -44,8 +43,6 @@ const guest = (
 
 type Fixture = ComponentFixture<GuestsSection>;
 
-const SECRET = 'SegredoDoConvite0123456789abcdefghijklmnopq';
-
 describe('GuestsSection', () => {
   const api = {
     refresh: vi.fn(),
@@ -59,20 +56,11 @@ describe('GuestsSection', () => {
     sessions: vi.fn(),
   };
   const people = {
-    createInvite: vi.fn(),
     setPermissions: vi.fn(),
     usage: vi.fn(),
     tvs: vi.fn(),
   };
   const stepUp = { confirm: vi.fn() };
-
-  const created = (name = 'Dani', permissions: string[] = [...TV_CONTROL_ONLY]) => ({
-    id: 'i3',
-    displayName: name,
-    token: SECRET,
-    expiresAt: '2026-10-22T12:00:00Z',
-    permissions,
-  });
 
   beforeEach(() => {
     for (const fn of [...Object.values(api), ...Object.values(people), stepUp.confirm]) {
@@ -91,7 +79,6 @@ describe('GuestsSection', () => {
       invite('i4', 'Raphael', 'pending', ['module:training']),
     ]);
     api.guests.mockResolvedValue([guest('g1', 'Bia'), guest('g2', 'Caio', '2026-10-20T10:00:00Z')]);
-    people.createInvite.mockResolvedValue(created());
     people.usage.mockResolvedValue([]);
     people.tvs.mockResolvedValue([]);
     TestBed.configureTestingModule({
@@ -102,11 +89,6 @@ describe('GuestsSection', () => {
         { provide: StepUpService, useValue: stepUp },
       ],
     });
-  });
-
-  afterEach(() => {
-    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
   });
 
   async function render() {
@@ -123,28 +105,6 @@ describe('GuestsSection', () => {
     Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       typeof label === 'string' ? b.textContent?.trim() === label : label.test(b.textContent ?? ''),
     );
-  const type = (el: HTMLElement, selector: string, value: string) => {
-    const input = el.querySelector<HTMLInputElement>(selector)!;
-    input.value = value;
-    input.dispatchEvent(new Event('input'));
-  };
-  const submit = (el: HTMLElement) =>
-    el.querySelector('form.invite')!.dispatchEvent(new Event('submit', { cancelable: true }));
-
-  /** Abre o cartão de convite e digita o nome. */
-  async function startInvite(fixture: Fixture, el: HTMLElement, name = 'Dani') {
-    button(el, 'Convidar Alguém')!.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    type(el, '#guest-name', name);
-    await fixture.whenStable();
-    fixture.detectChanges();
-  }
-  async function openPermissions(fixture: Fixture, el: HTMLElement) {
-    el.querySelector<HTMLButtonElement>('.perms-toggle')!.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-  }
   const flip = async (fixture: Fixture, el: HTMLElement, text: string) => {
     Array.from(el.querySelectorAll<HTMLElement>('label.option'))
       .find((row) => row.querySelector('.option-title')?.textContent?.trim() === text)!
@@ -153,19 +113,49 @@ describe('GuestsSection', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   };
+  const words = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim();
 
   describe('the list', () => {
-    it('separates people and pending invitations into accessible tabs', async () => {
-      const { fixture, el } = await render();
-      const tabs = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-      expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Pessoas', 'Convites']);
-      expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-      expect(el.querySelector<HTMLElement>('[aria-labelledby="invites-tab"]')?.hidden).toBe(true);
-      tabs[1].click();
-      fixture.detectChanges();
-      expect(tabs[1].getAttribute('aria-selected')).toBe('true');
-      expect(el.querySelector<HTMLElement>('[aria-labelledby="people-tab"]')?.hidden).toBe(true);
-      expect(el.querySelector('#pending-title')?.textContent).toContain('Convites Pendentes');
+    it('has the people and the open invites in one screen, with no tab and no form', async () => {
+      const { el } = await render();
+      expect(el.querySelector('[role="tab"], form, input')).toBeNull();
+      expect(words(el.querySelector('#pending-title'))).toBe('Convites Pendentes');
+      expect(el.querySelectorAll('.person')).toHaveLength(4);
+    });
+
+    it('invites in the family', async () => {
+      const { el } = await render();
+      const links = Array.from(el.querySelectorAll('a')).filter(
+        (link) => words(link) === 'Convidar Alguém',
+      );
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(['/familia/convidar']);
+      expect(links[0].classList).toContain('primary');
+    });
+
+    it('invites in the family also when there is nobody yet', async () => {
+      api.guests.mockResolvedValue([]);
+      api.guestInvites.mockResolvedValue([]);
+      const { el } = await render();
+      expect(el.querySelectorAll('a[href="/familia/convidar"]')).toHaveLength(1);
+    });
+
+    it('names the TVs of each open invite and leaves out one that is gone', async () => {
+      const tv = (id: string, name: string) => ({ id, name, isDefault: false, own: true });
+      people.tvs.mockResolvedValue([tv('t1', 'Sala'), tv('t2', 'Quarto')]);
+      api.guestInvites.mockResolvedValue([
+        { ...invite('i1', 'Alice'), tvIds: ['t1'] },
+        { ...invite('i2', 'Dani'), tvIds: ['t2', 'gone', 't1'] },
+        { ...invite('i3', 'Raphael'), tvIds: ['gone'] },
+        invite('i4', 'Bruno'),
+      ]);
+      const { el } = await render();
+      const lines = Array.from(el.querySelectorAll('[aria-labelledby="pending-title"] .person'));
+      expect(lines.map((row) => row.querySelector('.shared-tvs')?.textContent)).toEqual([
+        'TV compartilhada: Sala',
+        'TVs compartilhadas: Sala, Quarto',
+        undefined,
+        undefined,
+      ]);
     });
 
     it('shows who has access first, then the pending invites, and drops invites that are not pending', async () => {
@@ -303,30 +293,6 @@ describe('GuestsSection', () => {
         expect(row.textContent).toContain('Só o dono muda esta conta.');
       }
     });
-
-    it('invites only with what the own account has, and says why the rest is off', async () => {
-      asManager(['module:tv', 'tv:control', 'module:training']);
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      expect(el.querySelector('app-people-tv-share')).toBeNull();
-      await openPermissions(fixture, el);
-      const box = (text: string) =>
-        Array.from(el.querySelectorAll<HTMLElement>('label.option'))
-          .find((row) => row.querySelector('.option-title')?.textContent?.trim() === text)!
-          .querySelector('input')!;
-      expect(box('Controlar o PC').disabled).toBe(true);
-      expect(box('Usar o Treino').disabled).toBe(false);
-      const reason = el.querySelector(`#${box('Controlar o PC').getAttribute('aria-describedby')}`);
-      expect(reason?.textContent).toContain('a sua conta também não tem');
-      submit(el);
-      await vi.waitFor(() =>
-        expect(people.createInvite).toHaveBeenCalledWith(
-          'Dani',
-          ['module:tv', 'tv:control', 'module:training'],
-          [],
-        ),
-      );
-    });
   });
 
   it('never asks for the people of an account that administers nobody', async () => {
@@ -355,266 +321,6 @@ describe('GuestsSection', () => {
     const link = duda.querySelector('a')!;
     expect(link.getAttribute('aria-label')).toBe('Tempo e uso de Duda');
     expect(link.getAttribute('href')).toBe('/?pessoa=g3');
-  });
-
-  describe('inviting someone', () => {
-    it('starts as a single primary button; the form only opens after it is pressed', async () => {
-      const { fixture, el } = await render();
-      expect(el.querySelector('form.invite')).toBeNull();
-      expect(button(el, 'Convidar Alguém')!.classList.contains('primary')).toBe(true);
-      button(el, 'Convidar Alguém')!.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(el.querySelector('form.invite')).not.toBeNull();
-      expect(button(el, 'Convidar Alguém')).toBeUndefined();
-      expect(el.querySelector('#guest-name')).not.toBeNull();
-    });
-
-    it('keeps the permissions folded behind "O que essa pessoa poderá fazer", with the summary in view', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      const toggle = el.querySelector<HTMLButtonElement>('.perms-toggle')!;
-      expect(toggle.textContent).toContain('O que essa pessoa poderá fazer');
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      // O convite abre completo: a conta nova usa as próprias coisas sem o administrador editar nada depois.
-      expect(toggle.textContent).toContain(
-        'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC · Trocar arquivos com o PC',
-      );
-      expect(el.querySelector('app-people-permission-picker')).toBeNull();
-
-      await openPermissions(fixture, el);
-      expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(el.querySelector('app-people-permission-picker')).not.toBeNull();
-    });
-
-    it('does not submit without a name', async () => {
-      const { fixture, el } = await render();
-      button(el, 'Convidar Alguém')!.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(button(el, 'Gerar Convite')!.disabled).toBe(true);
-      submit(el);
-      expect(people.createInvite).not.toHaveBeenCalled();
-    });
-
-    it('sends the complete access by default, shares no TV, and shows the link once, with the secret in the fragment', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-
-      await vi.waitFor(() =>
-        expect(people.createInvite).toHaveBeenCalledWith('Dani', [...COMPLETE_ACCESS], []),
-      );
-      await fixture.whenStable();
-      fixture.detectChanges();
-      const link = el.querySelector<HTMLInputElement>('input.link')!;
-      expect(link.value).toBe(`${window.location.origin}/convite?m=tv#${SECRET}`);
-      expect(el.textContent).toContain('serve uma vez só');
-      // O formulário se recolhe e o botão de convidar espera o link ser fechado.
-      expect(el.querySelector('form.invite')).toBeNull();
-      expect(button(el, 'Convidar Alguém')).toBeUndefined();
-      expect(el.querySelector('.link-box .hint')?.textContent).toContain('Controlar a TV');
-    });
-
-    it('leaves the module hint out of a link that opens more than one module', async () => {
-      people.createInvite.mockResolvedValue(created('Dani', ['module:tv', 'module:training']));
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(el.querySelector('input.link')).not.toBeNull());
-      fixture.detectChanges();
-      const link = el.querySelector<HTMLInputElement>('input.link')!;
-      expect(link.value).toBe(`${window.location.origin}/convite#${SECRET}`);
-    });
-
-    it('sends the model "only the Training" when it is chosen', async () => {
-      people.createInvite.mockResolvedValue(created('Raphael', ['module:training']));
-      const { fixture, el } = await render();
-      await startInvite(fixture, el, 'Raphael');
-      await openPermissions(fixture, el);
-      Array.from(el.querySelectorAll<HTMLLabelElement>('label.model'))
-        .find((label) => label.textContent?.trim() === 'Só o Treino')!
-        .querySelector('input')!
-        .click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      submit(el);
-      await vi.waitFor(() =>
-        expect(people.createInvite).toHaveBeenCalledWith('Raphael', ['module:training'], []),
-      );
-    });
-
-    it('sends a custom list, with "see the TV" brought along by the TV action', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      await openPermissions(fixture, el);
-      Array.from(el.querySelectorAll<HTMLLabelElement>('label.model'))
-        .find((label) => label.textContent?.trim() === 'Só o Treino')!
-        .querySelector('input')!
-        .click();
-      await fixture.whenStable();
-      await flip(fixture, el, 'Editar e reordenar atalhos');
-      await flip(fixture, el, 'Usar o Treino');
-      submit(el);
-      await vi.waitFor(() =>
-        expect(people.createInvite).toHaveBeenCalledWith(
-          'Dani',
-          ['module:tv', 'tv:edit-shortcuts'],
-          [],
-        ),
-      );
-    });
-
-    it('will not create an invite that gives access to nothing, and says what to do', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      await openPermissions(fixture, el);
-      Array.from(el.querySelectorAll<HTMLLabelElement>('label.model'))
-        .find((label) => label.textContent?.trim() === 'Só controlar a TV')!
-        .querySelector('input')!
-        .click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      await flip(fixture, el, 'Ver a TV');
-      expect(button(el, 'Gerar Convite')!.disabled).toBe(true);
-      expect(el.querySelector('.summary')?.textContent).toContain('Ligue ao menos um módulo');
-      submit(el);
-      expect(people.createInvite).not.toHaveBeenCalled();
-
-      // Recolhido, o aviso continua à vista.
-      await openPermissions(fixture, el);
-      expect(el.querySelector('.perms-toggle')?.textContent).toContain('Ligue ao menos um módulo');
-    });
-
-    it('cancelling closes the form and forgets the name and the choices', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      await openPermissions(fixture, el);
-      await flip(fixture, el, 'Desligar a TV');
-      button(el, 'Cancelar')!.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(el.querySelector('form.invite')).toBeNull();
-
-      await startInvite(fixture, el, '');
-      expect((el.querySelector('#guest-name') as HTMLInputElement).value).toBe('');
-      expect(el.querySelector('.perms-toggle')?.textContent).toContain('Desligar a TV');
-    });
-
-    it('a 403 means the passkey was not confirmed: says the invite was not created, and keeps the form', async () => {
-      people.createInvite.mockRejectedValue(
-        new ApiProblem(403, 'step-up-required', 'x', 'step_up_required', 'identity.guest-invite'),
-      );
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(el.querySelector('.message.error')).not.toBeNull());
-      expect(el.querySelector('.message.error')?.textContent).toContain('O convite não foi criado');
-      expect(el.querySelector('input.link')).toBeNull();
-      expect(el.querySelector('form.invite')).not.toBeNull();
-      expect((el.querySelector('#guest-name') as HTMLInputElement).value).toBe('Dani');
-    });
-
-    it.each([
-      [new ApiProblem(409, 'too-many-invites', 'x'), 'convites pendentes demais'],
-      [
-        new ApiProblem(400, 'validation-failed', 'x'),
-        'confira o nome e o que a pessoa poderá fazer',
-      ],
-      [new ApiProblem(429, 'rate-limited', 'x'), 'Muitas tentativas seguidas'],
-      [new ApiProblem(0, 'network', 'x'), 'Sem conexão'],
-      [new ApiProblem(500, 'boom', 'x'), 'Não foi possível criar o convite agora'],
-      [
-        new HttpErrorResponse({
-          status: 409,
-          headers: new HttpHeaders(),
-          error: { type: PROBLEM + 'too-many-invites', title: 'x' },
-        }),
-        'convites pendentes demais',
-      ],
-    ])('explains the error from the API (%#)', async (rejection, text) => {
-      people.createInvite.mockRejectedValue(rejection);
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(el.querySelector('.message.error')).not.toBeNull());
-      expect(el.querySelector('.message.error')?.textContent).toContain(text);
-    });
-
-    it('copies the link and closing it forgets the secret', async () => {
-      const writeText = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(button(el, 'Copiar Link')).toBeDefined());
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      button(el, 'Copiar Link')!.click();
-      await vi.waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/convite?m=tv#${SECRET}`),
-      );
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(el.querySelector('.link-box .message')?.textContent).toContain('Link copiado');
-
-      button(el, 'Fechar')!.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(el.querySelector('input.link')).toBeNull();
-      expect(el.textContent).not.toContain(SECRET);
-      expect(button(el, 'Convidar Alguém')).toBeDefined();
-    });
-
-    it('holds automatic reloads while the new link is on screen, and lets go once it is closed', async () => {
-      const unsaved = TestBed.inject(UnsavedWork);
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(button(el, 'Copiar Link')).toBeDefined());
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(unsaved.reasons()).toContain('secret');
-      expect(unsaved.needsConfirmation()).toBe(false);
-
-      button(el, 'Fechar')!.click();
-      await fixture.whenStable();
-      fixture.detectChanges();
-      expect(unsaved.reasons()).not.toContain('secret');
-    });
-
-    it('says so when the browser cannot copy', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(button(el, 'Copiar Link')).toBeDefined());
-      button(el, 'Copiar Link')!.click();
-      await vi.waitFor(() => expect(el.querySelector('.link-box .message.error')).not.toBeNull());
-      expect(el.querySelector('.link-box .message.error')?.textContent).toContain(
-        'Não deu para copiar sozinho',
-      );
-    });
-
-    it('offers to share only where the browser can', async () => {
-      const share = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, 'share', { value: share, configurable: true });
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(button(el, 'Compartilhar')).toBeDefined());
-      button(el, 'Compartilhar')!.click();
-      await vi.waitFor(() => expect(share).toHaveBeenCalled());
-      expect(share.mock.calls[0][0].url).toContain('/convite?m=tv#');
-    });
-
-    it('does not offer to share where the browser cannot', async () => {
-      const { fixture, el } = await render();
-      await startInvite(fixture, el);
-      submit(el);
-      await vi.waitFor(() => expect(button(el, 'Copiar Link')).toBeDefined());
-      expect(button(el, 'Compartilhar')).toBeUndefined();
-    });
   });
 
   describe('pausing', () => {
@@ -915,8 +621,6 @@ describe('GuestsSection', () => {
       el.querySelector('app-loading-skeleton app-loading-frame[aria-busy="true"]'),
     ).not.toBeNull();
     expect(el.querySelectorAll('app-loading-skeleton .ui-skeleton').length).toBeGreaterThan(2);
-    // As abas já são as de verdade: a tela não troca de forma quando o dado chega.
-    expect(el.querySelector('[role="tablist"]')).not.toBeNull();
 
     finish([guest('g1', 'Bia')]);
     await vi.waitFor(() => {
@@ -938,22 +642,6 @@ describe('GuestsSection', () => {
       expect(el.querySelector('.person')).not.toBeNull();
     });
     expect(el.querySelector('.ui-notice.bad')).toBeNull();
-  });
-
-  it('moves between the tabs with the arrow keys, taking the focus along', async () => {
-    const { fixture, el } = await render();
-    document.body.append(el);
-    const [people_, invites] = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-    people_.focus();
-    people_.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    fixture.detectChanges();
-    expect(invites.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(invites);
-
-    invites.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    fixture.detectChanges();
-    expect(people_.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(people_);
   });
 
   it('keeps every action of a person in one group', async () => {

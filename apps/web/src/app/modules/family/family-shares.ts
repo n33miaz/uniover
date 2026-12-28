@@ -2,6 +2,7 @@ import { FAMILY_MODULES, listOf, moduleName } from './family-words';
 import type { Kind, Offer, Share } from './family-api';
 
 const PC = 'module:pc';
+const LIST = 'module:shopping';
 /** What a PC always allows. The rest is asked one by one. */
 const CONTROL = 'control';
 
@@ -39,6 +40,14 @@ export function givable(shares: readonly Share[], all: readonly Offer[]): Share[
 
 export function withModule(shares: readonly Share[], offer: Offer, on: boolean): Share[] {
   return [...without(shares, offer.module), ...(on ? [everything(offer)] : [])];
+}
+
+/** One thing of what can be given, as a choice; `null` when there is no such thing to give. */
+export function shareOf(offers: readonly Offer[], module: string | null, id: string | null) {
+  const offer = offers.find((item) => item.module === module);
+  if (!offer?.things.some((thing) => thing.id === id)) return null;
+  // The list is one: it is always given whole.
+  return module === LIST ? everything(offer) : { ...everything(offer), itemId: id };
 }
 
 /** Taking one thing from everything leaves the others, one by one. */

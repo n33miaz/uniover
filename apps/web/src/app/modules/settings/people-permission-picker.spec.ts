@@ -6,11 +6,10 @@ import { PeoplePermissionPicker } from './people-permission-picker';
 @Component({
   selector: 'app-picker-host',
   imports: [PeoplePermissionPicker],
-  template: `<app-people-permission-picker [(permissions)]="list" [showSummary]="showSummary()" />`,
+  template: `<app-people-permission-picker [(permissions)]="list" />`,
 })
 class Host {
   readonly list = signal<readonly string[]>([...TV_CONTROL_ONLY]);
-  readonly showSummary = signal(true);
 }
 
 describe('PeoplePermissionPicker', () => {
@@ -42,8 +41,7 @@ describe('PeoplePermissionPicker', () => {
       await fixture.whenStable();
     };
     const list = () => fixture.componentInstance.list();
-    const summary = () => el.querySelector('.summary')?.textContent?.replace(/\s+/g, ' ').trim();
-    return { fixture, el, options, option, flip, model, chosenModel, pick, list, summary };
+    return { fixture, el, options, option, flip, model, chosenModel, pick, list };
   }
 
   it('lists the ready-made models first, then the TV and the Training in plain words', async () => {
@@ -115,13 +113,12 @@ describe('PeoplePermissionPicker', () => {
   });
 
   it('exchanging files turns on the PC control and stays apart from the screen, in both directions', async () => {
-    const { flip, option, list, summary } = await render(['module:training']);
+    const { flip, option, list } = await render(['module:training']);
     expect(option('Trocar arquivos com o PC').checked).toBe(false);
     await flip('Trocar arquivos com o PC');
     expect(option('Controlar o PC').checked).toBe(true);
     expect(option('Ver a tela do PC').checked).toBe(false);
     expect(list()).toEqual(['module:training', 'module:pc', 'pc:files']);
-    expect(summary()).toBe('Poderá: Usar o Treino · Controlar o PC · Trocar arquivos com o PC');
     await flip('Trocar arquivos com o PC');
     expect(list()).toEqual(['module:training', 'module:pc']);
     await flip('Trocar arquivos com o PC');
@@ -214,29 +211,6 @@ describe('PeoplePermissionPicker', () => {
     const { flip, chosenModel } = await render();
     await flip('Desligar a TV');
     expect(chosenModel()).toEqual(['Personalizado']);
-  });
-
-  it('always shows a one-line summary of what the person will be able to do', async () => {
-    const { flip, summary } = await render();
-    expect(summary()).toBe('Poderá: Controlar a TV · Desligar a TV · Abrir apps');
-    await flip('Desligar a TV');
-    expect(summary()).toBe('Poderá: Controlar a TV · Abrir apps');
-  });
-
-  it('leaves the summary to the host when told to, so a long sheet can pin it in its footer', async () => {
-    const { fixture, el } = await render();
-    expect(el.querySelector('.summary')).not.toBeNull();
-    fixture.componentInstance.showSummary.set(false);
-    await fixture.whenStable();
-    expect(el.querySelector('.summary')).toBeNull();
-  });
-
-  it('warns, instead of summarizing, when no module is on', async () => {
-    const { el, flip, summary } = await render(['module:training']);
-    await flip('Usar o Treino');
-    expect(summary()).toContain('Ligue ao menos um módulo');
-    expect(el.querySelector('.summary')?.classList.contains('warn')).toBe(true);
-    expect(el.querySelector('.summary')?.getAttribute('role')).toBe('status');
   });
 
   it('keeps a permission the screen cannot name when other switches move', async () => {

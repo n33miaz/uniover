@@ -163,16 +163,6 @@ describe('FamilyEnterPage', () => {
   }
 
   describe('the address', () => {
-    it.each([`/convite?m=tv#${SECRET}`, `/convite#${SECRET}`, '/convite', '/convite?m=familias'])(
-      'leaves %s to the page of today',
-      async (url) => {
-        anonymous();
-        const el = await render(url);
-        expect(el.matches('app-accept-invite-page')).toBe(true);
-        expect(router().url).toBe('/convite'.concat(url.includes('#') ? '' : url.slice(8)));
-      },
-    );
-
     it('opens the page of the family with m=familia', async () => {
       expect((await render()).matches('app-family-enter-page')).toBe(true);
     });

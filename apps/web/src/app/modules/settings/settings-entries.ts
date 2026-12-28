@@ -199,12 +199,21 @@ const GROUPS: readonly GroupSource[] = [
     title: $localize`:@@settings.list.people:Pessoas e Acesso`,
     entries: [
       {
+        // Every account has a family of its own and may be in others.
+        id: 'family',
+        link: '/familia',
+        glyph: 'heart',
+        title: SETTINGS_TITLES.family,
+        about: $localize`:@@settings.about.family:Dar o que é seu a quem você escolher`,
+        words: $localize`:@@settings.words.family:convite convidar convidado visita compartilhar dividir emprestar prazo pessoas casa`,
+      },
+      {
         id: 'people',
         link: '/ajustes/pessoas',
         glyph: 'users',
         title: SETTINGS_TITLES.people,
-        about: $localize`:@@settings.about.people:Convidar, liberar e tirar o acesso`,
-        words: $localize`:@@settings.words.people:convite convidado família conta remover pausar bloquear liberar`,
+        about: $localize`:@@settings.about.people:Liberar, pausar e tirar o acesso`,
+        words: $localize`:@@settings.words.people:convidado conta remover pausar bloquear liberar`,
       },
       {
         id: 'tv-people',

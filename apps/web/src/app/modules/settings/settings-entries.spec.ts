@@ -28,23 +28,24 @@ describe('settingsGroups', () => {
       personal: ['profile', 'security'],
       devices: ['devices', 'install'],
       look: [],
-      people: ['people', 'tv-people'],
+      people: ['family', 'people', 'tv-people'],
       app: ['tours', 'about', 'system', 'audit'],
     });
   });
 
-  it('gives a guest no administrator row and drops the group left empty', () => {
+  it('gives a guest no administrator row', () => {
     expect(outline(GUEST)).toEqual({
       personal: ['profile', 'security'],
       devices: ['devices', 'install'],
       look: [],
+      people: ['family'],
       app: ['tours', 'about'],
     });
   });
 
   it('gives who administers people the row of people and nothing else of the administrator', () => {
     const manager = { ...GUEST, managesPeople: true };
-    expect(outline(manager)).toEqual({ ...outline(GUEST), people: ['people'] });
+    expect(outline(manager)).toEqual({ ...outline(GUEST), people: ['family', 'people'] });
     expect(entry(manager, 'people')?.admin).toBe(true);
   });
 
@@ -53,7 +54,21 @@ describe('settingsGroups', () => {
       personal: ['profile'],
       devices: ['install'],
       look: [],
+      people: ['family'],
       app: ['about'],
+    });
+  });
+
+  it.each([
+    ['the administrator', OWNER],
+    ['a guest', GUEST],
+    ['an account with no module', account('guest', false, false)],
+    ['who administers people', { ...GUEST, managesPeople: true }],
+  ])('leads %s to the family, with no mark of the administrator', (_name, who) => {
+    expect(entry(who, 'family')).toMatchObject({
+      link: '/familia',
+      title: 'Família',
+      admin: false,
     });
   });
 

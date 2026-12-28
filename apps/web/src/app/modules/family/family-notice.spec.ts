@@ -87,15 +87,26 @@ describe('FamilyNotice', () => {
     expect(show(null, null).text()).toBe('');
   });
 
-  it('stays closed for that end only, also in the next opening', () => {
+  it('closes the notice of before and the one of after apart, also in the next opening', () => {
     const end = new Date(2027, 0, 15, 18);
     at(end, MINUTE);
     const notice = show(end);
     notice.close();
     expect(notice.text()).toBe('');
+    expect(show(end).text()).toBe('');
     at(end);
+    expect(notice.text()).toBe(OVER);
+    notice.close();
     expect(notice.text()).toBe('');
     expect(show(end).text()).toBe('');
+  });
+
+  it('stays closed for that end only', () => {
+    const end = new Date(2027, 0, 15, 18);
+    at(end);
+    const notice = show(end);
+    notice.close();
+    expect(notice.text()).toBe('');
 
     const later = new Date(end.getTime() + 24 * HOUR);
     at(later, MINUTE);

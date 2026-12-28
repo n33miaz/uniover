@@ -346,6 +346,13 @@ export async function mockIdentityApi(
     const method = request.method();
     const headers = request.headers();
     const body = request.postDataJSON() as Record<string, unknown> | null;
+    // The shell reads the families by itself, on any page: like the hint below, it stays out of what the tests count. A test
+    // about the family has the routes of `family-mock.ts`, which answer first.
+    if (method === 'GET' && path === '/household') {
+      return mock.offline
+        ? route.abort('internetdisconnected')
+        : json(route, 200, { own: null, others: [] });
+    }
     // A resposta da dica de instalação sobe sozinha em segundo plano, em qualquer página (o app grava o que o aparelho já
     // sabia): fica fora do registro de pedidos, que os testes conferem por quantidade, e é contada à parte (`installHintWrites`).
     if (path !== '/me/install-hint') {

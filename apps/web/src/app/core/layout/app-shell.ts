@@ -8,6 +8,8 @@ import {
   effect,
   inject,
   untracked,
+  viewChild,
+  ViewContainerRef,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
@@ -80,6 +82,7 @@ function timedModuleOf(url: string): TimedModule | null {
       [class.no-header]="!data().title"
       [class.training-main]="data().shellStyle === 'training'"
     >
+      <div class="notices"><ng-container #familyNotices></ng-container></div>
       <!-- Com o tempo de uso no fim, o módulo sai (e para de pedir) e a tela que explica entra no lugar dele. -->
       @if (closed(); as closed) {
         @defer (on immediate) {
@@ -116,6 +119,10 @@ function timedModuleOf(url: string): TimedModule | null {
     }
     main.training-main {
       padding: 0;
+    }
+    /* There the page has the padding, so the notice brings its own. */
+    main.training-main .notices:has(app-family-notice) {
+      padding: var(--module-top) var(--module-right) 0 var(--module-left);
     }
     :host(:has(app-pc-mouse-page[data-typing])) .tabs {
       display: none;
@@ -155,6 +162,7 @@ export class AppShell {
   protected readonly lead = computed<ShellBack>(() => this.data().back ?? HOME_BACK);
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly familyNotices = viewChild.required('familyNotices', { read: ViewContainerRef });
 
   protected goBack(): void {
     void this.router.navigateByUrl(this.lead().link);
@@ -193,6 +201,21 @@ export class AppShell {
         if (!collectShellData(this.router.routerState.snapshot.root).settings) return;
         afterNextRender(() => this.focusTitle(), { injector: this.injector });
       });
+
+    // The end of what the account received, said once for the whole app: the shell opens again after a link is accepted, and
+    // the families are then read again. Without a confirmed session there is nobody to ask about.
+    let open = true;
+    inject(DestroyRef).onDestroy(() => (open = false));
+    const notices = effect(() => {
+      if (this.session.status() !== 'authenticated') return;
+      notices.destroy();
+      void import('../../modules/family/family-notices')
+        .then(({ FamilyNotices }) => {
+          if (open) this.familyNotices().createComponent(FamilyNotices);
+        })
+        // Without the piece (no signal, an old cache) the app goes on without the notice.
+        .catch(() => undefined);
+    });
 
     // Rede de segurança do guarda de boas-vindas: se o usuário só chega depois de a casca abrir (servidor acordando) e o
     // nome ainda não foi escolhido, a pergunta vem na hora, guardando onde a pessoa estava.

@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { routes } from './app.routes';
@@ -12,6 +12,7 @@ import { FakeAccountScope } from './core/offline-queue/queue-test-kit';
 import { AccountScope } from './core/session/account-scope';
 import { LiveHomeStatus } from './core/status/live-home-status';
 import { HomeStatus } from './core/status/home-status.port';
+import { FamilyEnterPage } from './modules/family/family-enter.page';
 import { TRAINING_DB_FACTORY, TrainingDb } from './modules/training/data/training-db';
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './modules/videos/video-inbox-db';
 
@@ -148,20 +149,30 @@ describe('app routes', () => {
     expect(harness.routeNativeElement?.querySelector('app-home-page')).not.toBeNull();
   });
 
-  it('serves the invite page outside the shell and without a session', async () => {
+  it('opens the one page that accepts for every link, before the shell and with no guard to see the secret', async () => {
     const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/convite');
-    expect(harness.routeNativeElement?.matches('app-accept-invite-page')).toBe(true);
-  });
+    const shell = routes.findIndex((route) => route.children);
+    for (const [url, link] of [
+      ['/convite?m=familia', 'family'],
+      ['/convite', 'account'],
+      ['/compras/convite', 'shopping'],
+      ['/tv/convite', 'tv'],
+      ['/pc/convite', 'pc'],
+    ]) {
+      const index = routes.findIndex((route) => route.data?.['link'] === link);
+      const route = routes[index];
+      expect(`/${route.path}`).toBe(url.split('?')[0]);
+      expect(index).toBeLessThan(shell);
+      expect(route.canActivate).toBeUndefined();
+      // The family shares its path with the account: its one condition only reads `m`.
+      expect(route.canMatch ?? []).toHaveLength(link === 'family' ? 1 : 0);
+      expect(await route.loadComponent!()).toBe(FamilyEnterPage);
 
-  it('serves the shopping invite outside the shell, with no guard to see the secret', async () => {
-    const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/compras/convite');
-    expect(harness.routeNativeElement?.matches('app-shopping-join-page')).toBe(true);
-    expect(harness.routeNativeElement?.closest('app-shell')).toBeNull();
-    const route = routes.find((candidate) => candidate.path === 'compras/convite');
-    expect(route?.canMatch).toBeUndefined();
-    expect(route?.canActivate).toBeUndefined();
+      await harness.navigateByUrl(url);
+      expect(harness.routeNativeElement?.matches('app-family-enter-page')).toBe(true);
+      expect(harness.routeNativeElement?.closest('app-shell')).toBeNull();
+      expect(TestBed.inject(ActivatedRoute).firstChild?.snapshot.data['link']).toBe(link);
+    }
   });
 
   it('lists every screen without a guard as one that needs no session', () => {

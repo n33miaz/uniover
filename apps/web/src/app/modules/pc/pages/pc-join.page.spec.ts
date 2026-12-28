@@ -2,7 +2,6 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { routes } from '../../../app.routes';
 import { ApiProblem, networkProblem } from '../../../core/auth/api-problem';
 import { AuthService } from '../../../core/auth/auth.service';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
@@ -91,14 +90,6 @@ describe('PcJoinPage', () => {
   // No path through the page leaves the secret in the storage of the browser.
   afterEach(() => {
     expect(JSON.stringify([{ ...sessionStorage }, { ...localStorage }])).not.toContain(SECRET);
-  });
-
-  it('has its route before the shell and with no guard to see the secret', async () => {
-    const index = routes.findIndex((route) => route.path === 'pc/convite');
-    expect(index).toBeGreaterThanOrEqual(0);
-    expect(index).toBeLessThan(routes.findIndex((route) => route.children));
-    expect(routes[index].canMatch).toBeUndefined();
-    expect(await routes[index].loadComponent!()).toBe(PcJoinPage);
   });
 
   it('says whose computer it is and what it allows, and only accepts with the tap', async () => {

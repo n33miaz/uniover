@@ -59,7 +59,8 @@ test('o dono vai da lista à pessoa, limita a TV num toque e dá mais tempo', as
   expect(people.writes.map(({ path }) => path)).toEqual(['limits', 'extra-minutes']);
 
   await page.getByRole('link', { name: 'Todas as Pessoas' }).click();
-  await expect(page.getByRole('tab', { name: 'Pessoas' })).toBeVisible();
+  await expect(page).toHaveURL(/\/ajustes\/pessoas$/);
+  await expect(page.getByRole('link', { name: 'Tempo e uso de Bia' })).toBeVisible();
 });
 
 test('o dono ajusta os horários; no PC, sem minutos contados, só há horários', async ({ page }) => {

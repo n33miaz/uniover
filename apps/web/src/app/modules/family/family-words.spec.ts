@@ -1,4 +1,4 @@
-import { untilText } from './family-words';
+import { untilText } from '../../shared/ui/received-from';
 
 describe('the words of an access', () => {
   // A Monday.

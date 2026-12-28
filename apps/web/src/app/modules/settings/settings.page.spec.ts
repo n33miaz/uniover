@@ -131,6 +131,7 @@ describe('SettingsPage (a list of screens)', () => {
         { title: 'Segurança', href: '/ajustes/seguranca' },
         { title: 'Dispositivos', href: '/ajustes/dispositivos' },
         { title: 'Instalar o UniOver', href: '/instalar' },
+        { title: 'Família', href: '/familia' },
         { title: 'Pessoas e Permissões', href: '/ajustes/pessoas' },
         { title: 'TVs por Pessoa', href: '/ajustes/tvs-por-pessoa' },
         { title: 'Tours', href: '/ajustes/tours' },
@@ -265,7 +266,7 @@ describe('SettingsPage (a list of screens)', () => {
     it('does not let a guest find a screen of the administrator', async () => {
       api.me.mockResolvedValue(GUEST);
       const { fixture, el } = await render();
-      for (const word of ['sistema', 'auditoria', 'convidar', 'siri']) {
+      for (const word of ['sistema', 'auditoria', 'siri']) {
         await type(fixture, word);
         expect(rows(el), word).toEqual([]);
       }
@@ -277,7 +278,13 @@ describe('SettingsPage (a list of screens)', () => {
 
     it('shows the personal area (with the connector download when the TV is allowed) and the app group', async () => {
       const { el } = await render();
-      expect(headings(el)).toEqual(['Você', 'Seus Aparelhos', 'Aparência', 'Aplicativo']);
+      expect(headings(el)).toEqual([
+        'Você',
+        'Seus Aparelhos',
+        'Aparência',
+        'Pessoas e Acesso',
+        'Aplicativo',
+      ]);
       expect(rows(el)).toEqual([
         { title: 'Perfil', href: '/ajustes/perfil' },
         {
@@ -289,6 +296,7 @@ describe('SettingsPage (a list of screens)', () => {
           href: '/ajustes/dispositivos',
         },
         { title: 'Instalar o UniOver', href: '/instalar' },
+        { title: 'Família', href: '/familia' },
         { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
@@ -302,10 +310,17 @@ describe('SettingsPage (a list of screens)', () => {
         'Segurança',
         'Dispositivos',
         'Instalar o UniOver',
+        'Família',
         'Tours',
         'Sobre',
       ]);
-      expect(headings(el)).toEqual(['Você', 'Seus Aparelhos', 'Aparência', 'Aplicativo']);
+      expect(headings(el)).toEqual([
+        'Você',
+        'Seus Aparelhos',
+        'Aparência',
+        'Pessoas e Acesso',
+        'Aplicativo',
+      ]);
       expect(el.querySelector('a[href="/tv"]')).toBeNull();
     });
 
@@ -317,6 +332,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Segurança',
         'Dispositivos',
         'Instalar o UniOver',
+        'Família',
         'Sobre',
       ]);
     });
@@ -350,7 +366,12 @@ describe('SettingsPage (a list of screens)', () => {
     it('shows only what is for everyone: the administrator rows wait for the role', async () => {
       api.refresh.mockRejectedValue(networkProblem());
       const { el } = await render();
-      expect(rows(el).map((r) => r.title)).toEqual(['Perfil', 'Instalar o UniOver', 'Sobre']);
+      expect(rows(el).map((r) => r.title)).toEqual([
+        'Perfil',
+        'Instalar o UniOver',
+        'Família',
+        'Sobre',
+      ]);
     });
   });
 

@@ -116,12 +116,9 @@ test('with nobody invited, the empty list opens the invite in one tap', async ({
   stack.identity.guests.length = 0;
   stack.identity.invites.length = 0;
   await open(page, '/ajustes/pessoas');
-  await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-  await expect(page.getByLabel('Nome do convidado')).toBeFocused();
-  await expect(page.getByRole('tab', { name: 'Convites' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await page.getByRole('link', { name: 'Convidar Alguém' }).click();
+  await expect(page).toHaveURL(/\/familia\/convidar$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Convidar' })).toBeVisible();
 });
 
 test('a long name of a person stays on one line on the TVs of each one', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { Page, TestInfo } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
+import { mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
@@ -283,8 +284,10 @@ test.describe('o mesmo padrão em todas as telas de Configurações', () => {
   }
 
   test('em 360 px os botões de Pessoas e de Atividades ficam numa linha, sem encostar na borda', async ({
+    context,
     page,
   }) => {
+    await mockFamilyApi(context, mock);
     seedAccount();
     await page.setViewportSize({ width: 360, height: 740 });
     const tight = () =>
@@ -302,8 +305,9 @@ test.describe('o mesmo padrão em todas as telas de Configurações', () => {
     await open(page, '/ajustes/pessoas', 'Pessoas', 'light');
     await expect(page.getByText('Bruno', { exact: true })).toBeVisible();
     expect(await tight()).toEqual([]);
-    await page.getByRole('tab', { name: 'Convites' }).click();
-    await page.getByRole('button', { name: 'Convidar Alguém' }).click();
+    await page.getByRole('link', { name: 'Convidar Alguém' }).click();
+    await expect(page).toHaveURL(/\/familia\/convidar$/);
+    await expect(page.getByRole('button', { name: 'Criar Link' })).toBeVisible();
     expect(await tight()).toEqual([]);
     await open(page, '/ajustes/auditoria', 'Atividades', 'light');
     expect(await tight()).toEqual([]);
@@ -322,7 +326,7 @@ test.describe('o mesmo padrão em todas as telas de Configurações', () => {
   });
 });
 
-/** Cada estado da tela Pessoas, nos dois temas: convite novo, link, folha de permissões, erro e passkey. */
+/** Cada estado da tela Pessoas, nos dois temas: lista, folha de permissões, erro e passkey. */
 test.describe('Pessoas: cada estado', () => {
   const people = (page: Page, scheme: Scheme) => open(page, '/ajustes/pessoas', 'Pessoas', scheme);
   const sheet = (page: Page, name: string) =>
@@ -331,45 +335,11 @@ test.describe('Pessoas: cada estado', () => {
   const overlay = { fullPage: false, dir: 'people-ui' };
 
   for (const scheme of SCHEMES) {
-    test(`convite novo: recolhido, aberto e sem nenhum módulo, no tema ${scheme}`, async ({
-      page,
-    }, info) => {
+    test(`a lista, no tema ${scheme}`, async ({ page }, info) => {
       seedAccount();
-      mock.stepUpValid = true;
       await people(page, scheme);
       await expect(page.getByText('Bruno', { exact: true })).toBeVisible();
       await check(page, info, 'people-list', scheme, here);
-
-      await page.getByRole('tab', { name: 'Convites' }).click();
-      await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-      await page.getByLabel('Nome do convidado').fill('Raphael');
-      await settle(page);
-      await check(page, info, 'people-invite-folded', scheme, here);
-
-      await page.getByRole('button', { name: /O que essa pessoa poderá fazer/ }).click();
-      await settle(page);
-      await check(page, info, 'people-invite-open', scheme, here);
-
-      await page.locator('label.model', { hasText: 'Só controlar a TV' }).click();
-      await page.getByRole('switch', { name: 'Ver a TV' }).uncheck();
-      await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeDisabled();
-      await check(page, info, 'people-invite-none', scheme, here);
-    });
-
-    test(`link do convite, no tema ${scheme}`, async ({ page }, info) => {
-      seedAccount();
-      mock.stepUpValid = true;
-      await people(page, scheme);
-      await page.getByRole('tab', { name: 'Convites' }).click();
-      await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-      await page.getByLabel('Nome do convidado').fill('Raphael');
-      await page.getByRole('button', { name: /O que essa pessoa poderá fazer/ }).click();
-      await page.locator('label.model', { hasText: 'Só o Treino' }).click();
-      await page.getByRole('button', { name: 'Gerar Convite' }).click();
-      await expect(page.getByLabel('Link do convite')).toBeVisible();
-      await page.getByRole('button', { name: 'Copiar Link' }).click();
-      await settle(page);
-      await check(page, info, 'people-link', scheme, here);
     });
 
     test(`folha de permissões: aberta, com a passkey e com erro, no tema ${scheme}`, async ({

@@ -1,13 +1,7 @@
 import { Page } from '@playwright/test';
 import { dropConnection, failWith } from '../auth/entry-helpers';
-import {
-  COMPLETE_ACCESS,
-  GUEST,
-  IdentityMock,
-  MockGuest,
-  TV_CONTROL_ONLY,
-  mockIdentityApi,
-} from '../auth/identity-mock';
+import { GUEST, IdentityMock, MockGuest, mockIdentityApi } from '../auth/identity-mock';
+import { mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -26,8 +20,6 @@ test.beforeEach(async ({ context }) => {
 });
 
 const TV_SUMMARY = 'Controlar a TV · Desligar a TV · Abrir apps';
-const FULL_SUMMARY =
-  'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC · Trocar arquivos com o PC';
 
 const BRUNO: MockGuest = {
   id: '00000000-0000-4000-8000-0000000000a1',
@@ -69,22 +61,10 @@ async function open(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeVisible();
 }
 
-const invitePosts = () =>
-  mock.requests.filter((r) => r.method === 'POST' && r.path === '/guest-invites');
 const permissionPuts = () => mock.requests.filter((r) => r.method === 'PUT');
 
-async function startInvite(page: Page, name: string): Promise<void> {
-  await page.getByRole('tab', { name: 'Convites' }).click();
-  await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-  await page.getByLabel('Nome do convidado').fill(name);
-}
-
-const permissionsToggle = (page: Page) =>
-  page.getByRole('button', { name: /O que essa pessoa poderá fazer/ });
-const model = (page: Page, label: string) => page.locator('label.model', { hasText: label });
-
 test.describe('Pessoas: a lista', () => {
-  test('quem tem acesso vem primeiro, depois os convites abertos, e o convite novo é só um botão', async ({
+  test('quem tem acesso vem primeiro, depois os convites abertos, sem formulário nenhum', async ({
     page,
   }) => {
     seed();
@@ -106,11 +86,8 @@ test.describe('Pessoas: a lista', () => {
     ]);
     await expect(page.locator('.revoked')).toHaveText('Acesso removido');
     await expect(page.getByRole('button', { name: /^Permissões de Carla/ })).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Convites' }).click();
     await expect(page.getByRole('heading', { level: 2, name: 'Convites Pendentes' })).toBeVisible();
-
-    await expect(page.getByRole('button', { name: 'Convidar Alguém' })).toBeVisible();
-    await expect(page.locator('form.invite')).toHaveCount(0);
+    await expect(page.locator('app-guests-section form')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
   });
 
@@ -153,162 +130,24 @@ test.describe('Pessoas: a lista', () => {
   });
 });
 
-test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () => {
-  const CASES = [
-    {
-      name: 'o padrão, acesso completo',
-      pick: null,
-      expected: [...COMPLETE_ACCESS],
-      summary: FULL_SUMMARY,
-    },
-    {
-      name: 'o modelo só controlar a TV',
-      pick: 'Só controlar a TV',
-      expected: [...TV_CONTROL_ONLY],
-      summary: TV_SUMMARY,
-    },
-    {
-      name: 'o modelo só o Treino',
-      pick: 'Só o Treino',
-      expected: ['module:training'],
-      summary: 'Usar o Treino',
-    },
-    {
-      name: 'uma lista personalizada',
-      pick: 'Personalizado',
-      expected: COMPLETE_ACCESS.filter((item) => item !== 'tv:edit-shortcuts'),
-      summary: FULL_SUMMARY.replace(' · Editar atalhos', ''),
-    },
-  ] as const;
-
-  for (const scenario of CASES) {
-    test(`envia as permissões de ${scenario.name} e entrega o link uma vez`, async ({ page }) => {
-      await open(page);
-      await startInvite(page, 'Raphael');
-      await expect(page.getByLabel('Nome do convidado')).toBeFocused();
-
-      // Recolhido, o seletor deixa o resumo à vista.
-      await expect(permissionsToggle(page)).toHaveAttribute('aria-expanded', 'false');
-      await expect(permissionsToggle(page)).toContainText(FULL_SUMMARY);
-
-      if (scenario.pick) {
-        await permissionsToggle(page).click();
-        await model(page, scenario.pick).click();
-      }
-      if (scenario.pick === 'Personalizado') {
-        await page.getByRole('switch', { name: 'Editar e reordenar atalhos' }).uncheck();
-        await expect(page.getByRole('switch', { name: 'Controlar o PC' })).toBeChecked();
-      }
-      await page.getByRole('button', { name: 'Gerar Convite' }).click();
-
-      const link = page.getByLabel('Link do convite');
-      await expect(link).toBeVisible();
-      // Convite de um módulo só leva a dica `?m=` no link; o de vários módulos, não.
-      expect(await link.inputValue()).toMatch(/\/convite(\?m=[a-z]+)?#[A-Za-z0-9_-]{43}$/);
-      expect(invitePosts()).toHaveLength(1);
-      expect(invitePosts()[0].body).toEqual({
-        displayName: 'Raphael',
-        permissions: scenario.expected,
-      });
-      expect(mock.invites.at(-1)?.permissions).toEqual(scenario.expected);
-
-      // O link aparece uma vez: fechar o esquece, e o convite fica pendente na lista com o resumo.
-      await page.getByRole('button', { name: 'Fechar' }).click();
-      await expect(link).toHaveCount(0);
-      await expect(
-        page.locator('.person', { hasText: 'Raphael' }).locator('.abilities'),
-      ).toHaveText(scenario.summary);
-      await page.getByRole('tab', { name: 'Convites' }).click();
-      await expect(page.getByRole('button', { name: 'Convidar Alguém' })).toBeVisible();
-    });
-  }
-
-  test('ligar uma ação da TV liga "Ver a TV"; desligar "Ver a TV" desliga as ações', async ({
-    page,
-  }) => {
+test.describe('Pessoas: convidar', () => {
+  test('o botão abre "Convidar" da Família', async ({ page, context }) => {
+    await mockFamilyApi(context, mock);
+    seed();
     await open(page);
-    await startInvite(page, 'Raphael');
-    await permissionsToggle(page).click();
-    await model(page, 'Só o Treino').click();
-
-    const view = page.getByRole('switch', { name: 'Ver a TV' });
-    const edit = page.getByRole('switch', { name: 'Editar e reordenar atalhos' });
-    // A permissão legada do histórico não é mais oferecida: o histórico das TVs é só do administrador.
-    await expect(page.getByRole('switch', { name: 'Ver o histórico' })).toHaveCount(0);
-    await expect(view).not.toBeChecked();
-
-    await edit.check();
-    await expect(view).toBeChecked();
-
-    await view.uncheck();
-    await expect(edit).not.toBeChecked();
-    await expect(page.getByRole('switch', { name: 'Usar o Treino' })).toBeChecked();
-    // O que sobrou (só o Treino) bate com um modelo pronto, e é ele que aparece marcado.
-    await expect(model(page, 'Só o Treino')).toHaveClass(/on/);
-    await expect(model(page, 'Personalizado')).not.toHaveClass(/on/);
+    await page.getByRole('link', { name: 'Convidar Alguém' }).click();
+    await expect(page).toHaveURL(/\/familia\/convidar$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Convidar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Criar Link' })).toBeVisible();
   });
 
-  test('sem nenhum módulo ligado não dá para criar, e a tela diz o que fazer', async ({ page }) => {
+  test('um convite ainda aberto diz o que dá e pode ser cancelado', async ({ page }, info) => {
+    mock.guests.push({ ...BRUNO });
+    const { token } = mock.seedInvite('Alice');
     await open(page);
-    await startInvite(page, 'Raphael');
-    await permissionsToggle(page).click();
-    await model(page, 'Só controlar a TV').click();
-    await page.getByRole('switch', { name: 'Ver a TV' }).uncheck();
-
-    await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeDisabled();
-    await expect(
-      page.getByRole('status').filter({ hasText: 'Ligue ao menos um módulo' }),
-    ).toBeVisible();
-    expect(invitePosts()).toHaveLength(0);
-
-    // Ligando um módulo de volta, o botão volta.
-    await page.getByRole('switch', { name: 'Usar o Treino' }).check();
-    await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeEnabled();
-  });
-
-  test('cancelar fecha o cartão, esquece a escolha e não chama a API', async ({ page }) => {
-    await open(page);
-    await startInvite(page, 'Raphael');
-    await permissionsToggle(page).click();
-    await model(page, 'Só o Treino').click();
-    await page.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(page.locator('form.invite')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Convidar Alguém' })).toBeFocused();
-
-    await startInvite(page, '');
-    await expect(permissionsToggle(page)).toContainText(FULL_SUMMARY);
-    expect(invitePosts()).toHaveLength(0);
-  });
-
-  test('compartilha a TV escolhida e o convite pendente diz qual', async ({
-    page,
-    context,
-  }, info) => {
-    const tv = await mockTvApi(context, mock);
-    const base = { kind: 'android' as const, online: true, capabilities: [] };
-    tv.tvs = [
-      { ...base, id: 't1', name: 'Sala', isDefault: true, agentSlug: 'pc-sala' },
-      { ...base, id: 't2', name: 'Quarto', isDefault: false, agentSlug: 'pc-quarto' },
-      { ...base, id: 't3', name: 'Casa da Bia', isDefault: false, agentSlug: 'pc-bia' },
-    ];
-    await context.route('**/api/v1/devices/agents', (route) =>
-      route.fulfill({
-        json: ['pc-sala', 'pc-quarto', 'pc-bia'].map((slug) => ({ slug, own: slug !== 'pc-bia' })),
-      }),
-    );
-    await open(page);
-    await startInvite(page, 'Raphael');
-    const share = page.getByRole('group', { name: 'Compartilhar a minha TV' });
-    const sala = share.getByRole('switch', { name: 'Sala' });
-    const quarto = share.getByRole('switch', { name: 'Quarto' });
-    await expect(share.getByRole('switch')).toHaveCount(2);
-    await expect(sala).not.toBeChecked();
-
-    await page.getByRole('button', { name: 'Só controlar a TV' }).click();
-    await expect(sala).toBeChecked();
-    await expect(quarto).not.toBeChecked();
-    await quarto.check();
-
+    const alice = page.locator('.person', { hasText: 'Alice' });
+    await expect(alice.locator('.abilities')).toHaveText(TV_SUMMARY);
+    expect(await page.content()).not.toContain(token);
     const { width } = page.viewportSize()!;
     for (const [size, scheme] of [
       [360, 'light'],
@@ -322,30 +161,15 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
       await expectNoHorizontalScroll(page);
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);
-      await screenshot(page, `test-results/invite-tv-${size}-${scheme}-${info.project.name}.png`);
+      await screenshot(page, `test-results/people-${size}-${scheme}-${info.project.name}.png`);
     }
     await page.setViewportSize({ width, height: 900 });
 
-    await page.getByRole('button', { name: 'Gerar Convite' }).click();
-    await expect(page.getByLabel('Link do convite')).toBeVisible();
-    expect(invitePosts()[0].body).toEqual({
-      displayName: 'Raphael',
-      permissions: [...TV_CONTROL_ONLY],
-      tvIds: ['t1', 't2'],
-    });
-    await expect(page.locator('.shared-tvs')).toHaveText('TVs compartilhadas: Sala, Quarto');
-    await screenshot(page, `test-results/invite-tv-pending-${info.project.name}.png`);
-  });
-
-  test('a API recusar o convite aparece no cartão, sem perder o que foi escolhido', async ({
-    page,
-  }) => {
-    await open(page);
-    await failWith(page, '/guest-invites', 400, 'validation-failed');
-    await startInvite(page, 'Raphael');
-    await page.getByRole('button', { name: 'Gerar Convite' }).click();
-    await expect(page.getByRole('alert')).toContainText('O convite não foi criado');
-    await expect(page.getByLabel('Nome do convidado')).toHaveValue('Raphael');
+    await page.getByRole('button', { name: 'Remover convite de Alice' }).click();
+    await alice.getByRole('button', { name: 'Remover Convite', exact: true }).click();
+    await expect(page.getByText('Convite removido.')).toBeVisible();
+    await expect(alice).toHaveCount(0);
+    expect(mock.invites[0].status).toBe('revoked');
   });
 });
 
@@ -591,7 +415,7 @@ test.describe('Pessoas: quem não é administrador nunca vê a tela', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('.shortcuts a[href="/ajustes/aparelhos"]')).toHaveCount(0);
     await expect(page.getByText('Permissões de', { exact: false })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Convidar Alguém' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Convidar Alguém' })).toHaveCount(0);
     // A tela dela nunca chamou a rota de administrador.
     expect(permissionPuts()).toHaveLength(0);
 

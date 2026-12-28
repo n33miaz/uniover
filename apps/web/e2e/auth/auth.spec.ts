@@ -383,6 +383,7 @@ test.describe('ajustes', () => {
       'Segurança',
       'Dispositivos',
       'Instalar o UniOver',
+      'Família',
       'Pessoas e Permissões',
       'TVs por Pessoa',
       'Tours',
@@ -390,10 +391,11 @@ test.describe('ajustes', () => {
       'Sistema',
       'Atividades',
     ]);
-    await expect(rows).toHaveCount(10);
+    await expect(rows).toHaveCount(11);
     for (const [name, href] of [
       ['Perfil', '/ajustes/perfil'],
       ['Segurança', '/ajustes/seguranca'],
+      ['Família', '/familia'],
       ['Pessoas', '/ajustes/pessoas'],
       ['TVs por Pessoa', '/ajustes/tvs-por-pessoa'],
       ['Dispositivos', '/ajustes/dispositivos'],
