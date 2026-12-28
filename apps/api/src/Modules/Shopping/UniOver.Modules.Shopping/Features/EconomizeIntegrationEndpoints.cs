@@ -102,7 +102,7 @@ internal static class EconomizeIntegrationEndpoints
         }
 
         // The history of purchases goes only into a group the person is in: what was received is for the use of the list.
-        if (await groups.GetForUserAsync(userId, cancellationToken) is not { IsReceived: false, GroupId: var groupId })
+        if (await ImportGroupAsync(groups, userId, cancellationToken) is not { } groupId)
         {
             return ShoppingProblems.MembershipChanged();
         }
@@ -115,6 +115,15 @@ internal static class EconomizeIntegrationEndpoints
         static IResult TooLarge() =>
             Results.Problem(statusCode: StatusCodes.Status413PayloadTooLarge, title: "O arquivo passa de 2 MB.");
     }
+
+    /// <summary>
+    /// Where the purchases of a person go: the open list when the person is in its group, else their own. What was received is for
+    /// the use of the list, so it never takes the history of who received it.
+    /// </summary>
+    private static async Task<Guid?> ImportGroupAsync(ShoppingGroupService groups, Guid userId, CancellationToken cancellationToken) =>
+        await groups.GetForUserAsync(userId, cancellationToken) is { IsReceived: false } open
+            ? open.GroupId
+            : (await groups.OwnAsync(userId, cancellationToken))?.GroupId;
 
     /// <summary>Começa (ou devolve a que já corre) a importação no grupo de quem chama; o grupo nunca vem do cliente.</summary>
     private static async Task<IResult> StartAsync(
@@ -136,7 +145,7 @@ internal static class EconomizeIntegrationEndpoints
                 new EconomizeImportStatusResponse(false, true, 0, 0, 0, EconomizeReasons.Disabled));
         }
 
-        if (await groups.GetForUserAsync(userId, cancellationToken) is not { IsReceived: false, GroupId: var groupId })
+        if (await ImportGroupAsync(groups, userId, cancellationToken) is not { } groupId)
         {
             return ShoppingProblems.MembershipChanged();
         }
@@ -151,8 +160,8 @@ internal static class EconomizeIntegrationEndpoints
             return ShoppingProblems.Unauthenticated();
         }
 
-        return await groups.GetForUserAsync(userId, cancellationToken) is { } open
-            ? TypedResults.Ok(queue.Get(open.GroupId))
+        return await ImportGroupAsync(groups, userId, cancellationToken) is { } groupId
+            ? TypedResults.Ok(queue.Get(groupId))
             : ShoppingProblems.NotFound();
     }
 }

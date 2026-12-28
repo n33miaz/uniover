@@ -13,6 +13,13 @@ export interface ShoppingPerson {
   readonly isMember: boolean;
 }
 
+/** A list the account can open; `holderId` is null for its own. */
+export interface ShoppingListChoice {
+  readonly holderId: string | null;
+  readonly name: string;
+  readonly open: boolean;
+}
+
 /** O convite recém-criado: o segredo só aparece aqui (o servidor guarda o hash). */
 export interface CreatedGroupInvite {
   readonly id: string;
@@ -42,6 +49,15 @@ export class ShoppingPeopleApi {
 
   group(): Promise<ShoppingGroup> {
     return firstValueFrom(this.http.get<ShoppingGroup>(`${BASE}/group`));
+  }
+
+  /** Empty when there is only one list to open. */
+  lists(): Promise<readonly ShoppingListChoice[]> {
+    return firstValueFrom(this.http.get<ShoppingListChoice[]>(`${BASE}/group/lists`));
+  }
+
+  openList(holderId: string | null): Promise<unknown> {
+    return firstValueFrom(this.http.put(`${BASE}/group/open`, { holderId }));
   }
 
   people(): Promise<readonly ShoppingPerson[]> {

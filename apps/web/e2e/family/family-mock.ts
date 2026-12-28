@@ -208,7 +208,7 @@ async function mockOldRoutes(context: BrowserContext, mock: FamilyMock, me: () =
       : [{ userId: me(), displayName: GUEST.displayName }, named(list)];
     return [{ ...holder, isOwner: true }, ...others.map((other) => ({ ...other, isOwner: false }))];
   };
-  await context.route('**/api/v1/shopping/group/people', (route) =>
+  await context.route(/\/api\/v1\/shopping\/group\/people(\?.*)?$/, (route) =>
     json(
       route,
       200,

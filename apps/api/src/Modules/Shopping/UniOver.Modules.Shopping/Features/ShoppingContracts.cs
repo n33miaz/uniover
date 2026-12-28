@@ -104,6 +104,9 @@ internal sealed record AcceptGroupInviteRequest(string? Token);
 
 internal sealed record GroupResponse(Guid Id, Guid OwnerUserId, bool IsOwner);
 
+/// <summary>A list the account can open. <paramref name="HolderId"/> is null for the person's own, which has no name.</summary>
+internal sealed record ListChoiceResponse(Guid? HolderId, string Name, bool Open);
+
 internal sealed record MemberResponse(Guid UserId, bool IsOwner, bool Deleted, DateTimeOffset CreatedAt);
 
 /// <summary>Uma pessoa na tela de pessoas do grupo: quem já participa (<c>IsMember</c>) ou quem pode ser incluído.</summary>

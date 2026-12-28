@@ -21,6 +21,7 @@ const ROUTES: readonly { readonly method: string; readonly path: RegExp }[] = [
   },
   { method: 'PUT', path: new RegExp(`^shopping/group/members/${ID}$`) },
   { method: 'POST', path: /^shopping\/group\/leave$/ },
+  { method: 'PUT', path: /^shopping\/group\/open$/ },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

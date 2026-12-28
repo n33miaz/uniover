@@ -126,7 +126,13 @@ internal static partial class ShoppingWrites
                 .Select(x => (Guid?)x.GroupId)
                 .SingleOrDefaultAsync(cancellationToken);
 
-        return await writer.RunAsync(actor, request.OperationId, request.GroupId, ApplyAsync, ReplayAsync, cancellationToken, guestGroup, aboutPeople: true);
+        // Without a name, the people are the ones of the person's own list: only who created a list changes them.
+        var madeFor = request.GroupId ?? await db.Members.AsNoTracking()
+            .Where(x => x.UserId == actor && x.DeletedAt == null)
+            .Select(x => (Guid?)x.GroupId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return await writer.RunAsync(actor, request.OperationId, madeFor, ApplyAsync, ReplayAsync, cancellationToken, guestGroup, aboutPeople: true);
 
         async Task<WriteStep> ApplyAsync(ShoppingScope scope, CancellationToken ct)
         {

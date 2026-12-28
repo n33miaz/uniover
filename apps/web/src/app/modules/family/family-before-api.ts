@@ -133,7 +133,9 @@ export class FamilyBeforeApi {
   }
 
   private async list(): Promise<Found> {
-    const people = await this.get<Schemas['PersonResponse'][]>(`${API}/shopping/group/people`);
+    const people = await this.get<Schemas['PersonResponse'][]>(
+      `${API}/shopping/group/people?own=true`,
+    );
     if (!people.some(({ userId, isOwner }) => isOwner && userId === this.me())) return [];
     return people
       .filter(({ isMember }) => isMember)
