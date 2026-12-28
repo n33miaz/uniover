@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/vacuum.state.v1.schema.json",
+  "title": "vacuum.state.v1",
+  "description": "Agente para API: o que o robô diz agora, com os mesmos campos que o plugin do app entrega. Sai antes do command.result.v1 do pedido (correlationId = id dele). O corpo é fechado e não tem campo para a chave, para o id no fabricante nem para o endereço.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "vacuum.state.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["robotId", "controls"],
+      "properties": {
+        "robotId": {
+          "description": "O id do robô na API, o mesmo de `/api/v1/vacuum/robots`.",
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "controls": {
+          "description": "Um de cada `id`, na ordem da tabela.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "place", "label"],
+            "properties": {
+              "id": {
+                "description": "O nome que `vacuum.command.v1` repete em `control`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "not": { "pattern": "[^A-Za-z0-9]" }
+              },
+              "kind": { "enum": ["switch", "choice", "info", "action"] },
+              "place": { "description": "Onde o app o desenha.", "enum": ["main", "comfort", "info"] },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" }
+              },
+              "value": {
+                "description": "Ausente só em `action`. `null`: o robô não disse, ou disse algo que a tabela não tem.",
+                "anyOf": [
+                  { "type": "boolean" },
+                  { "type": "integer", "minimum": 0 },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "not": { "pattern": "[^A-Za-z0-9]" }
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "options": {
+                "description": "As palavras que `value` pode ser, na ordem da tabela. Ausente quando ele não é uma palavra.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "label"],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32,
+                      "not": { "pattern": "[^A-Za-z0-9]" }
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" }
+                    }
+                  }
+                }
+              },
+              "unit": {
+                "description": "Ausente quando não há unidade; nunca `null`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8,
+                "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" }
+              }
+            },
+            "if": { "properties": { "kind": { "const": "action" } } },
+            "then": { "properties": { "value": false, "options": false, "unit": false } },
+            "else": {
+              "required": ["value"],
+              "properties": { "value": true },
+              "if": { "properties": { "kind": { "const": "switch" } } },
+              "then": { "properties": { "value": { "type": ["boolean", "null"] }, "options": false } },
+              "else": {
+                "properties": { "value": { "not": { "type": "boolean" } } },
+                "if": { "properties": { "kind": { "const": "choice" } } },
+                "then": {
+                  "required": ["options"],
+                  "properties": { "options": true, "value": { "type": ["string", "null"] } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

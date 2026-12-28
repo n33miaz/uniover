@@ -35,13 +35,13 @@ import org.json.JSONObject;
 record TuyaProfile(String name, List<Entry> entries) {
 
     /** A value of the robot and the word of the site for it. */
-    private record Word(Object raw, String id, String label) {}
+    record Word(Object raw, String id, String label) {}
 
     /**
      * {@code point}: the number that is read; {@code null} in an action. {@code sends}: the points of each value that the page
      * may give, {@link #DONE} in an action; empty in what is only read.
      */
-    private record Entry(
+    record Entry(
         String id,
         String kind,
         String place,
@@ -53,10 +53,10 @@ record TuyaProfile(String name, List<Entry> entries) {
     ) {}
 
     /** The value of an action. */
-    private static final Object DONE = new Object();
+    static final Object DONE = new Object();
     private static final Word OTHER_ERROR = new Word(null, "other", "Outro erro");
 
-    private static final Map<String, TuyaProfile> BY_PRODUCT = Map.of(
+    static final Map<String, TuyaProfile> BY_PRODUCT = Map.of(
         "kljjvealoaepeysi",
         new TuyaProfile(
             "Smart 700",

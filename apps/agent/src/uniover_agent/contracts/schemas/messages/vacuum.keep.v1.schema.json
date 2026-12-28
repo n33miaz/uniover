@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/vacuum.keep.v1.schema.json",
+  "title": "vacuum.keep.v1",
+  "description": "API para agente: a lista completa dos robôs que este PC pode guardar. O agente apaga a chave de todos os outros e só então responde ok; um id que ele não tem não é erro. Vai a cada hello com vacuum.v1 e a cada mudança.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "vacuum.keep.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "oneOf": [{"$ref": "../envelope.schema.json#/$defs/uuid"}, {"type": "null"}] },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["robotIds"],
+      "properties": {
+        "robotIds": {
+          "description": "Vazia: este PC não guarda nenhum.",
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "../envelope.schema.json#/$defs/uuid" }
+        }
+      }
+    }
+  }
+}

@@ -109,6 +109,13 @@ from .tv_state_v1 import TvStateV1Message
 from .tv_text_v1 import TvTextV1Message
 from .tv_wake_v1 import TvWakeV1Message
 from .tv_watchdog_v1 import TvWatchdogV1Message
+from .vacuum_command_v1 import VacuumCommandV1Message
+from .vacuum_keep_v1 import VacuumKeepV1Message
+from .vacuum_key_begin_v1 import VacuumKeyBeginV1Message
+from .vacuum_key_offer_v1 import VacuumKeyOfferV1Message
+from .vacuum_key_put_v1 import VacuumKeyPutV1Message
+from .vacuum_read_v1 import VacuumReadV1Message
+from .vacuum_state_v1 import VacuumStateV1Message
 
 ENVELOPE_MODEL: type[BaseModel] = Envelope
 
@@ -214,4 +221,11 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "tv.text.v1": TvTextV1Message,
     "tv.wake.v1": TvWakeV1Message,
     "tv.watchdog.v1": TvWatchdogV1Message,
+    "vacuum.command.v1": VacuumCommandV1Message,
+    "vacuum.keep.v1": VacuumKeepV1Message,
+    "vacuum.key.begin.v1": VacuumKeyBeginV1Message,
+    "vacuum.key.offer.v1": VacuumKeyOfferV1Message,
+    "vacuum.key.put.v1": VacuumKeyPutV1Message,
+    "vacuum.read.v1": VacuumReadV1Message,
+    "vacuum.state.v1": VacuumStateV1Message,
 }

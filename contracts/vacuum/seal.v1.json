@@ -1,0 +1,39 @@
+{
+  "description": "Vetores da entrega da chave de um robô ao PC (ADR 0059), para o app e o agente. SÓ PARA TESTE: as chaves privadas e as chaves de robô deste arquivo foram inventadas para ele e não abrem nada. Chaves, nonce e texto selado em base64; as chaves privadas são o número de 32 bytes, do byte mais significativo ao menos. `values` são os cinco valores do texto, na ordem. A seção \"Robô aspirador\" de contracts/README.md dá os parâmetros.",
+  "vectors": [
+    {
+      "agentPrivateKey": "xyIST3TLnaq+aBwH5GVmpxZe8Dmr4Rq7Tw1SQt8KYAw=",
+      "agentPublicKey": "BPKJs2ImSpULoMUEntuGKYWtMwfuspnlgIY2trk7hKpKvzE0DinqFEACfgHB70U4HgK3dF2Gd57cvx4O72bqE8Y=",
+      "ephemeralPrivateKey": "jAUSfUSJYABXuX10jEnoTTFJndFPsjIqhwFzi5sC3aU=",
+      "ephemeralPublicKey": "BJz7fjHWB2zoAmpUvRywtXymliOWg5BZV5b4mSXjDAfvwj3cXIhNPJ+TwOg329PlyTSptFrD//LVBuqkOIAgAq0=",
+      "nonce": "PtI1HK82zzTLD+Ty",
+      "values": [
+        "uniover-vacuum-key-v1",
+        "pc-casa",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02",
+        "BPKJs2ImSpULoMUEntuGKYWtMwfuspnlgIY2trk7hKpKvzE0DinqFEACfgHB70U4HgK3dF2Gd57cvx4O72bqE8Y="
+      ],
+      "content": "{\"key\":\"Synthetic+Key#01\",\"device\":\"syntheticdevice0000001\",\"product\":\"syntheticproduct\",\"version\":\"3.3\",\"address\":\"192.168.0.50\"}",
+      "sealed": "BJz7fjHWB2zoAmpUvRywtXymliOWg5BZV5b4mSXjDAfvwj3cXIhNPJ+TwOg329PlyTSptFrD//LVBuqkOIAgAq0+0jUcrzbPNMsP5PLvZv3Pf/ypj2aWWEM7P6ZfkGEkaTZkvFEoBoVU/11evtrefpg3S357wTsMqyorWs2LrdWR+eY+TnZvVwqXdCYtSx0XBnyQcFXWwmIjVuOFItNxkRWxQIE32lb6P1euwQbkdttSDO8Vl/ZQW+gqzIM67Ojz1SyAs8Ip5Va3fSBbK1ToAdSZ0uWXQg7ukF2yCmnVjA==",
+      "code": "YPP5-E0JV-FWZ3-VPQ9"
+    },
+    {
+      "agentPrivateKey": "jaYqQXi5aq6t7Ud4Yam57Y2rU7YCxX7UVZR60m2pLW8=",
+      "agentPublicKey": "BJWMdsuvWASGcfKSXPO54aiJXHPUXezwY4l3LvBWgpClYajIZ4GVq2IbC92tp7fRbRLFQIyZYy/P+0U7H8gHfLI=",
+      "ephemeralPrivateKey": "uuJop0arrS7MqahLLASvUl5shBjpqnwKAnrkV61zi2w=",
+      "ephemeralPublicKey": "BM7nlxGPzj5BFOKfx1mxrs9ZbJqef29OIc4mwCVUId1uqNTrBQkcIvV2MW55loTCv9D3EbgmEPVWqmY78yl8leI=",
+      "nonce": "HV68MGDHv73eqxdi",
+      "values": [
+        "uniover-vacuum-key-v1",
+        "notebook-do-quarto-2",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e03",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e04",
+        "BJWMdsuvWASGcfKSXPO54aiJXHPUXezwY4l3LvBWgpClYajIZ4GVq2IbC92tp7fRbRLFQIyZYy/P+0U7H8gHfLI="
+      ],
+      "content": "{\"address\":\"10.0.0.7\",\"version\":\"3.3\",\"product\":\"syntheticproduct\",\"device\":\"syntheticdevice0000002\",\"key\":\"Another\\\"Key\\\\#</2\"}",
+      "sealed": "BM7nlxGPzj5BFOKfx1mxrs9ZbJqef29OIc4mwCVUId1uqNTrBQkcIvV2MW55loTCv9D3EbgmEPVWqmY78yl8leIdXrwwYMe/vd6rF2JWHM4dv1MBT8MmixpKZd+BPWr7G69V5z0dWJ4fUV2XaWdb0gshvAYC0kd1813dONT/D6C23aMsTG2gO61/yiExoSewtyfoofJkKE7/Xy4+9rMfpPEtrmg/cFZ4NulQsnCgP6htQtSAukPZSgnSVKzCdEF+dMeVrR3ux4cl18SENdUZQUfXR1Eo/w963hM3Vbo=",
+      "code": "PVT4-6Z3Q-S2DZ-01NB"
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "description": "O que cada produto faz com cada ponto de dados; a seção \"Robô aspirador\" de contracts/README.md explica cada campo. Um produto fora daqui não recebe nenhum comando.",
+  "source": "https://github.com/make-all/tuya-local, 2026.12.0, commit c7c6c4a325b553390f1c20672b99c6d0833eee1d: os números e os valores dos pontos de dados",
+  "notice": "Copyright 2018 Nik Rolls, 2026 Jason Rumney, 2022-2026 other contributors as listed in ACKNOWLEDGEMENTS.md\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "products": [
+    {
+      "product": "kljjvealoaepeysi",
+      "name": "Smart 700",
+      "controls": [
+        {
+          "id": "cleaning",
+          "kind": "switch",
+          "place": "main",
+          "label": "Limpar",
+          "point": "1",
+          "sends": [
+            { "value": true, "points": {"1": true, "2": false} },
+            { "value": false, "points": {"1": false, "2": true} }
+          ]
+        },
+        {
+          "id": "dock",
+          "kind": "action",
+          "place": "main",
+          "label": "Voltar à Base",
+          "sends": [{"points": {"4": "chargego"}}]
+        },
+        {
+          "id": "state",
+          "kind": "info",
+          "place": "main",
+          "label": "Estado",
+          "point": "5",
+          "words": [
+            { "raw": "standby", "id": "standby", "label": "Parado" },
+            { "raw": "cleaning", "id": "cleaning", "label": "Limpando" },
+            { "raw": "smart", "id": "cleaning", "label": "Limpando" },
+            { "raw": "smart_clean", "id": "cleaning", "label": "Limpando" },
+            { "raw": "zone_clean", "id": "cleaning", "label": "Limpando" },
+            { "raw": "part_clean", "id": "cleaning", "label": "Limpando" },
+            { "raw": "select_room", "id": "rooms", "label": "Limpando Cômodos" },
+            { "raw": "wall_follow", "id": "edges", "label": "Limpando os Cantos" },
+            { "raw": "paused", "id": "paused", "label": "Em Pausa" },
+            { "raw": "goto_charge", "id": "returning", "label": "Voltando à Base" },
+            { "raw": "charging", "id": "charging", "label": "Carregando" },
+            { "raw": "charge_done", "id": "charged", "label": "Carregado" },
+            { "raw": "sleep", "id": "sleeping", "label": "Dormindo" },
+            { "raw": "goto_pos", "id": "going", "label": "Indo ao Ponto" },
+            { "raw": "pos_arrived", "id": "arrived", "label": "No Ponto" },
+            { "raw": "pos_unarrive", "id": "lost", "label": "Não Achou o Ponto" },
+            { "raw": "direction_control", "id": "manual", "label": "Guiado à Mão" }
+          ]
+        },
+        { "id": "battery", "kind": "info", "place": "main", "label": "Bateria", "unit": "%", "point": "8" },
+        {
+          "id": "locate",
+          "kind": "action",
+          "place": "main",
+          "label": "Achar o Robô",
+          "sends": [{"points": {"11": true}}]
+        },
+        {
+          "id": "suction",
+          "kind": "choice",
+          "place": "comfort",
+          "label": "Sucção",
+          "point": "9",
+          "words": [
+            { "raw": "turnoff", "id": "off", "label": "Desligada" },
+            { "raw": "gentle", "id": "low", "label": "Baixa" },
+            { "raw": "normal", "id": "medium", "label": "Média" },
+            { "raw": "strong", "id": "high", "label": "Alta" }
+          ],
+          "sends": [
+            { "value": "off", "points": {"9": "turnoff"} },
+            { "value": "low", "points": {"9": "gentle"} },
+            { "value": "medium", "points": {"9": "normal"} },
+            { "value": "high", "points": {"9": "strong"} }
+          ]
+        },
+        {
+          "id": "water",
+          "kind": "choice",
+          "place": "comfort",
+          "label": "Água",
+          "point": "10",
+          "words": [
+            { "raw": "closed", "id": "off", "label": "Desligada" },
+            { "raw": "low", "id": "low", "label": "Pouca" },
+            { "raw": "middle", "id": "medium", "label": "Média" },
+            { "raw": "high", "id": "high", "label": "Muita" }
+          ],
+          "sends": [
+            { "value": "off", "points": {"10": "closed"} },
+            { "value": "low", "points": {"10": "low"} },
+            { "value": "medium", "points": {"10": "middle"} },
+            { "value": "high", "points": {"10": "high"} }
+          ]
+        },
+        {
+          "id": "error",
+          "kind": "info",
+          "place": "main",
+          "label": "Erro",
+          "point": "28",
+          "flags": [
+            { "raw": 0, "id": "none", "label": "Nenhum" },
+            { "raw": 2, "id": "leftWheelUp", "label": "Roda Esquerda no Ar" },
+            { "raw": 4, "id": "mainBrush", "label": "Escova Principal Presa" },
+            { "raw": 8, "id": "rightWheelUp", "label": "Roda Direita no Ar" },
+            { "raw": 16, "id": "leftWheel", "label": "Roda Esquerda Presa" },
+            { "raw": 32, "id": "rightWheel", "label": "Roda Direita Presa" },
+            { "raw": 64, "id": "cliff", "label": "Perto de um Degrau" },
+            { "raw": 128, "id": "sideBrush", "label": "Escova Lateral Presa" },
+            { "raw": 512, "id": "bumper", "label": "Para-choque Preso" },
+            { "raw": 1024, "id": "dustBox", "label": "Reservatório de Pó" },
+            { "raw": 4096, "id": "groundSensor", "label": "Sensor do Chão" },
+            { "raw": 32768, "id": "motor", "label": "Motor da Sucção Preso" },
+            { "raw": 65536, "id": "current", "label": "Corrente Alta" },
+            { "raw": 131072, "id": "chargePort", "label": "Entrada de Carga Fechada" },
+            { "id": "other", "label": "Outro erro" }
+          ]
+        },
+        {
+          "id": "minutes",
+          "kind": "info",
+          "place": "info",
+          "label": "Tempo de Limpeza",
+          "unit": "min",
+          "point": "6"
+        },
+        { "id": "area", "kind": "info", "place": "info", "label": "Área Limpa", "unit": "m²", "point": "7" }
+      ]
+    }
+  ]
+}

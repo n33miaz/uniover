@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/vacuum.command.v1.schema.json",
+  "title": "vacuum.command.v1",
+  "description": "API para agente: um comando ao robô. O agente lê, envia uma vez e lê de novo; manda vacuum.state.v1 com o que leu antes do command.result.v1. Nada é repetido: sem confirmação, o erro é uncertain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "vacuum.command.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "oneOf": [{"$ref": "../envelope.schema.json#/$defs/uuid"}, {"type": "null"}] },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["robotId", "control"],
+      "properties": {
+        "robotId": {
+          "description": "O id do robô na API, o mesmo de `/api/v1/vacuum/robots`.",
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "control": {
+          "description": "O `id` de um dos `controls` do robô.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "not": { "pattern": "[^A-Za-z0-9]" }
+        },
+        "value": {
+          "description": "Uma palavra de `options`, ou verdadeiro ou falso. Ausente, nunca `null`, numa ação.",
+          "anyOf": [
+            { "type": "boolean" },
+            { "type": "string", "minLength": 1, "maxLength": 32, "not": { "pattern": "[^A-Za-z0-9]" } }
+          ]
+        }
+      }
+    }
+  }
+}

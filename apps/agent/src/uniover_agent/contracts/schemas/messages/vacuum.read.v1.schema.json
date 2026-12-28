@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/vacuum.read.v1.schema.json",
+  "title": "vacuum.read.v1",
+  "description": "API para agente: lê o robô agora. O agente manda vacuum.state.v1 antes do command.result.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "vacuum.read.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "oneOf": [{"$ref": "../envelope.schema.json#/$defs/uuid"}, {"type": "null"}] },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["robotId"],
+      "properties": {
+        "robotId": {
+          "description": "O id do robô na API, o mesmo de `/api/v1/vacuum/robots`.",
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        }
+      }
+    }
+  }
+}

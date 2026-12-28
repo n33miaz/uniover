@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f",
+  "type": "vacuum.keep.v1",
+  "source": "api",
+  "target": "agent:pc-casa",
+  "ts": "2026-12-28T14:00:00Z",
+  "correlationId": null,
+  "body": {
+    "robotIds": [
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e03",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e04",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e05",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e06",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e07",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e08",
+      "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e09"
+    ]
+  }
+}

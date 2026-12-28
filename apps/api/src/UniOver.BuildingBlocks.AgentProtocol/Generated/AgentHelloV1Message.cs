@@ -190,7 +190,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public bool? RolledBack { get; set; }
     }
 
-    public enum AgentHelloV1BodyCapabilitiesItem { AgentDiagnosticsV1, AgentHandoverV1, AgentLogsV1, AgentMaintenanceV1, NetWakeV1, PcAbsV1, PcClickV2, PcClipboardV1, PcControlV1, PcDeviceV1, PcFilesV1, PcKeyV2, PcMediaStateV1, PcMouseV1, PcOpV1, PcPointerZoomV1, PcPowerCancelV1, PcPowerHibernateV1, PcPowerLidV1, PcPowerOutcomeAckV1, PcPowerScheduleV1, PcPowerV2, PcRtcReconcileV1, PcRtcV1, PcScreenBlocksV1, PcScreenV1, PcTargetV1, PcTextV2, PcTextV3, PcUnlockV1, PcVolumeV1, TransportKeepaliveV1, TransportRestartV1, TransportSwapV1, TvAdb, TvAdbRebindV1, TvCleanupAutomaticV1, TvDiscoveryV1, TvFocusCatalogV1, TvFocusClosesBackgroundV1, TvInputsV1, TvKeyAspect, TvKeyBlue, TvKeyChannelList, TvKeyEManual, TvKeyExit, TvKeyFastForward, TvKeyGreen, TvKeyGuide, TvKeyInfo, TvKeyInput, TvKeyPause, TvKeyPlay, TvKeyPreviousChannel, TvKeyRed, TvKeyRewind, TvKeySleep, TvKeyStop, TvKeySubtitle, TvKeyTools, TvKeyV3, TvKeyYellow, TvKindAndroid, TvKindRoku, TvKindSamsung, TvLightSettingsV1, TvLivreNoticeV1, TvLivreSleepNoInstallV1, TvLivreV1, TvLivreV2, TvMaintenanceV1, TvPairV1, TvPermissionLeaseV1, TvPermissionV1, TvPowerOffV1, TvPowerOnV1, TvPresenceV1, TvRemote, TvRtcV1, TvSelectV1, TvSettingsOpenV1, TvTextV1 };
+    public enum AgentHelloV1BodyCapabilitiesItem { AgentDiagnosticsV1, AgentHandoverV1, AgentLogsV1, AgentMaintenanceV1, NetWakeV1, PcAbsV1, PcClickV2, PcClipboardV1, PcControlV1, PcDeviceV1, PcFilesV1, PcKeyV2, PcMediaStateV1, PcMouseV1, PcOpV1, PcPointerZoomV1, PcPowerCancelV1, PcPowerHibernateV1, PcPowerLidV1, PcPowerOutcomeAckV1, PcPowerScheduleV1, PcPowerV2, PcRtcReconcileV1, PcRtcV1, PcScreenBlocksV1, PcScreenV1, PcTargetV1, PcTextV2, PcTextV3, PcUnlockV1, PcVolumeV1, TransportKeepaliveV1, TransportRestartV1, TransportSwapV1, TvAdb, TvAdbRebindV1, TvCleanupAutomaticV1, TvDiscoveryV1, TvFocusCatalogV1, TvFocusClosesBackgroundV1, TvInputsV1, TvKeyAspect, TvKeyBlue, TvKeyChannelList, TvKeyEManual, TvKeyExit, TvKeyFastForward, TvKeyGreen, TvKeyGuide, TvKeyInfo, TvKeyInput, TvKeyPause, TvKeyPlay, TvKeyPreviousChannel, TvKeyRed, TvKeyRewind, TvKeySleep, TvKeyStop, TvKeySubtitle, TvKeyTools, TvKeyV3, TvKeyYellow, TvKindAndroid, TvKindRoku, TvKindSamsung, TvLightSettingsV1, TvLivreNoticeV1, TvLivreSleepNoInstallV1, TvLivreV1, TvLivreV2, TvMaintenanceV1, TvPairV1, TvPermissionLeaseV1, TvPermissionV1, TvPowerOffV1, TvPowerOnV1, TvPresenceV1, TvRemote, TvRtcV1, TvSelectV1, TvSettingsOpenV1, TvTextV1, VacuumV1 };
 
     public enum AgentHelloV1BodyTvKind { Android, Roku, Samsung };
 
@@ -420,6 +420,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return AgentHelloV1BodyCapabilitiesItem.TvSettingsOpenV1;
                 case "tv.text.v1":
                     return AgentHelloV1BodyCapabilitiesItem.TvTextV1;
+                case "vacuum.v1":
+                    return AgentHelloV1BodyCapabilitiesItem.VacuumV1;
             }
             throw new Exception("Cannot unmarshal type AgentHelloV1BodyCapabilitiesItem");
         }
@@ -673,6 +675,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return;
                 case AgentHelloV1BodyCapabilitiesItem.TvTextV1:
                     JsonSerializer.Serialize(writer, "tv.text.v1", options);
+                    return;
+                case AgentHelloV1BodyCapabilitiesItem.VacuumV1:
+                    JsonSerializer.Serialize(writer, "vacuum.v1", options);
                     return;
             }
             throw new Exception("Cannot marshal type AgentHelloV1BodyCapabilitiesItem");

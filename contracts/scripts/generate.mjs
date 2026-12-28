@@ -86,13 +86,14 @@ function inlineRefs(node, defs) {
   return node;
 }
 
-/** Dá nome (title) a todo objeto e enum aninhado, para que os tipos gerados não colidam entre mensagens. */
+/** Dá nome (title) a todo objeto, enum e união aninhados, para que os tipos gerados não colidam entre mensagens. */
 function nameNested(schema, prefix) {
   const visit = (node, name) => {
     if (!node || typeof node !== "object") return;
     const isObject = node.type === "object";
     const isEnum = Array.isArray(node.enum);
-    if ((isObject || isEnum) && !node.title) node.title = name;
+    const isUnion = Array.isArray(node.anyOf);
+    if ((isObject || isEnum || isUnion) && !node.title) node.title = name;
     for (const [prop, child] of Object.entries(node.properties ?? {})) {
       visit(child, name + pascal(prop));
     }
