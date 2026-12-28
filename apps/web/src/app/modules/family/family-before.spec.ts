@@ -6,6 +6,7 @@ import {
   ME,
   ROOM_TV,
   VISIT,
+  button,
   household,
   member,
   open,
@@ -38,8 +39,33 @@ const inList = (userId: string, name: string, more: object = {}) => ({
   ...more,
 });
 
+const inGroup = (userId: string, more: object = {}) => ({
+  userId,
+  isOwner: false,
+  createdAt: '2026-11-01T12:00:00Z',
+  deleted: false,
+  ...more,
+});
+const LEAVE = 'POST shopping/group/leave';
+
 describe('FamilyBefore', () => {
   let server: FakeServer;
+  /** The open list is of Caio, by an old link or by the family, with the answers of `FamilyListTests`. */
+  const enterList = (byOldLink = true) => {
+    server.answers.set('GET shopping/group/people', [
+      inList(VISIT, 'Caio', { isOwner: true }),
+      inList(ME, 'Ana'),
+    ]);
+    server.answers.set('GET shopping/group/members', [
+      inGroup(VISIT, { isOwner: true }),
+      ...(byOldLink ? [inGroup(ME)] : []),
+    ]);
+  };
+  /** What the API answers after leaving: an empty list of the account. */
+  const ownList = () => {
+    server.answers.set('GET shopping/group/people', [inList(ME, 'Ana', { isOwner: true })]);
+    server.answers.set('GET shopping/group/members', [inGroup(ME, { isOwner: true })]);
+  };
   const group = (el: HTMLElement) =>
     [...el.querySelectorAll('section')].find((s) => words(s.querySelector('h2')) === 'De antes');
   const rows = (el: HTMLElement) => [...(group(el)?.querySelectorAll('li') ?? [])].map(words);
@@ -98,6 +124,101 @@ describe('FamilyBefore', () => {
     const { el } = await start();
     expect(rows(el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
   });
+
+  it('leaves out the list received by the family', async () => {
+    // The people are the ones of an old group of two; only the members tell them apart.
+    enterList(false);
+    const { el } = await start();
+    expect(asked('shopping/group/members')).toBe(true);
+    expect(rows(el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
+  });
+
+  it('leaves out the list that the account was taken out of', async () => {
+    enterList();
+    server.answers.set('GET shopping/group/members', [
+      inGroup(VISIT, { isOwner: true }),
+      inGroup(ME, { deleted: true }),
+    ]);
+    const { el } = await start();
+    expect(asked('shopping/group/members')).toBe(true);
+    expect(rows(el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
+  });
+
+  it('offers no way out of the list to who created it', async () => {
+    server.answers.set('GET shopping/group/members', [
+      inGroup(ME, { isOwner: true }),
+      inGroup(DAUGHTER),
+    ]);
+    const { el } = await start();
+    expect(asked('shopping/group/members')).toBe(true);
+    expect(rows(el)).toEqual(['Bia TV da Sala Mesa Lista de compras Remover', 'Caio Mesa Remover']);
+  });
+
+  it('shows the list entered by an old link, and leaves it with two touches', async () => {
+    enterList();
+    const screen = await start();
+    // Who created it also uses something of this account: the two rows do not mix.
+    expect(rows(screen.el)).toEqual([
+      'Bia TV da Sala Mesa Remover',
+      'Caio Mesa Remover',
+      'Caio Lista de compras Sair',
+    ]);
+
+    await tap(screen, 'Sair');
+    expect(words(group(screen.el))).toContain('Sair desta lista? O acesso para agora.');
+    expect(server.writes()).toEqual([]);
+
+    ownList();
+    const read = server.requests.length;
+    await tap(screen, 'Sair');
+    await settle(screen.fixture);
+    expect(server.writes()).toEqual([LEAVE]);
+    expect(server.body(LEAVE)).toEqual({
+      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      deleted: false,
+    });
+    expect(rows(screen.el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
+    expect(server.requests.slice(read).map(({ path }) => path)).toContain('shopping/group/people');
+  });
+
+  it('leaves the list once when touched twice', async () => {
+    enterList();
+    const screen = await start();
+    await tap(screen, 'Sair');
+    ownList();
+    const leave = button(screen.el, 'Sair');
+    leave.click();
+    leave.click();
+    await settle(screen.fixture);
+    expect(server.writes()).toEqual([LEAVE]);
+  });
+
+  it.each([
+    [500, 'Não deu certo. Tente de novo.'],
+    [0, 'Sem sinal. Tente de novo quando voltar.'],
+  ])(
+    'keeps the list after %s, says so, and tries the same operation again',
+    async (status, text) => {
+      enterList();
+      server.answers.set(LEAVE, status);
+      const screen = await start();
+      await tap(screen, 'Sair');
+      await tap(screen, 'Sair');
+      await settle(screen.fixture);
+      expect(rows(screen.el)[2]).toMatch(/^Caio Lista de compras/);
+      expect(words(group(screen.el)!.querySelector('[role="alert"]'))).toBe(text);
+
+      const first = server.body(LEAVE);
+      server.answers.delete(LEAVE);
+      ownList();
+      await tap(screen, 'Sair');
+      await settle(screen.fixture);
+      // The answer may have been lost after the server left the list: the same operation is not refused there.
+      expect(server.writes()).toEqual([LEAVE, LEAVE]);
+      expect(server.body(LEAVE)).toEqual(first);
+      expect(rows(screen.el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
+    },
+  );
 
   it('has a name for who the old routes do not name', async () => {
     server.answers.set(`GET ${TV_PEOPLE}`, { userIds: [VISIT], members: [] });

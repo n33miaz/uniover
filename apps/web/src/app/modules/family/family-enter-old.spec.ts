@@ -352,7 +352,11 @@ describe('the links of today, in the page of the family', () => {
   });
 
   it.each([
-    ['shopping-member-in-another-group', 'Você já tem uma lista com itens ou compras', false],
+    [
+      'shopping-member-in-another-group',
+      'Você já tem uma lista com itens ou compras registradas. Tire todos os itens da lista ou saia dela em Família e abra o link de novo.',
+      false,
+    ],
     ['shopping-group-changed', 'A situação mudou.', true],
   ])('says what to do in the list after %s', async (kind, text, kept) => {
     answer = refusal(409, kind);
