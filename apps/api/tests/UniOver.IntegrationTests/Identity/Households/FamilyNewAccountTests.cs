@@ -147,6 +147,27 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnInviteWhoseAccessHasEnded_IsInvalid_AlsoWhileItsLinkHasNotExpired()
+    {
+        await using var kit = await HouseholdKit.StartAsync(postgres);
+        var (ana, bia) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"));
+        await kit.CreateAsync(ana);
+        var (id, token) = await kit.InviteAsync(ana);
+        await using var db = kit.App.Db();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE identity.household_invites SET until = {kit.App.Time.GetUtcNow()} WHERE id = {id}", Ct);
+        var email = $"{Guid.NewGuid():N}@uniover.test";
+
+        (await kit.StatusAsync("POST", "/invites/preview", bia, new { token })).Should().Be(410);
+        (await kit.AcceptAsync(bia, token)).Should().Be(410);
+        (await NewAsync(kit, token, email)).Status.Should().Be(410);
+
+        (await db.Users.AnyAsync(u => u.Email == email, Ct)).Should().BeFalse();
+        (await db.HouseholdInvites.Where(i => i.Id == id).Select(i => i.UsedAt).SingleAsync(Ct)).Should().BeNull();
+        (await db.HouseholdMembers.AnyAsync(m => m.UserId != ana.UserId, Ct)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ALinkThatExpiresWhileTheHouseholdIsLocked_CreatesNoAccount()
     {
         await using var kit = await HouseholdKit.StartAsync(postgres);

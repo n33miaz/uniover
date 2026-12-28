@@ -280,9 +280,9 @@ internal sealed class HouseholdService(
 
         var now = time.GetUtcNow();
         var found = await (
-            from i in db.HouseholdInvites.AsNoTracking()
+            from i in Open(db.HouseholdInvites.AsNoTracking(), now)
             join h in db.Households on i.HouseholdId equals h.Id
-            where i.TokenHash == hash && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now && h.DeletedAt == null
+            where i.TokenHash == hash && h.DeletedAt == null
             select new { Invite = i, Household = h }).SingleOrDefaultAsync(ct);
         if (found is null)
         {
@@ -346,8 +346,8 @@ internal sealed class HouseholdService(
         }
 
         // The conditional update decides, not the read above: of two people with the same link, one finds no row.
-        var claimed = await db.HouseholdInvites
-            .Where(i => i.Id == invite.Id && i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
+        var claimed = await Open(db.HouseholdInvites, now)
+            .Where(i => i.Id == invite.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.UsedAt, now).SetProperty(i => i.UsedBy, userId), ct);
         if (claimed != 1)
         {
