@@ -150,6 +150,19 @@ export const routes: Routes = [
         data: { title: $localize`:@@module.pc.title:PC` },
         loadChildren: () => import('./modules/pc/pc.routes').then((m) => m.PC_ROUTES),
       },
+      {
+        // Every account has its own family and may be in others. No screen leads here yet.
+        path: 'familia',
+        data: {
+          title: $localize`:@@family.title:Família`,
+          settings: true,
+          back: {
+            link: '/ajustes',
+            label: $localize`:@@settings.back-label:Voltar às Configurações`,
+          },
+        },
+        loadChildren: () => import('./modules/family/family.routes').then((m) => m.FAMILY_ROUTES),
+      },
       // Endereços antigos continuam úteis, mas a tela deixou de existir: toda conta tem a própria Início.
       { path: 'sem-acesso', pathMatch: 'full', redirectTo: '/' },
       {

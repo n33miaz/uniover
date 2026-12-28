@@ -1,0 +1,185 @@
+@switch (state()) {
+  @case ('loading') {
+    <app-loading-frame
+      label="Abrindo…"
+      i18n-label="@@family.loading"
+      [reload]="false"
+      (retried)="load()"
+    >
+      <span appSkeleton class="bone"></span>
+      <span appSkeleton class="bone"></span>
+      <span appSkeleton class="bone"></span>
+    </app-loading-frame>
+  }
+  @case ('failed') {
+    <p class="ui-notice bad" role="alert" i18n="@@family.load-failed">
+      Não deu para abrir a família.
+    </p>
+    <button type="button" class="ui-btn block" (click)="load()" i18n="@@family.retry">
+      Tentar de Novo
+    </button>
+  }
+  @case ('gone') {
+    <p class="ui-notice warn" role="alert" i18n="@@family.person-gone">
+      Esta pessoa não está mais na família.
+    </p>
+    <button type="button" class="ui-btn block" (click)="back()" i18n="@@family.back">
+      Voltar à Família
+    </button>
+  }
+  @default {
+    @if (link(); as link) {
+      <section class="link ui-rise">
+        <app-qr-code
+          [value]="link"
+          label="QR do convite para a família"
+          i18n-label="@@family.qr-label"
+        />
+        <p class="hint" role="status" i18n="@@family.link-once">
+          Serve para uma pessoa e vale 48 horas.
+        </p>
+        <div class="sheet-buttons">
+          <button type="button" class="ui-btn" (click)="back()" i18n="@@family.done">Pronto</button>
+          <button type="button" class="ui-btn primary" (click)="send(link)">
+            @if (canSend) {
+              <ng-container i18n="@@family.send">Enviar</ng-container>
+            } @else if (copied()) {
+              <ng-container i18n="@@family.copied">Copiado</ng-container>
+            } @else {
+              <ng-container i18n="@@family.copy">Copiar Link</ng-container>
+            }
+          </button>
+        </div>
+      </section>
+    } @else {
+      @if (member(); as member) {
+        <header class="who">
+          <h2>{{ member.displayName }}</h2>
+          @if (member.paused) {
+            <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
+          }
+        </header>
+      }
+
+      @if (mode !== 'family') {
+        <section>
+          <h2 id="family-who" class="ui-section-label" i18n="@@family.who">Quem</h2>
+          <div
+            class="kinds"
+            role="radiogroup"
+            aria-labelledby="family-who"
+            [appSlideSwitch]="kind() === 'guest' ? 1 : 0"
+            [slideCount]="2"
+            (slidePicked)="pick($event === 1 ? 'guest' : 'family')"
+          >
+            <label>
+              <input
+                type="radio"
+                name="family-kind"
+                value="family"
+                [checked]="kind() === 'family'"
+                (change)="pick('family')"
+              />
+              <span i18n="@@family.kind.family">Família</span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="family-kind"
+                value="guest"
+                [checked]="kind() === 'guest'"
+                (change)="pick('guest')"
+              />
+              <span i18n="@@family.kind.guest">Convidado</span>
+            </label>
+          </div>
+        </section>
+      }
+
+      <section>
+        <h2 class="ui-section-label" i18n="@@family.what">O quê</h2>
+        @if (offers().length > 0) {
+          <app-family-things [offers]="offers()" [kind]="kind()" [(shares)]="shares" />
+        } @else {
+          <p class="hint" i18n="@@family.nothing-to-give">
+            Você ainda não tem nada para compartilhar.
+          </p>
+        }
+        @if (differs()) {
+          <div class="only ui-rise">
+            <span class="hint" role="status" i18n="@@family.only">Só para esta pessoa</span>
+            <button
+              type="button"
+              class="ui-btn"
+              (click)="sameAsFamily()"
+              i18n="@@family.same-as-family"
+            >
+              Voltar ao da Família
+            </button>
+          </div>
+        }
+      </section>
+
+      @if (mode !== 'family') {
+        <section>
+          <h2 id="family-until" class="ui-section-label" i18n="@@family.until-when">Até quando</h2>
+          <app-family-length [(length)]="length" />
+          @if (until(); as until) {
+            <p class="hint">{{ until }}</p>
+          }
+        </section>
+      }
+
+      @if (error(); as error) {
+        <p class="ui-notice bad" role="alert">{{ error }}</p>
+      }
+
+      <button
+        type="button"
+        class="ui-btn primary block"
+        [disabled]="!canSave()"
+        [attr.aria-busy]="busy()"
+        (click)="save()"
+      >
+        @if (mode === 'invite') {
+          <ng-container i18n="@@family.create-link">Criar Link</ng-container>
+        } @else {
+          <ng-container i18n="@@family.save">Salvar</ng-container>
+        }
+      </button>
+
+      @if (member(); as member) {
+        @if (removing()) {
+          <app-family-ask
+            question="Remover esta pessoa? O acesso para agora."
+            i18n-question="@@family.remove-question"
+            action="Remover"
+            i18n-action="@@family.remove"
+            [busy]="busy()"
+            (answered)="remove($event)"
+          />
+        } @else {
+          <div class="sheet-buttons">
+            <button type="button" class="ui-btn" [disabled]="busy()" (click)="pause()">
+              @if (member.paused) {
+                <ng-container i18n="@@family.resume">Retomar</ng-container>
+              } @else {
+                <ng-container i18n="@@family.pause">Pausar</ng-container>
+              }
+            </button>
+            <button
+              type="button"
+              class="ui-btn"
+              [disabled]="busy()"
+              (click)="removing.set(true)"
+              i18n="@@family.remove"
+            >
+              Remover
+            </button>
+          </div>
+        }
+      }
+    }
+  }
+}
+<app-family-confirm />
