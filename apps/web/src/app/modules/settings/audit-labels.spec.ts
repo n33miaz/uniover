@@ -143,6 +143,7 @@ describe('action labels', () => {
       'vacuum.robot.add',
       'vacuum.robot.rename',
       'vacuum.robot.remove',
+      'vacuum.robot.command',
     ]);
   });
 

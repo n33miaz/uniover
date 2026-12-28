@@ -275,6 +275,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.vacuum-robot-rename:Nome do robô aspirador alterado`;
     case 'vacuum.robot.remove':
       return $localize`:@@settings.audit.action.vacuum-robot-remove:Robô aspirador removido`;
+    case 'vacuum.robot.command':
+      return $localize`:@@settings.audit.action.vacuum-robot-command:Comando ao robô aspirador`;
     default:
       return pcActionLabel(code);
   }

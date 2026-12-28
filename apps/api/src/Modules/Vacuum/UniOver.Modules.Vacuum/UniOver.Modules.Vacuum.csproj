@@ -12,7 +12,10 @@
   <ItemGroup>
     <ProjectReference Include="..\UniOver.Modules.Vacuum.Contracts\UniOver.Modules.Vacuum.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\UniOver.Modules.Identity.Contracts\UniOver.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Devices\UniOver.Modules.Devices.Contracts\UniOver.Modules.Devices.Contracts.csproj" />
     <ProjectReference Include="..\..\..\UniOver.SharedKernel\UniOver.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\UniOver.BuildingBlocks.AgentProtocol\UniOver.BuildingBlocks.AgentProtocol.csproj" />
+    <ProjectReference Include="..\..\..\UniOver.BuildingBlocks.Messaging\UniOver.BuildingBlocks.Messaging.csproj" />
     <ProjectReference Include="..\..\..\UniOver.BuildingBlocks.Persistence\UniOver.BuildingBlocks.Persistence.csproj" />
     <ProjectReference Include="..\..\..\UniOver.BuildingBlocks.Web\UniOver.BuildingBlocks.Web.csproj" />
   </ItemGroup>

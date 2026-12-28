@@ -4,7 +4,7 @@ using UniOver.Modules.Vacuum.Domain;
 
 namespace UniOver.Modules.Vacuum.Persistence;
 
-/// <summary>The schema <c>vacuum</c>: the robots of each account and the trail of them. No state of a robot is stored.</summary>
+/// <summary>The schema <c>vacuum</c>: the robots of each account, the PCs that keep their keys and the trail. No state of a robot is stored.</summary>
 public sealed class VacuumDbContext(DbContextOptions<VacuumDbContext> options) : ModuleDbContext(options)
 {
     public const string SchemaName = "vacuum";
@@ -12,6 +12,7 @@ public sealed class VacuumDbContext(DbContextOptions<VacuumDbContext> options) :
     protected override string Schema => SchemaName;
 
     internal DbSet<VacuumRobot> Robots => Set<VacuumRobot>();
+    internal DbSet<VacuumCarrier> Carriers => Set<VacuumCarrier>();
     internal DbSet<VacuumRobotAuditEntry> RobotAudit => Set<VacuumRobotAuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -29,14 +30,28 @@ public sealed class VacuumDbContext(DbContextOptions<VacuumDbContext> options) :
             e.HasIndex(x => new { x.OwnerId, x.Hash }).IsUnique();
         });
 
+        modelBuilder.Entity<VacuumCarrier>(e =>
+        {
+            e.ToTable("carriers");
+            e.HasKey(x => new { x.RobotId, x.AgentSlug });
+            e.Property(x => x.AgentSlug).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.HasIndex(x => x.AgentSlug);
+            e.HasOne<VacuumRobot>().WithMany().HasForeignKey(x => x.RobotId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<VacuumRobotAuditEntry>(e =>
         {
             e.ToTable("robot_audit");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Event).HasMaxLength(24);
+            e.Property(x => x.Control).HasMaxLength(32);
+            e.Property(x => x.Outcome).HasMaxLength(24);
             e.HasIndex(x => new { x.OccurredAt, x.Id });
         });
+
+        modelBuilder.AddIdempotency();
     }
 }
 

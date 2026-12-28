@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Vacuum.Audit;
@@ -8,10 +9,19 @@ using UniOver.SharedKernel;
 namespace UniOver.Modules.Vacuum.Features;
 
 /// <summary>The robots of an account. The account always comes from the session, and a robot is only looked for among its own.</summary>
-internal sealed class VacuumRobots(VacuumDbContext db, TimeProvider time)
+internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, TimeProvider time)
 {
     public Task<List<VacuumRobot>> ListAsync(Guid ownerId, CancellationToken cancellationToken) =>
         db.Robots.AsNoTracking().Where(r => r.OwnerId == ownerId).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The robot that this account may read and command, or null: the only place that decides it. Today it is the holder.
+    /// </summary>
+    public Task<VacuumRobot?> UsableAsync(Guid userId, Guid id, CancellationToken cancellationToken) => OwnedAsync(userId, id, cancellationToken);
+
+    /// <summary>The robot that this account holds, or null.</summary>
+    public Task<VacuumRobot?> OwnedAsync(Guid ownerId, Guid id, CancellationToken cancellationToken) =>
+        db.Robots.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id && r.OwnerId == ownerId, cancellationToken);
 
     /// <summary>The robot with this hash: the one the account already has, as it is, or a new one.</summary>
     /// <returns>Null when the robot is new and the account has <see cref="VacuumRobot.MaxPerAccount"/> already.</returns>
@@ -51,16 +61,47 @@ internal sealed class VacuumRobots(VacuumDbContext db, TimeProvider time)
             }
         }, cancellationToken);
 
+    /// <summary>The PCs leave with the robot. The list that each one receives no longer has it, at once or at its next <c>hello</c>.</summary>
     /// <returns>False when the account has no such robot.</returns>
-    public Task<bool> RemoveAsync(Guid ownerId, Guid id, CancellationToken cancellationToken) =>
-        ChangeAsync(ownerId, id, robot =>
+    public async Task<bool> RemoveAsync(Guid ownerId, Guid id, CancellationToken cancellationToken)
+    {
+        var pcs = await PcsOfAsync(r => r.Id == id && r.OwnerId == ownerId, cancellationToken);
+        var removed = await ChangeAsync(ownerId, id, robot =>
         {
             db.Robots.Remove(robot);
             Record(VacuumAuditActions.RobotRemove, robot);
         }, cancellationToken);
+        pcs.ForEach(keeper.Queue);
+        return removed;
+    }
 
-    public Task ForgetAccountAsync(Guid ownerId, CancellationToken cancellationToken) =>
-        db.Robots.Where(r => r.OwnerId == ownerId).ExecuteDeleteAsync(cancellationToken);
+    public async Task ForgetAccountAsync(Guid ownerId, CancellationToken cancellationToken)
+    {
+        var pcs = await PcsOfAsync(r => r.OwnerId == ownerId, cancellationToken);
+        await db.Robots.Where(r => r.OwnerId == ownerId).ExecuteDeleteAsync(cancellationToken);
+        pcs.ForEach(keeper.Queue);
+    }
+
+    public Task RecordCommandAsync(Guid userId, Guid robotId, string control, string outcome)
+    {
+        db.RobotAudit.Add(new VacuumRobotAuditEntry
+        {
+            Id = IdGenerator.NewId(),
+            Event = VacuumAuditActions.RobotCommand,
+            ActorUserId = userId,
+            RobotId = robotId,
+            Control = control,
+            Outcome = outcome,
+            OccurredAt = time.GetUtcNow(),
+        });
+        return db.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private Task<List<string>> PcsOfAsync(Expression<Func<VacuumRobot, bool>> robots, CancellationToken cancellationToken) =>
+        db.Robots.Where(robots)
+            .Join(db.Carriers, r => r.Id, c => c.RobotId, (_, c) => c.AgentSlug)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
     private async Task<bool> ChangeAsync(Guid ownerId, Guid id, Action<VacuumRobot> change, CancellationToken cancellationToken)
     {

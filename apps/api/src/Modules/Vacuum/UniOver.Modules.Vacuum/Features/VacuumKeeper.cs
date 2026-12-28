@@ -1,0 +1,122 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using UniOver.BuildingBlocks.AgentProtocol.Generated;
+using UniOver.BuildingBlocks.Messaging;
+using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Contracts.Pairing;
+using UniOver.Modules.Vacuum.Domain;
+using UniOver.Modules.Vacuum.Persistence;
+
+namespace UniOver.Modules.Vacuum.Features;
+
+/// <summary>
+/// Tells each PC every robot it may keep, at its <c>hello</c> and after each change, and forgets the ones it confirmed that it erased. The
+/// list is always whole, so one that was lost is made good by the next. With the module off nothing is sent.
+/// </summary>
+internal sealed partial class VacuumKeeper(
+    IServiceScopeFactory scopes, IOptions<VacuumModuleOptions> options, ILogger<VacuumKeeper> logger) : IAgentPresenceListener
+{
+    private readonly object _gate = new();
+
+    /// <summary>The PCs with a list on its way; true when another has to follow it.</summary>
+    private readonly Dictionary<string, bool> _sending = new(StringComparer.Ordinal);
+
+    /// <summary>Called inside the connection of the agent: only puts in the queue.</summary>
+    public void OnPresenceChanged(AgentPresenceInfo info)
+    {
+        if (VacuumPcs.Speaks(info))
+        {
+            Queue(info.AgentId);
+        }
+    }
+
+    public void Queue(string slug)
+    {
+        if (!options.Value.Enabled)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (!_sending.TryAdd(slug, false))
+            {
+                _sending[slug] = true;
+                return;
+            }
+        }
+
+        _ = Task.Run(() => SendAsync(slug));
+    }
+
+    private async Task SendAsync(string slug)
+    {
+        while (true)
+        {
+            try
+            {
+                await SendOnceAsync(slug);
+            }
+#pragma warning disable CA1031 // Nobody waits for this task: the next hello sends the list again.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogNotSent(slug, ex.GetType().Name);
+            }
+
+            lock (_gate)
+            {
+                if (!_sending[slug])
+                {
+                    _sending.Remove(slug);
+                    return;
+                }
+
+                _sending[slug] = false;
+            }
+        }
+    }
+
+    private async Task SendOnceAsync(string slug)
+    {
+        // Resolved here and not in the constructor: the gateway depends on the connections, which receive this listener.
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VacuumDbContext>();
+        var pcs = scope.ServiceProvider.GetRequiredService<VacuumPcs>();
+        if (!pcs.IsConnected(slug))
+        {
+            // It hears at its next hello.
+            return;
+        }
+
+        var carriers = await db.Carriers.AsNoTracking().Where(c => c.AgentSlug == slug).ToListAsync();
+        var gone = carriers.Where(c => c.State == VacuumCarrierStates.Removing).Select(c => c.RobotId).ToList();
+        var answer = await pcs.AskAsync(
+            slug, AgentMessageTypes.VacuumKeepV1, new { robotIds = carriers.Select(c => c.RobotId).Except(gone) }, reply: null, CancellationToken.None);
+        if (answer.Refusal is { } refusal)
+        {
+            LogNotSent(slug, refusal);
+        }
+        else if (gone.Count > 0)
+        {
+            await db.Carriers
+                .Where(c => c.AgentSlug == slug && c.State == VacuumCarrierStates.Removing && gone.Contains(c.RobotId))
+                .ExecuteDeleteAsync();
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The list of robot vacuums did not reach the agent {AgentId} ({Reason}); it goes again at its next hello.")]
+    private partial void LogNotSent(string agentId, string reason);
+}
+
+/// <summary>A PC that was removed, or replaced by another pairing, erases its keys by itself (ADR 0059): here only the rows leave.</summary>
+internal sealed class VacuumAgentRevokedHandler(VacuumDbContext db) : IIntegrationEventHandler<AgentRevoked>
+{
+    public Task HandleAsync(AgentRevoked integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        return db.Carriers.Where(c => c.AgentSlug == integrationEvent.Slug).ExecuteDeleteAsync(cancellationToken);
+    }
+}
