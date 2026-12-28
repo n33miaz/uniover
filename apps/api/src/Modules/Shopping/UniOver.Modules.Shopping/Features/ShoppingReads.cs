@@ -19,6 +19,7 @@ internal static class ShoppingReads
     public static void MapShoppingReads(this IEndpointRouteBuilder group)
     {
         group.MapGet("/group", GroupAsync).Read().Produces<GroupResponse>();
+        group.MapGet("/group/lists", ListsAsync).Read().Produces<IReadOnlyList<ListChoiceResponse>>();
         group.MapGet("/group/members", MembersAsync).Read().Produces<IReadOnlyList<MemberResponse>>();
         group.MapGet("/group/people", PeopleAsync).Read().Produces<IReadOnlyList<PersonResponse>>();
         group.MapGet("/changes", ChangesAsync).Read().Produces<ChangesResponse>().ProducesProblem(StatusCodes.Status400BadRequest);
@@ -40,6 +41,41 @@ internal static class ShoppingReads
         }
 
         return await groups.GetForUserAsync(userId, cancellationToken) is { } open ? TypedResults.Ok(open.ToResponse()) : ShoppingProblems.NotFound();
+    }
+
+    /// <summary>The lists to choose from, the open one first. Empty when there is only one.</summary>
+    private static async Task<IResult> ListsAsync(
+        ICurrentUser current, ShoppingGroupService groups, IAccountDirectory accounts, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return ShoppingProblems.Unauthenticated();
+        }
+
+        var access = await groups.AccessAsync(userId, cancellationToken);
+        IReadOnlyList<ListChoiceResponse> none = [];
+        if (access.Received.Count == 0)
+        {
+            return TypedResults.Ok(none);
+        }
+
+        var lists = await groups.Reached(access).Select(x => x.UserId).ToListAsync(cancellationToken);
+        if (access.Own && !lists.Contains(userId))
+        {
+            lists.Add(userId);
+        }
+
+        if (lists.Count < 2)
+        {
+            return TypedResults.Ok(none);
+        }
+
+        var names = (await accounts.NamesAsync(lists, cancellationToken)).ToDictionary(x => x.UserId, x => x.DisplayName);
+        return TypedResults.Ok((IReadOnlyList<ListChoiceResponse>)lists
+            .Select((id, at) => id == userId
+                ? new ListChoiceResponse(null, string.Empty, at == 0)
+                : new ListChoiceResponse(id, names.GetValueOrDefault(id, string.Empty), at == 0))
+            .ToList());
     }
 
     private static async Task<IResult> MembersAsync(
@@ -67,17 +103,37 @@ internal static class ShoppingReads
     /// <summary>
     /// As pessoas do grupo, pelo nome, para a tela de pessoas. O administrador, no grupo que criou, recebe também quem pode
     /// ser incluído (contas com a permissão do módulo que não estão neste grupo); os demais só veem quem já participa. Who received the
-    /// list sees who holds it and themselves.
+    /// list sees who holds it and themselves. With <paramref name="own"/> the people are the ones of the person's own list, whichever is open.
     /// </summary>
     private static async Task<IResult> PeopleAsync(
-        HttpContext http, ICurrentUser current, ShoppingGroupService groups, ShoppingDbContext db, IAccountDirectory accounts, CancellationToken cancellationToken)
+        HttpContext http,
+        ICurrentUser current,
+        ShoppingGroupService groups,
+        ShoppingDbContext db,
+        IAccountDirectory accounts,
+        bool? own,
+        CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
         {
             return ShoppingProblems.Unauthenticated();
         }
 
-        var opened = groups.Reached(await groups.AccessAsync(userId, cancellationToken)).Select(x => x.GroupId).Take(1);
+        IQueryable<Guid> opened;
+        if (own == true)
+        {
+            if (await groups.OwnAsync(userId, cancellationToken) is not { GroupId: var mine })
+            {
+                return ShoppingProblems.NotFound();
+            }
+
+            opened = db.Members.Where(x => x.UserId == userId && x.GroupId == mine).Select(x => x.GroupId);
+        }
+        else
+        {
+            opened = groups.Reached(await groups.AccessAsync(userId, cancellationToken)).Select(x => x.GroupId).Take(1);
+        }
+
         var members = await db.Members.AsNoTracking()
             .Where(x => x.DeletedAt == null && opened.Contains(x.GroupId))
             .OrderBy(x => x.CreatedAt)
@@ -86,12 +142,12 @@ internal static class ShoppingReads
         if (members.Count == 0)
         {
             // Primeiro acesso: o grupo nasce agora, só com a pessoa.
-            if (await groups.OwnAsync(userId, cancellationToken) is not { } own)
+            if (await groups.OwnAsync(userId, cancellationToken) is not { } created)
             {
                 return ShoppingProblems.NotFound();
             }
 
-            members.Add(own);
+            members.Add(created);
         }
         else if (!members.Exists(x => x.UserId == userId))
         {

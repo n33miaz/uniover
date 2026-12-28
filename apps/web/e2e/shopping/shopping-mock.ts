@@ -296,6 +296,7 @@ export async function mockShoppingApi(
     if (method === 'GET' && path === '/group') {
       return json(route, 200, { ...mock.group, ownerUserId: OWNER_ID });
     }
+    if (method === 'GET' && path === '/group/lists') return json(route, 200, []);
     if (method === 'GET' && path === '/advice') return json(route, 200, mock.advice);
     if (method === 'POST' && path === '/group/invites/accept') {
       const { token } = request.postDataJSON() as { token: string };

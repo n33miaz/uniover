@@ -476,7 +476,7 @@ public sealed class FamilyListTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task PurchasesAreImported_OnlyIntoAListOfOnesOwn()
+    public async Task PurchasesAreImported_IntoTheOwnListAlsoWhileAReceivedOneIsOpen()
     {
         await using var kit = await FamilyKit.StartAsync(postgres);
         var (ana, _) = await kit.WithListAsync("Arroz");
@@ -494,9 +494,34 @@ public sealed class FamilyListTests(PostgresFixture postgres)
             return (int)response.StatusCode;
         }
 
-        (await ImportAsync("/import/economize/file")).Should().Be(409);
-        (await kit.OpenAsync(owner, null)).Status.Should().Be(200);
         (await ImportAsync("/import/economize/file")).Should().Be(200);
+    }
+
+    [Fact]
+    public async Task TheOwnList_StaysReachableWhileAReceivedOneIsOpen()
+    {
+        await using var kit = await FamilyKit.StartAsync(postgres);
+        var (ana, hers) = await kit.WithListAsync("Arroz");
+        var (bia, own) = await kit.WithListAsync("Feijão");
+        var old = await kit.PersonAsync();
+        await kit.JoinOldWayAsync(own, old);
+        (await kit.OkAsync(HttpMethod.Get, "/group/lists", bia)).GetArrayLength().Should().Be(0, "there is nothing to choose");
+        await kit.GiveAsync(ana, stay: null, bia);
+
+        async Task<IEnumerable<(Guid?, bool)>> ListsAsync() =>
+            (await kit.OkAsync(HttpMethod.Get, "/group/lists", bia)).EnumerateArray()
+                .Select(x => (x.GetProperty("holderId").ValueKind == JsonValueKind.Null ? (Guid?)null : x.GetProperty("holderId").GetGuid(),
+                    x.GetProperty("open").GetBoolean()));
+
+        (await ListsAsync()).Should().Equal((ana.UserId, true), (null, false));
+        var people = (await kit.OkAsync(HttpMethod.Get, "/group/people?own=true", bia)).EnumerateArray().Select(p => p.GetProperty("userId").GetGuid());
+        people.Should().Equal(bia.UserId, old.UserId);
+        (await kit.TryAsync(HttpMethod.Put, $"/group/members/{old.UserId}", bia, new { operationId = Guid.NewGuid(), deleted = true })).Status.Should().Be(200);
+        (await kit.OkAsync(HttpMethod.Get, "/group/people?own=true", bia)).GetArrayLength().Should().Be(1);
+        (await kit.GroupAsync(bia)).Should().Be(hers);
+
+        (await kit.OpenAsync(bia, null)).Status.Should().Be(200);
+        (await ListsAsync()).Should().Equal((null, true), (ana.UserId, false));
     }
 
     private static async Task WaitForAWaiterAsync(FamilyKit kit)

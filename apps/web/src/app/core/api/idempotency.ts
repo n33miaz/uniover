@@ -35,6 +35,7 @@ const ROUTES: readonly { readonly method: string; readonly path: RegExp }[] = [
   },
   { method: 'PUT', path: new RegExp(`^shopping/group/members/${ID}$`) },
   { method: 'POST', path: /^shopping\/group\/leave$/ },
+  { method: 'PUT', path: /^shopping\/group\/open$/ },
   { method: 'POST', path: new RegExp(`^shopping/group/invites/${ID}/revoke$`) },
   { method: 'POST', path: /^training\/catalog\/imports\/wger$/ },
 ];

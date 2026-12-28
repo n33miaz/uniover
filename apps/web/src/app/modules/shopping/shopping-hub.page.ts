@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
 import { ShoppingActions } from './shopping-actions';
+import { ShoppingListSwitch } from './shopping-list-switch';
 import { ShoppingOpening } from './shopping-opening';
 import { ShoppingSession } from './shopping-session';
 import { closedPurchases, neededCount, pickedTotal } from './shopping-model';
@@ -26,7 +27,7 @@ const ICONS = {
  */
 @Component({
   selector: 'app-shopping-hub-page',
-  imports: [RouterLink, NgTemplateOutlet, ShoppingOpening],
+  imports: [RouterLink, NgTemplateOutlet, ShoppingListSwitch, ShoppingOpening],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./shopping-screen.css', './shopping-hub.page.css'],
   template: `
@@ -39,6 +40,7 @@ const ICONS = {
           </div>
         }
       } @else {
+        <app-shopping-list-switch />
         <nav class="paths ui-rise" aria-label="Compras" i18n-aria-label="@@shopping.hub.label">
           <a class="path ui-card ui-press" routerLink="lista">
             <span class="ui-tile lg" aria-hidden="true"

@@ -138,7 +138,6 @@ internal sealed class ShoppingWriter(ShoppingDbContext db, ShoppingGroupService 
 
         async Task<OpenList?> TargetAsync(OpenList? now) =>
             madeFor is not { } named || named == now?.GroupId ? now
-            : aboutPeople ? null
             : await groups.FindOwnAsync(userId, named, cancellationToken);
     }
 }

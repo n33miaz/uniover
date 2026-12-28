@@ -555,6 +555,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
     private static readonly (string Method, string Pattern, string Permission)[] ShoppingPermissions =
     [
         ("GET", "/api/v1/shopping/group", AccessPermissions.ShoppingModule),
+        ("GET", "/api/v1/shopping/group/lists", AccessPermissions.ShoppingModule),
         ("GET", "/api/v1/shopping/group/members", AccessPermissions.ShoppingModule),
         ("GET", "/api/v1/shopping/group/people", AccessPermissions.ShoppingModule),
         ("POST", "/api/v1/shopping/group/leave", AccessPermissions.ShoppingModule),

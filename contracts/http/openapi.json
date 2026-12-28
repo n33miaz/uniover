@@ -5173,6 +5173,29 @@
         ],
         "type": "object"
       },
+      "ListChoiceResponse": {
+        "properties": {
+          "holderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "holderId",
+          "name",
+          "open"
+        ],
+        "type": "object"
+      },
       "ListItemRequest": {
         "properties": {
           "deleted": {
@@ -26131,6 +26154,48 @@
         ]
       }
     },
+    "/api/v1/shopping/group/lists": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ListChoiceResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "tags": [
+          "ShoppingReads"
+        ]
+      }
+    },
     "/api/v1/shopping/group/members": {
       "get": {
         "responses": {
@@ -26416,6 +26481,15 @@
     },
     "/api/v1/shopping/group/people": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "own",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

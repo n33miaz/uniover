@@ -23,6 +23,7 @@ describe('requiresIdempotencyKey', () => {
     ['POST', '/api/v1/training/catalog/imports/wger'],
     ['PUT', '/api/v1/shopping/group/members/abc'],
     ['POST', '/api/v1/shopping/group/leave'],
+    ['PUT', '/api/v1/shopping/group/open'],
     ['POST', '/api/v1/shopping/group/invites/abc/revoke'],
   ])('%s %s asks for a key', (method, url) => {
     expect(requiresIdempotencyKey(method, url)).toBe(true);

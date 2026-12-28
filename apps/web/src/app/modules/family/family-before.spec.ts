@@ -52,10 +52,10 @@ describe('FamilyBefore', () => {
   let server: FakeServer;
   /** The open list is of Caio, by an old link or by the family, with the answers of `FamilyListTests`. */
   const enterList = (byOldLink = true) => {
-    server.answers.set('GET shopping/group/people', [
-      inList(VISIT, 'Caio', { isOwner: true }),
-      inList(ME, 'Ana'),
-    ]);
+    const people = [inList(VISIT, 'Caio', { isOwner: true }), inList(ME, 'Ana')];
+    server.answers.set('GET shopping/group/people', people);
+    // Entered by an old link, that list is the own one too; the family leaves the own one as it was.
+    if (byOldLink) server.answers.set('GET shopping/group/people?own=true', people);
     server.answers.set('GET shopping/group/members', [
       inGroup(VISIT, { isOwner: true }),
       ...(byOldLink ? [inGroup(ME)] : []),
@@ -63,7 +63,9 @@ describe('FamilyBefore', () => {
   };
   /** What the API answers after leaving: an empty list of the account. */
   const ownList = () => {
-    server.answers.set('GET shopping/group/people', [inList(ME, 'Ana', { isOwner: true })]);
+    const people = [inList(ME, 'Ana', { isOwner: true })];
+    server.answers.set('GET shopping/group/people', people);
+    server.answers.set('GET shopping/group/people?own=true', people);
     server.answers.set('GET shopping/group/members', [inGroup(ME, { isOwner: true })]);
   };
   const group = (el: HTMLElement) =>
@@ -90,7 +92,7 @@ describe('FamilyBefore', () => {
     server.answers.set(`GET ${PC_PEOPLE}`, {
       items: [pcPerson(DAUGHTER, 'Bia'), pcPerson(VISIT, 'Caio')],
     });
-    server.answers.set('GET shopping/group/people', [
+    server.answers.set('GET shopping/group/people?own=true', [
       inList(ME, 'Ana', { isOwner: true }),
       inList(DAUGHTER, 'Bia'),
       inList(BED_TV, 'Duda', { isMember: false }),
@@ -116,7 +118,7 @@ describe('FamilyBefore', () => {
   });
 
   it('leaves out the list of somebody else', async () => {
-    server.answers.set('GET shopping/group/people', [
+    server.answers.set('GET shopping/group/people?own=true', [
       inList(VISIT, 'Caio', { isOwner: true }),
       inList(ME, 'Ana'),
       inList(DAUGHTER, 'Bia'),
@@ -130,7 +132,8 @@ describe('FamilyBefore', () => {
     enterList(false);
     const { el } = await start();
     expect(asked('shopping/group/members')).toBe(true);
-    expect(rows(el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
+    // No way out of the received list, and the people of the own one stay listed.
+    expect(rows(el)).toEqual(['Bia TV da Sala Mesa Lista de compras Remover', 'Caio Mesa Remover']);
   });
 
   it('leaves out the list that the account was taken out of', async () => {
@@ -178,7 +181,7 @@ describe('FamilyBefore', () => {
       deleted: false,
     });
     expect(rows(screen.el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
-    expect(server.requests.slice(read).map(({ path }) => path)).toContain('shopping/group/people');
+    expect(server.requests.slice(read).map(({ path }) => path)).toContain('shopping/group/people?own=true');
   });
 
   it('leaves the list once when touched twice', async () => {
@@ -223,7 +226,7 @@ describe('FamilyBefore', () => {
   it('has a name for who the old routes do not name', async () => {
     server.answers.set(`GET ${TV_PEOPLE}`, { userIds: [VISIT], members: [] });
     server.answers.set(`GET ${PC_PEOPLE}`, { items: [] });
-    server.answers.set('GET shopping/group/people', []);
+    server.answers.set('GET shopping/group/people?own=true', []);
     const { el } = await start();
     expect(rows(el)).toEqual(['Pessoa sem nome TV da Sala Remover']);
   });
@@ -231,7 +234,9 @@ describe('FamilyBefore', () => {
   it('does not appear without anybody', async () => {
     server.answers.set(`GET ${TV_PEOPLE}`, tvPeople([ME, 'Ana']));
     server.answers.set(`GET ${PC_PEOPLE}`, { items: [] });
-    server.answers.set('GET shopping/group/people', [inList(ME, 'Ana', { isOwner: true })]);
+    server.answers.set('GET shopping/group/people?own=true', [
+      inList(ME, 'Ana', { isOwner: true }),
+    ]);
     const { el } = await start();
     expect(asked(PC_PEOPLE)).toBe(true);
     expect(group(el)).toBeUndefined();
@@ -239,7 +244,7 @@ describe('FamilyBefore', () => {
 
   it.each([403, 404, 500, 0])('reads %s of every old route as nobody', async (status) => {
     server.own = household([member(VISIT, 'Caio')]);
-    for (const route of ['tv/tvs', 'pc/status', 'shopping/group/people']) {
+    for (const route of ['tv/tvs', 'pc/status', 'shopping/group/people?own=true']) {
       server.answers.set(`GET ${route}`, status);
     }
     const { el } = await start();
@@ -254,7 +259,7 @@ describe('FamilyBefore', () => {
     [TV_PEOPLE, 'Bia Mesa Lista de compras Remover'],
     ['pc/status', 'Bia TV da Sala Lista de compras Remover'],
     [PC_PEOPLE, 'Bia TV da Sala Lista de compras Remover'],
-    ['shopping/group/people', 'Bia TV da Sala Mesa Remover'],
+    ['shopping/group/people?own=true', 'Bia TV da Sala Mesa Remover'],
   ])('shows what the others answer when %s fails', async (route, row) => {
     server.answers.set(`GET ${route}`, 500);
     const { el } = await start();
