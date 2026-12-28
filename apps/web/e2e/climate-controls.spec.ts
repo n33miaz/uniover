@@ -197,9 +197,14 @@ test('the keyboard works each kind of control, and Escape closes one sheet at a 
   await expect(options).toHaveCount(0);
   await expect(profile).toBeFocused();
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: /^Desligar em/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Desligar o ar?' })).toBeVisible();
+  const later = sheet.getByRole('button', { name: /^Desligar em/ });
+  await later.click();
+  const power = page.getByRole('dialog', { name: 'Desligar o ar?' });
+  await expect(power).toBeVisible();
   await page.keyboard.press('Escape');
+  // The window stays on top while it fades out, and a second Escape would still go to it.
+  await expect(power).toHaveCount(0);
+  await expect(later).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect(opener).toBeFocused();
