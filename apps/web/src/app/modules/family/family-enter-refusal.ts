@@ -107,7 +107,7 @@ export function thingRefusalOf(problem: ApiProblem | null, closed: EnterRefusal)
       return refusal(
         'home',
         $localize`:@@family.enter.other-list:Você já tem uma lista com itens ou compras registradas.`,
-        $localize`:@@family.enter.other-list-detail:Tire todos os itens da lista ou saia do grupo em que está e abra o link de novo.`,
+        $localize`:@@family.enter.other-list-detail:Tire todos os itens da lista ou saia dela em Família e abra o link de novo.`,
       );
     case 'shopping-group-changed':
       return refusal(

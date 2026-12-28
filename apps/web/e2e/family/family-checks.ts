@@ -5,7 +5,11 @@ import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-
 import { type FamilyMock, mockFamilyApi } from './family-mock';
 
 /** A phone of 360 px with the account of a guest, who has the family of the test. */
-export async function startFamily(context: BrowserContext, page: Page): Promise<FamilyMock> {
+export async function startFamily(
+  context: BrowserContext,
+  page: Page,
+  permissions = ['module:tv'],
+): Promise<FamilyMock> {
   await page.setViewportSize({ width: 360, height: 740 });
   const identity = await mockIdentityApi(context);
   const family = await mockFamilyApi(context, identity);
@@ -16,7 +20,7 @@ export async function startFamily(context: BrowserContext, page: Page): Promise<
     password: GUEST.password,
     createdAt: '2026-10-19T15:00:00Z',
     disabledAt: null,
-    permissions: ['module:tv'],
+    permissions,
   });
   identity.role = 'guest';
   identity.loggedIn = true;

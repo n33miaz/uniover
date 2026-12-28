@@ -10,15 +10,19 @@ import { SessionState } from '../../core/session/session-state';
 
 type Schemas = components['schemas'];
 
-/** Something of this account that a person uses by the routes from before the family. */
+/**
+ * Something that a person uses by the routes from before the family. `joined` is the list of that person, which this account
+ * entered by an old link: its `id` is the operation of leaving, the same in every attempt.
+ */
 export interface OldUse {
-  readonly kind: 'tv' | 'pc' | 'list';
+  readonly kind: 'tv' | 'pc' | 'list' | 'joined';
   readonly id: string;
   readonly name: string;
 }
 
+/** One row: a person, by the account, or the list that this account entered, by `JOINED`. */
 export interface OldPerson {
-  readonly userId: string;
+  readonly id: string;
   readonly name: string;
   readonly uses: readonly OldUse[];
 }
@@ -26,11 +30,9 @@ export interface OldPerson {
 type Found = readonly { readonly userId: string; readonly name: string; readonly use: OldUse }[];
 
 const API = `${APP_CONFIG.apiBase}/v1`;
-const LIST: OldUse = {
-  kind: 'list',
-  id: 'list',
-  name: $localize`:@@family.all.shopping:Lista de compras`,
-};
+export const JOINED = 'joined';
+const LIST_NAME = $localize`:@@family.all.shopping:Lista de compras`;
+const LIST: OldUse = { kind: 'list', id: 'list', name: LIST_NAME };
 
 const tvMembers = (id: string) => `${API}/tv/tvs/${encodeURIComponent(id)}/members`;
 const pcMembers = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/members`);
@@ -43,9 +45,13 @@ export class FamilyBeforeApi {
   private readonly pcHttp = inject(PcHttp);
   private readonly me = inject(SessionState).accountId;
 
-  /** One entry for each person. An old route that refuses, fails or is gone says nobody of that kind. */
+  /**
+   * One entry for each person, and then the one of the list that this account entered. An old route that refuses, fails or is
+   * gone says nobody of that kind.
+   */
   async people(): Promise<OldPerson[]> {
-    const found = await Promise.all([
+    const [joined, ...found] = await Promise.all([
+      this.joined().catch(() => []),
       this.tvs().catch(nobody),
       this.pcs().catch(nobody),
       this.list().catch(nobody),
@@ -55,12 +61,12 @@ export class FamilyBeforeApi {
       if (userId === this.me()) continue;
       const known = people.get(userId);
       people.set(userId, {
-        userId,
+        id: userId,
         name: known?.name || name,
         uses: [...(known?.uses ?? []), use],
       });
     }
-    return [...people.values()];
+    return [...people.values(), ...joined];
   }
 
   /** Not being there any more is the same result. */
@@ -79,6 +85,9 @@ export class FamilyBeforeApi {
     } else if (kind === 'list') {
       const body: Schemas['MemberRequest'] = { operationId: uuidV7(), deleted: true };
       await firstValueFrom(this.http.put(`${API}/shopping/group/members/${person}`, body));
+    } else if (kind === 'joined') {
+      const body: Schemas['MemberRequest'] = { operationId: id, deleted: false };
+      await firstValueFrom(this.http.post(`${API}/shopping/group/leave`, body));
     } else {
       // The route takes the whole list: the one of now, or who entered meanwhile would go out too.
       const { userIds } = await this.get<Schemas['TvMembersResponse']>(tvMembers(id));
@@ -129,6 +138,18 @@ export class FamilyBeforeApi {
     return people
       .filter(({ isMember }) => isMember)
       .map(({ userId, name }) => ({ userId, name, use: LIST }));
+  }
+
+  /** Who received the open list by the family is not among its members, and leaves it in the family. */
+  private async joined(): Promise<OldPerson[]> {
+    const members = await this.get<Schemas['MemberResponse'][]>(`${API}/shopping/group/members`);
+    const mine = members.find(({ userId }) => userId === this.me());
+    if (!mine || mine.deleted || mine.isOwner) return [];
+    const people = await this.get<Schemas['PersonResponse'][]>(`${API}/shopping/group/people`);
+    const holder = people.find(({ isOwner }) => isOwner);
+    if (!holder) return [];
+    const use: OldUse = { kind: 'joined', id: uuidV7(), name: LIST_NAME };
+    return [{ id: JOINED, name: holder.name, uses: [use] }];
   }
 
   /** The people of each thing; one that cannot be read does not hide the others. */

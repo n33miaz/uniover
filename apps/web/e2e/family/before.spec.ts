@@ -41,3 +41,42 @@ test('who holds the things removes who came by the old ways', async ({ context, 
     ]),
   );
 });
+
+test('who entered a list by an old link leaves it, and Compras opens their own', async ({
+  context,
+  page,
+}) => {
+  const family = await startFamily(context, page, ['module:tv', 'module:shopping']);
+  family.before.joined = 'Vizinho';
+  await page.goto('/compras/lista');
+  const rice = page.locator('.ui-row-title', { hasText: 'Arroz' });
+  await expect(rice).toBeVisible();
+
+  await page.goto('/familia');
+  const row = page.getByRole('listitem').filter({ hasText: 'Vizinho' });
+  await expect(row.locator('.ui-row-sub')).toHaveText(['Lista de compras']);
+  await expectSound(page);
+
+  await row.getByRole('button', { name: 'Sair' }).click();
+  await expect(row).toContainText('Sair desta lista? O acesso para agora.');
+  await expect(row.getByRole('button', { name: 'Voltar' })).toBeFocused();
+  await expectSound(page);
+  expect(family.writes).toEqual([]);
+
+  // No signal: the row stays, and says so.
+  family.before.offline = true;
+  await row.getByRole('button', { name: 'Sair' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Sem sinal. Tente de novo quando voltar.');
+  await expect(row).toBeVisible();
+  await expectSound(page);
+
+  family.before.offline = false;
+  await row.getByRole('button', { name: 'Sair' }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'De antes' })).toHaveCount(0);
+  expect(family.writes).toEqual([{ route: 'POST list/leave', body: null }]);
+
+  await page.goto('/compras/lista');
+  await expect(page.getByRole('textbox', { name: 'Adicionar à lista' })).toBeVisible();
+  await expect(rice).toHaveCount(0);
+});

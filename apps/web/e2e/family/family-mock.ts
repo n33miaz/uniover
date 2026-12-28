@@ -53,6 +53,10 @@ export interface FamilyMock {
     tv: Record<string, string>;
     pc: Record<string, string>;
     list: Record<string, string>;
+    /** Who created the list that the account entered by an old link; `null` while the list is its own. */
+    joined: string | null;
+    /** Leaving that list finds no signal. */
+    offline: boolean;
   };
   /** The writes that arrived, in order. */
   readonly writes: { route: string; body: unknown }[];
@@ -94,7 +98,7 @@ export async function mockFamilyApi(
     own: null,
     others: [],
     links: [],
-    before: { tv: {}, pc: {}, list: {} },
+    before: { tv: {}, pc: {}, list: {}, joined: null, offline: false },
     writes: [],
     secrets: [],
     passwords: [],
@@ -193,17 +197,63 @@ async function mockOldRoutes(context: BrowserContext, mock: FamilyMock, me: () =
     delete mock.before.pc[id];
     return route.fulfill({ status: 204 });
   });
+  /** The people of the open list, the holder first. */
+  const inList = () => {
+    const { joined, list } = mock.before;
+    const [holder, others] = joined
+      ? [
+          { userId: HOLDER, displayName: joined },
+          [{ userId: me(), displayName: GUEST.displayName }],
+        ]
+      : [{ userId: me(), displayName: GUEST.displayName }, named(list)];
+    return [{ ...holder, isOwner: true }, ...others.map((other) => ({ ...other, isOwner: false }))];
+  };
   await context.route('**/api/v1/shopping/group/people', (route) =>
-    json(route, 200, [
-      { userId: me(), name: GUEST.displayName, isOwner: true, isMember: true },
-      ...named(mock.before.list).map(({ userId, displayName: name }) => ({
-        userId,
-        name,
-        isOwner: false,
-        isMember: true,
-      })),
-    ]),
+    json(
+      route,
+      200,
+      inList().map(({ displayName: name, ...other }) => ({ ...other, name, isMember: true })),
+    ),
   );
+  await context.route('**/api/v1/shopping/group/members', (route) =>
+    json(
+      route,
+      200,
+      inList().map(({ userId, isOwner }) => ({
+        userId,
+        isOwner,
+        createdAt: '2026-11-01T12:00:00Z',
+        deleted: false,
+      })),
+    ),
+  );
+  // The open list: the one of who created it has rice, and the own one starts empty.
+  await context.route('**/api/v1/shopping/changes**', (route) => {
+    const { joined } = mock.before;
+    const [productId, itemId] = [ID(51), ID(52)];
+    const items = [
+      { entityId: productId, entityType: 'product', payload: { name: 'Arroz', section: '' } },
+      {
+        entityId: itemId,
+        entityType: 'listItem',
+        payload: { productId, quantity: 1, needed: true },
+      },
+    ].map((change, at) => ({ sequence: at + 1, ...change }));
+    const after = Number(new URL(route.request().url()).searchParams.get('after') ?? 0);
+    const left = joined ? items.filter(({ sequence }) => sequence > after) : [];
+    return json(route, 200, {
+      groupId: joined ? ID(43) : ID(42),
+      items: left,
+      nextCursor: left.at(-1)?.sequence ?? after,
+      hasMore: false,
+    });
+  });
+  await context.route('**/api/v1/shopping/group/leave', (route) => {
+    if (mock.before.offline) return route.abort('internetdisconnected');
+    mock.writes.push({ route: 'POST list/leave', body: null });
+    mock.before.joined = null;
+    return json(route, 200, { id: ID(42), ownerUserId: me(), isOwner: true });
+  });
   await context.route('**/api/v1/shopping/group/members/*', (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
     const body = route.request().postDataJSON() as { deleted: boolean };
