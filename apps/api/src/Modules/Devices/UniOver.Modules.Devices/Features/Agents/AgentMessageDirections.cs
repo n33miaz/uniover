@@ -49,6 +49,8 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvLivreStateV1,
         AgentMessageTypes.TvStateV1,
         AgentMessageTypes.TvWatchdogV1,
+        AgentMessageTypes.VacuumKeyOfferV1,
+        AgentMessageTypes.VacuumStateV1,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -146,5 +148,10 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvInputSelectV1,
         AgentMessageTypes.TvTextV1,
         AgentMessageTypes.TvWakeV1,
+        AgentMessageTypes.VacuumKeyBeginV1,
+        AgentMessageTypes.VacuumKeyPutV1,
+        AgentMessageTypes.VacuumKeepV1,
+        AgentMessageTypes.VacuumReadV1,
+        AgentMessageTypes.VacuumCommandV1,
     }.ToFrozenSet(StringComparer.Ordinal);
 }

@@ -19,6 +19,7 @@ editados à mão.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
 - `agent/examples/files/frame.v1.json`: quadros binários do canal `files`, com os bytes que o agente e o app precisam ler e escrever igual.
+- `vacuum/`: a tabela dos produtos do robô aspirador (`products.json`) e os vetores da chave selada (`seal.v1.json`); ver "Robô aspirador".
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -291,6 +292,87 @@ A prova tem o mesmo formato da de desbloqueio, com outro domínio na assinatura:
 não serve no lugar da outra. A janela assinada vai de 1 a 120 segundos. Os bytes estão em
 `agent/secure-desktop/vectors/prelogon-proof.v1.json`; `lockScreenProof` é a prova da tela de bloqueio para os mesmos
 dados e a mesma chave, que precisa ser recusada aqui.
+
+## Robô aspirador
+
+As mensagens `vacuum.*` ([ADR 0059](../adr/0059-aspirador-pelo-agente.md)) levam a chave de um robô do app ao PC, selada, e
+deixam o PC ler e comandar o robô. A capacidade é `vacuum.v1`, que o agente só declara depois de a API listá-la em
+`features`. Por enquanto existe só o contrato: nenhuma parte as envia nem as declara.
+
+| `type` | Direção | Corpo |
+|---|---|---|
+| `vacuum.key.begin.v1` | API para agente | `transferId` (UUID criado pela API), `robotId` (o id do robô na API) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, mostra o código e manda a oferta. |
+| `vacuum.key.offer.v1` | agente para API | `transferId` e `publicKey` (o ponto P-256 sem compressão, 65 bytes em base64). O código não vai: só a tela do PC o mostra. |
+| `vacuum.key.put.v1` | API para agente | `transferId`, `robotId` e `sealed` (base64, até 2.048 caracteres). O agente abre, lê o robô uma vez e só então guarda; `ok` quer dizer guardada. Uma chave que já estava lá só é trocada depois dessa leitura. |
+| `vacuum.keep.v1` | API para agente | `robotIds` (0 a 8, sem repetir): **todos** os robôs que este PC pode guardar. O agente apaga os outros e só depois responde `ok`; vazia, ele não guarda nenhum. Um id que ele não tem não é erro. |
+| `vacuum.read.v1` | API para agente | `robotId`. |
+| `vacuum.command.v1` | API para agente | `robotId`, `control` (o `id` de um dos `controls`) e `value`: uma palavra ou verdadeiro ou falso, ausente numa ação. |
+| `vacuum.state.v1` | agente para API | `robotId` e `controls`, depois de ler ou comandar. |
+
+A oferta e o estado saem **antes** do `command.result.v1` do mesmo pedido, com o `correlationId` igual ao `id` dele. Num erro
+eles não saem. Os corpos são fechados e não têm campo para a chave, para o id do robô no fabricante nem para o endereço.
+
+**`controls`** é o que o plugin do app entrega (`UniOverVacuum.shape`), um item por controle da tabela, na ordem dela: `id`,
+`kind` (`switch`, `choice`, `info` ou `action`), `place` (`main`, `comfort` ou `info`), `label`, `value`, `options` e `unit`.
+
+- `value` está sempre presente, menos em `action`, que nunca o tem. `null` quer dizer que o robô não disse, ou disse algo que
+  a tabela não tem. É verdadeiro ou falso em `switch`, uma palavra de `options` em `choice`, e palavra ou inteiro em `info`.
+- `options` (`id` e `label`) fica ausente, nunca vazia, quando o valor não é uma palavra. `unit` fica ausente, nunca `null`,
+  quando não há unidade.
+
+**`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
+exceção. Valem também os códigos gerais do agente, como `agent_stopping`.
+
+| `error.code` | Em qual pedido | Quando | O robô recebeu o comando? |
+|---|---|---|---|
+| `busy` | `key.begin`, `key.put`, `read`, `command` | Já há uma entrega aberta neste PC, ou outro pedido em curso para o mesmo robô | Não |
+| `expired` | `key.put` | A entrega não está aberta: passou de 5 minutos, já foi usada, foi cancelada no PC ou nunca existiu | Não |
+| `no_screen` | `key.begin` | Não há tela onde mostrar o código (sem sessão, ou sessão bloqueada) | Não |
+| `sealed_invalid` | `key.put` | O texto selado não abre, é de outra entrega, PC ou robô, ou o conteúdo não tem os cinco campos | Não |
+| `unreachable` | `key.put`, `read`, `command` | O robô não respondeu antes de qualquer envio | Não |
+| `not_paired` | `key.put`, `read`, `command` | O robô recusou a chave | Não |
+| `not_known` | `key.put`, `read`, `command` | O produto não está na tabela, ou a versão não é a que o agente fala | Não |
+| `unknown_robot` | `read`, `command` | Este PC não guarda a chave deste robô | Não |
+| `invalid` | `key.begin`, `command` | `control` ou `value` fora da tabela; ou um nono robô, com oito já guardados | Não |
+| `failed` | todos | Qualquer outra falha, inclusive a do cofre do PC | Não |
+| `uncertain` | `command` | O comando saiu e o robô não confirmou | Talvez |
+
+### A chave selada
+
+O texto são cinco valores em UTF-8, separados por `\n` e sem `\n` no fim: `uniover-vacuum-key-v1`, o id do agente (sem o
+prefixo `agent:`), `robotId`, `transferId` e `publicKey` como veio na oferta. Os dois ids são UUIDs em minúsculas, com hifens.
+
+- **Código:** os primeiros 80 bits do SHA-256 do texto, do bit mais significativo ao menos, em 16 caracteres do base32 de
+  Crockford (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), em quatro grupos de quatro com hifens. O PC o mostra; o app calcula o seu e só
+  sela se for igual ao que a pessoa digitou.
+- **Chave do AES:** ECDH em P-256 entre o par descartável do app e o par da entrega; o segredo é a coordenada x, com 32 bytes.
+  Depois, HKDF-SHA256 (RFC 5869) com **sal vazio** (o mesmo que 32 bytes zero), `info` igual ao texto e **saída de 32 bytes**.
+- **AES-256-GCM:** nonce aleatório de 12 bytes, o texto como dados associados e etiqueta de 16 bytes, no fim do texto cifrado.
+- **`sealed`:** chave pública descartável (65 bytes, sem compressão), nonce, texto cifrado e etiqueta, nesta ordem, em base64
+  padrão com preenchimento.
+- **Conteúdo:** um objeto JSON em UTF-8 com `key`, `device` (o id no fabricante), `product`, `version` e `address`, todos texto.
+  A ordem dos campos não importa. Cabem 1.443 bytes.
+
+`vacuum/seal.v1.json` tem os vetores: os dois pares de chaves, o nonce, os cinco valores, o conteúdo, `sealed` e o código. As
+chaves são só para teste e não abrem nada. O `npm run validate` refaz cada vetor a partir dos próprios valores.
+
+### A tabela dos produtos
+
+`vacuum/products.json` diz o que cada produto faz com cada ponto de dados; `notice` é o aviso da licença de onde os números
+vieram e acompanha qualquer cópia. `TuyaProfileTest` confere que a tabela do app é esta. Um produto fora dela não recebe nada.
+Em cada item de `controls`, além de `id`, `kind`, `place`, `label` e `unit`:
+
+- `point`: o ponto que se lê; ausente em `action`. Os valores do robô (`raw` e os de `points`) têm tipo: `"1"`, `1` e `true`
+  são diferentes, e um valor de outro tipo é lido como `null`.
+- `words`: o valor inteiro do robô (`raw`) e a palavra dele (`id` e `label`). Duas linhas podem ter a mesma palavra.
+- `flags`: o valor é um inteiro de bits. `raw` 0 vale quando nenhum bit está ligado; nos outros, a primeira linha com o bit
+  ligado ganha. A linha sem `raw` vale para o que sobrar.
+- Sem `words` nem `flags`, um `info` é um inteiro a partir de 0.
+- `sends`: os pontos que cada `value` envia, todos numa mensagem só; numa ação, sem `value`. Quem não tem `sends` só é lido.
+- Um `switch` é verdadeiro quando `point` é verdadeiro ou falso e todo ponto do envio de `true` está como ele o deixaria; um
+  ponto que o robô não diz não conta.
+
+`options` de `vacuum.state.v1` são as palavras de `words` ou `flags`, na ordem e sem repetir.
 
 ## Como validar
 

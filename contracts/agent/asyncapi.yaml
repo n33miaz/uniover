@@ -365,6 +365,31 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.rtc.reconciled.v1.schema.json'
+      vacuumKeyBegin:
+        name: vacuum.key.begin.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.key.begin.v1.schema.json'
+      vacuumKeyPut:
+        name: vacuum.key.put.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.key.put.v1.schema.json'
+      vacuumKeep:
+        name: vacuum.keep.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.keep.v1.schema.json'
+      vacuumRead:
+        name: vacuum.read.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.read.v1.schema.json'
+      vacuumCommand:
+        name: vacuum.command.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.command.v1.schema.json'
   agentEvents:
     address: uniover/{agentId}/evt
     description: Agente para API. No WebSocket é o mesmo socket; no MQTT, o tópico de eventos.
@@ -529,6 +554,16 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.rtc.reconcile.v1.schema.json'
+      vacuumKeyOffer:
+        name: vacuum.key.offer.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.key.offer.v1.schema.json'
+      vacuumState:
+        name: vacuum.state.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/vacuum.state.v1.schema.json'
   presenceEvents:
     address: uniover/{agentId}/presence
     description: >-
@@ -1205,6 +1240,55 @@ operations:
     summary: A API recebe o aviso de que o canal direto da sessão fechou, com o motivo.
     messages:
       - $ref: '#/channels/agentEvents/messages/pcRtcClosed'
+  sendVacuumKeyBegin:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API pede ao agente uma chave pública para receber a chave de um robô aspirador.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/vacuumKeyBegin'
+  sendVacuumKeyPut:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API entrega ao agente a chave do robô, selada pelo app; a API não a abre.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/vacuumKeyPut'
+  sendVacuumKeep:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API manda a lista completa dos robôs que o PC pode guardar; o agente apaga os outros.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/vacuumKeep'
+  sendVacuumRead:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API pede ao agente uma leitura do robô.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/vacuumRead'
+  sendVacuumCommand:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API manda um comando ao robô, uma vez.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/vacuumCommand'
+  receiveVacuumKeyOffer:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe a chave pública de uma entrega.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/vacuumKeyOffer'
+  receiveVacuumState:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe o que o robô diz, antes do resultado do pedido.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/vacuumState'
   sendPcScreenGet:
     action: send
     channel:

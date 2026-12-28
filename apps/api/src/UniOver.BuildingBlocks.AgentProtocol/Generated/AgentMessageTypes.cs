@@ -310,6 +310,27 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.watchdog.v1</c>.</summary>
     public const string TvWatchdogV1 = "tv.watchdog.v1";
 
+    /// <summary>Tipo de mensagem <c>vacuum.command.v1</c>.</summary>
+    public const string VacuumCommandV1 = "vacuum.command.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.keep.v1</c>.</summary>
+    public const string VacuumKeepV1 = "vacuum.keep.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.key.begin.v1</c>.</summary>
+    public const string VacuumKeyBeginV1 = "vacuum.key.begin.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.key.offer.v1</c>.</summary>
+    public const string VacuumKeyOfferV1 = "vacuum.key.offer.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.key.put.v1</c>.</summary>
+    public const string VacuumKeyPutV1 = "vacuum.key.put.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.read.v1</c>.</summary>
+    public const string VacuumReadV1 = "vacuum.read.v1";
+
+    /// <summary>Tipo de mensagem <c>vacuum.state.v1</c>.</summary>
+    public const string VacuumStateV1 = "vacuum.state.v1";
+
     /// <summary>Todos os tipos conhecidos, em ordem alfabética.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -414,5 +435,12 @@ public static class AgentMessageTypes
         TvTextV1,
         TvWakeV1,
         TvWatchdogV1,
+        VacuumCommandV1,
+        VacuumKeepV1,
+        VacuumKeyBeginV1,
+        VacuumKeyOfferV1,
+        VacuumKeyPutV1,
+        VacuumReadV1,
+        VacuumStateV1,
     ];
 }
