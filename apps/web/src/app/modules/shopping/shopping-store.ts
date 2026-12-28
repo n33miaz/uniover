@@ -313,7 +313,10 @@ export class ShoppingStore {
         // Aplicada: o retrato já a mostra, sem esperar o feed. Senão, entre sair da fila e o feed chegar, o que a
         // pessoa acabou de fazer sumiria da tela por um instante (e um campo em uso seria refeito, vazio). Ela entra
         // com os ids que valem: com o id daqui, o registro juntado apareceria duas vezes.
-        this.server = applyOperation(this.server, withIds(operation, ids));
+        // The one of a list that is not the open one is not of this picture.
+        if (!operation.groupId || operation.groupId === this.groupId) {
+          this.server = applyOperation(this.server, withIds(operation, ids));
+        }
         continue;
       }
       const open = result.openPurchaseId;

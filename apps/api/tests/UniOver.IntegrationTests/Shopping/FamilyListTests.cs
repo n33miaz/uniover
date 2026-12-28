@@ -102,6 +102,31 @@ public sealed class FamilyListTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AWriteQueuedForTheOwnList_LandsInIt_WhileTheReceivedOneIsOpen()
+    {
+        await using var kit = await FamilyKit.StartAsync(postgres);
+        var (ana, hers) = await kit.WithListAsync("Arroz");
+        var (bia, own) = await kit.WithListAsync("Feijão");
+        await kit.GiveAsync(ana, stay: null, bia);
+        (await kit.GroupAsync(bia)).Should().Be(hers);
+
+        var queued = new
+        {
+            operationId = Guid.NewGuid(), kind = OperationKinds.Product, id = Guid.NewGuid(), groupId = own, body = new { name = "Leite" },
+        };
+        for (var sent = 0; sent < 2; sent++)
+        {
+            var results = await kit.OkAsync(HttpMethod.Post, "/operations", bia, new { operations = new[] { queued } });
+            results[0].GetProperty("status").GetInt32().Should().Be(200, "a lost answer makes the device send it again");
+        }
+
+        (await kit.ProductsAsync(ana)).Should().Equal("Arroz");
+        (await kit.GroupAsync(bia)).Should().Be(hers, "writing to the own list does not open it");
+        (await kit.OpenAsync(bia, null)).Status.Should().Be(200);
+        (await kit.ProductsAsync(bia)).Should().Equal("Feijão", "Leite");
+    }
+
+    [Fact]
     public async Task AWriteMadeForOneList_IsRefusedInAnother_AlsoInABatch()
     {
         await using var kit = await FamilyKit.StartAsync(postgres);
@@ -109,7 +134,6 @@ public sealed class FamilyListTests(PostgresFixture postgres)
         var (bia, own) = await kit.WithListAsync("Feijão");
         await kit.GiveAsync(ana, stay: null, bia);
 
-        (await kit.WriteAsync(bia, "Leite", own)).Should().Be((409, Changed));
         (await kit.WriteAsync(bia, "Leite", Guid.NewGuid())).Should().Be((409, Changed));
         (await kit.WriteAsync(bia, "Leite", madeFor: null)).Should().Be((409, Changed), "it does not say which of the lists it was made for");
 
@@ -120,11 +144,11 @@ public sealed class FamilyListTests(PostgresFixture postgres)
         async Task<IReadOnlyList<int>> BatchAsync(params object[] operations) =>
             [.. (await kit.OkAsync(HttpMethod.Post, "/operations", bia, new { operations })).EnumerateArray().Select(r => r.GetProperty("status").GetInt32())];
 
-        (await BatchAsync(Operation("Leite", own), Operation("Café", hers), Operation("Sal", null))).Should().Equal(409, 200, 409);
+        (await BatchAsync(Operation("Leite", own), Operation("Café", hers), Operation("Sal", null))).Should().Equal(200, 200, 409);
         (await kit.OpenAsync(bia, null)).Status.Should().Be(200);
-        (await BatchAsync(Operation("Leite", own), Operation("Pão", hers))).Should().Equal(200, 409);
+        (await BatchAsync(Operation("Ovos", own), Operation("Pão", hers))).Should().Equal(200, 409);
 
-        (await kit.ProductsAsync(bia)).Should().Equal("Feijão", "Leite");
+        (await kit.ProductsAsync(bia)).Should().Equal("Feijão", "Leite", "Ovos");
         (await kit.ProductsAsync(ana)).Should().Equal("Arroz", "Café");
     }
 
