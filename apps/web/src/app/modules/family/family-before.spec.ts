@@ -181,7 +181,9 @@ describe('FamilyBefore', () => {
       deleted: false,
     });
     expect(rows(screen.el)).toEqual(['Bia TV da Sala Mesa Remover', 'Caio Mesa Remover']);
-    expect(server.requests.slice(read).map(({ path }) => path)).toContain('shopping/group/people?own=true');
+    expect(server.requests.slice(read).map(({ path }) => path)).toContain(
+      'shopping/group/people?own=true',
+    );
   });
 
   it('leaves the list once when touched twice', async () => {
@@ -329,5 +331,51 @@ describe('FamilyBefore', () => {
     await settle(screen.fixture);
     expect(rows(screen.el)).toEqual(['Caio Mesa Remover']);
     expect(server.writes().filter((route) => route.startsWith('PUT'))).toHaveLength(2);
+  });
+
+  const LINKS = `pc/pcs/${DESK_PC}/share-links`;
+  const INVITES = 'shopping/group/invites';
+  const later = { createdAt: '2026-11-01T12:00:00Z', expiresAt: '2099-01-01T12:00:00Z' };
+
+  it.each([
+    ['the invite of the list', INVITES, 'Lista de compras', `POST ${INVITES}/i1/revoke`],
+    ['the link of a PC', LINKS, 'Mesa', `DELETE ${LINKS}/i1`],
+  ])('cancels %s that still waits', async (_, path, name, write) => {
+    const waiting = [{ id: 'i1', scopes: ['control'], ...later }];
+    server.answers.set(`GET ${path}`, path === LINKS ? { items: waiting } : waiting);
+    const screen = await start();
+    expect(rows(screen.el).at(-1)).toMatch(new RegExp(`^${name} Link esperando .*Cancelar$`));
+
+    server.answers.set(`GET ${path}`, path === LINKS ? { items: [] } : []);
+    await tap(screen, 'Cancelar');
+    // The write, then the whole section is read again.
+    await settle(screen.fixture);
+    expect(server.writes()).toEqual([write]);
+    expect(rows(screen.el)).toEqual([
+      'Bia TV da Sala Mesa Lista de compras Remover',
+      'Caio Mesa Remover',
+    ]);
+  });
+
+  it.each([
+    ['Tirar Tela', ['control', 'power'], 'Tirar Energia'],
+    ['Tirar Energia', ['control', 'screen'], 'Tirar Tela'],
+  ])('%s of a PC and leaves the rest', async (action, scopes, other) => {
+    const share = (...given: string[]) => ({
+      items: [{ ...pcPerson(VISIT, 'Caio'), scopes: given }],
+    });
+    server.answers.set(`GET ${PC_PEOPLE}`, share('control', 'screen', 'power'));
+    const screen = await start();
+
+    server.answers.set(`PUT ${PC_PEOPLE}/${VISIT}`, {});
+    const read = server.requests.length;
+    button(screen.el, action).click();
+    server.answers.set(`GET ${PC_PEOPLE}`, share(...scopes));
+    await settle(screen.fixture);
+    await settle(screen.fixture);
+    expect(server.requests.slice(read)[0].path).toBe(PC_PEOPLE);
+    expect(server.writes()).toEqual([`PUT ${PC_PEOPLE}/${VISIT}`]);
+    expect(words(group(screen.el))).toContain(other);
+    expect(words(group(screen.el))).not.toContain(action);
   });
 });

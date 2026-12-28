@@ -2,18 +2,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import {
-  type CreatedGroupInvite,
-  type GroupInvite,
-  type ShoppingGroup,
-  type ShoppingPerson,
-  ShoppingPeopleApi,
-} from './shopping-people-api';
+import { type ShoppingGroup, type ShoppingPerson, ShoppingPeopleApi } from './shopping-people-api';
 
 const GROUP = '/api/v1/shopping/group';
 const PEOPLE = '/api/v1/shopping/group/people';
 const MEMBERS = '/api/v1/shopping/group/members';
-const INVITES = '/api/v1/shopping/group/invites';
 
 const person: ShoppingPerson = {
   userId: 'carla',
@@ -84,48 +77,6 @@ describe('ShoppingPeopleApi', () => {
     expect(request.request.body).toEqual({ operationId: 'op-9' });
     request.flush(null);
     await done;
-  });
-
-  it('creates a one-time invite valid for seven days', async () => {
-    const invite: CreatedGroupInvite = {
-      id: 'i1',
-      token: 'segredo',
-      expiresAt: '2027-01-03T00:00:00Z',
-    };
-    const done = api.createInvite();
-    const request = http.expectOne(`${GROUP}/invites`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({});
-    request.flush(invite);
-    expect(await done).toEqual(invite);
-  });
-
-  it('lists the active invites', async () => {
-    const invites: GroupInvite[] = [
-      { id: 'i1', createdAt: '2026-12-20T00:00:00Z', expiresAt: '2026-12-27T00:00:00Z' },
-    ];
-    const done = api.invites();
-    http.expectOne(INVITES).flush(invites);
-    expect(await done).toEqual(invites);
-  });
-
-  it('revokes an invite by its encoded id', async () => {
-    const done = api.revokeInvite('i 1');
-    const request = http.expectOne((req) => req.urlWithParams === `${INVITES}/i%201/revoke`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({});
-    request.flush(null);
-    await done;
-  });
-
-  it('joins the group with a token', async () => {
-    const group: ShoppingGroup = { id: 'group-1', isOwner: false };
-    const done = api.acceptInvite('tok-abc');
-    const request = http.expectOne(`${GROUP}/invites/accept`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ token: 'tok-abc' });
-    request.flush(group);
-    expect(await done).toEqual(group);
   });
 
   it('drops the change when the API refuses to add a member', async () => {

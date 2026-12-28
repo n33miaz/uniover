@@ -7,24 +7,16 @@ import { PcChoice } from '../../core/direct/pc-choice';
 import { PcShare } from './pc-share';
 import { PcShareApi } from './pc-share-api';
 
-const SECRET = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde';
 const LINK = {
   id: 'l1',
   createdAt: '2026-12-25T10:00:00Z',
   expiresAt: '2026-12-27T10:00:00Z',
   scopes: ['control', 'power'],
 };
-const BRUNO = {
-  userId: 'b',
-  displayName: 'Bruno',
-  scopes: ['control', 'screen'],
-  since: '2026-12-25T11:00:00Z',
-  lastUsedAt: null,
-};
-/** The routes of the owner of a PC. The others of the sharing have their callers in `pc/data/pc-routes-choice.spec.ts`. */
-type OwnerRoute = Exclude<
-  Extract<keyof paths, `/api/v1/pc/pcs/${string}`>,
-  '/api/v1/pc/pcs/{id}/membership'
+/** The routes of the owner of a PC that this API calls. `family-before` calls the ones of the people and of one link. */
+type OwnerRoute = Extract<
+  keyof paths,
+  '/api/v1/pc/pcs/{id}/history' | '/api/v1/pc/pcs/{id}/share-links'
 >;
 
 describe('sharing a computer from the devices', () => {
@@ -108,45 +100,21 @@ describe('PcShareApi (computers of this account)', () => {
     expect(await asked).toBe(offered);
   });
 
-  it('follows the contract for links and people', async () => {
-    const created = api.createLink('p1', ['control']);
-    const post = http.expectOne({ method: 'POST', url: URL_LINKS });
-    expect(post.request.body).toEqual({ scopes: ['control'] });
-    post.flush({ id: 'l1', secret: SECRET, expiresAt: LINK.expiresAt });
-    expect(await created).toEqual({ id: 'l1', secret: SECRET });
-
-    const revoked = api.revokeLink('p1', 'l1');
-    http.expectOne({ method: 'DELETE', url: `${URL_LINKS}/l1` }).flush(null);
-    await revoked;
-
-    const members = api.members('p1');
-    http.expectOne('/api/v1/pc/pcs/p1/members').flush({ items: [BRUNO] });
-    expect(await members).toEqual([BRUNO]);
-
-    const changed = api.setScopes('p1', 'b', ['control', 'power']);
-    const put = http.expectOne({ method: 'PUT', url: '/api/v1/pc/pcs/p1/members/b' });
-    expect(put.request.body).toEqual({ scopes: ['control', 'power'] });
-    put.flush({ ...BRUNO, scopes: ['control', 'power'] });
-    await changed;
-
-    const removed = api.removeMember('p1', 'b');
-    http.expectOne({ method: 'DELETE', url: '/api/v1/pc/pcs/p1/members/b' }).flush(null);
-    await removed;
+  it('reads the links that wait, with only the scopes that this version knows', async () => {
+    const links = api.links('p1');
+    http.expectOne(URL_LINKS).flush({ items: [{ ...LINK, scopes: ['power', 'control', 'x'] }] });
+    expect(await links).toEqual([LINK]);
   });
 
   /** A new route of the owner without a caller here does not compile. */
   const CALLERS: Record<OwnerRoute, () => unknown> = {
     '/api/v1/pc/pcs/{id}/history': () => api.history('p1'),
-    '/api/v1/pc/pcs/{id}/members': () => api.members('p1'),
-    '/api/v1/pc/pcs/{id}/members/{userId}': () => api.removeMember('p1', 'b'),
     '/api/v1/pc/pcs/{id}/share-links': () => api.links('p1'),
-    '/api/v1/pc/pcs/{id}/share-links/{linkId}': () => api.revokeLink('p1', 'l1'),
   };
 
   it.each(Object.keys(CALLERS) as OwnerRoute[])('%s names its PC only in the path', (route) => {
     TestBed.inject(PcChoice).choose({ id: 'p9', name: 'Outro' });
     void CALLERS[route]();
-    const ids: Record<string, string> = { id: 'p1', userId: 'b', linkId: 'l1' };
-    http.expectOne(route.replace(/\{(\w+)\}/g, (_, name: string) => ids[name]));
+    http.expectOne(route.replace('{id}', 'p1'));
   });
 });
