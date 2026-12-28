@@ -13,8 +13,6 @@ type Schemas = components['schemas'];
 type Scoped<T> = Readonly<Omit<T, 'scopes'>> & { readonly scopes: readonly PcShareScope[] };
 
 export type PcShareLink = Scoped<Schemas['PcShareLinkSummary']>;
-/** `displayName` vem vazio quando a API não soube o nome. */
-export type PcMember = Scoped<Schemas['PcMemberSummary']>;
 /** Um passo do computador compartilhado: quem agiu e, quando houve, sobre quem. */
 export type PcHistoryItem = Readonly<Schemas['PcHistoryItem']>;
 
@@ -33,8 +31,8 @@ function scoped<T extends { scopes: string[] }>(item: T): Scoped<T> {
 }
 
 /**
- * Quem usa um computador da conta e os links de uso único que o compartilham, como os da TV. O computador vai no caminho, e
- * nunca o escolhido no controle. O segredo de um link só vem na resposta que o cria.
+ * O compartilhamento de um computador da conta: os links que esperam e o histórico. O computador vai no caminho, e nunca o
+ * escolhido no controle.
  */
 @Injectable({ providedIn: 'root' })
 export class PcShareApi {
@@ -56,36 +54,6 @@ export class PcShareApi {
       this.http.get<Schemas['PcShareLinkList']>(url(pcId, 'share-links')),
     );
     return items.map(scoped);
-  }
-
-  /** O segredo vem só nesta resposta. */
-  async createLink(
-    pcId: string,
-    scopes: readonly PcShareScope[],
-  ): Promise<{ readonly id: string; readonly secret: string }> {
-    const { id, secret } = await firstValueFrom(
-      this.http.post<Schemas['PcShareLinkCreated']>(url(pcId, 'share-links'), { scopes }),
-    );
-    return { id, secret };
-  }
-
-  async revokeLink(pcId: string, linkId: string): Promise<void> {
-    await firstValueFrom(this.http.delete(url(pcId, 'share-links', linkId)));
-  }
-
-  async members(pcId: string): Promise<readonly PcMember[]> {
-    const { items } = await firstValueFrom(
-      this.http.get<Schemas['PcMemberList']>(url(pcId, 'members')),
-    );
-    return items.map(scoped);
-  }
-
-  async setScopes(pcId: string, userId: string, scopes: readonly PcShareScope[]): Promise<void> {
-    await firstValueFrom(this.http.put(url(pcId, 'members', userId), { scopes }));
-  }
-
-  async removeMember(pcId: string, userId: string): Promise<void> {
-    await firstValueFrom(this.http.delete(url(pcId, 'members', userId)));
   }
 
   /** O que aconteceu com o compartilhamento e o que as outras pessoas fizeram no computador, do mais novo ao mais antigo. */

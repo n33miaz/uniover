@@ -1,17 +1,26 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { ClockService } from '../../core/time/clock.service';
+import { untilText } from '../../shared/ui/received-from';
 import { familyError } from './family-api';
 import { FamilyAsk } from './family-ask';
-import { FamilyBeforeApi, JOINED, type OldPerson, type OldUse } from './family-before-api';
+import {
+  FamilyBeforeApi,
+  JOINED,
+  type OldLink,
+  type OldPerson,
+  type OldUse,
+  type PcOption,
+} from './family-before-api';
 
 /**
- * "De antes": who uses something of the account by the old ways, and the list that the account entered by an old link. It is
- * read apart, so it never holds the rest of the screen.
+ * "De antes": who uses something of the account by the old ways, the list that the account entered by an old link, and the old
+ * links that still wait. It is read apart, so it never holds the rest of the screen.
  */
 @Component({
   selector: 'app-family-before',
   imports: [FamilyAsk],
   template: `
-    @if (rows().length > 0) {
+    @if (rows().length > 0 || waiting().length > 0) {
       <section>
         <h2 class="ui-section-label" i18n="@@family.before">De antes</h2>
         @if (error(); as error) {
@@ -39,6 +48,30 @@ import { FamilyBeforeApi, JOINED, type OldPerson, type OldUse } from './family-b
                   </button>
                 }
               </div>
+              @for (use of person.uses; track use.id) {
+                @if (use.options?.length) {
+                  <div class="end">
+                    <span [id]="'family-options-' + person.id + use.id">{{ use.name }}</span>
+                    @for (option of use.options; track option) {
+                      <button
+                        type="button"
+                        class="ui-btn"
+                        [disabled]="busy()"
+                        [attr.aria-describedby]="
+                          'family-before-' + person.id + ' family-options-' + person.id + use.id
+                        "
+                        (click)="withdraw(person.id, use.id, option)"
+                      >
+                        @if (option === 'screen') {
+                          <ng-container i18n="@@family.before.no-screen">Tirar Tela</ng-container>
+                        } @else {
+                          <ng-container i18n="@@family.before.no-power">Tirar Energia</ng-container>
+                        }
+                      </button>
+                    }
+                  </div>
+                }
+              }
               @if (asking() === person.id) {
                 <app-family-ask
                   [question]="person.question"
@@ -49,6 +82,25 @@ import { FamilyBeforeApi, JOINED, type OldPerson, type OldUse } from './family-b
               }
             </li>
           }
+          @for (link of waiting(); track link.id) {
+            <li class="ui-row">
+              <span class="ui-row-text" [id]="'family-before-link-' + link.id">
+                <span class="ui-row-title">{{ link.name }}</span>&ngsp;
+                <span class="ui-row-sub" i18n="@@family.before.waiting">Link esperando</span>&ngsp;
+                <span class="ui-row-sub" i18n="@@family.link.until">Vale {{ link.until }}</span>
+              </span>
+              <button
+                type="button"
+                class="ui-btn"
+                [disabled]="busy()"
+                [attr.aria-describedby]="'family-before-link-' + link.id"
+                (click)="cancel(link)"
+                i18n="@@family.link.cancel"
+              >
+                Cancelar
+              </button>
+            </li>
+          }
         </ul>
       </section>
     }
@@ -57,7 +109,9 @@ import { FamilyBeforeApi, JOINED, type OldPerson, type OldUse } from './family-b
 })
 export class FamilyBefore {
   private readonly api = inject(FamilyBeforeApi);
+  private readonly now = inject(ClockService).now;
   private readonly people = signal<readonly OldPerson[]>([]);
+  private readonly links = signal<readonly OldLink[]>([]);
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -79,12 +133,45 @@ export class FamilyBefore {
     })),
   );
 
+  protected readonly waiting = computed(() =>
+    this.links().map((link) => ({
+      ...link,
+      until: untilText(link.expiresAt, this.now()).toLowerCase(),
+    })),
+  );
+
   constructor() {
     void this.load();
   }
 
   private async load(): Promise<void> {
-    this.people.set(await this.api.people());
+    await Promise.all([
+      this.api.people().then((people) => this.people.set(people)),
+      this.api.links().then((links) => this.links.set(links)),
+    ]);
+  }
+
+  protected cancel(link: OldLink): Promise<void> {
+    return this.change(() => this.api.cancel(link));
+  }
+
+  protected withdraw(userId: string, pcId: string, option: PcOption): Promise<void> {
+    return this.change(() => this.api.withdraw(userId, pcId, option));
+  }
+
+  /** The screen is read again after it: a link may have been used meanwhile. */
+  private async change(work: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await work();
+      await this.load();
+    } catch (error) {
+      this.error.set(familyError(error));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async remove({ id, uses }: OldPerson, yes: boolean): Promise<void> {

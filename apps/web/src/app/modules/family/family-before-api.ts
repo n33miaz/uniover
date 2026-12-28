@@ -10,6 +10,12 @@ import { SessionState } from '../../core/session/session-state';
 
 type Schemas = components['schemas'];
 
+/** What the owner of a PC gives besides the control. */
+const OPTIONS = ['screen', 'power'] as const;
+export type PcOption = (typeof OPTIONS)[number];
+const optionsOf = (scopes: readonly string[]) =>
+  OPTIONS.filter((option) => scopes.includes(option));
+
 /**
  * Something that a person uses by the routes from before the family. `joined` is the list of that person, which this account
  * entered by an old link: its `id` is the operation of leaving, the same in every attempt.
@@ -18,6 +24,17 @@ export interface OldUse {
   readonly kind: 'tv' | 'pc' | 'list' | 'joined';
   readonly id: string;
   readonly name: string;
+  /** What a PC share allows besides the control. */
+  readonly options?: readonly PcOption[];
+}
+
+/** An invite of the list, or a link of a PC, that nobody used yet. */
+export interface OldLink {
+  readonly id: string;
+  /** Null for the invite of the list. */
+  readonly pcId: string | null;
+  readonly name: string;
+  readonly expiresAt: string;
 }
 
 /** One row: a person, by the account, or the list that this account entered, by `JOINED`. */
@@ -36,6 +53,8 @@ const LIST: OldUse = { kind: 'list', id: 'list', name: LIST_NAME };
 
 const tvMembers = (id: string) => `${API}/tv/tvs/${encodeURIComponent(id)}/members`;
 const pcMembers = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/members`);
+const pcLinks = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/share-links`);
+const INVITES = `${API}/shopping/group/invites`;
 const nobody = (): Found => [];
 
 /** Who uses a TV, a PC or the list of this account without being in the family: only the old routes know, and take away. */
@@ -69,10 +88,62 @@ export class FamilyBeforeApi {
     return [...people.values(), ...joined];
   }
 
+  /** What still waits for somebody; what cannot be read is left out. */
+  async links(): Promise<OldLink[]> {
+    const invites = async () =>
+      (await this.get<Schemas['GroupInviteResponse'][]>(INVITES)).map(({ id, expiresAt }) => ({
+        id,
+        pcId: null,
+        name: LIST_NAME,
+        expiresAt,
+      }));
+    const pcs = async () =>
+      this.each(await this.ownPcs(), async ({ agentId: pcId, name }) =>
+        (await this.get<Schemas['PcShareLinkList']>(pcLinks(pcId))).items.map(
+          ({ id, expiresAt }) => ({
+            id,
+            pcId,
+            name,
+            expiresAt,
+          }),
+        ),
+      );
+    const found = await Promise.all([invites().catch(() => []), pcs().catch(() => [])]);
+    return found.flat();
+  }
+
+  /** Not being there any more is the same result. */
+  async cancel({ id, pcId }: OldLink): Promise<void> {
+    await this.unlessGone(async () => {
+      const link = encodeURIComponent(id);
+      await firstValueFrom(
+        pcId
+          ? this.http.delete(`${pcLinks(pcId)}/${link}`)
+          : this.http.post(`${INVITES}/${link}/revoke`, {}),
+      );
+    });
+  }
+
+  /** Takes one option away from a PC share. What it allows is read again: sending an old one would give it back. */
+  async withdraw(userId: string, pcId: string, option: PcOption): Promise<void> {
+    await this.unlessGone(async () => {
+      const { items } = await this.get<Schemas['PcMemberList']>(pcMembers(pcId));
+      const options = optionsOf(items.find((other) => other.userId === userId)?.scopes ?? []);
+      if (!options.includes(option)) return;
+      const scopes = ['control', ...options.filter((other) => other !== option)];
+      const person = encodeURIComponent(userId);
+      await firstValueFrom(this.http.put(`${pcMembers(pcId)}/${person}`, { scopes }));
+    });
+  }
+
   /** Not being there any more is the same result. */
   async remove(userId: string, use: OldUse): Promise<void> {
+    await this.unlessGone(() => this.take(userId, use));
+  }
+
+  private async unlessGone(work: () => Promise<void>): Promise<void> {
     try {
-      await this.take(userId, use);
+      await work();
     } catch (error) {
       if (problemOf(error)?.status !== 404) throw error;
     }
@@ -114,22 +185,23 @@ export class FamilyBeforeApi {
     );
   }
 
-  private async pcs(): Promise<Found> {
+  private async ownPcs() {
     // Names no PC: the list is of the account, whatever PC is chosen.
     const status = await firstValueFrom(
       this.pcHttp.get<Schemas['PcStatusResponse'] | null>('status', { pc: null }),
     );
-    return this.each(
-      (status?.pcs ?? []).filter(({ shared }) => !shared),
-      async ({ agentId: id, name }) => {
-        const { items } = await this.get<Schemas['PcMemberList']>(pcMembers(id));
-        return items.map(({ userId, displayName }) => ({
-          userId,
-          name: displayName,
-          use: { kind: 'pc', id, name },
-        }));
-      },
-    );
+    return (status?.pcs ?? []).filter(({ shared }) => !shared);
+  }
+
+  private async pcs(): Promise<Found> {
+    return this.each(await this.ownPcs(), async ({ agentId: id, name }) => {
+      const { items } = await this.get<Schemas['PcMemberList']>(pcMembers(id));
+      return items.map(({ userId, displayName, scopes }) => ({
+        userId,
+        name: displayName,
+        use: { kind: 'pc', id, name, options: optionsOf(scopes) },
+      }));
+    });
   }
 
   private async list(): Promise<Found> {
@@ -155,8 +227,11 @@ export class FamilyBeforeApi {
   }
 
   /** The people of each thing; one that cannot be read does not hide the others. */
-  private async each<T>(things: readonly T[], read: (thing: T) => Promise<Found>): Promise<Found> {
-    return (await Promise.all(things.map((thing) => read(thing).catch(nobody)))).flat();
+  private async each<T, R>(
+    things: readonly T[],
+    read: (thing: T) => Promise<readonly R[]>,
+  ): Promise<R[]> {
+    return (await Promise.all(things.map((thing) => read(thing).catch((): R[] => [])))).flat();
   }
 
   private get<T>(url: string): Promise<T> {
