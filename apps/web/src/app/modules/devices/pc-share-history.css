@@ -1,0 +1,39 @@
+/* A folha abre por cima: na fileira de botões ela não ocupa lugar. */
+:host {
+  display: contents;
+}
+
+.sheet {
+  padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sheet > * {
+  flex: none;
+}
+
+.grabber,
+h2,
+p,
+ul {
+  margin: 0;
+}
+
+.grabber {
+  align-self: center;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+.bone {
+  display: block;
+  height: 60px;
+}

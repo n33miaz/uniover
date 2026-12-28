@@ -18,6 +18,8 @@ export interface PcAccess {
   readonly shared: boolean;
   /** Who shared it; empty when it is the person's own, or when the API does not know the name. */
   readonly ownerName: string;
+  /** The first instant without the access; nothing when it has no end. */
+  readonly until?: string | undefined;
   /** What the person can do with it. It only limits a shared computer. */
   readonly scopes: readonly PcScope[];
 }
@@ -31,7 +33,9 @@ export function parsePcAccess(body: PcList): readonly PcAccess[] {
   return (body?.pcs ?? []).flatMap((pc): PcAccess[] => {
     const { agentId: id, name, shared = false } = pc;
     const ownerName = (shared && pc.ownerName) || '';
-    return id && name ? [{ id, name, shared, ownerName, scopes: readScopes(pc.scopes) }] : [];
+    const until = pc.until ?? undefined;
+    const scopes = readScopes(pc.scopes);
+    return id && name ? [{ id, name, shared, ownerName, until, scopes }] : [];
   });
 }
 

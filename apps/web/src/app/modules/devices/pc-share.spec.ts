@@ -1,12 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import type { paths } from '../../core/api/generated/schema';
-import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
-import { AuthApi } from '../../core/auth/auth-api';
-import { AuthService } from '../../core/auth/auth.service';
 import { PcChoice } from '../../core/direct/pc-choice';
-import { SessionState } from '../../core/session/session-state';
 import { PcShare } from './pc-share';
 import { PcShareApi } from './pc-share-api';
 
@@ -29,245 +26,59 @@ type OwnerRoute = Exclude<
   Extract<keyof paths, `/api/v1/pc/pcs/${string}`>,
   '/api/v1/pc/pcs/{id}/membership'
 >;
-const needsPassword = () =>
-  new ApiProblem(403, 'step-up-required', 'x', 'step_up_required', 'devices.pair-self');
 
 describe('sharing a computer from the devices', () => {
-  const api = {
-    offered: vi.fn(),
-    links: vi.fn(),
-    members: vi.fn(),
-    createLink: vi.fn(),
-    revokeLink: vi.fn(),
-    setScopes: vi.fn(),
-    removeMember: vi.fn(),
-    history: vi.fn(),
-  };
-  const stepUpWithPassword = vi.fn();
-  let fixture: ReturnType<typeof TestBed.createComponent<PcShare>>;
+  const api = { offered: vi.fn(), history: vi.fn() };
+  let root: HTMLElement;
 
-  const root = () => fixture.nativeElement as HTMLElement;
-  const button = (label: string) =>
-    [...root().querySelectorAll('button')].find((item) => item.textContent?.trim() === label);
-  const toggles = (within: string) => [
-    ...root().querySelectorAll<HTMLInputElement>(`${within} input[role="switch"]`),
-  ];
-  const settle = async () => {
-    for (let round = 0; round < 3; round++) {
-      await new Promise((resolve) => setTimeout(resolve));
-      fixture.detectChanges();
-    }
-  };
-  const press = async (label: string) => {
-    button(label)!.click();
-    await settle();
-  };
-  const mount = async () => {
+  const share = () => root.querySelector<HTMLAnchorElement>('a[aria-label="Compartilhar Mesa"]');
+  const history = () =>
+    root.querySelector<HTMLButtonElement>('button[aria-label="Ver Histórico de Mesa"]');
+
+  async function mount(offered: boolean) {
+    api.offered.mockReset().mockResolvedValue(offered);
+    api.history.mockReset().mockResolvedValue([]);
     TestBed.configureTestingModule({
-      providers: [
-        { provide: PcShareApi, useValue: api },
-        { provide: AuthApi, useValue: { stepUpWithPassword } },
-        {
-          provide: AuthService,
-          useValue: { authorized: (call: (token: string) => unknown) => call('token') },
-        },
-      ],
+      providers: [provideRouter([]), { provide: PcShareApi, useValue: api }],
     });
-    TestBed.inject(SessionState).setUser({
-      id: 'me',
-      email: 'me@example.com',
-      displayName: 'Alice',
-      role: 'guest',
-    });
-    fixture = TestBed.createComponent(PcShare);
+    const fixture = TestBed.createComponent(PcShare);
     fixture.componentRef.setInput('pcId', 'p1');
     fixture.componentRef.setInput('name', 'Mesa');
-    await settle();
-  };
-  const open = async () => {
-    await mount();
-    await press('Compartilhar');
-  };
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-    api.offered.mockResolvedValue(true);
-    api.links.mockResolvedValue([LINK]);
-    // A new list at each read, like the answers of the API.
-    api.members.mockImplementation(() => Promise.resolve([BRUNO]));
-    api.createLink.mockResolvedValue({ id: 'l2', secret: SECRET });
-    api.history.mockResolvedValue([]);
-    stepUpWithPassword.mockResolvedValue({});
-  });
-
-  it('has no entry while the API does not share computers', async () => {
-    api.offered.mockResolvedValue(false);
-    await mount();
-    expect(button('Compartilhar')).toBeUndefined();
-  });
-
-  it('starts with only the control, and the link carries what was picked', async () => {
-    await open();
-    const [screen, power] = toggles('section:first-of-type');
-    expect([screen.checked, power.checked]).toEqual([false, false]);
-    power.click();
-    await press('Criar Link');
-    expect(api.createLink).toHaveBeenCalledWith('p1', ['control', 'power']);
-    const link = new URL(root().querySelector<HTMLInputElement>('input[readonly]')!.value);
-    expect([link.pathname, link.search]).toEqual(['/pc/convite', '']);
-    const [secret, about] = link.hash.slice(1).split('.');
-    expect(secret).toBe(SECRET);
-    expect(JSON.parse(atob(about))).toEqual({
-      pc: 'Mesa',
-      owner: 'Alice',
-      scopes: ['control', 'power'],
-    });
-  });
-
-  it('shows the links that wait with what they allow, and cancels one', async () => {
-    await open();
-    expect(root().querySelector('.links li')?.textContent).toContain(
-      'Controlar, desligar e reiniciar',
-    );
-    await press('Cancelar');
-    expect(api.revokeLink).toHaveBeenCalledWith('p1', 'l1');
-  });
-
-  it('takes the new link off the screen when it is cancelled, and only then', async () => {
-    api.links.mockResolvedValue([LINK, { ...LINK, id: 'l2' }]);
-    await open();
-    await press('Criar Link');
-    const cancel = (index: number) =>
-      root().querySelectorAll<HTMLButtonElement>('.links li button')[index].click();
-    cancel(0);
-    await settle();
-    expect(root().querySelector('input[readonly]')).not.toBeNull();
-    cancel(1);
-    await settle();
-    expect(api.revokeLink).toHaveBeenLastCalledWith('p1', 'l2');
-    expect(root().querySelector('input[readonly]')).toBeNull();
-  });
-
-  it('reads the lists again when the person had already left', async () => {
-    const gone = new ApiProblem(404, 'not-found', 'x');
-    await open();
-    api.members.mockResolvedValue([]);
-    api.removeMember.mockRejectedValue(gone);
-    await press('Remover Acesso');
-    await press('Remover Acesso');
-    expect(root().querySelector('.members')?.textContent).toContain('Só você.');
-    expect(root().querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('takes off the screen a new link that was already gone', async () => {
-    api.links.mockResolvedValue([{ ...LINK, id: 'l2' }]);
-    api.revokeLink.mockRejectedValue(new ApiProblem(404, 'not-found', 'x'));
-    await open();
-    await press('Criar Link');
-    await press('Cancelar');
-    expect(root().querySelector('input[readonly]')).toBeNull();
-    expect(root().querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('drops a person who had left when a change is refused for it', async () => {
-    await open();
-    api.members.mockResolvedValue([]);
-    api.setScopes.mockRejectedValue(new ApiProblem(404, 'not-found', 'x'));
-    toggles('.members')[1].click();
-    await settle();
-    expect(root().querySelector('.members')?.textContent).toContain('Só você.');
-    expect(root().querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it('changes what a person can do, and shows what is true when it fails', async () => {
-    await open();
-    const [screen, power] = toggles('.members');
-    expect([screen.checked, power.checked]).toEqual([true, false]);
-    api.setScopes.mockRejectedValueOnce(networkProblem());
-    power.click();
-    await settle();
-    expect(api.setScopes).toHaveBeenCalledWith('p1', 'b', ['control', 'screen', 'power']);
-    expect(power.checked).toBe(false);
-    expect(root().querySelector('[role="alert"]')?.textContent).toContain('Sem sinal');
-
-    api.members.mockResolvedValue([{ ...BRUNO, scopes: ['control'] }]);
-    screen.click();
-    await settle();
-    expect(api.setScopes).toHaveBeenLastCalledWith('p1', 'b', ['control']);
-    expect(screen.checked).toBe(false);
-  });
-
-  it('asks once before removing a person', async () => {
-    await open();
-    await press('Remover Acesso');
-    expect(api.removeMember).not.toHaveBeenCalled();
-    expect(root().querySelector('.question')?.textContent).toContain('Remover o acesso?');
-    api.members.mockResolvedValue([]);
-    await press('Remover Acesso');
-    expect(api.removeMember).toHaveBeenCalledExactlyOnceWith('p1', 'b');
-    expect(root().querySelector('.members')?.textContent).toContain('Só você.');
-  });
-
-  it('tells what happened on the computer only when asked, in the words of the activities', async () => {
-    const step = {
-      at: '2026-12-25T12:00:00Z',
-      outcome: 'success',
-      memberId: null,
-      memberName: null,
+    root = fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
     };
-    api.history.mockResolvedValue([
-      {
-        ...step,
-        action: 'pc_member_changed',
-        userId: 'me',
-        displayName: 'Alice',
-        memberId: 'b',
-        memberName: 'Bruno',
-      },
-      { ...step, action: 'pc_lock', userId: 'b', displayName: 'Bruno' },
-      { ...step, action: 'pc_new_thing', userId: 'x', displayName: '' },
-    ]);
-    await open();
-    expect(api.history).not.toHaveBeenCalled();
-    await press('Ver Histórico');
-    expect(api.history).toHaveBeenCalledExactlyOnceWith('p1');
-    const rows = [...root().querySelectorAll('app-pc-share-history li')].map((row) => [
-      row.querySelector('.ui-row-title')?.textContent?.trim(),
-      row.querySelector('.ui-row-sub')?.textContent?.trim().split(' · ')[0],
-    ]);
-    expect(rows).toEqual([
-      ['Acesso da pessoa ao computador alterado: Bruno', 'Alice'],
-      ['PC bloqueado', 'Bruno'],
-      ['Outra ação', 'Conta sem nome'],
-    ]);
-
-    await press('Cancelar');
-    expect(api.history).toHaveBeenCalledTimes(2);
-  });
-
-  it('says that the history is empty, or that it did not come and can be asked again', async () => {
-    api.history.mockRejectedValueOnce(networkProblem());
-    await open();
-    await press('Ver Histórico');
-    const history = () => root().querySelector('app-pc-share-history')!;
-    expect(history().querySelector('[role="alert"]')?.textContent).toContain('Não deu para ver');
-    await press('Tentar de Novo');
-    expect(history().querySelector('[role="alert"]')).toBeNull();
-    expect(history().textContent).toContain('Nada ainda.');
-  });
-
-  it('asks the password when the API wants it, then repeats what was asked', async () => {
-    api.createLink.mockRejectedValueOnce(needsPassword());
-    await open();
-    await press('Criar Link');
-    const field = root().querySelector<HTMLInputElement>('input[type="password"]')!;
-    field.value = 'minha senha';
-    field.dispatchEvent(new Event('input'));
     await settle();
-    await press('Confirmar');
-    expect(stepUpWithPassword).toHaveBeenCalledWith('token', 'devices.pair-self', 'minha senha');
-    expect(api.createLink).toHaveBeenCalledTimes(2);
-    expect(root().querySelector('input[readonly]')).not.toBeNull();
+    return settle;
+  }
+
+  it('opens the invite of the family with this computer chosen', async () => {
+    await mount(true);
+    expect(share()?.textContent?.trim()).toBe('Compartilhar');
+    expect(share()?.getAttribute('href')).toBe('/familia/convidar?modulo=module:pc&coisa=p1');
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('offers nothing to who cannot give the computer', async () => {
+    await mount(false);
+    expect(api.offered).toHaveBeenCalledExactlyOnceWith('p1');
+    expect(root.children).toHaveLength(0);
+  });
+
+  it('opens the history of this computer, read only then, and closes it', async () => {
+    const settle = await mount(true);
+    expect(api.history).not.toHaveBeenCalled();
+    history()!.click();
+    await settle();
+    expect(api.history).toHaveBeenCalledExactlyOnceWith('p1');
+    const dialog = root.querySelector('dialog')!;
+    expect(dialog.querySelector('h2')?.textContent?.trim()).toBe('Histórico de Mesa');
+    expect(document.activeElement).toBe(dialog.querySelector('h2'));
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await settle();
+    expect(root.querySelector('dialog')).toBeNull();
   });
 });
 

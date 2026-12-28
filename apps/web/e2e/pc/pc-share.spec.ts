@@ -1,6 +1,7 @@
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { GUEST, type IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { mockDevicesApi, storedAgent } from '../devices/devices-mock';
+import { DESK_PC, mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -9,7 +10,7 @@ import { PcShareHub, mockPcShareApi } from './pc-share-mock';
 
 const ALICE = '00000000-0000-4000-8000-000000000081';
 const BRUNO = '00000000-0000-4000-8000-000000000082';
-const DESK = { id: '00000000-0000-4000-8000-000000000001', name: 'Mesa', ownerId: ALICE };
+const DESK = { id: DESK_PC, name: 'Mesa', ownerId: ALICE };
 const NOTEBOOK = { id: '00000000-0000-4000-8000-000000000002', name: 'Notebook', ownerId: BRUNO };
 const SECRET = 'segredo-de-teste-pronto-000000000000';
 /** Everything the agent can do, so that what is missing on a screen is missing because of the sharing. */
@@ -65,28 +66,6 @@ async function account(
   return { identity, pc };
 }
 
-/** The other person, on their own device. */
-async function friend(browser: Browser) {
-  const context = await browser.newContext({
-    baseURL: test.info().project.use.baseURL,
-    locale: 'pt-BR',
-    viewport: { width: 390, height: 664 },
-    serviceWorkers: 'block',
-  });
-  // The tour and the hint of the shortcut open by themselves, and `fixtures` only silences them in the context of the test.
-  await context.addInitScript(() => {
-    localStorage.setItem('uniover.install-hint.v1.pc', JSON.stringify({ never: true }));
-    const read = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (key: string) {
-      const value = read.call(this, key);
-      if (value !== null || !String(key).startsWith('uniover.tour.')) return value;
-      return JSON.stringify({ startedAt: '2026-01-01', doneAt: '2026-01-01' });
-    };
-  });
-  const page = await context.newPage();
-  return { context, page, ...(await account(context, page, BRUNO)) };
-}
-
 async function expectSound(page: Page, shot: string) {
   await settle(page);
   await screenshot(page, `test-results/shots/pc-share-${shot}-${test.info().project.name}.png`);
@@ -95,129 +74,184 @@ async function expectSound(page: Page, shot: string) {
   await expectNoA11yViolations(page);
 }
 
+/** Each of these texts is whole, in one line. */
+async function expectOneLine(page: Page, selector: string) {
+  const bad = await page.locator(selector).evaluateAll((texts) =>
+    texts
+      .filter((text) => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const ends = [...range.getClientRects()].map((rect) => Math.round(rect.bottom));
+        const cut = text.scrollWidth > text.clientWidth + 1 && text.clientWidth > 0;
+        return cut || ends.length === 0 || Math.max(...ends) - Math.min(...ends) > 6;
+      })
+      .map((text) => text.textContent),
+  );
+  expect(bad).toEqual([]);
+}
+
 const title = (page: Page) => page.locator('h1 button.title');
 const power = (page: Page) => page.getByRole('button', { name: 'Energia do PC' });
 const screenTab = (page: Page) => page.getByRole('link', { name: 'Tela', exact: true });
 const reread = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
-test('a computer is shared by a link, used by the other person, narrowed and taken back', async ({
-  browser,
+test('"Compartilhar" opens the invite of the family with only that computer chosen', async ({
   context,
   page,
 }) => {
-  // Two accounts and many screens checked: it does not fit in the default time on WebKit.
-  test.slow();
+  await page.setViewportSize({ width: 360, height: 740 });
   const { identity } = await account(context, page, ALICE);
   await page.goto('/ajustes/dispositivos');
-  await page.getByRole('button', { name: 'Compartilhar Mesa' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Compartilhar Mesa' });
-  await expect(sheet.getByText('Só você.')).toBeVisible();
-  const chosen = sheet.getByRole('switch');
-  await expect(chosen).toHaveCount(2);
-  for (const option of await chosen.all()) await expect(option).not.toBeChecked();
-  await expectSound(page, 'sheet');
+  const share = page.getByRole('link', { name: 'Compartilhar Mesa' });
+  await expect(share).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ver Histórico de Mesa' })).toBeVisible();
+  await expectOneLine(page, 'app-pc-share .ui-btn');
+  await expectSound(page, 'entry');
 
-  await sheet.getByRole('switch', { name: 'Ver a tela' }).press('Space');
-  await sheet.getByRole('button', { name: 'Criar Link' }).click();
-  await expect(sheet.getByLabel('Confirme com a sua senha')).toBeFocused();
-  await sheet.getByLabel('Confirme com a sua senha').fill(GUEST.password);
+  const family = await mockFamilyApi(context, identity);
+  await share.click();
+  await expect(page).toHaveURL(`/familia/convidar?modulo=module:pc&coisa=${DESK.id}`);
+  await expect(page.getByRole('switch', { name: 'Mesa' })).toBeChecked();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+  for (const name of ['Todos os PCs', 'Notebook', 'Ver a tela', 'Desligar']) {
+    await expect(page.getByRole('switch', { name })).not.toBeChecked();
+  }
+  await expectSound(page, 'invite');
+
+  await page.getByRole('radio', { name: 'Convidado' }).check();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Criar Link' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
   await page.keyboard.press('Enter');
-  const field = sheet.getByLabel('Link para compartilhar o PC');
-  await expect(field).toHaveValue(/\/pc\/convite#/);
-  expect(identity.passwordConfirmations.map((item) => item.action)).toEqual(['devices.pair-self']);
-  await expect(sheet.locator('.links li')).toContainText('Controlar, ver a tela');
-  expect(hub.links.map((link) => link.scopes)).toEqual([['control', 'screen']]);
-  await expectSound(page, 'new-link');
+  await expect(page.getByRole('img', { name: 'QR do convite para a família' })).toBeVisible();
+  expect(family.writes.at(-1)).toEqual({
+    route: 'POST /invites',
+    body: {
+      kind: 'guest',
+      length: 'day',
+      shares: [{ module: 'module:pc', itemId: DESK.id, scopes: ['control'] }],
+    },
+  });
+});
 
-  const link = new URL(await field.inputValue());
-  const secret = hub.links[0].secret;
-  const other = await friend(browser);
-  const seen: string[] = [];
-  other.page.on('request', (request) => seen.push(request.url()));
-  await other.page.goto(link.pathname + link.hash);
-  const accept = other.page.getByRole('button', { name: 'Aceitar o PC' });
-  await expect(accept).toBeVisible();
-  await expect(other.page).toHaveURL(/\/pc\/convite$/);
-  await expect(other.page.getByText('Alice compartilhou Mesa com você.')).toBeVisible();
-  await expect(other.page.getByRole('listitem')).toHaveText([
-    'Usar o mouse, o teclado e a mídia',
-    'Ver a tela',
-  ]);
-  expect(hub.members.size).toBe(0);
-  await expectSound(other.page, 'ask');
-
-  await accept.click();
-  await expect(other.page).toHaveURL(/\/pc\/?$/);
-  await expect(title(other.page)).toHaveText('Mesa');
-  await expect(screenTab(other.page)).toBeVisible();
-  await expect(power(other.page)).toHaveCount(0);
-  // A text goes to the computer as typing does; what is copied there is only read by its owner, and so are the files.
-  await other.page.locator('[data-key="clipboard"]').click();
-  const transfer = other.page.getByRole('dialog', { name: 'Área de Transferência' });
-  await expect(transfer.getByRole('button', { name: 'Enviar ao PC' })).toBeVisible();
-  await expect(transfer.getByRole('button', { name: 'Ler do PC' })).toHaveCount(0);
-  await expect(transfer.getByRole('heading', { name: 'Arquivos' })).toHaveCount(0);
-  await other.page.keyboard.press('Escape');
-  await expect(transfer).toHaveCount(0);
-  await expectSound(other.page, 'use');
-  // Neither in the path nor in the query: the secret only goes in the body of the request.
-  expect(seen.filter((url) => url.split('#')[0].includes(secret))).toEqual([]);
-  expect(
-    await other.page.evaluate(() => JSON.stringify([sessionStorage, localStorage])),
-  ).not.toContain(secret);
-
-  // The owner gives the power and takes the screen, which is open at that moment.
-  await screenTab(other.page).click();
-  await expect(other.page).toHaveURL(/\/pc\/tela$/);
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Compartilhar Mesa' }).click();
-  const person = sheet.getByRole('group', { name: 'Bruno' });
-  await person.getByRole('switch', { name: 'Desligar e reiniciar' }).click();
-  await expect(person.getByRole('switch', { name: 'Desligar e reiniciar' })).toBeChecked();
-  await person.getByRole('switch', { name: 'Ver a tela' }).click();
-  await expect(person.getByRole('switch', { name: 'Ver a tela' })).not.toBeChecked();
-  await expect
-    .poll(() => hub.members.get(DESK.id)?.get(BRUNO)?.scopes)
-    .toEqual(['control', 'power']);
-  await expectSound(page, 'person');
-
-  await reread(other.page);
-  await expect(other.page.getByRole('alert')).toContainText(
-    'Você não pode mais ver a tela de Mesa.',
-  );
-  await expect(other.page).toHaveURL(/\/pc\/?$/);
-  await expect(screenTab(other.page)).toHaveCount(0);
-  await expect(power(other.page)).toBeVisible();
-  await expectSound(other.page, 'narrowed');
-  await other.page.getByRole('button', { name: 'Entendi' }).click();
-  await expect(other.page.getByRole('alert')).toHaveCount(0);
-
-  // Removing asks once, and giving up leaves everything as it was.
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
-  await expect(person.getByRole('button', { name: 'Cancelar' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(person.getByRole('button', { name: 'Remover Acesso' })).toBeFocused();
-  expect(hub.members.get(DESK.id)?.has(BRUNO)).toBe(true);
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
-  await expect(person).toHaveCount(0);
-  expect(hub.members.get(DESK.id)?.has(BRUNO)).toBe(false);
-  await sheet.getByRole('button', { name: 'Ver Histórico' }).click();
-  await expect(sheet.locator('app-pc-share-history .ui-row-title')).toHaveText([
+test('the history of a computer still opens, and gives the focus back', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  hub.note(DESK.id, 'pc_share_created', ALICE);
+  hub.note(DESK.id, 'pc_share_accepted', BRUNO);
+  hub.note(DESK.id, 'pc_member_removed', ALICE, BRUNO);
+  await account(context, page, ALICE);
+  await page.goto('/ajustes/dispositivos');
+  const open = page.getByRole('button', { name: 'Ver Histórico de Mesa' });
+  const before = await open.boundingBox();
+  await open.click();
+  const sheet = page.getByRole('dialog', { name: 'Histórico de Mesa' });
+  await expect(sheet).toBeVisible();
+  expect(await open.boundingBox()).toEqual(before);
+  await expect(sheet.locator('.ui-row-title')).toHaveText([
     'Pessoa removida do computador: Bruno',
-    'Acesso da pessoa ao computador alterado: Bruno',
-    'Acesso da pessoa ao computador alterado: Bruno',
     'Pessoa entrou no computador por link',
     'Link do computador criado',
   ]);
   await expectSound(page, 'history');
+  await sheet.getByRole('button', { name: 'Fechar' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(open).toBeFocused();
+});
 
-  await reread(other.page);
-  await expect(other.page.getByRole('alert')).toContainText('Seu acesso a Mesa acabou.');
-  await expect(other.page.getByRole('heading', { name: 'Nenhum PC Seu Conectado' })).toBeVisible();
-  await expectSound(other.page, 'ended');
-  await other.context.close();
+test('a computer accepted by an old link is narrowed and taken back while in use', async ({
+  context,
+  page,
+}) => {
+  hub.addLink(DESK.id, SECRET, ['control', 'screen']);
+  await account(context, page, BRUNO);
+  const seen: string[] = [];
+  page.on('request', (request) => seen.push(request.url()));
+  const about = Buffer.from(
+    JSON.stringify({ pc: 'Mesa', owner: 'Alice', scopes: ['control', 'screen'] }),
+  ).toString('base64url');
+  await page.goto(`/pc/convite#${SECRET}.${about}`);
+  const accept = page.getByRole('button', { name: 'Aceitar o PC' });
+  await expect(accept).toBeVisible();
+  await expect(page).toHaveURL(/\/pc\/convite$/);
+  await expect(page.getByText('Alice compartilhou Mesa com você.')).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveText([
+    'Usar o mouse, o teclado e a mídia',
+    'Ver a tela',
+  ]);
+  expect(hub.members.size).toBe(0);
+  await expectSound(page, 'ask');
+
+  await accept.click();
+  await expect(page).toHaveURL(/\/pc\/?$/);
+  await expect(title(page)).toHaveText('Mesa');
+  await expect(screenTab(page)).toBeVisible();
+  await expect(power(page)).toHaveCount(0);
+  // A text goes to the computer as typing does; what is copied there is only read by its owner, and so are the files.
+  await page.locator('[data-key="clipboard"]').click();
+  const transfer = page.getByRole('dialog', { name: 'Área de Transferência' });
+  await expect(transfer.getByRole('button', { name: 'Enviar ao PC' })).toBeVisible();
+  await expect(transfer.getByRole('button', { name: 'Ler do PC' })).toHaveCount(0);
+  await expect(transfer.getByRole('heading', { name: 'Arquivos' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(transfer).toHaveCount(0);
+  await expectSound(page, 'use');
+  // Neither in the path nor in the query: the secret only goes in the body of the request.
+  expect(seen.filter((url) => url.split('#')[0].includes(SECRET))).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))).not.toContain(
+    SECRET,
+  );
+
+  // Its owner gives the power and takes the screen, which is open at that moment.
+  await screenTab(page).click();
+  await expect(page).toHaveURL(/\/pc\/tela$/);
+  hub.addMember(DESK.id, BRUNO, ['control', 'power']);
+  await reread(page);
+  await expect(page.getByRole('alert')).toContainText('Você não pode mais ver a tela de Mesa.');
+  await expect(page).toHaveURL(/\/pc\/?$/);
+  await expect(screenTab(page)).toHaveCount(0);
+  await expect(power(page)).toBeVisible();
+  await expectSound(page, 'narrowed');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  hub.members.get(DESK.id)!.delete(BRUNO);
+  await reread(page);
+  await expect(page.getByRole('alert')).toContainText('Seu acesso a Mesa acabou.');
+  await expect(page.getByRole('heading', { name: 'Nenhum PC Seu Conectado' })).toBeVisible();
+  await expectSound(page, 'ended');
+});
+
+test('a received computer says whose it is and until when, in whole lines', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const studio = { id: '00000000-0000-4000-8000-000000000003', name: 'Estúdio', ownerId: ALICE };
+  hub.pcs.push(NOTEBOOK, studio);
+  const end = new Date();
+  end.setDate(end.getDate() + 1);
+  end.setHours(18, 30, 0, 0);
+  hub.addMember(DESK.id, BRUNO, ['control'], end.toISOString());
+  hub.addMember(studio.id, BRUNO, ['control']);
+  await account(context, page, BRUNO);
+  await page.goto('/pc');
+  await title(page).click();
+  const list = page.getByRole('dialog', { name: 'Seus PCs' });
+  const received = (name: RegExp) =>
+    list.getByRole('radio', { name }).locator('app-received-from .ui-row-sub > span');
+  await expect(received(/Mesa/)).toHaveText(['De Alice', 'Até amanhã, 18h30']);
+  await expect(received(/Estúdio/)).toHaveText(['De Alice']);
+  await expect(received(/Notebook/)).toHaveCount(0);
+  await expectOneLine(page, 'app-pc-options b, app-received-from .ui-row-sub > span');
+  await expectSound(page, 'received');
+
+  // Nobody gives what was received: only the own computer is among the devices.
+  await page.goto('/ajustes/dispositivos');
+  await expect(page.getByRole('link', { name: 'Compartilhar Notebook' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Compartilhar / })).toHaveCount(1);
 });
 
 test('a shared computer stands beside the own ones with the name of its owner, and can be left', async ({
@@ -232,8 +266,8 @@ test('a shared computer stands beside the own ones with the name of its owner, a
   await expect(power(page)).toBeVisible();
   await title(page).click();
   const list = page.getByRole('dialog', { name: 'Seus PCs' });
-  await expect(list.getByRole('radio', { name: /Mesa/ })).toContainText('de Alice');
-  await expect(list.getByRole('radio', { name: /Notebook/ })).not.toContainText('de ');
+  await expect(list.getByRole('radio', { name: /Mesa/ })).toContainText('De Alice');
+  await expect(list.getByRole('radio', { name: /Notebook/ })).not.toContainText('De ');
   await expectSound(page, 'list');
 
   await list.getByRole('radio', { name: /Mesa/ }).click();
@@ -324,28 +358,5 @@ test('an older server has no sharing to offer', async ({ context, page }) => {
   await page.goto('/ajustes/dispositivos');
   await asked;
   await expect(page.getByRole('button', { name: 'Renomear Mesa' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Compartilhar Mesa' })).toHaveCount(0);
-});
-
-test('narrowing and removing ask for no password; giving more does', async ({ context, page }) => {
-  hub.addMember(DESK.id, BRUNO, ['control', 'screen']);
-  const { identity } = await account(context, page, ALICE);
-  await page.goto('/ajustes/dispositivos');
-  await page.getByRole('button', { name: 'Compartilhar Mesa' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Compartilhar Mesa' });
-  const person = sheet.getByRole('group', { name: 'Bruno' });
-  const password = sheet.getByLabel('Confirme com a sua senha');
-  await person.getByRole('switch', { name: 'Ver a tela' }).click();
-  await expect.poll(() => hub.members.get(DESK.id)?.get(BRUNO)?.scopes).toEqual(['control']);
-  await expect(password).toHaveCount(0);
-
-  await person.getByRole('switch', { name: 'Desligar e reiniciar' }).click();
-  await expect(password).toBeFocused();
-  expect(hub.members.get(DESK.id)?.get(BRUNO)?.scopes).toEqual(['control']);
-  await sheet.getByRole('button', { name: 'Voltar' }).click();
-
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
-  await person.getByRole('button', { name: 'Remover Acesso' }).click();
-  await expect(person).toHaveCount(0);
-  expect(identity.passwordConfirmations).toEqual([]);
+  await expect(page.getByRole('link', { name: 'Compartilhar Mesa' })).toHaveCount(0);
 });

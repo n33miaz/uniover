@@ -12,6 +12,7 @@ import { Router } from '@angular/router';
 import { PcAvailability, type PcSummary } from '../../../core/modules/pc-availability';
 import { PcSharing } from '../data/pc-sharing';
 import type { PcAccess } from '../data/pc-share-api';
+import { ReceivedFrom } from '../../../shared/ui/received-from';
 import { StatusDot } from '../../../shared/ui/status-dot';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { PcConfirmSheet } from './confirm-sheet';
@@ -25,7 +26,7 @@ import { PcSheet } from './pc-sheet';
  */
 @Component({
   selector: 'app-pc-list-sheet',
-  imports: [PcConfirmSheet, PcOptions, PcSheet, StatusDot, TvIcon],
+  imports: [PcConfirmSheet, PcOptions, PcSheet, ReceivedFrom, StatusDot, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-pc-sheet #sheet [heading]="heading" (closed)="leave()">
@@ -38,8 +39,8 @@ import { PcSheet } from './pc-sheet';
               <app-status-dot [phase]="pc.online ? 'connected' : 'pc-off'" />
               <span class="who"
                 ><b>{{ pc.name }}</b>
-                @if (sharing.find(pc.id)?.ownerName; as owner) {
-                  <small i18n="@@pc.options.owner">de {{ owner }}</small>
+                @if (sharing.find(pc.id); as received) {
+                  <app-received-from [owner]="received.ownerName" [until]="received.until" />
                 }
                 <small>{{ pc.online ? onLabel : offLabel }}</small></span
               >
@@ -145,6 +146,11 @@ export class PcListSheet {
   protected readonly leaveError = signal<string | null>(null);
   protected readonly leaveLabel = $localize`:@@pc.list.leave-confirm:Deixar de Usar`;
   protected readonly leaveText = $localize`:@@pc.list.leave-text:Ele sai da sua lista. Para voltar, você precisa de um link novo.`;
+
+  constructor() {
+    // Who shared a PC may have changed until when since the last time.
+    if (this.sharing.shared().length > 0) void this.sharing.refresh();
+  }
 
   protected leaveTitle(pc: PcAccess): string {
     return $localize`:@@pc.list.leave-title:Deixar de usar ${pc.name}:pc:?`;

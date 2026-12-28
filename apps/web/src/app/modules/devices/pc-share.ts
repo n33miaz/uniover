@@ -1,33 +1,50 @@
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { PcShareApi } from './pc-share-api';
-import { PcShareSheet } from './pc-share-sheet';
+import { PcShareHistory } from './pc-share-history';
 
-/** "Compartilhar" de um computador da própria conta. Só aparece quando a API sabe compartilhar. */
+/**
+ * "Compartilhar" de um computador da própria conta, que abre "Convidar" da Família com ele escolhido, e o histórico de quem o
+ * usou. Só aparecem para quem pode dar o computador: a API recusa as outras contas.
+ */
 @Component({
   selector: 'app-pc-share',
-  imports: [PcShareSheet],
+  imports: [PcShareHistory, RouterLink],
   template: `
     @if (offered()) {
+      <a
+        class="share secondary ui-btn"
+        routerLink="/familia/convidar"
+        [queryParams]="{ modulo: 'module:pc', coisa: pcId() }"
+        [attr.aria-label]="shareLabel()"
+        i18n="@@devices.share"
+        >Compartilhar</a
+      >
       <button
         type="button"
-        class="share secondary ui-btn"
+        class="secondary ui-btn"
         [disabled]="!online()"
         [attr.aria-haspopup]="'dialog'"
-        [attr.aria-label]="label()"
+        [attr.aria-label]="historyLabel()"
         (click)="open.set(true)"
-        i18n="@@devices.share"
+        i18n="@@devices.share.history-open"
       >
-        Compartilhar
+        Ver Histórico
       </button>
     }
     @if (open()) {
-      <app-pc-share-sheet [pcId]="pcId()" [name]="name()" (closed)="open.set(false)" />
+      <app-pc-share-history [pcId]="pcId()" [name]="name()" (closed)="open.set(false)" />
     }
   `,
   styles: `
-    button {
-      width: 100%;
+    :host {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+    .ui-btn {
+      flex: 1 1 auto;
     }
   `,
 })
@@ -48,8 +65,12 @@ export class PcShare {
     });
   }
 
-  protected label(): string {
+  protected shareLabel(): string {
     return $localize`:@@devices.share-label:Compartilhar ${this.name()}:name:`;
+  }
+
+  protected historyLabel(): string {
+    return $localize`:@@devices.share.history-label:Ver Histórico de ${this.name()}:name:`;
   }
 
   private async ask(pcId: string): Promise<void> {

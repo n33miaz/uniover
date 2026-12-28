@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PcAvailability, type PcStatus } from '../../../core/modules/pc-availability';
+import type { PcAccess } from '../data/pc-share-api';
 import { PcSharing } from '../data/pc-sharing';
 import { status } from '../pc-test-kit';
 import { PcOptions, hasOtherPc } from './pc-options';
@@ -11,7 +12,9 @@ const STUDIO = { id: 'pc-studio', name: 'Studio', online: true, current: false }
 const UNKNOWN = { name: 'Old', online: true, current: false };
 const THREE = [DESK, LAPTOP, STUDIO];
 
-function setup(initial: PcStatus | null, owners: Readonly<Record<string, string>> = {}) {
+type Owner = Partial<Pick<PcAccess, 'ownerName' | 'until'>>;
+
+function setup(initial: PcStatus | null, owners: Readonly<Record<string, Owner>> = {}) {
   const current = signal(initial);
   const use = vi.fn(() => Promise.resolve(true));
   TestBed.configureTestingModule({
@@ -23,7 +26,7 @@ function setup(initial: PcStatus | null, owners: Readonly<Record<string, string>
       {
         provide: PcSharing,
         useValue: {
-          find: (id: string) => (id in owners ? { ownerName: owners[id] } : null),
+          find: (id: string) => owners[id] ?? null,
         },
       },
     ],
@@ -99,13 +102,22 @@ describe('PcOptions list', () => {
     ).toEqual(['connected', 'pc-off']);
   });
 
-  it('names the owner of a shared PC, and says nothing when the name is unknown', () => {
-    const { root } = setup(status({ pcs: THREE }), { [LAPTOP.id]: 'Ana', [STUDIO.id]: '' });
-    expect(options(root).map(lines)).toEqual([
-      ['Conectado'],
-      ['de Ana', 'Sem Conexão'],
-      ['Conectado'],
-    ]);
+  it('says whose a received PC is and until when, and nothing about the own one', () => {
+    const { root } = setup(status({ pcs: THREE }), {
+      [LAPTOP.id]: { ownerName: 'Ana', until: '2020-01-01T12:00:00Z' },
+      [STUDIO.id]: { ownerName: 'Bia' },
+    });
+    const received = options(root).map((option) =>
+      [...option.querySelectorAll('app-received-from .ui-row-sub > span')].map((line) =>
+        line.textContent.trim(),
+      ),
+    );
+    expect(received).toEqual([[], ['De Ana', 'O acesso acabou'], ['De Bia']]);
+  });
+
+  it('says nothing about a received PC while the name of its owner is unknown', () => {
+    const { root } = setup(status({ pcs: [LAPTOP] }), { [LAPTOP.id]: { ownerName: '' } });
+    expect(options(root).map(lines)).toEqual([['Sem Conexão']]);
   });
 });
 

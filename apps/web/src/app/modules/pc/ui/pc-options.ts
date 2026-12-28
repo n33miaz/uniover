@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { PcAvailability, type PcSummary } from '../../../core/modules/pc-availability';
 import { PcSharing } from '../data/pc-sharing';
+import { ReceivedFrom } from '../../../shared/ui/received-from';
 import { StatusDot } from '../../../shared/ui/status-dot';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
@@ -30,7 +31,7 @@ export function hasOtherPc(pcs: readonly PcSummary[], inUse: string | null): boo
  */
 @Component({
   selector: 'app-pc-options',
-  imports: [StatusDot, TvIcon],
+  imports: [ReceivedFrom, StatusDot, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="options" role="radiogroup" [attr.aria-label]="groupLabel">
@@ -48,8 +49,8 @@ export function hasOtherPc(pcs: readonly PcSummary[], inUse: string | null): boo
           <app-status-dot [phase]="pc.online ? 'connected' : 'pc-off'" />
           <span class="who"
             ><b>{{ pc.name }}</b>
-            @if (sharing.find(pc.id)?.ownerName; as owner) {
-              <small i18n="@@pc.options.owner">de {{ owner }}</small>
+            @if (sharing.find(pc.id); as received) {
+              <app-received-from [owner]="received.ownerName" [until]="received.until" />
             }
             <small>{{ pc.online ? onLabel : offLabel }}</small></span
           >

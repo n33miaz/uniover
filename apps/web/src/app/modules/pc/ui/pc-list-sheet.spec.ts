@@ -22,6 +22,7 @@ function setup(initial: PcStatus | null, shared: readonly PcAccess[] = []) {
   const list = signal(shared);
   const use = vi.fn(() => Promise.resolve(true));
   const leave = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+  const refresh = vi.fn(() => Promise.resolve());
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -31,7 +32,12 @@ function setup(initial: PcStatus | null, shared: readonly PcAccess[] = []) {
       },
       {
         provide: PcSharing,
-        useValue: { shared: list, find: (id?: string) => list().find((pc) => pc.id === id), leave },
+        useValue: {
+          shared: list,
+          find: (id?: string) => list().find((pc) => pc.id === id),
+          leave,
+          refresh,
+        },
       },
     ],
   });
@@ -42,7 +48,7 @@ function setup(initial: PcStatus | null, shared: readonly PcAccess[] = []) {
   fixture.componentInstance.closed.subscribe(closed);
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
-  return { fixture, root, use, leave, closed, navigate };
+  return { fixture, root, use, leave, refresh, closed, navigate };
 }
 
 const text = (element: Element | null | undefined) =>
@@ -102,9 +108,18 @@ describe('PcListSheet list', () => {
     expect(options(root)).toHaveLength(0);
   });
 
-  it('says who shared the PC', () => {
-    const { root } = setup(status({ agentId: LAPTOP.id, pcs: [LAPTOP] }), [SHARED]);
-    expect(text(rows(root)[0])).toContain('de Ana');
+  it.each([
+    [undefined, 'De Ana'],
+    ['2020-01-01T12:00:00Z', 'De Ana O acesso acabou'],
+  ])('says whose the received PC is and until when (%s)', (until, line) => {
+    const { root } = setup(status({ agentId: LAPTOP.id, pcs: [LAPTOP] }), [{ ...SHARED, until }]);
+    expect(text(rows(root)[0].querySelector('app-received-from'))).toBe(line);
+  });
+
+  it('reads whose the PCs are again when it opens, and only for who received one', () => {
+    expect(setup(status(), [SHARED]).refresh).toHaveBeenCalledOnce();
+    TestBed.resetTestingModule();
+    expect(setup(status()).refresh).not.toHaveBeenCalled();
   });
 
   it.each([
