@@ -99,7 +99,12 @@
       <section>
         <h2 class="ui-section-label" i18n="@@family.what">O quê</h2>
         @if (offers().length > 0) {
-          <app-family-things [offers]="offers()" [kind]="kind()" [(shares)]="shares" />
+          <app-family-things
+            [offers]="offers()"
+            [kind]="kind()"
+            [unfolded]="chosen()?.itemId ? chosen()!.module : null"
+            [(shares)]="shares"
+          />
         } @else {
           <p class="hint" i18n="@@family.nothing-to-give">
             Você ainda não tem nada para compartilhar.

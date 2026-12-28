@@ -11,13 +11,11 @@ import {
   TV_MODULE,
   applyModel,
   giveable,
-  hasModule,
   mayGive,
   modelFits,
   modelLabel,
   modelOf,
   permissionOptionLabel,
-  permissionSummary,
   togglePermission,
 } from './people-permissions';
 import { SettingsGlyph } from './settings-glyph';
@@ -27,11 +25,11 @@ let nextPicker = 0;
 
 /**
  * Seletor do que uma pessoa poderá ver e fazer: modelos prontos em cima e, embaixo, um interruptor por permissão,
- * agrupados em TV, Treino, Compras e Controle do PC. Serve ao convite e à edição das permissões de quem já entrou.
+ * agrupados em TV, Treino, Compras e Controle do PC. Serve à edição das permissões de quem já entrou.
  *
  * O toque no interruptor nunca é recusado: a escolha da pessoa vale primeiro e as dependências se acertam depois (ligar
  * uma ação da TV liga "Ver a TV"; desligar "Ver a TV" desliga as ações). Lista sem módulo nenhum não é impedida aqui:
- * o seletor avisa, e quem o hospeda não deixa criar nem salvar.
+ * quem o hospeda mostra o resumo, avisa e não deixa salvar.
  */
 @Component({
   selector: 'app-people-permission-picker',
@@ -42,9 +40,6 @@ let nextPicker = 0;
 export class PeoplePermissionPicker {
   /** A lista escolhida, em duas vias: quem hospeda a lê e recebe de volta cada mudança, já normalizada. */
   readonly permissions = model.required<readonly string[]>();
-  /** O resumo ao pé do seletor. A folha de edição o mostra no rodapé fixo (a lista é longa) e o desliga aqui. */
-  readonly showSummary = input(true);
-
   /** O que quem edita pode liberar; `null`: tudo. O resto aparece apagado, com o motivo. */
   readonly allowed = input<readonly string[] | null>(null);
 
@@ -76,8 +71,6 @@ export class PeoplePermissionPicker {
   protected readonly mode = computed<PermissionModel>(() =>
     this.pickedCustom() ? 'custom' : modelOf(this.permissions()),
   );
-  protected readonly valid = computed(() => hasModule(this.permissions()));
-  protected readonly summary = computed(() => permissionSummary(this.permissions()));
 
   protected has(permission: string): boolean {
     return this.permissions().includes(permission);

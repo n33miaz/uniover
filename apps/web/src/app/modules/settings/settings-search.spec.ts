@@ -29,6 +29,15 @@ describe('settings search', () => {
     expect(titles(GUEST, 'tirar acesso')).toEqual(['Aparelhos com Acesso']);
   });
 
+  it.each(['família', 'convite', 'convidar', 'compartilhar', 'visita'])(
+    'finds the family by "%s", for every account',
+    (typed) => {
+      for (const account of [OWNER, GUEST]) {
+        expect(search(account, typed)[0]).toMatchObject({ link: '/familia', admin: false });
+      }
+    },
+  );
+
   it('ignores case, accents, small words and the end of a word still being typed', () => {
     expect(titles(OWNER, '  SEGURANCA ')[0]).toBe('Segurança');
     expect(titles(OWNER, 'trocar a senha')[0]).toBe('Senha');
@@ -79,7 +88,7 @@ describe('settings entries', () => {
   });
 
   it('only lead to addresses that exist, and never twice to the same screen', () => {
-    const known = ['/ajustes', '/instalar', '/ajustes/sobre/creditos'].concat(
+    const known = ['/ajustes', '/familia', '/instalar', '/ajustes/sobre/creditos'].concat(
       SETTINGS_ROUTES.map((route) => `/ajustes/${route.path}`),
     );
     expect(places.map((place) => place.link).filter((link) => !known.includes(link))).toEqual([]);

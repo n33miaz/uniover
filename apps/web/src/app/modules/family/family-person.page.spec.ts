@@ -3,9 +3,12 @@ import {
   ALL_TVS,
   BED_TV,
   DAUGHTER,
+  DESK_PC,
   FakeServer,
+  LIST,
   ROOM_TV,
   THE_LIST,
+  UNIT,
   VISIT,
   button,
   choose,
@@ -271,5 +274,94 @@ describe('invite and person', () => {
     await flip(screen, 'Lista de compras');
     await tap(screen, 'Salvar');
     expect(server.body('PUT family/shares')).toEqual({ shares: [ALL_TVS, ALL_AIR] });
+  });
+
+  describe('opened by a module, with one thing chosen', () => {
+    const at = (module: string, thing: string) =>
+      `/familia/convidar?modulo=${module}&coisa=${thing}`;
+    const ordinary = {
+      'Todas as TVs': true,
+      Mesa: false,
+      'Ar da Sala': true,
+      'Lista de compras': true,
+    };
+
+    it('chooses only that thing, in sight, and gives only it', async () => {
+      const screen = await open(server, at('module:tv', BED_TV));
+      expect(switches(screen.el)).toEqual({
+        'Todas as TVs': false,
+        'TV da Sala': false,
+        'TV do Quarto': true,
+        Mesa: false,
+        'Ar da Sala': false,
+        'Lista de compras': false,
+      });
+      const one = [{ module: 'module:tv', itemId: BED_TV, scopes: TV_SCOPES }];
+      await choose(screen, 'input[value="guest"]', 'guest');
+      expect(switches(screen.el)['TV do Quarto']).toBe(true);
+      await tap(screen, 'Criar Link');
+      expect(server.writes()).toEqual(['POST family', 'POST family/invites']);
+      expect(server.body('POST family/invites')).toEqual({
+        kind: 'guest',
+        length: 'day',
+        shares: one,
+      });
+    });
+
+    it('gives a person of the family only that thing, whatever the family uses', async () => {
+      server.own = household([member(DAUGHTER, 'Filha')]);
+      const screen = await open(server, at('module:tv', ROOM_TV));
+      expect(words(screen.el)).toContain('Só para esta pessoa');
+      await tap(screen, 'Criar Link');
+      const { shares } = server.body('POST family/invites') as { shares: unknown[] };
+      expect(shares).toEqual([
+        { module: 'module:tv', itemId: ROOM_TV, scopes: TV_SCOPES },
+        { module: 'module:climate', itemId: null, scopes: [] },
+        { module: 'module:shopping', itemId: null, scopes: [] },
+      ]);
+    });
+
+    it.each([
+      ['module:pc', DESK_PC, 'Mesa'],
+      ['module:climate', UNIT, 'Ar da Sala'],
+      ['module:shopping', LIST, 'Lista de compras'],
+    ])('chooses the only thing of %s', async (module, id, name) => {
+      const screen = await open(server, at(module, id));
+      const chosen = Object.entries(switches(screen.el)).filter(([, on]) => on);
+      expect(chosen).toEqual([[name, true]]);
+      // It is that thing, not the ones to come. The list is one, and has nothing to come.
+      const row = [...screen.el.querySelectorAll('label.ui-row')].find((item) =>
+        words(item).startsWith(name),
+      );
+      expect(words(row)).toBe(name);
+    });
+
+    it('gives of a PC only the control until more is chosen', async () => {
+      const screen = await open(server, at('module:pc', DESK_PC));
+      expect(switches(screen.el)).toMatchObject({ 'Ver a tela': false, Desligar: false });
+    });
+
+    it.each([
+      ['an unknown thing', 'module:tv', VISIT],
+      ['a thing of another module', 'module:tv', DESK_PC],
+      ['an unknown module', 'module:nada', ROOM_TV],
+      ['a module that is never offered', 'module:videos', 'v'],
+      ['no thing', 'module:tv', ''],
+    ])('opens with the ordinary choices for %s', async (_name, module, id) => {
+      server.things = [
+        ...server.things,
+        { module: 'module:videos', scopes: ['use'], things: [{ id: 'v', name: 'Vídeos' }] },
+      ];
+      const screen = await open(server, at(module, id));
+      expect(switches(screen.el)).toEqual(ordinary);
+      expect(screen.el.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('opens with the ordinary choices for a thing the account may not give', async () => {
+      server.things = server.things.filter(({ module }) => module !== 'module:pc');
+      const screen = await open(server, at('module:pc', DESK_PC));
+      expect(switches(screen.el)['Todas as TVs']).toBe(true);
+      expect(screen.el.querySelector('[role="alert"]')).toBeNull();
+    });
   });
 });

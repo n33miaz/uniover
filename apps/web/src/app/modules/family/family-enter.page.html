@@ -1,37 +1,94 @@
-<app-auth-layout [attr.data-screen-ready]="'auth-invite'">
+<app-auth-layout [attr.data-screen-ready]="link.ready">
   @if (view() === 'ready') {
-    <app-invite-ready [step]="step" [path]="path()" (proceed)="proceed()" />
+    <app-invite-ready
+      [step]="step"
+      [path]="path()"
+      [leaving]="leaving()"
+      [withoutApp]="withoutApp"
+      (proceed)="proceed()"
+    />
+  } @else if (view() === 'stopped' && way() === 'account' && refusal(); as invite) {
+    <app-auth-state
+      [tone]="invite.banner.tone"
+      [icon]="invite.banner.icon"
+      [role]="'alert'"
+      [heading]="invite.banner.heading"
+      [detail]="invite.banner.detail"
+      [advice]="invite.advice ?? null"
+    >
+      <a class="ui-btn secondary block" routerLink="/entrar" i18n="@@auth.invite.to-login"
+        >Já tenho conta: entrar</a
+      >
+    </app-auth-state>
   } @else {
     @if (preview(); as invite) {
       <h1>{{ invite.name }}</h1>
+    } @else if (thing) {
+      <h1>{{ thing.title }}</h1>
+    } @else if (forAccount) {
+      <h1 i18n="@@auth.invite.title">Criar Conta</h1>
     } @else {
       <h1 i18n="@@family.enter.title">Convite de Família</h1>
     }
 
     @switch (view()) {
       @case ('opening') {
-        <p class="ui-visually-hidden" role="status" i18n="@@family.loading">Abrindo…</p>
-        <span appSkeleton class="ui-wait bone lines"></span>
-        <span appSkeleton class="ui-wait bone"></span>
+        @if (thing && !thing.button) {
+          <p class="text" role="status">{{ thing.lead }}</p>
+        } @else {
+          <p class="ui-visually-hidden" role="status" i18n="@@family.loading">Abrindo…</p>
+          <span
+            appSkeleton
+            class="ui-wait bone lines"
+            [class.thing]="thing"
+            [class.named]="pc()"
+          ></span>
+          @if (pc(); as about) {
+            <span appSkeleton class="ui-wait bone list" [style.--rows]="allowed().length"></span>
+          }
+          <span appSkeleton class="ui-wait bone"></span>
+          @if (thing) {
+            <span appSkeleton class="ui-wait bone more"></span>
+          }
+        }
       }
       @case ('new') {
-        <p class="text" i18n="@@family.enter.lead">Para usar as coisas de uma família.</p>
-        <a
-          class="ui-btn secondary block"
-          routerLink="/entrar"
-          [queryParams]="signIn"
-          i18n="@@family.enter.sign-in"
-          >Já tem conta? Entre nela.</a
-        >
-        <h2 class="text" i18n="@@family.enter.create">Não tem? Crie aqui.</h2>
-        <app-invite-form [asks]="'name'" [create]="create" />
+        @if (forAccount) {
+          <p class="text lead">{{ lead() }}</p>
+          <app-invite-form [create]="create" />
+        } @else {
+          <p class="text" i18n="@@family.enter.lead">Para usar as coisas de uma família.</p>
+          <a
+            class="ui-btn secondary block"
+            routerLink="/entrar"
+            [queryParams]="signIn"
+            i18n="@@family.enter.sign-in"
+            >Já tem conta? Entre nela.</a
+          >
+          <h2 class="text" i18n="@@family.enter.create">Não tem? Crie aqui.</h2>
+          <app-invite-form [asks]="'name'" [create]="create" />
+        }
       }
       @case ('ask') {
-        <p class="text" i18n="@@family.enter.uses">Você vai usar</p>
-        &ngsp;
-        <p class="uses">{{ uses() }}</p>
-        &ngsp;
-        <p class="text end">{{ until() }}</p>
+        @if (pc(); as about) {
+          <p class="text" i18n="@@pc.join.ask-named">
+            <b>{{ about.owner }}</b> compartilhou <b>{{ about.pc }}</b> com você.
+          </p>
+          <h2 id="enter-can" class="ui-section-label" i18n="@@pc.join.can">Você vai poder</h2>
+          <ul class="ui-group ui-plain" aria-labelledby="enter-can">
+            @for (item of allowed(); track item) {
+              <li class="ui-row">{{ item }}</li>
+            }
+          </ul>
+        } @else if (thing) {
+          <p class="text">{{ thing.lead }}</p>
+        } @else {
+          <p class="text" i18n="@@family.enter.uses">Você vai usar</p>
+          &ngsp;
+          <p class="uses">{{ uses() }}</p>
+          &ngsp;
+          <p class="text end">{{ until() }}</p>
+        }
         <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
         <button
           type="button"
@@ -43,10 +100,17 @@
           @if (entering()) {
             <span class="ui-spinner" aria-hidden="true"></span>
             <span i18n="@@family.enter.busy">Entrando…</span>
+          } @else if (thing) {
+            <span>{{ thing.button }}</span>
           } @else {
             <span i18n="@@family.enter.submit">Entrar</span>
           }
         </button>
+        @if (thing) {
+          <a class="ui-btn block more" routerLink="/" i18n="@@family.enter.home"
+            >Ir para o Início</a
+          >
+        }
       }
       @case ('stopped') {
         <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
@@ -61,6 +125,11 @@
             >
               Tentar de Novo
             </button>
+            @if (thing) {
+              <a class="ui-btn block more" routerLink="/" i18n="@@family.enter.home"
+                >Ir para o Início</a
+              >
+            }
           }
           @case ('sign-in') {
             <a

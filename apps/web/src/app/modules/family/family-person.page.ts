@@ -8,15 +8,24 @@ import { ClockService } from '../../core/time/clock.service';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { SlideSwitch } from '../../shared/ui/slide-switch';
+import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Household, type Kind } from './family-api';
 import type { Member, Offer, Share } from './family-api';
 import { FamilyAsk } from './family-ask';
 import { FamilyConfirm } from './family-confirm';
 import { FamilyLength } from './family-length';
 import { LINKS } from './family-links';
-import { firstShares, givable, offersOf, onlyForPerson, sameShares, usedBy } from './family-shares';
+import {
+  firstShares,
+  givable,
+  offersOf,
+  onlyForPerson,
+  sameShares,
+  shareOf,
+  usedBy,
+} from './family-shares';
 import { FamilyThings } from './family-things';
-import { familyLink, untilText } from './family-words';
+import { familyLink } from './family-words';
 
 /** The name that the API accepts for a family has at most this many characters. */
 const NAME_MAX = 40;
@@ -24,7 +33,9 @@ const FOREVER = 'forever';
 
 /**
  * "Convidar", and the same three choices for a person who is already in: who, what and until when. It also changes what the
- * whole family uses. Nothing is sent before the button; the link is shown once and lives only in this screen.
+ * whole family uses. A module opens "Convidar" with one of its things already chosen: `?modulo=module:tv&coisa=<id>`, the module
+ * and the id of `GET /things`; one that cannot be given is as if it were not there. Nothing is sent before the button; the
+ * link is shown once and lives only in this screen.
  */
 @Component({
   selector: 'app-family-person-page',
@@ -73,6 +84,14 @@ export class FamilyPersonPage {
   protected readonly kind = signal<Kind>('family');
   protected readonly shares = signal<readonly Share[]>([]);
   protected readonly length = signal(FOREVER);
+
+  /** The thing that the address chose, when the account can give it. */
+  protected readonly chosen = computed(() => {
+    const { queryParamMap } = this.route;
+    return this.mode === 'invite'
+      ? shareOf(this.offers(), queryParamMap.get('modulo'), queryParamMap.get('coisa'))
+      : null;
+  });
 
   /** Nobody of the family and nothing given yet: what is chosen now is what the family will use. */
   private readonly first = computed(() => {
@@ -139,13 +158,20 @@ export class FamilyPersonPage {
       this.length.set(member.length ?? FOREVER);
       const used = usedBy(this.kind(), member.shares ?? [], this.ofFamily());
       this.shares.set(givable(used, this.all()));
-    } else this.sameAsFamily();
+    } else this.firstChoice();
     this.state.set('ready');
   }
 
   /** What the family uses; the first time, everything of the holder, except the PCs. */
   protected sameAsFamily(): void {
     this.shares.set(this.first() ? firstShares(this.offers()) : this.ofFamily());
+  }
+
+  private firstChoice(): void {
+    const chosen = this.chosen();
+    if (chosen) this.shares.set([chosen]);
+    else if (this.kind() === 'guest') this.shares.set([]);
+    else this.sameAsFamily();
   }
 
   protected pick(kind: Kind): void {
@@ -156,8 +182,7 @@ export class FamilyPersonPage {
       return;
     }
     this.length.set(kind === 'guest' ? 'day' : FOREVER);
-    if (kind === 'guest') this.shares.set([]);
-    else this.sameAsFamily();
+    this.firstChoice();
   }
 
   protected save(): Promise<void> {

@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionState } from '../session/session-state';
+import { FamilyApi } from '../../modules/family/family-api';
 import { TV_TOUR } from '../../modules/tv/tour/tv-tour';
 import { TourService } from '../../shared/ui/tour/tour.service';
 import { AppShell } from './app-shell';
@@ -84,6 +85,26 @@ describe('AppShell', () => {
     const head = el.querySelector('header')!;
     expect(Array.from(head.children).map((c) => c.className)).toEqual(['lead', 'name', 'actions']);
     expect(head.querySelector('.actions')?.childElementCount).toBe(0);
+  });
+
+  it('places the notices of the family once, and only with a confirmed session', async () => {
+    const families = vi.fn().mockResolvedValue({ own: null, others: [] });
+    TestBed.overrideProvider(FamilyApi, { useValue: { families } });
+    const session = TestBed.inject(SessionState);
+    const harness = await RouterTestingHarness.create('/mod');
+    const notices = () => root(harness).querySelectorAll('main app-family-notices');
+    expect(notices()).toHaveLength(0);
+
+    session.setToken('t', 600);
+    session.setUser({ id: '1', email: 'a@b.c', displayName: 'A', role: 'guest' });
+    await vi.waitFor(async () => {
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      expect(notices()).toHaveLength(1);
+    });
+    await harness.navigateByUrl('/ajustes');
+    expect(notices()).toHaveLength(1);
+    expect(families).toHaveBeenCalledTimes(1);
   });
 
   it('goes back to Início when the arrow is pressed', async () => {

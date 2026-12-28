@@ -1,14 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
 import { acceptInvite, finishInvite, openInvite } from '../auth/accept-invite';
-import {
-  COMPLETE_ACCESS,
-  GUEST,
-  IdentityMock,
-  OWNER,
-  mockIdentityApi,
-} from '../auth/identity-mock';
-import { passkeyPassword } from '../auth/passkey-form';
+import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import {
   HOT_STATE,
@@ -51,29 +44,6 @@ async function expectNoSeriousViolations(page: Page) {
   ).toEqual([]);
 }
 
-async function signInAsOwner(page: Page) {
-  await page.goto('/entrar');
-  await page.getByLabel('E-mail').fill(OWNER.email);
-  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
-async function addVirtualAuthenticator(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
-
 /** O controle da TV para quem acabou de entrar: entrega o instantâneo que a API manda ao abrir o fluxo. */
 async function showTv(page: Page) {
   await waitForTvStream(page, tv);
@@ -81,86 +51,6 @@ async function showTv(page: Page) {
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
 }
-
-test.describe('convite do dono (passkey)', () => {
-  test.beforeEach(({ browserName }) => {
-    // O autenticador virtual vem do protocolo do Chromium; no WebKit a verificação é no aparelho.
-    test.skip(browserName !== 'chromium', 'autenticador virtual só existe no Chromium');
-  });
-
-  test('o dono gera o link com a passkey, vê o convite pendente e o revoga', async ({
-    page,
-  }, info) => {
-    await addVirtualAuthenticator(page);
-    await signInAsOwner(page);
-    await page.goto('/ajustes/seguranca');
-
-    // Sem passkey cadastrada não há como confirmar: cadastra uma, como o dono faz em Segurança.
-    await page.getByRole('button', { name: 'Cadastrar Passkey' }).click();
-    await passkeyPassword(page).fill(OWNER.password);
-    await page.getByLabel('Nome da passkey (opcional)').fill('Notebook');
-    await page.getByRole('button', { name: 'Cadastrar', exact: true }).click();
-    await expect(page.getByText('Passkey cadastrada.', { exact: true })).toBeVisible();
-
-    // O convite mora em Pessoas.
-    await page.goto('/ajustes/pessoas');
-    await expect(page.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeVisible();
-    // O título é um só: o do cabeçalho da tela (h1), sem repetir no conteúdo (nenhum h2 com o mesmo nome).
-    await expect(page.getByRole('heading', { level: 2, name: 'Pessoas e Permissões' })).toHaveCount(
-      0,
-    );
-    await expect(page.getByText('Ninguém foi convidado ainda.')).toBeVisible();
-    await page.getByRole('tab', { name: 'Convites' }).click();
-    await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-    await page.getByLabel('Nome do convidado').fill(GUEST.displayName);
-    await page.getByRole('button', { name: 'Gerar Convite' }).click();
-
-    // Conceder acesso pede a confirmação com a passkey, e só depois o pedido é repetido.
-    const dialog = page.getByRole('dialog', { name: 'Confirmar com passkey' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('criar um convite de convidado');
-    await dialog.getByRole('button', { name: 'Confirmar' }).click();
-
-    const link = page.getByLabel('Link do convite');
-    await expect(link).toBeVisible();
-    const url = await link.inputValue();
-    // O convite completo abre vários módulos: o link não leva a dica de um só (`?m=`).
-    expect(url).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
-    expect(identity.invites).toHaveLength(1);
-    expect(url.endsWith(`#${identity.invites[0].token}`)).toBe(true);
-    await expect(page.getByText('serve uma vez só')).toBeVisible();
-
-    const order = identity.requests.map((r) => `${r.method} ${r.path}`);
-    expect(order.indexOf('POST /step-up/complete')).toBeGreaterThan(
-      order.indexOf('POST /guest-invites'),
-    );
-    const posts = identity.requests.filter(
-      (r) => r.path === '/guest-invites' && r.method === 'POST',
-    );
-    expect(posts).toHaveLength(2);
-    // O padrão do convite é o acesso completo, enviado por extenso nas duas tentativas.
-    expect(posts.map((r) => r.body)).toEqual([
-      { displayName: GUEST.displayName, permissions: [...COMPLETE_ACCESS] },
-      { displayName: GUEST.displayName, permissions: [...COMPLETE_ACCESS] },
-    ]);
-
-    // O dono vê o pendente na lista (sem segredo) e o revoga.
-    await expect(page.locator('app-guests-section .person .name')).toHaveText([GUEST.displayName]);
-    await screenshot(page, `test-results/guests-owner-${info.project.name}.png`);
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      await expectNoSeriousViolations(page);
-    }
-    await expectNoHorizontalScroll(page);
-
-    await page.getByRole('button', { name: `Remover convite de ${GUEST.displayName}` }).click();
-    await page.getByRole('button', { name: 'Remover Convite', exact: true }).click();
-    await expect(page.getByText('Convite removido.')).toBeVisible();
-    await page.getByRole('tab', { name: 'Pessoas' }).click();
-    await expect(page.getByText('Ninguém foi convidado ainda.')).toBeVisible();
-    expect(identity.invites[0].status).toBe('revoked');
-  });
-});
 
 test.describe('convidado: Início só com os módulos permitidos', () => {
   test('aceita o convite, define a própria senha e cai na Início sem atalhos de administrador', async ({
@@ -405,6 +295,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       'Segurança',
       'Dispositivos',
       'Instalar o UniOver',
+      'Família',
       'Tours',
       'Sobre',
     ]);

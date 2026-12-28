@@ -1,11 +1,12 @@
 import { GUEST } from '../auth/identity-mock';
-import { expect, test } from '../fixtures';
+import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { expectSound, startFamily } from './family-checks';
 import {
   DAUGHTER,
   type FamilyMock,
   HOLDER,
   LINK,
+  ROOM_TV,
   VISIT,
   everyTv,
   oneTv,
@@ -24,6 +25,11 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 test('who invites reaches a link in two touches, with one password', async ({ page }) => {
+  // A device without the sheet to send: the button copies the link.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => undefined } });
+  });
   await page.goto('/familia');
   await page.getByRole('link', { name: 'Convidar', exact: true }).click();
   await expect(page.getByRole('switch', { name: 'Todas as TVs' })).toBeChecked();
@@ -50,6 +56,17 @@ test('who invites reaches a link in two touches, with one password', async ({ pa
   ]);
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   expect(page.url() + stored).not.toContain(family.secrets[0]);
+  await expectSound(page);
+  await page.getByRole('button', { name: 'Copiar Link' }).click();
+  await expect(page.getByRole('button', { name: 'Copiado' })).toBeVisible();
+  await expectSound(page);
+});
+
+test('a guest starts with nothing chosen, and no link is created for nothing', async ({ page }) => {
+  await page.goto('/familia/convidar');
+  await page.getByRole('radio', { name: 'Convidado' }).check();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Criar Link' })).toBeDisabled();
   await expectSound(page);
 });
 
@@ -117,4 +134,75 @@ test('who holds the family cancels a link that nobody used', async ({ page }) =>
     `POST /invites/${LINK}/revoke`,
     `POST /invites/${DAUGHTER}/revoke`,
   ]);
+});
+
+test('every account reaches the family from Configurações', async ({ page }) => {
+  await page.goto('/ajustes');
+  await page.getByRole('searchbox').fill('convidar');
+  await expect(page.locator('.results a').first()).toContainText('Família');
+  await page.getByRole('searchbox').fill('');
+  const row = page.getByRole('link', { name: /^Família/ });
+  await expect(row.locator('app-admin-mark')).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+  await row.click();
+  await expect(page).toHaveURL(/\/familia$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Família' })).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar às Configurações' }).click();
+  await expect(page).toHaveURL(/\/ajustes$/);
+});
+
+test('a module opens "Convidar" with its thing chosen, and an unknown one changes nothing', async ({
+  page,
+}) => {
+  await page.goto(`/familia/convidar?modulo=module:tv&coisa=${ROOM_TV}`);
+  await expect(page.getByRole('switch', { name: 'TV da Sala' })).toBeChecked();
+  await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
+  await expectSound(page);
+
+  await page.goto(`/familia/convidar?modulo=module:tv&coisa=${VISIT}`);
+  await expect(page.getByRole('switch', { name: 'Todas as TVs' })).toBeChecked();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the end of an access is said once, before it and after it', async ({ page }) => {
+  const HOUR = 3_600_000;
+  const mine = {
+    kind: 'guest',
+    until: new Date(Date.now() + HOUR).toISOString(),
+    length: 'day',
+    shares: null,
+  };
+  family.others = [
+    {
+      id: '00000000-0000-4000-8000-000000000191',
+      name: 'Família do Irmão',
+      role: 'member',
+      shares: null,
+      members: [
+        person(HOLDER, 'Irmão', { isOwner: true, kind: null, paused: null, shares: null }),
+        person('00000000-0000-4000-8000-000000000081', GUEST.displayName, mine),
+      ],
+    },
+  ];
+  const notice = page.locator('app-family-notice [role="status"]');
+  const close = page.getByRole('button', { name: 'Fechar o aviso' });
+  for (const path of ['/', '/tv', '/familia']) {
+    await page.goto(path);
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText('Seu acesso acaba');
+    await expectNoHorizontalScroll(page);
+  }
+  await expectSound(page);
+  await close.click();
+  await expect(notice).toHaveCount(0);
+
+  // Closing the notice of before the end does not hide the one of after it.
+  await page.clock.setFixedTime(new Date(Date.now() + HOUR + 60_000));
+  await page.goto('/familia');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText('Seu acesso acabou.');
+  await close.click();
+  await page.reload();
+  await expect(page.getByText('Família do Irmão')).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });

@@ -188,16 +188,4 @@
       </li>
     </ul>
   </fieldset>
-
-  @if (showSummary()) {
-    <p class="summary ui-notice" [class.warn]="!valid()" role="status">
-      @if (valid()) {
-        <span class="summary-text">
-          <strong i18n="@@settings.people.summary-label">Poderá:</strong> {{ summary() }}
-        </span>
-      } @else {
-        <span class="summary-text">{{ summary() }}</span>
-      }
-    </p>
-  }
 </div>

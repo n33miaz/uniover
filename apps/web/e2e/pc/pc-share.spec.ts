@@ -288,9 +288,7 @@ test('the link goes through the sign-in and comes back; one that is over says ho
   await page.goto('about:blank');
   await page.goto(`/pc/convite#${SECRET}`);
   await page.getByRole('button', { name: 'Aceitar o PC' }).click();
-  await expect(page.getByRole('alert')).toContainText(
-    'Este link não vale mais. Peça outro a quem compartilhou.',
-  );
+  await expect(page.getByRole('alert')).toContainText('Este link não vale mais.');
   await expectSound(page, 'refused');
 });
 
@@ -311,7 +309,7 @@ test('the card of the link does not grow when the question arrives', async ({ co
   ).toString('base64url');
   await page.goto(`/pc/convite#${SECRET}.${about}`);
   const card = page.locator('app-auth-layout .card');
-  await expect(page.locator('app-pc-join-page .bone').first()).toBeVisible();
+  await expect(page.locator('app-family-enter-page .bone').first()).toBeVisible();
   const before = (await card.boundingBox())!.height;
   go();
   await expect(page.getByRole('button', { name: 'Aceitar o PC' })).toBeVisible();

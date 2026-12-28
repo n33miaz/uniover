@@ -2,7 +2,6 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, UrlTree, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { routes } from '../../../app.routes';
 import { ApiProblem, networkProblem } from '../../../core/auth/api-problem';
 import { AuthService } from '../../../core/auth/auth.service';
 import { SessionState } from '../../../core/session/session-state';
@@ -102,15 +101,6 @@ describe('ShareJoinPage', () => {
     const saved = JSON.stringify([{ ...sessionStorage }, { ...localStorage }]);
     expect(saved).not.toContain(SECRET);
     expect(saved).not.toContain(OTHER);
-  });
-
-  it('has its route before the shell and with no guard to see the secret', async () => {
-    const index = routes.findIndex((route) => route.path === 'tv/convite');
-    expect(index).toBeGreaterThanOrEqual(0);
-    expect(index).toBeLessThan(routes.findIndex((route) => route.children));
-    expect(routes[index].canMatch).toBeUndefined();
-    expect(routes[index].canActivate).toBeUndefined();
-    expect(await routes[index].loadComponent!()).toBe(ShareJoinPage);
   });
 
   it('asks first, then sends the secret of the fragment and opens the shared TV', async () => {

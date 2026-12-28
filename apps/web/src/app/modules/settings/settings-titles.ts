@@ -9,6 +9,7 @@ export const SETTINGS_TITLES = {
   appearance: $localize`:@@settings.route.appearance:Aparência`,
   security: $localize`:@@settings.route.security:Segurança`,
   siri: $localize`:@@settings.route.siri:Atalhos da Siri`,
+  family: $localize`:@@family.title:Família`,
   people: $localize`:@@settings.route.people:Pessoas e Permissões`,
   audit: $localize`:@@settings.route.audit:Atividades`,
   system: $localize`:@@settings.route.system:Sistema`,

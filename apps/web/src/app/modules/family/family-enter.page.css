@@ -45,3 +45,27 @@ h2.text {
   height: 6rem;
   margin-bottom: var(--space-4);
 }
+
+/* A thing says one sentence; the one that names its owner is shorter and brings a list with its label. */
+.bone.lines.thing {
+  font-size: var(--fs-small);
+  height: calc(3 * 1.4em);
+}
+
+.bone.lines.named {
+  height: calc(2 * 1.4em);
+}
+
+.bone.list {
+  height: calc(var(--rows) * 60px + 2px + 1.2 * var(--fs-label));
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-lg);
+}
+
+ul {
+  margin: 0 0 var(--space-3);
+}
+
+.more {
+  margin-top: var(--space-3);
+}

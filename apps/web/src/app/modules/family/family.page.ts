@@ -1,10 +1,11 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { listOf, untilText } from './family-words';
+import { listOf } from './family-words';
 import { SessionState } from '../../core/session/session-state';
 import { ClockService } from '../../core/time/clock.service';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
+import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Household } from './family-api';
 import type { Kind, Member, Offer } from './family-api';
 import { FamilyAsk } from './family-ask';

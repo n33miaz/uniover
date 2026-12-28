@@ -47,6 +47,7 @@ const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
   '/convite',
   '/compras/convite',
   '/tv/convite',
+  '/pc/convite',
   '/ajustes/seguranca',
 ];
 

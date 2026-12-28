@@ -6,8 +6,8 @@ import { GuestsSection } from './guests-section';
 import { PersonPage } from './person-page';
 
 /**
- * Pessoas (do dono e de quem administra pessoas): quem já entrou, os convites abertos, o convite de uma nova pessoa e o que
- * cada uma pode ver e fazer. Com `?pessoa=<id>` mostra uma pessoa só, na mesma rota e com o mesmo guarda. A seção só carrega
+ * Pessoas (do dono e de quem administra pessoas): quem já entrou, os convites abertos e o que cada uma
+ * pode ver e fazer. Com `?pessoa=<id>` mostra uma pessoa só, na mesma rota e com o mesmo guarda. A seção só carrega
  * para quem administra pessoas.
  */
 @Component({

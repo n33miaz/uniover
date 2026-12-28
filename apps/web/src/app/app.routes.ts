@@ -4,6 +4,24 @@ import { authGuard, visitorGuard } from './core/auth/auth.guard';
 import { moduleGuard } from './core/auth/role.guard';
 import { welcomeGuard } from './core/auth/welcome.guard';
 import { vacuumGuard } from './core/native/vacuum.guard';
+import type { OldAnswers, Received } from './modules/family/family-enter-links';
+
+const enterPage = () => import('./modules/family/family-enter.page').then((m) => m.FamilyEnterPage);
+
+/** A TV just received comes into use. The routes do it because a module does not import from another. */
+const tvReceived: Received<OldAnswers['tv']> = async (injector, { tvId }) => {
+  const { TvSelection } = await import('./modules/tv/data/tv-selection');
+  injector.get(TvSelection).prefer(tvId);
+};
+
+/** The same for a PC, with whose it is and its limits already known. */
+const pcReceived: Received<OldAnswers['pc']> = async (injector, pc, owner) => {
+  const [{ PcSharing }, { readScopes }] = await Promise.all([
+    import('./modules/pc/data/pc-sharing'),
+    import('./modules/pc/data/pc-scopes'),
+  ]);
+  void injector.get(PcSharing).accepted({ ...pc, scopes: readScopes(pc.scopes) }, owner);
+};
 
 // Cada módulo de tela é uma rota preguiçosa. O `data.title` de uma rota liga o cabeçalho do shell (com o
 // retorno ao Início) e as abas vêm do `data.tabs` da rota filha do próprio módulo. O convidado alcança os módulos que a
@@ -48,37 +66,29 @@ export const routes: Routes = [
     path: 'instalar',
     loadComponent: () => import('./modules/install/install.page').then((m) => m.InstallPage),
   },
+  // Every link opens the one page that accepts, outside the shell and with no guard at all, so that the secret of the fragment
+  // never goes to `?next=`: the page keeps it, cleans the address and, for what needs a session, asks for the sign-in itself.
+  // The ones of a module come before the shell, which would take their path.
   {
-    // The link of a family (`?m=familia`) has its own page; every other `m`, or none, goes on to the next route.
+    // The link of a family (`?m=familia`); every other `m`, or none, goes on to the next route.
     path: 'convite',
     canMatch: [
       () => inject(Router).getCurrentNavigation()?.extractedUrl.queryParams['m'] === 'familia',
     ],
-    loadComponent: () =>
-      import('./modules/family/family-enter.page').then((m) => m.FamilyEnterPage),
+    data: { link: 'family' },
+    loadComponent: enterPage,
   },
+  { path: 'convite', data: { link: 'account' }, loadComponent: enterPage },
+  { path: 'compras/convite', data: { link: 'shopping' }, loadComponent: enterPage },
   {
-    // O convite chega por link, sem sessão: fica fora da casca e do guarda de login.
-    path: 'convite',
-    loadComponent: () => import('./core/auth/accept-invite.page').then((m) => m.AcceptInvitePage),
-  },
-  {
-    // O convite do grupo de Compras chega com o segredo no fragmento: fica fora da casca e sem guarda nenhum (nem de
-    // login, nem do módulo), para o segredo nunca ir parar no `?next=`. A própria tela o guarda, limpa o endereço e,
-    // sem sessão, manda para o login com `next=/compras/convite`. Vem antes da casca, que pegaria o caminho.
-    path: 'compras/convite',
-    loadComponent: () =>
-      import('./modules/shopping/shopping-join.page').then((m) => m.ShoppingJoinPage),
-  },
-  {
-    // O link que compartilha uma TV também traz o segredo no fragmento: a mesma regra do convite das Compras.
     path: 'tv/convite',
-    loadComponent: () => import('./modules/tv/pages/share-join.page').then((m) => m.ShareJoinPage),
+    data: { link: 'tv', received: tvReceived },
+    loadComponent: enterPage,
   },
   {
-    // O link que compartilha um computador: a mesma regra dos outros dois.
     path: 'pc/convite',
-    loadComponent: () => import('./modules/pc/pages/pc-join.page').then((m) => m.PcJoinPage),
+    data: { link: 'pc', received: pcReceived },
+    loadComponent: enterPage,
   },
   {
     // Ponto de entrada do Web Share Target (Android Chrome). Fica fora da casca para acolher compartilhamento
@@ -161,7 +171,7 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/pc/pc.routes').then((m) => m.PC_ROUTES),
       },
       {
-        // Every account has its own family and may be in others. No screen leads here yet.
+        // Every account has its own family and may be in others: a row of Configurações leads here.
         path: 'familia',
         data: {
           title: $localize`:@@family.title:Família`,

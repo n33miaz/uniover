@@ -339,7 +339,7 @@ test.describe('Configurações', () => {
       await expectNoA11yViolations(page);
     });
 
-    test(`Pessoas: revogar acesso e link de convite no tema ${scheme}`, async ({ page }, info) => {
+    test(`Pessoas: revogar acesso no tema ${scheme}`, async ({ page }, info) => {
       seedAccount();
       await openScreen(page, '/ajustes/pessoas', 'Pessoas', scheme);
       await expect(page.getByText('Bruno', { exact: true })).toBeVisible();
@@ -351,16 +351,6 @@ test.describe('Configurações', () => {
       await screenshot(page, printPath(info, 'settings-confirm-guest', scheme));
       await expectNoA11yViolations(page);
       await page.getByRole('button', { name: 'Cancelar' }).click();
-
-      // Link de convite gerado (com a confirmação já válida).
-      mock.stepUpValid = true;
-      await page.getByRole('tab', { name: 'Convites' }).click();
-      await page.getByRole('button', { name: 'Convidar Alguém' }).click();
-      await page.getByLabel('Nome do convidado').fill('Diego');
-      await page.getByRole('button', { name: 'Gerar Convite' }).click();
-      await expect(page.getByLabel('Link do convite')).toBeVisible();
-      await page.getByLabel('Link do convite').scrollIntoViewIfNeeded();
-      await screenshot(page, printPath(info, 'settings-invite-link', scheme));
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);
     });

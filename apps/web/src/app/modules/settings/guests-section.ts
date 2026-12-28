@@ -1,57 +1,26 @@
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
-  ElementRef,
   Injector,
   afterNextRender,
   computed,
   effect,
   inject,
-  linkedSignal,
   signal,
   untracked,
-  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { problemOf } from '../../core/auth/api-problem';
 import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
-import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
-import { GuestInviteTvs } from './guest-invite-tvs';
-import { createError } from './guests-section.errors';
-import { GuestPermissions, PeopleApi, PersonUsage } from './people-api';
+import { AccountTv, GuestPermissions, PeopleApi, PersonUsage } from './people-api';
 import { homeModuleTitles } from './people-home';
 import { ModuleRegistry } from '../../core/modules/module-registry';
-import { PeoplePermissionPicker } from './people-permission-picker';
 import { PeoplePermissionsSheet } from './people-permissions-sheet';
-import {
-  COMPLETE_ACCESS,
-  applyModel,
-  giveable,
-  hasModule,
-  inviteModuleHint,
-  modelFits,
-  modelLabel,
-  modelOf,
-  permissionSummary,
-} from './people-permissions';
-import { PeopleTvShare } from './people-tv-share';
-import { SlideSwitch } from '../../shared/ui/slide-switch';
+import { permissionSummary } from './people-permissions';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SessionsSection } from './sessions-section';
-
-/** Limite de caracteres do nome do convidado na API. */
-const MAX_NAME = 100;
-
-/** O link que o dono entrega: o segredo vai no fragmento, que o navegador nunca envia a servidor algum. */
-interface CreatedLink {
-  readonly name: string;
-  readonly url: string;
-  readonly expiresAt: string;
-  readonly permissions: readonly string[];
-}
 
 /** Um aviso curto: o texto e se é um erro (o erro vira alerta para o leitor de tela). */
 interface Note {
@@ -59,83 +28,51 @@ interface Note {
   readonly isError: boolean;
 }
 
-/** As abas, na ordem da tela. */
-const TABS = ['people', 'invites'] as const;
-type PeopleTab = (typeof TABS)[number];
-
 /**
- * Pessoas: quem já entrou, os convites ainda abertos e o convite de uma nova pessoa. O dono decide, ao convidar, o que a
- * pessoa poderá ver e fazer (e muda isso depois, em "Permissões"); o convite sai com a confirmação da passkey. O sistema
- * não envia e-mail: o dono entrega o link, e quem o recebe escolhe a própria senha, que o dono nunca vê. O segredo do
- * link só aparece aqui, uma vez.
+ * Pessoas: quem já entrou, com a pausa, a retirada, as permissões e o uso de cada conta, e os convites ainda abertos, que se
+ * podem cancelar. Convidar alguém é na Família (`/familia/convidar`).
  *
- * Abre para o dono e para quem administra pessoas (ADR 0051). Este só libera o que também tem, não compartilha TV, não vê os
- * acessos e não mexe no dono, em outro administrador nem em si mesmo.
+ * Abre para o dono e para quem administra pessoas (ADR 0051). Este só libera o que também tem, não vê os acessos e não mexe
+ * no dono, em outro administrador nem em si mesmo.
  *
- * Só esconde o que o servidor também recusa: a API confere toda ação daqui (criar, revogar, mudar permissões).
+ * Só esconde o que o servidor também recusa: a API confere toda ação daqui (revogar, mudar permissões).
  */
 @Component({
   selector: 'app-guests-section',
   imports: [
     NgTemplateOutlet,
-    PeoplePermissionPicker,
     PeoplePermissionsSheet,
-    PeopleTvShare,
     RouterLink,
     SettingsGlyph,
-    SlideSwitch,
     LoadingSkeleton,
     SessionsSection,
   ],
   templateUrl: './guests-section.html',
-  styleUrls: ['../../shared/ui/slide-switch.css', './settings-shared.css', './guests-section.css'],
+  styleUrls: ['./settings-shared.css', './guests-section.css'],
 })
 export class GuestsSection {
   private readonly auth = inject(AuthService);
   private readonly api = inject(AuthApi);
   private readonly people = inject(PeopleApi);
   private readonly session = inject(SessionState);
-  private readonly doc = inject(DOCUMENT);
   private readonly registry = inject(ModuleRegistry);
   private readonly injector = inject(Injector);
 
-  private readonly tabList = viewChild.required<ElementRef<HTMLElement>>('tabList');
-  private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
-  private readonly inviteButton = viewChild<ElementRef<HTMLButtonElement>>('inviteButton');
-  private readonly linkBox = viewChild<ElementRef<HTMLElement>>('linkBox');
   /** Quem abriu a folha de permissões: o foco volta para o botão quando ela fecha. */
   private sheetOpener: HTMLElement | null = null;
 
-  protected readonly maxName = MAX_NAME;
   protected readonly invites = signal<readonly GuestInviteSummary[] | null>(null);
   protected readonly guests = signal<readonly GuestSummary[] | null>(null);
   /** O uso de cada conta, por id. Falhar em lê-lo nunca atrapalha a lista de pessoas. */
   protected readonly usage = signal<ReadonlyMap<string, PersonUsage>>(new Map());
   protected readonly loadFailed = signal(false);
   protected readonly busy = signal(false);
-  /** Avisos de cada lugar, perto de onde a pessoa acabou de agir: a lista (no alto), o formulário e o link. */
+  /** O aviso da última ação, no alto da lista. */
   protected readonly listNote = signal<Note | null>(null);
-  protected readonly formNote = signal<Note | null>(null);
-  protected readonly linkNote = signal<Note | null>(null);
 
   protected readonly owner = computed(() => this.session.role() === 'owner');
   /** O que esta conta pode liberar; `null`: tudo (o dono). */
   protected readonly held = computed(() => (this.owner() ? null : this.session.permissions()));
-  private readonly everything = computed(() => giveable(COMPLETE_ACCESS, this.held()));
-
-  protected readonly inviteOpen = signal(false);
-  /** Pessoas e convites dividem a mesma tela para manter a ação perto de quem a receberá. */
-  protected readonly activeTab = signal<PeopleTab>('people');
-  protected readonly tabs = TABS;
-  protected readonly tabIndex = computed(() => TABS.indexOf(this.activeTab()));
-  protected readonly newName = signal('');
-  /** O que o convite novo concede: começa completo, para a conta nova usar as próprias coisas sem pedir a ninguém. */
-  protected readonly permissions = linkedSignal<readonly string[]>(() => this.everything());
-  /** Os dois modelos à mão com o seletor recolhido; os outros ficam dentro dele. */
-  protected readonly quickModels = ['complete', 'tv-control'] as const;
-  protected readonly model = computed(() => modelOf(this.permissions()));
-  protected readonly permissionsOpen = signal(false);
-  protected readonly created = signal<CreatedLink | null>(null);
   protected readonly editing = signal<GuestSummary | null>(null);
   protected readonly revokingInviteId = signal<string | null>(null);
   protected readonly revokingGuestId = signal<string | null>(null);
@@ -150,32 +87,14 @@ export class GuestsSection {
       (a, b) => Number(a.disabledAt !== null) - Number(b.disabledAt !== null),
     ),
   );
-  protected readonly permissionsValid = computed(() => hasModule(this.permissions()));
-  protected readonly permissionsText = computed(() => permissionSummary(this.permissions()));
-  private readonly inviteTvs = new GuestInviteTvs(this.people, this.permissions);
-  protected readonly grantsTv = this.inviteTvs.grantsTv;
-  protected readonly ownTvs = this.inviteTvs.own;
-  protected readonly tvsUnavailable = this.inviteTvs.unavailable;
-  protected readonly sharedTvs = this.inviteTvs.shared;
-  /** Espera a lista de TVs: criar antes dela deixaria de fora, sem aviso, a TV que o modelo marca. */
-  protected readonly canCreate = computed(
-    () =>
-      !this.busy() &&
-      this.newName().trim().length > 0 &&
-      this.permissionsValid() &&
-      (!this.grantsTv() || !this.owner() || this.inviteTvs.settled()),
-  );
-  protected readonly canShare = computed(
-    () => typeof this.doc.defaultView?.navigator?.share === 'function',
-  );
+  /** O nome de cada TV que a conta vê, para dizer quais um convite aberto compartilha. */
+  private readonly tvs = signal<readonly AccountTv[]>([]);
   protected readonly dateFormat = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',
   });
 
   constructor() {
-    // O link do convite aparece uma vez só e vive só nesta tela: enquanto está aberto para copiar, nada o recarrega.
-    registerUnsavedWork(() => this.created() !== null, 'secret');
     // Carrega quando há sessão confirmada (também quando uma sessão pendente é confirmada depois) e se sabe que a conta
     // administra pessoas: quem não administra nunca deve gerar essa chamada.
     effect(() => {
@@ -189,25 +108,8 @@ export class GuestsSection {
     });
   }
 
-  /** As setas trocam de aba e levam o foco junto: só a aba escolhida entra na ordem do Tab. */
-  protected stepTab(step: number): void {
-    const next = this.tabIndex() + step;
-    if (next < 0 || next >= TABS.length) return;
-    this.activeTab.set(TABS[next]);
-    const tabs = this.tabList().nativeElement.querySelectorAll<HTMLElement>('[role="tab"]');
-    tabs[next].focus();
-  }
-
   protected summary(permissions: readonly string[]): string {
     return permissionSummary(permissions);
-  }
-
-  protected modelText(model: 'complete' | 'tv-control'): string {
-    return modelLabel(model);
-  }
-
-  protected modelFits(model: 'complete' | 'tv-control'): boolean {
-    return modelFits(model, this.held());
   }
 
   /** Só o dono mexe em quem também administra pessoas; ninguém mexe em si mesmo. */
@@ -219,29 +121,19 @@ export class GuestsSection {
     return $localize`:@@settings.guests.time-label:Tempo e uso de ${guest.displayName}:name:`;
   }
 
-  protected pickModel(model: 'complete' | 'tv-control'): void {
-    this.setPermissions(giveable(applyModel(this.permissions(), model), this.held()));
-  }
-
-  protected setPermissions(next: readonly string[]): void {
-    this.inviteTvs.permissionsChanging(next);
-    this.permissions.set(next);
-  }
-
-  protected shareTvs(ids: readonly string[]): void {
-    this.inviteTvs.choose(ids);
-  }
-
+  /** As TVs que o convite aberto compartilha, pelo nome; a que não existe mais fica de fora. */
   protected sharedText(invite: GuestInviteSummary): string | null {
-    return this.inviteTvs.sharedText(invite);
+    const names = this.tvs()
+      .filter((tv) => invite.tvIds?.includes(tv.id))
+      .map((tv) => tv.name);
+    if (names.length === 0) return null;
+    return names.length === 1
+      ? $localize`:@@settings.guests.shares-tv:TV compartilhada: ${names[0]}:name:`
+      : $localize`:@@settings.guests.shares-tvs:TVs compartilhadas: ${names.join(', ')}:names:`;
   }
 
   protected expires(invite: GuestInviteSummary): string {
     return $localize`:@@settings.guests.invite-expires:Vale até ${this.dateFormat.format(new Date(invite.expiresAt))}:date:`;
-  }
-
-  protected linkExpires(link: CreatedLink): string {
-    return $localize`:@@settings.guests.link-expires:O link vale até ${this.dateFormat.format(new Date(link.expiresAt))}:date:, serve uma vez só e aparece apenas agora.`;
   }
 
   protected revokeInviteLabel(invite: GuestInviteSummary): string {
@@ -258,95 +150,6 @@ export class GuestsSection {
 
   protected revokeGuestQuestion(guest: GuestSummary): string {
     return $localize`:@@settings.guests.revoke-guest-question:Tirar o acesso de ${guest.displayName}:name:? A pessoa perde o acesso em poucos minutos.`;
-  }
-
-  protected value(event: Event): string {
-    return (event.target as HTMLInputElement).value;
-  }
-
-  protected openInvite(): void {
-    this.activeTab.set('invites');
-    this.listNote.set(null);
-    this.formNote.set(null);
-    this.inviteOpen.set(true);
-    this.focusLater(() => this.nameInput()?.nativeElement);
-  }
-
-  protected cancelInvite(): void {
-    this.resetInvite();
-    this.focusLater(() => this.inviteButton()?.nativeElement);
-  }
-
-  protected async create(event: Event): Promise<void> {
-    event.preventDefault();
-    const name = this.newName().trim();
-    if (!this.canCreate()) return;
-    this.busy.set(true);
-    this.formNote.set(null);
-    try {
-      // Sem a confirmação recente com a passkey a API recusa (403) e o interceptador abre o diálogo e repete.
-      const invite = await this.people.createInvite(name, this.permissions(), this.sharedTvs());
-      // Convite de um módulo só: o link leva a dica (`?m=`) para a tela de quem recebe explicar e levar direto a ele.
-      const hint = inviteModuleHint(invite.permissions);
-      this.created.set({
-        name: invite.displayName,
-        url: `${this.origin()}/convite${hint ? `?m=${hint}` : ''}#${invite.token}`,
-        expiresAt: invite.expiresAt,
-        permissions: invite.permissions,
-      });
-      this.linkNote.set(null);
-      this.resetInvite();
-      this.focusLater(() => this.linkBox()?.nativeElement);
-      await this.load();
-    } catch (error) {
-      this.formNote.set({ text: createError(error), isError: true });
-      if (problemOf(error)?.kind === 'invite-tv-unavailable') {
-        // A lista daqui está velha: guarda a escolha antes de reler.
-        this.inviteTvs.keepShared();
-        await this.loadTvs();
-      }
-    } finally {
-      this.busy.set(false);
-    }
-  }
-
-  protected async copy(): Promise<void> {
-    const link = this.created();
-    const clipboard = this.doc.defaultView?.navigator?.clipboard;
-    if (!link) return;
-    try {
-      if (!clipboard) throw new Error('sem área de transferência');
-      await clipboard.writeText(link.url);
-      this.linkNote.set({
-        text: $localize`:@@settings.guests.copied:Link copiado.`,
-        isError: false,
-      });
-    } catch {
-      this.linkNote.set({
-        text: $localize`:@@settings.guests.copy-failed:Não deu para copiar sozinho: toque no link, selecione e copie.`,
-        isError: true,
-      });
-    }
-  }
-
-  protected async share(): Promise<void> {
-    const link = this.created();
-    const nav = this.doc.defaultView?.navigator;
-    if (!link || typeof nav?.share !== 'function') return;
-    try {
-      await nav.share({
-        title: $localize`:@@settings.guests.share-title:Convite UniOver`,
-        url: link.url,
-      });
-    } catch {
-      // Compartilhamento cancelado: nada a fazer.
-    }
-  }
-
-  protected closeLink(): void {
-    this.created.set(null);
-    this.linkNote.set(null);
-    this.focusLater(() => this.inviteButton()?.nativeElement);
   }
 
   protected async revokeInvite(invite: GuestInviteSummary): Promise<void> {
@@ -451,29 +254,16 @@ export class GuestsSection {
     void this.load();
   }
 
-  private resetInvite(): void {
-    this.inviteOpen.set(false);
-    this.permissionsOpen.set(false);
-    this.newName.set('');
-    this.permissions.set(this.everything());
-    this.inviteTvs.reset();
-    this.formNote.set(null);
-  }
-
-  private focusLater(target: () => HTMLElement | undefined): void {
-    afterNextRender(() => target()?.focus(), { injector: this.injector });
-  }
-
-  private origin(): string {
-    return this.doc.defaultView?.location.origin ?? '';
-  }
-
-  protected loadTvs(): Promise<void> {
-    return this.inviteTvs.load();
+  /** Falhar em ler as TVs não atrapalha o resto da tela: o convite só fica sem o nome delas. */
+  private async loadTvs(): Promise<void> {
+    try {
+      this.tvs.set(await this.people.tvs());
+    } catch {
+      this.tvs.set([]);
+    }
   }
 
   protected async load(): Promise<void> {
-    if (this.owner()) void this.loadTvs();
     this.loadFailed.set(false);
     try {
       const [invites, guests] = await Promise.all([
@@ -482,6 +272,7 @@ export class GuestsSection {
       ]);
       this.invites.set(invites);
       this.guests.set(guests);
+      if (this.owner() && this.pending().some(({ tvIds }) => tvIds?.length)) void this.loadTvs();
     } catch {
       this.loadFailed.set(true);
       return;
