@@ -1,0 +1,124 @@
+/* One readable column, as in Configurações. */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--col-read);
+  margin-inline: auto;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bone {
+  display: block;
+  height: 62px;
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-lg);
+}
+
+.hint {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-wrap: pretty;
+}
+
+.ui-row > .ui-btn {
+  flex: none;
+}
+
+.go {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--a-ink3);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The end of a person, with its button, under the name. */
+.end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.end .ui-btn {
+  flex: none;
+  color: var(--a-ink);
+  white-space: nowrap;
+}
+
+app-family-ask {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.ui-group .ui-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.who h2 {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+/* The two kinds side by side: the pill of the app slides under the chosen one. */
+.kinds label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: var(--tap);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.kinds input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.kinds label:has(:focus-visible) {
+  border-radius: var(--radius-pill);
+  outline: 3px solid var(--a-accent);
+}
+
+.only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.link {
+  align-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.link .sheet-buttons {
+  width: 100%;
+}
