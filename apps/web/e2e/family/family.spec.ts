@@ -1,14 +1,13 @@
-import type { Page } from '@playwright/test';
-import { GUEST, type IdentityMock, mockIdentityApi } from '../auth/identity-mock';
-import { expect, expectNoHorizontalScroll, test } from '../fixtures';
-import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import { GUEST } from '../auth/identity-mock';
+import { expect, test } from '../fixtures';
+import { expectSound, startFamily } from './family-checks';
 import {
   DAUGHTER,
   type FamilyMock,
   HOLDER,
+  LINK,
   VISIT,
   everyTv,
-  mockFamilyApi,
   oneTv,
   person,
   theAir,
@@ -18,53 +17,11 @@ import {
 // Playwright does not intercept what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
 
-let identity: IdentityMock;
 let family: FamilyMock;
 
 test.beforeEach(async ({ context, page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  identity = await mockIdentityApi(context);
-  family = await mockFamilyApi(context, identity);
-  identity.guests.push({
-    id: '00000000-0000-4000-8000-000000000081',
-    displayName: GUEST.displayName,
-    email: GUEST.email,
-    password: GUEST.password,
-    createdAt: '2026-10-19T15:00:00Z',
-    disabledAt: null,
-    permissions: ['module:tv'],
-  });
-  identity.role = 'guest';
-  identity.loggedIn = true;
+  family = await startFamily(context, page);
 });
-
-/** The texts that do not fit: cut at the side, or in more than one line. The names of the tests are short on purpose. */
-const badTexts = (page: Page) =>
-  page.evaluate(() => {
-    const short =
-      '.ui-row-title, .ui-row-sub, .ui-section-label, .ui-btn, .ui-chip, .end span, .kinds span, h1';
-    return [...document.querySelectorAll<HTMLElement>(short)]
-      .filter((el) => el.checkVisibility() && !el.closest('dialog, app-install-hint'))
-      .filter((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const tops = [...range.getClientRects()].map((rect) => Math.round(rect.bottom));
-        return el.scrollWidth > el.clientWidth + 1 || Math.max(...tops) - Math.min(...tops) > 6;
-      })
-      .map((el) => el.textContent?.trim());
-  });
-
-/** The screen fits in 360 px, in the light and in the dark theme. */
-async function expectSound(page: Page) {
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    await settle(page);
-    expect(await badTexts(page)).toEqual([]);
-    await expectNoHorizontalScroll(page);
-    expect(await smallTargets(page)).toEqual([]);
-    await expectNoA11yViolations(page);
-  }
-}
 
 test('who invites reaches a link in two touches, with one password', async ({ page }) => {
   await page.goto('/familia');
@@ -134,5 +91,30 @@ test('the holder sees each person and gives one of them something else', async (
       route: `PUT /members/${DAUGHTER}`,
       body: { shares: [{ module: 'module:climate', itemId: null, scopes: [] }] },
     },
+  ]);
+});
+
+test('who holds the family cancels a link that nobody used', async ({ page }) => {
+  const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+  family.own = { name: 'Família de Ana', shares: [everyTv], members: [] };
+  family.links = [
+    { id: LINK, createdAt: hours(-1), expiresAt: hours(47), kind: 'guest', length: 'weekend' },
+    { id: DAUGHTER, createdAt: hours(-2), expiresAt: hours(1), kind: 'family', length: null },
+  ];
+  await page.goto('/familia');
+  const links = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Links esperando' }) });
+  await expect(links.getByRole('listitem')).toHaveCount(2);
+  await expect(links).toContainText('Fim de semana');
+  await expectSound(page);
+
+  await links.getByRole('button', { name: 'Cancelar' }).first().click();
+  await expect(links.getByRole('listitem')).toHaveCount(1);
+  await links.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(links).toHaveCount(0);
+  expect(family.writes.map(({ route }) => route)).toEqual([
+    `POST /invites/${LINK}/revoke`,
+    `POST /invites/${DAUGHTER}/revoke`,
   ]);
 });

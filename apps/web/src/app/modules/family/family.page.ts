@@ -8,8 +8,10 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { FamilyApi, familyError, type Household } from './family-api';
 import type { Kind, Member, Offer } from './family-api';
 import { FamilyAsk } from './family-ask';
+import { FamilyBefore } from './family-before';
 import { FamilyConfirm } from './family-confirm';
 import { extendLabel } from './family-length';
+import { FamilyLinks } from './family-links';
 import { sharesText, usedBy } from './family-shares';
 
 const DAY = 24 * 60 * 60_000;
@@ -17,7 +19,15 @@ const DAY = 24 * 60 * 60_000;
 /** "Família": what the family uses, each person and until when, the families of others. */
 @Component({
   selector: 'app-family-page',
-  imports: [FamilyAsk, FamilyConfirm, LoadingFrame, RouterLink, Skeleton],
+  imports: [
+    FamilyAsk,
+    FamilyBefore,
+    FamilyConfirm,
+    FamilyLinks,
+    LoadingFrame,
+    RouterLink,
+    Skeleton,
+  ],
   // The drawing of the opening leaves by this mark: an address without one of its own opens with the one of the Início.
   host: { 'data-screen-ready': 'home' },
   templateUrl: './family.page.html',

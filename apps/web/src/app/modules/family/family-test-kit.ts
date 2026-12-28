@@ -118,9 +118,11 @@ export class FakeServer {
     const action = path.endsWith('/invites') ? 'household-invite' : 'household-manage';
     const error =
       answer === 403
-        ? { type: 'x/step-up-required', code: 'step_up_required', action: `identity.${action}` }
+        ? method === 'GET'
+          ? { type: 'x/forbidden' }
+          : { type: 'x/step-up-required', code: 'step_up_required', action: `identity.${action}` }
         : answer === 409
-          ? { type: 'x/household-extend-limit' }
+          ? { type: path.endsWith('/invites') ? 'x/too-many-invites' : 'x/household-extend-limit' }
           : null;
     return throwError(() => new HttpErrorResponse({ status: answer, error, url: request.url }));
   }
