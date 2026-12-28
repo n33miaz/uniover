@@ -66,6 +66,12 @@ describe('ShoppingListSwitch', () => {
     expect(buttons()).toEqual([]);
   });
 
+  it('takes no space of its own in the column of the page', async () => {
+    lists = [];
+    await render();
+    expect(getComputedStyle(el).display).toBe('contents');
+  });
+
   it('sends what waits, opens the own list and reads it', async () => {
     await render();
     expect(buttons().map(words)).toEqual(['Lista de Ana', 'Minha Lista']);
