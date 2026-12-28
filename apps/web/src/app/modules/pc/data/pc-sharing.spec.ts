@@ -163,6 +163,17 @@ describe('PcSharing', () => {
     expect(next.shared()).toEqual([]);
   });
 
+  it('knows until when a computer was received before the first answer on the next visit', async () => {
+    const until = '2027-01-10T12:00:00Z';
+    api.list.mockResolvedValue([OWN, { ...DESK, until }]);
+    start();
+    show(DESK, OWN, DESK);
+    await settle();
+    TestBed.resetTestingModule();
+    api.list.mockReturnValue(new Promise(() => undefined));
+    expect(start().find(DESK.id)?.until).toBe(until);
+  });
+
   it('says that the access ended when the API confirms it', async () => {
     const sharing = start();
     show(DESK, OWN, DESK);
@@ -257,5 +268,12 @@ describe('parsePcAccess', () => {
       { id: 'b', name: 'Antigo', shared: false, ownerName: '', scopes: ['control'] },
     ]);
     expect(parsePcAccess(null)).toEqual([]);
+  });
+
+  it('reads until when a received computer is shared, and nothing when it has no end', () => {
+    const until = '2027-01-10T12:00:00Z';
+    const pc = { agentId: 'a', name: 'Mesa', shared: true, ownerName: 'Alice' };
+    const pcs = [{ ...pc, until }, { ...pc, until: null }, pc];
+    expect(parsePcAccess({ pcs }).map((item) => item.until)).toEqual([until, undefined, undefined]);
   });
 });

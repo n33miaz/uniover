@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ApiProblem } from '../../core/auth/api-problem';
 import { StepUpService } from '../../core/auth/step-up/step-up.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
@@ -39,6 +40,7 @@ describe('OwnPcs', () => {
     api.approveUnlock.mockReset().mockResolvedValue(1);
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: DevicesApi, useValue: api },
         { provide: ConnectivityService, useValue: { online } },
         { provide: StepUpService, useValue: { confirm: () => Promise.resolve(true) } },

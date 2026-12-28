@@ -1,32 +1,50 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { pcActionLabel } from '../../core/audit/pc-action-labels';
+import {
+  closeDialog,
+  leaveDialog,
+  onDialogBackdropClick,
+  restoreDialogFocus,
+} from '../../shared/ui/dialog-motion';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { type PcHistoryItem, PcShareApi } from './pc-share-api';
 
 /**
  * O que aconteceu com o compartilhamento de um computador e o que as outras pessoas fizeram nele, com os nomes da página de
- * Atividades. Só é lido quando a pessoa pede e, dali em diante, de novo a cada mudança na folha.
+ * Atividades. Só é lido quando a pessoa abre a folha.
  */
 @Component({
   selector: 'app-pc-share-history',
   imports: [LoadingFrame, Skeleton],
-  styleUrl: './pc-share-sheet.css',
+  styleUrl: './pc-share-history.css',
   template: `
-    <section aria-labelledby="pc-share-history">
-      <h3 id="pc-share-history" class="ui-section-label" i18n="@@devices.share.history">
-        Histórico
-      </h3>
-      @if (!opened()) {
-        <button
-          type="button"
-          class="ui-btn block"
-          (click)="open()"
-          i18n="@@devices.share.history-open"
-        >
-          Ver Histórico
-        </button>
-      } @else if (failed()) {
+    <dialog
+      #dialog
+      class="sheet ui-dialog"
+      aria-labelledby="pc-share-history"
+      (cancel)="close($event)"
+    >
+      <span class="grabber" aria-hidden="true"></span>
+      <h2
+        #heading
+        id="pc-share-history"
+        class="sheet-title"
+        tabindex="-1"
+        i18n="@@devices.share.history"
+      >
+        Histórico de {{ name() }}
+      </h2>
+      @if (failed()) {
         <p class="ui-notice warn" role="alert" i18n="@@devices.share.history-failed">
           Não deu para ver o histórico.
         </p>
@@ -58,39 +76,51 @@ import { type PcHistoryItem, PcShareApi } from './pc-share-api';
           <span appSkeleton class="bone"></span>
         </app-loading-frame>
       }
-    </section>
+      <button type="button" class="ui-btn block" (click)="close()" i18n="@@devices.log.close">
+        Fechar
+      </button>
+    </dialog>
   `,
 })
 export class PcShareHistory {
   private readonly api = inject(PcShareApi);
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly dates = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',
   });
+  private opener: Element | null = null;
   /** O pedido de agora: a resposta de um anterior não toca mais na lista. */
   private order = 0;
 
   readonly pcId = input.required<string>();
-  /** Muda a cada releitura da folha. */
-  readonly version = input<unknown>();
+  readonly name = input.required<string>();
+  readonly closed = output<void>();
 
-  protected readonly opened = signal(false);
   protected readonly failed = signal(false);
   /** `null` enquanto a lista não chegou. */
   protected readonly items = signal<readonly PcHistoryItem[] | null>(null);
 
   constructor() {
-    effect(() => {
-      this.version();
-      untracked(() => {
-        if (this.opened()) void this.load();
-      });
+    afterNextRender(() => {
+      const dialog = this.dialog().nativeElement;
+      this.opener = document.activeElement;
+      dialog.showModal();
+      this.heading().nativeElement.focus();
+      onDialogBackdropClick(dialog, () => this.close());
+      void this.load();
     });
   }
 
-  protected open(): void {
-    this.opened.set(true);
-    void this.load();
+  protected close(event?: Event): void {
+    event?.preventDefault();
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
   }
 
   protected async load(): Promise<void> {

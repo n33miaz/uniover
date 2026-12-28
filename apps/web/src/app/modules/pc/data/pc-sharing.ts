@@ -33,10 +33,12 @@ function remembered(accountId: string | null): readonly PcAccess[] {
     const raw: unknown = JSON.parse(localStorage.getItem(storageKey(accountId)) ?? '[]');
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((item: unknown): PcAccess[] => {
-      const { id, name, ownerName, scopes } = (item ?? {}) as Record<string, unknown>;
+      const { id, name, ownerName, until, scopes } = (item ?? {}) as Record<string, unknown>;
       if (typeof id !== 'string' || typeof name !== 'string') return [];
       const owner = typeof ownerName === 'string' ? ownerName : '';
-      return [{ id, name, shared: true, ownerName: owner, scopes: readScopes(scopes) }];
+      const end = typeof until === 'string' ? until : undefined;
+      const access = { id, name, shared: true, ownerName: owner, until: end };
+      return [{ ...access, scopes: readScopes(scopes) }];
     });
   } catch {
     return [];
