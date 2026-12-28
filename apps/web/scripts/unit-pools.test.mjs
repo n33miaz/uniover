@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CURRENT_POOL, listSpecs, planRuns, uncovered } from './unit-pools.mjs';
+import { CURRENT_POOL, listSpecs, planRuns, poolFiles, uncovered } from './unit-pools.mjs';
 
 const specs = ['app/a.spec.ts', 'app/b.spec.ts', 'app/zip/c.spec.ts', 'app/zip/d.spec.ts'];
 const listed = ['app/b.spec.ts', 'app/zip/d.spec.ts'];
@@ -13,7 +13,27 @@ test('the full run leaves the listed files to the current pool', () => {
 });
 
 test('a listed file that does not exist stops the run', () => {
-  assert.throws(() => planRuns(specs, ['app/gone.spec.ts']), /app\/gone\.spec\.ts/);
+  assert.throws(() => poolFiles(specs, ['app/gone.spec.ts']), /app\/gone\.spec\.ts/);
+});
+
+test('a glob that matches nothing stops the run', () => {
+  assert.throws(() => poolFiles(specs, ['app/b.spec.ts', 'app/gone.*.spec.ts']), {
+    message: 'Listed in CURRENT_POOL but not found: app/gone.*.spec.ts',
+  });
+});
+
+test('a file that matches a glob of the list runs only in the current pool', () => {
+  const parts = ['app/a.spec.ts', 'app/page.import.spec.ts', 'app/page.spec.ts'];
+  const files = poolFiles(parts, ['app/page*.spec.ts', 'app/page.spec.ts']);
+  assert.deepEqual(files, ['app/page.import.spec.ts', 'app/page.spec.ts']);
+  assert.deepEqual(planRuns(parts, files, ['src/app/page.import.spec.ts']), {
+    vmThreads: null,
+    current: ['--include', 'app/page.import.spec.ts'],
+  });
+  assert.deepEqual(planRuns(parts, files), {
+    vmThreads: ['--exclude', 'app/page.import.spec.ts', '--exclude', 'app/page.spec.ts'],
+    current: ['--include', 'app/page.import.spec.ts', '--include', 'app/page.spec.ts'],
+  });
 });
 
 test('a named file runs only in its own pool', () => {
@@ -41,6 +61,26 @@ test('a spec file that no run reported is named', () => {
   assert.deepEqual(uncovered(specs, specs.slice(1)), ['app/a.spec.ts']);
 });
 
-test('every listed file exists in the sources', () => {
-  assert.doesNotThrow(() => planRuns(listSpecs(), CURRENT_POOL));
+test('every entry of the list matches a file in the sources', () => {
+  assert.doesNotThrow(() => poolFiles(listSpecs(), CURRENT_POOL));
+});
+
+test('every part of a split file goes to the current pool', () => {
+  const sources = listSpecs();
+  const files = poolFiles(sources, CURRENT_POOL);
+  const parts = sources.filter((file) => /\/(pwa-update\.|video-inbox\.page)/.test(file));
+  assert.ok(parts.length > 2);
+  assert.deepEqual(uncovered(parts, files), []);
+});
+
+test('every spec file runs exactly once', () => {
+  const sources = listSpecs();
+  const { vmThreads, current } = planRuns(sources, poolFiles(sources, CURRENT_POOL));
+  const names = (args, flag) => args.filter((_, index) => args[index - 1] === flag);
+  const excluded = names(vmThreads, '--exclude');
+  const ran = [
+    ...sources.filter((file) => !excluded.includes(file)),
+    ...names(current, '--include'),
+  ];
+  assert.deepEqual(ran.sort(), sources);
 });
