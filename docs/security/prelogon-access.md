@@ -98,7 +98,7 @@ in `test_prelogon_end_to_end.py`.
 | 5 | Someone signs in, on the PC or remotely | Connections close and the helper ends | Helper (6), network component (7) | `test_prelogon_helper.py`, `test_prelogon_service.py` |
 | 5 | Request already queued when someone signs in | Not served | Helper (6) | `test_prelogon_helper.py` |
 | 6 | Disconnected session, as in a user switch | Counts as signed in; the mode stays closed | Service rule (2) | `test_prelogon_rules.py` |
-| 6 | Reading the sessions fails, even for one of them | Never counts as nobody signed in | Service rule (2) | `test_prelogon_rules.py`, `test_secure_desktop_win32.py` |
+| 6 | Reading the sessions fails, even for one of them | Never counts as nobody signed in | Service rule (2) | `test_prelogon_rules.py`, `test_secure_desktop_win32_sessions.py` |
 | 10 | PC revoked in the app during a connection | Connection closed, credential invalid | API (4), network component (7) | `PrelogonChannelTests`, `test_prelogon_service.py` |
 
 ### What a connection reaches
