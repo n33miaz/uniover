@@ -8,4 +8,5 @@ Obtido em:  27/12/2026
 
 Nenhum arquivo de código da origem está nesta pasta nem é instalado. O app Android traz, em
 br.uniover.app.vacuum.tuya.TuyaProfile, os números e os valores dos pontos de dados do produto kljjvealoaepeysi, com o
-mesmo aviso no próprio arquivo.
+mesmo aviso no próprio arquivo. A mesma tabela está em contracts/vacuum/products.json e, copiada dele, no pacote do agente
+(uniover_agent/adapters/vacuum_products.json), com o aviso no campo "notice".
