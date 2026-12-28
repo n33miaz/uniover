@@ -1,6 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { NavigationEnd, Router } from '@angular/router';
-import { Subject } from 'rxjs';
 import {
   AUTO_APPLY_GUARD_MS,
   AUTO_APPLY_IDLE_MS,
@@ -9,9 +7,6 @@ import {
   LAST_RELOAD_KEY,
   AUTO_APPLY_KEY,
   AUTO_RECOVERY_GUARD_MS,
-  PWA_ENABLED,
-  PwaUpdateService,
-  SHOW_UPDATE_NOTICE,
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
@@ -22,145 +17,29 @@ import {
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
 import { SHELL_QUERY_TIMEOUT_MS } from './sw-shell';
 import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries, askOtherTabsInUse } from './tab-busy';
-import { installFakeMessageChannel } from './sw-clients-test-kit';
+import {
+  FakeWorker,
+  flush,
+  navigate,
+  settle,
+  setup,
+  stubLocks,
+  stubReload,
+  useAutoApplyFakes,
+} from './pwa-update.auto-apply-test-kit';
 import { installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { UnsavedWork } from './unsaved-work';
-
-class FakeWorker extends EventTarget {
-  state = 'installed';
-  /** Janelas do app que o worker diz existir (a desta aba entre elas); `null`: não responde à pergunta. */
-  windows: number | null = 1;
-  selfListed = true;
-  /** A pergunta "quantas janelas existem" (a lista autoritativa do worker). */
-  readonly asked = vi.fn();
-  /** Só os pedidos de troca (`SKIP_WAITING`). */
-  readonly skips = vi.fn();
-  /** O que o worker diz quando a página pergunta se ele guarda os scripts dela; `null`: não responde. */
-  servesShell: boolean | null = null;
-  readonly shellAsked = vi.fn();
-
-  postMessage(message: { type: string }, transfer?: unknown[]): void {
-    if (message.type === 'SERVES_SHELL') {
-      this.shellAsked(message);
-      if (this.servesShell === null) return;
-      (transfer?.[0] as { postMessage(data: unknown): void }).postMessage({
-        type: 'SHELL',
-        serves: this.servesShell,
-      });
-      return;
-    }
-    if (message.type !== 'LIST_CLIENTS') {
-      this.skips(message);
-      return;
-    }
-    this.asked();
-    if (this.windows === null) return;
-    (transfer?.[0] as { postMessage(data: unknown): void }).postMessage({
-      type: 'CLIENTS',
-      count: this.windows,
-      selfListed: this.selfListed,
-    });
-  }
-}
-
-class FakeRegistration extends EventTarget {
-  active: object | null = null;
-  waiting: FakeWorker | null = null;
-  installing: FakeWorker | null = null;
-  update = vi.fn().mockResolvedValue(undefined);
-  unregister = vi.fn().mockResolvedValue(true);
-}
 
 /** The wait for the new worker has expired and the steps after it had time to run. */
 const ACTIVATE_WAIT_OVER_MS =
   UPDATE_ACTIVATE_TIMEOUT_MS + SHELL_QUERY_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS;
-
-const flush = () => new Promise((resolve) => setTimeout(resolve));
-/** A troca decide em passos assíncronos (abas, escritas): deixa todos correrem. */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i++) await flush();
-}
 
 /**
  * A troca automática do worker novo: sem toque e sem esperar a pessoa parar, mas só num momento seguro (próxima navegação ou
  * aba indo para segundo plano) e nunca sobre trabalho em curso, aqui ou noutra aba.
  */
 describe('PwaUpdateService: troca automática do worker', () => {
-  const realFetch = window.fetch;
-  let restoreMessageChannel: () => void;
-
-  beforeEach(() => {
-    restoreMessageChannel = installFakeMessageChannel();
-  });
-
-  afterEach(() => {
-    restoreMessageChannel();
-    Object.defineProperty(window, 'fetch', { value: realFetch, configurable: true });
-    Reflect.deleteProperty(window.navigator, 'serviceWorker');
-    Reflect.deleteProperty(window, 'caches');
-    Reflect.deleteProperty(window.navigator, 'locks');
-    sessionStorage.clear();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  function stubLocks(held: number) {
-    const locks = {
-      request: vi.fn().mockResolvedValue(undefined),
-      query: vi.fn().mockResolvedValue({
-        held: Array.from({ length: held }, () => ({ name: TAB_LOCK_NAME })),
-        pending: [],
-      }),
-    };
-    Object.defineProperty(window.navigator, 'locks', { value: locks, configurable: true });
-  }
-
-  /** Aba aberta sob um worker (`controller`) com outro esperando, como logo depois de um deploy. */
-  function setup(
-    options: {
-      waiting?: boolean;
-      controller?: object | null;
-      /** Um worker já ativo quando o registro resolve (o app já tinha sido aberto antes). */
-      active?: boolean;
-      /** `SHOW_UPDATE_NOTICE`: a versão nova entra pelo toque. */
-      notice?: boolean;
-    } = {},
-  ) {
-    const registration = new FakeRegistration();
-    const waiting = new FakeWorker();
-    if (options.waiting !== false) registration.waiting = waiting;
-    if (options.active) registration.active = {};
-    const container = Object.assign(new EventTarget(), {
-      controller: options.controller === undefined ? {} : options.controller,
-      register: vi.fn().mockResolvedValue(registration),
-    });
-    Object.defineProperty(window.navigator, 'serviceWorker', {
-      value: container,
-      configurable: true,
-    });
-    stubLocks(1);
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: PWA_ENABLED, useValue: true },
-        { provide: SHOW_UPDATE_NOTICE, useValue: options.notice ?? false },
-      ],
-    });
-    const service = TestBed.inject(PwaUpdateService);
-    service.start();
-    return { registration, container, service, waiting, unsaved: TestBed.inject(UnsavedWork) };
-  }
-
-  function navigate(): void {
-    (TestBed.inject(Router).events as unknown as Subject<unknown>).next(
-      new NavigationEnd(1, '/a', '/a'),
-    );
-  }
-
-  function stubReload() {
-    const reload = vi.fn();
-    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload } as Location);
-    return reload;
-  }
+  useAutoApplyFakes();
 
   function visibility(state: 'visible' | 'hidden') {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
@@ -698,91 +577,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
       expect(reload).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(UPDATE_REFRESHING_KEY)).toBeNull();
-    });
-  });
-
-  describe('o segundo deploy dentro da guarda de laço (sem aviso)', () => {
-    /** A janela acabou de recarregar por um deploy anterior (a marca da guarda vive no `sessionStorage`, que atravessa a recarga). */
-    async function afterFirstReload() {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
-      const made = setup({ waiting: false });
-      await vi.advanceTimersByTimeAsync(0);
-      const reload = stubReload();
-      return { ...made, reload };
-    }
-
-    it('reloads the window the guard held once the guard window has passed', async () => {
-      const { container, reload, service } = await afterFirstReload();
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      // Dentro da janela: nada de laço, e sem aviso à vista.
-      expect(reload).not.toHaveBeenCalled();
-      expect(service.noticeVisible()).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not reload on a navigation inside the guard window', async () => {
-      const { container, reload } = await afterFirstReload();
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      navigate();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reload).not.toHaveBeenCalled();
-    });
-
-    it('still recovers at once from a missing screen chunk while it waits for the guard', async () => {
-      const { container, reload, service } = await afterFirstReload();
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reload).not.toHaveBeenCalled();
-
-      expect(service.recoverFromStaleShell()).toBe(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('keeps waiting for the guard when a third deploy takes over inside the same window', async () => {
-      const { container, reload } = await afterFirstReload();
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      navigate();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reload).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('reloads by itself once the work that held it after the guard ends, with no navigation', async () => {
-      const { container, reload, unsaved } = await afterFirstReload();
-      let working = true;
-      unsaved.register(() => working, 'secret');
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
-      expect(reload).not.toHaveBeenCalled();
-      working = false;
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('reloads by itself once the work ends when another window swapped the worker, with no navigation', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      const { container, unsaved } = setup({ waiting: false });
-      await vi.advanceTimersByTimeAsync(0);
-      const reload = stubReload();
-      let working = true;
-      unsaved.register(() => working, 'live');
-      container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
-      expect(reload).not.toHaveBeenCalled();
-      working = false;
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
-      expect(reload).toHaveBeenCalledTimes(1);
     });
   });
 
