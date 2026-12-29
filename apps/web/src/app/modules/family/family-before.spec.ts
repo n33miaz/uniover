@@ -334,19 +334,21 @@ describe('FamilyBefore', () => {
   });
 
   const LINKS = `pc/pcs/${DESK_PC}/share-links`;
+  const TV_LINKS = `tv/tvs/${ROOM_TV}/share-links`;
   const INVITES = 'shopping/group/invites';
   const later = { createdAt: '2026-11-01T12:00:00Z', expiresAt: '2099-01-01T12:00:00Z' };
 
   it.each([
     ['the invite of the list', INVITES, 'Lista de compras', `POST ${INVITES}/i1/revoke`],
     ['the link of a PC', LINKS, 'Mesa', `DELETE ${LINKS}/i1`],
+    ['the link of a TV', TV_LINKS, 'TV da Sala', `DELETE ${TV_LINKS}/i1`],
   ])('cancels %s that still waits', async (_, path, name, write) => {
     const waiting = [{ id: 'i1', scopes: ['control'], ...later }];
-    server.answers.set(`GET ${path}`, path === LINKS ? { items: waiting } : waiting);
+    server.answers.set(`GET ${path}`, path === INVITES ? waiting : { items: waiting });
     const screen = await start();
     expect(rows(screen.el).at(-1)).toMatch(new RegExp(`^${name} Link esperando .*Cancelar$`));
 
-    server.answers.set(`GET ${path}`, path === LINKS ? { items: [] } : []);
+    server.answers.set(`GET ${path}`, path === INVITES ? [] : { items: [] });
     await tap(screen, 'Cancelar');
     // The write, then the whole section is read again.
     await settle(screen.fixture);
