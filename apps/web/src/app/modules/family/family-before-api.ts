@@ -28,11 +28,11 @@ export interface OldUse {
   readonly options?: readonly PcOption[];
 }
 
-/** An invite of the list, or a link of a PC, that nobody used yet. */
+/** An invite of the list, or a link of a TV or a PC, that nobody used yet. */
 export interface OldLink {
   readonly id: string;
-  /** Null for the invite of the list. */
-  readonly pcId: string | null;
+  /** The links of the TV or the PC; null for the invite of the list. */
+  readonly links: string | null;
   readonly name: string;
   readonly expiresAt: string;
 }
@@ -53,6 +53,7 @@ const LIST: OldUse = { kind: 'list', id: 'list', name: LIST_NAME };
 
 const tvMembers = (id: string) => `${API}/tv/tvs/${encodeURIComponent(id)}/members`;
 const pcMembers = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/members`);
+const tvLinks = (id: string) => `${API}/tv/tvs/${encodeURIComponent(id)}/share-links`;
 const pcLinks = (id: string) => pcUrl(`pcs/${encodeURIComponent(id)}/share-links`);
 const INVITES = `${API}/shopping/group/invites`;
 const nobody = (): Found => [];
@@ -93,32 +94,25 @@ export class FamilyBeforeApi {
     const invites = async () =>
       (await this.get<Schemas['GroupInviteResponse'][]>(INVITES)).map(({ id, expiresAt }) => ({
         id,
-        pcId: null,
+        links: null,
         name: LIST_NAME,
         expiresAt,
       }));
+    const tvs = async () =>
+      this.each(await this.ownTvs(), ({ id, name }) => this.pending(tvLinks(id), name));
     const pcs = async () =>
-      this.each(await this.ownPcs(), async ({ agentId: pcId, name }) =>
-        (await this.get<Schemas['PcShareLinkList']>(pcLinks(pcId))).items.map(
-          ({ id, expiresAt }) => ({
-            id,
-            pcId,
-            name,
-            expiresAt,
-          }),
-        ),
-      );
-    const found = await Promise.all([invites().catch(() => []), pcs().catch(() => [])]);
+      this.each(await this.ownPcs(), ({ agentId, name }) => this.pending(pcLinks(agentId), name));
+    const found = await Promise.all([invites, tvs, pcs].map((read) => read().catch(() => [])));
     return found.flat();
   }
 
   /** Not being there any more is the same result. */
-  async cancel({ id, pcId }: OldLink): Promise<void> {
+  async cancel({ id, links }: OldLink): Promise<void> {
     await this.unlessGone(async () => {
       const link = encodeURIComponent(id);
       await firstValueFrom(
-        pcId
-          ? this.http.delete(`${pcLinks(pcId)}/${link}`)
+        links
+          ? this.http.delete(`${links}/${link}`)
           : this.http.post(`${INVITES}/${link}/revoke`, {}),
       );
     });
@@ -171,18 +165,27 @@ export class FamilyBeforeApi {
   }
 
   private async tvs(): Promise<Found> {
+    return this.each(await this.ownTvs(), async ({ id, name }) => {
+      const { userIds, members } = await this.get<Schemas['TvMembersResponse']>(tvMembers(id));
+      return userIds.map((userId) => ({
+        userId,
+        name: members.find((member) => member.userId === userId)?.displayName ?? '',
+        use: { kind: 'tv', id, name },
+      }));
+    });
+  }
+
+  private async ownTvs() {
     const { items } = await this.get<Schemas['TvListResponse']>(`${API}/tv/tvs`);
-    return this.each(
-      items.filter(({ isOwner }) => isOwner),
-      async ({ id, name }) => {
-        const { userIds, members } = await this.get<Schemas['TvMembersResponse']>(tvMembers(id));
-        return userIds.map((userId) => ({
-          userId,
-          name: members.find((member) => member.userId === userId)?.displayName ?? '',
-          use: { kind: 'tv', id, name },
-        }));
-      },
+    return items.filter(({ isOwner }) => isOwner);
+  }
+
+  /** The links of a TV or a PC that nobody used yet. */
+  private async pending(links: string, name: string): Promise<OldLink[]> {
+    const { items } = await this.get<Schemas['TvShareLinkList'] | Schemas['PcShareLinkList']>(
+      links,
     );
+    return items.map(({ id, expiresAt }) => ({ id, links, name, expiresAt }));
   }
 
   private async ownPcs() {
