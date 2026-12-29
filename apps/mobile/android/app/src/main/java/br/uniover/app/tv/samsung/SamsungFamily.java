@@ -325,9 +325,9 @@ public final class SamsungFamily implements TvFamily {
     /**
      * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, or give up,
      * without having asked anything. Any other that does not accept may have the question on the screen: the same
-     * connection waits a little more. After a refusal the TV is not opened again before a long rest. One that said
+     * connection waits a little more. After a refusal the TV is not opened again before a new pairing. One that said
      * nothing, or gave up its question, may only be slow: it is opened a few more times, with a rest between them, before
-     * a long rest of its own, see {@link PairAgain}. A new pairing ends any rest.
+     * a long rest, see {@link PairAgain}. A new pairing ends any rest.
      */
     private void waitAccept(RemoteChannel channel, InetAddress address) throws TvError {
         RemoteChannel.Answer answer = channel.answer(limits.connectMs);

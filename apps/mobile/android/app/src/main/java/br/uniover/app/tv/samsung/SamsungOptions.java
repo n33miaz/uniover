@@ -26,8 +26,6 @@ final class SamsungOptions {
     long gaveUpRestMs = 60_000;
     /** The long rest of a TV that never answered; after it the token is tried once more. */
     long unansweredRestMs = 30 * 60_000;
-    /** The long rest after somebody refused on the TV; after it the token is tried once more. */
-    long refusedRestMs = 24 * 60 * 60_000;
     /** The date and time, which times the long rests: unlike the uptime, it goes on when the phone restarts. */
     LongSupplier date = () -> System.currentTimeMillis();
     /** How long the first text of a connection waits for the TV to tell whether its keyboard is open. */

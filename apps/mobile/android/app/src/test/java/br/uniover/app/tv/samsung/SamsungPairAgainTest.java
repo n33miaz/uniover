@@ -114,22 +114,42 @@ public class SamsungPairAgainTest {
     }
 
     @Test
-    public void aRefusalAsksOnlyOnceEachLongRest() throws Exception {
+    public void aRefusalStaysUntilAPairingFromThePhone() throws Exception {
         bench.answers(FakeSamsungTv.Allow.REFUSE);
         assertEquals(TvError.NOT_PAIRED, bench.result());
-        assertOneTryAfter(bench.options.refusedRestMs, FakeSamsungTv.Allow.REFUSE);
-        // A try without an answer does not shorten the rest of a refusal.
-        SystemClock.sleep(bench.options.refusedRestMs);
-        bench.silence();
+        int before = bench.openings();
+        bench.restart();
+        SystemClock.sleep(TimeUnit.DAYS.toMillis(365));
+        bench.dateAhead = TimeUnit.DAYS.toMillis(365);
+        bench.accepts();
         assertEquals(TvError.NOT_PAIRED, bench.result());
-        assertOneTryAfter(bench.options.refusedRestMs, FakeSamsungTv.Allow.REFUSE);
+        assertEquals("nothing is asked on its own", before, bench.openings());
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            pairing.finish(null);
+        }
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void aRefusalWhilePairingAgainStaysToo() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertEquals(TvError.PAIR_CLOSED, assertThrows(TvError.class, () -> pairing.finish(null)).code);
+        }
+        bench.openings();
+        bench.accepts();
+        assertEquals(TvError.NOT_PAIRED, bench.result());
     }
 
     @Test
     public void theLongRestFollowsTheDate() {
-        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        bench.answers(FakeSamsungTv.Allow.GIVE_UP);
+        for (int i = 1; i < bench.options.silentOpenings; i++) {
+            assertEquals(TvError.UNREACHABLE, bench.result());
+            SystemClock.sleep(bench.options.gaveUpRestMs);
+        }
         assertEquals(TvError.NOT_PAIRED, bench.result());
-        bench.dateAhead = bench.options.refusedRestMs;
+        bench.dateAhead = bench.options.unansweredRestMs;
         bench.accepts();
         assertEquals("open", bench.result());
     }

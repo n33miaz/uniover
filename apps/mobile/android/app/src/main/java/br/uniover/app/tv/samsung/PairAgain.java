@@ -13,8 +13,9 @@ import java.util.function.LongSupplier;
 
 /**
  * The TVs, by certificate, that did not accept the token of this phone. Another opening could put "Allow" on the screen
- * again, so they are left alone for a long rest, also after the app restarts, and then the token is tried once more. One
- * that only says nothing or gives up rests in memory between a few more openings first: it may be starting.
+ * again, so they are left alone, also after the app restarts. A refusal on the TV stays until a new pairing. One that
+ * only says nothing or gives up rests in memory between a few more openings first, as it may be starting; then it rests
+ * long and the token is tried once more.
  */
 final class PairAgain {
 
@@ -61,7 +62,7 @@ final class PairAgain {
         this.date = date;
     }
 
-    /** {@code true} while the long rest of the TV lasts: it is not opened. */
+    /** {@code true} while the TV is left alone, after a refusal or during its long rest: it is not opened. */
     synchronized boolean has(String certificate) throws TvError {
         Entry entry = loaded().get(certificate);
         return entry != null && lasts(entry);
@@ -69,7 +70,8 @@ final class PairAgain {
 
     /** Somebody refused on the TV. */
     synchronized void add(String certificate) throws TvError {
-        if (!has(certificate)) {
+        Entry entry = loaded().get(certificate);
+        if (entry == null || !entry.refused) {
             list(certificate, true);
         }
     }
@@ -123,11 +125,13 @@ final class PairAgain {
         }
     }
 
-    /** A time ahead of the date is of before the date was set back: the rest counts as over. */
+    /**
+     * A refusal does not end by time. For the others, a time ahead of the date is of before the date was set back: the
+     * rest counts as over.
+     */
     private boolean lasts(Entry entry) {
         long passed = date.getAsLong() - entry.since;
-        long rest = entry.refused ? options.refusedRestMs : options.unansweredRestMs;
-        return entry.since != UNKNOWN && passed >= 0 && passed < rest;
+        return entry.refused || (entry.since != UNKNOWN && passed >= 0 && passed < options.unansweredRestMs);
     }
 
     private void list(String certificate, boolean refused) throws TvError {

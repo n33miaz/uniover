@@ -65,6 +65,9 @@ final class AllowPairing implements TvPairing {
         RemoteChannel.Answer answer = channel.answer(limits.pairWaitMs);
         // The session that follows opens a connection of its own, with the token.
         channel.close();
+        if (answer == RemoteChannel.Answer.REFUSED) {
+            pairAgain.add(channel.certificate());
+        }
         if (answer != RemoteChannel.Answer.ACCEPTED) {
             throw new TvError(TvError.PAIR_CLOSED);
         }
