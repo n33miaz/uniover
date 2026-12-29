@@ -47,6 +47,24 @@ async function openDay(page: Page): Promise<void> {
   await expect(page.locator('app-workout-day .routine-name')).toBeVisible();
 }
 
+/** Abre o limite do treino e salva 45 minutos, o que faz aparecer o "Remover". */
+async function saveWorkoutLimit(page: Page): Promise<void> {
+  await page.getByText('Tempo máximo', { exact: true }).click();
+  await page.getByLabel('Minutos').fill('45');
+  await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remover' })).toBeVisible();
+}
+
+/**
+ * Quantas linhas os botões do limite ocupam. Os dois são lidos no mesmo quadro e pela posição no
+ * layout: duas leituras seguidas de `boundingBox` podem pegar a tela em momentos diferentes.
+ */
+async function limitButtonLines(page: Page): Promise<number> {
+  return page
+    .locator('app-workout-day .session-limit .ui-btn')
+    .evaluateAll((buttons) => new Set(buttons.map((b) => (b as HTMLElement).offsetTop)).size);
+}
+
 for (const width of [360, 412]) {
   test.describe(`telas do treino em ${width} px`, () => {
     test('a semana com treino hoje mantém "Ver Mês" na linha do recado', async ({
@@ -155,13 +173,24 @@ for (const width of [360, 412]) {
       expect(newsBox.y).toBeLessThan(nameBox.y + nameBox.height);
       expect(newsBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
 
-      await page.getByText('Tempo máximo', { exact: true }).click();
-      await page.getByLabel('Minutos').fill('45');
-      await page.getByRole('button', { name: 'Salvar', exact: true }).click();
-      const save = await page.getByRole('button', { name: 'Salvar', exact: true }).boundingBox();
-      const remove = await page.getByRole('button', { name: 'Remover' }).boundingBox();
-      expect(remove!.y).toBe(save!.y);
+      await saveWorkoutLimit(page);
+      expect(await limitButtonLines(page)).toBe(1);
       await expectNoHorizontalScroll(page);
+    });
+
+    test('o limite distingue um botão deslocado menos de um pixel de um que quebrou a linha', async ({
+      page,
+      context,
+    }) => {
+      await launch(context, page, width);
+      await openDay(page);
+      await saveWorkoutLimit(page);
+      const remove = page.getByRole('button', { name: 'Remover' });
+      // O desvio que a noturna leu entre os dois botões.
+      await remove.evaluate((button) => (button.style.translate = '0 0.78125px'));
+      expect(await limitButtonLines(page)).toBe(1);
+      await remove.evaluate((button) => (button.style.flexBasis = '100%'));
+      expect(await limitButtonLines(page)).toBe(2);
     });
 
     test('a ficha sem ilustração usa a mesma largura do botão principal', async ({
