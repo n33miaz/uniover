@@ -217,55 +217,50 @@ test.describe('limpar a TV', () => {
     expect(tv.count('/cleanup')).toBe(2);
   });
 
-  test('cada erro abre a sua folha de ajuda, uma vez só e sem repetir o pedido', async ({
-    page,
-  }) => {
-    await openTv(page);
-    const help = (title: string) => page.getByRole('dialog', { name: title });
-    const closeHelp = async (title: string) => {
-      await help(title).getByRole('button', { name: 'Fechar' }).click();
-      await expect(help(title)).toHaveCount(0);
-    };
+  // Um teste por erro: cada limpeza custa vários segundos no WebKit da CI, e os quatro erros em fila num teste só
+  // estouravam o tempo dele sem que nada travasse.
+  const failures = [
+    {
+      title: 'TV Fora do Ar',
+      text: 'A TV não respondeu. Veja se está ligada.',
+      failure: { status: 502, kind: 'command-failed', extra: { agentError: 'adb_unreachable' } },
+    },
+    {
+      title: 'Sem Resposta',
+      text: 'A limpeza demorou. Confira a TV.',
+      failure: { status: 504, kind: 'agent-timeout' },
+    },
+    {
+      title: 'Em Andamento',
+      text: 'A limpeza já está em andamento.',
+      failure: { status: 409, kind: 'cleanup-in-progress' },
+    },
+    {
+      title: 'Toques Demais',
+      text: 'Toques demais. Espere um pouco.',
+      failure: { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } },
+    },
+  ];
 
-    tv.commandFailure = {
-      status: 502,
-      kind: 'command-failed',
-      extra: { agentError: 'adb_unreachable' },
-    };
-    await clean(page);
-    await expect(help('TV Fora do Ar').getByRole('alert')).toHaveText(
-      'A TV não respondeu. Veja se está ligada.',
-    );
-    await closeHelp('TV Fora do Ar');
+  for (const { title, text, failure } of failures) {
+    test(`o erro abre a folha "${title}", uma vez só e sem repetir o pedido`, async ({ page }) => {
+      await openTv(page);
+      const help = page.getByRole('dialog', { name: title });
 
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await clean(page);
-    await expect(help('Sem Resposta').getByRole('alert')).toHaveText(
-      'A limpeza demorou. Confira a TV.',
-    );
-    await closeHelp('Sem Resposta');
+      tv.commandFailure = failure;
+      await clean(page);
+      await expect(help.getByRole('alert')).toHaveText(text);
+      await help.getByRole('button', { name: 'Fechar' }).click();
+      await expect(help).toHaveCount(0);
+      expect(tv.count('/cleanup')).toBe(1);
 
-    tv.commandFailure = { status: 409, kind: 'cleanup-in-progress' };
-    await clean(page);
-    await expect(help('Em Andamento').getByRole('alert')).toHaveText(
-      'A limpeza já está em andamento.',
-    );
-    await closeHelp('Em Andamento');
-
-    tv.commandFailure = { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } };
-    await clean(page);
-    await expect(help('Toques Demais').getByRole('alert')).toHaveText(
-      'Toques demais. Espere um pouco.',
-    );
-    await closeHelp('Toques Demais');
-    expect(tv.count('/cleanup')).toBe(4);
-
-    // Depois do erro dá para pedir de novo.
-    tv.commandFailure = null;
-    await clean(page);
-    await expect(notice(page)).toHaveText('TV limpa.');
-    expect(tv.count('/cleanup')).toBe(5);
-  });
+      // Depois do erro dá para pedir de novo.
+      tv.commandFailure = null;
+      await clean(page);
+      await expect(notice(page)).toHaveText('TV limpa.');
+      expect(tv.count('/cleanup')).toBe(2);
+    });
+  }
 
   test('sem o agente o botão fica apagado mas focável, e o toque não abre nada nem pede nada', async ({
     page,

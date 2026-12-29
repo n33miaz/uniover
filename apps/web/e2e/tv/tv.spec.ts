@@ -18,6 +18,7 @@ import {
   tvStreamUrl,
   waitForTvStream,
 } from './tv-mock';
+import { scrollFrames } from './scroll-frames';
 import { BROKEN_PNG, ICONS, TINY_WEBP, noisyIcon, toDataUri } from './synthetic-icons';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -3119,24 +3120,7 @@ test.describe('ícones dos apps', () => {
     await expect(dialog.locator('.row')).toHaveCount(100);
     await settleMotion(page);
 
-    // Rola a lista inteira, um passo por quadro, e mede o maior intervalo entre dois quadros seguidos.
-    const frames = await dialog.locator('.body').evaluate(async (body) => {
-      const gaps: number[] = [];
-      let last = performance.now();
-      const started = last;
-      while (body.scrollTop + body.clientHeight < body.scrollHeight - 1) {
-        body.scrollTop += 360;
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        const now = performance.now();
-        gaps.push(now - last);
-        last = now;
-      }
-      return {
-        worst: Math.max(0, ...gaps),
-        steps: gaps.length,
-        total: performance.now() - started,
-      };
-    });
+    const frames = await scrollFrames(dialog.locator('.body'));
     console.log(
       `rolagem de 100 ícones (${info.project.name}): ${frames.steps} passos em ${Math.round(frames.total)} ms, pior quadro ${Math.round(frames.worst)} ms`,
     );
