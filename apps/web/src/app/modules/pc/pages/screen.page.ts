@@ -46,21 +46,15 @@ import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageApproval } from './screen-page-approval';
-import { ScreenPageBackground } from './screen-page-background';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { createScreenPageConnection } from './screen-page-connection';
 import { watchScreenLifecycle } from './screen-page-lifecycle';
-import { ScreenPageLink } from './screen-page-link';
 import { ScreenPageLoading } from './screen-page-loading';
-import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
-import { ScreenPageOpening } from './screen-page-opening';
 import { ScreenPagePicture } from './screen-page-picture';
-import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
-import { ScreenPageSession } from './screen-page-session';
 import { watchScreenTypingSpot } from './screen-page-typing-spot';
-import { ScreenPageClosing } from './screen.page.closing';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -230,40 +224,6 @@ export class ScreenPage {
     ),
   });
   protected readonly notice = this.notices.shown;
-  /** Reopens the screen by itself while the PC stays on the Windows secure desktop. */
-  private readonly lockedRetry = new ScreenPageLockedRetry({
-    autoResume: this.autoResume,
-    canOpen: () => this.canOpen(),
-    stillLocked: () => !this.link && this.phase() === 'locked',
-    reopen: (monitorId) => void this.open(monitorId),
-  });
-  /** Pauses, closes and reopens the session as the page is hidden, comes back or goes away. */
-  private readonly background = new ScreenPageBackground({
-    doc: this.doc,
-    state: this.connectionState,
-    canOpen: this.canOpen,
-    graceMs: this.hiddenGraceMs,
-    lockedRetry: this.lockedRetry,
-    cancelReconnect: () => this.reconnection.cancel(),
-    close: (next, keepView) => this.closing.finish(next, keepView),
-    reopen: (monitorId) => void this.open(monitorId),
-    reconnect: (): boolean => this.access.allowed() && this.reconnection.schedule('direct-lost'),
-  });
-  /** Opens the screen again after a drop, for as long as it takes. */
-  private readonly reconnection = new ScreenPageReconnect({
-    state: this.connectionState,
-    canOpen: this.canOpen,
-    visible: this.background.visible,
-    leaving: this.background.leaving,
-    probing: this.probeLease.probing,
-    warm: this.warm,
-    delaysMs: this.reconnectDelaysMs,
-    limitMs: this.reconnectLimitMs,
-    quietRetryMs: this.quietRetryMs,
-    reopen: (monitorId) => void this.open(monitorId),
-    openBehind: (monitorId) => this.linkLife.openBehind(monitorId),
-    giveUp: (cause) => this.linkLife.giveUp(cause),
-  });
   protected readonly loadingLight = new ScreenPageLoading({
     phase: this.phase,
     hasFrame: this.hasFrame,
@@ -276,69 +236,36 @@ export class ScreenPage {
     sweepGapMs: this.sweepGapMs,
     openingPatienceMs: this.openingPatienceMs,
   });
-  private readonly session = new ScreenPageSession({
+  private readonly connection = createScreenPageConnection({
+    doc: this.doc,
     state: this.connectionState,
+    access: this.access,
+    direct: this.direct,
     signaling: this.signaling,
-    current: this.picture.current,
-    visible: this.background.visible,
-    active: () => this.active(),
-    blocks: () => this.access.blocks(),
-    resetView: () => {
-      this.settleTouch();
-      this.resetZoom();
-    },
-    paint: (link, frame, view) => this.picture.paint(link, frame, view),
-    lost: (link, cause) => this.linkLife.lost(link, cause),
-    fail: (link, cause, transport) => this.linkLife.fail(link, cause, transport),
-    accepted: (link) => this.linkLife.confirmed(link),
-    stopped: () => this.closing.finish('stopped'),
-  });
-  /** Renews the open session, follows the direct channel under it and decides what each drop means. */
-  private readonly linkLife: ScreenPageLink = new ScreenPageLink({
-    state: this.connectionState,
-    session: this.session,
-    reconnection: this.reconnection,
-    background: this.background,
-    lockedRetry: this.lockedRetry,
-    requestExtension: (sessionId, parent) => this.extension.extend(sessionId, parent),
+    extension: this.extension,
     telemetry: this.telemetry,
     factory: this.factory,
-    parentSessionId: this.direct.pcSessionId,
-    renewing: this.direct.renewing,
-    canOpen: this.canOpen,
-    allowed: this.access.allowed,
-    touching: () => this.screenInput.touching,
-    finish: (next, keepView) => this.closing.finish(next, keepView),
-    clearView: (next) => this.closing.clearView(next),
-  });
-  /** Closes the session and decides what stays on screen after it. */
-  private readonly closing: ScreenPageClosing = new ScreenPageClosing({
-    state: this.connectionState,
-    session: this.session,
-    lockedRetry: this.lockedRetry,
-    reconnection: this.reconnection,
-    linkLife: this.linkLife,
-    screenInput: this.screenInput,
-    picture: this.picture,
-  });
-  /** Opens the session on request and closes it for good. */
-  private readonly opening = new ScreenPageOpening({
-    state: this.connectionState,
     canOpen: this.canOpen,
     warm: this.warm,
-    factory: this.factory,
-    parentSessionId: this.direct.pcSessionId,
+    active: this.active,
+    hiddenGraceMs: this.hiddenGraceMs,
+    reconnectDelaysMs: this.reconnectDelaysMs,
+    reconnectLimitMs: this.reconnectLimitMs,
+    quietRetryMs: this.quietRetryMs,
     probing: this.probeLease.probing,
+    picture: this.picture,
+    screenInput: this.screenInput,
     approval: this.approval,
-    lockedRetry: this.lockedRetry,
-    reconnection: this.reconnection,
-    background: this.background,
     loadingLight: this.loadingLight,
-    session: this.session,
-    linkLife: this.linkLife,
-    retryChannel: () => this.direct.retryNow(),
-    close: () => this.closing.finish('idle'),
+    open: (monitorId) => void this.open(monitorId),
   });
+  private readonly lockedRetry = this.connection.lockedRetry;
+  private readonly background = this.connection.background;
+  private readonly reconnection = this.connection.reconnection;
+  private readonly session = this.connection.session;
+  private readonly linkLife = this.connection.linkLife;
+  private readonly closing = this.connection.closing;
+  private readonly opening = this.connection.opening;
 
   constructor() {
     this.notices.watchTouch();
