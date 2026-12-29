@@ -6,6 +6,13 @@ export async function padCenter(page: Page) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/** Um toque curto e parado do mouse (os eventos de ponteiro são os mesmos do dedo). */
+export async function tap(page: Page, x: number, y: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
 /** Um passo de dedo sintético: `down`, `move` ou `up` do dedo `id`, na posição dada, depois de `wait` ms. */
 export interface FingerStep {
   readonly type: 'down' | 'move' | 'up';
