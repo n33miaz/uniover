@@ -205,7 +205,13 @@ internal sealed class HouseholdService(
             userId,
             async household =>
             {
+                // Checked again: the wait for the lock may outlast a chosen date. The end is computed with the same instant.
                 var now = time.GetUtcNow();
+                if (!FamilyLengths.TryParse(request.Length, now, zone, out length))
+                {
+                    return HouseholdStatus.InvalidLength;
+                }
+
                 if (await Pending(db, household.Id, now).CountAsync(ct) >= Limits.MaxPendingInvites)
                 {
                     return HouseholdStatus.TooManyInvites;
@@ -328,8 +334,9 @@ internal sealed class HouseholdService(
     public async Task<(HouseholdStatus Status, HouseholdJoined? Joined)> JoinAsync(
         Guid userId, byte[]? tokenHash, ClientInfo client, CancellationToken ct)
     {
+        // A closed invite is refused here, so it never holds the household.
         if (tokenHash is null
-            || await db.HouseholdInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == tokenHash, ct) is not { } invite
+            || await Open(db.HouseholdInvites.AsNoTracking(), time.GetUtcNow()).SingleOrDefaultAsync(i => i.TokenHash == tokenHash, ct) is not { } invite
             || await LockAsync(db, invite.HouseholdId, ct) is not { } household)
         {
             return (HouseholdStatus.InviteInvalid, null);

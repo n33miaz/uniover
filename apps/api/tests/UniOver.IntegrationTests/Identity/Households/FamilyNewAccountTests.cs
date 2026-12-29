@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -213,32 +212,10 @@ public sealed class FamilyNewAccountTests(PostgresFixture postgres)
         await using var transaction = await other.Database.BeginTransactionAsync(Ct);
         await other.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.households WHERE owner_user_id = {owner.UserId} FOR UPDATE", Ct);
         var accepting = NewAsync(kit, token, email);
-        await WaitForTheLockAsync(kit, accepting);
+        await kit.WaitForTheLockAsync(accepting);
         kit.App.Time.Jump(held);
         await transaction.CommitAsync(Ct);
         return await accepting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
-    }
-
-    private static async Task WaitForTheLockAsync(HouseholdKit kit, Task request)
-    {
-        await using var watch = kit.App.Db();
-        var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            request.IsCompleted.Should().BeFalse("the request has to wait for the household");
-            if (await watch.Database.SqlQuery<int>(
-                $"""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity
-                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
-                """).SingleAsync(Ct) > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(20, Ct);
-        }
-
-        throw new TimeoutException("The request never waited for the household.");
     }
 
     /// <summary>The clock of the test, a millisecond later at each reading, as no two readings of a real one are the same.</summary>

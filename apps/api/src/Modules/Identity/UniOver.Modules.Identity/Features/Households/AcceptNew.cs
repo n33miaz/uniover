@@ -30,7 +30,8 @@ internal sealed class AcceptNewHandler(
 
         // Looked at before the hash of the password, which is expensive: who guesses secrets does not spend the server.
         var hash = SecretTokens.Hash(request.Token);
-        if (hash is null || !await HouseholdServiceQueries.Open(db.HouseholdInvites, asked).AnyAsync(i => i.TokenHash == hash, ct))
+        if (hash is null || !await HouseholdServiceQueries.Open(db.HouseholdInvites, asked).AnyAsync(
+            i => i.TokenHash == hash && db.Households.Any(h => h.Id == i.HouseholdId && h.DeletedAt == null), ct))
         {
             return (HouseholdStatus.InviteInvalid, null);
         }

@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -106,6 +108,29 @@ internal sealed class HouseholdKit(PasskeyApp app) : IAsyncDisposable
         }
 
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>Returns once the request waits for a row another transaction holds.</summary>
+    public async Task WaitForTheLockAsync(Task request)
+    {
+        await using var watch = App.Db();
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            request.IsCompleted.Should().BeFalse("the request has to wait for the household");
+            if (await watch.Database.SqlQuery<int>(
+                $"""
+                SELECT count(*)::int AS "Value" FROM pg_stat_activity
+                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+                """).SingleAsync(Ct) > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(20, Ct);
+        }
+
+        throw new TimeoutException("The request never waited for the household.");
     }
 
     public Task<HttpResponseMessage> SendAsync(string method, string path, Person? who, object? body = null) =>
