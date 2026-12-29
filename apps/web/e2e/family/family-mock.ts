@@ -190,7 +190,13 @@ async function mockOldRoutes(context: BrowserContext, mock: FamilyMock, me: () =
   );
   await context.route(`**/api/v1/pc/pcs/${DESK_PC}/members**`, (route) => {
     if (route.request().method() === 'GET') {
-      return json(route, 200, { items: named(mock.before.pc) });
+      const items = named(mock.before.pc).map((member) => ({
+        ...member,
+        scopes: ['control'],
+        since: '2026-11-01T12:00:00Z',
+        lastUsedAt: null,
+      }));
+      return json(route, 200, { items });
     }
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
     mock.writes.push({ route: `DELETE pc ${id}`, body: null });
