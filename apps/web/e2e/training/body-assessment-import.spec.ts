@@ -1,48 +1,44 @@
-import { Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { openTraining, startTraining } from './support/training-pages';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
-
-interface MeasureRow {
-  readonly type: string;
-  readonly value: string;
-  readonly unit: string;
-  readonly side?: 'right' | 'left';
-}
-
-/** Preenche uma medida do editor pelos identificadores de cada linha (a primeira linha já existe ao abrir). */
-async function addMeasure(page: Page, index: number, row: MeasureRow): Promise<void> {
-  await page.getByRole('button', { name: 'Adicionar Medida' }).click();
-  await page.locator(`#type-${index}`).fill(row.type);
-  await page.locator(`#value-${index}`).fill(row.value);
-  await page.getByRole('textbox', { name: 'Unidade' }).nth(index).fill(row.unit);
-  await page.locator('.measure-row summary').nth(index).click();
-  await page.locator(`#method-${index}`).fill('fita');
-  if (row.side) await page.locator(`#side-${index}`).selectOption(row.side);
-}
 
 test('leva à tela Corpo as medidas novas com lado, sem inventar e sem promover o que não vale', async ({
   page,
   context,
 }) => {
   await startTraining(context, page);
-  await openTraining(page, '/treino/corpo/avaliacoes/nova');
-  await page.getByLabel('Data da avaliação').fill('2026-04-05');
-  await page.getByLabel('Origem / clínica / sistema').fill('Clínica sintética');
-
-  const rows: readonly MeasureRow[] = [
-    { type: 'chest', value: '98', unit: 'cm' },
-    { type: 'arm-contracted', value: '35', unit: 'cm', side: 'right' },
-    { type: 'arm-contracted', value: '33,5', unit: 'cm', side: 'left' },
-    { type: 'forearm', value: '28', unit: 'cm', side: 'right' },
-    // "00" é preenchimento do relatório, e a dobra sem unidade em milímetros não é inequívoca: nenhuma das duas vira medida.
-    { type: 'calf', value: '00', unit: 'cm', side: 'left' },
-    { type: 'skinfold-chest', value: '8', unit: 'cm' },
-    { type: 'skinfold-abdominal', value: '15', unit: 'mm' },
-  ];
-  for (const [index, row] of rows.entries()) await addMeasure(page, index, row);
-  await page.getByRole('button', { name: 'Salvar Avaliação' }).click();
+  // A avaliação entra por arquivo: digitar sete medidas no editor gastava quase todo o prazo do teste no WebKit.
+  await openTraining(page, '/treino/corpo/avaliacoes/importar');
+  // "00" é preenchimento do relatório, e a dobra sem unidade em milímetros não é inequívoca: nenhuma das duas vira medida.
+  const measurements = [
+    ['chest', '98', 'cm'],
+    ['arm-contracted', '35', 'cm', 'right'],
+    ['arm-contracted', '33,5', 'cm', 'left'],
+    ['forearm', '28', 'cm', 'right'],
+    ['calf', '00', 'cm', 'left'],
+    ['skinfold-chest', '8', 'cm'],
+    ['skinfold-abdominal', '15', 'mm'],
+  ].map(([type, reportedValue, unit, side]) => ({
+    type,
+    reportedValue,
+    unit,
+    side,
+    kind: 'measured',
+    method: 'fita',
+  }));
+  await page.locator('#assessment-file').setInputFiles({
+    name: 'avaliacao-exportada.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        exportType: 'physical-assessment',
+        assessment: { assessedOn: '2026-04-05', origin: 'Clínica sintética', measurements },
+      }),
+    ),
+  });
+  await page.getByRole('button', { name: 'Selecionar Tudo' }).click();
+  await page.getByRole('button', { name: 'Confirmar Campos Selecionados' }).click();
   await expect(page).toHaveURL(/\/treino\/corpo\/avaliacoes\/[0-9a-f-]{36}$/);
 
   await page.getByRole('button', { name: /Levar Medidas ao Corpo/ }).click();

@@ -397,6 +397,17 @@ test('sends to the Recycle Bin only after the yes', async ({ page }) => {
 
 test('a name that is already there: replaces, or keeps both', async ({ page }) => {
   folders.items.set('docs/Notas', [file('lista.txt', 999)]);
+  // A slow PC: a listing still unanswered when the test ends would fail it from inside the fake.
+  let unanswered = 0;
+  const answered = pc.files!;
+  pc.files = async (request) => {
+    if (request.path !== '/files/list') return answered(request);
+    unanswered++;
+    await new Promise((done) => setTimeout(done, 500));
+    const answer = await answered(request);
+    unanswered--;
+    return answer;
+  };
   await open(page, 'Documentos');
   for (const [answer, expected] of [
     ['Manter os Dois', ['lista.txt', 'lista (2).txt']],
@@ -410,7 +421,15 @@ test('a name that is already there: replaces, or keeps both', async ({ page }) =
     await question.getByRole('button', { name: answer }).click();
     await expect(question).toBeHidden();
     await expect(rowNames(page)).toHaveText([...expected]);
+    // The rows of the folder left behind stay on screen and it may still be listing: only the answer for the folder
+    // returned to says the screen is done.
+    const listed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/files/list') &&
+        response.request().postDataJSON().folder.path.length === 0,
+    );
     await page.goBack();
+    await listed;
   }
   expect(folders.changes.map(({ conflict }) => conflict)).toEqual([
     'refuse',
@@ -419,6 +438,7 @@ test('a name that is already there: replaces, or keeps both', async ({ page }) =
     'replace',
   ]);
   expect(folders.items.get('docs/Notas')![0].size).toBe(12);
+  expect(unanswered).toBe(0);
 });
 
 test('a place the PC does not open is one line, and the way back stays', async ({ page }) => {
