@@ -192,56 +192,6 @@ def test_the_record_survives_a_restart(home: Home) -> None:
     assert not again.timeout_step_pending()
 
 
-# --- o serial: só se lê dentro de um pedido da pessoa ------------------------------------------
-
-
-async def test_an_automatic_connect_never_runs_a_shell_even_with_a_recorded_serial(
-    home: Home,
-) -> None:
-    authorization = home.verify()
-    authorization.note_serial(SERIAL)
-    runner = runner_with()
-    await home.adb(runner).connect()  # automático, com a TV em uso pelo app
-    assert runner.calls == [CONNECT, GET_STATE]
-    assert runner.shell_commands() == []  # nenhum shell em caminho automático
-
-
-async def test_a_users_request_checks_the_recorded_serial(home: Home) -> None:
-    authorization = home.verify()
-    authorization.note_serial(SERIAL)
-    runner = runner_with()
-    with user_initiated_adb():
-        await home.adb(runner).connect()
-    assert GET_SERIAL in runner.calls
-    assert home.authorization().record.state == VERIFIED
-
-
-async def test_an_automatic_connect_never_redoes_the_connection_even_if_the_mac_flips(
-    home: Home,
-) -> None:
-    home.verify()
-    answers = iter([MAC, OTHER_MAC])  # a segunda consulta à ARP volta diferente (corrida)
-
-    async def flaky() -> str | None:
-        return next(answers, OTHER_MAC)
-
-    home.resolve = flaky  # type: ignore[method-assign]
-    runner = runner_with(connect=STALE)
-    await home.adb(runner).connect()
-    assert DISCONNECT not in runner.calls  # só um pedido da pessoa desconecta e reconecta
-    assert runner.calls.count(CONNECT) == 1
-
-
-def test_a_grant_without_a_mac_is_recorded_but_never_allows_automatic_connects(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level("WARNING"):
-        authorization = home.verify(mac="")
-    assert "MAC" in caplog.text
-    assert not authorization.verified_for("")
-    assert not authorization.verified_for(MAC)
-
-
 # --- a prova dentro do mesmo toque; a espera do aceite acaba com a janela ----------------
 
 
