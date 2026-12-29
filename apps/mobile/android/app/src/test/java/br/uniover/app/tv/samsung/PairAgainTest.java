@@ -11,6 +11,7 @@ import br.uniover.app.tv.core.TvError;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -38,6 +39,13 @@ public class PairAgainTest {
 
     private PairAgain open() {
         return new PairAgain(file, vault, options, () -> now);
+    }
+
+    /** Lists {@link #TV} after silences, without a refusal. */
+    private void listUnanswered(PairAgain pairAgain) throws Exception {
+        for (int i = 0; i < options.silentOpenings; i++) {
+            pairAgain.silent(TV, true);
+        }
     }
 
     /** The rest that starts now ends exactly after {@code millis}. */
@@ -144,8 +152,8 @@ public class PairAgainTest {
     @Test
     public void anEntryEndsWithItsRestAlsoAfterTheClockStartedAgain() throws Exception {
         now = 5_000;
-        open().add(TV);
-        now += options.refusedRestMs - 1;
+        listUnanswered(open());
+        now += options.unansweredRestMs - 1;
         assertTrue(open().has(TV));
         now++;
         assertFalse(open().has(TV));
@@ -155,14 +163,39 @@ public class PairAgainTest {
     }
 
     @Test
-    public void restartingThePhoneDoesNotHoldARefusalForEver() throws Exception {
+    public void restartingThePhoneDoesNotHoldASilentTvForEver() throws Exception {
         long[] date = { 1_000_000_000_000L };
         now = 5_000;
-        new PairAgain(file, vault, options, () -> now, () -> date[0]).add(TV);
-        // A day later the phone, restarted meanwhile, has been on as long as when the refusal came, and a bit more.
-        date[0] += options.refusedRestMs;
+        new PairAgain(file, vault, options, () -> now, () -> date[0]).silent(TV, true);
+        options.silentOpenings = 1;
+        new PairAgain(file, vault, options, () -> now, () -> date[0]).silent(TV, true);
+        // Later the phone, restarted meanwhile, has been on as long as when the TV was listed, and a bit more.
+        date[0] += options.unansweredRestMs;
         now = 6_000;
         assertFalse(new PairAgain(file, vault, options, () -> now, () -> date[0]).has(TV));
+    }
+
+    @Test
+    public void aRefusalStaysAlsoAfterALongTimeAndARestart() throws Exception {
+        now = 5_000;
+        open().add(TV);
+        now += TimeUnit.DAYS.toMillis(365);
+        assertTrue(open().has(TV));
+        // The date was set back to before the refusal.
+        now = 100;
+        PairAgain restarted = open();
+        assertTrue(restarted.has(TV));
+        restarted.accepted(TV);
+        assertTrue(restarted.has(TV));
+    }
+
+    @Test
+    public void aRefusalDuringTheRestOfASilentTvStays() throws Exception {
+        PairAgain pairAgain = open();
+        listUnanswered(pairAgain);
+        pairAgain.add(TV);
+        now += TimeUnit.DAYS.toMillis(365);
+        assertTrue(open().has(TV));
     }
 
     @Test
