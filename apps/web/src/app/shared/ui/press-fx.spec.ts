@@ -20,7 +20,8 @@ import { TvIcon } from './tv-icon';
       i18n-aria-label="@@test.press-fx.more"
     >
       <app-tv-icon name="more" />
-    </button>`,
+    </button>
+    <button type="button" appPressFx aria-label="Default" i18n-aria-label="@@test.press-fx.default"></button>`,
 })
 class Host {}
 
@@ -123,12 +124,45 @@ describe('PressFx', () => {
     expect(button.getAttribute('data-fx')).toBe('up');
   });
 
+  it('uses pop when no animation kind is provided', () => {
+    const defaultButton = fixture.nativeElement.querySelector('button[aria-label="Default"]') as HTMLButtonElement;
+    expect(defaultButton.getAttribute('data-fx')).toBe('pop');
+
+    defaultButton.click();
+    vi.advanceTimersByTime(20);
+    fixture.detectChanges();
+    expect(defaultButton.classList).toContain('fx');
+  });
+
   it('plays the icon animation on click, also on the icon inside', () => {
     button.click();
     vi.advanceTimersByTime(20);
     fixture.detectChanges();
     expect(button.classList).toContain('fx');
     expect(button.querySelector('app-tv-icon')!.classList).toContain('fx');
+  });
+
+  it('keeps the key animation running when a child animation ends', () => {
+    button.click();
+    vi.advanceTimersByTime(20);
+    fixture.detectChanges();
+
+    button.querySelector('app-tv-icon')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+    fixture.detectChanges();
+    expect(button.classList).toContain('fx');
+
+    button.dispatchEvent(new Event('animationend'));
+    fixture.detectChanges();
+    expect(button.classList).not.toContain('fx');
+  });
+
+  it('clears the pending hold timer when the directive is destroyed', () => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
+    button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', button: 0 }));
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+
+    fixture.destroy();
+    expect(clearTimeoutSpy.mock.calls.some(([timer]) => timer !== undefined)).toBe(true);
   });
 
   it('never plays an icon animation on the menu dots, which only sink', () => {
