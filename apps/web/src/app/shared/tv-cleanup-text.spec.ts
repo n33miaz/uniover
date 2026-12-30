@@ -7,16 +7,26 @@ describe('tv cleanup text', () => {
     }
   });
 
-  it('gives every other known reason its own words, and never shows the code', () => {
-    expect(cleanupReasonText('app-closing-disabled')).toContain('desligado');
+  it('maps every explicit reason alias to its display text', () => {
+    expect(cleanupReasonText('app-in-use')).toBe('TV em uso');
+    expect(cleanupReasonText('recent-command')).toBe('TV em uso');
+    expect(cleanupReasonText('state-unavailable')).toBe('a TV não respondeu');
+    expect(cleanupReasonText('app-closing-disabled')).toBe(
+      'fechar apps em segundo plano está desligado',
+    );
     expect(cleanupReasonText('model-unconfirmed')).toBe('modelo não confirmado');
     expect(cleanupReasonText('memory-unavailable')).toBe('a TV não respondeu');
+    expect(cleanupReasonText('automatic-only')).toBe('a Samsung faz a manutenção sozinha');
+    expect(cleanupReasonText('permission-required')).toBe('falta permitir o UniOver na TV');
+    expect(cleanupReasonText('foreground-unverifiable')).toBe('sem certeza do app em uso');
     expect(cleanupReasonText('cleanup_in_progress')).toBe('outra limpeza em andamento');
-    expect(cleanupReasonText('automatic-only')).toContain('sozinha');
-    expect(cleanupReasonText('permission-required')).toContain('permitir');
-    expect(cleanupReasonText('foreground-unverifiable')).toContain('sem certeza');
-    expect(cleanupReasonText('algo-novo')).not.toContain('algo-novo');
-    expect(cleanupReasonText(null)).not.toBe('');
+  });
+
+  it('uses the fallback text for missing and unknown reasons', () => {
+    const fallback = 'a TV não pôde ser limpa agora';
+    expect(cleanupReasonText(null)).toBe(fallback);
+    expect(cleanupReasonText(undefined)).toBe(fallback);
+    expect(cleanupReasonText('algo-novo')).toBe(fallback);
   });
 
   it('names the kinds', () => {
@@ -47,5 +57,38 @@ describe('tv cleanup text', () => {
     expect(cleanupOutcomeText({ ...base, result: 'skipped', reason: 'media-in-use' })).toBe(
       'Pulada: TV em uso',
     );
+    expect(cleanupOutcomeText({ ...base, result: 'skipped', reason: null })).toBe(
+      'Pulada: a TV não pôde ser limpa agora',
+    );
+  });
+
+  it('omits memory changes below 20 MB and includes changes at 20 MB', () => {
+    const base = {
+      result: 'completed',
+      reason: null,
+      closedApps: 0,
+      memoryBeforeMb: 100,
+      memoryAfterMb: 119,
+    };
+    expect(cleanupOutcomeText(base)).toBe('Nada para fechar');
+    expect(cleanupOutcomeText({ ...base, closedApps: 1 })).toBe('Fechou 1 app');
+    expect(cleanupOutcomeText({ ...base, memoryAfterMb: 120 })).toBe('Liberou 20 MB');
+    expect(cleanupOutcomeText({ ...base, closedApps: 1, memoryAfterMb: 120 })).toBe(
+      'Fechou 1 app e liberou 20 MB',
+    );
+  });
+
+  it('omits negative and partially unavailable memory changes', () => {
+    const base = {
+      result: 'completed',
+      reason: null,
+      closedApps: 0,
+      memoryBeforeMb: 120,
+      memoryAfterMb: 100,
+    };
+    expect(cleanupOutcomeText(base)).toBe('Nada para fechar');
+    expect(cleanupOutcomeText({ ...base, closedApps: 1 })).toBe('Fechou 1 app');
+    expect(cleanupOutcomeText({ ...base, memoryBeforeMb: null })).toBe('Nada para fechar');
+    expect(cleanupOutcomeText({ ...base, memoryAfterMb: null })).toBe('Nada para fechar');
   });
 });
