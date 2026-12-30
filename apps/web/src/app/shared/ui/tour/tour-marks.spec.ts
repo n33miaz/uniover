@@ -27,6 +27,14 @@ describe('TourMarks', () => {
     expect(marks().read('a', 'tv')).toEqual(done);
   });
 
+  it('starts and completes a tour at the same time when done is called first', () => {
+    marks().done('a', 'tv');
+
+    const mark = marks().read('a', 'tv');
+    expect(mark?.startedAt).toBeTruthy();
+    expect(mark?.doneAt).toBe(mark?.startedAt);
+  });
+
   it('counts a mark it cannot read as started', () => {
     localStorage.setItem(tourKey('a', 'tv'), '{broken');
     expect(marks().read('a', 'tv')).not.toBeNull();
@@ -39,5 +47,31 @@ describe('TourMarks', () => {
     });
     expect(marks().start('a', 'tv')).toBe(false);
     expect(marks().read('a', 'tv')).not.toBeNull();
+  });
+
+  it('falls back to the in-memory value when local storage reads throw', () => {
+    const tourMarks = marks();
+    tourMarks.set('cached', 'remembered');
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+
+    expect(tourMarks.get('cached')).toBe('remembered');
+    expect(tourMarks.get('uncached')).toBeNull();
+  });
+
+  it('remembers a value in memory when storage does not echo it back', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => undefined);
+    vi.spyOn(Storage.prototype, 'getItem').mockReturnValue(null);
+    const tourMarks = marks();
+
+    expect(tourMarks.set('key', 'value')).toBe(false);
+    expect(tourMarks.get('key')).toBe('value');
+  });
+
+  it('normalizes valid marks without startedAt', () => {
+    localStorage.setItem(tourKey('a', 'tv'), '{}');
+
+    expect(marks().read('a', 'tv')).toEqual({ startedAt: '' });
   });
 });
