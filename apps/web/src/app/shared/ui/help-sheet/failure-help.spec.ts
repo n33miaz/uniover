@@ -1,19 +1,22 @@
 import { FAILURE_HELP, failureHelpFor, type FailureHelpKind } from './failure-help';
 
-const KINDS: readonly FailureHelpKind[] = [
-  'network',
-  'session',
-  'forbidden',
-  'pc-off',
-  'tv-off',
-  'timeout',
-  'rate-limited',
-  'unknown',
-];
+const KINDS: { readonly [K in FailureHelpKind]: K } = {
+  network: 'network',
+  session: 'session',
+  forbidden: 'forbidden',
+  'pc-off': 'pc-off',
+  'tv-off': 'tv-off',
+  timeout: 'timeout',
+  'rate-limited': 'rate-limited',
+  stale: 'stale',
+  busy: 'busy',
+  unavailable: 'unavailable',
+  unknown: 'unknown',
+};
 
 describe('FAILURE_HELP', () => {
   it('has a title, a message and a fix for every known cause', () => {
-    for (const kind of KINDS) {
+    for (const kind of Object.values(KINDS)) {
       const help = FAILURE_HELP[kind];
       expect(help.title.length).toBeGreaterThan(0);
       expect(help.message.length).toBeGreaterThan(0);
@@ -52,6 +55,21 @@ describe('FAILURE_HELP', () => {
       message: 'A TV ou o PC não respondeu a tempo.',
       fix: 'Espere alguns segundos.',
     });
+    expect(FAILURE_HELP.stale).toEqual({
+      title: 'Lista Desatualizada',
+      message: 'Este atalho mudou.',
+      fix: 'Atualize a lista de atalhos.',
+    });
+    expect(FAILURE_HELP.busy).toEqual({
+      title: 'Em Andamento',
+      message: 'Outra ação ainda está em andamento.',
+      fix: 'Espere ela terminar.',
+    });
+    expect(FAILURE_HELP.unavailable).toEqual({
+      title: 'Não Disponível',
+      message: 'A TV não aceitou isso.',
+      fix: 'Escolha outra opção.',
+    });
     expect(FAILURE_HELP.unknown).toEqual({
       title: 'Não Deu Certo',
       message: 'Não deu certo.',
@@ -60,7 +78,7 @@ describe('FAILURE_HELP', () => {
   });
 
   it('keeps every title in Title Case and in one line', () => {
-    for (const kind of KINDS) {
+    for (const kind of Object.values(KINDS)) {
       const { title } = FAILURE_HELP[kind];
       expect(title).not.toMatch(/\n/);
       // Só os conectivos ficam em minúscula (ver DESIGN.md, seção 2).
@@ -72,7 +90,7 @@ describe('FAILURE_HELP', () => {
   });
 
   it('never carries a name, a code or a number', () => {
-    for (const kind of KINDS) {
+    for (const kind of Object.values(KINDS)) {
       const help = FAILURE_HELP[kind];
       expect(`${help.title} ${help.message} ${help.fix}`).not.toMatch(/\d/);
     }
@@ -94,6 +112,16 @@ describe('failureHelpFor', () => {
   it('ignores an empty detail', () => {
     expect(failureHelpFor('unknown', '')).toEqual(FAILURE_HELP.unknown);
     expect(failureHelpFor('unknown', null)).toEqual(FAILURE_HELP.unknown);
+  });
+
+  it('replaces only the message for the remaining causes', () => {
+    for (const kind of ['stale', 'busy', 'unavailable'] as const) {
+      const detail = `Specific detail for ${kind}`;
+      const help = failureHelpFor(kind, detail);
+      expect(help.message).toBe(detail);
+      expect(help.title).toBe(FAILURE_HELP[kind].title);
+      expect(help.fix).toBe(FAILURE_HELP[kind].fix);
+    }
   });
 });
 
