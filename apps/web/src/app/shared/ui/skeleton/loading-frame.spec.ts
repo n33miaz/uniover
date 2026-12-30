@@ -68,6 +68,18 @@ describe('LoadingFrame', () => {
     expect(el.querySelector('app-loading-frame')?.getAttribute('aria-busy')).toBeNull();
   });
 
+  it('gives up on the first timer turn when the allowed wait is zero', () => {
+    TestBed.overrideProvider(LOADING_TIMING, { useValue: { giveUpAfterMs: 0 } });
+    const { fixture, el } = render();
+
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    vi.advanceTimersByTime(0);
+    fixture.detectChanges();
+
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(el.querySelector('app-loading-frame')?.getAttribute('aria-busy')).toBeNull();
+  });
+
   it('reloads the page on "Tentar de Novo" when the screen has no read of its own', () => {
     const { fixture, el } = render();
     vi.advanceTimersByTime(1000);
