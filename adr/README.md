@@ -49,7 +49,7 @@ que o código é como é, sem precisar adivinhar.
 | [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Aceito (fatia da API implementada na `develop`, com a fatia do agente e da web ainda pendente) |
 | [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC | Proposto |
 | [0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md) | Faixa de VPN inválida impede o agente de iniciar | Aceito |
-| [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Aceito |
+| [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Substituído por 0060 |
 | [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
 | [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
 | [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md) | Cadeia curta de recuperações do refresh | Aceito |
@@ -75,3 +75,4 @@ que o código é como é, sem precisar adivinhar.
 | [0057](0057-ar-condicionado-pela-nuvem-oficial.md) | Ar-condicionado pela nuvem oficial do fabricante | Proposto |
 | [0058](0058-familia-e-convidados.md) | Família e convidados: um acesso só, com fim, no lugar dos links de cada módulo | Proposto |
 | [0059](0059-aspirador-pelo-agente.md) | Aspirador pelo agente, com a chave selada até o PC | Proposto |
+| [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed |
