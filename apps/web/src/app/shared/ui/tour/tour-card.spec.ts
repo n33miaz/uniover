@@ -17,6 +17,9 @@ describe('TourCard', () => {
   let rect: DOMRect;
   const index = signal(0);
   const scrolled = vi.fn();
+  const next = vi.fn(() => true);
+  const markDone = vi.fn();
+  const close = vi.fn();
   const root = () => fixture.nativeElement as HTMLElement;
   const card = () => root().querySelector<HTMLElement>('.card')!;
   const ring = () => root().querySelector<HTMLElement>('.ring');
@@ -26,7 +29,7 @@ describe('TourCard', () => {
     vi.advanceTimersByTime(300);
     fixture.detectChanges();
   };
-  const show = (box: DOMRect | null) => {
+  const show = (box: DOMRect | null, opener: Element | null = null) => {
     if (box) rect = box;
     control = box && document.createElement('button');
     if (control) {
@@ -38,7 +41,7 @@ describe('TourCard', () => {
       tour: TOUR,
       account: 'a',
       steps: STEPS,
-      opener: null,
+      opener,
     });
     document.body.append(fixture.nativeElement);
     fixture.detectChanges();
@@ -51,12 +54,21 @@ describe('TourCard', () => {
     vi.stubGlobal('innerHeight', 800);
     index.set(0);
     scrolled.mockClear();
+    next.mockReset().mockReturnValue(true);
+    markDone.mockClear();
+    close.mockClear();
     TestBed.configureTestingModule({
       providers: [
         { provide: PrefersReducedMotion, useValue: { reduced: signal(false) } },
         {
           provide: TourService,
-          useValue: { index, anchorOf: (step: TourStep) => (step.anchor ? control : null) },
+          useValue: {
+            index,
+            anchorOf: (step: TourStep) => (step.anchor ? control : null),
+            next,
+            markDone,
+            close,
+          },
         },
       ],
     });
@@ -117,5 +129,67 @@ describe('TourCard', () => {
     follow();
     expect(ring()).toBeNull();
     expect(card().textContent).toContain('About the first.');
+  });
+
+  it('ends the tour when a press and click both land on the dialog', () => {
+    show(null);
+    const dialog = root().querySelector('dialog')!;
+
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(markDone).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('does not end the tour when a press starts in the card and ends on the dialog', () => {
+    show(null);
+    const dialog = root().querySelector('dialog')!;
+
+    card().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(markDone).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it.each(['Enter', ' '])('advances on %s outside a button and ends at the last step', (key) => {
+    show(null);
+    const heading = root().querySelector('h2')!;
+    heading.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(markDone).not.toHaveBeenCalled();
+
+    next.mockReturnValue(false);
+    heading.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(markDone).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('ignores repeated keys and keys targeting a button', () => {
+    show(null);
+    const heading = root().querySelector('h2')!;
+    const button = root().querySelector('button')!;
+    heading.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }));
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+
+    expect(next).not.toHaveBeenCalled();
+    expect(markDone).not.toHaveBeenCalled();
+  });
+
+  it('closes the dialog and restores focus to the opener when destroyed', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    show(null, opener);
+    const dialog = root().querySelector('dialog')!;
+    const dialogClose = vi.spyOn(dialog, 'close');
+
+    fixture.destroy();
+
+    expect(dialogClose).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
   });
 });
