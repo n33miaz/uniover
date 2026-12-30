@@ -120,7 +120,7 @@ the choice stays on the device. An app or a site without its half of the bridge 
 site's; the page decides who carries each command (ADR 0047) and the plugin says with `info()` what this app version can do.
 
 - **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
-  each connection is made. Under a VPN there is no TV control.
+  each connection is made. A VPN does not extend TV discovery beyond that local network.
 - **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
   the first byte, and a command that may have reached the TV is never repeated. Hidden, the remote sends nothing.
 - **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one

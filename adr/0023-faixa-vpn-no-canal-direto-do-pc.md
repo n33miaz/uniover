@@ -1,6 +1,6 @@
 # 0023. Faixa de VPN (CGNAT) opcional no canal direto do PC
 
-- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md); tratamento da faixa recusada substituído pelo [ADR 0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md))
+- **Status:** Aceito (caminho externo recomendado substituído pelo [ADR 0060](0060-pc-access-from-any-network.md); seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md); tratamento da faixa recusada substituído pelo [ADR 0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md))
 - **Data:** 03/12/2026
 
 ## Contexto
@@ -56,4 +56,4 @@ cabeçalho encaminhado não é prova de rede. Quem confere o endereço do par é
   pacote UDP; o agente enviaria mídia para onde a oferta mandasse.
 - **API decidir pela rede do cliente:** atrás da borda ela só vê o IP público, então a decisão seria
   falsa ou dependeria de cabeçalho forjável.
-- **Relay TURN para acesso externo:** introduz terceiro e custo; fica para decisão própria.
+- **Relay TURN:** decisão posterior no [ADR 0060](0060-pc-access-from-any-network.md), com teto gratuito, credenciais curtas e VPN opcional.

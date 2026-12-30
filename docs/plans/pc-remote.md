@@ -9,7 +9,8 @@ nothing paid, and nothing that acts on a device without its owner asking.
 ## Today
 
 1. The phone opens a direct WebRTC channel (`apps/web/src/app/core/direct/direct-channel.ts`) and, on top of it, a second
-   connection for the picture. Only local or VPN addresses are used; there is no relay ([ADR 0034](../../adr/0034-ver-o-pc-fora-de-casa-pelo-tailscale.md)).
+   connection for the picture. Local and optional VPN addresses are supported; hosted TURN for access from any network is
+   the target decision ([ADR 0060](../../adr/0060-pc-access-from-any-network.md)).
 2. The picture is a series of whole JPEG images, quality 60, up to 1280 px wide, at most 6 per second, over one ordered
    and reliable data channel (`screen-viewer.ts`, `pc_screen_frame.py`). The contract already allows 1920 px and 10 per second.
 3. The phone asks for one image at a time and asks again after drawing it. An unchanged screen answers with a short text.

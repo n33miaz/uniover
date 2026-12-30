@@ -1,7 +1,9 @@
 # 0034. Ver o PC fora de casa pelo Tailscale
 
-- **Status:** Aceito
+- **Status:** Substituído por 0060
 - **Data:** 12/12/2026
+
+This historical decision no longer makes a VPN a supported-path requirement. Use [ADR 0060](0060-pc-access-from-any-network.md); a VPN remains optional.
 
 ## Contexto
 

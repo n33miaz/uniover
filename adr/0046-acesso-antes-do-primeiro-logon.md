@@ -22,8 +22,9 @@ muda contra o que o PC está protegido: hoje, antes do logon, nada do UniOver ac
 Três limites valem para qualquer opção:
 
 - o PC precisa ligar sozinho (ADR 0027), e um PIN do BitLocker na partida para tudo antes do Windows;
-- a rede precisa subir sem ninguém entrar. Fora de casa a tela só passa pela VPN (ADR 0034), e o Tailscale no Windows só
-  conecta antes do logon no modo sem supervisão;
+- a rede precisa subir sem ninguém entrar. Fora de casa, o canal direto pode usar ICE/TURN conforme o ADR 0060; TURN
+  precisa estar configurado pela API e alcançável antes do logon. A VPN permanece uma opção, e o Tailscale no Windows
+  só conecta antes do logon no modo sem supervisão;
 - se o Windows exigir Ctrl+Alt+Del antes da senha, ele continua sendo apertado no teclado do PC (ADR 0036).
 
 ## Opções
@@ -200,3 +201,4 @@ ordem e o teste que prova cada uma estão no [plano de implementação](../docs/
 - Microsoft Learn, logon automático: `windows/win32/secauthn/protecting-the-automatic-logon-password` e
   `troubleshoot/windows-server/user-profiles-and-logon/turn-on-automatic-logon`.
 - Tailscale, modo sem supervisão: tailscale.com/kb/1088/run-unattended.
+- Acesso de qualquer rede e requisitos do TURN: [ADR 0060](0060-pc-access-from-any-network.md).
