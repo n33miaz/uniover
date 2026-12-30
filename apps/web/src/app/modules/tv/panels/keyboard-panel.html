@@ -17,9 +17,9 @@
       (compositionstart)="onComposition(true)"
       (compositionend)="onComposition(false)"
     />
-    <span class="edge" aria-hidden="true"></span>
-    @if (state() === 'trouble') {
-      <app-tv-icon class="mark" name="info" />
+
+    @if (state() === 'busy') {
+      <app-tv-icon class="mark" name="clock" />
     } @else if (state() === 'sent') {
       <app-tv-icon class="mark" name="check" />
     }
@@ -36,15 +36,21 @@
         <span><app-tv-icon name="close" /></span>
       </button>
     }
+    <p class="reason" [class.ui-visually-hidden]="state() !== 'trouble'" role="status">
+      @if (state() === 'trouble') {
+        <app-tv-icon class="mark" name="info" />
+      }
+      {{ spoken() }}
+    </p>
   </form>
   <button
     type="button"
-    class="close"
-    aria-label="Fechar"
-    i18n-aria-label="@@tv.keyboard.close"
+    class="ui-btn close"
+    aria-label="Pronto, fechar"
+    i18n-aria-label="@@tv.keyboard.finish-label"
+    i18n="@@tv.keyboard.done"
     (click)="done.emit()"
   >
-    <app-tv-icon name="close" />
+    Pronto
   </button>
-  <p class="ui-visually-hidden" role="status">{{ spoken() }}</p>
 </div>

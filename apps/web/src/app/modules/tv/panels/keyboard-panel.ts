@@ -20,7 +20,7 @@ import { TV_CONFIG } from '../data/tv-config';
 import { TEXT_FIELD_CLOSED_CODE } from '../data/tv-errors';
 import { TV_TEXT_MAX, TvStore } from '../data/tv-store';
 
-/** O que a borda do campo diz: nada, um envio demorado, o texto na TV ou o texto que não chega. */
+/** O estado de entrega que a barra mostra: nada, um envio demorado, o texto na TV ou o texto que não chega. */
 type BarState = 'calm' | 'busy' | 'sent' | 'trouble';
 
 /** O pedido de fechar do sistema (o Voltar do Android), onde o navegador o entrega. */
@@ -28,8 +28,8 @@ type CloseWatcherType = new () => { onclose: (() => void) | null; destroy(): voi
 
 /**
  * O Teclado: uma barra pequena por cima do cabeçalho, com um campo que espelha em tempo real o campo aberto na TV. Não é
- * modal: as teclas do controle seguem valendo com ela aberta. Não há "Enviar" nem texto em volta do campo: a borda dele
- * diz o estado, e só o leitor de tela ouve uma frase curta. O ritmo, as novas tentativas e a forma de mandar o texto
+ * modal: as teclas do controle seguem valendo com ela aberta. O estado acompanha o campo por ícones; se o texto não chega,
+ * o motivo também aparece na barra. O ritmo, as novas tentativas e a forma de mandar o texto
  * ficam na {@link LiveTextSync} e no {@link FullTextSender}.
  *
  * O valor do campo depois de cada evento é a única fonte: nunca a tecla, nem a ordem dos eventos de composição. O campo não
@@ -71,9 +71,9 @@ export class KeyboardPanel {
     if (status === 'sending') return 'busy';
     return status === 'sent' && this.text() !== '' ? 'sent' : 'calm';
   });
-  /** O `target` sem os estados que duram só um instante: a borda não pisca a cada letra. */
+  /** O `target` sem os estados que duram só um instante: a indicação não pisca a cada letra. */
   protected readonly state = signal<BarState>('calm');
-  /** A frase do leitor de tela: só muda quando o texto chega ou deixa de chegar, nunca a cada letra. */
+  /** A mensagem de entrega: só muda quando o texto chega ou deixa de chegar, nunca a cada letra. */
   protected readonly spoken = linkedSignal<BarState, string>({
     source: this.state,
     computation: (state, before) => {
