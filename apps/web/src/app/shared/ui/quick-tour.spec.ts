@@ -33,6 +33,7 @@ describe('QuickTour', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => {
     localStorage.clear();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -96,6 +97,43 @@ describe('QuickTour', () => {
     const { root } = setup({ days: 30 });
     expect(root.querySelector('.info')).toBeNull();
     expect(root.querySelector('.tour')).toBeNull();
+  });
+
+  it('oculta o tour no limite exato da janela', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-31T12:00:00.000Z'));
+    localStorage.setItem(
+      'uniover.quick-tour.conta-a.pc-screen',
+      String(Date.now() - 30 * 24 * 60 * 60 * 1000),
+    );
+
+    const { root } = setup({ days: 30 });
+
+    expect(root.querySelector('.info')).toBeNull();
+    expect(root.querySelector('.tour')).toBeNull();
+  });
+
+  it('ignora marcações inválidas e abre o tour novamente', () => {
+    localStorage.setItem('uniover.quick-tour.conta-a.pc-screen', 'not-a-time');
+
+    const { root } = setup();
+
+    expect(root.querySelector('.tour')?.textContent).toContain('Primeiro passo');
+  });
+
+  it('fica indisponível sem conta', () => {
+    const noAccount = setup({ accountId: null });
+    expect(noAccount.root.querySelector('.info')).toBeNull();
+  });
+
+  it('fica indisponível sem passos', () => {
+    const noSteps = setup({ steps: [] });
+    expect(noSteps.root.querySelector('.info')).toBeNull();
+  });
+
+  it('fica indisponível com janela não positiva', () => {
+    const noWindow = setup({ days: 0 });
+    expect(noWindow.root.querySelector('.info')).toBeNull();
   });
 
   it('expõe o passo atual como status e associa o painel ao título', () => {
