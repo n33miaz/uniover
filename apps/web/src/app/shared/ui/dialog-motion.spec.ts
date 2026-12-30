@@ -1,4 +1,4 @@
-import { DIALOG_EXIT_TIMEOUT_MS, leaveDialog, restoreDialogFocus } from './dialog-motion';
+import { DIALOG_EXIT_TIMEOUT_MS, leaveDialog, restoreDialogFocus, onDialogBackdropClick, closeDialog } from './dialog-motion';
 
 /** Animação de mentira: o que `leaveDialog` lê é só o fim (`finished`) e a contagem de repetições. */
 function fakeAnimation(finished: Promise<unknown>, iterations = 1) {
@@ -104,5 +104,102 @@ describe('restoreDialogFocus', () => {
     const focus = vi.spyOn(opener, 'focus');
     restoreDialogFocus(opener);
     expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('onDialogBackdropClick', () => {
+  let dialog: HTMLDialogElement;
+  let dismiss: () => void;
+  const dialogBounds = { left: 100, top: 100, right: 400, bottom: 300, width: 300, height: 200 };
+
+  beforeEach(() => {
+    dialog = document.createElement('dialog');
+    dialog.className = 'ui-dialog';
+    // Mock getBoundingClientRect to return fixed bounds since jsdom doesn't compute layout
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(dialogBounds as DOMRect);
+    document.body.append(dialog);
+    dismiss = vi.fn();
+  });
+
+  afterEach(() => {
+    dialog.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('dismisses when pointerdown and click are both outside the dialog', () => {
+    onDialogBackdropClick(dialog, dismiss);
+
+    const outsideX = dialogBounds.left - 10;
+    const outsideY = dialogBounds.top - 10;
+
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { clientX: outsideX, clientY: outsideY, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new MouseEvent('click', { clientX: outsideX, clientY: outsideY }));
+
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not dismiss when pointerdown is outside but click is inside the dialog', () => {
+    onDialogBackdropClick(dialog, dismiss);
+
+    const outsideX = dialogBounds.left - 10;
+    const outsideY = dialogBounds.top - 10;
+    const insideX = dialogBounds.left + 10;
+    const insideY = dialogBounds.top + 10;
+
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { clientX: outsideX, clientY: outsideY, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new MouseEvent('click', { clientX: insideX, clientY: insideY }));
+
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('does not dismiss when pointerdown is inside the dialog', () => {
+    onDialogBackdropClick(dialog, dismiss);
+
+    const insideX = dialogBounds.left + 10;
+    const insideY = dialogBounds.top + 10;
+
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { clientX: insideX, clientY: insideY, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new MouseEvent('click', { clientX: insideX, clientY: insideY }));
+
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('resets on pointercancel', () => {
+    onDialogBackdropClick(dialog, dismiss);
+
+    const outsideX = dialogBounds.left - 10;
+    const outsideY = dialogBounds.top - 10;
+
+    dialog.dispatchEvent(new PointerEvent('pointerdown', { clientX: outsideX, clientY: outsideY, isPrimary: true, button: 0 }));
+    dialog.dispatchEvent(new PointerEvent('pointercancel'));
+    dialog.dispatchEvent(new MouseEvent('click', { clientX: outsideX, clientY: outsideY }));
+
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe('closeDialog', () => {
+  let dialog: HTMLDialogElement;
+
+  beforeEach(() => {
+    dialog = document.createElement('dialog');
+    dialog.className = 'ui-dialog';
+    document.body.append(dialog);
+  });
+
+  afterEach(() => {
+    dialog.remove();
+  });
+
+  it('closes an open dialog', () => {
+    dialog.open = true;
+    closeDialog(dialog);
+    expect(dialog.open).toBe(false);
+  });
+
+  it('does nothing when dialog is already closed', () => {
+    dialog.open = false;
+    closeDialog(dialog);
+    expect(dialog.open).toBe(false);
   });
 });
