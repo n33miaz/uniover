@@ -39,7 +39,9 @@ describe('KeyboardPanel', () => {
     await wait();
   };
   const button = (name: string) =>
-    root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+    Array.from(root.querySelectorAll('button')).find(
+      (el) => (el.getAttribute('aria-label') ?? el.textContent.trim()) === name,
+    ) ?? null;
   const state = () => root.querySelector<HTMLElement>('.field')!.dataset['state'];
   const spoken = () => root.querySelector('[role="status"]')!.textContent!.trim();
   const sent = () => store.sendText.mock.calls.map((call) => call[0]);
@@ -76,7 +78,7 @@ describe('KeyboardPanel', () => {
       expect(input().getAttribute('aria-label')).toBe('Texto para a TV');
       expect(input().placeholder).toBe('Digite na TV');
       expect(button('Limpar')).toBeNull();
-      expect(button('Fechar')).not.toBeNull();
+      expect(button('Pronto, fechar')?.textContent.trim()).toBe('Pronto');
     });
 
     it.each([
@@ -84,24 +86,9 @@ describe('KeyboardPanel', () => {
       ['with the text on the TV', async () => (await type('bat'), wait(SETTLED_MS))],
       ['near the limit', () => type('a'.repeat(199))],
       ['past the limit', () => type('a'.repeat(230))],
-      [
-        'with the PC away',
-        async () => {
-          store.canSend.set(false);
-          store.disabledReason.set('Uma frase de motivo.');
-          await wait();
-        },
-      ],
-      [
-        'after a failure',
-        async () => {
-          store.sendText.mockResolvedValue(failed('timeout'));
-          await type('bat');
-        },
-      ],
     ])('shows no word of status, hint, error or counter %s', async (_name, arrange) => {
       await arrange();
-      expect(visibleText()).toBe('');
+      expect(visibleText()).toBe('Pronto');
       expect(root.querySelector('[role="alert"], h2')).toBeNull();
     });
 
@@ -115,7 +102,7 @@ describe('KeyboardPanel', () => {
     });
   });
 
-  describe('state without words', () => {
+  describe('delivery feedback', () => {
     it('stays calm while a send is quick, and moves only when it takes long', async () => {
       let finish: (failure: TvFailure | null) => void = () => undefined;
       store.sendText.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
@@ -124,6 +111,7 @@ describe('KeyboardPanel', () => {
       expect(state()).toBe('calm');
       await wait(1);
       expect(state()).toBe('busy');
+      expect(visibleText()).toBe('Pronto');
       finish(null);
       await wait();
       await wait(SETTLED_MS);
@@ -157,9 +145,11 @@ describe('KeyboardPanel', () => {
       expect(state()).toBe('trouble');
       expect(root.querySelector('.mark')).not.toBeNull();
       expect(spoken()).toBe('O texto não está chegando à TV.');
+      expect(visibleText()).toContain(spoken());
       store.canSend.set(true);
       await wait();
       expect(state()).toBe('calm');
+      expect(visibleText()).toBe('Pronto');
     });
 
     it('keeps the mark steady through the retries, and tells what to do when no field is open', async () => {
@@ -167,6 +157,7 @@ describe('KeyboardPanel', () => {
       await type('bat');
       expect(state()).toBe('trouble');
       expect(spoken()).toBe('Abra um campo de texto na TV.');
+      expect(visibleText()).toContain(spoken());
       let finish: (failure: TvFailure | null) => void = () => undefined;
       store.sendText.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
       await wait(1_000);
@@ -177,6 +168,7 @@ describe('KeyboardPanel', () => {
       await wait(SETTLED_MS);
       expect(state()).toBe('sent');
       expect(spoken()).toBe('Texto na TV.');
+      expect(visibleText()).toBe('Pronto');
     });
 
     it('takes text_unconfirmed as delivered: no error, no confirmed mark, no second try', async () => {
@@ -352,10 +344,10 @@ describe('KeyboardPanel', () => {
       expect(sent()).toEqual(['bat', '']);
     });
 
-    it('Fechar asks to close, and what was pending goes when the bar leaves', async () => {
+    it('Pronto asks to close, and what was pending goes when the bar leaves', async () => {
       await type('b');
       await type('bat');
-      button('Fechar')!.click();
+      button('Pronto, fechar')!.click();
       expect(done).toHaveBeenCalledTimes(1);
       fixture.destroy();
       expect(sent()).toEqual(['b', 'bat']);

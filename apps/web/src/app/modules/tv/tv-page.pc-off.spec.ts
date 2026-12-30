@@ -78,7 +78,7 @@ describe('TvPage', () => {
       await render();
       expect(key.getAttribute('aria-expanded')).toBe('true');
       await pcOff();
-      root.querySelector<HTMLButtonElement>('app-tv-keyboard button[aria-label="Fechar"]')!.click();
+      root.querySelector<HTMLButtonElement>('app-tv-keyboard button[aria-label="Pronto, fechar"]')!.click();
       await render();
       expect(root.querySelector('app-tv-keyboard')).toBeNull();
       expect(key.classList.contains('open')).toBe(false);

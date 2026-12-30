@@ -1088,7 +1088,7 @@ describe('TvPage', () => {
         const order = bar()!.compareDocumentPosition(root.querySelector('.tv')!);
         expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(root.querySelector('header')!.hasAttribute('inert')).toBe(true);
-        bar()!.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click();
+        bar()!.querySelector<HTMLButtonElement>('button[aria-label="Pronto, fechar"]')!.click();
         await render();
         expect(root.querySelector('header')!.hasAttribute('inert')).toBe(false);
       });
@@ -1101,7 +1101,7 @@ describe('TvPage', () => {
           await render();
           if (way === 'Esc') {
             field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-          } else bar()!.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click();
+          } else bar()!.querySelector<HTMLButtonElement>('button[aria-label="Pronto, fechar"]')!.click();
           await render();
           expect(bar()).toBeNull();
           expect(document.activeElement).toBe(key);

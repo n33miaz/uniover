@@ -14,11 +14,11 @@
   display: flex;
   gap: var(--space-1);
   align-items: center;
-  max-width: 36rem;
+  max-width: var(--col-control);
   margin-inline: auto;
-  padding: 4px;
+  padding: var(--space-1);
   border: 1px solid var(--a-line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   background: var(--a-surface-raised);
   box-shadow: var(--shadow-2);
   pointer-events: auto;
@@ -33,18 +33,16 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-/* Abaixo de 16 px o iOS amplia a página ao focar. O lugar da marca e do Limpar é reservado: o texto não anda. */
 input {
   width: 100%;
   min-width: 0;
   height: var(--tap);
-  padding: 0 calc(var(--tap) + 26px) 0 var(--space-4);
+  padding: 0 calc(var(--tap) + var(--space-6)) 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--a-surface);
+  background: transparent;
   color: var(--a-ink);
   font: inherit;
-  font-size: max(16px, 1.05rem);
+  font-size: max(16px, var(--fs-body));
   text-overflow: ellipsis;
 }
 input::placeholder {
@@ -53,57 +51,63 @@ input::placeholder {
 input:focus-visible {
   outline: none;
 }
-
-/* A borda é o estado: a cor nunca vem sozinha (a marca de chegou e a de não chega têm ícone). */
-.edge {
-  --edge: var(--a-ink3);
+.bar:has(input:focus-visible) {
+  border-color: var(--a-accent);
+}
+.field > .mark {
   position: absolute;
-  inset: 0;
-  border: 1.5px solid var(--edge);
-  border-radius: var(--radius-pill);
-  pointer-events: none;
-}
-input:focus-visible + .edge {
-  --edge: var(--a-accent);
-  box-shadow: 0 0 0 1px var(--edge);
-}
-.field[data-state='sent'] .edge {
-  --edge: var(--a-ok);
-}
-.field[data-state='trouble'] .edge {
-  --edge: var(--a-warn);
-}
-.mark {
-  position: absolute;
-  top: calc(50% - 9px);
-  right: var(--tap);
-  width: 18px;
-  height: 18px;
+  inset-inline-end: var(--tap);
+  align-self: center;
+  width: var(--space-5);
+  height: var(--space-5);
   color: var(--a-ok);
   pointer-events: none;
 }
-[data-state='trouble'] .mark {
-  color: var(--a-warn);
+[data-state='busy'] > .mark {
+  color: var(--a-ink2);
 }
-
-.clear,
-.close {
-  display: grid;
+[data-state='trouble'] input {
+  padding-block-end: var(--space-4);
+  padding-inline-end: var(--tap);
+}
+.reason:not(.ui-visually-hidden) {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--a-warn);
+  font-size: var(--fs-label);
+  line-height: 1.25;
+  pointer-events: none;
+}
+.reason .mark {
   flex: none;
+  width: 1em;
+  height: 1em;
+}
+.clear {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
   place-items: center;
   width: var(--tap);
   height: var(--tap);
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: none;
-  color: var(--a-ink);
+  background: transparent;
   cursor: pointer;
   touch-action: manipulation;
 }
-.clear {
-  position: absolute;
-  right: 0;
+.close {
+  padding-inline: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--a-accent-ink);
+  font-size: var(--fs-small);
 }
 .clear span {
   display: grid;
@@ -130,11 +134,9 @@ input:focus-visible + .edge {
   :host(.leaving) {
     animation: bar-out var(--dur-exit) var(--ease-out) forwards;
   }
-  .mark {
+  .field > .mark,
+  .reason:not(.ui-visually-hidden) {
     animation: mark-in var(--dur-base) var(--ease-out);
-  }
-  [data-state='busy'] .edge {
-    animation: edge-wait 1400ms ease-in-out infinite;
   }
 }
 @keyframes bar-in {
@@ -152,10 +154,5 @@ input:focus-visible + .edge {
 @keyframes mark-in {
   from {
     opacity: 0;
-  }
-}
-@keyframes edge-wait {
-  50% {
-    opacity: 0.35;
   }
 }
