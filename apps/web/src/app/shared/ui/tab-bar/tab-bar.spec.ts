@@ -110,6 +110,26 @@ describe('TabBar', () => {
       expect(rotinas.marked()).toEqual([]);
     });
 
+    it('matches exact alternate paths without including their child routes', async () => {
+      const tabs: readonly TabItem[] = [
+        { link: '/treino/exercicios', label: 'Exercícios', exactAlso: ['/treino/busca/'] },
+        { link: '/treino/progresso', label: 'Progresso' },
+      ];
+      const exact = await render('/treino/busca/?q=agachamento', tabs);
+      expect(exact.marked()).toEqual(['Exercícios']);
+
+      const child = await render('/treino/busca/resultados', tabs);
+      expect(child.marked()).toEqual([]);
+    });
+
+    it('keeps alternate nested paths within their segment boundary', async () => {
+      const tabs: readonly TabItem[] = [
+        { link: '/treino/exercicios', label: 'Exercícios', also: ['/treino/rotinas'] },
+      ];
+      const sibling = await render('/treino/rotinas2', tabs);
+      expect(sibling.marked()).toEqual([]);
+    });
+
     it('marks the tab of its own path only, without nested or also (how every tab worked before)', async () => {
       const plain: readonly TabItem[] = [
         { link: '/a', label: 'Primeira' },
