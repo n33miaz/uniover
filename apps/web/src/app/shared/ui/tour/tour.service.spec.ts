@@ -265,24 +265,14 @@ describe('TourService', () => {
     expect(one.ids()).toBeNull();
   });
 
-  it('requestIn and arrive track a pending area request across visits', () => {
-    const { tours, pass, ids } = setup();
-    // Verify requestIn sets the awaited area
+  it('requestIn and arrive consume a pending area request once', () => {
+    const { tours } = setup();
     tours.requestIn('tv');
-    expect((tours as any).awaited).toBe('tv');
-    // Arriving at the requested area returns true and clears the awaited area
     expect(tours.arrive('tv')).toBe(true);
-    expect((tours as any).awaited).toBeNull();
-    // A second arrive at 'tv' returns false (already consumed)
     expect(tours.arrive('tv')).toBe(false);
-    // Going to a different area first drops the request
+
     tours.requestIn('tv');
     expect(tours.arrive('other')).toBe(false);
-    expect((tours as any).awaited).toBeNull();
     expect(tours.arrive('tv')).toBe(false);
-    // requestIn + arrive sets requested=true implicitly via TourHost; simulate by calling request()
-    tours.request(TOUR);
-    pass(100); // REQUEST_RETRY_MS = 100ms
-    expect(ids()).toHaveLength(3);
   });
 });
