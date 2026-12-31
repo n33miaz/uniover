@@ -44,6 +44,7 @@ describe('TvStoreStatus', () => {
     unread: boolean;
     paired: boolean;
     saysOff: boolean;
+    turningOn: boolean;
     unreached: TvStatus | null;
   };
 
@@ -59,6 +60,7 @@ describe('TvStoreStatus', () => {
     unread: () => world.unread,
     paired: () => world.paired,
     saysOff: () => world.saysOff,
+    turningOn: () => world.turningOn,
     unreachedStatus,
   } as unknown as TvStorePhone;
 
@@ -104,6 +106,7 @@ describe('TvStoreStatus', () => {
       unread: false,
       paired: false,
       saysOff: false,
+      turningOn: false,
       unreached: null,
     };
     TestBed.configureTestingModule({
@@ -236,6 +239,14 @@ describe('TvStoreStatus', () => {
       expect(store.status()).toBe('tv-off');
       expect(store.canSend()).toBe(true);
       expect(store.offWithinReach()).toBe(true);
+    });
+
+    it('is turning on while the phone does it, and never blames the PC meanwhile', () => {
+      for (const carries of [false, true]) {
+        const store = make({ turningOn: true, carries, saysOff: carries, state: agentOff(SINCE) });
+        expect(store.status()).toBe('tv-waking');
+        expect(store.disabledReason()).toBe('Ligando a TV. Aguarde a resposta dela.');
+      }
     });
 
     it('lets the phone speak before the server', () => {

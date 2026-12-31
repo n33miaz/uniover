@@ -20,7 +20,14 @@ import { TvAdbPermission } from './tv-adb-permission';
 import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
-import { powerOffNotice, powerOnUncertainText } from './tv-power';
+import {
+  powerOffNotice,
+  powerOnAdvice,
+  powerOnFailureCode,
+  powerOnUncertainText,
+  poweredOnText,
+} from './tv-power';
+import type { PhoneTurnOn } from './transport/phone-tvs';
 import { TvSelection } from './tv-selection';
 import { TvStoreFailures } from './tv-store-failures';
 import { TvStorePersistence } from './tv-store-persistence';
@@ -361,6 +368,8 @@ export class TvStore {
   private streamSub: Subscription | null = null;
   /** O pedido de ligar a TV em uso que ainda está aberto: outro toque espera por ele, em vez de pedir de novo. */
   private turningOn: Promise<void> | null = null;
+  /** The TVs whose setting to be turned on by the network was already shown since the app opened. */
+  private readonly settingShown = new Set<string>();
   private wakeTimer: ReturnType<typeof setInterval> | undefined;
   private readonly drop = new DropWatch();
   /** The state is asked again with growing pauses while a drop lasts, without waiting for the stream or the next round. */
@@ -731,15 +740,20 @@ export class TvStore {
 
   private async reach(epoch: number, power: boolean): Promise<void> {
     if (power && this.wakingWatch.timedOut()) this.wakingWatch.begin();
+    let byPhone: PhoneTurnOn | null = null;
     if (this.phone.present) {
-      const handled = await this.phone.open(power, () => this.live(epoch));
-      if (handled || !this.live(epoch)) return;
+      const { handled, turnOn } = await this.phone.open(power, () => this.live(epoch));
+      if (!this.live(epoch)) return;
+      byPhone = turnOn;
+      const code = byPhone && powerOnFailureCode(byPhone);
+      if (code) this.telemetry.record({ kind: 'command-failure', module: 'tv', code });
+      if (handled) return this.tellTurnOn(byPhone);
     }
-    if (this.link() !== 'ok' || this.phone.only()) return;
+    if (this.link() !== 'ok' || this.phone.only()) return this.tellTurnOn(byPhone);
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
-    if (this._state()?.agentOnline === false) return;
-    if (power) return this.turnOn(epoch);
+    if (this._state()?.agentOnline === false) return this.tellTurnOn(byPhone);
+    if (power) return this.turnOn(epoch, byPhone);
     const asked = this.ticket();
     try {
       await this.api.wake();
@@ -749,7 +763,19 @@ export class TvStore {
     }
   }
 
-  private async turnOn(epoch: number): Promise<void> {
+  /** How the request the phone carried ended, for the person who made it. */
+  private tellTurnOn(byPhone: PhoneTurnOn | null): void {
+    if (!byPhone) return;
+    if (byPhone.result === 'on') this.notices.show('info', poweredOnText());
+    const tvId = this.selection.tvId() ?? '';
+    const advice = powerOnAdvice(byPhone, this.settingShown.has(tvId));
+    if (!advice) return;
+    if (byPhone.result === 'unreachable') this.settingShown.add(tvId);
+    this.failures.open({ kind: 'unknown', detail: advice });
+  }
+
+  /** `byPhone`: the phone tried first and did not reach the TV. */
+  private async turnOn(epoch: number, byPhone: PhoneTurnOn | null): Promise<void> {
     // Ligar espera a TV confirmar, como desligar: o aviso de demora vem com o prazo longo.
     const done = this.slow.begin('tv', 'long');
     const asked = this.ticket();
@@ -761,7 +787,12 @@ export class TvStore {
       else if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
       else if (outcome === 'waking') this.showWaking(asked);
     } catch (error) {
-      if (this.live(epoch)) {
+      if (!this.live(epoch)) return;
+      if (byPhone && this.phone.paired()) {
+        // The phone controls this TV: what the person reads is about the TV, not about the PC that could not help.
+        this.absorb(describeFailure(error), asked);
+        this.tellTurnOn(byPhone);
+      } else {
         this.failures.fail(error, asked, undefined, () => void this.wake());
       }
     } finally {

@@ -44,6 +44,8 @@ export interface UniOverTvStatus {
   readonly volume?: number | null;
   /** What the TV lets this phone do by its debugging port; absent when the app or the TV has nothing to ask. */
   readonly adb?: 'granted' | 'missing' | 'pending' | null;
+  /** What the TV itself said after a request to turn it on; absent in any other answer, and in older versions of the app. */
+  readonly turnOn?: 'on' | 'still_off' | 'unknown' | null;
 }
 
 /** A TV this phone found or paired; `id` is opaque, and the one of a search expires in minutes. */

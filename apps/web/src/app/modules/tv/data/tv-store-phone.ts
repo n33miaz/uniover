@@ -1,7 +1,8 @@
-import { computed, effect, inject, untracked } from '@angular/core';
+import { computed, effect, inject, signal, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import { PhoneTvAccount } from './transport/phone-tv-account';
 import {
+  type PhoneTurnOn,
   type PhoneTvLinks,
   PhoneTvs,
   isDeviceTv,
@@ -16,6 +17,14 @@ import type { TvState, TvSummary } from './tv-types';
 /** The first wait before trying again to put a TV of this phone in the account; each one after it doubles, up to the last. */
 export const ENTRY_RETRY_MS = 5_000;
 export const ENTRY_RETRY_MAX_MS = 300_000;
+
+/** How a request to the phone ended. */
+export interface PhoneOpened {
+  /** The agent must not be called. */
+  readonly handled: boolean;
+  /** Only after a request to turn the TV on that the phone carried. */
+  readonly turnOn: PhoneTurnOn | null;
+}
 
 /**
  * What `TvStore` needs to know about the TVs the app controls from the phone itself, with no PC: whether the phone carries
@@ -53,6 +62,13 @@ export class TvStorePhone {
   readonly paired = computed(() => this.controls() && this.tv()?.status.needsPairing === false);
   /** The TV itself tells the phone that it is off. */
   readonly saysOff = computed(() => this.carries() && this.tv()?.status.power === 'off');
+  private readonly turningOnId = signal<string | null>(null);
+  /** The phone is turning the TV in use on, and the TV has not said yet that it is. */
+  readonly turningOn = computed(() => {
+    const status = this.tv()?.status;
+    const on = status?.reachable === true && status.power === 'on';
+    return status !== undefined && !on && this.turningOnId() === this.selection.tvId();
+  });
   /** A TV this phone controls can be turned on by it. */
   readonly turnsOn = computed(() => this.tv()?.features.includes('wake') === true);
   /** The phone's system still has to let the app reach the devices of the network. */
@@ -105,15 +121,23 @@ export class TvStorePhone {
   }
 
   /**
-   * Opens the session with the TV in use by the phone. `true` when the agent must not be called: the phone reached the TV,
-   * the request is no longer `live`, or the TV in use is still unknown.
+   * Opens the session with the TV in use by the phone, or turns the TV on with `power`. The agent must not be called when the
+   * phone reached the TV, the request is no longer `live`, or the TV in use is still unknown.
    */
-  async open(power: boolean, live: () => boolean): Promise<boolean> {
+  async open(power: boolean, live: () => boolean): Promise<PhoneOpened> {
     await this.phones.start();
-    if (!live()) return true;
+    if (!live()) return { handled: true, turnOn: null };
+    const tvId = this.selection.tvId();
     // Without the TV in use there is no telling who carries it: the store asks again when the list arrives.
-    if (this.selection.tvId() === null && this.phones.any()) return true;
-    return this.phones.open(this.selection.tvId(), power);
+    if (tvId === null && this.phones.any()) return { handled: true, turnOn: null };
+    if (!power) return { handled: await this.phones.open(tvId), turnOn: null };
+    this.turningOnId.set(tvId);
+    try {
+      const turnOn = await this.phones.turnOn(tvId);
+      return { handled: this.phones.reaches(tvId), turnOn };
+    } finally {
+      if (this.turningOnId() === tvId) this.turningOnId.set(null);
+    }
   }
 
   /**

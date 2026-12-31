@@ -120,6 +120,7 @@ export class TvStoreStatus {
    */
   readonly status = computed<TvStatus>(() => {
     const phone = this.host.phone;
+    if (phone.turningOn()) return 'tv-waking';
     if (phone.carries()) return phone.saysOff() ? 'tv-off' : 'hot';
     if (this.host.link() === 'offline') return phone.unreachedStatus(false, true) ?? 'offline';
     const unreached = phone.unreachedStatus(
@@ -207,6 +208,9 @@ export class TvStoreStatus {
   readonly disabledReason = computed<string | null>(() => {
     const status = this.status();
     if (status === 'tv-off') return tvOffText();
+    if (this.host.phone.turningOn()) {
+      return $localize`:@@tv.reason.phone-waking:Ligando a TV. Aguarde a resposta dela.`;
+    }
     if (this.host.phone.needsPermission() && !this.canSend()) {
       return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
     }

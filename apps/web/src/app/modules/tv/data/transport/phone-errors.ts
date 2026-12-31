@@ -10,6 +10,7 @@ export function phoneErrorCode(error: unknown): string {
 const NOTHING_SENT: ReadonlySet<string> = new Set([
   'origin',
   'unreachable',
+  'no_address',
   'no_network',
   'not_paired',
   'permission',
