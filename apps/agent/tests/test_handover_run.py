@@ -26,6 +26,7 @@ from uniover_agent.adapters.single_instance import EXIT_ALREADY_RUNNING
 from uniover_agent.care_setup import announce_start
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition.connection import run
+from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pc import build_pc
 from uniover_agent.composition.system import (
     EXIT_CREDENTIAL_REJECTED,
@@ -895,6 +896,52 @@ def tv_settings(api: FakeApi) -> Settings:
         pc_control=True,
         update_handover=True,
     )
+
+
+@pytest.mark.parametrize("blocked", ["tv", "diagnostics", "previous_run", "cleanup"])
+async def test_signed_in_pc_serves_a_key_while_optional_startup_is_blocked(
+    monkeypatch: pytest.MonkeyPatch, blocked: str
+) -> None:
+    pair_fake_tv(monkeypatch, FakeTvRemote())
+    pc_input_patch(monkeypatch, FakeInput())
+    gate = asyncio.Event()
+    release = threading.Event()
+    received = asyncio.Event()
+
+    async def wait_forever(_self: object) -> None:
+        await gate.wait()
+
+    def wait_for_release(*args: Any) -> None:
+        # The timeout only lets a broken implementation return control to pytest.
+        assert release.wait(6)
+
+    if blocked == "tv":
+        slow_tv_prepare(monkeypatch, gate)
+    elif blocked == "diagnostics":
+        monkeypatch.setattr(DiagnosticsDelivery, "prepare", wait_forever)
+    elif blocked == "previous_run":
+        monkeypatch.setattr(connection_module, "announce_start", wait_for_release)
+    else:
+        monkeypatch.setattr(connection_module, "tidy", wait_for_release)
+
+    async def script(connection: ServerConnection) -> None:
+        await connection.recv()
+        await connection.send(dump(envelope("pc.key.v1", {"key": "C"}, ts=now_stamp())))
+        result = await next_frame(connection, "command.result.v1", [])
+        assert result["body"]["ok"]
+        received.set()
+        await connection.close(4403, "revoked")
+
+    async with FakeApi(script) as api:
+        task = asyncio.create_task(run(tv_settings(api), store, relocate=False))
+        try:
+            await asyncio.wait_for(received.wait(), 4)
+        finally:
+            gate.set()
+            release.set()
+            if not received.is_set():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_the_tv_capabilities_reach_the_api_as_soon_as_the_tv_prepare_ends(

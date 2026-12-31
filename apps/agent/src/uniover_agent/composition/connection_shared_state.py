@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from uniover_agent.adapters.crash_trace import install_crash_trace
@@ -32,9 +32,11 @@ class SharedStateOpener:
         self._announce = announce
         self._tidy = tidy
         self._tidy_timeout = tidy_timeout
+        self._announced = False
 
     def begin(self) -> PreviousRun | None:
         install_crash_trace(self._base() / "logs", self._recorder)
+        self._announced = True
         return self._announce()
 
     async def tidy_folder(self) -> None:
@@ -46,6 +48,19 @@ class SharedStateOpener:
         except TimeoutError:
             _log.warning("a arrumação da pasta passou de %.0f s; sigo sem ela", self._tidy_timeout)
 
-    async def start(self) -> None:
-        self.begin()
+    def trace_crashes(self) -> None:
+        """O rastro de queda vale desde o começo; o resto espera a conexão (`start`)."""
+        install_crash_trace(self._base() / "logs", self._recorder)
+
+    async def start(self, announced: Callable[[], Awaitable[None]] | None = None) -> None:
+        """Como a execução anterior terminou e a arrumação: fora do laço, sem prender a conexão."""
+        await self.announce_once()
+        if announced is not None:
+            await announced()
         await self.tidy_folder()
+
+    async def announce_once(self) -> None:
+        """Quem sai antes de conectar também deixa o rastro da partida: o encerramento o pede."""
+        if not self._announced:
+            self._announced = True
+            await asyncio.to_thread(self._announce)

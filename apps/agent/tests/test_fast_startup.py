@@ -118,9 +118,15 @@ def _steps(order: Path, count: int, seconds: float = 60) -> list[str]:
     return steps[:count]
 
 
+def _agent_steps() -> dict[str, float]:
+    return dict.fromkeys(("python", "code", "imports", "ask"), round(time.time(), 3))
+
+
 def _connect(pc: Pc) -> None:
     stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    (pc.runtime / "connected.json").write_text(json.dumps({"connectedAt": stamp}), encoding="utf-8")
+    (pc.runtime / "connected.json").write_text(
+        json.dumps({"connectedAt": stamp, "steps": _agent_steps()}), encoding="utf-8"
+    )
 
 
 @windows_only
@@ -142,7 +148,8 @@ def test_agent_starts_before_sync_and_update_when_the_environment_is_ready(tmp_p
     assert line is not None
     assert re.fullmatch(
         r"trigger=task_repeat mode=agent_first supervisor_s=[\d.]+ agent_s=[\d.]+"
-        r" connected_s=[\d.]+",
+        r" connected_s=[\d.]+ launcher_s=- python_s=[\d.]+ code_s=[\d.]+"
+        r" imports_s=[\d.]+ ask_s=[\d.]+",
         line[1].strip(),
     )
 
