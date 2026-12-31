@@ -144,6 +144,12 @@ internal sealed class PrelogonHandler(
                 return await RefuseAsync(caller, PairingEvents.PcPrelogonRefusedPasskey, PrelogonProblems.StepUpRequired(setup.Id));
             }
 
+            // It may have ended while the passkey was being checked.
+            if (!connections.IsLive(setup))
+            {
+                return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, PrelogonProblems.SessionGone());
+            }
+
             // From here on the touch is spent: an app that leaves does not interrupt, so the line of the outcome is always there.
             return await ProveAsync(caller, slug, setup);
         }
@@ -163,6 +169,12 @@ internal sealed class PrelogonHandler(
 
         // The line of the approval is written before the proof leaves: if the database fails, nothing is delivered.
         await WriteAuditAsync(caller, PairingEvents.PcPrelogonApproved, caller.AgentId);
+
+        // The last check before the proof leaves: writing the line takes time too.
+        if (!connections.IsLive(setup))
+        {
+            return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, PrelogonProblems.SessionGone());
+        }
 
         var sent = await SendAsync(
             setup, slug, AgentMessageTypes.PrelogonProofV1, setup.ProofId, new JsonObject { ["proof"] = Convert.ToHexStringLower(proof) });
