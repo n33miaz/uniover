@@ -35,6 +35,7 @@ ANDROID_KEYS = [
     "tv.pair.v1",
     "tv.discovery.v1",
     "tv.select.v1",
+    "tv.target.v1",
 ]
 TOKEN = "uo_dev_TOKEN-SECRETO-DE-TESTE"
 # `Invoke-Rollback` e `Invoke-PointerRollback` (tools/run-agent.ps1) registram isto após a gravação.

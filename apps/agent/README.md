@@ -738,6 +738,10 @@ responde `tv_permission_needed` aos comandos. A mesma conexão segue escutando p
 nela se recupera sozinha, sem nova abertura. O aviso volta a aparecer só pelo pedido feito do celular (**Pedir Agora**)
 com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca some e a API é avisada (`granted`).
 
+O pedido só responde `ok` quando a TV o recebeu. Quando nada pode aparecer na tela, a resposta diz por quê:
+`tv_unreachable`, `tv_standby`, `permission_refused`, `pair_timeout`, `pair_failed`, `tv_not_selected` (o `tvId` do pedido
+é de outra TV) ou `agent_stopping` (o PC acabou de trocar de TV e reinicia). Nenhum deles apaga o token guardado.
+
 ### Procura de TVs na rede
 
 O agente também responde a `tv.discover.v1` com as TVs compatíveis que acha na rede dele (a mesma varredura do

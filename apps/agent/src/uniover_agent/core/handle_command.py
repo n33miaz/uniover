@@ -8,6 +8,10 @@ Handler = Callable[[Command], Awaitable[CommandResult]]
 
 _log = logging.getLogger(__name__)
 
+# What makes a TV ask: whoever sent one waits to know why nothing appeared. Other types keep the
+# answer without a code, which the API reads as before.
+_ASKING_TYPES = frozenset({"tv.permission.request.v1", "tv.pair.v1"})
+
 
 class FreshKeyHandler:
     """Handler de tecla que confere a idade do comando antes de enviá-lo à TV.
@@ -44,7 +48,10 @@ class HandleCommand:
                 self._clock.now().isoformat(),
             )
             return CommandResult(
-                command.id, ResultStatus.REJECTED, f"tipo desconhecido: {command.type}"
+                command.id,
+                ResultStatus.REJECTED,
+                f"tipo desconhecido: {command.type}",
+                "unsupported" if command.type in _ASKING_TYPES else "",
             )
         try:
             return await handler(command)

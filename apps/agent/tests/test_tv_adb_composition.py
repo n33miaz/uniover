@@ -350,8 +350,8 @@ async def test_run_serves_apps_launch_and_typing_through_the_adb(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # `tv.select.v1` waits for the API to list it in `features`.
-        *[key for key in ANDROID_KEYS if key != "tv.select.v1"],
+        # These two wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",

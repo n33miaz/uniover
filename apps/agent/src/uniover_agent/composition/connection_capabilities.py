@@ -56,6 +56,7 @@ from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABI
 from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY
 from uniover_agent.core.tv.prompt_lease import LEASE_CAPABILITY
+from uniover_agent.core.tv.question_target import TARGET_CAPABILITY
 
 # Quem entende o fechamento 4411 "reconecte já" (`ServerRestartNow`): a API só o usa com quem
 # declarou isto.
@@ -107,6 +108,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_FILES_CAPABILITY,
         NET_WAKE_CAPABILITY,
         SELECT_CAPABILITY,
+        TARGET_CAPABILITY,
     }
 )
 

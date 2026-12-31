@@ -433,8 +433,10 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     pin = samsung_pin(settings, secrets, host, identity)
     inputs: SamsungInputs | None = None
 
-    async def request_token(current: str | None) -> str:
-        value = await pair_samsung_tv(host, client_name, token=current, guard=guard, pin=pin)
+    async def request_token(current: str | None, asked: Callable[[], None]) -> str:
+        value = await pair_samsung_tv(
+            host, client_name, token=current, guard=guard, pin=pin, asked=asked
+        )
         ids = samsung_identity_of(known.hint, known.mac)
         forget_samsung_inputs_refusal(secrets, settings.tv_name, ids)
         if inputs is not None:

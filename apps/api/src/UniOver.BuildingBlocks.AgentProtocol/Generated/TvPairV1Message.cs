@@ -26,7 +26,10 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// 'cancel' (true): o app fechou a folha; o agente larga o pareamento que esperava o código
     /// (a TV o tira da tela); responde ok mesmo sem nada pendente. 'cancel' e 'code' não vão
     /// juntos (a API recusa). O código vale poucos minutos, nunca aparece em registro, auditoria
-    /// nem mensagem de erro, e o agente nunca inicia o pareamento sozinho.
+    /// nem mensagem de erro, e o agente nunca inicia o pareamento sozinho. 'tvId' (opcional, só
+    /// para quem declara tv.target.v1) é o id opaco de tv.discovery.v1 da TV do pedido: se o
+    /// computador controla outra, responde tv_not_selected e nenhuma TV pergunta. Logo depois de
+    /// uma troca de TV responde agent_stopping, menos ao 'cancel'.
     /// </summary>
     public partial class TvPairV1Message
     {
@@ -64,6 +67,10 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("code")]
         public string? Code { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("tvId")]
+        public string? TvId { get; set; }
     }
 
     public partial class TvPairV1Message

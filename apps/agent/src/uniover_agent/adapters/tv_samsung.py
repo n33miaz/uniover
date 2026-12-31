@@ -41,11 +41,16 @@ from uniover_agent.adapters.tv_samsung_volume_follow import SamsungVolumeFollow
 from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
-from uniover_agent.core.tv.permission import SamsungAccess
-from uniover_agent.core.tv.prompt_lease import PromptGuard
+from uniover_agent.core.tv.pairing import PAIR_TIMEOUT, TV_UNREACHABLE_CODE
+from uniover_agent.core.tv.permission import (
+    PERMISSION_REFUSED,
+    TV_STANDBY_CODE,
+    SamsungAccess,
+)
+from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
 from uniover_agent.core.tv.samsung_text import TEXT_FIELD_CLOSED, TEXT_UNCONFIRMED
 from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import TvNotPaired, TvPermissionNeeded, TvUnreachable
+from uniover_agent.ports import TvNotPaired, TvPairingFailed, TvPermissionNeeded, TvUnreachable
 from uniover_agent.ports.diagnostics import Severity
 
 __all__ = [
@@ -116,8 +121,9 @@ class SamsungClient(Protocol):
 SamsungFactory = Callable[[str, str | None, str], SamsungClient]
 PowerFetcher = Callable[[str], Awaitable[bool | None]]
 IdentitySink = Callable[[TvIdentity], None]
-# Pede a permissão à TV (com o token guardado, se houver) e devolve o token que ela entregou.
-TokenRequester = Callable[[str | None], Awaitable[str]]
+# Pede a permissão à TV (com o token guardado, se houver) e devolve o token que ela entregou; chama
+# o segundo argumento quando a TV recebe o pedido.
+TokenRequester = Callable[[str | None, Callable[[], None]], Awaitable[str]]
 # Para onde vão os eventos da permissão (tipo, gravidade, texto sem endereço nem token).
 PermissionRecorder = Callable[[str, Severity, str], None]
 
@@ -320,12 +326,20 @@ class SamsungTvDriver(SamsungRestApps):
             except Exception:
                 _log.exception("falha no aviso de permissão da TV Samsung")
 
-    async def reachable(self) -> bool:
-        """A TV responde ao REST? Leitura passiva, que nunca dispara o aviso de permissão."""
-        return await fetch_samsung_info(self._host) is not None
+    async def unavailable(self) -> str | None:
+        """Why no question can appear on the TV now, as a code; `None` when one can.
 
-    async def request_permission(self) -> bool:
-        """Pede o aviso "Permitir" na TV e espera o aceite; `True` se a TV o concedeu.
+        A passive read, which never makes the TV ask. In standby the TV answers it all the same.
+        """
+        info = await fetch_samsung_info(self._host)
+        if info is None:
+            return TV_UNREACHABLE_CODE
+        return TV_STANDBY_CODE if power_mode_from_info(info) is not None else None
+
+    async def request_permission(self, asked: Callable[[], None] = lambda: None) -> None:
+        """Pede o aviso "Permitir" na TV e espera o aceite; `asked` roda quando ela o recebe.
+
+        Sem o aceite levanta `TvPairingFailed`, com o motivo, ou `PermissionScreenRequired`.
 
         É o único caminho que fala com a TV enquanto a permissão é necessária, e só roda quando a
         pessoa pede com o celular na tela de espera (a concessão): sem ela nada é aberto e a marca
@@ -333,25 +347,30 @@ class SamsungTvDriver(SamsungRestApps):
         cofre.
         """
         if self._request_token is None or self._guard is None or not self._guard.live:
-            return False
+            raise PermissionScreenRequired
         async with self._permission_lock:
             # Um pedido novo substitui a espera anterior: a TV não deve ver duas conexões.
             await self._drop_prompt()
             if self._accepted_is_fresh():
-                return True  # o aceite chegou pela espera anterior
+                return  # o aceite chegou pela espera anterior
             await self._drop_accepted()
             await self.disconnect()
             try:
-                token = await self._request_token(self._token)
-            except Exception:
-                return False
+                token = await self._request_token(self._token, asked)
+            except TvPairingFailed as exc:
+                # The TV answered that it does not know this PC: without the mark the session would
+                # open again by itself, and the TV would ask with nobody waiting.
+                if exc.reason == PERMISSION_REFUSED:
+                    self._mark("refused", None)
+                elif exc.reason == PAIR_TIMEOUT:
+                    self._mark("timeout", None)
+                raise
             if token != self._token:
                 self._token = token
                 if self._save_token is not None:
                     self._save_token(token)
             self._recover_permission("pedido da pessoa", None)
             self._reopen.clear()
-            return True
 
     def _follow_prompt(self, client: SamsungClient, resume: Callable[[float], None]) -> None:
         """O aviso está na TV por causa desta conexão: espera nela o aceite, sem abrir outra."""
@@ -389,7 +408,9 @@ class SamsungTvDriver(SamsungRestApps):
         if client is None or task is None:
             return
         await self._close_quietly(client)
-        await asyncio.gather(task, return_exceptions=True)
+        # Unlike `gather`, never passes on the cancellation of a request that took too long: the
+        # wait has to end by itself, or it would count as pending for good.
+        await asyncio.wait({task})
 
     def _accepted_is_fresh(self) -> bool:
         if self._accepted is None:
