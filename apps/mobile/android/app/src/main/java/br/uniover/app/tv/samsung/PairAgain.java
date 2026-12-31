@@ -62,9 +62,16 @@ final class PairAgain {
         this.date = date;
     }
 
-    /** {@code true} while the TV is left alone, after a refusal or during its long rest: it is not opened. */
+    /**
+     * {@code true} while the TV is left alone, after a refusal or during its long rest: it is not opened. When the date was
+     * set back to before the rest, nothing tells how much of it passed: it starts over, so it still ends.
+     */
     synchronized boolean has(String certificate) throws TvError {
         Entry entry = loaded().get(certificate);
+        if (entry != null && !entry.refused && entry.since > date.getAsLong()) {
+            list(certificate, false);
+            return true;
+        }
         return entry != null && lasts(entry);
     }
 
@@ -113,7 +120,7 @@ final class PairAgain {
     synchronized void accepted(String certificate) throws TvError {
         silences.remove(certificate);
         Entry entry = loaded().get(certificate);
-        if (entry != null && !lasts(entry)) {
+        if (entry != null && !entry.refused) {
             remove(certificate);
         }
     }
@@ -125,13 +132,9 @@ final class PairAgain {
         }
     }
 
-    /**
-     * A refusal does not end by time. For the others, a time ahead of the date is of before the date was set back: the
-     * rest counts as over.
-     */
+    /** A refusal does not end by time. */
     private boolean lasts(Entry entry) {
-        long passed = date.getAsLong() - entry.since;
-        return entry.refused || (entry.since != UNKNOWN && passed >= 0 && passed < options.unansweredRestMs);
+        return entry.refused || (entry.since >= 0 && date.getAsLong() - entry.since < options.unansweredRestMs);
     }
 
     private void list(String certificate, boolean refused) throws TvError {
@@ -140,7 +143,10 @@ final class PairAgain {
         save();
     }
 
-    /** One TV per line: the certificate, since when and 1 for a refusal. Older versions stored only the certificate. */
+    /**
+     * One TV per line: the certificate, since when and 1 for a refusal. Older versions stored only the certificate. A line
+     * with a malformed time is left out.
+     */
     private Map<String, Entry> loaded() throws TvError {
         if (entries == null) {
             try {
@@ -150,8 +156,12 @@ final class PairAgain {
                 for (String line : text.split("\n")) {
                     String[] parts = line.split(" ");
                     boolean timed = parts.length == 3;
-                    long since = timed ? Long.parseLong(parts[1]) : UNKNOWN;
-                    read.put(parts[0], new Entry(since, timed && "1".equals(parts[2])));
+                    try {
+                        long since = timed ? Long.parseLong(parts[1]) : UNKNOWN;
+                        read.put(parts[0], new Entry(since, timed && "1".equals(parts[2])));
+                    } catch (NumberFormatException e) {
+                        // The other lines still count.
+                    }
                 }
                 read.remove("");
                 entries = read;

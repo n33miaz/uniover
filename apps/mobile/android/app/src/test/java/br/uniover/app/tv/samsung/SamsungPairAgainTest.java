@@ -16,7 +16,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -143,6 +145,62 @@ public class SamsungPairAgainTest {
         }
         assertEquals(TvError.NOT_PAIRED, bench.result());
         assertOneTryAfter(bench.options.unansweredRestMs, FakeSamsungTv.Allow.GIVE_UP);
+    }
+
+    /** The TV is on, does not answer, and its long rest just ended. */
+    private void aLongRestEnded() {
+        bench.silence();
+        bench.options.silentOpenings = 1;
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        bench.tv.openings.clear();
+    }
+
+    /**
+     * Opens the TV, and once more while the first opening waits for the answer. {@code then} runs after the second one had
+     * a second to reach the TV. The result of both.
+     */
+    private List<String> openTwice(Runnable then) throws Exception {
+        var second = new CompletableFuture<String>();
+        var first = new AtomicBoolean(true);
+        bench.options.notice = id -> {
+            if (first.getAndSet(false)) {
+                Thread other = new Thread(() -> second.complete(bench.result()));
+                other.setDaemon(true);
+                other.start();
+                try {
+                    other.join(1_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                assertEquals("one question at a time", 1, bench.openings());
+                then.run();
+            }
+            return result -> {};
+        };
+        return List.of(bench.result(), second.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void twoOpeningsAfterARestAskTheTvOnce() throws Exception {
+        aLongRestEnded();
+        assertEquals(List.of(TvError.NOT_PAIRED, TvError.NOT_PAIRED), openTwice(() -> {}));
+        assertEquals("the second one got the result of the first", 1, bench.openings());
+    }
+
+    @Test
+    public void anOpeningThatWaitedFollowsAnAccept() throws Exception {
+        aLongRestEnded();
+        List<String> results = openTwice(() -> {
+            bench.accepts();
+            try {
+                bench.tv.accept();
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+        });
+        assertEquals(List.of("open", "open"), results);
+        assertEquals(2, bench.openings());
     }
 
     @Test

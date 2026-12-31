@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Samsung TVs with Tizen: a WebSocket for the remote control, after somebody allows this phone on the screen, and plain
@@ -48,6 +49,8 @@ public final class SamsungFamily implements TvFamily {
     private final PairAgain pairAgain;
     /** By address. Outlives a session: what was learned about where the volume is still holds. */
     private final Map<InetAddress, SamsungVolume> volumes = new ConcurrentHashMap<>();
+    /** By certificate: a TV is opened by one caller at a time, see {@link #accepted}. */
+    private final Map<String, ReentrantLock> turns = new ConcurrentHashMap<>();
     /** When the button that turns each TV off was pressed last, in {@link System#nanoTime}. */
     final Map<InetAddress, Long> powerPresses = new ConcurrentHashMap<>();
     /** The certificates of the TVs that did not answer about their inputs since the app started. */
@@ -239,11 +242,8 @@ public final class SamsungFamily implements TvFamily {
     public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         String token = tv.data().get(TOKEN);
-        if (certificate == null || token == null || pairAgain.has(certificate)) {
+        if (certificate == null || token == null) {
             throw new TvError(TvError.NOT_PAIRED);
-        }
-        if (pairAgain.rests(certificate)) {
-            throw new TvError(TvError.UNREACHABLE);
         }
         InetAddress address;
         try {
@@ -251,16 +251,42 @@ public final class SamsungFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
-        try {
-            waitAccept(channel, address, tv.id());
-        } catch (TvError e) {
-            channel.close();
-            throw e;
-        }
+        RemoteChannel channel = accepted(address, certificate, token, tv.id());
         String given = channel.token();
         PairedTv now = given == null || given.equals(token) ? tv : tv.with(TOKEN, given);
         return new SamsungLink(identified(now, address), address, channel, this, listener);
+    }
+
+    /**
+     * A connection that the TV accepted. Another opening of the same TV waits for the end of the one before it, and only
+     * then looks at the rest that it may have left: two at once would ask twice on the screen.
+     */
+    private RemoteChannel accepted(InetAddress address, String certificate, String token, String id) throws TvError {
+        ReentrantLock turn = turns.computeIfAbsent(certificate, any -> new ReentrantLock());
+        try {
+            turn.lockInterruptibly();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TvError(TvError.UNREACHABLE);
+        }
+        try {
+            if (pairAgain.has(certificate)) {
+                throw new TvError(TvError.NOT_PAIRED);
+            }
+            if (pairAgain.rests(certificate)) {
+                throw new TvError(TvError.UNREACHABLE);
+            }
+            RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
+            try {
+                waitAccept(channel, address, id);
+            } catch (TvError e) {
+                channel.close();
+                throw e;
+            }
+            return channel;
+        } finally {
+            turn.unlock();
+        }
     }
 
     /** A TV paired before the app kept its id tells it here, once. */
