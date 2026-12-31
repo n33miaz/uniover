@@ -310,10 +310,11 @@ function Invoke-PrelogonChange([scriptblock]$Change) {
 
 function Install-Prelogon {
     $python = Get-SharedPython
-    Invoke-Checked 'importa o servico' $python @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
-    if ($Handoff) { Read-Handoff }
     Invoke-PrelogonChange {
+        # Fechado antes de o codigo rodar e de esperar pela credencial.
         Disable-Prelogon
+        Invoke-Checked 'importa o servico' $python @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
+        if ($Handoff) { Read-Handoff }
         Initialize-DataFolders
         Remove-DataFile (Join-Path $DataRoot $SettingsNew)
         $ranges = @(if ($Handoff) { Write-NewSettings $python })

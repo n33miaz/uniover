@@ -479,12 +479,19 @@ def test_a_reinstall_does_not_use_a_credential_left_half_way(on: Pc) -> None:
     assert [path.name for path in on.data.iterdir()] == ["logs"]
 
 
-@pytest.mark.parametrize("fail", ["python importa", "rule read"])
-def test_an_install_that_fails_before_any_change_changes_nothing(on: Pc, fail: str) -> None:
+def test_an_install_that_cannot_read_the_state_changes_nothing(on: Pc) -> None:
     before = on.snapshot
-    assert on.run("install", SECOND, fail=fail).startswith("failed: failed on purpose")
+    assert on.run("install", SECOND, fail="rule read").startswith("failed: failed on purpose")
     assert on.snapshot == before
     assert not {"stop", "rule disable"} & set(on.calls)
+
+
+def test_a_reinstall_is_closed_before_the_code_runs(on: Pc) -> None:
+    before = on.snapshot
+    assert on.run("install", SECOND, fail="python importa").startswith("failed: failed on purpose")
+    first = next(i for i, call in enumerate(on.calls) if call.startswith("python"))
+    assert {"stop", "rule disable"} <= set(on.calls[:first])
+    assert on.snapshot == before
 
 
 @pytest.mark.parametrize("fail", ["cim Create", "sc sidtype", "rule new"])
