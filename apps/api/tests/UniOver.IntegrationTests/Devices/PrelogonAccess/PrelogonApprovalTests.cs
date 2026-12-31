@@ -93,6 +93,15 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         return (id, offer, code);
     }
 
+    /// <summary>What the PC reports when the phone of a connection leaves.</summary>
+    private static async Task PhoneLeavesAsync(TransportApp app, FakePrelogonService service)
+    {
+        await service.SendStateAsync("connected");
+        await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "the phone is connected");
+        await service.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the phone left");
+    }
+
     private static async Task<string> TypeAsync(HttpResponseMessage response) =>
         (await DevicesApp.JsonAsync(response)).GetProperty("type").GetString()!.Split('/')[^1];
 
@@ -246,6 +255,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
         (await AuditAsync(app)).Should().HaveCount(6).And.AllBe("pc_prelogon_refused_owner");
         await UnlockApprovalTests.SetOwnerAsync(app, owner);
+        await PhoneLeavesAsync(app, service);
         await NothingWasSentAsync(app, service);
     }
 
@@ -410,6 +420,53 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         {
             await replacement.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task ASecondConnection_IsBusyWhileOneWaits_AndTheFirstIsStillApproved()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+        var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+
+        using (var second = await Within(OpenAsync(app)))
+        {
+            second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await TypeAsync(second)).Should().Be("prelogon-busy");
+        }
+
+        await ConfirmAsync(app, await PasskeyAsync(app), sessionId);
+        await ApprovedAsync(app, service, sessionId);
+        (await AuditAsync(app)).Should().BeEquivalentTo("pc_prelogon_refused_busy", "pc_prelogon_approved");
+    }
+
+    [Fact]
+    public async Task ReadyAgain_EndsTheConnectionThatWasAnswered_AndNotTheOneBeingPrepared()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+
+        // The periodic report may cross with the offer.
+        var http = OpenAsync(app);
+        var offer = await service.ReceiveAsync("prelogon.offer.v1");
+        await service.SendStateAsync("ready");
+        await service.AnswerAsync(offer, AnswerSdp, NewCode(), IdOf(seed));
+        using (var opened = await Within(http))
+        {
+            opened.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await PhoneLeavesAsync(app, service);
+
+        using (var late = await Within(ApproveAsync(app, Guid.Parse(FakePrelogonService.SessionOf(offer)))))
+        {
+            late.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await TypeAsync(late)).Should().Be("prelogon-session-gone");
+        }
+
+        await SetUpAsync(app, service, seed);
     }
 
     [Theory]
