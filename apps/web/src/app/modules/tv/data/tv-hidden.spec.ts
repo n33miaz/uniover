@@ -30,6 +30,38 @@ describe('hiddenInfo', () => {
     const tv = makeTv('sala', { appOnly: true, agentSlug: null, online: false });
 
     expect(hiddenInfo(tv, true).title).toBe('Falta conectar este celular');
-    expect(hiddenInfo({ ...tv, link: 'tv_unresponsive' }, true).title).toBe('Desligada');
+    expect(hiddenInfo({ ...tv, link: 'tv_unresponsive' }, true).title).toBe('Sem resposta');
+  });
+
+  const phoneTv = makeTv('sala', { appOnly: true, agentSlug: null, online: false });
+  const silent = { ...phoneTv, link: 'tv_unresponsive' as const };
+  const nothingRead = { needsPairing: false, needsPermission: false, power: 'unknown' as const };
+
+  it('does not call a silent TV off', () => {
+    const info = hiddenInfo(silent, true, nothingRead);
+
+    expect(info.title).toBe('Sem resposta');
+    expect(info.fix).toBe('Ligue a TV e use o mesmo Wi-Fi.');
+  });
+
+  it('says off when the phone read the TV as off', () => {
+    expect(hiddenInfo(silent, true, { ...nothingRead, power: 'off' }).title).toBe('Desligada');
+  });
+
+  it.each(['tv_off', 'tv_standby'] as const)('says off when the link reads %s', (link) => {
+    expect(hiddenInfo({ ...phoneTv, link }, true).title).toBe('Desligada');
+  });
+
+  it('names the missing permission of the phone', () => {
+    const info = hiddenInfo(silent, true, { ...nothingRead, needsPermission: true });
+
+    expect(info.title).toBe('Falta a permissão de rede');
+    expect(info.fix).toBe('Permita que o app acesse a rede local nas configurações do Android.');
+  });
+
+  it('names the missing pairing of a TV that no longer accepts this phone', () => {
+    const info = hiddenInfo(silent, true, { ...nothingRead, needsPairing: true });
+
+    expect(info.title).toBe('Falta conectar este celular');
   });
 });

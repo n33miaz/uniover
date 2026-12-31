@@ -260,7 +260,7 @@ describe('TvPage: who controls the TV', () => {
       routes['GET /tvs'] = { items: [CASA, { ...QUARTO, link: 'ready', online: true }] };
       await open();
       await tap('button.title.switcher');
-      expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('Desligada');
+      expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('Sem resposta');
       expect(find('app-tv-switcher')?.textContent).not.toMatch(ANY_PC);
     });
   });

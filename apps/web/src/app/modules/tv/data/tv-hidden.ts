@@ -1,3 +1,4 @@
+import type { UniOverTvStatus } from '../../../core/native/native-plugins';
 import { TvSummary } from './tv-types';
 
 /**
@@ -50,26 +51,42 @@ export function pickerState(tv: TvSummary): string {
   }
 }
 
-/** A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it. */
-function withoutPcInfo(tv: TvSummary, pairs: boolean): TvHiddenInfo {
-  if (!tv.link && pairs) {
+/** What the phone that paired a TV without a PC knows of it. */
+type PhoneReading = Pick<UniOverTvStatus, 'needsPairing' | 'needsPermission' | 'power'>;
+
+/**
+ * A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it.
+ * A failed contact says nothing of the power: "off" needs a reading, of the link or of the phone.
+ */
+function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvHiddenInfo {
+  const reason = 'tv-unreachable';
+  if (pairs && (!tv.link || phone?.needsPairing)) {
     return {
-      reason: 'tv-unreachable',
+      reason,
       title: $localize`:@@tv.switcher.hidden.pair:Falta conectar este celular`,
       fix: $localize`:@@tv.switcher.hidden.pair-fix:Escolha esta TV para conectar.`,
     };
   }
-  return tv.link
-    ? {
-        reason: 'tv-unreachable',
-        title: offText(),
-        fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Ligue a TV e use o mesmo Wi-Fi.`,
-      }
-    : {
-        reason: 'tv-unreachable',
-        title: $localize`:@@tv.switcher.hidden.app-only:Só pelo app Android`,
-        fix: $localize`:@@tv.switcher.hidden.app-only-fix:Abra no app, no mesmo Wi-Fi da TV.`,
-      };
+  if (!tv.link) {
+    return {
+      reason,
+      title: $localize`:@@tv.switcher.hidden.app-only:Só pelo app Android`,
+      fix: $localize`:@@tv.switcher.hidden.app-only-fix:Abra no app, no mesmo Wi-Fi da TV.`,
+    };
+  }
+  if (phone?.needsPermission) {
+    return {
+      reason,
+      title: $localize`:@@tv.switcher.hidden.phone-permission:Falta a permissão de rede`,
+      fix: $localize`:@@tv.switcher.hidden.phone-permission-fix:Permita que o app acesse a rede local nas configurações do Android.`,
+    };
+  }
+  const off = tv.link === 'tv_off' || tv.link === 'tv_standby' || phone?.power === 'off';
+  return {
+    reason,
+    title: off ? offText() : $localize`:@@tv.switcher.hidden.phone-silent:Sem resposta`,
+    fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Ligue a TV e use o mesmo Wi-Fi.`,
+  };
 }
 
 /**
@@ -78,8 +95,12 @@ function withoutPcInfo(tv: TvSummary, pairs: boolean): TvHiddenInfo {
  * levam a "PC desligado" por causa de `online` falso (a lista pode estar um passo atrás do estado). `unknown` e a falta de
  * `link` não confirmam nada: aí `online` decide.
  */
-export function hiddenInfo(tv: TvSummary, pairs = false): TvHiddenInfo {
-  if (tv.appOnly) return withoutPcInfo(tv, pairs);
+export function hiddenInfo(
+  tv: TvSummary,
+  pairs = false,
+  phone?: PhoneReading,
+): TvHiddenInfo {
+  if (tv.appOnly) return withoutPcInfo(tv, pairs, phone);
   if (tv.link === 'pc_offline') {
     return {
       reason: 'pc-off',

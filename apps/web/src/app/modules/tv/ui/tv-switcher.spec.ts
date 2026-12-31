@@ -78,7 +78,7 @@ describe('TvSwitcher', () => {
     store.tvs.set([CASA, makeTv('sala', { ...lost, link: 'tv_unresponsive' })]);
     store.selectTv('sala');
     fixture.detectChanges();
-    expect(root.querySelector('[aria-current]')?.textContent).toContain('Desligada');
+    expect(root.querySelector('[aria-current]')?.textContent).toContain('Sem resposta');
     expect(root.querySelector('[aria-current]')?.textContent).not.toContain('PC');
   });
 
