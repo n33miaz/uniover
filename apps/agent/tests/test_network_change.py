@@ -3,6 +3,7 @@ import logging
 import sys
 import threading
 from collections.abc import Callable
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -289,3 +290,20 @@ def test_handle_value_normalizes_every_shape_ctypes_can_return(
     value: object, expected: int | None
 ) -> None:
     assert network_change._handle_value(value) == expected
+
+
+def test_a_failed_wait_cancels_the_pending_notification(monkeypatch: pytest.MonkeyPatch) -> None:
+    kernel32, iphlpapi = MagicMock(), MagicMock()
+    libraries = {"kernel32": kernel32, "iphlpapi": iphlpapi}
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: libraries[name], raising=False)
+    iphlpapi.NotifyAddrChange.return_value = 997  # ERROR_IO_PENDING
+    kernel32.WaitForMultipleObjects.return_value = 0xFFFFFFFF  # WAIT_FAILED
+
+    outcome = network_change.CtypesWindowsApi().wait_for_change(11, 22)
+
+    assert outcome == FAILED
+    iphlpapi.CancelIPChangeNotify.assert_called_once()
+    pending = iphlpapi.NotifyAddrChange.call_args.args[1]._obj
+    assert iphlpapi.CancelIPChangeNotify.call_args.args[0]._obj is pending
+    assert pending.hEvent == 11
+    assert list(kernel32.WaitForMultipleObjects.call_args.args[1]) == [11, 22]
