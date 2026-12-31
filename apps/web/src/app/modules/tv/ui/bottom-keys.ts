@@ -103,7 +103,7 @@ const VOLUME_DASH = '–';
  * Por baixo do controle: as pílulas de volume e de canal e os botões redondos. Onde ficam as pílulas (uma de cada lado dos
  * botões ou numa fileira acima deles), se o canal e as teclas de mídia aparecem e o tamanho dos botões vêm de Personalizar
  * (`TvPrefs`; o tamanho chega pela variável `--key-scale` do controle). O Teclado não é tela: este bloco só avisa
- * (`openKeyboard`, com o botão tocado) para a página abrir a barra dele.
+ * (`openKeyboard`, com o botão tocado) para a página abrir a barra dele, ou fechar a que está aberta.
  */
 @Component({
   selector: 'app-tv-bottom-keys',

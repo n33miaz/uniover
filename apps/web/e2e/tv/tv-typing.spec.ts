@@ -199,6 +199,53 @@ for (const size of [
   });
 }
 
+for (const way of ['toque', 'Enter', 'Space']) {
+  test(`a tecla Teclado fecha a barra aberta e a abre de novo (${way})`, async ({ page }) => {
+    await openTv(page);
+    const teclado = key(page, 'Teclado');
+    const tap = () => (way === 'toque' ? teclado.click() : teclado.press(way));
+
+    await tap();
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('bat');
+    await tap();
+    await expect(teclado).toHaveAttribute('aria-expanded', 'false');
+    await expect(teclado).toBeFocused();
+    await expect(bar(page)).toHaveCount(0);
+    await expect.poll(() => texts().at(-1)).toBe('bat');
+    if (way === 'toque') {
+      expect(await teclado.evaluate((el) => el.matches(':focus-visible'))).toBe(false);
+    }
+
+    await tap();
+    await expect(teclado).toHaveAttribute('aria-expanded', 'true');
+    await expect(field(page)).toBeFocused();
+  });
+}
+
+test('toques seguidos na tecla Teclado, com a barra ainda saindo, deixam uma barra só', async ({
+  page,
+}) => {
+  await openTv(page);
+  await key(page, 'Teclado').click();
+  await expect(field(page)).toBeFocused();
+  // Fechar e abrir na mesma tarefa: a barra anterior ainda está na animação de saída.
+  await key(page, 'Teclado').evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(page.locator('app-tv-keyboard')).toHaveCount(1);
+  await expect(field(page)).toBeFocused();
+  await expect(key(page, 'Teclado')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('aberta pelo endereço, o primeiro toque na tecla Teclado fecha a barra', async ({ page }) => {
+  await openTv(page, '/tv/teclado');
+  await expect(bar(page)).toBeVisible();
+  await key(page, 'Teclado').click();
+  await expect(bar(page)).toHaveCount(0);
+});
+
 test('com menos movimento a barra entra e sai sem animação', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openTv(page);
