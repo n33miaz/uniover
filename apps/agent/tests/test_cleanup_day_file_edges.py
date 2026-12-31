@@ -1,8 +1,10 @@
 """O dia da limpeza no disco, lido pelo agendador: virada do dia, marca inválida e ausência."""
 
 import json
+import os
 from datetime import date, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -113,6 +115,29 @@ async def test_a_restart_after_midnight_evaluates_again_and_moves_the_mark(
 
     assert len(adb.memory_mb) == 1, "a marca de ontem não vale para hoje: a TV foi avaliada"
     assert store.load() == DAY_TWO
+
+
+def test_a_leftover_temporary_file_keeps_the_old_mark_until_the_next_save(
+    tmp_path: Path,
+) -> None:
+    store = CleanupDayFile(tmp_path)
+    store.save(DAY_ONE)
+    locked = PermissionError("arquivo preso")
+
+    with (
+        patch.object(os, "replace", side_effect=locked),
+        patch.object(Path, "unlink", side_effect=locked) as unlink,
+    ):
+        store.save(DAY_TWO)  # nem a troca nem a remoção do temporário funcionam, e nada levanta
+
+    unlink.assert_called_once_with(missing_ok=True)
+    assert store.load() == DAY_ONE
+    assert len(list(tmp_path.iterdir())) == 2, "o temporário ficou para trás"
+
+    store.save(DAY_TWO)
+
+    assert store.load() == DAY_TWO
+    assert [path.name for path in tmp_path.iterdir()] == [CLEANUP_DAY_FILE]
 
 
 async def test_the_same_process_crossing_midnight_evaluates_again(tmp_path: Path) -> None:
