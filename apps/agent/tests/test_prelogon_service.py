@@ -7,11 +7,13 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,19 +25,31 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.test_prelogon_rules import FakeGuard
 from uniover_agent import main as main_module
 from uniover_agent.adapters import prelogon_channel as channel
+from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.composition import prelogon as composition
 from uniover_agent.composition import system
 from uniover_agent.core.envelope_gate import EnvelopeGate
-from uniover_agent.core.pc.prelogon import SessionReading, SessionState, SignInScreen, StartLog
+from uniover_agent.core.pc.prelogon import (
+    PRELOGON_SID,
+    SessionReading,
+    SessionState,
+    SignInScreen,
+    StartLog,
+)
 from uniover_agent.core.pc.secure_desktop import (
+    INTEGRITY_HIGH,
+    LOCAL_SERVICE_SID,
+    MAX_EVENTS,
     AuditCounters,
     BrokerSession,
     CaptureRequest,
     InputEvent,
+    PeerFacts,
     RateLimiter,
     encode_message,
     read_message,
+    service_refusal,
 )
 from uniover_agent.core.pc.unlock_gate import (
     PRELOGON_DOMAIN,
@@ -50,6 +64,7 @@ from uniover_agent.core.pc.unlock_gate import (
 from uniover_agent.core.prelogon_service import (
     ApiLink,
     ApiRefused,
+    HelperGone,
     PhoneSession,
     PrelogonEnvelopes,
     PrelogonService,
@@ -447,6 +462,72 @@ async def test_a_revocation_or_a_lost_channel_closes_the_connection(
     assert lab.windows.typed == []
 
 
+async def test_the_network_side_confirms_with_the_helper_before_each_output() -> None:
+    windows = Windows()
+    link = channel.PipeLink(windows.open)
+    session = PhoneSession("id", TOKEN, 60, 300, time.monotonic)
+    session.attach(link)
+    assert link.authorized() is False  # nothing proved yet
+    assert not await session.confirm()
+    assert not session.ended.is_set()
+    code = link.challenge()
+    assert code is not None
+    assert session.authenticate(TOKEN)
+    nonce = bytes.fromhex(code)
+    signature = KEY.sign(proof_message(AGENT, 1, nonce, 60, domain=PRELOGON_DOMAIN))
+    assert await session.present(encode_proof(nonce, 60, signature).hex())
+    assert await session.confirm()
+    windows.gate.revoke()
+    assert not await session.confirm()
+    assert session.end_reason == "helper"
+
+
+async def test_a_passing_refusal_is_asked_again_and_a_sign_in_ends_the_session() -> None:
+    answers: list[bool | None] = [None, None, True]
+
+    class Link:
+        session, key_ids = 1, ("0" * 16,)
+
+        def present(self, _proof: str) -> bool:
+            return True
+
+        def authorized(self) -> bool | None:
+            if not answers:
+                raise HelperGone(signed_in=True)
+            return answers.pop(0)
+
+    session = PhoneSession("id", TOKEN, 60, 300, time.monotonic)
+    session.attach(Link())  # type: ignore[arg-type]
+    assert session.authenticate(TOKEN)
+    assert await session.present(encode_proof(bytes(32), 30, bytes(64)).hex())
+    assert await session.confirm()
+    assert answers == []
+    assert not await session.confirm()
+    assert session.end_reason == "signed_in"
+
+
+async def test_the_batches_left_are_not_typed_after_the_session_ends() -> None:
+    sizes: list[int] = []
+
+    class Link:
+        session, key_ids = 1, ("0" * 16,)
+
+        def present(self, _proof: str) -> bool:
+            return True
+
+        def send(self, events: Sequence[InputEvent]) -> str:
+            sizes.append(len(events))
+            session.end("api_lost")
+            return "ok"
+
+    session = PhoneSession("id", TOKEN, 60, 300, time.monotonic)
+    session.attach(Link())  # type: ignore[arg-type]
+    assert session.authenticate(TOKEN)
+    assert await session.present(encode_proof(bytes(32), 30, bytes(64)).hex())
+    assert await session.send([InputEvent("keyboard", vk=0x41)] * (3 * MAX_EVENTS)) == "refused"
+    assert sizes == [MAX_EVENTS]
+
+
 async def test_the_connection_lasts_at_most_the_signed_window() -> None:
     now = [100.0]
 
@@ -736,11 +817,75 @@ def test_the_command_starts_the_component_before_anything_of_the_user(
     assert calls == [(True, tmp_path)]
 
 
+OWN = PeerFacts(7, 0, LOCAL_SERVICE_SID, INTEGRITY_HIGH, service=True)
+
+
+def _own_identity(monkeypatch: pytest.MonkeyPatch, facts: PeerFacts | OSError) -> list[str]:
+    asked: list[str] = []
+
+    def own_facts(sid: str) -> PeerFacts:
+        asked.append(sid)
+        if isinstance(facts, OSError):
+            raise facts
+        return facts
+
+    monkeypatch.setattr(win, "own_facts", own_facts, raising=False)
+    return asked
+
+
+@pytest.mark.parametrize("console", [False, True])
+@pytest.mark.parametrize(
+    "facts",
+    [
+        replace(OWN, user_sid="S-1-5-18"),  # LocalSystem, the default account of a service
+        replace(OWN, user_sid=None),
+        replace(OWN, session=1),
+        replace(OWN, service=False),  # another service of the same account
+        OSError(5, "unreadable"),
+    ],
+)
+def test_with_another_identity_neither_the_credential_nor_the_network_is_touched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, facts: PeerFacts | OSError, *, console: bool
+) -> None:
+    from uniover_agent.adapters import windows_service  # noqa: PLC0415
+
+    touched: list[str] = []
+
+    class Links:
+        def __call__(self, _settings: PrelogonSettings) -> ApiLink:
+            touched.append("network")
+            raise RuntimeError("no network in this test")
+
+    def load(_folder: Path) -> PrelogonSettings:
+        touched.append("credential")
+        return SETTINGS
+
+    asked = _own_identity(monkeypatch, facts)
+    monkeypatch.setattr(composition, "load_settings", load)
+    monkeypatch.setattr(composition, "_Links", Links)
+    monkeypatch.setattr(windows_service, "run_as_service", lambda _, body: body(threading.Event()))
+    monkeypatch.setattr(system, "configure_logging", lambda *_: None)
+    code = composition.run_service(console=console, data_dir=tmp_path)
+    assert (touched, code) == ([], system.EXIT_FAILURE)
+    assert asked == [PRELOGON_SID]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 only")
+def test_the_identity_of_this_process_is_read_and_refused() -> None:
+    facts = win.own_facts(PRELOGON_SID)
+    assert (facts.pid, facts.session) == (os.getpid(), win.own_session())
+    assert facts.user_sid is not None and facts.user_sid.startswith("S-1-5-")
+    assert facts.integrity is not None
+    assert not facts.service
+    assert service_refusal(facts) is not None
+
+
 def test_the_service_runs_stops_and_logs_its_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     from uniover_agent.adapters import windows_service  # noqa: PLC0415
 
+    _own_identity(monkeypatch, OWN)
     names: list[str] = []
 
     def run(name: str, body: Callable[[threading.Event], int]) -> int:
