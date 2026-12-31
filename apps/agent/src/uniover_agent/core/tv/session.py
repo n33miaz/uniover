@@ -66,7 +66,6 @@ from uniover_agent.core.tv.session_defaults import (
     POWER_REPEAT_SECONDS,
     SLEEP_SCREEN_UNBOUNDED_SECONDS,
     VOLUME_KEYS,
-    VOLUME_SETTLE_SECONDS,
 )
 from uniover_agent.core.tv.session_types import (
     TV_NOT_PAIRED,
@@ -79,6 +78,7 @@ from uniover_agent.core.tv.session_types import (
     TvSessionError,
     _SleepScreen,
 )
+from uniover_agent.core.tv.session_volume import VolumeReadback
 from uniover_agent.core.tv.session_wake import NetworkWake
 from uniover_agent.ports import (
     Clock,
@@ -152,7 +152,6 @@ class TvSessionManager:
         self._poll_seconds = poll_seconds
         self._liveness = liveness
         self._wake_on_lan = wake_on_lan
-        self._volume_reader = volume_reader
         # Consulta de energia na hora, para o driver que só informa o estado ao abrir a sessão (a
         # Samsung). Sem ela vale o aviso que a TV empurra na conexão atual (a Android).
         self._power_reader = power_reader
@@ -180,8 +179,9 @@ class TvSessionManager:
         self._connection_generation = 0
         self._power_generation: int | None = None
         self._power_sequence = 0
-        self._volume_dirty = False
-        self._volume_task: asyncio.Task[None] | None = None
+        self._volume_readback = VolumeReadback(
+            clock, volume_reader, is_hot=self._is_hot, on_level=self._on_volume, spawn=self._spawn
+        )
         self._channels = SessionChannels(
             remote, disconnect_timeout_seconds=disconnect_timeout_seconds
         )
@@ -402,7 +402,7 @@ class TvSessionManager:
 
     def set_volume_reader(self, reader: Callable[[], Awaitable[int | None]] | None) -> None:
         """Liga a leitura de volume depois da criação (a Android a lê pelo ADB em segundo plano)."""
-        self._volume_reader = reader
+        self._volume_readback.set_reader(reader)
 
     def touch(self, *, use: bool = True) -> None:
         """Renova o relógio de hibernação; com `use`, anota também que a TV foi usada de verdade."""
@@ -476,7 +476,7 @@ class TvSessionManager:
             retry_uncertain=retry_uncertain,
         )
         if key in VOLUME_KEYS and direction in {"SHORT", "END_LONG"}:
-            self._schedule_volume_read()
+            self._volume_readback.schedule()
         if key not in SLEEP_PASS_THROUGH_KEYS:
             self.sleep_screen_closed()
         return True
@@ -1217,7 +1217,7 @@ class TvSessionManager:
             except Exception:
                 _log.exception("falha no aviso de sessão da TV")
         # Uma leitura ao abrir a sessão: o contador já aparece antes de qualquer tecla de volume.
-        self._schedule_volume_read()
+        self._volume_readback.schedule()
 
     async def _attempt(self) -> None:
         """Uma tentativa: o teste de vida primeiro e o WebSocket só se alguém atende."""
@@ -1388,31 +1388,6 @@ class TvSessionManager:
             self._presence.note("unresponsive", "o controle da TV não respondeu")
         else:
             self._presence.note("unreachable", "a TV não atende na rede")
-
-    # --- volume: lido ao abrir a sessão e depois de uma tecla de volume -----------------------
-
-    def _schedule_volume_read(self) -> None:
-        if self._volume_reader is None:
-            return
-        self._volume_dirty = True
-        if self._volume_task is None or self._volume_task.done():
-            self._volume_task = self._spawn(self._read_volume())
-
-    async def _read_volume(self) -> None:
-        """Uma leitura por rajada de teclas, depois de o volume assentar na TV."""
-        assert self._volume_reader is not None  # noqa: S101 - garantido por `_schedule_volume_read`
-        while self._volume_dirty:
-            self._volume_dirty = False
-            await self._clock.sleep(VOLUME_SETTLE_SECONDS)
-            if not self._is_hot():
-                return
-            try:
-                level = await self._volume_reader()
-            except Exception as exc:
-                _log.debug("volume da TV não lido (%s)", type(exc).__name__)
-                return
-            if level is not None:
-                self._on_volume(level)
 
     # --- estado empurrado pela TV -------------------------------------------------------------
 
