@@ -4,6 +4,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
@@ -12,6 +13,7 @@ using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Features.UnlockApproval;
+using UniOver.Modules.Identity.Persistence;
 using static UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApp;
 
 namespace UniOver.IntegrationTests.Devices.PrelogonAccess;
@@ -410,6 +412,38 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [InlineData("step_up_confirmations", new[] { "pc_prelogon_failed" })]
+    [InlineData("pc_prelogon_approved", new[] { "pc_prelogon_approved", "pc_prelogon_failed" })]
+    public async Task AConnectionThatEndsDuringItsApproval_GetsNoProof(string heldCommand, string[] lines)
+    {
+        var seed = NewSeed();
+        var held = new HeldCommand(heldCommand);
+        await using var app = await StartAsync(postgres, seed, options: new DevicesAppOptions
+        {
+            CommandInterceptor = held,
+            ConfigureServices = services => services.ConfigureDbContext<IdentityDbContext>(builder => builder.AddInterceptors(held)),
+        });
+        await using var service = await ReadyAsync(app);
+        var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, await PasskeyAsync(app), sessionId);
+
+        held.Arm();
+        var http = ApproveAsync(app, sessionId);
+        await held.Reached.WaitAsync(FakeAgent.Patience, Ct);
+        await service.SendStateAsync("closed", "signed_in");
+        await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "somebody signed in");
+        held.Release();
+        using var response = await Within(http);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await TypeAsync(response)).Should().Be("prelogon-session-gone");
+        (await AuditAsync(app)).Should().BeEquivalentTo(lines);
+        await service.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "ready again");
+        await NothingWasSentAsync(app, service);
+    }
+
     [Fact]
     public async Task WithoutTheAuditLine_TheProofDoesNotLeave()
     {
@@ -424,6 +458,46 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         await NothingWasSentAsync(app, service);
+    }
+
+    /// <summary>Holds the first command, after <see cref="Arm"/>, that deletes from the table or writes the value.</summary>
+    private sealed class HeldCommand(string target) : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _armed;
+
+        public Task Reached => _reached.Task;
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public void Release() => _release.TrySetResult();
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            await HoldAsync(command, cancellationToken);
+            return result;
+        }
+
+        public override async ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            await HoldAsync(command, cancellationToken);
+            return result;
+        }
+
+        private async Task HoldAsync(DbCommand command, CancellationToken cancellationToken)
+        {
+            var found = (command.CommandText.StartsWith("DELETE", StringComparison.Ordinal)
+                    && command.CommandText.Contains(target, StringComparison.Ordinal))
+                || command.Parameters.Cast<DbParameter>().Any(p => p.Value as string == target);
+            if (found && Interlocked.Exchange(ref _armed, 0) == 1)
+            {
+                _reached.TrySetResult();
+                await _release.Task.WaitAsync(FakeAgent.Patience, cancellationToken);
+            }
+        }
     }
 
     /// <summary>The database fails only on the line of the approval.</summary>

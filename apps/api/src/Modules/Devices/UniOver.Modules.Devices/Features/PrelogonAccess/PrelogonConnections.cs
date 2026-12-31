@@ -183,6 +183,15 @@ internal sealed class PrelogonConnections(TimeProvider time)
         }
     }
 
+    /// <summary>Whether the connection the caller claimed is still the one of the PC: it did not end nor expire in the meantime.</summary>
+    public bool IsLive(PrelogonSetup setup)
+    {
+        lock (_gate)
+        {
+            return ReferenceEquals(Of(setup.Session)?.Setup, setup) && setup.ExpiresAt > time.GetUtcNow();
+        }
+    }
+
     /// <summary>The caller finished: with <paramref name="keep"/> the connection waits for an approval, without it it ends.</summary>
     public void Release(PrelogonSetup setup, bool keep)
     {
