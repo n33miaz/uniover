@@ -35,6 +35,7 @@ from uniover_agent.adapters.tv_samsung_reopen import (
     PermissionReason,
     SamsungReopen,
 )
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_samsung_volume_follow import SamsungVolumeFollow
 from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
@@ -200,6 +201,7 @@ class SamsungTvDriver(SamsungRestApps):
         # A conexão que a TV aceitou nessa espera, e quando: a próxima abertura a usa.
         self._accepted: tuple[SamsungClient, float] | None = None
         self._monotonic = monotonic
+        self._steps = OpenSteps(monotonic)
         # Sem guarda nenhum pedido chega à TV: só a concessão do celular abre o aviso.
         self._guard = guard
         self._host = host
@@ -239,6 +241,11 @@ class SamsungTvDriver(SamsungRestApps):
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def open_steps(self) -> tuple[tuple[str, float], ...]:
+        """Os passos da última abertura e os segundos de cada um; vazio se ela não deu certo."""
+        return self._steps.taken if self._connected else ()
 
     @property
     def permission_needed(self) -> bool:
@@ -419,11 +426,13 @@ class SamsungTvDriver(SamsungRestApps):
             # A TV ainda não respondeu à abertura anterior: a espera segue nela, sem abrir outra.
             self._not_asked("pending")
             raise TvPermissionNeeded("a TV Samsung ainda não respondeu ao pedido do UniOver")
+        self._steps = OpenSteps(self._monotonic)
         client = await self._accepted_client()
         if client is None:
             client = self._factory(self._host, self._token, self._name)
             if isinstance(client, _SamsungTvWs):
                 client.pin = self._pin
+                client.steps = self._steps
             try:
                 # Além do tempo do soquete para conectar e para o aceite: o aviso pendente precisa
                 # chegar como tal (e não como um tempo esgotado daqui).
@@ -454,7 +463,8 @@ class SamsungTvDriver(SamsungRestApps):
         if client.token and client.token != self._token:
             self._token = client.token
             if self._save_token is not None:
-                self._save_token(client.token)
+                with self._steps.measure("token"):
+                    self._save_token(client.token)
         self._proven_token = self._token
         # A TV pode ter mudado de endereço de serviço desde a conexão anterior: descobre de novo.
         if self._slept:
@@ -527,8 +537,10 @@ class SamsungTvDriver(SamsungRestApps):
         """Uma só leitura do REST por abertura: energia agora e quem a TV diz ser (para gravar o
         `duid` e o MAC, que reencontram a TV se o IP mudar)."""
         if self._fetch_power is not None:
-            return await self._fetch_power(self._host)
-        info = await fetch_samsung_info(self._host)
+            with self._steps.measure("energia"):
+                return await self._fetch_power(self._host)
+        with self._steps.measure("energia"):
+            info = await fetch_samsung_info(self._host)
         identity = samsung_identity(info)
         if info and identity is not None:
             model = info["device"].get("modelName") or info["device"].get("model")
@@ -536,7 +548,8 @@ class SamsungTvDriver(SamsungRestApps):
                 self.hardware = ("Samsung", model)
         if identity is not None and self._on_identity is not None:
             try:
-                self._on_identity(identity)
+                with self._steps.measure("identidade"):
+                    self._on_identity(identity)
             except Exception:
                 _log.exception("falha ao guardar a identidade da TV")
         self._power_mode = power_mode_from_info(info)

@@ -29,6 +29,7 @@ from uniover_agent.adapters import tv_samsung, tv_samsung_channel
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin, open_samsung_tls, same_certificate
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import (
     keep_samsung_token_names,
@@ -160,9 +161,11 @@ class Network:
         self.other = LocalTv(folder, "other")
         self.at = {ADDRESS: self.tv, OTHER_ADDRESS: self.other}
 
-    def open(self, host: str, port: int, timeout: float | None) -> tuple[ssl.SSLSocket, str]:
+    def open(
+        self, host: str, port: int, timeout: float | None, steps: OpenSteps | None = None
+    ) -> tuple[ssl.SSLSocket, str]:
         assert port == 8002
-        return open_samsung_tls("127.0.0.1", self.at[host].port, timeout)
+        return open_samsung_tls("127.0.0.1", self.at[host].port, timeout, steps)
 
 
 @pytest.fixture
