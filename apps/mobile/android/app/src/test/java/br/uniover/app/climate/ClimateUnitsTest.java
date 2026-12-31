@@ -66,7 +66,7 @@ public class ClimateUnitsTest {
     }
 
     private ClimateUnits open() {
-        return open(new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits));
+        return open(new GreeFamily(network, LocalNetwork::address, InetAddress::isLoopbackAddress, limits));
     }
 
     private ClimateUnits open(ClimateFamily family) {
@@ -176,7 +176,7 @@ public class ClimateUnitsTest {
 
     @Test
     public void twoConnectionsOfTheSameUnitAtOnceKeepOneUnit() throws Exception {
-        GreeFamily real = new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits);
+        GreeFamily real = new GreeFamily(network, LocalNetwork::address, InetAddress::isLoopbackAddress, limits);
         CyclicBarrier both = new CyclicBarrier(2);
         // Both have the key of the unit before either one is kept.
         ClimateFamily family = (ClimateFamily) Proxy.newProxyInstance(

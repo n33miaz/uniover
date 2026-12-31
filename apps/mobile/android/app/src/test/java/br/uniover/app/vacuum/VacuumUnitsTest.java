@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.climate.FakeAccess;
 import br.uniover.app.tv.core.HomeUnits;
+import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
@@ -69,7 +70,7 @@ public class VacuumUnitsTest {
         return new VacuumUnits(
             new TuyaFamily(
                 network,
-                InetAddress::isLoopbackAddress,
+                LocalNetwork::address,
                 InetAddress::isLoopbackAddress,
                 () -> () -> {},
                 limits,

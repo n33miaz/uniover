@@ -4,8 +4,8 @@ import android.content.Context;
 import android.os.SystemClock;
 import com.getcapacitor.Bridge;
 import java.net.InetAddress;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 
 /**
  * Sends the wake packet to the broadcast address of the current network. In the package of {@link WakePacket}, so that the
@@ -17,30 +17,33 @@ public final class LocalWake {
     /** The rest between two bursts, whatever the PC. */
     public static final long GAP_MS = 5_000;
     static final int[] PORTS = { 9, 7 };
-    /** RFC 1918, for IPv4. */
-    static final Predicate<InetAddress> PRIVATE = InetAddress::isSiteLocalAddress;
 
     private final NetworkAccess network;
-    private final Predicate<InetAddress> rule;
+    private final Function<LocalNetwork, InetAddress> broadcast;
     private final int[] ports;
     private final SlidingLimit bursts;
 
     public LocalWake(Context context) {
-        this(TvStack.of(context).network, PRIVATE, PORTS, GAP_MS, SystemClock::elapsedRealtime);
+        this(TvStack.of(context).network, AddressRules::broadcast, PORTS, GAP_MS, SystemClock::elapsedRealtime);
     }
 
-    /** {@code rule} decides on which networks, by the address of the phone there, the app may send. */
-    public LocalWake(NetworkAccess network, Predicate<InetAddress> rule, int[] ports, long gapMs, LongSupplier clock) {
+    /** {@code broadcast}: where the packet goes on a network, or {@code null} on one where the app may not send. */
+    public LocalWake(
+        NetworkAccess network,
+        Function<LocalNetwork, InetAddress> broadcast,
+        int[] ports,
+        long gapMs,
+        LongSupplier clock
+    ) {
         this.network = network;
-        this.rule = rule;
+        this.broadcast = broadcast;
         this.ports = ports;
         this.bursts = new SlidingLimit(1, gapMs, clock);
     }
 
     /** The hardware address of one device: never a multicast address nor the broadcast one. */
     public static boolean isDevice(String mac) {
-        byte[] packet = WakePacket.of(mac);
-        return packet != null && (packet[6] & 1) == 0;
+        return WakePacket.of(mac) != null;
     }
 
     /** The same origin rule as the other plugins of the app. */
@@ -69,6 +72,6 @@ public final class LocalWake {
 
     InetAddress target() {
         LocalNetwork now = network.current();
-        return now != null && rule.test(now.address()) ? now.broadcast() : null;
+        return now == null ? null : broadcast.apply(now);
     }
 }

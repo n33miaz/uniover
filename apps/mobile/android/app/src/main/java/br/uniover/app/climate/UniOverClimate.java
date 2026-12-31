@@ -47,7 +47,7 @@ public class UniOverClimate extends UnitsPlugin<ClimateUnits> {
         ClimateLimits limits = new ClimateLimits();
         AndroidNetwork network = new AndroidNetwork(context);
         return new ClimateUnits(
-            new GreeFamily(network, GreeSetup.PRIVATE, address -> AddressRules.allows(address, network.current()), limits),
+            new GreeFamily(network, AddressRules::broadcast, address -> AddressRules.allows(address, network.current()), limits),
             new GreeSetup(new AndroidUnitNetwork(context), GreeSetup.PRIVATE, limits),
             new PairedTvs(new File(context.getNoBackupFilesDir(), "climate"), new KeystoreVault()),
             network,

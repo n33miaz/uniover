@@ -406,12 +406,14 @@ public final class TvSessions implements AutoCloseable {
     }
 
     private boolean sendWakePacket(String id) throws TvError {
-        LocalNetwork now = network.current();
+        InetAddress all = AddressRules.broadcast(network.current());
+        if (all == null) {
+            throw new TvError(TvError.NO_NETWORK);
+        }
         PairedTv tv = tvs.get(id);
         return (
-            now != null &&
             tv != null &&
-            WakePacket.sendWide(tv.mac(), now.broadcast(), lastAddress(tv), limits.wakePorts, network::bind, wakeSockets)
+            WakePacket.sendWide(tv.mac(), all, lastAddress(tv), limits.wakePorts, network::bind, wakeSockets)
         );
     }
 

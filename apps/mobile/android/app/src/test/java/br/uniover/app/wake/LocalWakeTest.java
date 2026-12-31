@@ -15,7 +15,7 @@ import java.net.SocketTimeoutException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import org.junit.Test;
 
 /** The packets go to a "network" of one address on the loopback interface, which only the rule of these tests accepts. */
@@ -25,7 +25,7 @@ public class LocalWakeTest {
 
     private final AtomicLong now = new AtomicLong(1_000_000);
 
-    private LocalWake over(LocalNetwork network, Predicate<InetAddress> rule, int... ports) {
+    private LocalWake over(LocalNetwork network, Function<LocalNetwork, InetAddress> rule, int... ports) {
         NetworkAccess access = new NetworkAccess() {
             @Override
             public LocalNetwork current() {
@@ -42,7 +42,7 @@ public class LocalWakeTest {
     }
 
     private static String target(LocalNetwork network) {
-        InetAddress target = new LocalWakeTest().over(network, LocalWake.PRIVATE).target();
+        InetAddress target = new LocalWakeTest().over(network, AddressRules::broadcast).target();
         return target == null ? null : target.getHostAddress();
     }
 
@@ -77,7 +77,7 @@ public class LocalWakeTest {
         try (DatagramSocket first = new DatagramSocket(0, loopback); DatagramSocket second = new DatagramSocket(0, loopback)) {
             LocalWake wake = over(
                 new LocalNetwork(loopback, 32, List.of()),
-                InetAddress::isLoopbackAddress,
+                LocalNetwork::address,
                 first.getLocalPort(),
                 second.getLocalPort()
             );
@@ -103,7 +103,7 @@ public class LocalWakeTest {
             "01:00:5E:10:20:30", "33:33:00:00:00:01",
         }) {
             assertFalse(String.valueOf(mac), LocalWake.isDevice(mac));
-            assertEquals(TvError.INVALID, refusal(over(null, LocalWake.PRIVATE), mac));
+            assertEquals(TvError.INVALID, refusal(over(null, AddressRules::broadcast), mac));
         }
         assertTrue(LocalWake.isDevice(MAC));
         assertTrue(LocalWake.isDevice("02:00:5e:10:20:3a"));
@@ -111,7 +111,7 @@ public class LocalWakeTest {
 
     @Test
     public void withoutALocalNetworkNothingIsSentAndTheNextTryIsFree() {
-        LocalWake wake = over(null, LocalWake.PRIVATE);
+        LocalWake wake = over(null, AddressRules::broadcast);
         assertFalse(wake.hasNetwork());
         assertEquals(TvError.NO_NETWORK, refusal(wake, MAC));
         assertEquals(TvError.NO_NETWORK, refusal(wake, MAC));

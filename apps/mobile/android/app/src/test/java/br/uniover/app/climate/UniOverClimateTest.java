@@ -13,6 +13,7 @@ import br.uniover.app.MainActivityPasskeysTest;
 import br.uniover.app.climate.gree.FakeGree;
 import br.uniover.app.climate.gree.GreeFamily;
 import br.uniover.app.climate.gree.GreeSetup;
+import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
@@ -89,7 +90,7 @@ public class UniOverClimateTest {
             @Override
             public ClimateUnits units(Context context) {
                 return new ClimateUnits(
-                    new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits),
+                    new GreeFamily(network, LocalNetwork::address, InetAddress::isLoopbackAddress, limits),
                     new GreeSetup(network, InetAddress::isLoopbackAddress, limits),
                     new PairedTvs(new File(folder.getRoot(), "climate"), new MemoryVault()),
                     network,

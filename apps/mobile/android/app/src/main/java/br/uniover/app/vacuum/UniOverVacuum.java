@@ -18,7 +18,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import java.io.File;
-import java.net.InetAddress;
 import java.util.List;
 import org.json.JSONObject;
 
@@ -45,7 +44,7 @@ public class UniOverVacuum extends UnitsPlugin<VacuumUnits> {
         return new VacuumUnits(
             new TuyaFamily(
                 network,
-                InetAddress::isSiteLocalAddress,
+                AddressRules::broadcast,
                 address -> AddressRules.allows(address, network.current()),
                 () -> holdBroadcasts(context),
                 limits,

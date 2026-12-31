@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -61,8 +62,11 @@ public class TuyaFamilyTest {
         }
     }
 
+    /** Where a search goes: the fake robots are on this computer. */
+    private Function<LocalNetwork, InetAddress> home = LocalNetwork::address;
+
     private TuyaFamily family(AddressRules.Check rule) {
-        return new TuyaFamily(network, InetAddress::isLoopbackAddress, rule, this::hold, limits, new TuyaCloud(limits));
+        return new TuyaFamily(network, home, rule, this::hold, limits, new TuyaCloud(limits));
     }
 
     private AutoCloseable hold() {
@@ -136,6 +140,8 @@ public class TuyaFamilyTest {
 
     @Test
     public void searchesOnlyInAPrivateNetwork() throws Exception {
+        home = AddressRules::broadcast;
+        family = family(InetAddress::isLoopbackAddress);
         network.network = new LocalNetwork(InetAddress.getByName("203.0.113.5"), 24, List.of());
         assertEquals(TvError.NO_NETWORK, refusal(this::searched));
         network.network = null;

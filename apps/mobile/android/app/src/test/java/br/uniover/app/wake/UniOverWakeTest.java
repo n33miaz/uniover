@@ -94,7 +94,7 @@ public class UniOverWakeTest {
                     @Override
                     public void bind(DatagramSocket socket) {}
                 };
-                return new LocalWake(access, InetAddress::isLoopbackAddress, new int[] { pc.getLocalPort() }, 5_000, () -> 0);
+                return new LocalWake(access, LocalNetwork::address, new int[] { pc.getLocalPort() }, 5_000, () -> 0);
             }
 
             @Override

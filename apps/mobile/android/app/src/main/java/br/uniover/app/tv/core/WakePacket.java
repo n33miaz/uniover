@@ -26,7 +26,7 @@ final class WakePacket {
 
     private WakePacket() {}
 
-    /** {@code null} when {@code mac} is not the address of one device. */
+    /** {@code null} when {@code mac} is not the address of one device: a multicast one, or the broadcast one, is of many. */
     static byte[] of(String mac) {
         if (mac == null || !MAC.matcher(mac).matches()) {
             return null;
@@ -41,7 +41,7 @@ final class WakePacket {
                 packet[copy * 6 + at] = part;
             }
         }
-        return blank ? null : packet;
+        return blank || (packet[6] & 1) != 0 ? null : packet;
     }
 
     static void send(String mac, InetAddress target, int[] ports, Binder network) {

@@ -56,7 +56,7 @@ public class AndroidTvMovedTest {
         adbd = new FakeAdbd();
         MemoryVault vault = new MemoryVault();
         tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
-        LocalNetwork home = new LocalNetwork(HERE, 24, List.of());
+        LocalNetwork home = new LocalNetwork(InetAddress.getByName("192.168.40.23"), 24, List.of());
         NetworkAccess network = new NetworkAccess() {
             @Override
             public LocalNetwork current() {

@@ -11,6 +11,7 @@ import br.uniover.app.climate.ClimateLimits;
 import br.uniover.app.climate.ClimateState;
 import br.uniover.app.climate.ClimateState.Reading;
 import br.uniover.app.climate.FakeAccess;
+import br.uniover.app.tv.core.AddressRules;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
@@ -55,7 +56,7 @@ public class GreeFamilyTest {
         }
         gree = next;
         limits.greePort = gree.port();
-        family = new GreeFamily(network, InetAddress::isLoopbackAddress, InetAddress::isLoopbackAddress, limits);
+        family = new GreeFamily(network, LocalNetwork::address, InetAddress::isLoopbackAddress, limits);
     }
 
     private List<String> search() throws TvError {
@@ -78,7 +79,7 @@ public class GreeFamilyTest {
 
     @Test
     public void aSearchIgnoresAnAddressOutsideTheRule() throws Exception {
-        family = new GreeFamily(network, InetAddress::isLoopbackAddress, address -> !address.equals(loopback), limits);
+        family = new GreeFamily(network, LocalNetwork::address, address -> !address.equals(loopback), limits);
         assertTrue(search().isEmpty());
         network.network = null;
         refuses(TvError.NO_NETWORK, this::search);
@@ -86,7 +87,7 @@ public class GreeFamilyTest {
 
     @Test
     public void aSearchOutsideAPrivateNetworkSendsNothing() throws Exception {
-        family = new GreeFamily(network, GreeSetup.PRIVATE, InetAddress::isLoopbackAddress, limits);
+        family = new GreeFamily(network, AddressRules::broadcast, InetAddress::isLoopbackAddress, limits);
         refuses(TvError.NO_NETWORK, this::search);
         assertTrue(gree.asked.isEmpty());
         network.network = new LocalNetwork(InetAddress.getByName("100.64.0.2"), 24, List.of());
@@ -265,7 +266,7 @@ public class GreeFamilyTest {
     public void asksNothingOfAnAddressOutsideTheRule() throws Exception {
         PairedTv unit = family.connect(loopback);
         gree.asked.clear();
-        family = new GreeFamily(network, InetAddress::isLoopbackAddress, address -> false, limits);
+        family = new GreeFamily(network, LocalNetwork::address, address -> false, limits);
         refuses(TvError.UNREACHABLE, () -> family.connect(loopback));
         refuses(TvError.UNREACHABLE, () -> family.read(unit));
         refuses(TvError.UNREACHABLE, () -> family.apply(unit, WANTED));
