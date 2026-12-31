@@ -5,7 +5,7 @@ from typing import Any
 
 from uniover_agent.ports.pc_direct import INPUT_CHANNEL, PeerCallbacks
 
-from .test_pc_direct import SDP, SESSION, TOKEN, FakePeer, Lab
+from .support_pc_direct import SDP, SESSION, TOKEN, FakePeer, Lab
 
 NEXT = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02"
 # Só para um teste que falha não ficar preso: nenhum resultado depende deste prazo.

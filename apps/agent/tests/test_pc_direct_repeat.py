@@ -18,7 +18,7 @@ from uniover_agent.ports import (
 )
 
 from .support import dump, envelope
-from .test_pc_direct import SDP, SESSION, TOKEN, FakePeer, Lab, offer_envelope, settle
+from .support_pc_direct import SDP, SESSION, TOKEN, FakePeer, Lab, offer_envelope, settle
 
 OTHER = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02"
 TTL = 30

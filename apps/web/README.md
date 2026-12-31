@@ -146,7 +146,7 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
 
 - **Ensaio real do canal direto do PC.** `e2e/pc/pc-direct-real.spec.ts` liga o Chromium de verdade ao serviço do canal
   direto do agente de verdade (`PcDirectService`, o par `aiortc` e os handlers do PC, montados como no `Lab` de
-  `apps/agent/tests/test_pc_direct.py`): negociação, SCTP, token e sinais de vida reais nos canais `pointer` e `input`. O
+  `apps/agent/tests/support_pc_direct.py`): negociação, SCTP, token e sinais de vida reais nos canais `pointer` e `input`. O
   PC do outro lado só anota o que receberia, então nada é digitado nem clicado na máquina, e nenhuma janela abre. O
   agente só coleta 127.0.0.1 e o Chromium (sem a ofuscação mDNS) oferece o endereço privado da rede local do PC: o
   tráfego não sai da máquina, mas o PC precisa ter esse endereço. Cobre: o canal abrir direto, um arrasto, um toque e

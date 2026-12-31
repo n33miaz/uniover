@@ -10,7 +10,7 @@ from uniover_agent.core import DirectSettings
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.ports import INPUT_CHANNEL
 
-from .test_pc_direct import FakePeer, Lab, settle
+from .support_pc_direct import FakePeer, Lab, settle
 
 
 @pytest.fixture

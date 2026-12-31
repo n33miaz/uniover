@@ -39,8 +39,7 @@ from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import INPUT_CHANNEL, POINTER_CHANNEL, PeerCallbacks
 
 from .support import AGENT_ID, FakeAudio, dump, envelope
-from .test_pc_composition import FakeLauncher, FakePower
-from .test_pc_direct import (
+from .support_pc_direct import (
     SDP,
     SESSION,
     TOKEN,
@@ -50,6 +49,7 @@ from .test_pc_direct import (
     settle,
     settle_close,
 )
+from .test_pc_composition import FakeLauncher, FakePower
 
 
 class FakeTv:

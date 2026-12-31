@@ -8,7 +8,7 @@ import pytest
 
 from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 
-from .test_pc_direct import SESSION, settle
+from .support_pc_direct import SESSION, settle
 from .test_pc_screen_extend import _DEVICE, _SCREEN, Room
 from .test_pc_screen_keep import _KEEP, _LATER, _NEXT, come_back, drop
 from .test_pc_screen_lifecycle import FakeScreen

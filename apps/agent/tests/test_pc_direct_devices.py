@@ -15,7 +15,7 @@ from uniover_agent.ports.pc_direct import (
     ScreenPeer,
 )
 
-from .test_pc_direct import SDP, SESSION, TOKEN, Lab, _Approvals
+from .support_pc_direct import SDP, SESSION, TOKEN, Lab, _Approvals
 
 
 @pytest.fixture

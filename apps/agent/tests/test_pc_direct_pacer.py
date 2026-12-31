@@ -5,7 +5,7 @@ import asyncio
 from uniover_agent.core import ClickPacer
 from uniover_agent.ports import INPUT_CHANNEL
 
-from .test_pc_direct import SESSION, Lab, settle
+from .support_pc_direct import SESSION, Lab, settle
 
 
 class PacerLab:

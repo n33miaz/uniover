@@ -11,7 +11,7 @@ import pytest
 from uniover_agent.core import DirectSettings
 from uniover_agent.ports import INPUT_CHANNEL, POINTER_CHANNEL
 
-from .test_pc_direct import SESSION, TOKEN, Lab, ptr, settle
+from .support_pc_direct import SESSION, TOKEN, Lab, ptr, settle
 
 
 @pytest.fixture

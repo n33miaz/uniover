@@ -11,7 +11,7 @@ from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports.pc_direct import INPUT_CHANNEL, SCREEN_PROCESS_MAX_SECONDS
 
-from .test_pc_direct import SESSION, TOKEN, FakePeer, settle
+from .support_pc_direct import SESSION, TOKEN, FakePeer, settle
 from .test_pc_direct_peer import Phone
 from .test_pc_screen_extend import _DEVICE, _SCREEN, Room
 from .test_pc_screen_renewal_stop import viewing_of

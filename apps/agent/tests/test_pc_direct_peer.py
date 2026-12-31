@@ -15,9 +15,9 @@ from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_direct import INPUT_CHANNEL
 
+from .support_pc_direct import SESSION, TOKEN, Lab, settle
 from .test_pc_devices import ANNOUNCED, Clockwork, Memory, Prompt
 from .test_pc_devices import settle as settle_prompt
-from .test_pc_direct import SESSION, TOKEN, Lab, settle
 from .test_pc_screen_lifecycle import FakeScreen
 
 DEVICE = "3fa9c10d7be2465a3fa9c10d7be2465a"
