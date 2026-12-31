@@ -328,3 +328,39 @@ def test_the_agent_saves_the_timeouts_it_changes_in_the_fixed_folder(
     assert saved["standby-timeout-ac"] == {"scheme": SCHEME, "seconds": 1800}
     assert saved["hibernate-timeout-ac"] == {"scheme": SCHEME, "seconds": 1800}
     assert calls[0][1] == "/qh", "o valor é lido antes da mudança"
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        OSError("blocked"),
+        subprocess.TimeoutExpired("powercfg", 20),
+        (1, f"GUID: {SCHEME}\n AC: 0x00000708\n DC: 0x00000000\n"),
+        (0, " AC: 0x00000708\n DC: 0x00000000\n"),
+        (0, f"GUID: {SCHEME}\n AC: 0x00000708\n"),
+    ],
+    ids=["cannot-start", "timeout", "exit-code", "no-plan", "one-value"],
+)
+def test_an_unreadable_timeout_is_changed_but_not_saved(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reading: Exception | tuple[int, str]
+) -> None:
+    root, anchor = tmp_path / "chosen", tmp_path / "UniOver"
+    (root / "runtime").mkdir(parents=True)
+    anchor.mkdir()
+    changed: list[str] = []
+
+    def powercfg(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if args[1] == "/change":
+            changed.append(args[2])
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        if isinstance(reading, Exception):
+            raise reading
+        return subprocess.CompletedProcess(args, reading[0], reading[1].encode(), b"")
+
+    monkeypatch.setattr(installation, "run_hidden", powercfg)
+    monkeypatch.setattr(power_record, "run_hidden", powercfg)
+
+    installation._apply_power_settings(root, anchor)
+
+    assert changed == ["standby-timeout-ac", "hibernate-timeout-ac"]
+    assert not (anchor / "power-previous.json").exists()
