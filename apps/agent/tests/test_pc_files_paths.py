@@ -94,6 +94,48 @@ def test_a_device_name_is_refused_with_or_without_an_extension(device: str, exte
         check_path(ROOT, [device + extension])
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "com0.txt",
+        "LPT0.log",
+        "COM\u00b2.txt",
+        "com\u00b3.tar.gz",
+        "LPT\u00b2.txt",
+        "lpt\u00b3",
+        "CON  .txt",
+        "aux..txt",
+    ],
+)
+def test_a_reserved_name_is_refused_in_any_segment(name: str) -> None:
+    for path in ([name], [name, "file.txt"], ["folder", name]):
+        with pytest.raises(FileRefusedError) as refused:
+            check_path(ROOT, path)
+        assert refused.value.reason == "name"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "COM",
+        "LPT.txt",
+        "COM10.txt",
+        "lpt10.tar.gz",
+        "COM\u2074.txt",
+        "CONIN.txt",
+        "conout$x.txt",
+        "NUL_.txt",
+        "CON-1.txt",
+        "_aux.txt",
+        "file.nul",
+        "backup.CON.txt",
+    ],
+)
+def test_a_name_close_to_a_reserved_one_is_accepted(name: str) -> None:
+    for path in ([name], [name, "file.txt"], ["folder", name]):
+        check_path(ROOT, path)
+
+
 @pytest.mark.parametrize("name", [".uniover-partes", ".UniOver-Partes"])
 def test_the_folder_of_unfinished_files_is_not_addressable(name: str) -> None:
     with pytest.raises(FileRefusedError, match="place"):
