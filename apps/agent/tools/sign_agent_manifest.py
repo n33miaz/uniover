@@ -20,8 +20,8 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 SECONDS_PER_DAY = 86_400
 DEFAULT_EXPIRES_DAYS = 90
-SECRET = "AGENT_SIGNING_KEY"  # noqa: S105 - name of the secret, not its value
-SECRET_PQ = "AGENT_SIGNING_KEY_PQ"  # noqa: S105 - name of the secret, not its value
+VARIABLE = "AGENT_SIGNING_KEY"
+VARIABLE_PQ = "AGENT_SIGNING_KEY_PQ"
 PQ_SUFFIX = ".mldsa65"
 DEFAULT_REPOSITORY = "n33miaz/uniover"
 DEFAULT_ENVIRONMENT = "production"
@@ -53,7 +53,7 @@ def encoded_private_key_pq(value: str) -> MLDSA65PrivateKey:
         return MLDSA65PrivateKey.from_seed_bytes(base64.b64decode(value, validate=True))
     except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
         raise ValueError(
-            f"{SECRET_PQ} deve ser uma semente ML-DSA-65 de 32 bytes em Base64"
+            f"{VARIABLE_PQ} deve ser uma semente ML-DSA-65 de 32 bytes em Base64"
         ) from exc
 
 
@@ -62,9 +62,9 @@ def public_text(private_key: PrivateKey) -> str:
     return base64.b64encode(private_key.public_key().public_bytes_raw()).decode("ascii")
 
 
-def public_of_secret_pq() -> str | None:
+def signer_public_pq() -> str | None:
     """The public key of `AGENT_SIGNING_KEY_PQ`, or `None` when the secret does not exist."""
-    secret = os.environ.get(SECRET_PQ, "")
+    secret = os.environ.get(VARIABLE_PQ, "")
     return public_text(encoded_private_key_pq(secret)) if secret else None
 
 
@@ -86,7 +86,7 @@ def generate_key(
     cannot be read back.
     """
     pq = args.algorithm == "ml-dsa-65"
-    name = args.secret_name or (SECRET_PQ if pq else SECRET)
+    name = args.name or (VARIABLE_PQ if pq else VARIABLE)
     place = ["--env", args.environment, "--repo", args.repo]
     try:
         listed = run(
@@ -164,7 +164,7 @@ def sign(args: argparse.Namespace) -> int:
         "expires": args.sequence + args.expires_days * SECONDS_PER_DAY,
     }
     message = manifest_message(fields)
-    secret_pq = os.environ.get(SECRET_PQ, "")
+    secret_pq = os.environ.get(VARIABLE_PQ, "")
     if secret_pq:
         # A separate file: released agents refuse a manifest with a field they do not know.
         try:
@@ -199,8 +199,8 @@ def embedded_keys_pq() -> tuple[str, ...]:
 def decide_activation_pq(
     embedded: tuple[str, ...],
     embedded_pq: tuple[str, ...],
-    secret_public: str | None,
-    secret_public_pq: str | None,
+    signer: str | None,
+    signer_pq: str | None,
 ) -> tuple[str, str]:
     """What the second signature changes in the publication: `("ok" | "fail", message)`.
 
@@ -210,15 +210,15 @@ def decide_activation_pq(
     problem = notice = ""
     if embedded_pq and not embedded:
         problem = "há chave ML-DSA-65 embutida sem chave Ed25519: o agente exige as duas."
-    elif embedded_pq and secret_public_pq is None:
-        problem = f"o agente embute chave ML-DSA-65, mas {SECRET_PQ} não está cadastrado."
-    elif embedded_pq and secret_public_pq not in embedded_pq:
-        problem = f"a chave pública de {SECRET_PQ} não está embutida em MANIFEST_PUBLIC_KEYS_PQ."
-    elif secret_public_pq is not None and secret_public is None:
-        notice = f"{SECRET_PQ} sozinho não assina: a segunda assinatura acompanha a Ed25519."
-    elif secret_public_pq is not None and not embedded_pq:
+    elif embedded_pq and signer_pq is None:
+        problem = f"o agente embute chave ML-DSA-65, mas {VARIABLE_PQ} não está cadastrado."
+    elif embedded_pq and signer_pq not in embedded_pq:
+        problem = f"a chave pública de {VARIABLE_PQ} não está embutida em MANIFEST_PUBLIC_KEYS_PQ."
+    elif signer_pq is not None and signer is None:
+        notice = f"{VARIABLE_PQ} sozinho não assina: a segunda assinatura acompanha a Ed25519."
+    elif signer_pq is not None and not embedded_pq:
         # The key to embed later is the one that signed a public Release, so the log keeps it.
-        notice = f"a segunda assinatura será anexada; pública ML-DSA-65: {secret_public_pq}"
+        notice = f"a segunda assinatura será anexada; pública ML-DSA-65: {signer_pq}"
     return ("fail", problem) if problem else ("ok", notice)
 
 
@@ -272,12 +272,12 @@ def activation() -> int:
             return 2
         secret_public = base64.b64encode(raw).decode("ascii")
     try:
-        secret_public_pq = public_of_secret_pq()
+        signer_pq = signer_public_pq()
     except ValueError as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 2
     action_pq, message_pq = decide_activation_pq(
-        embedded_keys(), embedded_keys_pq(), secret_public, secret_public_pq
+        embedded_keys(), embedded_keys_pq(), secret_public, signer_pq
     )
     if action_pq == "fail":
         print(f"::error::{message_pq}", file=sys.stderr)
@@ -338,7 +338,7 @@ def parser() -> argparse.ArgumentParser:
         "generate-key", help="gera um par, guarda a privada como segredo e mostra só a pública"
     )
     key_parser.add_argument("--algorithm", choices=("ed25519", "ml-dsa-65"), default="ed25519")
-    key_parser.add_argument("--secret-name", help="outro nome de segredo, para uma rotação")
+    key_parser.add_argument("--name", help="outro nome de segredo, para uma rotação")
     key_parser.add_argument("--environment", default=DEFAULT_ENVIRONMENT)
     key_parser.add_argument("--repo", default=DEFAULT_REPOSITORY)
     commands.add_parser("public-key", help="mostra a pública correspondente ao segredo")

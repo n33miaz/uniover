@@ -380,6 +380,13 @@ def test_an_existing_or_failed_secret_is_reported_without_the_key(
     assert bool(gh.stored) == (gh.codes["set"] == 1)
 
 
+def test_a_rotation_stores_the_new_key_under_another_name() -> None:
+    gh = FakeGh("AGENT_SIGNING_KEY_PQ\n")
+    args = key_args("--algorithm", "ml-dsa-65", "--name", "AGENT_SIGNING_KEY_PQ_2")
+    assert tool.generate_key(args, run=gh) == 0
+    assert gh.calls[-1][:4] == ["gh", "secret", "set", "AGENT_SIGNING_KEY_PQ_2"]
+
+
 def test_the_workflow_signs_and_attaches_the_second_file() -> None:
     workflow = (AGENT.parent.parent / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
     job = re.split(r"\n  publish:\n", workflow.split("\n  sign_agent_manifest:\n")[1])[0]

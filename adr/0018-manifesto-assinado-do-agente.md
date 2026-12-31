@@ -114,7 +114,7 @@ Each step waits for the previous one. Skipping one can leave every PC without up
 
 ### Rotation
 
-1. Create the new pair under another name: `generate-key --algorithm ml-dsa-65 --secret-name AGENT_SIGNING_KEY_PQ_2`.
+1. Create the new pair under another name: `generate-key --algorithm ml-dsa-65 --name AGENT_SIGNING_KEY_PQ_2`.
 2. Publish a version that embeds the old and the new public keys, still signed with the old one.
 3. When every PC runs that version or a later one, make `deploy.yml` read the new secret in
    `AGENT_SIGNING_KEY_PQ`.
