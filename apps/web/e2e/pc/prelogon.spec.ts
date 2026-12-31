@@ -31,7 +31,11 @@ async function answerPasskeys(page: Page) {
     const bytes = (value: number) => new Uint8Array([value]).buffer;
     const w = window as unknown as { __passkeys: number };
     w.__passkeys = 0;
-    navigator.credentials.get = () => {
+    // WebKit on Linux has no WebAuthn: the dialog asks for both of these before it confirms.
+    if (!('PublicKeyCredential' in window)) {
+      Object.defineProperty(window, 'PublicKeyCredential', { value: class {}, configurable: true });
+    }
+    const get = () => {
       w.__passkeys++;
       return Promise.resolve({
         id: 'cred',
@@ -46,6 +50,7 @@ async function answerPasskeys(page: Page) {
         getClientExtensionResults: () => ({}),
       } as unknown as Credential);
     };
+    Object.defineProperty(navigator, 'credentials', { value: { get }, configurable: true });
   });
 }
 
