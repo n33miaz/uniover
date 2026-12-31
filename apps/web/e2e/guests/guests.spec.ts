@@ -12,6 +12,7 @@ import {
   mockTvApi,
   waitForTvStream,
 } from '../tv/tv-mock';
+import { HOME_TV_ID, mockHomeDevices } from '../home/home-devices';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -24,6 +25,7 @@ test.beforeEach(async ({ context, page }) => {
   // O administrador liberou só estes "em breve" para a Início (o padrão da API é nenhum).
   identity.soonModules = ['pc', 'network', 'backup'];
   tv = await mockTvApi(context, identity);
+  await mockHomeDevices(context, identity, tv);
   await installFakeEventSource(page);
 });
 
@@ -46,7 +48,7 @@ async function expectNoSeriousViolations(page: Page) {
 
 /** O controle da TV para quem acabou de entrar: entrega o instantâneo que a API manda ao abrir o fluxo. */
 async function showTv(page: Page) {
-  await waitForTvStream(page, tv);
+  await waitForTvStream(page, tv, { tvId: HOME_TV_ID });
   await emitSse(page, 'tv.state', HOT_STATE);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();

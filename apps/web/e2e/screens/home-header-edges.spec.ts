@@ -3,6 +3,7 @@ import { inflateSync } from 'node:zlib';
 import { Page } from '@playwright/test';
 import { OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, screenshot, test } from '../fixtures';
+import { mockHomeDevices } from '../home/home-devices';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -74,7 +75,8 @@ for (const width of [390, 1366]) {
     }, info) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      await mockTvApi(context, await mockIdentityApi(context));
+      const identity = await mockIdentityApi(context);
+      await mockHomeDevices(context, identity, await mockTvApi(context, identity));
       await installFakeEventSource(page);
       await page.goto('/entrar');
       await page.getByLabel('E-mail').fill(OWNER.email);

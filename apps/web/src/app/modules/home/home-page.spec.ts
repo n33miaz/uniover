@@ -157,27 +157,39 @@ describe('HomePage', () => {
     const { el } = await render();
     expect(el.querySelector('.chips')).toBeNull();
     const mark = el.querySelector<HTMLElement>('.agent-status.connecting')!;
-    expect(mark.getAttribute('aria-label')).toBe('Conectando ao computador');
+    expect(mark.getAttribute('aria-label')).toBe(
+      'Estado dos computadores e TVs ainda não conhecido',
+    );
     expect(mark.getAttribute('data-state')).toBe('unknown');
   });
 
   it('shows the current agent state in the accessible indicator', async () => {
-    status.set({ ...status(), agent: 'online' });
+    status.set({
+      ...status(),
+      agent: 'online',
+      pcs: { online: 1, total: 2 },
+      tvs: { online: 2, total: 2 },
+    });
     const online = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
     expect(online.classList.contains('ok')).toBe(true);
-    expect(online.getAttribute('aria-label')).toBe('Computador ligado');
+    expect(online.getAttribute('aria-label')).toBe('1 computador e 2 TVs conectados');
 
-    status.set({ ...status(), agent: 'offline' });
+    status.set({
+      ...status(),
+      agent: 'offline',
+      pcs: { online: 0, total: 2 },
+      tvs: { online: 0, total: 2 },
+    });
     const offline = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
     expect(offline.classList.contains('warn')).toBe(true);
-    expect(offline.getAttribute('aria-label')).toBe('Computador desligado');
+    expect(offline.getAttribute('aria-label')).toBe('Nenhum computador ou TV conectado');
     expect(offline.getAttribute('data-state')).toBe('error');
 
     status.set({ ...status(), agent: 'unknown', serviceDown: true });
     const unavailable = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
     expect(unavailable.getAttribute('data-state')).toBe('reconnecting');
     expect(unavailable.classList.contains('warn')).toBe(true);
-    expect(unavailable.getAttribute('aria-label')).toBe('Computador sem resposta');
+    expect(unavailable.getAttribute('aria-label')).toBe('Serviço sem resposta');
   });
 
   it('asks the status to follow the house while on screen and lets go when it leaves', async () => {
@@ -396,11 +408,13 @@ describe('HomePage', () => {
       watcher: 'unknown',
       serviceDown: false,
       agentLinked: true,
+      pcs: { online: 0, total: 1 },
+      tvs: { online: 0, total: 0 },
     });
     const { el } = await render();
     expect(el.querySelector('.agent-alert')).toBeNull();
     expect(el.querySelector<HTMLElement>('.agent-status')?.getAttribute('aria-label')).toBe(
-      'Computador desligado',
+      'Nenhum computador conectado',
     );
   });
 
@@ -503,12 +517,30 @@ describe('HomePage', () => {
       watcher: 'unknown',
       serviceDown: false,
       agentLinked: true,
+      pcs: { online: 0, total: 0 },
+      tvs: { online: 0, total: 1 },
     });
     const { el } = await render();
     const dot = el.querySelector('.agent-status');
-    expect(dot?.getAttribute('aria-label')).toBe('Computador desligado');
+    expect(dot?.getAttribute('aria-label')).toBe('Nenhuma TV conectada');
     expect(el.querySelector('.agent-alert')).toBeNull();
     expect(el.querySelector('.hero-settings')).not.toBeNull();
+  });
+
+  it('shows the icon to a guest who has only a PC', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: ACCOUNT,
+      email: 'convidado@exemplo.com',
+      displayName: 'Convidado',
+      role: 'guest',
+      permissions: ['module:pc'],
+    });
+    setPc(true);
+    status.set({ ...status(), agent: 'online', agentLinked: true, pcs: { online: 1, total: 1 } });
+    const { el } = await render();
+    expect(el.querySelector('.agent-status')?.getAttribute('aria-label')).toBe(
+      '1 computador conectado',
+    );
   });
 
   it('não mostra a bolinha do agente ao convidado sem a TV', async () => {

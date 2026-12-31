@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test';
-import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
+import { IdentityMock, OWNER, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import {
   HOT_STATE,
@@ -11,6 +11,7 @@ import {
   openStreams,
   sseUrls,
 } from '../tv/tv-mock';
+import { type HomePc, mockHomeDevices } from '../home/home-devices';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -30,11 +31,13 @@ const AGENT_OFF: MockTvState = {
 
 let identity: IdentityMock;
 let tv: TvMock;
+let pc: HomePc;
 
 test.beforeEach(async ({ context, page }) => {
   identity = await mockIdentityApi(context);
   identity.loggedIn = true;
   tv = await mockTvApi(context, identity);
+  pc = await mockHomeDevices(context, identity, tv);
   await installFakeEventSource(page);
 });
 
@@ -67,7 +70,7 @@ async function expectMark(page: Page) {
   expect({ width: gear.width, height: gear.height }).toEqual({ width: 24, height: 24 });
 }
 const stateReads = () =>
-  tv.requests.filter((request) => request.method === 'GET' && request.path === '/state').length;
+  tv.requests.filter((request) => request.method === 'GET' && request.path === '/tvs').length;
 
 function printPath(info: { project: { name: string } }, state: string, scheme: Scheme) {
   return `test-results/home-status/home-${state}-${info.project.name}-${scheme}.png`;
@@ -75,12 +78,12 @@ function printPath(info: { project: { name: string } }, state: string, scheme: S
 
 test.describe('Início: estado real da casa', () => {
   for (const scheme of SCHEMES) {
-    test(`agente ligado no tema ${scheme}: bolinha, print e acessibilidade`, async ({
+    test(`TV conectada no tema ${scheme}: bolinha, print e acessibilidade`, async ({
       page,
     }, info) => {
       await openHome(page, scheme);
-      await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
-      await expect(indicator(page)).toHaveAttribute('title', 'Computador ligado');
+      await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
+      await expect(indicator(page)).toHaveAttribute('title', '1 TV conectada');
       await expect(indicator(page)).toHaveClass(/\bok\b/);
       await expectMark(page);
 
@@ -104,13 +107,13 @@ test.describe('Início: estado real da casa', () => {
       await expectNoA11yViolations(page);
     });
 
-    test(`computador desligado no tema ${scheme}: bolinha, print e acessibilidade`, async ({
+    test(`nada conectado no tema ${scheme}: bolinha, print e acessibilidade`, async ({
       page,
     }, info) => {
       tv.state = { ...AGENT_OFF };
       await openHome(page, scheme);
-      await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador desligado');
-      await expect(indicator(page)).toHaveAttribute('title', 'Computador desligado');
+      await expect(indicator(page)).toHaveAttribute('aria-label', 'Nenhuma TV conectada');
+      await expect(indicator(page)).toHaveAttribute('title', 'Nenhuma TV conectada');
       await expect(indicator(page)).toHaveClass(/\bwarn\b/);
       await expectMark(page);
       await settle(page);
@@ -122,10 +125,10 @@ test.describe('Início: estado real da casa', () => {
   }
 
   test('sem resposta, a bolinha avisa sem texto visível', async ({ context, page }) => {
-    await context.route('**/api/v1/tv/state', (route) => route.abort('connectionrefused'));
+    await context.route('**/api/v1/tv/tvs', (route) => route.abort('connectionrefused'));
     await openHome(page, 'light');
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador sem resposta');
-    await expect(indicator(page)).toHaveAttribute('title', 'Computador sem resposta');
+    await expect(indicator(page)).toHaveAttribute('aria-label', 'Serviço sem resposta');
+    await expect(indicator(page)).toHaveAttribute('title', 'Serviço sem resposta');
     await expect(indicator(page)).toHaveClass(/\bwarn\b/);
     await expectMark(page);
     await expect(page.locator('.chips')).toHaveCount(0);
@@ -135,7 +138,7 @@ test.describe('Início: estado real da casa', () => {
     context,
     page,
   }) => {
-    await context.route('**/api/v1/tv/state', (route) => route.abort('connectionrefused'));
+    await context.route('**/api/v1/tv/tvs', (route) => route.abort('connectionrefused'));
     await openHome(page, 'light');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(indicator(page)).toHaveAttribute('data-state', 'reconnecting');
@@ -150,11 +153,14 @@ test.describe('Início: estado real da casa', () => {
 
   test('segue o agente em tempo real pelo fluxo, sem exibir o vigia', async ({ page }) => {
     await openHome(page, 'light');
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
-    await emitSse(page, 'tv.state', AGENT_OFF);
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador desligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
     await emitSse(page, 'tv.state', HOT_STATE);
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
+    tv.state = { ...AGENT_OFF };
+    await emitSse(page, 'tv.state', AGENT_OFF);
+    await expect(indicator(page)).toHaveAttribute('aria-label', 'Nenhuma TV conectada');
+    tv.state = { ...HOT_STATE };
+    await emitSse(page, 'tv.state', HOT_STATE);
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
     await expect(page.getByText(/Vigia/)).toHaveCount(0);
   });
 
@@ -162,7 +168,7 @@ test.describe('Início: estado real da casa', () => {
     page,
   }) => {
     await openHome(page, 'light');
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
     expect(await openStreams(page)).toBe(1);
     const reads = stateReads();
     expect(reads).toBeGreaterThanOrEqual(1);
@@ -176,7 +182,7 @@ test.describe('Início: estado real da casa', () => {
 
     tv.state = { ...AGENT_OFF };
     await page.getByRole('button', { name: 'Voltar ao Início', exact: true }).click();
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador desligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', 'Nenhuma TV conectada');
     expect(await openStreams(page)).toBe(1);
     expect(stateReads()).toBeGreaterThan(reads);
   });
@@ -194,13 +200,71 @@ test.describe('Início: estado real da casa', () => {
     identity.role = 'guest';
     tv.state = { ...HOT_STATE, agentLinked: true };
     await page.goto('/');
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
+    await emitSse(page, 'tv.state', tv.state);
     tv.state = { ...AGENT_OFF, agentLinked: true };
     await emitSse(page, 'tv.state', tv.state);
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador desligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', 'Nenhuma TV conectada');
   });
 
-  test('sem agente vinculado à conta não há bolinha', async ({ page }) => {
+  test('com a TV padrão atrás de um PC desligado, outro PC conectado deixa o ícone verde', async ({
+    page,
+  }) => {
+    tv.state = { ...AGENT_OFF };
+    Object.assign(pc, { available: true, online: true });
+    await openHome(page, 'light');
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 computador conectado');
+    await expect(indicator(page)).toHaveAttribute('data-state', 'connected');
+    await expectMark(page);
+  });
+
+  test('a TV que só o celular alcança acende o ícone, e sem conexão aberta ele não afirma nada', async ({
+    context,
+    page,
+  }) => {
+    test.skip(test.info().project.name !== 's23-fe', 'the app is an Android WebView');
+    const listed = { id: 't1', name: 'Quarto', isDefault: true, online: false, appOnly: true };
+    await context.route('**/api/v1/tv/tvs', (route) =>
+      route.fulfill({ json: { items: [listed] } }),
+    );
+    await context.addInitScript(
+      ({ key, tvId }) => {
+        localStorage.setItem(key, JSON.stringify({ n1: tvId }));
+        const calls: string[] = [];
+        const native = { id: 'n1', family: 'android', name: 'Quarto', reachable: false };
+        const UniOverTv = {
+          info: async () => ({ version: 2, needsPermission: false, families: [] }),
+          list: async () => ({ tvs: [native] }),
+          wake: async () => calls.push('wake'),
+          addListener: (name: string, listener: (event: object) => void) => {
+            if (name === 'tvState') Object.assign(window, { tellTv: listener });
+            return { remove: () => undefined };
+          },
+        };
+        Object.assign(window, { tvCalls: calls, Capacitor: { Plugins: { UniOverTv } } });
+      },
+      { key: `uniover.tv.phone.${OWNER_ID}`, tvId: listed.id },
+    );
+    const tell = (reachable: boolean) =>
+      page.evaluate(
+        (event) => (window as unknown as { tellTv: (e: object) => void }).tellTv(event),
+        { id: 'n1', reachable },
+      );
+
+    await openHome(page, 'light');
+    await expect(indicator(page)).toHaveAttribute('data-state', 'unknown');
+    await tell(true);
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
+    await expect(indicator(page)).toHaveAttribute('data-state', 'connected');
+    await tell(false);
+    await expect(indicator(page)).toHaveAttribute('data-state', 'unknown');
+    // The home only listens: calling the TV may put a request on its screen.
+    expect(await page.evaluate(() => (window as unknown as { tvCalls: string[] }).tvCalls)).toEqual(
+      [],
+    );
+  });
+
+  test('sem PC nem TV na conta não há bolinha', async ({ page }) => {
     tv.state = { ...AGENT_OFF, agentLinked: false };
     await openHome(page, 'light');
     await expect(indicator(page)).toHaveCount(0);
@@ -213,15 +277,19 @@ test.describe('Início: estado real da casa', () => {
     tv.stateGate = new Promise<void>((resolve) => (release = resolve));
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/');
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Conectando ao computador', {
-      timeout: 5000,
-    });
+    await expect(indicator(page)).toHaveAttribute(
+      'aria-label',
+      'Estado dos computadores e TVs ainda não conhecido',
+      {
+        timeout: 5000,
+      },
+    );
     const animated = await indicator(page).evaluate((dot) => getComputedStyle(dot).animationName);
     expect(animated).not.toBe('none');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const still = await indicator(page).evaluate((dot) => getComputedStyle(dot).animationName);
     expect(still).toBe('none');
     release();
-    await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
+    await expect(indicator(page)).toHaveAttribute('aria-label', '1 TV conectada');
   });
 });

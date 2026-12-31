@@ -327,7 +327,7 @@ test.describe('esqueleto de espera: Início', () => {
     await watchScreen(page);
     // O guarda de entrada espera a sessão: a abertura demora mais que o limite em que o esqueleto cobre a tela.
     const openSession = await hold(page, '**/api/v1/identity/auth/refresh');
-    const release = await hold(page, '**/api/v1/tv/state');
+    const release = await hold(page, '**/api/v1/tv/tvs');
     try {
       await page.goto('/');
       // São dois desenhos iguais: o estático do `index.html` e o do Angular, que entra por cima e o esconde. Passado o

@@ -48,7 +48,10 @@ test.describe('início e navegação', () => {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
-    await expect(agentIndicator(page)).toHaveAttribute('aria-label', 'Conectando ao computador');
+    await expect(agentIndicator(page)).toHaveAttribute(
+      'aria-label',
+      'Estado dos computadores e TVs ainda não conhecido',
+    );
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
     await expect(page.getByRole('navigation', { name: 'Abas do módulo' })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
@@ -463,7 +466,10 @@ test.describe('casca offline e service worker', () => {
     await page.reload();
     // Sem rede e sem estado lembrado a casca abre com o ícone no lugar, em "conectando": não há o que afirmar sobre o agente.
     await expect(page.locator('.brand')).toBeVisible();
-    await expect(agentIndicator(page)).toHaveAttribute('aria-label', 'Conectando ao computador');
+    await expect(agentIndicator(page)).toHaveAttribute(
+      'aria-label',
+      'Estado dos computadores e TVs ainda não conhecido',
+    );
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
     // Sem faixa de conexão no topo: a falta de rede só aparece na tela que precisa do servidor.
     await expect(status(page, 'Sem conexão')).toHaveCount(0);
