@@ -5,6 +5,7 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from websockets.asyncio.server import ServerConnection
@@ -12,6 +13,7 @@ from websockets.asyncio.server import ServerConnection
 from uniover_agent.adapters.agent_log_file import FileLogSource
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
+from uniover_agent.adapters.transport_ws import WebSocketTransport
 from uniover_agent.composition.connection import build_remote_care, log_file_path, run
 from uniover_agent.composition.system import (
     EXIT_CREDENTIAL_REJECTED,
@@ -39,10 +41,12 @@ from uniover_agent.core.remote_care import (
 from uniover_agent.ports import TransportError
 from uniover_agent.ports.remote_care import LogUnavailable
 
-from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
+from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope, read_until
 
 REQUEST_ID = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea0"
 COMMAND_ID = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f"
+# Mais que o meio segundo que o servidor falso esperava antes de fechar: uma máquina ocupada.
+LATE_SECONDS = 0.7
 
 
 class ListSource:
@@ -382,15 +386,25 @@ def test_the_os_description_is_short_and_never_empty() -> None:
     assert len(description) <= 80
 
 
+@pytest.mark.parametrize("late", [0.0, LATE_SECONDS], ids=["prompt", "late"])
 async def test_run_announces_the_capabilities_the_system_and_the_tv(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, late: float
 ) -> None:
+    send = WebSocketTransport.send
+
+    async def late_send(transport: WebSocketTransport, message: dict[str, Any]) -> None:
+        await asyncio.sleep(late)
+        await send(transport, message)
+
+    monkeypatch.setattr(WebSocketTransport, "send", late_send)
     monkeypatch.setattr(
         "uniover_agent.composition.connection.describe_os", lambda: "Windows 11 (10.0.26200)"
     )
 
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.1)
+        await read_until(
+            connection, api, lambda got: any(m["type"] == "agent.hello.v1" for m in got)
+        )
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -407,15 +421,11 @@ async def test_run_announces_the_capabilities_the_system_and_the_tv(
     assert "tv" not in hello["body"]
 
 
-# Mais que o meio segundo que o servidor falso esperava antes de fechar: uma máquina ocupada.
-LATE_SECONDS = 0.7
-
-
 async def read_until_result(connection: ServerConnection, api: FakeApi) -> None:
     """Espera a resposta do comando em vez de um tempo fixo; o prazo só existe para não travar."""
-    async with asyncio.timeout(20):
-        while not any(m["type"] == "command.result.v1" for m in api.received):
-            api.received.append(json.loads(await connection.recv()))
+    await read_until(
+        connection, api, lambda got: any(m["type"] == "command.result.v1" for m in got)
+    )
 
 
 @pytest.mark.parametrize("late", [0.0, LATE_SECONDS], ids=["prompt", "late"])

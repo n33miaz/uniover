@@ -35,7 +35,7 @@ from uniover_agent.ports import (
     is_user_initiated,
 )
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
+from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope, read_until
 from .support_adb import LAUNCHER_QUERY, LEANBACK_QUERY, NO_ACTIVITIES, FakeAdbRunner, ok
 from .test_tv_composition import TV_HOST, make_tv, pair_fake_tv
 
@@ -323,7 +323,12 @@ async def test_run_serves_apps_launch_and_typing_through_the_adb(
         await connection.send(dump(envelope("tv.text.v1", {"text": "ab"}, id=ids["text"])))
         await connection.send(dump(envelope("tv.text.v1", {"text": "abç"}, id=ids["text2"])))
         await connection.send(dump(envelope("tv.text.v1", {"text": "a"}, id=ids["text3"])))
-        await asyncio.sleep(0.4)
+
+        def answered(got: list[dict[str, Any]]) -> bool:
+            replied = {m["correlationId"] for m in got if m["type"] == "command.result.v1"}
+            return set(ids.values()) <= replied and sum(m["type"] == "tv.apps.v1" for m in got) >= 2
+
+        await read_until(connection, api, answered)
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -463,7 +468,9 @@ async def test_the_hello_declares_presence_only_after_the_api_lists_it(
     enable_adb(monkeypatch, tmp_path, FakeTvAdb())
 
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.4)
+        await read_until(
+            connection, api, lambda got: any(m["type"] == "agent.hello.v1" for m in got)
+        )
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()

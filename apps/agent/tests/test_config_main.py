@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import threading
@@ -25,7 +24,7 @@ from uniover_agent.composition.system import (
 from uniover_agent.config import ConfigError, Settings, require_api_url
 from uniover_agent.main import main
 
-from .support import AGENT_ID, TOKEN, FakeApi, dump, tv_key
+from .support import AGENT_ID, TOKEN, FakeApi, dump, read_until, tv_key
 
 
 def test_config_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,7 +325,8 @@ async def test_run_connects_with_vault_token_and_stops_on_revocation(
     async def script(connection: ServerConnection) -> None:
         await connection.send(dump(tv_key("HOME", id="0192f1e4-0000-7000-8000-0000000000bb")))
         await connection.send("{quebrado")
-        await asyncio.sleep(0.2)
+        wanted = {"agent.hello.v1", "agent.diagnostics.v1", "command.result.v1"}
+        await read_until(connection, api, lambda got: wanted <= {m["type"] for m in got})
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()

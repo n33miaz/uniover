@@ -41,7 +41,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.ports import TextFieldStatus, TvNotPaired, TvUnreachable
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, FakeAudio, dump, envelope
+from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, FakeAudio, dump, envelope, read_until
 from .support_tv import write_certificate
 from .test_pc_composition import FakeInput, FakeLauncher, FakePower
 from .test_pc_direct import FakePeer
@@ -592,6 +592,14 @@ async def test_without_a_tv_the_tv_commands_are_refused() -> None:
     assert result.status.value == "rejected"
 
 
+def served(got: list[dict[str, Any]], commands: set[str]) -> bool:
+    """Every command answered and the powered-on state published."""
+    replied = {m["correlationId"] for m in got if m["type"] == "command.result.v1"}
+    states = [m["body"] for m in got if m["type"] == "tv.state.v1"]
+    hot = {"power": "on", "volume": None, "app": None, "connection": "hot"}
+    return commands <= replied and hot in states
+
+
 async def test_run_declares_the_capability_and_serves_tv_commands(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -624,7 +632,7 @@ async def test_run_declares_the_capability_and_serves_tv_commands(
         # Texto longo demais fica fora do contrato: o envelope recusa antes de chegar ao handler.
         too_long = {"text": "x" * 201}
         await connection.send(dump(envelope("tv.text.v1", too_long, id=ids["text_invalid"])))
-        await asyncio.sleep(0.4)
+        await read_until(connection, api, lambda got: served(got, set(ids.values())))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -698,7 +706,8 @@ async def test_run_without_certificate_tells_the_api_the_tv_is_not_paired(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.2)
+        wanted = {"agent.hello.v1", "tv.state.v1"}
+        await read_until(connection, api, lambda got: wanted <= {m["type"] for m in got})
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -762,7 +771,12 @@ async def test_later_deliveries_extend_the_composition_with_one_line_each(
 
     async def script(connection: ServerConnection) -> None:
         await connection.send(dump(envelope("tv.apps.refresh.v1", {}, id=refresh_id)))
-        await asyncio.sleep(0.3)
+
+        def answered(got: list[dict[str, Any]]) -> bool:
+            types = [m["type"] for m in got]
+            return "command.result.v1" in types and types.count("tv.state.v1") >= 2
+
+        await read_until(connection, api, answered)
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()

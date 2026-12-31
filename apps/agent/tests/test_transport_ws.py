@@ -32,7 +32,7 @@ from uniover_agent.ports import (
     TransportError,
 )
 
-from .support import AGENT_ID, TOKEN, FakeApi, beat_now, dump, tv_key
+from .support import AGENT_ID, TOKEN, FakeApi, beat_now, dump, read_until, tv_key
 
 # A conexão com a API funciona igual no laço principal e na thread própria.
 pytestmark = pytest.mark.usefixtures("cloud_link")
@@ -273,7 +273,9 @@ async def test_invalid_message_from_server_is_not_executed_and_revocation_stops(
     async def script(connection: ServerConnection) -> None:
         await connection.send(dump(tv_key(extra="x", id=first_id)))
         await connection.send(dump(tv_key("NOPE", id=second_id)))
-        await asyncio.sleep(0.2)
+        await read_until(
+            connection, api, lambda got: sum(m["type"] == "command.result.v1" for m in got) == 2
+        )
         await connection.close(4403, "revoked")
 
     clock = FakeClock()
