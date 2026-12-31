@@ -240,6 +240,19 @@ def test_updating_wins_until_it_is_stale() -> None:
     assert decide_state(stuck) != "updating"
 
 
+def test_updating_without_a_check_time_cannot_go_stale() -> None:
+    current = inputs(
+        update_outcome="updating",
+        update_checked_at=None,
+        connected=False,
+        heartbeat_age=HEARTBEAT_STALE + timedelta(seconds=1),
+    )
+    view = view_of(current)
+
+    assert (view.state, view.spinning) == ("updating", True)
+    assert view.title == "uniover: atualizando"
+
+
 @pytest.mark.parametrize(
     ("outcome", "attention"),
     [
