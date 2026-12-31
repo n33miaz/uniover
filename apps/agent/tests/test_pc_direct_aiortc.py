@@ -15,6 +15,7 @@ import time
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -25,6 +26,7 @@ from uniover_agent.adapters.pc_direct_aiortc import (
     prepare_offer,
     warm_up_aiortc,
 )
+from uniover_agent.config_checks import IceServer
 from uniover_agent.core.pc import lan
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import PeerCallbacks
@@ -480,6 +482,38 @@ def test_build_peer_passes_the_extra_ranges_to_the_peer() -> None:
     )
     assert isinstance(peer, pc_direct_aiortc.AiortcPeer)
     assert peer._extra_ranges == cgnat
+
+
+@pytest.mark.parametrize("configured", [False, True])
+async def test_the_peer_gives_the_library_only_the_configured_ice_servers(
+    configured: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aiortc = await pc_direct_aiortc.load_aiortc()
+    username, credential = str(uuid4()), str(uuid4())
+    entries = [
+        {"urls": "stun:ice.example"},
+        {"urls": ["turns:relay.example"], "username": username, "credential": credential},
+    ]
+    seen: list[Any] = []
+
+    class StopError(Exception):
+        pass
+
+    def connection(configuration: Any) -> Any:
+        seen.extend(configuration.iceServers)
+        raise StopError
+
+    monkeypatch.setattr(aiortc, "RTCPeerConnection", connection)
+    servers = tuple(IceServer.model_validate(entry) for entry in entries) if configured else ()
+    callbacks = PeerCallbacks(lambda *_: None, lambda *_: None, lambda *_: None)
+    with pytest.raises(StopError):
+        await build_peer(callbacks, ice_servers=servers).accept_offer(OFFER)
+
+    expected = [
+        aiortc.RTCIceServer(urls=["stun:ice.example"]),
+        aiortc.RTCIceServer(urls=["turns:relay.example"], username=username, credential=credential),
+    ]
+    assert seen == (expected if configured else [])
 
 
 async def test_a_peer_that_drops_describes_the_event_and_the_connection_states() -> None:

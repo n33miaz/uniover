@@ -3,6 +3,7 @@
 Nenhum segredo passa por aqui: o token de dispositivo vive só no cofre do sistema.
 """
 
+import json
 import re
 from typing import Annotated, Any, Literal, Self
 
@@ -19,6 +20,7 @@ from uniover_agent.adapters.update_basics import CHANNELS, DEFAULT_CHANNEL
 from uniover_agent.config_checks import (
     EXTRA_RANGE_REFUSED,
     ConfigError,
+    IceServer,
     is_loopback_host,
     require_api_url,
     require_cleanup_keep,
@@ -249,6 +251,10 @@ class Settings(BaseSettings):
     # nome do campo e sem o valor recebido. Na variável de ambiente, separadas por vírgula; no
     # arquivo, uma lista TOML ou o mesmo texto.
     pc_direct_extra_ranges: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Read once at configuration time. Keep session credentials out of settings dumps.
+    pc_direct_ice_servers: Annotated[list[IceServer], NoDecode] = Field(
+        default_factory=list, exclude=True, repr=False
+    )
     # O canal direto também leva as teclas e o texto da TV (a oferta traz o escopo `tv`): o mesmo
     # caminho das teclas da nuvem, só sem passar por ela. Desligado, a capacidade `tv.rtc.v1` nem é
     # declarada e a TV segue só pela nuvem. Só vale com `pc_direct` ligado.
@@ -332,6 +338,16 @@ class Settings(BaseSettings):
     def _split_pc_apps(cls, value: Any) -> Any:
         if isinstance(value, str):
             return [part.strip() for part in value.split(";") if part.strip()]
+        return value
+
+    @field_validator("pc_direct_ice_servers", mode="before")
+    @classmethod
+    def _decode_ice_servers(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except ValueError:
+                raise ValueError("invalid_pc_direct_ice_servers") from None
         return value
 
     @field_validator("pc_direct_extra_ranges", mode="before")

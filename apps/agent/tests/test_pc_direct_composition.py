@@ -10,6 +10,7 @@ from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
 from uniover_agent.composition.connection_capabilities import declarable_capabilities
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
+from uniover_agent.config_checks import IceServer
 from uniover_agent.core import (
     PC_RTC_CAPABILITY,
     RECONCILE_CAPABILITY,
@@ -65,6 +66,17 @@ def test_the_extra_ranges_reach_the_direct_channel_only_when_configured() -> Non
     assert with_ranges is not None and with_ranges.direct is not None
     assert without.direct._extra_ranges == ()
     assert with_ranges.direct._extra_ranges == (ipaddress.ip_network("100.64.0.0/10"),)
+
+
+def test_the_ice_servers_reach_the_peer_factory_only_when_configured() -> None:
+    entry = IceServer.model_validate({"urls": "stun:ice.example"})
+    without = build(Settings())
+    with_servers = build(Settings(pc_direct_ice_servers=[entry]))
+
+    assert without is not None and without.direct is not None
+    assert with_servers is not None and with_servers.direct is not None
+    assert without.direct._factory.keywords["ice_servers"] == ()
+    assert with_servers.direct._factory.keywords["ice_servers"] == (entry,)
 
 
 def test_with_the_library_it_declares_the_capability_and_handles_the_signaling() -> None:

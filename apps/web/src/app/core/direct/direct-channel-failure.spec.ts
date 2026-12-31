@@ -11,6 +11,7 @@ import {
   DirectChannel,
   DirectSignaling,
   OPEN_TIMEOUT_MS,
+  PC_DIRECT_ICE_SERVERS,
   PC_RTC_CAPABILITY,
   PC_RTC_FACTORY,
   directOpenCauseOf,
@@ -40,6 +41,7 @@ class FakeChannel extends EventTarget {
 }
 
 class FakeConnection extends EventTarget {
+  readonly setConfiguration = vi.fn();
   iceGatheringState = 'complete';
   connectionState = 'new';
   localDescription: { type: string; sdp: string } | null = null;
@@ -89,6 +91,7 @@ const started: DirectChannel[] = [];
 function setup(
   options: {
     factory?: () => FakeConnection;
+    iceServers?: () => unknown;
     accountId?: ReturnType<typeof signal<string | null>>;
   } = {},
 ) {
@@ -107,6 +110,7 @@ function setup(
         useValue: { status: signal<PcStatus | null>(status).asReadonly() },
       },
       { provide: DirectSignaling, useValue: signaling },
+      ...(options.iceServers ? [{ provide: PC_DIRECT_ICE_SERVERS, useValue: options.iceServers }] : []),
       { provide: ClientTelemetry, useValue: { record } },
       ...(options.accountId
         ? [
@@ -144,6 +148,46 @@ afterEach(() => {
 });
 
 describe('direct channel open failure cause', () => {
+  it('opens with the empty ICE default', async () => {
+    const { channel, connections, signaling } = setup();
+    expect(TestBed.inject(PC_DIRECT_ICE_SERVERS)()).toEqual([]);
+    channel.start('pc');
+    await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalled());
+    expect(connections[0]!.setConfiguration).not.toHaveBeenCalled();
+  });
+
+  it('configures the peer with current ICE credentials before sending its offer', async () => {
+    const servers = [
+      { urls: ['stun:ice.example', 'stuns:ice.example:5349'] },
+      { urls: ['turn:relay.example?transport=udp', 'turns:relay.example:443?transport=tcp'],
+        username: crypto.randomUUID(), credential: crypto.randomUUID() },
+    ];
+    const { channel, connections, signaling } = setup({ iceServers: () => servers });
+    channel.start('pc');
+    await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalled());
+    expect(connections[0]!.setConfiguration).toHaveBeenCalledExactlyOnceWith({ iceServers: servers });
+    expect(JSON.stringify(signaling.offer.mock.calls)).not.toContain(servers[1]!.credential!);
+  });
+
+  it.each([
+    { urls: 'https://private.example' }, { urls: 'turn::3478' }, { urls: 'turn:relay.example:0' },
+    { urls: 'turn:user@relay.example' }, { urls: 'turns:relay.example/path' }, { urls: [] },
+    { urls: ['stun:valid.example', 17] }, { urls: 'stun:999.1.2.3' },
+    { urls: 'stun:[1::2::3]' }, { urls: 'stun:private.example?transport=tcp' },
+    { urls: 'turn:relay.example', credential: 42 }, { urls: 'turn:relay.example', username: null },
+  ])('rejects invalid ICE configuration before creating a peer (%#)', async (entry) => {
+    const { channel, signaling, connections, record } = setup({
+      iceServers: () => [{ urls: 'stun:valid.example' }, entry],
+    });
+    channel.start('pc');
+    await vi.waitFor(() => expect(channel.pcOpenFailure()).toBe('setup'));
+    expect(connections).toHaveLength(0);
+    expect(signaling.offer).not.toHaveBeenCalled();
+    expect(record.mock.calls).toEqual([[{
+      kind: 'command-failure', module: 'pc', code: 'direct.setup', transport: 'direct',
+    }]]);
+  });
+
   it('maps each step and API answer to one closed cause', () => {
     expect(directOpenCauseOf(problem(403, 'pc-direct-forbidden'), 'offer')).toBe('forbidden');
     expect(directOpenCauseOf(problem(403, 'pc-device-denied'), 'offer')).toBe('device-denied');

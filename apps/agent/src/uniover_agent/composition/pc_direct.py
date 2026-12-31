@@ -80,7 +80,10 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
     extra_ranges = require_pc_direct_extra_ranges(settings)
     screen = screen or _LatestScreen()
     return PcDirectService(
-        factory=factory or partial(build_peer, extra_ranges=extra_ranges),
+        factory=factory
+        or partial(
+            build_peer, extra_ranges=extra_ranges, ice_servers=tuple(settings.pc_direct_ice_servers)
+        ),
         agent_id=agent_id,
         gate=gate,
         api_clock=clock,

@@ -1,9 +1,11 @@
 """Faixas extras do canal direto do PC: opt-in, vazio por padrão, validadas ao iniciar."""
 
 import ipaddress
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -13,6 +15,64 @@ from uniover_agent.config import ConfigError, Settings, require_pc_direct_extra_
 from uniover_agent.main import InvalidSettingsError, _load_settings
 
 ENV = "UNIOVER_PC_DIRECT_EXTRA_RANGES"
+
+
+def test_ice_servers_default_to_empty() -> None:
+    assert Settings().pc_direct_ice_servers == []
+
+
+def test_ice_server_settings_keep_session_values_private(monkeypatch: pytest.MonkeyPatch) -> None:
+    username, credential = str(uuid4()), str(uuid4())
+    urls = ["turn:relay.example:3478?transport=udp", "turns:relay.example:443?transport=tcp"]
+    entries = [
+        {"urls": ["stun:ice.example", "stuns:ice.example:5349"]},
+        {"urls": urls, "username": username, "credential": credential},
+    ]
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_ICE_SERVERS", json.dumps(entries))
+    settings = Settings()
+    relay = settings.pc_direct_ice_servers[1]
+    assert relay.urls == tuple(urls)
+    assert relay.username and relay.username.get_secret_value() == username
+    assert relay.credential and relay.credential.get_secret_value() == credential
+    for private in [*urls, username, credential]:
+        assert private not in repr(settings) + repr(relay) + settings.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"urls": "https://private.example"},
+        {"urls": "turn::3478"},
+        {"urls": "stun:999.2.3.4"},
+        {"urls": "turn:user@private.example"},
+        {"urls": "turns:private.example:65536"},
+        {"urls": "stun:private.example/path"},
+        {"urls": "stun:[2001:db8::1]"},
+        {"urls": []},
+        {"urls": ["stun:valid.example", 17]},
+        {"urls": "turn:private.example", "username": 12},
+        {"urls": "turn:private.example", "credential": None},
+        {"invalid-private-field": 0},
+    ],
+)
+def test_invalid_ice_server_fails_closed_without_values(
+    bad: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    username, credential = str(uuid4()), str(uuid4())
+    entries = [
+        {"urls": "turn:private.example", "username": username, "credential": credential},
+        bad,
+    ]
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_ICE_SERVERS", json.dumps(entries))
+    with pytest.raises(InvalidSettingsError) as error:
+        _load_settings()
+    with pytest.raises(ValidationError) as raw:
+        Settings()
+    message = str(error.value) + str(raw.value) + caplog.text
+    assert "pc_direct_ice_servers" in message
+    # `private` also covers the refused https entry; pydantic adds its own docs address.
+    for private in ("private", "stun:", "turn:", username, credential):
+        assert private not in message
 
 
 def test_without_the_setting_nothing_changes(monkeypatch: pytest.MonkeyPatch) -> None:
