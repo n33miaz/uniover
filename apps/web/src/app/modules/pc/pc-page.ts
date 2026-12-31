@@ -52,6 +52,7 @@ import { PcPageKeys } from './pc-page-keys';
 import { guardPcPage } from './pc-page-guards';
 import { landscapeWatch } from './pc-landscape';
 import { PcPageOutlet } from './pc-page-outlet';
+import { watchPcSwitch } from './pc-page-switch';
 import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
 
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
@@ -523,27 +524,7 @@ export class PcPage {
   protected readonly switchHeight = signal<number | null>(null);
   /** The focus of a keyboard is on the switch. */
   protected readonly switchFocused = signal(false);
-  /** The phone keyboard types on the PC, in the tab on show: the switch and the bottom keys give their room. */
-  private readonly phoneTyping = computed(() =>
-    this.onScreen() ? this.screenTyping() : this.outlet.typing(),
-  );
   private readonly screenTyping = computed(() => this.screenLayer()?.typing() ?? false);
-  /** Something other than the mouse is in use: the switch keeps its place whatever the fingers do. */
-  private readonly switchNeeded = computed(
-    () =>
-      !this.screenReady() ||
-      !this.store.canSend() ||
-      this.landscape() ||
-      this.switchFocused() ||
-      this.menuOpen() ||
-      this.powerOpen() ||
-      this.pcsOpen() ||
-      this.shortcutsOpen() ||
-      this.padTipsOpen() ||
-      this.settingsOpen() ||
-      this.overPage() ||
-      (this.onScreen() ? (this.screenLayer()?.needsSwitch() ?? true) : this.outlet.needsSwitch()),
-  );
   protected readonly menuOpen = signal(false);
   protected readonly powerOpen = signal(false);
   protected readonly pcsOpen = signal(false);
@@ -620,39 +601,28 @@ export class PcPage {
       remote: this.remote,
       powerOpen: this.powerOpen,
     });
-    effect(() => {
-      const needed = this.switchNeeded();
-      untracked(() => this.switchAway.hold(needed));
-    });
-    // On the screen the fingers move the mouse only with the touchpad on.
-    effect(() => {
-      const moves = !this.onScreen() || (this.screenLayer()?.padOn() ?? false);
-      untracked(() => this.switchAway.allowMoves(moves));
-    });
-    effect(() => {
-      const typing = this.phoneTyping();
-      untracked(() => this.switchAway.typing(typing));
-    });
-    // The other tab starts with the switch in its place.
-    effect(() => {
-      this.onScreen();
-      untracked(() => this.switchAway.reset());
-    });
-    effect(() => {
-      if (!this.switchAway.away()) return;
-      const height = this.switchSlide()?.nativeElement.getBoundingClientRect().height;
-      if (height) untracked(() => this.switchHeight.set(height));
-    });
-    const show = () => this.switchAway.show();
-    const onVisibility = () => {
-      if (this.doc.visibilityState === 'hidden') show();
-    };
-    this.doc.addEventListener('visibilitychange', onVisibility);
-    this.doc.defaultView?.addEventListener('pagehide', show);
-    destroy.onDestroy(() => {
-      this.doc.removeEventListener('visibilitychange', onVisibility);
-      this.doc.defaultView?.removeEventListener('pagehide', show);
-      this.switchAway.reset();
+    watchPcSwitch({
+      switchAway: this.switchAway,
+      store: this.store,
+      doc: this.doc,
+      outlet: this.outlet,
+      onScreen: this.onScreen,
+      screenReady: this.screenReady,
+      screenTyping: this.screenTyping,
+      screenLayer: this.screenLayer,
+      landscape: this.landscape,
+      switchSlide: this.switchSlide,
+      switchFocused: this.switchFocused,
+      switchHeight: this.switchHeight,
+      open: [
+        this.menuOpen,
+        this.powerOpen,
+        this.pcsOpen,
+        this.shortcutsOpen,
+        this.padTipsOpen,
+        this.settingsOpen,
+        this.overPage,
+      ],
     });
     // Another PC: whatever was open was about the previous one.
     effect(() => {
