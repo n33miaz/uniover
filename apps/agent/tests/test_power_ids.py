@@ -383,3 +383,15 @@ async def test_the_merge_keeps_what_the_new_process_already_knew(tmp_path: Path)
     assert mine["id"] in saved
     assert next(iter(theirs)) in saved
     assert handler.calls.count(mine["id"]) == 1
+
+
+def test_an_older_copy_on_disk_never_shortens_how_long_an_id_is_remembered() -> None:
+    wall = Wall()
+    ids = PowerIds(None, wall)
+    assert ids.admit("a")
+
+    ids.merge({"a": START - 29 * DAY})  # o disco traz o mesmo id com um carimbo mais antigo
+    wall.now += 2 * DAY  # o carimbo do disco já teria vencido; o da memória, não
+
+    assert not ids.admit("a")
+    assert not ids.was_restored("a")  # foi este processo que o aceitou
