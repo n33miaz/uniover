@@ -1,7 +1,8 @@
 name: Windows installer
 
 # Builds the downloaded installer, uniover.exe (apps/windows-installer, ADR 0039) with the C# compiler that ships with Windows, runs its
-# unit and smoke tests and reports the file size. The clean-pc job runs the real preparation of the installer as on a new PC, up to the
+# unit and smoke tests and reports the file size. It also rebuilds the committed apps/agent/tools/uniover.exe from its
+# source with a pinned SDK and fails when the digest differs. The clean-pc job runs the real preparation of the installer as on a new PC, up to the
 # pairing. Nothing is registered in the Windows of the runner.
 #
 # - pull_request: build and tests only; the program and the drawn screens stay as artifacts of the run.
@@ -15,6 +16,8 @@ on:
       - "apps/agent/tools/install-windows.ps1"
       - "apps/agent/tools/launcher.ps1"
       - "apps/agent/tools/update-channel.json"
+      - "apps/agent/tools/uniover.exe*"
+      - "apps/agent/assets/tray/connected.ico"
       - "apps/agent/pyproject.toml"
       - "apps/agent/uv.lock"
       - "apps/agent/.python-version"
@@ -42,6 +45,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/windows-installer/global.json
+      - name: Compare the committed program with its source
+        shell: powershell
+        run: .\apps\windows-installer\build-tray.ps1 -Check
       - name: Build and test the installer
         shell: powershell
         run: .\apps\windows-installer\build.ps1 -Test -Smoke
