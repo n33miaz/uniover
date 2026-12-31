@@ -40,6 +40,8 @@ public class TvWakeTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     /** How much the time moves each time somebody looks at it; 0 stops it. */
     private volatile long step = 250;
+    /** The time as each thread last saw it: another thread may move the clock between a look and what comes of it. */
+    private final ThreadLocal<Long> seenAt = ThreadLocal.withInitial(now::get);
     private final TvLimits limits = new TvLimits();
     private final StartingTv family = new StartingTv();
     private final List<String> packets = Collections.synchronizedList(new ArrayList<>());
@@ -150,7 +152,7 @@ public class TvWakeTest {
             },
             address -> true,
             limits,
-            () -> now.addAndGet(step),
+            this::look,
             new TvSessions.Events() {
                 @Override
                 public void state(String id, TvStatus status) {}
@@ -167,6 +169,12 @@ public class TvWakeTest {
         sessions.close();
     }
 
+    private long look() {
+        long seen = now.addAndGet(step);
+        seenAt.set(seen);
+        return seen;
+    }
+
     /** Keeps what would be sent; a send to {@code failing} ends with an error. */
     private DatagramSocket capture(String failing) throws SocketException {
         return new DatagramSocket() {
@@ -177,7 +185,7 @@ public class TvWakeTest {
                     throw new SocketException("no route");
                 }
                 packets.add(target + ":" + packet.getPort());
-                sentAt.add(now.get());
+                sentAt.add(seenAt.get());
             }
         };
     }

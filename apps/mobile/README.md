@@ -207,7 +207,7 @@ it has in `list` when it proved to be a TV this phone paired. Keys, link schemes
 | `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
 | `pairFinish` | Ends a pairing by code. With `retry`, a mistyped code answers `code_mismatch` and the pairing stays open for the right one; without it, or in the last try, it answers `wrong_code` and ends |
 | `pairCancel` | Gives up a pairing |
-| `wake` | Opens the session; with `power`, also sends the wake packet to a TV without one |
+| `wake` | Opens the session; with `power`, also turns the TV on (wake packet, then its button, once) and answers in `turnOn` what the TV said: `on`, `still_off` or `unknown`. `no_address` is a silent TV that never told its hardware address |
 | `key` | One key, with `direction` (`SHORT`, `START_LONG`, `END_LONG`) and `maxAgeMs`, which only shortens the limit |
 | `text` | The whole text of the field in focus |
 | `launch` | Opens a `link` or an `app` of the TV's list |
@@ -607,6 +607,8 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Wait for the TV to tell its volume before ADB asks | 2 s | `volumeWaitMs` |
 | UDP ports of the wake packet | 9, 7 | `wakePorts` |
 | Turning a TV on: whole wait, rest between tries and least time between two wake packets | 30 s, 1 s | `wakeWaitMs`, `wakeRetryMs` |
+| Turning a Samsung on: whole wait, time for the packet to work before the button, least time between two presses | 65 s, 4 s, 60 s | `wakeWaitMs`, `wakeSettleMs`, `powerOnRepeatMs` in `SamsungOptions` |
+| Wait for the TV to say that it is on after the button, rest between two questions | 10 s, 500 ms | `powerOnConfirmMs`, `powerOnPollMs` |
 
 The ports, times and sizes of one family are in `Ports` (Android TV), `SamsungOptions` and `RokuOptions`.
 
@@ -625,7 +627,11 @@ Changing the origin also means updating the three addresses in `android/app/src/
     stays after 7 days without use;
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
   - all: that the identity of `accountHash` is the same on two phones and after the TV restarts;
-  - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
+  - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby;
+  - Samsung: that 4 s are enough for the packet to turn it on before the button, and that 65 s cover a TV that was just
+    turned off.
+- Turning on a TV connected by cable: only its Wi-Fi address is kept, and the packet goes to that one. Turning a TV on through
+  a device connected to it by HDMI does not exist either.
 - The phone functions were tested in the JVM and with a simulated WebView. Still to see on a phone: the vibration, the share
   sheet with a photo in other apps, the screen staying on, the notice Android shows when the clipboard is read, and the photo
   of the camera app reaching the page.
