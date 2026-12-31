@@ -386,7 +386,7 @@ describe('TvApi', () => {
     it('leaves the list of TVs without a tv id (it is where the id comes from)', async () => {
       choose('amigo');
       const list = api.tvs();
-      const request = http.expectOne('/api/v1/tv/tvs');
+      const request = http.expectOne('/api/v1/tv/tvs?followsJoined=true');
       expect(request.request.method).toBe('GET');
       request.flush({ items: [tv('casa', true)] });
       expect((await list).map((item) => item.id)).toEqual(['casa']);
@@ -394,7 +394,7 @@ describe('TvApi', () => {
 
     it('refuses a list in an unexpected format', async () => {
       const list = api.tvs();
-      http.expectOne('/api/v1/tv/tvs').flush({ itens: [] });
+      http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({ itens: [] });
       await expect(list).rejects.toThrow();
     });
   });

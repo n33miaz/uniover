@@ -47,9 +47,9 @@ ou num compartilhado e livre ([ADR 0043](0043-de-quem-e-a-tv.md)).
   continua como está. São dois registros da mesma TV.
 - **2. Um registro só.** Juntar os dois com `sameAs` apaga o registro sem PC, e o celular ligado a ele esquece a TV no
   próximo contato com o servidor. Por isso a etapa tem duas partes:
-  - **2a. Servidor e app.** A API diz para qual TV o registro foi, e o app segue essa resposta sem perder o pareamento. A
-    parte da API está feita; as regras estão em "Um registro só" abaixo. Falta o app: a ligação entre o pareamento e a TV da
-    conta mora no site que o app abre (`phone-tvs.ts`), não no código Android, que só conhece o próprio id.
+  - **2a. Servidor e app (feita).** A API diz para qual TV o registro foi, e o app segue essa resposta sem perder o
+    pareamento; as regras estão em "Um registro só" abaixo. A ligação entre o pareamento e a TV da conta mora no site que o
+    app abre (`phone-tvs.ts`), não no código Android, que só conhece o próprio id.
   - **2b. A tela oferece a junção,** depois de o app da 2a estar no ar.
 - **3. Ir direto ao PC.** Com um registro só, a página abre o controle pelo PC que já está pareado, sem passar pelo aviso,
   e pergunta sozinha a todos os PCs ligados da conta.
@@ -75,9 +75,22 @@ A é o registro sem PC, e B, o do PC, que fica.
 
   O compartilhamento da família continua guardado com o id de A. Por isso A segue na lista do que o dono pode dar, com o nome
   que tinha, e ele consegue retirá-lo.
+- **O app que segue.** Antes de esquecer qualquer TV, a página troca A por B pelo `joined` da lista:
+  - A ligação muda numa gravação só. Uma página morta no meio deixa A ou B, e a lista seguinte termina.
+  - Se o celular também pareou B, os dois pareamentos ficam, e o mais novo controla a TV. A junção nunca apaga um segredo.
+  - A TV em uso, as preferências e o que o aparelho guarda da TV Livre passam para B. O que ele já tem de B vale mais. A
+    disposição e a ordem dos apps são da conta, e a junção já as leva no servidor.
+  - Um 404 `tv-joined` faz o app ler a lista de novo, uma vez, no lugar de mostrar erro.
 - **App que não segue.** O servidor não sabe quais celulares se ligaram a uma TV. O app que segue diz `followsJoined=true` ao
-  registrar e ao listar. Se algum app que não disse isso registrou A ou a recebeu numa lista, a junção é recusada
-  (`phone-outdated`). Vale para toda TV que já existe e não volta atrás sozinho: um celular em dia não responde por outro.
+  registrar e ao listar. De cada TV sem PC fica a última vez em que um app que não disse isso a registrou ou a recebeu numa
+  lista (`forgetting_app_at`). Enquanto não passam 14 dias dela (`Modules__Tv__ForgettingAppDays`), a junção é recusada
+  (`phone-outdated`). Um celular em dia não responde por outro.
+  - As TVs que já existiam começam com a hora da migração.
+  - A coluna `phones_follow` fica no banco, sempre falsa, para a versão anterior da API, que assim recusa a junção. Ela sai
+    numa versão seguinte.
+  - Todo pedido da lista conta, também o de telas que não ligam pareamento nenhum. Uma tela do app que lista sem o aviso
+    recomeça os dias.
+  - Custo aceito: um celular que fica mais que isso sem abrir o app, com a página antiga guardada, pareia a TV de novo.
 
 ## Consequências
 

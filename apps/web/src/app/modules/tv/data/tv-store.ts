@@ -18,6 +18,7 @@ import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
 import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
+import { TvJoined } from './tv-joined';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import {
@@ -424,6 +425,7 @@ export class TvStore {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.stop());
+    inject(TvJoined).relist = () => this.refreshTvs();
     // A sessão pode trazer outra lista de permissões com a tela aberta: sem `module:tv` o fluxo fecha e as buscas
     // param; com ele (de volta) reabre; ganhar `tv:control` aquece a sessão com a TV na hora, sem esperar a próxima rodada.
     effect(() => {

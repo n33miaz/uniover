@@ -140,7 +140,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.FocusClosesBackground).HasDefaultValue(false);
             e.Property(x => x.AutoMaintenanceEnabled).HasDefaultValue(true);
             e.Property(x => x.PermissionNeeded).HasDefaultValue(false);
-            e.Property(x => x.PhonesFollow).HasDefaultValue(false);
+            // The default is for the previous version, which does not know the column. Null has to be written as null.
+            e.Property(x => x.ForgettingAppAt).HasDefaultValueSql("now()").ValueGeneratedNever();
             e.Property(x => x.RestrictedBackgroundPackages).HasMaxLength(4000).HasDefaultValue("[]").IsRequired();
             e.Property(x => x.FocusPackages).HasMaxLength(4000);
 

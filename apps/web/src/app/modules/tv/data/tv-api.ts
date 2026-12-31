@@ -1,14 +1,15 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import type { components } from '../../../core/api/generated/schema';
 import { APP_CONFIG } from '../../../core/config/app-config';
+import { TvJoined } from './tv-joined';
 import { TvSelection } from './tv-selection';
 import type { TvLayoutValue } from './tv-prefs';
 import { phoneCommandFailure, phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isDeviceTv, isPhoneTv } from './transport/phone-tvs';
 import { TvTransport } from './transport/tv-transport';
 import {
+  FOLLOWS_JOINED,
   TvCleanupResult,
   TvKey,
   TvPowerOffOutcome,
@@ -93,6 +94,7 @@ export function phoneState(tv: PhoneTv | null, base: TvState | null): TvState {
 export class TvApi {
   private readonly injector = inject(Injector);
   private readonly selection = inject(TvSelection);
+  private readonly joined = inject(TvJoined);
   private readonly transport = inject(TvTransport);
   private readonly phones = inject(PhoneTvs);
 
@@ -113,7 +115,9 @@ export class TvApi {
 
   /** As TVs que a conta vê, com o que cada uma oferece. Não leva `tvId`: é a lista de onde ele vem. */
   async tvs(): Promise<TvSummary[]> {
-    const dto = await firstValueFrom(this.http.get<unknown>(`${BASE}/tvs`));
+    const dto = await this.joined.send(
+      this.http.get<unknown>(`${BASE}/tvs`, { params: FOLLOWS_JOINED }),
+    );
     const list = parseTvs(dto);
     if (!list) throw new Error('Lista de TVs em formato inesperado.');
     return list;
@@ -121,7 +125,7 @@ export class TvApi {
 
   /** Confere se já houve pareamento, inclusive quando o PC está desligado ou foi revogado. */
   async hasPcPairingHistory(): Promise<boolean> {
-    const agents = await firstValueFrom(
+    const agents = await this.joined.send(
       this.http.get<unknown>(`${APP_CONFIG.apiBase}/v1/devices/agents`),
     );
     if (!Array.isArray(agents)) throw new Error('Lista de PCs em formato inesperado.');
@@ -131,7 +135,7 @@ export class TvApi {
   /** Base comum da TV; 204 indica que o dono ainda não a definiu. */
   async layout(tvId: string): Promise<TvLayoutValue | null> {
     if (isDeviceTv(tvId)) return null;
-    const result = await firstValueFrom(
+    const result = await this.joined.send(
       this.http.get<TvLayoutValue | null>(`${BASE}/layout`, { params: { tvId } }),
     );
     return result;
@@ -139,14 +143,14 @@ export class TvApi {
 
   async seedLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
     if (isDeviceTv(tvId)) return value;
-    return firstValueFrom(
+    return this.joined.send(
       this.http.post<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );
   }
 
   async saveLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
     if (isDeviceTv(tvId)) return value;
-    return firstValueFrom(
+    return this.joined.send(
       this.http.put<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );
   }
@@ -174,7 +178,7 @@ export class TvApi {
 
   async state(): Promise<TvState> {
     if (this.onlyPhone) return phoneState(this.phones.find(this.selection.tvId()), null);
-    const dto = await firstValueFrom(
+    const dto = await this.joined.send(
       this.http.get<components['schemas']['TvState']>(`${BASE}/state`, this.target()),
     );
     const state = parseState(dto);
@@ -184,7 +188,7 @@ export class TvApi {
 
   async shortcuts(): Promise<TvShortcut[]> {
     if (this.onlyPhone) return this.phoneApps();
-    const dto = await firstValueFrom(
+    const dto = await this.joined.send(
       this.http.get<TvShortcut[]>(`${BASE}/shortcuts`, this.target()),
     );
     return parseShortcuts(dto) ?? [];
@@ -195,20 +199,20 @@ export class TvApi {
    * tela; com ele o pareamento termina. O código vai só no corpo (nunca na URL) e nunca é guardado nem registrado.
    */
   async pair(code?: string): Promise<void> {
-    await firstValueFrom(
+    await this.joined.send(
       this.http.post(`${BASE}/pair`, code === undefined ? {} : { code }, this.target()),
     );
   }
 
   /** O dono fechou a folha de pareamento: o computador da TV larga o pareamento que esperava o código. */
   async cancelPair(): Promise<void> {
-    await firstValueFrom(this.http.post(`${BASE}/pair`, { cancel: true }, this.target()));
+    await this.joined.send(this.http.post(`${BASE}/pair`, { cancel: true }, this.target()));
   }
 
   /** Pré-aquece a sessão com a TV; o servidor responde 202 sem esperar o agente. */
   async wake(): Promise<void> {
     if (this.onlyPhone) return;
-    await firstValueFrom(this.http.post(`${BASE}/wake`, null, this.target()));
+    await this.joined.send(this.http.post(`${BASE}/wake`, null, this.target()));
   }
 
   /**
@@ -217,7 +221,7 @@ export class TvApi {
    */
   async powerOn(): Promise<string | null> {
     if (this.onlyPhone) return null;
-    const answer = await firstValueFrom(
+    const answer = await this.joined.send(
       this.http.post<components['schemas']['TvPowerOnOk'] | null>(
         `${BASE}/power/on`,
         null,
@@ -230,7 +234,7 @@ export class TvApi {
   /** Avisa que há alguém na tela da TV (visível agora); a API responde 202 sem esperar o agente e repassa no máximo um a cada 10 s. */
   async presence(): Promise<void> {
     if (this.onlyPhone) return;
-    await firstValueFrom(this.http.post(`${BASE}/presence`, null, this.target()));
+    await this.joined.send(this.http.post(`${BASE}/presence`, null, this.target()));
   }
 
   /** `POWER` nunca passa aqui (a API responde 400): desligar é {@link powerOff}. */
@@ -258,7 +262,7 @@ export class TvApi {
 
   async powerSchedule(): Promise<TvPowerScheduleResponse> {
     if (this.onlyPhone) return { active: null, last: null };
-    return firstValueFrom(
+    return this.joined.send(
       this.http.get<TvPowerScheduleResponse>(`${BASE}/power/schedule`, this.target()),
     );
   }
@@ -268,7 +272,7 @@ export class TvApi {
     timeZone: string,
     version: number | null,
   ): Promise<TvPowerSchedule> {
-    return firstValueFrom(
+    return this.joined.send(
       this.http.put<TvPowerSchedule>(
         `${BASE}/power/schedule`,
         { dueAtUtc, timeZone, version },
@@ -279,7 +283,7 @@ export class TvApi {
 
   async cancelPowerSchedule(version: number): Promise<void> {
     const target = this.target();
-    await firstValueFrom(
+    await this.joined.send(
       this.http.delete(`${BASE}/power/schedule`, {
         ...target,
         params: { ...(target.params ?? {}), version: String(version) },
@@ -292,12 +296,14 @@ export class TvApi {
    * controle. Leva alguns segundos (o servidor espera o agente por até 30 s), e devolve o que o agente relatou.
    */
   async cleanup(): Promise<TvCleanupResult> {
-    return firstValueFrom(this.http.post<TvCleanupResult>(`${BASE}/cleanup`, null, this.target()));
+    return this.joined.send(
+      this.http.post<TvCleanupResult>(`${BASE}/cleanup`, null, this.target()),
+    );
   }
 
   latestCleanup(): Promise<TvCleanupReport | null> {
     if (this.onlyPhone) return Promise.resolve(null);
-    return firstValueFrom(
+    return this.joined.send(
       this.http.get<TvCleanupReport | null>(`${BASE}/cleanup/latest`, this.target()),
     );
   }
@@ -309,7 +315,7 @@ export class TvApi {
 
   async refreshShortcuts(): Promise<void> {
     if (this.onlyPhone) return;
-    await firstValueFrom(this.http.post(`${BASE}/shortcuts/refresh`, null, this.target()));
+    await this.joined.send(this.http.post(`${BASE}/shortcuts/refresh`, null, this.target()));
   }
 
   /**
@@ -317,7 +323,7 @@ export class TvApi {
    * agente refaz o registro da permissão do ADB. Não conecta a nada: o pedido de permissão vem depois, pelo de sempre.
    */
   async rebindAdb(): Promise<void> {
-    await firstValueFrom(this.http.post(`${BASE}/adb/rebind`, null, this.target()));
+    await this.joined.send(this.http.post(`${BASE}/adb/rebind`, null, this.target()));
   }
 
   /** Muda só o que vier preenchido (`null` = não muda); texto vazio em `customLabel` apaga o nome próprio. */
@@ -329,7 +335,7 @@ export class TvApi {
       customLabel: change.customLabel ?? null,
       enabled: change.enabled ?? null,
     };
-    const updated = await firstValueFrom(
+    const updated = await this.joined.send(
       this.http.patch<TvShortcut>(
         `${BASE}/shortcuts/${encodeURIComponent(id)}`,
         body,
@@ -345,7 +351,7 @@ export class TvApi {
    */
   async reorderShortcuts(ids: readonly string[]): Promise<TvShortcut[]> {
     const body: components['schemas']['ReorderShortcutsRequest'] = { ids: [...ids] };
-    const dto = await firstValueFrom(
+    const dto = await this.joined.send(
       this.http.put<TvShortcut[]>(`${BASE}/shortcuts/order`, body, this.target()),
     );
     const list = parseShortcuts(dto);

@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
 import type { FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
+import { TV_JOINED_PROBLEM } from './tv-joined';
 
 export type TvFailureKind =
   | 'network'
@@ -19,6 +20,7 @@ export type TvFailureKind =
   | 'shortcut-disabled'
   | 'unsupported'
   | 'not-found'
+  | 'joined'
   | 'invalid'
   | 'unknown';
 
@@ -259,6 +261,14 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
     case 403:
       return make('forbidden', forbiddenMessage(), null, 'forbidden');
     case 404:
+      if (problem.kind === TV_JOINED_PROBLEM) {
+        return make(
+          'joined',
+          $localize`:@@tv.error.joined:Esta TV agora é a mesma de um computador. Escolha a TV na lista.`,
+          null,
+          'stale',
+        );
+      }
       return make(
         'not-found',
         $localize`:@@tv.error.not-found:Este atalho não existe mais. Atualize a lista.`,

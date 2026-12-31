@@ -6,7 +6,12 @@ import { TvPermissionService } from '../../core/tv-permission/tv-permission.serv
 import { SystemApi, TvComputer, TvItem } from './system-api';
 import { TvEditSheet } from './tv-edit-sheet';
 
-export const FREE: TvComputer = { slug: 'pc-livre', name: 'Notebook', platform: 'linux', online: true };
+export const FREE: TvComputer = {
+  slug: 'pc-livre',
+  name: 'Notebook',
+  platform: 'linux',
+  online: true,
+};
 export const OWN: TvComputer = {
   slug: 'pc-amigo',
   name: 'PC do Raphael',
@@ -24,7 +29,13 @@ export const TV: TvItem = {
   capabilities: ['tv.remote', 'tv.kind.samsung'],
   allowBackgroundAppClosing: false,
 };
-export const DEFAULT_TV: TvItem = { ...TV, id: 'tv-1', name: 'Sala', isDefault: true, kind: 'android' };
+export const DEFAULT_TV: TvItem = {
+  ...TV,
+  id: 'tv-1',
+  name: 'Sala',
+  isDefault: true,
+  kind: 'android',
+};
 
 const person = (id: string, name: string, uses = false): TvPerson => ({
   id,
@@ -92,7 +103,7 @@ export function setupTvEditSheet() {
     const fixture = TestBed.createComponent(TvEditSheet);
     fixture.componentRef.setInput('tv', tv);
     fixture.componentRef.setInput('computers', computers);
-    const closed: boolean[] = [];
+    const closed: (boolean | 'joined')[] = [];
     fixture.componentInstance.closed.subscribe((changed) => closed.push(changed));
     const settle = async () => {
       await fixture.whenStable();

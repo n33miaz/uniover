@@ -1,3 +1,6 @@
+/** Sent when a TV is registered or listed: this app follows a TV without a PC that was joined to another one. */
+export const FOLLOWS_JOINED = { followsJoined: 'true' } as const;
+
 /** Os tipos de TV que o agente declara. */
 export type SystemTvKind = 'android' | 'samsung' | 'roku';
 export function readTvKind(value: unknown): SystemTvKind | null {

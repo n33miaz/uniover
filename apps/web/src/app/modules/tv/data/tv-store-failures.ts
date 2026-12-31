@@ -11,6 +11,7 @@ import {
   describeFailure,
   isPermissionNeeded,
 } from './tv-errors';
+import { TvJoined } from './tv-joined';
 import type { TvStatus } from './tv-store-status';
 
 /** As falhas em que repetir o mesmo pedido pode dar certo (o resto precisa de outra ação antes). */
@@ -64,6 +65,7 @@ export interface TvStoreFailuresHost {
 export class TvStoreFailures {
   private readonly access = inject(TvAccess);
   private readonly telemetry = inject(ClientTelemetry);
+  private readonly joined = inject(TvJoined);
   /** A falta de permissão do ADB abre a folha que a pede, em vez de só mostrar o erro. */
   private readonly adbPermission = inject(TvAdbPermission);
   /** As TVs da conta que ainda esperam o "Permitir" na tela delas. */
@@ -86,6 +88,8 @@ export class TvStoreFailures {
     canRetry: () => boolean = () => this.host.canSend(),
   ): TvFailure {
     const failure = describeFailure(error, context);
+    // The list on its way brings the TV that this one became.
+    if (this.joined.follows(error)) return failure;
     this.host.absorb(failure, asked);
     this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
     // Falta de permissão do ADB: a folha "Liberar na TV" abre (ou o aviso já está na TV) e o erro não se repete em cima;

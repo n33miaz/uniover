@@ -107,6 +107,12 @@ public sealed class TvModuleOptions
     public int MaxTvsWithoutPcPerAccount { get; set; } = 20;
 
     /// <summary>
+    /// How many days a TV without a PC waits, before it can be joined to the one of a PC, after an app that does not follow a joined
+    /// record last registered it or received it in a list.
+    /// </summary>
+    public int ForgettingAppDays { get; set; } = 14;
+
+    /// <summary>
     /// For how long the closing of a replaced direct channel may still arrive after the next one opened. After this it is taken as the
     /// closing of the last one that opened. It only affects the time of use.
     /// </summary>
@@ -132,6 +138,8 @@ public sealed class TvModuleOptions
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
     public TimeSpan ShareLinkRetention => TimeSpan.FromDays(ShareLinkRetentionDays);
+
+    public TimeSpan ForgettingAppWait => TimeSpan.FromDays(ForgettingAppDays);
 
     public TimeSpan ConversionRetry => TimeSpan.FromSeconds(ConversionRetrySeconds);
 
@@ -183,6 +191,7 @@ public sealed class TvModuleOptions
             && options.MaxShareLinksPerTv is >= 1 and <= 100
             && options.ShareLinkRetentionDays is >= 1 and <= 3650
             && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
+            && options.ForgettingAppDays is >= 1 and <= 365
             && options.DirectOverlapSeconds is >= 1 and <= 60
             && options.Sse.IsValid();
     }

@@ -107,6 +107,8 @@ export interface TvSummary {
   readonly until?: string;
   /** The name of who shares it through a family; absent for any other TV. */
   readonly sharedBy?: string;
+  /** The records without a PC that the owner joined to this TV: whatever this device keeps by their ids is of this one. */
+  readonly joinedFrom?: readonly string[];
 }
 
 /** A TV pode ser escolhida agora: o agente dela está ligado e o PC alcança a TV (os nomes curtos só contam estas). */
@@ -220,11 +222,31 @@ export function parseTv(value: unknown): TvSummary | null {
   };
 }
 
-/** Lê `{ items }` da lista de TVs, descartando o que não tem o mínimo; `null` quando o corpo não tem a forma esperada. */
+/** Sent when a TV is registered or listed: this app moves what it keeps of a joined record instead of forgetting the TV. */
+export const FOLLOWS_JOINED = { followsJoined: 'true' } as const;
+
+/**
+ * Lê `{ items }` da lista de TVs, descartando o que não tem o mínimo; `null` quando o corpo não tem a forma esperada. Each
+ * record of `joined` goes to the TV it became; one that became a TV out of the list says nothing.
+ */
 export function parseTvs(value: unknown): TvSummary[] | null {
   const items = (value as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return null;
-  return items.map(parseTv).filter((tv): tv is TvSummary => tv !== null);
+  const joined = parseJoined((value as { joined?: unknown }).joined);
+  return items.map(parseTv).flatMap((tv) => {
+    if (!tv) return [];
+    const from = joined.flatMap(({ id, tvId }) => (tvId === tv.id ? [id] : []));
+    return [from.length > 0 ? { ...tv, joinedFrom: from } : tv];
+  });
+}
+
+function parseJoined(value: unknown): readonly { readonly id: string; readonly tvId: string }[] {
+  if (!Array.isArray(value)) return [];
+  return (value as (Record<string, unknown> | null)[]).flatMap((item) =>
+    typeof item?.['id'] === 'string' && typeof item['tvId'] === 'string'
+      ? [{ id: item['id'], tvId: item['tvId'] }]
+      : [],
+  );
 }
 
 /** Evento do vigia como chega pelo SSE; o formato é o mesmo do corpo da mensagem do agente. */

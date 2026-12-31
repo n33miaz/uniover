@@ -1,11 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Injector, computed, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import type { components } from '../../../core/api/generated/schema';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { TvAccess } from './tv-access';
 import { TvApi } from './tv-api';
 import { TV_INPUTS_CAPABILITY } from './tv-extras';
+import { TvJoined } from './tv-joined';
 import { TvSelection } from './tv-selection';
 import { nothingSent, phoneCommandFailure, phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
@@ -75,6 +75,7 @@ export class TvInputs {
   private readonly injector = inject(Injector);
   private readonly access = inject(TvAccess);
   private readonly selection = inject(TvSelection);
+  private readonly joined = inject(TvJoined);
   private readonly phones = inject(PhoneTvs);
 
   /** Quem controla a TV sabe ler as entradas dela: o botão abre a folha. */
@@ -139,7 +140,7 @@ export class TvInputs {
   }
 
   private post(path: string, body: unknown, tvId: string | null): Promise<unknown> {
-    return firstValueFrom(
+    return this.joined.send(
       this.injector
         .get(HttpClient)
         .post<unknown>(`${BASE}/${path}`, body, tvId ? { params: { tvId } } : {}),

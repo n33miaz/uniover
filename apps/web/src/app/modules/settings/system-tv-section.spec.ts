@@ -65,7 +65,7 @@ function config(agents: TvComputer[]): TvConfig {
 class FakeSheet {
   readonly tv = input<TvItem | null>(null);
   readonly computers = input.required<readonly TvComputer[]>();
-  readonly closed = output<boolean>();
+  readonly closed = output<boolean | 'joined'>();
 }
 
 describe('SystemTvSection', () => {
@@ -108,7 +108,7 @@ describe('SystemTvSection', () => {
     const add = () => el.querySelector<HTMLButtonElement>('button.add');
     const sheet = () =>
       fixture.debugElement.children.find((child) => child.name === 'app-tv-edit-sheet');
-    const closeSheet = async (changed: boolean) => {
+    const closeSheet = async (changed: boolean | 'joined') => {
       sheet()!.componentInstance.closed.emit(changed);
       await settle();
     };
@@ -219,6 +219,16 @@ describe('SystemTvSection', () => {
     expect(el.querySelector('.message')?.textContent).toContain('Pronto');
     expect(el.querySelector('app-tv-edit-sheet')).toBeNull();
     expect(document.activeElement === rows()[0] || !rows()[0].isConnected).toBe(true);
+  });
+
+  it('re-reads the list and confirms nothing when the TV had been joined to another', async () => {
+    signIn();
+    const { el, rows, closeSheet, settle } = await render();
+    rows()[0].click();
+    await settle();
+    await closeSheet('joined');
+    expect(api.tvs).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('.message')).toBeNull();
   });
 
   it('does not read anything again when the sheet closed with nothing changed', async () => {

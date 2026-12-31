@@ -121,13 +121,13 @@ export class SystemTvSection {
   }
 
   /** A folha saiu: se algo mudou a lista é lida de novo; o foco volta ao botão que a abriu. */
-  protected async sheetClosed(changed: boolean): Promise<void> {
+  protected async sheetClosed(changed: boolean | 'joined'): Promise<void> {
     const opener = this.sheet()?.opener ?? null;
     this.sheet.set(null);
     // Com a folha ainda no DOM a tela está inerte e o foco não entra: devolve-o depois que ela sair.
     afterNextRender(() => opener?.focus({ preventScroll: true }), { injector: this.injector });
     if (!changed) return;
     await this.load();
-    this.saved.set(!this.loadFailed());
+    this.saved.set(changed === true && !this.loadFailed());
   }
 }

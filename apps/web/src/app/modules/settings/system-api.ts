@@ -5,7 +5,14 @@ import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { AgentDiagnostics, readAgentDiagnostics } from './agent-diagnostics';
 import { AgentParity, ParityReport, readParityReport } from './system-api-parity';
-import { SystemTvKind, TvItem, readTv, readTvKind, readTvOrThrow } from './system-tv';
+import {
+  FOLLOWS_JOINED,
+  SystemTvKind,
+  TvItem,
+  readTv,
+  readTvKind,
+  readTvOrThrow,
+} from './system-tv';
 
 export type { AgentParity, ParityReport, SystemTvKind, TvItem };
 
@@ -307,7 +314,9 @@ export class SystemApi {
 
   /** As TVs que a conta vê (as dos computadores que ela pareou e as compartilhadas com ela), a padrão primeiro. */
   async tvs(): Promise<TvItem[]> {
-    const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${BASE}/tvs`));
+    const dto = await firstValueFrom(
+      this.http.get<{ items?: unknown }>(`${BASE}/tvs`, { params: FOLLOWS_JOINED }),
+    );
     if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');
     return dto.items.map(readTv).filter((tv): tv is TvItem => tv !== null);
   }
@@ -347,7 +356,11 @@ export class SystemApi {
 
   /** Cria uma TV ligada a um computador pareado que ainda não tem TV (409 se já tiver). Exige a passkey. */
   async createTv(agentSlug: string, name: string): Promise<TvItem> {
-    return readTvOrThrow(await firstValueFrom(this.http.post(`${BASE}/tvs`, { agentSlug, name })));
+    return readTvOrThrow(
+      await firstValueFrom(
+        this.http.post(`${BASE}/tvs`, { agentSlug, name }, { params: FOLLOWS_JOINED }),
+      ),
+    );
   }
 
   /** Muda só o que vier (nome, computador e/ou fechar apps em segundo plano). Exige a passkey. */

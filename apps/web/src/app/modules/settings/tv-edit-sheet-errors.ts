@@ -1,13 +1,32 @@
-import { ApiProblem, isStepUpRequired } from '../../core/auth/api-problem';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ApiProblem, isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 
 /** O que a folha estava fazendo quando deu erro: cada passo tem as suas recusas. */
 export type Step = 'create' | 'update' | 'members' | 'delete' | 'merge';
 
+/** The TV was joined to another one meanwhile: only the list says which. */
+export function wasJoined(error: unknown): boolean {
+  return problemOf(error)?.kind === 'tv-joined';
+}
+
+/** Why the API refused to join two TVs; the common reader of problems drops this field. */
+function mergeRefusedText(error: unknown): string {
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
+  switch ((body as { reason?: unknown } | null)?.reason) {
+    case 'phone-outdated':
+      return $localize`:@@settings.system.tv.sheet.error.merge-phone-outdated:Um celular com o app antigo usou esta TV há pouco e a esqueceria. Abra o UniOver nos celulares da casa e tente de novo em até duas semanas.`;
+    case 'person-removed':
+      return $localize`:@@settings.system.tv.sheet.error.merge-person-removed:Alguém que usa esta TV foi retirado da TV do computador. Deixe as duas com as mesmas pessoas e tente de novo.`;
+    default:
+      return $localize`:@@settings.system.tv.sheet.error.merge-refused:Essas duas TVs não podem ser a mesma.`;
+  }
+}
+
 /**
  * O texto de cada recusa. O 403 de passkey vem primeiro: se a confirmação foi cancelada, o interceptador devolve o 403
- * original, e é dele que a pessoa precisa saber ("nada mudou").
+ * original, e é dele que a pessoa precisa saber ("nada mudou"). `error` is the answer as it came, for a refused join.
  */
-export function errorText(problem: ApiProblem | null, step: Step): string {
+export function errorText(problem: ApiProblem | null, step: Step, error?: unknown): string {
   if (problem && isStepUpRequired(problem)) {
     return $localize`:@@settings.system.tv.sheet.error.unconfirmed:A mudança não foi confirmada com a passkey. Nada foi alterado.`;
   }
@@ -16,7 +35,7 @@ export function errorText(problem: ApiProblem | null, step: Step): string {
     return $localize`:@@settings.system.tv.sheet.error.unsupported:Não Suportado Nesta TV.`;
   }
   if (problem?.kind === 'tv-merge-refused') {
-    return $localize`:@@settings.system.tv.sheet.error.merge-refused:Essas duas TVs não podem ser a mesma.`;
+    return mergeRefusedText(error);
   }
   switch (problem?.status) {
     case 0:

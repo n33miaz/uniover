@@ -89,10 +89,17 @@ public sealed class ConfiguredTv
     public string? DeviceHash { get; private set; }
 
     /// <summary>
-    /// Only for a TV without a PC: every app that registered it or saw it in a list says that it follows a joined record
-    /// (<see cref="TvJoin"/>). An app that does not would forget the TV after a join, and the server never learns which phones paired it.
+    /// Only for a TV without a PC: the last time an app that did not say that it follows a joined record (<see cref="TvJoin"/>)
+    /// registered it or received it in a list. That app would forget the TV after a join, and the server never learns which phones
+    /// paired it. Null: every app said it.
     /// </summary>
-    public bool PhonesFollow { get; private set; }
+    public DateTimeOffset? ForgettingAppAt { get; private set; }
+
+    /// <summary>
+    /// No app that forgets had this TV for longer than <paramref name="wait"/>. A phone away for longer than that with an old copy of
+    /// the page pairs the TV again.
+    /// </summary>
+    public bool MayBeJoined(DateTimeOffset now, TimeSpan wait) => ForgettingAppAt is not { } at || now - at > wait;
 
     public bool IsDefault { get; private set; }
 
@@ -180,7 +187,7 @@ public sealed class ConfiguredTv
             OwnerId = ownerId,
             Family = family,
             DeviceHash = deviceHash,
-            PhonesFollow = phonesFollow,
+            ForgettingAppAt = phonesFollow ? null : now,
             CreatedAt = now,
             UpdatedAt = now,
             UpdatedBy = ownerId,

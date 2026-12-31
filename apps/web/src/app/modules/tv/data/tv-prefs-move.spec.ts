@@ -68,6 +68,31 @@ describe('TvPrefs when a TV of the phone enters the account', () => {
     );
   });
 
+  it.each([
+    [false, 'pc'],
+    [true, null],
+  ])('a joined record leaves its choices to the TV that stays (default: %s)', async (main, key) => {
+    await mount('guest');
+    prefs.move('phone:n1', 'pc', false, main);
+    selection.replace('phone:n1', makeTv('pc', { isDefault: main }));
+    expect(chosen()).toEqual(['Sala nova', 'large', false]);
+    expect(localStorage.getItem(tvPrefsStorageKey('1', key))).toContain('Sala nova');
+    expect(localStorage.getItem(tvPrefsStorageKey('1', 'phone:n1'))).toBeNull();
+  });
+
+  it.each([
+    [false, 'pc'],
+    [true, null],
+  ])('and never writes over the ones of that TV (default: %s)', async (main, key) => {
+    await mount('guest');
+    const own = JSON.stringify({ name: 'Do PC' });
+    localStorage.setItem(tvPrefsStorageKey('1', key), own);
+    prefs.move('phone:n1', 'pc', false, main);
+    selection.replace('phone:n1', makeTv('pc', { isDefault: main }));
+    expect(localStorage.getItem(tvPrefsStorageKey('1', key))).toBe(own);
+    expect(prefs.name()).toBe('Do PC');
+  });
+
   it('a TV the account already had keeps the layout it has', async () => {
     await mount('owner');
     const kept = { name: 'Da conta', buttonSize: 'compact' };

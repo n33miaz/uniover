@@ -175,7 +175,7 @@ export class PhoneTvs {
     const links = this.links();
     const plugin = this.plugin();
     const byAdb = [...ADB_FEATURES, ...ADB_TOOLS.filter((tool) => plugin?.[tool])];
-    return this.natives().flatMap((tv): PhoneTv[] => {
+    const tvs = this.natives().flatMap((tv): PhoneTv[] => {
       const kind = familyKind(tv.family);
       const features = this.families().get(tv.family);
       const link = links[tv.id];
@@ -193,6 +193,13 @@ export class PhoneTvs {
         },
       ];
     });
+    // After a join two pairings may be of the same TV. The links are in the order of the pairings: the last one controls it.
+    const last = new Map<string, string>();
+    for (const id of Object.keys(links)) {
+      const tv = tvs.find((item) => item.nativeId === id);
+      if (tv) last.set(tv.tvId, id);
+    }
+    return tvs.filter((tv) => last.get(tv.tvId) === tv.nativeId);
   });
 
   /** This account paired some TV on this phone. */
@@ -476,7 +483,11 @@ export class PhoneTvs {
       ([id, link]) => id === tv.id || !tvId || link !== tvId,
     );
     const replaced = Object.keys(links).filter((id) => !kept.some(([other]) => other === id));
-    this.write({ ...Object.fromEntries(kept), [tv.id]: tvId ?? links[tv.id] ?? null });
+    // At the end even if it was there: this is now the newest pairing.
+    this.write({
+      ...without(Object.fromEntries(kept), tv.id),
+      [tv.id]: tvId ?? links[tv.id] ?? null,
+    });
     this.statuses.update((all) => without(all, tv.id));
     for (const id of replaced) await this.drop(id);
     await this.readList();
@@ -495,13 +506,29 @@ export class PhoneTvs {
 
   /**
    * The list of the account just came from the server: a linked TV that left it is forgotten by the app too. `before` are the
-   * links of when the list was asked for: it says nothing of a TV linked after that.
+   * links of when the list was asked for: it says nothing of a TV linked after that. A record joined to another TV did not leave.
    */
   reconcile(account: readonly TvSummary[], before: PhoneTvLinks = this.links()): void {
     this.keepEnds(account);
+    this.followJoined(account);
     this.unlink(
       ([id, tvId]) => tvId !== null && before[id] === tvId && !account.some((tv) => tv.id === tvId),
     );
+  }
+
+  /**
+   * In one write, so a page that dies on the way leaves the old link or the new one, and the next list finishes it. A TV that this
+   * phone also paired by its own keeps both pairings.
+   */
+  private followJoined(account: readonly TvSummary[]): void {
+    const into = new Map(
+      account.flatMap((tv) => (tv.joinedFrom ?? []).map((from) => [from, tv.id] as const)),
+    );
+    const links = this.links();
+    const moved = Object.fromEntries(
+      Object.entries(links).map(([id, tvId]) => [id, into.get(tvId ?? '') ?? tvId]),
+    );
+    if (!sameContent(moved, links)) this.write(moved);
   }
 
   private hasEnded(tvId: string | null | undefined): boolean {
