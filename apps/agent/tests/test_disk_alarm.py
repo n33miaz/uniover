@@ -78,6 +78,15 @@ def test_going_back_above_the_update_minimum_is_noted_while_still_under_the_warn
     assert rig.alarm.level == "warn"
 
 
+def test_a_critical_disk_just_short_of_recovery_only_steps_down_to_the_warning() -> None:
+    rig = Rig()
+    rig.look(500)
+    # 2175 MB: falta 1 MB para o aviso mais a folga (2048 + 128).
+    assert rig.look(2175) == [("disk.low", "info")]
+    assert rig.alarm.level == "warn"
+    assert rig.look(2176) == [("disk.recovered", "info")]
+
+
 def test_a_disk_hovering_on_the_line_does_not_flap() -> None:
     rig = Rig()
     assert rig.look(2000) == [("disk.low", "warn")]
