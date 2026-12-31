@@ -3,9 +3,8 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { type UniOverTvPlugin, readUniOverTv } from '../native/native-plugins';
 import { SessionState } from '../session/session-state';
 import type { PhoneTvAnswer } from './device-reach';
+import { readPhoneTvEnds, readPhoneTvLinks } from './phone-tv-storage';
 
-/** Where the TV screen keeps, per account, the TVs paired on this phone and the end of each shared one. */
-const LINKS_KEY = 'uniover.tv.phone';
 /** The longest wait a timer takes; a later end is waited for in steps. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -29,10 +28,9 @@ export class PhoneTvReach {
     const account = this.session.accountId();
     let nextEnd = Infinity;
     if (!account || !this.plugin()) return { tvs: [], nextEnd };
-    const ends = this.stored(`${LINKS_KEY}.until.${encodeURIComponent(account)}`);
-    const links = Object.entries(this.stored(`${LINKS_KEY}.${encodeURIComponent(account)}`));
+    const ends = readPhoneTvEnds(this.win, account);
+    const links = Object.entries(readPhoneTvLinks(this.win, account));
     const tvs = links.flatMap(([nativeId, tvId]): PhoneTvAnswer[] => {
-      if (tvId !== null && typeof tvId !== 'string') return [];
       const end = tvId === null ? undefined : ends[tvId];
       if (typeof end === 'number') {
         if (Date.now() >= end) return [];
@@ -81,14 +79,5 @@ export class PhoneTvReach {
 
   private plugin(): UniOverTvPlugin | null {
     return this.win && readUniOverTv(this.win);
-  }
-
-  private stored(key: string): Readonly<Record<string, unknown>> {
-    try {
-      const value: unknown = JSON.parse(this.win?.localStorage.getItem(key) ?? 'null');
-      return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-    } catch {
-      return {};
-    }
   }
 }

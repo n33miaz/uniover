@@ -9,6 +9,14 @@ import {
 } from '../../../../core/native/native-plugins';
 import { SessionState } from '../../../../core/session/session-state';
 import {
+  type PhoneTvEnds,
+  type PhoneTvLinks,
+  phoneTvEndsStorageKey,
+  phoneTvsStorageKey,
+  readPhoneTvEnds,
+  readPhoneTvLinks,
+} from '../../../../core/status/phone-tv-storage';
+import {
   TV_LIVRE_CAPABILITY,
   TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY,
 } from '../../livre/data/livre-types';
@@ -29,19 +37,10 @@ export const PHONE_POWER_ON_MS = 100_000;
 export const PHONE_ACCEPT_RESULT_MS = 4_000;
 
 const PHONE_PREFIX = 'phone:';
-const LINKS_KEY = 'uniover.tv.phone';
 /** The longest wait of a timer in a browser; an end further than that is looked at again after it. */
 const LONGEST_WAIT_MS = 2 ** 31 - 1;
 
-/** Where the TVs this account paired on this device are, each one with the TV of the account it is. */
-export function phoneTvsStorageKey(accountId: string): string {
-  return `${LINKS_KEY}.${encodeURIComponent(accountId)}`;
-}
-
-/** Where the end of each TV that a family shares with this account is, for a page that opens with no server. */
-export function phoneTvEndsStorageKey(accountId: string): string {
-  return `${LINKS_KEY}.until.${encodeURIComponent(accountId)}`;
-}
+export { type PhoneTvLinks, phoneTvEndsStorageKey, phoneTvsStorageKey };
 
 /** The id, among the TVs of the account, of a TV that only this phone knows. */
 export function phoneTvId(nativeId: string): string {
@@ -114,12 +113,6 @@ export function familyKind(family: string): TvKind | null {
   return family === 'adb' ? 'android' : tvKind(family);
 }
 
-/** Native id → TV of the account, or `null` for a TV only of this phone. */
-export type PhoneTvLinks = Readonly<Record<string, string | null>>;
-
-/** TV of the account → the instant it ends, in milliseconds. */
-type TvEnds = Readonly<Record<string, number>>;
-
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> =>
   Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
 
@@ -148,7 +141,7 @@ export class PhoneTvs {
     source: () => this.session.accountId(),
     computation: (accountId) => this.read(accountId),
   });
-  private readonly ends = linkedSignal<string | null, TvEnds>({
+  private readonly ends = linkedSignal<string | null, PhoneTvEnds>({
     source: () => this.session.accountId(),
     computation: (accountId) => this.readEnds(accountId),
   });
@@ -576,32 +569,12 @@ export class PhoneTvs {
     }
   }
 
-  private readEnds(accountId: string | null): TvEnds {
-    if (!accountId) return {};
-    try {
-      const raw = this.win?.localStorage.getItem(phoneTvEndsStorageKey(accountId));
-      const stored: unknown = raw ? JSON.parse(raw) : null;
-      if (!stored || typeof stored !== 'object') return {};
-      return Object.fromEntries(
-        Object.entries(stored).filter(([, end]) => typeof end === 'number'),
-      );
-    } catch {
-      return {};
-    }
+  private readEnds(accountId: string | null): PhoneTvEnds {
+    return accountId ? readPhoneTvEnds(this.win, accountId) : {};
   }
 
   private read(accountId: string | null): PhoneTvLinks {
-    if (!accountId) return {};
-    try {
-      const raw = this.win?.localStorage.getItem(phoneTvsStorageKey(accountId));
-      const stored: unknown = raw ? JSON.parse(raw) : null;
-      if (!stored || typeof stored !== 'object') return {};
-      return Object.fromEntries(
-        Object.entries(stored).filter(([, tvId]) => tvId === null || typeof tvId === 'string'),
-      );
-    } catch {
-      return {};
-    }
+    return accountId ? readPhoneTvLinks(this.win, accountId) : {};
   }
 
   private write(links: PhoneTvLinks): void {
