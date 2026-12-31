@@ -3,6 +3,8 @@ import asyncio
 import json
 import os
 import time
+from pathlib import Path
+from typing import Any
 
 import pytest
 from websockets.asyncio.server import ServerConnection
@@ -158,3 +160,42 @@ async def test_an_exit_request_older_than_the_run_is_ignored() -> None:
     async with FakeApi(script) as api:
         code = await asyncio.wait_for(run(settings_for(api), store), 20)
     assert code == EXIT_CREDENTIAL_REJECTED
+
+
+async def test_an_exit_request_that_cannot_be_read_yet_is_obeyed_once_it_can(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # On Windows another process (antivirus, indexer) may hold the file for a moment: the agent
+    # stays up while the read fails and obeys the same request on a later poll.
+    monkeypatch.setattr(connection_module, "HANDOVER_EXIT_POLL_SECONDS", 0.05)
+    request = runtime() / "handover-exit"
+    read_text = Path.read_text
+    locked = True
+    refused: list[Path] = []
+
+    def read_unless_locked(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path == request and locked:
+            refused.append(path)
+            raise PermissionError("in use by another process")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_unless_locked)
+
+    async def script(connection: ServerConnection) -> None:
+        nonlocal locked
+        await connection.recv()
+        request.write_text("handover-exit:" + "c" * 32, encoding="ascii")
+        await wait_until(lambda: len(refused) >= 3)
+        # Still connected after several failed reads.
+        await asyncio.wait_for(await connection.ping(), 5)
+        locked = False
+        async with asyncio.timeout(15):
+            await connection.wait_closed()
+
+    silence_noisy_loggers()
+    async with FakeApi(script) as api:
+        code = await asyncio.wait_for(run(settings_for(api), store), 20)
+    assert code == EXIT_OK
+    assert api.connections == 1
+    state = json.loads((runtime() / "run-state.json").read_text(encoding="utf-8"))
+    assert (state["state"], state["reason"]) == ("stopped", "handover")
