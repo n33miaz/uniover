@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -75,6 +76,7 @@ public class UniOverTvTest {
     private ActivityController<MainActivity> controller;
     private Bridge bridge;
     private UniOverTv plugin;
+    private TvSessions sessions;
 
     @Before
     public void setUp() {
@@ -88,7 +90,7 @@ public class UniOverTvTest {
             public TvSessions sessions(UniOverTv plugin) {
                 plugin.tools = tools;
                 LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
-                return new TvSessions(
+                sessions = new TvSessions(
                     new TvFamilies(List.of(family)),
                     new PairedTvs(new File(folder.getRoot(), "tvs"), vault),
                     new NetworkAccess() {
@@ -113,6 +115,7 @@ public class UniOverTvTest {
                     now::get,
                     plugin
                 );
+                return sessions;
             }
 
             @Override
@@ -520,6 +523,25 @@ public class UniOverTvTest {
         assertEquals(TvError.PERMISSION, search.outcome());
     }
 
+    /**
+     * The timers of the app count real time, and {@link #now} stands still: 1 ms left by it would be over before the TV
+     * answers. Held, they leave the limit of a request to {@link #now} alone.
+     */
+    private CountDownLatch holdTimers() throws Exception {
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        sessions.timer.execute(() -> {
+            holding.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+        return release;
+    }
+
     /** The person asked to turn the TV on, and grants the local network {@code afterMs} later. */
     private String turnOnGrantedAfter(long afterMs) throws Exception {
         String tv = paired();
@@ -533,10 +555,18 @@ public class UniOverTvTest {
         asksPermission = false;
         Method answered = UniOverTv.class.getDeclaredMethod("permissionAnswered", PluginCall.class);
         answered.setAccessible(true);
-        answered.invoke(plugin, wake);
-        String outcome = wake.outcome();
-        assertEquals("ok".equals(outcome), family.openings.get() > openings);
-        return outcome;
+        CountDownLatch timers = holdTimers();
+        try {
+            answered.invoke(plugin, wake);
+            String outcome = wake.outcome();
+            assertEquals("ok".equals(outcome) ? 1 : 0, family.openings.get() - openings);
+            if ("ok".equals(outcome)) {
+                assertEquals("the TV said it", "on", wake.value.getString("turnOn"));
+            }
+            return outcome;
+        } finally {
+            timers.countDown();
+        }
     }
 
     @Test
