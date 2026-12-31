@@ -47,7 +47,8 @@ public sealed class RemoteIceUnitTests
 
     /// <summary>Values, all invented, that a header or an address does not accept.</summary>
     public static TheoryData<string> Malformed =>
-        ["value-zeta\n", "value-zeta\r\nX-Other: 1", "value-zet\u00e3", "value zeta", "value-zeta\0", "value-zeta\ud800"];
+        ["value-zeta\n", "value-zeta\r\nX-Other: 1", "value-zet\u00e3", "value zeta", "value-zeta\0", "value-zeta\ud800",
+        "\n=", "   =", "=="];
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.Created) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
