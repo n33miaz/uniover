@@ -8,7 +8,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  width: min(100%, 440px);
+  width: 100%;
   height: clamp(190px, 36dvh, 340px);
   margin-inline: auto;
 }

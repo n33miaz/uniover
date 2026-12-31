@@ -9,6 +9,7 @@
   flex: 0 0 auto;
   align-items: center;
   min-height: var(--tv-top);
+  margin-inline: var(--tv-edge, 0px);
 }
 .top[hidden] {
   display: none;
