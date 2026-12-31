@@ -4,7 +4,7 @@ import { adbDetail } from './tv-notice-texts';
 
 describe('adb permission texts', () => {
   it.each<[AdbSheetPhase, string]>([
-    ['noanswer', 'PC sem Resposta'],
+    ['noanswer', 'Sem Resposta'],
     ['unreachable', 'TV sem Resposta'],
     ['failed', 'Falha ao Conectar'],
     ['expired', 'Ninguém Aceitou'],
@@ -19,7 +19,7 @@ describe('adb permission texts', () => {
   });
 
   it.each<[AdbSheetPhase, string]>([
-    ['noanswer', 'O servidor ou o PC não respondeu. Veja se o PC está ligado e tente de novo.'],
+    ['noanswer', 'O pedido ficou sem resposta. Tente de novo.'],
     ['unreachable', 'A TV está desligada ou em outra rede. Ligue a TV e tente de novo.'],
     [
       'noprompt',

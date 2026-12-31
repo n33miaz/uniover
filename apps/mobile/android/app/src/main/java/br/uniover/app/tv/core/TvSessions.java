@@ -43,6 +43,9 @@ public final class TvSessions implements AutoCloseable {
 
         /** A TV of the search still running, once it is known which one it is; again when its name comes later. */
         default void found(FoundTv tv) {}
+
+        /** The TV is asking this phone to be accepted, and the answer to that request. */
+        default void acceptance(String id, String phase) {}
     }
 
     /** A paired TV and its state now. */

@@ -29,7 +29,7 @@ const TABLE: Readonly<Record<Extract<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'adb:asking': {
-    shows: 'Marque Sempre permitir',
+    shows: 'Aceite na TV',
     ways: [
       {
         how: 'the PC does not answer',
@@ -62,7 +62,7 @@ const TABLE: Readonly<Record<Extract<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'adb:on-the-tv': {
-    shows: 'Marque Sempre permitir',
+    shows: 'Aceite na TV',
     ways: [
       {
         how: 'nobody accepts',
@@ -73,7 +73,7 @@ const TABLE: Readonly<Record<Extract<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'adb:noanswer': {
-    shows: 'PC sem Resposta',
+    shows: 'Sem Resposta',
     tap: 'Tentar',
     ways: [{ how: 'the PC is off', given: adbAnswers(problem(503)), reach: asksAdb }],
   },

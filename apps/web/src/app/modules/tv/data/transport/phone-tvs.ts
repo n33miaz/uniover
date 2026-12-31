@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import {
   type UniOverTvPlugin,
+  type UniOverTvAcceptNotice,
   type UniOverTvRef,
   type UniOverTvStatus,
   readUniOverTv,
@@ -23,6 +24,7 @@ export const sameContent = (a: unknown, b: unknown): boolean =>
 /** How long the app may take to say what it has; and to open the session with a TV, which includes turning it on. */
 export const PHONE_READ_MS = 10_000;
 export const PHONE_WAKE_MS = 40_000;
+export const PHONE_ACCEPT_RESULT_MS = 4_000;
 
 const PHONE_PREFIX = 'phone:';
 const LINKS_KEY = 'uniover.tv.phone';
@@ -128,6 +130,7 @@ export class PhoneTvs {
   private readonly families = signal<ReadonlyMap<string, readonly string[]>>(new Map());
   private readonly natives = signal<readonly UniOverTvRef[]>([]);
   private readonly statuses = signal<Readonly<Record<string, UniOverTvStatus>>>({});
+  private readonly acceptances = signal<ReadonlyMap<string, UniOverTvAcceptNotice>>(new Map());
   private readonly links = linkedSignal<string | null, PhoneTvLinks>({
     source: () => this.session.accountId(),
     computation: (accountId) => this.read(accountId),
@@ -145,6 +148,10 @@ export class PhoneTvs {
 
   /** The app could not read its TVs, which is not the same as having none: the next `start` asks again. */
   readonly unread = this._unread.asReadonly();
+  /** A short request for this phone to be accepted on the selected TV. */
+  acceptance(id: string): UniOverTvAcceptNotice | undefined {
+    return this.acceptances().get(id);
+  }
 
   /** What the app has is known, even if that is nothing. */
   private readonly _asked = signal(!this.present);
@@ -229,6 +236,19 @@ export class PhoneTvs {
       const info = await withDeadline(plugin.info(), this.readMs);
       this.families.set(new Map(info.families.map((family) => [family.id, family.features])));
       plugin.addListener('tvState', (event) => this.put(event.id, event));
+      plugin.addListener('tvAccept', (event) => {
+        this.acceptances.update((events) => new Map(events).set(event.id, event));
+        if (event.phase !== 'waiting') {
+          setTimeout(() => {
+            if (this.acceptance(event.id) !== event) return;
+            this.acceptances.update((events) => {
+              const next = new Map(events);
+              next.delete(event.id);
+              return next;
+            });
+          }, PHONE_ACCEPT_RESULT_MS);
+        }
+      });
       this.plugin.set(plugin);
     } catch (error) {
       // An app that refuses this page is, for the page, an app without the plugin.

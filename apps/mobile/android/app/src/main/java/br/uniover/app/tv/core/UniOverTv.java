@@ -42,6 +42,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     static final String STATE_EVENT = "tvState";
     static final String PAIRING_EVENT = "tvPairing";
     static final String FOUND_EVENT = "tvFound";
+    static final String ACCEPTANCE_EVENT = "tvAccept";
     static final String LOCAL_NETWORK = "localNetwork";
     /** By name: the constant only exists from the SDK of Android 17 on. */
     static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
@@ -73,6 +74,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     private final TvLimits limits = new TvLimits();
     private final Supplier<Activity> screen = this::getActivity;
+    private TvStack stack;
     AndroidNetwork network;
     private AndroidNetwork.Watch watch;
     private TvSessions sessions;
@@ -83,7 +85,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     private TvSessions create() {
         Context context = getContext();
-        TvStack stack = TvStack.of(context);
+        stack = TvStack.of(context);
         stack.showOn(screen);
         network = stack.network;
         tools = AdbTools.create(
@@ -465,6 +467,10 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     public void addListener(PluginCall call) {
         if (!refused(call)) {
             super.addListener(call);
+            if (ACCEPTANCE_EVENT.equals(call.getString("eventName"))) {
+                stack = TvStack.of(getContext());
+                stack.listenForAccepts(this);
+            }
         }
     }
 
@@ -539,6 +545,11 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         emit(FOUND_EVENT, TvPluginCalls.shape(tv));
     }
 
+    @Override
+    public void acceptance(String id, String phase) {
+        emit(ACCEPTANCE_EVENT, new JSObject().put("id", id).put("phase", phase));
+    }
+
     private void emit(String event, JSObject data) {
         Bridge bridge = getBridge();
         if (bridge != null && isOriginBound(bridge)) {
@@ -602,8 +613,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     protected void handleOnDestroy() {
         if (watch != null) {
             watch.stop();
-            TvStack.of(getContext()).leave(screen);
         }
+        if (stack != null) stack.leave(screen, this);
         sessions.close();
     }
 }

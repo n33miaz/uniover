@@ -31,6 +31,8 @@ export const NOTICE_ORDER = [
   'panel',
   'permission-sheet',
   'permission-wait',
+  'native-accept',
+  'permission-result',
   'pairing',
   'other-tv',
   'toast',

@@ -1,6 +1,7 @@
 package br.uniover.app.tv.samsung;
 
 import android.os.SystemClock;
+import br.uniover.app.tv.core.AcceptNotice;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.Feature;
 import br.uniover.app.tv.core.NetworkAccess;
@@ -61,7 +62,21 @@ public final class SamsungFamily implements TvFamily {
         TvLimits limits,
         PairedTvs tvs
     ) {
-        return new SamsungFamily(folder, vault, dialer, network, limits, new SamsungOptions(), tvs);
+        return create(folder, vault, dialer, network, limits, tvs, id -> result -> {});
+    }
+
+    public static SamsungFamily create(
+        File folder,
+        Vault vault,
+        Dialer dialer,
+        NetworkAccess network,
+        TvLimits limits,
+        PairedTvs tvs,
+        AcceptNotice notice
+    ) {
+        SamsungOptions options = new SamsungOptions();
+        options.notice = notice;
+        return new SamsungFamily(folder, vault, dialer, network, limits, options, tvs);
     }
 
     /** Without the list of paired TVs, for {@link SamsungOptions} that leave the inputs off. */
@@ -165,6 +180,14 @@ public final class SamsungFamily implements TvFamily {
         return SamsungInfo.parse(http.get(address, options.restPort, SamsungInfo.PATH));
     }
 
+    private static boolean isVerdict(RemoteChannel.Answer answer) {
+        return answer == RemoteChannel.Answer.ACCEPTED || answer == RemoteChannel.Answer.REFUSED;
+    }
+
+    private static boolean isOff(SamsungInfo info) {
+        return info != null && SamsungInfo.OFF.equals(info.power());
+    }
+
     SamsungVolume volume(InetAddress address) {
         return volumes.computeIfAbsent(address, tv ->
             new SamsungVolume(tv, http, network, options, () -> System.nanoTime() / 1_000_000)
@@ -230,7 +253,7 @@ public final class SamsungFamily implements TvFamily {
         }
         RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
         try {
-            waitAccept(channel, address);
+            waitAccept(channel, address, tv.id());
         } catch (TvError e) {
             channel.close();
             throw e;
@@ -329,18 +352,36 @@ public final class SamsungFamily implements TvFamily {
      * nothing, or gave up its question, may only be slow: it is opened a few more times, with a rest between them, before
      * a long rest, see {@link PairAgain}. A new pairing ends any rest.
      */
-    private void waitAccept(RemoteChannel channel, InetAddress address) throws TvError {
-        RemoteChannel.Answer answer = channel.answer(limits.connectMs);
+    private void waitAccept(RemoteChannel channel, InetAddress address, String id) throws TvError {
+        long quick = Math.min(limits.connectMs, options.noticeDelayMs);
+        RemoteChannel.Answer answer = channel.answer(quick);
         boolean on = false;
-        if (answer != RemoteChannel.Answer.ACCEPTED && answer != RemoteChannel.Answer.REFUSED) {
+        if (!isVerdict(answer)) {
             SamsungInfo info = info(address);
-            if (info != null && SamsungInfo.OFF.equals(info.power())) {
-                volume(address).slept();
-                throw new TvError(TvError.UNREACHABLE);
+            answer = channel.answer(0);
+            if (isOff(info)) {
+                // It asks nobody, but it may be waking up.
+                answer = channel.answer(limits.connectMs - quick);
+                info = isVerdict(answer) ? info : info(address);
+                if (!isVerdict(answer) && isOff(info)) {
+                    volume(address).slept();
+                    throw new TvError(TvError.UNREACHABLE);
+                }
             }
             // Some models answer without telling the power.
             on = info != null;
-            answer = channel.answer(options.acceptMs);
+        }
+        if (answer != RemoteChannel.Answer.ACCEPTED) {
+            var ended = options.notice.begin(id);
+            try {
+                answer = channel.answer(limits.connectMs - quick + options.acceptMs);
+            } finally {
+                ended.accept(switch (answer) {
+                    case ACCEPTED -> AcceptNotice.Result.ACCEPTED;
+                    case REFUSED -> AcceptNotice.Result.REFUSED;
+                    case GAVE_UP, FAILED, CUT, SILENT -> AcceptNotice.Result.NO_ANSWER;
+                });
+            }
         }
         switch (answer) {
             case ACCEPTED -> pairAgain.accepted(channel.certificate());

@@ -2,13 +2,6 @@
   <app-tv-notice-line />
 }
 
-<!-- O aceite a pessoa já vê (os atalhos acendem): só o leitor de tela ouve. -->
-<p class="ui-visually-hidden" role="status">
-  @if (permission.done() && !permission.waiting()) {
-    {{ doneText }}
-  }
-</p>
-
 @if (dialogOpen() && dialogShows()) {
   <section
     class="sheet"

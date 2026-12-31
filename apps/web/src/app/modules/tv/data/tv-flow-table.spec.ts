@@ -806,7 +806,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:allow': {
-    shows: 'escolha Permitir no aviso',
+    shows: 'Aceite na TV',
     ways: [
       {
         how: 'nobody accepts',
@@ -902,7 +902,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ways: [pairSheetRefuses('the API fails', problem(500))],
   },
   'pair:unsupported': {
-    shows: 'O computador da TV precisa ser atualizado',
+    shows: 'O pareamento pelo app está indisponível nesta versão.',
     leave: 'Fechar',
     ways: [pairSheetRefuses('the PC is old', problem(409, 'pair-unsupported'))],
   },

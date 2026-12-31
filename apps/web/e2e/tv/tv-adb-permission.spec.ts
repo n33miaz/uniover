@@ -160,7 +160,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await saysAgent(page, 'pending', null, false);
     await button(notice(page), 'Pedir').click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
-    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expect(label(page)).toHaveText('Aceite na TV');
     await expectWaiting(page);
     // O recado não pega o toque: o controle por baixo continua usável enquanto se aceita na TV.
     tv.commandFailure = null;
@@ -172,9 +172,9 @@ test.describe('a TV ainda não liberou o ADB', () => {
       await screenshot(page, join(SHOTS, 'tv-adb-permission-notice-iphone-12-light.png'));
     }
 
-    // A TV aceitou: o agente conta `granted`, e o app faz mais um pedido de lista (a prova). O "Pronto" só é falado.
+    // A TV aceitou: o agente conta `granted`, e o app faz mais um pedido de lista (a prova).
     await saysAgent(page, 'granted');
-    await expect(notice(page)).toBeHidden();
+    await expect(label(page)).toHaveText('TV liberada');
     await expect(page.getByRole('status').filter({ hasText: 'Pronto: a TV liberou' })).toHaveCount(
       1,
     );
@@ -203,7 +203,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await saysAgent(page, 'pending', null, false);
     await button(sheet(page), 'Tentar de Novo').click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(2);
-    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expect(label(page)).toHaveText('Aceite na TV');
   });
 
   test('uma TV que guarda uma recusa antiga: a folha diz como apagá-la', async ({ page }, info) => {
@@ -237,13 +237,13 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await page.clock.install();
     await button(notice(page), 'Pedir').click();
     await expect.poll(() => held).toBe(1);
-    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expect(label(page)).toHaveText('Aceite na TV');
     await page.clock.runFor(46_000);
-    await expect(label(page)).toHaveText('PC sem Resposta');
-    await expect(notice(page)).toContainText('O servidor ou o PC não respondeu');
+    await expect(label(page)).toHaveText('Sem Resposta');
+    await expect(notice(page)).toContainText('O pedido ficou sem resposta');
     await button(notice(page), 'Tentar').click();
     await expect.poll(() => held).toBe(2);
-    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expect(label(page)).toHaveText('Aceite na TV');
   });
 
   test('se ninguém aceita na TV, a folha volta dizendo isso', async ({ page }) => {
@@ -252,7 +252,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await shortcut(page, 'Atalho 1').click();
     await saysAgent(page, 'pending', null, false);
     await button(notice(page), 'Pedir').click();
-    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await expect(label(page)).toHaveText('Aceite na TV');
     await expectWaiting(page);
     await saysAgent(page, 'missing', 'prompt_expired');
     await expect(label(page)).toHaveText('Ninguém Aceitou');

@@ -2,11 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
+import type { UniOverTvAcceptNotice } from '../../../core/native/native-plugins';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAdbPermission } from '../data/tv-adb-permission';
 import { TvApi } from '../data/tv-api';
 import { TvNoticeBoard } from '../data/tv-notice-board';
+import { PhoneTvs } from '../data/transport/phone-tvs';
+import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, HOT, createFakeTvStore } from '../tv-test-kit';
 import { AdbPermissionNotice } from './adb-permission';
@@ -27,6 +30,7 @@ describe('AdbPermissionNotice', () => {
   let permission: TvAdbPermission;
   let fixture: ReturnType<typeof TestBed.createComponent<AdbPermissionNotice>>;
   let root: HTMLElement;
+  let acceptance: ReturnType<typeof signal<UniOverTvAcceptNotice | null>>;
   const api = {
     refreshShortcuts: vi.fn<() => Promise<void>>(),
     rebindAdb: vi.fn<() => Promise<void>>(),
@@ -49,6 +53,7 @@ describe('AdbPermissionNotice', () => {
     api.rebindAdb.mockReset().mockResolvedValue(undefined);
     api.state.mockReset().mockResolvedValue(HOT);
     store = createFakeTvStore();
+    acceptance = signal<UniOverTvAcceptNotice | null>(null);
     TestBed.configureTestingModule({
       providers: [
         { provide: TvStore, useValue: store },
@@ -60,6 +65,23 @@ describe('AdbPermissionNotice', () => {
           },
         },
         { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
+        {
+          provide: PhoneTvs,
+          useValue: {
+            find: (id: string | null) =>
+              id === 'account-tv' ? { nativeId: 'phone-tv', status: { reachable: false } } : null,
+            plugin: signal(null),
+            acceptance: (id: string) => (acceptance()?.id === id ? acceptance() : undefined),
+          },
+        },
+        {
+          provide: TvSelection,
+          useValue: {
+            selected: signal({ id: 'account-tv' }),
+            tvId: signal('account-tv'),
+            scope: signal<string | null>(null),
+          },
+        },
       ],
     });
     permission = TestBed.inject(TvAdbPermission);
@@ -76,7 +98,7 @@ describe('AdbPermissionNotice', () => {
     api.refreshShortcuts.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
     const asking = permission.ask();
     fixture.detectChanges();
-    expect(label()).toBe('Marque Sempre permitir');
+    expect(label()).toBe('Aceite na TV');
     expect(line()?.querySelector('.ui-visually-hidden')?.textContent).toBe(
       'A TV vai mostrar um pedido do UniOver. Aceite na TV e marque Sempre permitir.',
     );
@@ -86,6 +108,19 @@ describe('AdbPermissionNotice', () => {
 
   it('draws nothing while the TV trusts the computer', () => {
     expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
+  });
+
+  it('shows the native TV acceptance wait and its short result for the selected TV', () => {
+    acceptance.set({ id: 'phone-tv', phase: 'waiting' });
+    fixture.detectChanges();
+    expect(label()).toBe('Aceite na TV');
+    expect(line()?.textContent).toContain('A TV está esperando que você aceite este telefone.');
+    acceptance.set({ id: 'phone-tv', phase: 'accepted' });
+    fixture.detectChanges();
+    expect(label()).toBe('TV liberada');
+    acceptance.set({ id: 'other-tv', phase: 'waiting' });
+    fixture.detectChanges();
     expect(line()).toBeNull();
   });
 
@@ -131,21 +166,18 @@ describe('AdbPermissionNotice', () => {
       expect(permission.waiting()).toBe(true);
     });
     expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
-    expect(label()).toBe('Marque Sempre permitir');
+    expect(label()).toBe('Aceite na TV');
     expect(line()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
   });
 
-  it('shows the notice whenever the agent says the prompt is on the TV', () => {
+  it('shows a prompt opened automatically and replaces it with the result', () => {
     store.state.set({ ...HOT, adbPermission: 'pending' });
     fixture.detectChanges();
+    expect(label()).toBe('Aceite na TV');
     expect(line()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
     store.state.set({ ...HOT, adbPermission: 'granted' });
     fixture.detectChanges();
-    // O aceite não é desenhado: os atalhos já acenderam. O leitor de tela ouve.
-    expect(line()).toBeNull();
-    expect(root.querySelector('.ui-visually-hidden[role="status"]')?.textContent).toContain(
-      'Pronto',
-    );
+    expect(label()).toBe('TV liberada');
   });
 
   it('opens by itself when the TV forgot the permission, and only with a live connection', () => {
@@ -265,7 +297,7 @@ describe('AdbPermissionNotice', () => {
   });
 
   it.each([
-    ['noanswer', 'PC sem Resposta', 'O servidor ou o PC não respondeu'],
+    ['noanswer', 'Sem Resposta', 'O pedido ficou sem resposta'],
     ['unreachable', 'TV sem Resposta', 'desligada ou em outra rede'],
     ['failed', 'Falha ao Conectar', 'Tente de novo'],
   ] as const)(

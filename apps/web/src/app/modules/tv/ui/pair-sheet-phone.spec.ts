@@ -111,7 +111,7 @@ describe('PairSheet for a TV the phone has to pair again', () => {
   it('waits for "Allow" on the TV', async () => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
     await tap('Mostrar Código');
-    expect(text()).toContain('escolha Permitir');
+    expect(text()).toContain('Aceite na TV');
     plugin.pairing({ id: 'f1', phase: 'done', tv: { id: 'n1', family: 'android', name: 'Sala' } });
     await settle();
     expect(text()).toContain('TV pareada');

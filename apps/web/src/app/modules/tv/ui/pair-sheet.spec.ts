@@ -246,7 +246,7 @@ describe('PairSheet', () => {
       problem(409, { type: 'https://uniover.dev/problems/pair-unsupported' }),
     );
     await showCode();
-    expect(text()).toBe('O computador da TV precisa ser atualizado para parear pelo app.');
+    expect(text()).toBe('O pareamento pelo app está indisponível nesta versão.');
     expect(label()).toEqual(['Fechar']);
   });
 

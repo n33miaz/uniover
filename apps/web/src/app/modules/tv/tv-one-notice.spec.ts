@@ -56,7 +56,7 @@ describe('TV screen: one notice at a time', () => {
     },
     {
       name: 'the accept-on-the-TV notice',
-      label: 'Marque Sempre permitir',
+      label: 'Aceite na TV',
       groups: ['adb-ask', 'adb-note'],
       raise: () => permission.waiting.set(true),
     },
@@ -218,16 +218,16 @@ describe('TV screen: one notice at a time', () => {
     expect(line().querySelector('button')).toBeNull();
   });
 
-  it('draws no success: only screen readers hear it', async () => {
+  it('shows the permission result and announces the command result', async () => {
     store.notice.set({ kind: 'info', text: 'App aberto na TV.' });
     permission.done.set(true);
     await settle();
-    expect(shown()).toBeNull();
+    expect(shown()).toBe('TV liberada');
     const spoken = [...root.querySelectorAll('.ui-visually-hidden[role="status"]')].map((item) =>
       item.textContent?.trim(),
     );
     expect(spoken).toContain('App aberto na TV.');
-    expect(spoken).toContain('Pronto: a TV liberou o UniOver.');
+    expect(heard()).toContain('Pronto: a TV liberou o UniOver.');
   });
 
   it('reads the whole sentence after the label, as an alert only for errors', async () => {

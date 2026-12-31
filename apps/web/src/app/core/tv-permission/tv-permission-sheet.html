@@ -33,9 +33,9 @@
         </p>
       }
       @case ('noanswer') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.noanswer.title">O PC Não Respondeu</h2>
+        <h2 id="tv-permission-title" i18n="@@tv.permission.noanswer.title">Pedido sem Resposta</h2>
         <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.noanswer.text">
-          O servidor ou o PC da TV não respondeu. Veja se o PC está ligado e tente de novo.
+          O pedido ficou sem resposta. Tente de novo.
         </p>
       }
       @case ('unreachable') {
@@ -53,7 +53,7 @@
       }
       @case ('unsupported') {
         <h2 id="tv-permission-title" i18n="@@tv.permission.unsupported.title">
-          Computador Desatualizado
+          Pedido Indisponível
         </h2>
         <p
           id="tv-permission-text"
@@ -61,7 +61,7 @@
           role="alert"
           i18n="@@tv.permission.unsupported.text"
         >
-          Atualize o computador da TV para pedir a permissão.
+          Esta versão ainda não permite pedir a autorização.
         </p>
       }
       @case ('timeout') {
@@ -78,7 +78,7 @@
         </p>
       }
       @case ('waiting') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.waiting.title">Olhe a TV</h2>
+        <h2 id="tv-permission-title" i18n="@@tv.permission.waiting.title">Aceite na TV</h2>
         <p id="tv-permission-text" class="text" role="status">
           <span class="ui-spinner" aria-hidden="true"></span>
           <span i18n="@@tv.permission.waiting.text"
