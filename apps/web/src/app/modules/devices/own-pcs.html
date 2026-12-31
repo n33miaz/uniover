@@ -32,6 +32,7 @@
                   }
                 </div>
               </div>
+              <app-prelogon-access [agentId]="pc.id" [name]="pc.name" [connected]="pc.connected" />
               @if (unlockReady()) {
                 <app-unlock-trust-card [agentId]="pc.id" [name]="pc.name" />
                 <app-unlock-approve [agentId]="pc.id" [name]="pc.name" [available]="pc.canUnlock" />

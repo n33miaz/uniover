@@ -48,6 +48,7 @@ import { OwnPcs } from './own-pcs';
 import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
 import { PcShare } from './pc-share';
+import { PrelogonAccess } from './prelogon-access';
 import { ScanConnect, type ScanReading } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
 import { UnlockGate, UnlockTrustCard, UnlockTrustGate } from './unlock-trust-card';
@@ -94,6 +95,7 @@ export const LIST_REFRESH_MS = 30_000;
     OwnPcs,
     OwnPcName,
     PcShare,
+    PrelogonAccess,
     UnlockTrustCard,
   ],
   templateUrl: './devices.page.html',

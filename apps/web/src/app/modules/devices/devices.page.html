@@ -181,6 +181,13 @@
                   }
                 </div>
                 @if (!agent.revoked) {
+                  @if (agent.own) {
+                    <app-prelogon-access
+                      [agentId]="agent.id"
+                      [name]="agent.name"
+                      [connected]="agent.connected"
+                    />
+                  }
                   @if (unlockGate() === 'ready') {
                     <app-unlock-trust-card
                       [agentId]="agent.id"

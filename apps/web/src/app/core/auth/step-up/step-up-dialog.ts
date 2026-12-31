@@ -45,6 +45,8 @@ export function actionLabel(action: string | null): string {
       return $localize`:@@auth.step-up.action.qr-login-approve:liberar a entrada de um computador`;
     case 'devices.pc-unlock':
       return $localize`:@@auth.step-up.action.pc-unlock:liberar a tela de bloqueio de um computador`;
+    case 'devices.pc-prelogon':
+      return $localize`:@@auth.step-up.action.pc-prelogon:abrir a tela de entrada do Windows de um computador`;
     case 'devices.pair-self':
       return $localize`:@@auth.step-up.action.pair-self:conectar o seu computador`;
     case 'identity.system-settings-change':

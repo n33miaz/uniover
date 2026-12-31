@@ -1,9 +1,12 @@
 import { inject } from '@angular/core';
-import { Router, type CanActivateFn, type Routes } from '@angular/router';
+import { Router, type CanActivateFn, type CanMatchFn, type Routes } from '@angular/router';
 import type { ShellBack } from '../../core/layout/route-data';
 import { PcAvailability } from '../../core/modules/pc-availability';
 import { PcScreenAccess } from './data/screen-access';
 import { PcPage } from './pc-page';
+
+/** The query parameter that names a PC waiting for its first sign-in: `/pc?entrada=<id>`. */
+const PRELOGON_PARAM = 'entrada';
 
 const FIRST_STATUS_READ_TIMEOUT_MS = 2000;
 
@@ -54,6 +57,10 @@ export const screenGuard: CanActivateFn = async () => {
   return (await canViewScreen()) || router.createUrlTree(['/pc']);
 };
 
+/** False when the address names a PC before its first sign-in: another page takes the place of the remote, which needs the PC connected. */
+const remoteAddress: CanMatchFn = () =>
+  !inject(Router).currentNavigation()?.extractedUrl.queryParamMap.get(PRELOGON_PARAM);
+
 /**
  * Rotas do módulo. A casca (`PcPage`) mostra o estado do PC e, quando ele está conectado, a aba aberta. Cada aba é uma
  * página preguiçosa. O endereço antigo do teclado segue valendo e leva à tela do mouse, com o teclado pedido.
@@ -61,6 +68,7 @@ export const screenGuard: CanActivateFn = async () => {
 export const PC_ROUTES: Routes = [
   {
     path: '',
+    canMatch: [remoteAddress],
     component: PcPage,
     // Own header (empty title, like the TV) and no tab bar: the shell draws the remote. Sub-pages bring back the app header.
     data: { title: '' },
@@ -124,5 +132,17 @@ export const PC_ROUTES: Routes = [
         loadComponent: () => import('./pages/remotes.page').then((m) => m.RemotePage),
       },
     ],
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    data: {
+      title: $localize`:@@pc.prelogon.title:Tela de Entrada`,
+      back: {
+        link: '/ajustes/dispositivos',
+        label: $localize`:@@pc.prelogon.back:Voltar aos Dispositivos`,
+      },
+    },
+    loadComponent: () => import('./pages/prelogon.page').then((m) => m.PrelogonPage),
   },
 ];

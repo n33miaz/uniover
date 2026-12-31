@@ -86,6 +86,25 @@ export class DevicesApi {
     return firstValueFrom(this.http.get<OwnPc[]>(`${BASE}/agents/own`));
   }
 
+  /**
+   * Whether the PC waits at the Windows sign-in screen and takes a connection (ADR 0046). `null`: the server does not know
+   * the route or the PC is not of this account. Route outside the generated client.
+   */
+  async prelogonAvailable(id: string): Promise<boolean | null> {
+    try {
+      const dto = await firstValueFrom(
+        this.http.get<{ available?: unknown } | null>(
+          `${BASE}/agents/${encodeURIComponent(id)}/prelogon`,
+        ),
+      );
+      return dto?.available === true;
+    } catch (error) {
+      const status = error instanceof HttpErrorResponse ? error.status : 0;
+      if (status === 403 || status === 404) return null;
+      throw error;
+    }
+  }
+
   async unlockEnabled(): Promise<boolean> {
     const info = await firstValueFrom(
       this.http.get<components['schemas']['DevicesModuleInfo']>(`${BASE}/info`),

@@ -1,0 +1,82 @@
+<section class="page" aria-labelledby="prelogon-title">
+  <h2 id="prelogon-title">{{ name() ?? pcText }}</h2>
+
+  @if (phase() !== 'idle') {
+    <div class="frame pc-frame" [class.live]="phase() === 'live'">
+      <canvas
+        #surface
+        width="1"
+        height="1"
+        role="img"
+        aria-label="Tela de entrada do Windows"
+        i18n-aria-label="@@pc.prelogon.canvas"
+      ></canvas>
+    </div>
+  }
+
+  <!-- Always in the page: a change of text is read aloud. -->
+  <div role="status">
+    @if (phase() === 'opening') {
+      <p class="hint" i18n="@@pc.prelogon.opening">Abrindo a tela de entrada…</p>
+    } @else if (phase() === 'idle') {
+      @if (message(); as text) {
+        <p class="ui-notice bad">{{ text }}</p>
+      }
+      @if (stateText(); as text) {
+        <p class="ui-notice">{{ text }}</p>
+      }
+    }
+  </div>
+
+  @if (phase() === 'live') {
+    <!-- A password field: the phone neither suggests, corrects nor learns what goes through it. It is
+         emptied at each key, so there is no text here for an update of the app to lose. -->
+    <div class="ui-field">
+      <label for="prelogon-typing" i18n="@@pc.prelogon.field">Digite aqui a senha ou o PIN</label>
+      <input
+        #typing
+        id="prelogon-typing"
+        class="ui-input"
+        type="password"
+        [attr.data-live-work]="'off'"
+        autocomplete="off"
+        [attr.autocapitalize]="'off'"
+        spellcheck="false"
+        [attr.enterkeyhint]="'go'"
+        (input)="onInput($event)"
+        (compositionend)="flush()"
+        (keydown)="onKey($event)"
+      />
+    </div>
+    <div class="keys" role="group" aria-label="Teclas" i18n-aria-label="@@pc.prelogon.keys">
+      @for (item of keys; track item.key) {
+        <button
+          type="button"
+          class="key"
+          appPressFx
+          [attr.aria-label]="item.label"
+          (pointerdown)="$event.preventDefault()"
+          (click)="press(item.key)"
+        >
+          {{ item.text }}
+        </button>
+      }
+    </div>
+  } @else if (phase() === 'idle' && ready() && !signedIn()) {
+    <button
+      type="button"
+      class="open ui-btn primary block"
+      (click)="open()"
+      i18n="@@pc.prelogon.open"
+    >
+      Abrir Tela de Entrada
+    </button>
+  }
+
+  @if (ready() || phase() !== 'idle') {
+    <p class="hint" i18n="@@pc.prelogon.reach">
+      A conexão mostra só a tela de entrada do Windows, digita nela e acaba quando alguém entra. Use
+      senha em todas as contas do Windows.
+    </p>
+  }
+</section>

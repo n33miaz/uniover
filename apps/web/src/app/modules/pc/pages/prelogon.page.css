@@ -1,0 +1,55 @@
+@import '../ui/press-light.css';
+
+:host {
+  display: block;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+}
+h2 {
+  margin: 0;
+  font-size: var(--fs-title);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--a-line);
+  background: var(--a-frame);
+  overflow: hidden;
+}
+.frame.live {
+  background: #000;
+}
+canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+.hint {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+  text-wrap: pretty;
+}
+[role='status'] {
+  display: grid;
+  gap: var(--space-2);
+}
+[role='status']:empty {
+  display: none;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}

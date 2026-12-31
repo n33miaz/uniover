@@ -244,6 +244,25 @@ describe('DevicesApi', () => {
     await expect(failed).rejects.toMatchObject({ status: 500 });
   });
 
+  it('reads whether a PC waits before the first sign-in', async () => {
+    const url = '/api/v1/devices/agents/a1/prelogon';
+    const waits = api.prelogonAvailable('a1');
+    http.expectOne(url).flush({ available: true });
+    expect(await waits).toBe(true);
+
+    const odd = api.prelogonAvailable('a1');
+    http.expectOne(url).flush({ available: 'sim' });
+    expect(await odd).toBe(false);
+
+    const unknown = api.prelogonAvailable('a1');
+    http.expectOne(url).flush(null, { status: 404, statusText: 'Not Found' });
+    expect(await unknown).toBeNull();
+
+    const failed = api.prelogonAvailable('a1');
+    http.expectOne(url).flush(null, { status: 500, statusText: 'Server Error' });
+    await expect(failed).rejects.toMatchObject({ status: 500 });
+  });
+
   it.each([[null], [{}], [{ opened: '1' }], [{ opened: 1.5 }], [{ opened: 0 }]])(
     'does not take %j as an approval',
     async (answer) => {

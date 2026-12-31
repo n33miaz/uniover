@@ -5,13 +5,14 @@ import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { DevicesApi, OwnPc } from './devices-api';
 import { OwnPcName } from './own-pcs.name';
 import { PcShare } from './pc-share';
+import { PrelogonAccess } from './prelogon-access';
 import { UnlockApprove } from './unlock-approve';
 import { UnlockTrustCard } from './unlock-trust-card';
 
 /** Os computadores que a própria conta pareou: vê, renomeia, tira o acesso e abre a trava de cada um, sem o administrador. */
 @Component({
   selector: 'app-own-pcs',
-  imports: [LoadingSkeleton, OwnPcName, PcShare, UnlockApprove, UnlockTrustCard],
+  imports: [LoadingSkeleton, OwnPcName, PcShare, PrelogonAccess, UnlockApprove, UnlockTrustCard],
   templateUrl: './own-pcs.html',
   styleUrl: './devices.page.css',
 })

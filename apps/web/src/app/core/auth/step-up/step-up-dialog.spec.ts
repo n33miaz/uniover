@@ -18,6 +18,7 @@ describe('actionLabel', () => {
     ['identity.people-manager-change', 'mudar quem administra as pessoas'],
     ['identity.qr-login-approve', 'liberar a entrada de um computador'],
     ['devices.pc-unlock', 'liberar a tela de bloqueio de um computador'],
+    ['devices.pc-prelogon', 'abrir a tela de entrada do Windows de um computador'],
     ['devices.pair-self', 'conectar o seu computador'],
     ['identity.system-settings-change', 'mudar as configurações do sistema'],
     ['identity.factor-manage', 'configurar o autenticador'],

@@ -6,6 +6,7 @@
 export const GUEST_PASSKEY_ACTIONS: readonly string[] = [
   'devices.pc-unlock',
   'devices.pc-files',
+  'devices.pc-prelogon',
   'identity.passkey-remove',
   'identity.qr-login-approve',
 ];
