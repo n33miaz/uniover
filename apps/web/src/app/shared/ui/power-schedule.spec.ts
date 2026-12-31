@@ -125,4 +125,51 @@ describe('PowerSchedule', () => {
   it('writes only the hour of a moment', () => {
     expect(clockTime(new Date(2026, 10, 7, 7, 5, 0))).toBe('07:05');
   });
+
+  it('formats remaining as exact hour when rest is zero (em 1 h)', () => {
+    host.active.set({ at: new Date(2026, 10, 7, 22, 0, 0).toISOString(), cancellable: true });
+    host.now.set(new Date(2026, 10, 7, 21, 0, 0).getTime());
+    fixture.detectChanges();
+    expect(root.querySelector('.left')!.textContent).toBe('em 1 h');
+  });
+
+  it('omits the left label when now reaches or passes active.at', () => {
+    host.active.set({ at: new Date(2026, 10, 7, 22, 0, 0).toISOString(), cancellable: true });
+    host.now.set(new Date(2026, 10, 7, 22, 0, 0).getTime());
+    fixture.detectChanges();
+    expect(root.querySelector('.left')).toBeNull();
+    host.now.set(new Date(2026, 10, 7, 22, 5, 0).getTime());
+    fixture.detectChanges();
+    expect(root.querySelector('.left')).toBeNull();
+  });
+
+  it('disables cancel action when active is not cancellable', () => {
+    host.active.set({ at: new Date(2026, 10, 7, 22, 0, 0).toISOString(), cancellable: false });
+    fixture.detectChanges();
+    const cancelBtn = button('Cancelar agendamento')!;
+    expect(cancelBtn.disabled).toBe(true);
+    cancelBtn.click();
+    expect(host.cancelled).toBe(0);
+  });
+
+  it('keeps custom time on today when the chosen time is later today', () => {
+    tap('Escolher horário');
+    expect(host.chosen()).toEqual(new Date(2026, 10, 7, 22, 0, 0));
+    const field = root.querySelector<HTMLInputElement>('#power-day-time')!;
+    field.value = '21:30';
+    field.dispatchEvent(new Event('change'));
+    expect(host.chosen()).toEqual(new Date(2026, 10, 7, 21, 30, 0));
+  });
+
+  it('does not overwrite chosen with Invalid Date for empty or invalid time input', () => {
+    tap('Escolher horário');
+    const initialChosen = host.chosen()!;
+    const field = root.querySelector<HTMLInputElement>('#power-day-time')!;
+    field.value = '';
+    field.dispatchEvent(new Event('change'));
+    expect(host.chosen()).toBe(initialChosen);
+    field.value = 'not-a-time';
+    field.dispatchEvent(new Event('change'));
+    expect(host.chosen()).toBe(initialChosen);
+  });
 });
