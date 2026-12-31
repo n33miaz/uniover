@@ -309,7 +309,7 @@ test.describe('duas TVs', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const hidden = dialog.getByRole('button', { name: /Raphael/ });
     await expect(hidden).toBeVisible();
-    await expect(hidden).toContainText('PC desligado');
+    await expect(hidden).toContainText('PC sem conexão');
     await expect(dialog.getByRole('link', { name: 'Como conectar' })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0);
     await settle(page);

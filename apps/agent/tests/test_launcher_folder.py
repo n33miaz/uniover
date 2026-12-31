@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -50,8 +51,17 @@ def point_to(short: Path, chosen: Path) -> None:
     (anchor / "location.txt").write_text(str(chosen), encoding="utf-8")
 
 
-def start(short: Path, chosen: Path, override: str = "") -> tuple[int | None, str]:
-    """The exit code of the launcher (None: still there) and the script it started, if any."""
+class Start(NamedTuple):
+    """What the launcher had done before the test ended its tree."""
+
+    code: int | None  # None: the launcher was still there
+    script: str  # the script it started, if any
+    anchor_log: str
+    chosen_log: str
+
+
+def start(short: Path, chosen: Path, override: str = "") -> Start:
+    """Run the launcher until it exits or starts a script, then end what is left of it."""
     wrapper, marker = short / "partida.ps1", short / "started.txt"
     launcher = isolated_launcher(short)
     wrapper.write_text(f"{override}\n& '{launcher}'\nexit $LASTEXITCODE\n", encoding="ascii")
@@ -82,7 +92,8 @@ def start(short: Path, chosen: Path, override: str = "") -> tuple[int | None, st
                 if marker.exists():
                     break
         started = read_text_retrying(marker, encoding="utf-8-sig") if marker.exists() else ""
-        return process.poll(), started.strip()
+        # Read before taskkill: the script can die first, and the launcher logs that end.
+        return Start(process.poll(), started.strip(), log(anchor_of(short)), log(chosen))
     finally:
         subprocess.run(  # noqa: S603 - system taskkill, only for what the test started
             [str(TASKKILL), "/PID", str(process.pid), "/T", "/F"],
@@ -110,10 +121,10 @@ def log(base: Path) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
-def assert_refused(short: Path, chosen: Path, outcome: tuple[int | None, str]) -> None:
-    assert outcome == (1, "")
+def assert_refused(short: Path, chosen: Path, outcome: Start) -> None:
+    assert (outcome.code, outcome.script) == (1, "")
     anchor = anchor_of(short)
-    assert log(anchor).count("foi recusada") == len(log(anchor).splitlines()) == 1
+    assert outcome.anchor_log.count("foi recusada") == len(outcome.anchor_log.splitlines()) == 1
     queue = (anchor / "runtime" / "diagnostics.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["kind"] for line in queue] == ["installation.refused"]
     assert not (chosen / "logs").exists()
@@ -125,9 +136,10 @@ def test_the_default_folder_starts_and_keeps_its_permissions(short: Path) -> Non
     install(anchor)
     powershell(short, installer.OPEN_FOLDER, anchor)
     before = permissions(short, anchor)
-    assert start(short, anchor) == (None, CONFIGURED)
+    outcome = start(short, anchor)
+    assert (outcome.code, outcome.script) == (None, CONFIGURED)
     assert permissions(short, anchor) == before
-    assert log(anchor) == ""
+    assert outcome.chosen_log == ""
 
 
 def test_a_folder_closed_by_the_installer_starts_and_stays_as_it_is(short: Path) -> None:
@@ -139,9 +151,10 @@ def test_a_folder_closed_by_the_installer_starts_and_stays_as_it_is(short: Path)
     assert done.returncode == 0, done.stderr
     install(chosen)
     before = permissions(short, chosen)
-    assert start(short, chosen) == (None, CONFIGURED)
+    outcome = start(short, chosen)
+    assert (outcome.code, outcome.script) == (None, CONFIGURED)
     assert permissions(short, chosen) == before
-    assert log(chosen) == ""
+    assert outcome.chosen_log == ""
 
 
 def test_an_open_folder_of_this_account_is_closed_and_starts(short: Path) -> None:
@@ -149,7 +162,8 @@ def test_an_open_folder_of_this_account_is_closed_and_starts(short: Path) -> Non
     install(chosen)
     point_to(short, chosen)
     powershell(short, installer.OPEN_FOLDER, chosen)
-    assert start(short, chosen) == (None, CONFIGURED)
+    outcome = start(short, chosen)
+    assert (outcome.code, outcome.script) == (None, CONFIGURED)
     installer.protected_only_for_the_owner(short, chosen)
 
 
@@ -194,8 +208,10 @@ def test_a_folder_below_a_link_starts_and_keeps_its_permissions(short: Path, kin
     point_to(short, chosen)
     powershell(short, installer.OPEN_FOLDER, chosen)
     before = permissions(short, chosen)
-    assert start(short, chosen) == (None, CONFIGURED)
-    assert log(chosen).count(ABOVE_CAN_CHANGE) == len(log(chosen).splitlines()) == 1
+    outcome = start(short, chosen)
+    assert (outcome.code, outcome.script) == (None, CONFIGURED)
+    logged = outcome.chosen_log
+    assert logged.count(ABOVE_CAN_CHANGE) == len(logged.splitlines()) == 1
     assert permissions(short, chosen) == before
 
 
@@ -212,8 +228,9 @@ def test_nothing_starts_below_a_link_from_a_folder_that_is_refused(
     chosen = link / "UniOver"
     install(chosen)
     point_to(short, chosen)
-    assert_refused(short, chosen, start(short, chosen, override))
-    assert "e um link" not in log(anchor_of(short))
+    outcome = start(short, chosen, override)
+    assert_refused(short, chosen, outcome)
+    assert "e um link" not in outcome.anchor_log
 
 
 def test_an_open_folder_above_a_closed_one_starts_and_is_in_the_log(short: Path) -> None:
@@ -224,6 +241,8 @@ def test_an_open_folder_above_a_closed_one_starts_and_is_in_the_log(short: Path)
     powershell(short, installer.OPEN_FOLDER, above)
     powershell(short, "Protect-InstallFolder $env:UNIOVER_TEST_PATH", chosen)
     before = permissions(short, above)
-    assert start(short, chosen) == (None, CONFIGURED)
-    assert log(chosen).count(ABOVE_CAN_CHANGE) == len(log(chosen).splitlines()) == 1
+    outcome = start(short, chosen)
+    assert (outcome.code, outcome.script) == (None, CONFIGURED)
+    logged = outcome.chosen_log
+    assert logged.count(ABOVE_CAN_CHANGE) == len(logged.splitlines()) == 1
     assert permissions(short, above) == before

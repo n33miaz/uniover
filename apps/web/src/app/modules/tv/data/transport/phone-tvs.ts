@@ -292,11 +292,11 @@ export class PhoneTvs {
   }
 
   private put(nativeId: string, status: UniOverTvStatus): void {
-    const { reachable, needsPairing, needsPermission, power } = status;
+    const { reachable, needsPairing, needsPermission, power, mode } = status;
     const { app = null, volume = null, adb = null } = status;
     this.statuses.update((all) => ({
       ...all,
-      [nativeId]: { reachable, needsPairing, needsPermission, power, app, volume, adb },
+      [nativeId]: { reachable, needsPairing, needsPermission, power, mode, app, volume, adb },
     }));
   }
 

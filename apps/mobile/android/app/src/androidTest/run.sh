@@ -40,18 +40,27 @@ airplane() { # on or off
   fi
 }
 
-# No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
-airplane on
-for _ in $(seq 30); do
-  adb shell dumpsys connectivity > "$report/connectivity.txt"
-  grep -q 'Active default network: none' "$report/connectivity.txt" && offline=yes && break
-  sleep 1
-done
-if [ "${offline:-}" != yes ]; then
-  echo "::error::the emulator still has a network."
+wait_network() { # up or none, then the error
+  local found
+  for _ in $(seq 60); do
+    adb shell dumpsys connectivity > "$report/connectivity.txt"
+    found=up
+    grep -q 'Active default network: none' "$report/connectivity.txt" && found=none
+    [ "$found" = "$1" ] && return
+    sleep 1
+  done
+  echo "::error::$2"
   head -40 "$report/connectivity.txt"
   exit 1
-fi
+}
+
+# No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
+# A booted emulator may not have connected yet. It has no network then, but one comes up seconds later, even with
+# airplane mode already asked. So the network has to be there before it is taken away.
+airplane off
+wait_network up "the emulator did not connect to a network in time, so taking it away proves nothing."
+airplane on
+wait_network none "the emulator still has a network with airplane mode on."
 
 remove
 adb install "$apks/app-device.apk"

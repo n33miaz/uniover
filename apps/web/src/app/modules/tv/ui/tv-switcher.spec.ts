@@ -226,7 +226,7 @@ describe('TvSwitcher', () => {
     ['pc_offline', false, 'pc-off', 'PC sem conexão'],
     ['unknown', true, 'connecting', 'Estado desconhecido'],
     [null, true, 'connected', 'Pronta'],
-    [null, false, 'agent-off', 'PC desligado'],
+    [null, false, 'agent-off', 'PC sem conexão'],
   ] as const)(
     'matches the icon and text for link %s with agent online: %s',
     (link, online, phase, label) => {
@@ -318,7 +318,7 @@ describe('TvSwitcher', () => {
     store.selectTv('offline');
     fixture.detectChanges();
     expect(titles()).toEqual(['Casa', 'Quarto', 'Offline']);
-    expect(rows()[2].textContent).toContain('PC desligado');
+    expect(rows()[2].textContent).toContain('PC sem conexão');
   });
 
   it('reaches an unavailable TV through the collapsed hidden section', () => {
@@ -336,7 +336,7 @@ describe('TvSwitcher', () => {
   });
 
   it.each([
-    [{ online: false }, 'pc-off', 'PC desligado'],
+    [{ online: false }, 'pc-off', 'PC sem conexão'],
     [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'PC sem conexão'],
     [{ online: true, link: 'tv_unresponsive' as const }, 'tv-unreachable', 'A TV não responde'],
   ])('says why a hidden TV is unavailable (%o)', (state, reason, text) => {

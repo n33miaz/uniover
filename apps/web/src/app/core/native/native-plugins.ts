@@ -40,6 +40,8 @@ export interface UniOverTvStatus {
   /** Android asks the person before an app may talk to the devices of the network. */
   readonly needsPermission: boolean;
   readonly power: 'on' | 'off' | 'unknown';
+  /** `standby`: the TV said its screen is off. `off`: inferred from its silence. Absent in older versions of the app. */
+  readonly mode?: 'standby' | 'off' | null;
   readonly app?: string | null;
   readonly volume?: number | null;
   /** What the TV lets this phone do by its debugging port; absent when the app or the TV has nothing to ask. */

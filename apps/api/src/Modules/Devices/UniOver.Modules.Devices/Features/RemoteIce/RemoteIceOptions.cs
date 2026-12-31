@@ -70,7 +70,7 @@ public sealed class RemoteIceOptions
     internal IReadOnlyList<string> MalformedOptions =>
     [
         .. IsMalformed(KeyId, KeyIdCharacters) ? [nameof(KeyId)] : Array.Empty<string>(),
-        .. IsMalformed(ApiToken.AsSpan().TrimEnd('='), TokenCharacters) ? [nameof(ApiToken)] : Array.Empty<string>(),
+        .. IsMalformedToken(ApiToken) ? [nameof(ApiToken)] : Array.Empty<string>(),
     ];
 
     internal bool Issues => Enabled && AcceptEstimatedCeiling;
@@ -80,4 +80,11 @@ public sealed class RemoteIceOptions
 
     private static bool IsMalformed(ReadOnlySpan<char> value, SearchValues<char> accepted) =>
         !value.IsWhiteSpace() && value.ContainsAnyExcept(accepted);
+
+    /// <summary>A blank token is not set; anything else needs a character before the padding.</summary>
+    private static bool IsMalformedToken(ReadOnlySpan<char> token)
+    {
+        var body = token.TrimEnd('=');
+        return !token.IsWhiteSpace() && (body.IsWhiteSpace() || body.ContainsAnyExcept(TokenCharacters));
+    }
 }

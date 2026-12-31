@@ -1,11 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { type UniOverTvPlugin, readUniOverTv } from '../native/native-plugins';
 import { SessionState } from '../session/session-state';
 import type { PhoneTvAnswer } from './device-reach';
 
 /** Where the TV screen keeps, per account, the TVs paired on this phone and the end of each shared one. */
 const LINKS_KEY = 'uniover.tv.phone';
+/** The longest wait a timer takes; a later end is waited for in steps. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * The TVs this account paired on this phone, and whether the app is connected to each one now. It only listens: opening a
@@ -20,21 +22,39 @@ export class PhoneTvReach {
   private readonly reads = signal(0);
   private listening = false;
 
-  readonly tvs = computed<readonly PhoneTvAnswer[]>(() => {
+  /** The TVs that count now, and when the next shared one of them ends. */
+  private readonly current = computed(() => {
     this.reads();
     const connected = this.connected();
     const account = this.session.accountId();
-    if (!account || !this.plugin()) return [];
+    let nextEnd = Infinity;
+    if (!account || !this.plugin()) return { tvs: [], nextEnd };
     const ends = this.stored(`${LINKS_KEY}.until.${encodeURIComponent(account)}`);
-    return Object.entries(this.stored(`${LINKS_KEY}.${encodeURIComponent(account)}`)).flatMap(
-      ([nativeId, tvId]): PhoneTvAnswer[] => {
-        if (tvId !== null && typeof tvId !== 'string') return [];
-        const end = tvId === null ? undefined : ends[tvId];
-        if (typeof end === 'number' && Date.now() >= end) return [];
-        return [{ tvId, answers: connected.has(nativeId) ? true : null }];
-      },
-    );
+    const links = Object.entries(this.stored(`${LINKS_KEY}.${encodeURIComponent(account)}`));
+    const tvs = links.flatMap(([nativeId, tvId]): PhoneTvAnswer[] => {
+      if (tvId !== null && typeof tvId !== 'string') return [];
+      const end = tvId === null ? undefined : ends[tvId];
+      if (typeof end === 'number') {
+        if (Date.now() >= end) return [];
+        nextEnd = Math.min(nextEnd, end);
+      }
+      return [{ tvId, answers: connected.has(nativeId) ? true : null }];
+    });
+    return { tvs, nextEnd };
   });
+
+  readonly tvs = computed<readonly PhoneTvAnswer[]>(() => this.current().tvs);
+
+  constructor() {
+    // Time passing changes no signal: a timer reads again when the next shared TV ends.
+    effect((onCleanup) => {
+      const { nextEnd } = this.current();
+      if (nextEnd === Infinity) return;
+      const wait = Math.min(nextEnd - Date.now(), MAX_TIMER_MS);
+      const timer = setTimeout(() => this.reads.update((count) => count + 1), wait);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
 
   /** Asks the app which TVs it is connected to; from then on it tells every change. Nothing is asked to a TV. */
   async read(): Promise<void> {

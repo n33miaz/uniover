@@ -47,6 +47,7 @@ $env:UV_COMPILE_BYTECODE = '1'
 $script:startTrigger = [string]$env:UNIOVER_START_TRIGGER
 Remove-Item -LiteralPath 'Env:UNIOVER_START_TRIGGER' -ErrorAction SilentlyContinue
 $script:startOpen = [bool]$script:startTrigger
+$script:supervisorStart = Get-Date
 if ($script:startOpen) {
     try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'High' } catch { }
     $env:UNIOVER_START_BOOST = '1'
@@ -501,6 +502,8 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
         $deadline = $began.AddSeconds($TimeoutSeconds)
         while (-not $child.WaitForExit(2000)) {
             Touch-Alive
+            # A first sync that hangs holds this wait for minutes; after the first launch the other waits end the start.
+            if ($script:startOpen -and $null -eq $script:firstLaunch) { Complete-Start }
             if ($skewFile) {
                 try { [void][double]::TryParse([System.IO.File]::ReadAllText($skewFile).Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$fileSkew) } catch { }
             }
@@ -1402,8 +1405,10 @@ function Get-StartSteps {
 
 $script:firstLaunch = $null
 function Test-LaunchDeadline([double]$Seconds) {
-    # Counted once, from the first agent this supervisor launched: $script:started moves with every new attempt.
-    return ($null -ne $script:firstLaunch -and ((Get-Date) - $script:firstLaunch).TotalSeconds -ge $Seconds)
+    # Counted once, from the first agent this supervisor launched: $script:started moves with every new attempt. Without
+    # any launch yet (the sync keeps failing, no uv, no app folder), from the start of the supervisor.
+    $from = $(if ($null -ne $script:firstLaunch) { $script:firstLaunch } else { $script:supervisorStart })
+    return (((Get-Date) - $from).TotalSeconds -ge $Seconds)
 }
 
 function Complete-Start {
@@ -2464,7 +2469,7 @@ Ensure-TvUseMarker
 # So na partida pelo lancador, que acabou de encerrar qualquer sobra: nos reinicios o sync continua vindo primeiro.
 $script:fastStart = ($script:startOpen -and (Test-EnvironmentReady))
 $script:sessionReady = $false
-if (-not $script:fastStart) { Initialize-Session }
+if ($script:fastStart) { $script:sessionWaits = $true } else { Initialize-Session }
 $fastPass = $script:fastStart
 $afterConnect = $script:fastStart
 Touch-Alive
@@ -2611,6 +2616,7 @@ while ($true) {
     $started = Get-Date
     if ($null -eq $script:firstLaunch) { $script:firstLaunch = $started }
     Write-SupLog 'INFO' ('agente iniciado (pid ' + $process.Id + ')')
+    # Again here: a session prepared before this first launch still keeps the tray waiting for the agent to connect.
     if ($fastPass) { $script:sessionWaits = $true }
     $fastPass = $false
     # Num laco de quedas rapidas o "abriu" de cada volta apagaria no servidor a falha da volta anterior: so o primeiro conta.
