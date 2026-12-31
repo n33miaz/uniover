@@ -43,6 +43,38 @@ describe('PcChoice', () => {
     expect(choice.id()).toBeNull();
   });
 
+  it('isolates and restores accounts whose ids have URI-reserved characters', () => {
+    // O segundo id é o primeiro já codificado: os dois não podem cair na mesma chave.
+    const accounts = [
+      'demo/one?x=1&y=2#z',
+      'demo%2Fone%3Fx%3D1%26y%3D2%23z',
+      'demo:two@[3]+4,5;6$',
+    ];
+    const picks = accounts.map((_, index) => ({ id: `pc-${index}`, name: `PC ${index}` }));
+    const { accountId, choice } = setup(accounts[0]);
+    accounts.forEach((account, index) => {
+      accountId.set(account);
+      expect(choice.current()).toBeNull();
+      choice.choose(picks[index]);
+    });
+
+    expect(pcChoiceStorageKey(accounts[0])).toBe(
+      'uniover.pc.choice.v1.demo%2Fone%3Fx%3D1%26y%3D2%23z',
+    );
+    expect(new Set(accounts.map(pcChoiceStorageKey)).size).toBe(accounts.length);
+    accounts.forEach((account, index) => {
+      const stored = localStorage.getItem(pcChoiceStorageKey(account));
+      expect(JSON.parse(stored ?? 'null')).toEqual(picks[index]);
+    });
+
+    TestBed.resetTestingModule();
+    const reloaded = setup(accounts[0]);
+    accounts.forEach((account, index) => {
+      reloaded.accountId.set(account);
+      expect(reloaded.choice.current()).toEqual(picks[index]);
+    });
+  });
+
   it('ignores a stored value that is not a choice', () => {
     for (const raw of ['{', '7', '{"id":""}', '{"id":3,"name":"x"}']) {
       localStorage.setItem(pcChoiceStorageKey('a'), raw);
