@@ -88,6 +88,7 @@ jobs:
               - 'contracts/http/openapi.json'
               - 'contracts/boot-variants.json'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/deploy.yml'
               - '.github/scripts/**'
             web:
               - 'apps/web/**'
