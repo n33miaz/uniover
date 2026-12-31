@@ -172,18 +172,42 @@ TYPING = input_message(KEYS)
 # --- what a connection reaches (1, 7) ---------------------------------------------------------
 
 
-def test_without_a_proof_only_the_state_answers(bench: Bench) -> None:
+def test_without_a_proof_only_the_state_answers_and_without_details(bench: Bench) -> None:
     bench.greet()
-    state, _ = bench.ask({"op": "state"})
-    assert state == {"ok": True, "desktop": "winlogon", "monitors": [[1, 0, 0, 2, 1, True]]}
+    assert bench.ask({"op": "state"})[0] == {"ok": True}
     for message in (SCREEN, TYPING):
         assert bench.ask(message)[0] == {"ok": False, "error": "unlock_required"}
     assert (bench.grabs, bench.typed) == (0, [])
 
 
+def test_without_a_proof_another_desktop_is_not_named(bench: Bench) -> None:
+    bench.greet()
+    for name, error in (("Default", "user_desktop"), ("Private", "other_desktop")):
+        bench.desktop[0] = name
+        assert bench.ask({"op": "state"})[0] == {"ok": False, "error": error}
+
+
+def test_the_state_read_while_the_access_ends_carries_no_details(bench: Bench) -> None:
+    bench.greet()
+    bench.prove()
+
+    def monitors() -> list[MonitorRow]:
+        bench.gate.revoke()
+        return [(1, 0, 0, 2, 1, True)]
+
+    bench.broker.sign_in = SignInScreen(lambda: True, monitors)
+    assert bench.ask({"op": "state"})[0] == {"ok": True}
+
+
 def test_with_the_proof_screen_and_typing_work(bench: Bench) -> None:
     bench.greet()
     assert bench.prove() == {"ok": True}
+    assert bench.ask({"op": "state"})[0] == {
+        "ok": True,
+        "desktop": "winlogon",
+        "monitors": [[1, 0, 0, 2, 1, True]],
+        "authorized": True,
+    }
     assert bench.ask(SCREEN)[0]["ok"]
     assert bench.ask(TYPING)[0] == {"ok": True, "sent": 2}
     assert (bench.grabs, bench.typed) == (1, KEYS)
@@ -891,7 +915,7 @@ def test_the_helper_serves_the_network_component_and_logs_when_it_was_ready(
     assert ("pipe", PRELOGON_SID, True) in fake.calls
     greeting, state, typing = fake.replies
     assert greeting["ok"] and greeting["keyIds"]
-    assert state["desktop"] == "winlogon"
+    assert state == {"ok": True}
     assert typing == {"ok": False, "error": "unlock_required"}
     assert "typed" not in fake.calls
     assert any("12.5 s" in record.getMessage() for record in caplog.records)

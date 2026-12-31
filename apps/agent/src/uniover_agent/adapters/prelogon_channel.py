@@ -34,7 +34,6 @@ from uniover_agent.core.pc.secure_desktop import (
     ERROR_SIGNED_IN,
     MAX_BODY_BYTES,
     MAX_EVENTS,
-    SECURE_DESKTOPS,
     InputEvent,
     ProtocolError,
     capture_message,
@@ -385,7 +384,7 @@ class HelperClient:
             self._ready_at = None
             return "signed_in" if exc.signed_in else self._why()
         now = self._monotonic()
-        if state.get("ok") is True and state.get("desktop") in SECURE_DESKTOPS:
+        if state.get("ok") is True:  # o ajudante só responde assim na tela de entrada
             self._ready_at = now
             self._on_ready()
             return None

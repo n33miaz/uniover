@@ -503,14 +503,19 @@ class BrokerSession:
             if self.gate is not None and desktop == USER_DESKTOP:
                 self.gate.revoke()  # desbloqueado: o próximo bloqueio pede nova confirmação
         if isinstance(request, StateRequest):
-            state: dict[str, Any] = {"ok": True, "desktop": desktop, **self._monitors()}
-            if self.sign_in is not None and desktop in self.secure_desktops and self._gate_open():
-                state["authorized"] = True
-            elif self.sign_in is not None and not self.sign_in.alone():
+            if self.sign_in is None:
+                return {"ok": True, "desktop": desktop}, b"", True
+            if asks and desktop in self.secure_desktops:
+                rows = self._monitors()
+                if self._gate_open():  # conferida de novo depois de lê-los
+                    state = {"ok": True, "desktop": desktop, "monitors": rows, "authorized": True}
+                    return state, b"", True
+            if not self.sign_in.alone():
                 return self._signed_in()  # entrou durante o pedido: o motivo é esse
-            return state, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
+            if isinstance(request, StateRequest):
+                return {"ok": True}, b"", True  # sem prova, só que a tela de entrada está aí
             if isinstance(request, ChallengeRequest | UnlockRequest):
                 return self._unlock(request)  # só no desktop seguro: nada de autorizar antes
             if self._gated() and not self._gate_open():
@@ -585,13 +590,11 @@ class BrokerSession:
             self.gate.revoke()
         return self._refuse(ERROR_SIGNED_IN, keep=False)
 
-    def _monitors(self) -> dict[str, Any]:
-        if self.sign_in is None:
-            return {}
+    def _monitors(self) -> list[list[Any]]:
         try:
-            return {"monitors": [list(row) for row in self.sign_in.monitors()]}
+            return [list(row) for row in self.sign_in.monitors()] if self.sign_in else []
         except Exception:  # sem a lista não há o que capturar, e o estado ainda responde
-            return {"monitors": []}
+            return []
 
     def _refuse(self, error: str, *, keep: bool = True) -> tuple[dict[str, Any], bytes, bool]:
         with self.lock:
