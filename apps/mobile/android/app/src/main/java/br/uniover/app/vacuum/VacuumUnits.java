@@ -1,5 +1,6 @@
 package br.uniover.app.vacuum;
 
+import br.uniover.app.tv.core.Futures;
 import br.uniover.app.tv.core.HomeUnits;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
@@ -36,7 +37,7 @@ final class VacuumUnits extends HomeUnits {
 
     CompletableFuture<PairedTv> connect(String foundId, String key) {
         if (!family.isKey(key)) {
-            return CompletableFuture.failedFuture(new TvError(TvError.INVALID));
+            return Futures.failed(new TvError(TvError.INVALID));
         }
         return connect(foundId, seen -> family.connect(robot(seen), key));
     }

@@ -1,7 +1,9 @@
 package br.uniover.app.vacuum.tuya;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
+import br.uniover.app.vacuum.Control;
 import br.uniover.app.vacuum.tuya.TuyaProfile.Entry;
 import br.uniover.app.vacuum.tuya.TuyaProfile.Word;
 import java.io.File;
@@ -84,5 +86,16 @@ public class TuyaProfileTest {
             products.put(product.getString("product"), new TuyaProfile(product.getString("name"), entries));
         }
         assertEquals(products, TuyaProfile.BY_PRODUCT);
+    }
+
+    @Test
+    public void theOptionsOfAControlAreListedOnceAndCannotBeChanged() {
+        Word low = new Word(1, "low", "Low");
+        Entry entry = new Entry("fan", Control.CHOICE, "comfort", "Fan", null, "4", List.of(low, low), Map.of());
+
+        List<Control.Option> options = new TuyaProfile("robot", List.of(entry)).controls(new JSONObject()).get(0).options();
+
+        assertEquals(List.of(new Control.Option("low", "Low")), options);
+        assertThrows(UnsupportedOperationException.class, () -> options.add(new Control.Option("high", "High")));
     }
 }

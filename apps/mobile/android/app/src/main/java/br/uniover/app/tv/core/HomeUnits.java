@@ -220,7 +220,7 @@ public abstract class HomeUnits implements AutoCloseable {
     protected final <T> CompletableFuture<T> alone(Object what, Callable<T> work) {
         Object key = Objects.requireNonNullElse(what, "");
         if (!busy.add(key)) {
-            return CompletableFuture.failedFuture(new TvError(TvError.BUSY));
+            return Futures.failed(new TvError(TvError.BUSY));
         }
         return run(() -> {
             try {
