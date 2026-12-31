@@ -17,8 +17,8 @@ import {
   type DirectOpenStage,
 } from './direct-failure';
 import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
+import { DirectPageWatch } from './direct-channel-page';
 import {
-  DIRECT_HIDDEN_GRACE_MS,
   DIRECT_TV_MAX_RTT_MS,
   RENEW_MARGIN_MS,
   RENEW_RETRY_MS,
@@ -141,8 +141,6 @@ export class DirectChannel {
   private readonly tvTarget = signal<DirectTvTarget | null>(null);
   /** Pedidos da TV em voo pela nuvem: o canal só leva a TV com a nuvem em silêncio (a ordem das teclas). */
   private readonly tvCloudInFlight = signal(0);
-  private hidden = false;
-  private resumedAt: number | null = null;
   /** O que a API concedeu ao canal aberto agora (vazio sem canal). */
   private readonly grantedScopes = signal<readonly DirectScope[]>([]);
   /** Outro aparelho tomou o canal, ou a sessão deixou de valer: só uma ação da pessoa (a tela abrir de novo) tenta outra vez. */
@@ -170,8 +168,6 @@ export class DirectChannel {
   /** The channel in use ended while its replacement opens (the PC ends it when the new offer arrives). */
   private linkEnded = false;
   private swapTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Closes the channel when the page stays hidden longer than {@link DIRECT_HIDDEN_GRACE_MS}. */
-  private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last offer got no answer from the server: the first state read after it opens the channel without the wait. */
   private serverAway = false;
   private lastRead = 0;
@@ -189,7 +185,16 @@ export class DirectChannel {
   private readonly cloud = new DirectCloudTraffic();
   readonly cloudEpoch = this.cloud.epoch;
   private readonly lostListeners = new Set<() => void>();
-  private cleanup: (() => void) | null = null;
+  private readonly page = new DirectPageWatch({
+    // A short trip away keeps the PC channel, and the screen on it; with something held on the PC it closes now, to let go.
+    staysAWhile: () => this.owners.has('pc') && this.open() && this.busyProbe?.() !== true,
+    left: () => this.teardown('hidden', { keepalive: true }),
+    returned: () => {
+      // A pessoa voltou: tenta já, sem esperar o recuo de uma tentativa de antes de esconder.
+      this.backoff.clear();
+      this.evaluate();
+    },
+  });
   /** Stops listening to the network changes of the open channel. */
   private unwatchNetwork: (() => void) | null = null;
   private readonly closer = new LinkCloser();
@@ -267,7 +272,7 @@ export class DirectChannel {
 
   private pcInUse(): boolean {
     return (
-      this.owners.has('pc') && (document.visibilityState !== 'hidden' || this.hiddenTimer !== null)
+      this.owners.has('pc') && (document.visibilityState !== 'hidden' || this.page.awayForAMoment)
     );
   }
 
@@ -400,46 +405,8 @@ export class DirectChannel {
       this.evaluate();
       return;
     }
-    this.hidden = document.visibilityState === 'hidden';
-    const onPageHide = () => {
-      this.clearHiddenTimer();
-      this.hidden = true;
-      this.resumedAt = null;
-      this.teardown('hidden', { keepalive: true });
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        // A short trip away keeps the PC channel, and the screen on it; with something held on the PC it closes now, to let go.
-        if (this.owners.has('pc') && this.open() && this.busyProbe?.() !== true) {
-          this.clearHiddenTimer();
-          this.hiddenTimer = setTimeout(onPageHide, DIRECT_HIDDEN_GRACE_MS);
-        } else {
-          onPageHide();
-        }
-      } else {
-        this.clearHiddenTimer();
-        if (this.hidden) {
-          this.hidden = false;
-          this.resumedAt = performance.now();
-        }
-        // A pessoa voltou: tenta já, sem esperar o recuo de uma tentativa de antes de esconder.
-        this.backoff.clear();
-        this.evaluate();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pagehide', onPageHide);
-    this.cleanup = () => {
-      this.clearHiddenTimer();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', onPageHide);
-    };
+    this.page.start();
     this.evaluate();
-  }
-
-  private clearHiddenTimer(): void {
-    if (this.hiddenTimer !== null) clearTimeout(this.hiddenTimer);
-    this.hiddenTimer = null;
   }
 
   /**
@@ -461,9 +428,7 @@ export class DirectChannel {
 
   /** Ninguém mais quer o canal: solta os ouvintes da página e o recuo, e fecha o que estiver aberto. */
   private release(): void {
-    this.cleanup?.();
-    this.cleanup = null;
-    this.resumedAt = null;
+    this.page.stop();
     this.backoff.clear();
     this.backoff.restart();
     this.teardown('stopped', {});
@@ -894,10 +859,8 @@ export class DirectChannel {
     this.renewPending = false;
     this.pointer.reset();
     this.open.set(true);
-    if (this.resumedAt !== null) {
-      this.usage.noteResume(this.resumedAt);
-      this.resumedAt = null;
-    }
+    const resumedAt = this.page.takeResumedAt();
+    if (resumedAt !== null) this.usage.noteResume(resumedAt);
     this.clock.start(() => this.ping());
     this.watchNetwork();
     // A vida do canal é curta (a da sessão que o autorizou): abre outro um pouco antes do fim, sem ninguém notar.
