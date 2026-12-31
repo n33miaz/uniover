@@ -58,7 +58,7 @@ public class PowerOnTest {
         limits.powerOnPollMs = 20;
         MemoryVault vault = new MemoryVault();
         PairedTvs tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
-        LocalNetwork home = new LocalNetwork(InetAddress.getLoopbackAddress(), 24, List.of());
+        LocalNetwork home = new LocalNetwork(InetAddress.getByName("192.168.40.23"), 24, List.of());
         NetworkAccess network = new NetworkAccess() {
             @Override
             public LocalNetwork current() {

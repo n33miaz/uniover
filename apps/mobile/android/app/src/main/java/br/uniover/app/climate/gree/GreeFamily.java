@@ -19,7 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -60,14 +60,19 @@ public final class GreeFamily implements ClimateFamily {
     }
 
     private final NetworkAccess network;
-    private final Predicate<InetAddress> home;
+    private final Function<LocalNetwork, InetAddress> broadcast;
     private final AddressRules.Check rule;
     private final ClimateLimits limits;
 
-    /** {@code home} decides on which networks, by the address of the phone there, a search may be sent. */
-    public GreeFamily(NetworkAccess network, Predicate<InetAddress> home, AddressRules.Check rule, ClimateLimits limits) {
+    /** {@code broadcast}: where a search goes on a network, or {@code null} on one where none may be sent. */
+    public GreeFamily(
+        NetworkAccess network,
+        Function<LocalNetwork, InetAddress> broadcast,
+        AddressRules.Check rule,
+        ClimateLimits limits
+    ) {
         this.network = network;
-        this.home = home;
+        this.broadcast = broadcast;
         this.rule = rule;
         this.limits = limits;
     }
@@ -82,10 +87,11 @@ public final class GreeFamily implements ClimateFamily {
     @Override
     public void search(Search search) throws TvError {
         LocalNetwork now = network.current();
-        if (now == null || !home.test(now.address())) {
+        InetAddress all = now == null ? null : broadcast.apply(now);
+        if (all == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
-        UdpQuestion.ask(network, now.broadcast(), limits.greePort, SCAN, limits.searchMs, (from, text) -> {
+        UdpQuestion.ask(network, all, limits.greePort, SCAN, limits.searchMs, (from, text) -> {
             JSONObject message = GreeText.read(text);
             JSONObject device = message == null || !rule.allows(from) ? null : device(message);
             return device != null && !search.found(device.optString("name"), identity(device.optString("mac")), from);

@@ -11,7 +11,8 @@ public record LocalNetwork(InetAddress address, int prefix, List<InetAddress> ga
         return prefix <= 0 ? 0 : -1 << (32 - Math.min(prefix, 32));
     }
 
-    public InetAddress broadcast() {
+    /** Only the sum. Whether anything may be sent there is for {@link AddressRules#broadcast}. */
+    InetAddress broadcast() {
         return toAddress((toInt(address) & mask()) | ~mask());
     }
 

@@ -15,6 +15,8 @@ public final class AddressRules {
 
     /** The largest search: the /24 around the phone, even on a wider network. */
     static final int SEARCH_PREFIX = 24;
+    /** A /31 joins two devices and a /32 has one: their last address is a device. */
+    private static final int LAST_WITH_BROADCAST = 30;
 
     private AddressRules() {}
 
@@ -34,6 +36,18 @@ public final class AddressRules {
             candidate != ((own & mask) | ~mask) &&
             !network.gateways().contains(address)
         );
+    }
+
+    /**
+     * Where a packet to every device of the network goes; {@code null} when none may be sent: without a network, on one that
+     * is not private, or with a prefix that leaves no broadcast address in it.
+     */
+    public static InetAddress broadcast(LocalNetwork network) {
+        if (network == null || !(network.address() instanceof Inet4Address) || network.prefix() > LAST_WITH_BROADCAST) {
+            return null;
+        }
+        InetAddress all = network.broadcast();
+        return isPrivate(LocalNetwork.toInt(network.address())) && isPrivate(LocalNetwork.toInt(all)) ? all : null;
     }
 
     static List<InetAddress> searchable(LocalNetwork network) {

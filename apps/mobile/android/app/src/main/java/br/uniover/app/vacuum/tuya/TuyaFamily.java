@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -45,7 +45,7 @@ public final class TuyaFamily implements VacuumFamily {
     }
 
     private final NetworkAccess network;
-    private final Predicate<InetAddress> home;
+    private final Function<LocalNetwork, InetAddress> broadcast;
     private final AddressRules.Check rule;
     private final Dialer dialer;
     private final Supplier<AutoCloseable> broadcasts;
@@ -58,19 +58,19 @@ public final class TuyaFamily implements VacuumFamily {
     private final Set<List<String>> refused = ConcurrentHashMap.newKeySet();
 
     /**
-     * {@code home} decides on which networks, by the address of the phone there, a search may be sent. {@code broadcasts} keeps
-     * Android hearing what is sent to the whole network, until it is closed.
+     * {@code broadcast}: where a search goes on a network, or {@code null} on one where none may be sent. {@code broadcasts}
+     * keeps Android hearing what is sent to the whole network, until it is closed.
      */
     public TuyaFamily(
         NetworkAccess network,
-        Predicate<InetAddress> home,
+        Function<LocalNetwork, InetAddress> broadcast,
         AddressRules.Check rule,
         Supplier<AutoCloseable> broadcasts,
         VacuumLimits limits,
         TuyaCloud cloud
     ) {
         this.network = network;
-        this.home = home;
+        this.broadcast = broadcast;
         this.rule = rule;
         this.dialer = new Dialer(network, rule);
         this.broadcasts = broadcasts;
@@ -94,7 +94,8 @@ public final class TuyaFamily implements VacuumFamily {
     @Override
     public synchronized void search(Search search) throws TvError {
         LocalNetwork now = network.current();
-        if (now == null || !home.test(now.address())) {
+        InetAddress all = now == null ? null : broadcast.apply(now);
+        if (all == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
         List<DatagramSocket> ports = new ArrayList<>();
@@ -106,7 +107,7 @@ public final class TuyaFamily implements VacuumFamily {
             if (ports.isEmpty()) {
                 throw new TvError(TvError.FAILED);
             }
-            ask(now);
+            ask(now, all);
             hear(ports, search);
         } finally {
             ports.forEach(Dialer::closeQuietly);
@@ -128,13 +129,13 @@ public final class TuyaFamily implements VacuumFamily {
     }
 
     /** Once. Without it only the devices that announce themselves are found. */
-    private void ask(LocalNetwork now) {
+    private void ask(LocalNetwork now, InetAddress all) {
         try (DatagramSocket socket = new DatagramSocket()) {
             byte[] question = TuyaAnnouncement.question(now.address());
             network.bind(socket);
             socket.setBroadcast(true);
             int port = limits.tuyaHeard[limits.tuyaHeard.length - 1];
-            socket.send(new DatagramPacket(question, question.length, now.broadcast(), port));
+            socket.send(new DatagramPacket(question, question.length, all, port));
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             // The search goes on with what is announced.
         }

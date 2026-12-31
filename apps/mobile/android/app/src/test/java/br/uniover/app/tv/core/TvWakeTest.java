@@ -339,6 +339,30 @@ public class TvWakeTest {
         assertTrue(packets.isEmpty());
     }
 
+    @Test
+    public void aNetworkThatIsNotPrivateGetsNoPacket() throws Exception {
+        for (LocalNetwork other : List.of(
+            AddressRulesTest.network("203.0.113.5", 24, "203.0.113.1"),
+            AddressRulesTest.network("100.64.0.5", 10, "100.64.0.1"),
+            AddressRulesTest.network("192.168.40.23", 32, "192.168.40.1")
+        )) {
+            network = other;
+            assertEquals(TvError.NO_NETWORK, code(sessions.wake(TV, true)));
+        }
+        assertTrue(packets.toString(), packets.isEmpty());
+        assertTrue(family.pressed.isEmpty());
+    }
+
+    @Test
+    public void anAddressOfManyDevicesGetsNoPacket() throws Exception {
+        family.startsAt = Long.MAX_VALUE;
+        for (String mac : List.of("01:00:5E:10:20:30", "FF:FF:FF:FF:FF:FF")) {
+            tvs.put(new PairedTv(TV, "android", "Sala", "192.168.40.50", mac, Map.of()));
+            assertEquals(TvError.NO_ADDRESS, code(sessions.wake(TV, true)));
+        }
+        assertTrue(packets.toString(), packets.isEmpty());
+    }
+
     /** A silent TV holds each try to connect for seconds. */
     @Test
     public void thePacketIsRepeatedWhileOneTryToConnectLasts() throws Exception {
