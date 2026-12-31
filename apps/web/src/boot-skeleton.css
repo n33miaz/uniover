@@ -1528,10 +1528,11 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 .bs-tv {
   --strip-col: min(36rem, 100vw - var(--module-left) - var(--module-right));
   --strip-ring: min(var(--strip-col) - 4px, 480px);
-  /* O bloco de baixo no tamanho confortável: a fileira do mudo e dois andares de botões redondos. */
+  /* O bloco de baixo no tamanho confortável: a fileira do mudo e dois andares de botões redondos. Os 148 px são o que
+     não é botão redondo na largura: duas pílulas de 60, quatro vãos de 6 e os 2 px de cada lado (`--tv-edge`). */
   --strip-keys: max(
     184px,
-    56px + 2 * min((var(--strip-col) - 144px) / 3, clamp(64px, 8.6dvh, 84px))
+    56px + 2 * min((var(--strip-col) - 148px) / 3, clamp(64px, 8.6dvh, 84px))
   );
   /* 18 px: os três vãos de 6 px da coluna, do cabeçalho até o bloco de baixo. */
   --strip-free: calc(

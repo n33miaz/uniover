@@ -817,7 +817,13 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
     expect(comfortable.iconSize!).toBeGreaterThan(measured['compacto'].iconSize!);
     expect(measured['grande'].pills[0].width).toBeGreaterThan(comfortable.pills[0].width);
     expect(comfortable.pills[0].width).toBeGreaterThan(measured['compacto'].pills[0].width);
-    expect(measured['grande'].rounds[0].width).toBeGreaterThan(comfortable.rounds[0].width);
+    // At 390 px the round buttons of "Grande" are bound by the width: with the 2 px side edge the cell is
+    // (358 - 4 - 2 x 69 - 24) / 3 = 64 px, the comfortable size. Only the wider phone has room for bigger ones.
+    if (narrow) {
+      expect(measured['grande'].rounds[0].width).toBeGreaterThanOrEqual(comfortable.rounds[0].width);
+    } else {
+      expect(measured['grande'].rounds[0].width).toBeGreaterThan(comfortable.rounds[0].width);
+    }
     expect(measured['compacto'].rounds[0].width).toBeLessThan(comfortable.rounds[0].width);
   });
 
@@ -1090,7 +1096,13 @@ test.describe('disposição das pílulas de volume e canal', () => {
           (size) => measured[`${pillLayout}-${size}`].rounds[0].width,
         );
         expect(compact, pillLayout).toBeLessThan(comfortable);
-        expect(comfortable, pillLayout).toBeLessThan(large);
+        // With the pills on the sides at 390 px the large rounds are width bound at the comfortable size
+        // (the 2 px side edge leaves a 64 px cell); everywhere else they must grow.
+        if (pillLayout === 'sides' && info.project.name === 'iphone-12') {
+          expect(large, pillLayout).toBeGreaterThanOrEqual(comfortable);
+        } else {
+          expect(comfortable, pillLayout).toBeLessThan(large);
+        }
       }
     });
   }
