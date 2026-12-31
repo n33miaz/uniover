@@ -7,7 +7,7 @@ import java.util.function.LongSupplier;
 final class SamsungOptions {
 
     AcceptNotice notice = id -> result -> {};
-    /** A known token normally answers before a notice is needed. */
+    /** A known token normally answers within this; after it the TV is asked for its power. */
     long noticeDelayMs = 350;
 
     int remotePort = 8002;
