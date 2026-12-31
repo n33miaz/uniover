@@ -35,6 +35,7 @@ import {
 import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
 import type { TypedEcho } from '../input/typed-echo';
 import { PressFx } from '../../../shared/ui/press-fx';
+import { FocusHold } from './focus-hold';
 import { LiveEcho } from './live-echo';
 import { PcIcon } from './pc-icon';
 import { PhoneKeyboardWatch } from './phone-keyboard-watch';
@@ -132,11 +133,7 @@ export class PcLiveKeyboard {
   private set wanted(on: boolean) {
     this.typingMode.set(on);
   }
-  /**
-   * Um toque nas teclas da tela está em curso (do `pointerdown` ao fim do toque ou ao clique): a perda de foco que vem junto
-   * não é o sistema. Segurar Apagar ou uma seta por muito tempo não pode fechar o teclado.
-   */
-  private holding = false;
+  private readonly hold = new FocusHold(this.doc);
   /** Esc took the focus to the on-screen keys: the mode stays on, and using a key does not pull the focus back. */
   private handedOver = false;
   /** Pediram para recomeçar o campo durante uma composição: espera o fim dela (recomeçar no meio a corromperia). */
@@ -228,7 +225,7 @@ export class PcLiveKeyboard {
       stopDiverge();
       this.liveEcho.stop();
       this.keyboard.stop();
-      this.releaseHold();
+      this.hold.release();
       this.flushPaste();
     });
   }
@@ -244,30 +241,7 @@ export class PcLiveKeyboard {
    */
   holdFocus(): void {
     this.handedOver = false;
-    if (this.holding) return;
-    this.holding = true;
-    const win = this.doc.defaultView;
-    const end = () => {
-      win?.removeEventListener('pointerup', end, true);
-      win?.removeEventListener('pointercancel', end, true);
-      // O clique vem logo depois de soltar: ele devolve o foco antes de a proteção acabar.
-      setTimeout(() => this.releaseHold(), 0);
-    };
-    this.stopHolding = end;
-    win?.addEventListener('pointerup', end, true);
-    win?.addEventListener('pointercancel', end, true);
-  }
-
-  private stopHolding: (() => void) | null = null;
-
-  private releaseHold(): void {
-    this.holding = false;
-    const win = this.doc.defaultView;
-    if (this.stopHolding) {
-      win?.removeEventListener('pointerup', this.stopHolding, true);
-      win?.removeEventListener('pointercancel', this.stopHolding, true);
-    }
-    this.stopHolding = null;
+    this.hold.start();
   }
 
   /** Teclas pedidas e ainda sem resposta (a repetição de apagar e das setas espera por este número). */
@@ -308,7 +282,7 @@ export class PcLiveKeyboard {
   protected callKeys(): void {
     // Read before closing: with the mode off, every resize is taken as the new full height.
     const full = this.keyboard.fullHeight;
-    this.releaseHold();
+    this.hold.release();
     this.close();
     this.keyboard.whenGone(full, () => this.keysRecall.ask());
   }
@@ -320,7 +294,7 @@ export class PcLiveKeyboard {
   restore(): void {
     if (this.wanted && !this.focused && !this.handedOver) this.field().nativeElement.focus();
     // O clique é o fim do toque nas teclas da tela.
-    this.releaseHold();
+    this.hold.release();
   }
 
   /** A physical keyboard is using the on-screen keys (see `handOver`). */
@@ -338,7 +312,7 @@ export class PcLiveKeyboard {
 
   /** The focus left the on-screen keys for somewhere other than the field: the mode ends, as when the field loses it. */
   leaveKeys(): void {
-    if (this.handedOver && !this.holding) this.endMode();
+    if (this.handedOver && !this.hold.active) this.endMode();
   }
 
   /**
@@ -594,7 +568,7 @@ export class PcLiveKeyboard {
       // continua descartado até o recomeço rodar, que roda mesmo que o fim da composição nunca chegue.
       if (this.resetPending) this.deferReset();
     }
-    if (this.wanted && !this.holding && !this.handedOver) this.endMode();
+    if (this.wanted && !this.hold.active && !this.handedOver) this.endMode();
   }
 
   private caretAtStart(): boolean {
