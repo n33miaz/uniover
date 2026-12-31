@@ -224,6 +224,39 @@ describe('a PC that asks for a BitLocker secret to start', () => {
     expect(wait.waitingFor()).toBeNull();
   });
 
+  it('is dropped at the end of the wait when another PC is selected and it never went away', async () => {
+    const { answer, wait } = setup('pin');
+    await restart(render(PcPowerWindow));
+    answer(NOTEBOOK, true);
+    await vi.advanceTimersByTimeAsync(WAIT);
+    answer(NOTEBOOK, false);
+    answer(DESK, false, 'pin');
+    expect(wait.waitingFor()).toBeNull();
+  });
+
+  it('is dropped by a later list that shows it online while another PC is selected', async () => {
+    const { answer, refresh, wait } = setup('pin');
+    await restart(render(PcPowerWindow));
+    answer(NOTEBOOK, true);
+    refresh.mockResolvedValueOnce(false);
+    await vi.advanceTimersByTimeAsync(WAIT);
+    answer(NOTEBOOK, true);
+    answer(NOTEBOOK, false);
+    answer(DESK, false, 'pin');
+    expect(wait.waitingFor()).toBeNull();
+  });
+
+  it('is dropped when it comes back while another PC is selected', async () => {
+    const { answer, wait } = setup('pin');
+    await restart(render(PcPowerWindow));
+    answer(NOTEBOOK, false);
+    answer(NOTEBOOK, true);
+    answer(NOTEBOOK, false);
+    answer(DESK, false, 'pin');
+    await vi.advanceTimersByTimeAsync(WAIT);
+    expect(wait.waitingFor()).toBeNull();
+  });
+
   it('asks the API again before taking the PC as never gone', async () => {
     const { answer, refresh, wait } = setup('pin');
     await restart(render(PcPowerWindow));
