@@ -1,15 +1,23 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { AdminMark } from './admin-mark';
 import { PageTopBar } from './page-top-bar';
 
 @Component({
-  imports: [PageTopBar],
+  imports: [AdminMark, PageTopBar],
   template: `<!-- eslint-disable @angular-eslint/template/i18n -->
-    <app-page-top-bar title="Configurações" backLabel="Voltar" (back)="backCount = backCount + 1">
+    <app-page-top-bar
+      [title]="title()"
+      [backLabel]="backLabel()"
+      (back)="backCount = backCount + 1"
+    >
+      <app-admin-mark />
       <button pageTopBarActions type="button">Mais opções</button>
     </app-page-top-bar> `,
 })
 class HostWithActions {
+  title = signal('Configurações');
+  backLabel = signal('Voltar');
   backCount = 0;
 }
 
@@ -47,6 +55,35 @@ describe('PageTopBar', () => {
   it('projects the actions on the right', () => {
     const action = el.querySelector('.actions [pageTopBarActions]');
     expect(action?.textContent?.trim()).toBe('Mais opções');
+  });
+
+  it('projects the admin mark before the actions inside the actions area', () => {
+    const actions = el.querySelector('.actions')!;
+    expect(Array.from(actions.children).map((child) => child.tagName.toLowerCase())).toEqual([
+      'app-admin-mark',
+      'button',
+    ]);
+    expect(actions.children[1].hasAttribute('pageTopBarActions')).toBe(true);
+  });
+
+  it('reflects backLabel in the back button aria-label and updates it', () => {
+    const back = el.querySelector<HTMLButtonElement>('.back')!;
+    expect(back.getAttribute('aria-label')).toBe('Voltar');
+
+    fixture.componentInstance.backLabel.set('Retornar');
+    fixture.detectChanges();
+
+    expect(back.getAttribute('aria-label')).toBe('Retornar');
+  });
+
+  it('sets the title length CSS property and updates it when the title changes', () => {
+    const title = el.querySelector('h1')!;
+    expect(title.style.getPropertyValue('--title-len')).toBe(String('Configurações'.length));
+
+    fixture.componentInstance.title.set('Perfil');
+    fixture.detectChanges();
+
+    expect(title.style.getPropertyValue('--title-len')).toBe(String('Perfil'.length));
   });
 
   it('shows no back button when there is no back label, keeping the side reserved', () => {
