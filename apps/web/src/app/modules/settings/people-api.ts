@@ -5,6 +5,7 @@ import type { components } from '../../core/api/generated/schema';
 import { IDEMPOTENCY_HEADER } from '../../core/api/idempotency';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { APP_CONFIG } from '../../core/config/app-config';
+import { FOLLOWS_JOINED } from './system-tv';
 
 type Schemas = components['schemas'];
 
@@ -92,7 +93,9 @@ export class PeopleApi {
    */
   async tvs(): Promise<readonly AccountTv[]> {
     const { items } = await firstValueFrom(
-      this.http.get<{ items: readonly ListedTv[] }>(`${APP_CONFIG.apiBase}/v1/tv/tvs`),
+      this.http.get<{ items: readonly ListedTv[] }>(`${APP_CONFIG.apiBase}/v1/tv/tvs`, {
+        params: FOLLOWS_JOINED,
+      }),
     );
     const paired = items.every((tv) => tv.isOwner !== undefined)
       ? new Set<string>()

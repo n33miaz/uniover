@@ -32,7 +32,7 @@ internal static class ManageTvsEndpoint
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
-    /// <param name="followsJoined">The app moves its link by <c>joined</c>. Without it, a TV without a PC in this list is not joined later.</param>
+    /// <param name="followsJoined">The app moves its link by <c>joined</c>. Without it, a TV without a PC in this list waits some days to be joined.</param>
     private static async Task<IResult> ListAsync(
         bool? followsJoined, ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc,
         CancellationToken ct)
@@ -40,7 +40,10 @@ internal static class ManageTvsEndpoint
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
         var listed = await selection.ListAsync(userId, ct);
         if (followsJoined != true) await withoutPc.SeenByAppThatForgetsAsync(listed, ct);
-        return TypedResults.Ok(await handler.DescribeAsync(listed, ct) with { Joined = await withoutPc.JoinedIntoAsync(listed, ct) });
+        return TypedResults.Ok(await handler.DescribeAsync(listed, ct) with
+        {
+            Joined = [.. listed.SelectMany(l => l.Joined.Select(from => new TvJoined(from, l.Tv.Id))).OrderBy(j => j.Id)],
+        });
     }
 
     /// <summary>

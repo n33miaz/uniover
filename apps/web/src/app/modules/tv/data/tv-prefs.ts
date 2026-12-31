@@ -230,8 +230,9 @@ export class TvPrefs {
   /**
    * The TV `from`, only of this phone, is now `to` of the account: what was chosen for it goes on. `fresh`: the account did
    * not have it, so the common layout goes too, and to the server; otherwise the one the account has is the one that counts.
+   * The same serves a record joined to `to`, which may be the default TV: that one keeps its choices in a key of its own.
    */
-  move(from: string, to: string, fresh: boolean): void {
+  move(from: string, to: string, fresh: boolean, toDefault = false): void {
     const { accountId, role } = this.owner();
     if (!accountId) return;
     const waiting = this.timers.get(from);
@@ -246,7 +247,7 @@ export class TvPrefs {
     try {
       const old = tvPrefsStorageKey(accountId, from);
       const personal = this.storage?.getItem(old);
-      const own = tvPrefsStorageKey(accountId, to);
+      const own = tvPrefsStorageKey(accountId, toDefault ? null : to);
       if (personal && !this.storage?.getItem(own)) this.storage?.setItem(own, personal);
       for (const key of [old, tvLayoutCacheKey(from), tvLayoutPendingKey(from)]) {
         this.storage?.removeItem(key);

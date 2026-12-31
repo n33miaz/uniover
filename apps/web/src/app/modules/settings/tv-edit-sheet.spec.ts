@@ -109,15 +109,36 @@ describe('TvEditSheet', () => {
       expect(closed).toEqual([true]);
     });
 
-    it('stays open and explains when the two cannot be the same TV', async () => {
+    it.each([
+      ['not-the-same', 'Essas duas TVs não podem ser a mesma.'],
+      [undefined, 'Essas duas TVs não podem ser a mesma.'],
+      [
+        'phone-outdated',
+        'Um celular com o app antigo usou esta TV há pouco e a esqueceria. Abra o UniOver nos celulares da casa e tente de novo em até duas semanas.',
+      ],
+      [
+        'person-removed',
+        'Alguém que usa esta TV foi retirado da TV do computador. Deixe as duas com as mesmas pessoas e tente de novo.',
+      ],
+    ])('stays open and explains a refused join: %s', async (reason, text) => {
       api.tvs.mockResolvedValue([DEFAULT_TV]);
-      api.mergeTv.mockRejectedValue(problem(409, 'tv-merge-refused'));
+      api.mergeTv.mockRejectedValue(problem(409, 'tv-merge-refused', { reason }));
       const { pick, button, settle, error, closed } = await render(PHONE_TV, []);
       await pick('Sala');
       button('Juntar as Duas').click();
       await settle();
-      expect(error()).toBe('Essas duas TVs não podem ser a mesma.');
+      expect(error()).toBe(text);
       expect(closed).toEqual([]);
+    });
+
+    it('closes for the list to be read again when the TV was already joined to another', async () => {
+      const joined = problem(404, 'tv-joined', { tvId: 'tv-1' });
+      api.updateTv.mockRejectedValue(joined);
+      const { pick, save, error, closed } = await render(PHONE_TV, [FREE]);
+      await pick('Notebook');
+      await save();
+      expect(error()).toBeUndefined();
+      expect(closed).toEqual(['joined']);
     });
   });
 

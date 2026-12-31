@@ -39,7 +39,7 @@ describe('SystemApi', () => {
 
   it('tells the own TV without a computer from a shared one, and joins it to the one of the computer', async () => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [
         { ...TV, id: 'tv-2', agentSlug: null, isOwner: true, appOnly: true },
         { ...TV, id: 'tv-3', agentSlug: null },
@@ -131,7 +131,7 @@ describe('SystemApi', () => {
 
   it('reads which TV still needs the permission accept', async () => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [
         { ...TV, permissionNeeded: true },
         { ...TV, id: 'tv-3', permissionNeeded: false },
@@ -182,7 +182,7 @@ describe('SystemApi', () => {
 
   it('lists the TVs, keeping what the administrator needs and dropping the rest', async () => {
     const read = api.tvs();
-    const request = http.expectOne('/api/v1/tv/tvs');
+    const request = http.expectOne('/api/v1/tv/tvs?followsJoined=true');
     expect(request.request.method).toBe('GET');
     request.flush({
       items: [TV, { name: 'sem id' }, { ...TV, id: 'tv-2', kind: 'lg', agentSlug: null }],
@@ -213,13 +213,13 @@ describe('SystemApi', () => {
 
   it('refuses a list that is not in the expected format', async () => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({ itens: [] });
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({ itens: [] });
     await expect(read).rejects.toThrow();
   });
 
   it('creates a TV with the computer and the name', async () => {
     const created = api.createTv('pc-amigo', 'Raphael');
-    const request = http.expectOne('/api/v1/tv/tvs');
+    const request = http.expectOne('/api/v1/tv/tvs?followsJoined=true');
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ agentSlug: 'pc-amigo', name: 'Raphael' });
     request.flush({ ...TV, id: 'tv-2', name: 'Raphael', isDefault: false, kind: 'samsung' });
@@ -243,7 +243,7 @@ describe('SystemApi', () => {
 
   it('reads the background app closing option as off unless the API says on', async () => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [TV, { ...TV, id: 'tv-2', allowBackgroundAppClosing: true }],
     });
     expect((await read).map((tv) => tv.allowBackgroundAppClosing)).toEqual([false, true]);
@@ -291,7 +291,7 @@ describe('SystemApi', () => {
 
     const read = api.tvs();
     http
-      .expectOne('/api/v1/tv/tvs')
+      .expectOne('/api/v1/tv/tvs?followsJoined=true')
       .flush({ items: [{ ...TV, id: 'tv-3', autoMaintenanceEnabled: true }] });
     expect((await read)[0]?.autoMaintenanceEnabled).toBeUndefined();
   });
@@ -562,7 +562,7 @@ describe('SystemApi', () => {
 
   it('cria uma TV e recusa o formato inesperado', async () => {
     const created = api.createTv('pc-amigo', 'Raphael');
-    http.expectOne('/api/v1/tv/tvs').flush({ id: 'tv-2' });
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({ id: 'tv-2' });
     await expect(created).rejects.toThrow('TV em formato inesperado.');
   });
 

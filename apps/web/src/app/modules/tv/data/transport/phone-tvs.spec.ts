@@ -141,6 +141,103 @@ describe('PhoneTvs', () => {
     expect(phones.deviceTvs()).toHaveLength(1);
   });
 
+  describe('with a record joined to the TV of a PC', () => {
+    const stored = () => JSON.parse(localStorage.getItem(phoneTvsStorageKey('1'))!) as unknown;
+    const list = (joined: unknown = [{ id: 'celular', tvId: 'pc' }]) =>
+      parseTvs({ items: [makeTv('casa'), makeTv('pc')], joined })!;
+    const linked = async (links: Record<string, string | null>) => {
+      localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify(links));
+      for (const id of Object.keys(links)) plugin.has(id);
+      return create();
+    };
+
+    it('moves the link in one write, and the app forgets nothing', async () => {
+      const phones = await linked({ n1: 'celular' });
+      const write = vi.spyOn(Storage.prototype, 'setItem');
+      try {
+        phones.reconcile(list());
+        const links = write.mock.calls.filter(([key]) => key === phoneTvsStorageKey('1'));
+        expect(links).toEqual([[phoneTvsStorageKey('1'), JSON.stringify({ n1: 'pc' })]]);
+      } finally {
+        write.mockRestore();
+      }
+      expect(phones.find('pc')?.nativeId).toBe('n1');
+      expect(phones.find('celular')).toBeNull();
+      expect(plugin.forget).not.toHaveBeenCalled();
+    });
+
+    it('moves it even when the list was asked for before the link', async () => {
+      const phones = await linked({ n1: 'celular' });
+      phones.reconcile(list(), {});
+      expect(phones.linkedTo('n1')).toBe('pc');
+    });
+
+    it('is finished by the next visit when the page dies between the read and the write', async () => {
+      const first = await linked({ n1: 'celular' });
+      const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('killed');
+      });
+      first.reconcile(list());
+      write.mockRestore();
+      expect(stored()).toEqual({ n1: 'celular' });
+      expect(plugin.forget).not.toHaveBeenCalled();
+
+      TestBed.resetTestingModule();
+      identify('1');
+      const next = await create();
+      expect(next.linkedTo('n1')).toBe('celular');
+      next.reconcile(list());
+      expect(stored()).toEqual({ n1: 'pc' });
+      expect(next.find('pc')?.nativeId).toBe('n1');
+      expect(plugin.forget).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the one of the PC is newer', { n1: 'celular', n2: 'pc' }, 'n2'],
+      ['the one of the phone is newer', { n2: 'pc', n1: 'celular' }, 'n1'],
+    ])('keeps both pairings, and the newer one controls: %s', async (_, links, newer) => {
+      const phones = await linked(links);
+      phones.reconcile(list());
+      phones.reconcile(list());
+      expect(phones.find('pc')?.nativeId).toBe(newer);
+      expect(stored()).toEqual({ n1: 'pc', n2: 'pc' });
+      expect(plugin.forget).not.toHaveBeenCalled();
+      expect(phones.deviceTvs()).toEqual([]);
+      plugin.state(newer);
+      expect(phones.reached()['pc']).toMatchObject({ online: true });
+    });
+
+    it('takes a pairing made again as the newer one', async () => {
+      const phones = await linked({ n1: 'celular', n2: 'pc' });
+      await phones.keep({ id: 'n1', family: 'android', name: null }, null);
+      phones.reconcile(list());
+      expect(phones.find('pc')?.nativeId).toBe('n1');
+    });
+
+    it('forgets both when the account can no longer see that TV', async () => {
+      const phones = await linked({ n1: 'celular', n2: 'pc' });
+      phones.reconcile(list());
+      phones.reconcile([makeTv('casa')]);
+      expect(plugin.forget.mock.calls.map(([{ id }]) => id).sort()).toEqual(['n1', 'n2']);
+      expect(stored()).toEqual({});
+    });
+
+    it('ignores a record it does not know, and one that became a TV out of the list', async () => {
+      const phones = await linked({ n1: 'casa', n2: null });
+      phones.reconcile(
+        list([
+          { id: 'desconhecida', tvId: 'pc' },
+          { id: 'casa', tvId: 'fora' },
+          { id: 7, tvId: 'pc' },
+          null,
+        ]),
+      );
+      phones.reconcile(list('nada'));
+      expect(stored()).toEqual({ n1: 'casa', n2: null });
+      expect(plugin.forget).not.toHaveBeenCalled();
+    });
+  });
+
   it('follows what the TV tells', async () => {
     plugin.has('n1');
     const phones = await create();

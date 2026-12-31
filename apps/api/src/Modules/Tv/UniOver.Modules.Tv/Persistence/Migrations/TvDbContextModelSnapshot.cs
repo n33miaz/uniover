@@ -321,6 +321,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("family");
 
+                    b.Property<DateTimeOffset?>("ForgettingAppAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("forgetting_app_at")
+                        .HasDefaultValueSql("now()");
+
                     b.Property<bool>("FocusClosesBackground")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -378,12 +383,6 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PermissionChangedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("permission_changed_at");
-
-                    b.Property<bool>("PhonesFollow")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("phones_follow");
 
                     b.Property<bool>("PermissionNeeded")
                         .ValueGeneratedOnAdd()

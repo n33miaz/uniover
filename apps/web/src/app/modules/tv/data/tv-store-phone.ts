@@ -188,6 +188,7 @@ export class TvStorePhone {
       if (!fetched) return null;
       const list = [...fetched, ...this.linkedSince(before, fetched)];
       if (account === this.session.accountId()) {
+        this.account.followJoined(list);
         this.phones.reconcile(list, before);
         if (this.phones.present) this.selection.keepList(list);
       }

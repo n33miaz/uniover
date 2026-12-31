@@ -7,7 +7,7 @@ import { APP_CONFIG } from '../../../core/config/app-config';
 import { SessionState } from '../../../core/session/session-state';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvs, familyKind } from './transport/phone-tvs';
-import { type TvKind, type TvSummary, parseState, parseTv } from './tv-types';
+import { FOLLOWS_JOINED, type TvKind, type TvSummary, parseState, parseTv } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -139,7 +139,10 @@ export class TvAddApi {
   async register(tv: AddFromPhone): Promise<AddRegistration> {
     try {
       const dto = await firstValueFrom(
-        within(this.http.post<unknown>(`${BASE}/tvs`, tv), TV_ADD_DEADLINES_MS.create),
+        within(
+          this.http.post<unknown>(`${BASE}/tvs`, tv, { params: FOLLOWS_JOINED }),
+          TV_ADD_DEADLINES_MS.create,
+        ),
       );
       const added = parseTv(dto);
       return added ? { outcome: 'added', tv: added } : { outcome: 'refused' };
@@ -227,7 +230,11 @@ export class TvAddApi {
   async create(slug: string, name: string): Promise<AddCreated> {
     const dto = await firstValueFrom(
       within(
-        this.http.post<Record<string, unknown>>(`${BASE}/tvs`, { agentSlug: slug, name }),
+        this.http.post<Record<string, unknown>>(
+          `${BASE}/tvs`,
+          { agentSlug: slug, name },
+          { params: FOLLOWS_JOINED },
+        ),
         TV_ADD_DEADLINES_MS.create,
       ),
     );
@@ -241,7 +248,10 @@ export class TvAddApi {
    */
   async permissionNeeded(tvId: string): Promise<boolean | null> {
     const dto = await firstValueFrom(
-      within(this.http.get<{ items?: unknown }>(`${BASE}/tvs`), TV_ADD_DEADLINES_MS.read),
+      within(
+        this.http.get<{ items?: unknown }>(`${BASE}/tvs`, { params: FOLLOWS_JOINED }),
+        TV_ADD_DEADLINES_MS.read,
+      ),
     );
     if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');
     const item = dto.items.find(

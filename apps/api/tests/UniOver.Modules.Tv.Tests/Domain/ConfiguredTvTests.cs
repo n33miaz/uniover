@@ -328,4 +328,33 @@ public class ConfiguredTvTests
     {
         ConfiguredTv.IsValidRestrictedPackages(["com.exemplo.a", "com.exemplo.a"]).Should().BeFalse();
     }
+
+    [Fact]
+    public void MayBeJoined_WaitsForTheLastAppThatForgets_PastTheWholeWait()
+    {
+        var wait = new TvModuleOptions().ForgettingAppWait;
+        var tv = ConfiguredTv.CreateWithoutPc("Sala", "android", new string('a', 64), Admin, Now, phonesFollow: false);
+
+        wait.Should().Be(TimeSpan.FromDays(14));
+        tv.MayBeJoined(Now, wait).Should().BeFalse();
+        tv.MayBeJoined(Now + wait, wait).Should().BeFalse("the limit itself still waits");
+        tv.MayBeJoined(Now + wait + TimeSpan.FromSeconds(1), wait).Should().BeTrue();
+    }
+
+    [Fact]
+    public void MayBeJoined_AtOnce_WhenEveryAppFollows()
+    {
+        ConfiguredTv.CreateWithoutPc("Sala", "android", new string('a', 64), Admin, Now, phonesFollow: true)
+            .MayBeJoined(Now, TimeSpan.FromDays(14)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(365, true)]
+    [InlineData(366, false)]
+    public void TheWaitForAnAppThatForgets_HasLimits(int days, bool valid)
+    {
+        TvModuleOptions.IsValid(new TvModuleOptions { ForgettingAppDays = days }).Should().Be(valid);
+    }
 }

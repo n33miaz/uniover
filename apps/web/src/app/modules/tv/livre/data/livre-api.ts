@@ -1,12 +1,12 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '../../../../core/config/app-config';
 import type { UniOverTvLivreRequest } from '../../../../core/native/native-plugins';
 import { SessionState } from '../../../../core/session/session-state';
 import { phoneCommandFailure, phoneErrorCode } from '../../data/transport/phone-errors';
 import { PhoneTools } from '../../data/transport/phone-tools';
 import { type PhoneTv, isPhoneTv } from '../../data/transport/phone-tvs';
+import { TvJoined } from '../../data/tv-joined';
 import { TvSelection } from '../../data/tv-selection';
 import {
   LivrePhoneStore,
@@ -38,6 +38,7 @@ interface PhoneRoute {
 export class TvLivreApi {
   private readonly injector = inject(Injector);
   private readonly selection = inject(TvSelection);
+  private readonly joined = inject(TvJoined);
   private readonly session = inject(SessionState);
   private readonly tools = inject(PhoneTools);
   private readonly phoneStore = inject(LivrePhoneStore);
@@ -58,7 +59,7 @@ export class TvLivreApi {
   }
 
   private async read(): Promise<TvLivreView> {
-    return this.view(await firstValueFrom(this.http.get<unknown>(BASE, this.target())));
+    return this.view(await this.joined.send(this.http.get<unknown>(BASE, this.target())));
   }
 
   /** The TV in use, when only this phone knows it: the server has nothing of it. */
@@ -133,7 +134,7 @@ export class TvLivreApi {
     return phone
       ? this.byPhone(phone, request)
       : this.view(
-          await firstValueFrom(this.http.post<unknown>(`${BASE}/${path}`, body, this.target())),
+          await this.joined.send(this.http.post<unknown>(`${BASE}/${path}`, body, this.target())),
         );
   }
 
@@ -159,7 +160,7 @@ export class TvLivreApi {
       kept = this.keptHere(own);
     } else {
       kept = this.view(
-        await firstValueFrom(this.http.put<unknown>(`${BASE}/config`, config, this.target())),
+        await this.joined.send(this.http.put<unknown>(`${BASE}/config`, config, this.target())),
       );
     }
     return phone ? this.byPhone({ ...phone, kept }, { action: 'status' }) : kept;
@@ -171,7 +172,7 @@ export class TvLivreApi {
     const phone = route && (await route);
     if (!phone) {
       return this.view(
-        await firstValueFrom(this.http.post<unknown>(`${BASE}/apply`, null, this.target())),
+        await this.joined.send(this.http.post<unknown>(`${BASE}/apply`, null, this.target())),
       );
     }
     const { config, hasPhoto, revision } = phone.kept;
@@ -214,7 +215,7 @@ export class TvLivreApi {
       });
       return;
     }
-    await firstValueFrom(
+    await this.joined.send(
       this.http.post(`${BASE}/sleep`, minutes === undefined ? null : { minutes }, this.target()),
     );
   }
@@ -226,7 +227,7 @@ export class TvLivreApi {
       this.phoneStore.keep(own, { photo: await blobToBase64(jpeg) });
       return;
     }
-    await firstValueFrom(
+    await this.joined.send(
       this.http.put(`${BASE}/photo`, jpeg, {
         ...this.target(),
         headers: { 'Content-Type': 'image/jpeg' },
@@ -242,7 +243,7 @@ export class TvLivreApi {
       return photo === null ? null : base64ToBlob(photo);
     }
     try {
-      return await firstValueFrom(
+      return await this.joined.send(
         this.http.get(`${BASE}/photo`, { ...this.target(), responseType: 'blob' }),
       );
     } catch (error) {
@@ -257,6 +258,6 @@ export class TvLivreApi {
       this.phoneStore.keep(own, { photo: undefined });
       return;
     }
-    await firstValueFrom(this.http.delete(`${BASE}/photo`, this.target()));
+    await this.joined.send(this.http.delete(`${BASE}/photo`, this.target()));
   }
 }

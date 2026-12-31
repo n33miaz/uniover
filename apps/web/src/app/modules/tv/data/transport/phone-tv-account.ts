@@ -44,6 +44,8 @@ export class PhoneTvAccount {
   private readonly held = new Map<string, number>();
   /** The refusals of this opening of the page, by account and TV: the next opening may try once more. */
   private readonly refused = new Set<string>();
+  /** The joined records, by account, whose choices this page already took to the TV that stayed. */
+  private readonly carried = new Set<string>();
   /** How many times in a row a TV of this phone could not enter the account in use, for no reason of its own. */
   private readonly _missed = linkedSignal<string | null, number>({
     source: () => this.session.accountId(),
@@ -199,6 +201,25 @@ export class PhoneTvAccount {
     this.phones.move(nativeId, tv.id);
     this.selection.replace(from, this.phones.dress([tv])[0]);
     if (account) this.keepAnswer(account, nativeId, null);
+  }
+
+  /**
+   * The list of the server says which records without a PC became another TV: what this device keeps by their ids goes on by the id
+   * of that TV, and what it already has of that one wins. Whatever a closed page left undone is done by the next one.
+   */
+  followJoined(account: readonly TvSummary[]): void {
+    const accountId = this.session.accountId();
+    for (const tv of account) {
+      for (const from of tv.joinedFrom ?? []) {
+        // The server repeats the answer in every list.
+        const key = `${accountId}.${from}`;
+        if (this.carried.has(key)) continue;
+        this.carried.add(key);
+        this.injector.get(TvPrefs).move(from, tv.id, false, tv.isDefault);
+        this.injector.get(LivrePhoneStore).join(from, tv.id);
+        this.selection.replace(from, this.phones.dress([tv])[0]);
+      }
+    }
   }
 
   /** The settings of TV Livre of a TV without a PC live on this device. */

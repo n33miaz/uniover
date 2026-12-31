@@ -50,6 +50,33 @@ export class LivrePhoneStore {
     }
   }
 
+  /** The TV `from` is now `to`: what is kept goes along, and each thing `to` already has stays. */
+  join(from: string, to: string): void {
+    const own = this.read(from);
+    if (Object.keys(own).length === 0) return;
+    const whole = { ...own, ...this.read(to) };
+    try {
+      this.keep(to, whole);
+    } catch {
+      // A photo may not fit twice.
+      this.erase(from);
+      try {
+        this.keep(to, whole);
+      } catch {
+        // No room: TV Livre on the TV stays as it is, and this device starts from the usual settings.
+      }
+    }
+    this.erase(from);
+  }
+
+  private erase(tvId: string): void {
+    try {
+      this.win?.localStorage.removeItem(this.key(tvId));
+    } catch {
+      // Without storage there was nothing kept.
+    }
+  }
+
   private read(tvId: string): Kept {
     try {
       const kept: unknown = JSON.parse(this.win?.localStorage.getItem(this.key(tvId)) ?? '');

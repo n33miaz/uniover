@@ -50,7 +50,7 @@ describe('PeopleApi', () => {
 
   it('without the word of the API, knows whose each TV is from who paired its computer, even a removed one', async () => {
     const done = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [
         { id: 't1', name: 'Sala', isDefault: true, agentSlug: 'mine' },
         { id: 't2', name: 'Quarto', isDefault: false, agentSlug: 'mine-removed' },
@@ -74,7 +74,7 @@ describe('PeopleApi', () => {
 
   it('takes the word of the API on whose each TV is, with or without a computer, and asks nothing else', async () => {
     const done = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [
         { id: 't1', name: 'Sala', isDefault: true, agentSlug: 'mine', isOwner: true },
         {

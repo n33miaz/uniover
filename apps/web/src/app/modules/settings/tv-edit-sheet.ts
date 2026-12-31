@@ -25,7 +25,7 @@ import {
 import { Router } from '@angular/router';
 import { cleanupKindText, cleanupOutcomeText } from '../../shared/tv-cleanup-text';
 import { SettingsGlyph } from './settings-glyph';
-import { Step, errorText } from './tv-edit-sheet-errors';
+import { Step, errorText, wasJoined } from './tv-edit-sheet-errors';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { TvPermissionSheet } from '../../core/tv-permission/tv-permission-sheet';
 import { SystemApi, TvAppOption, TvCleanupReportItem, TvComputer, TvItem } from './system-api';
@@ -51,7 +51,8 @@ import { isOwnTv } from './tv-ownership';
  * "Remover" fica no fim e pede uma confirmação em linha; a TV padrão não tem esse botão (a API também a recusa). Cada conta
  * vê só as TVs dos computadores que ela pareou e as compartilhadas com ela, também na TV padrão e no administrador.
  *
- * `closed` leva `true` quando algo mudou no servidor (a página relê a lista) e `false` quando nada mudou.
+ * `closed` leva `true` quando algo mudou no servidor (a página relê a lista) e `false` quando nada mudou. `joined`: the TV had
+ * become another one, so nothing was saved and the page reads the list again.
  */
 @Component({
   selector: 'app-tv-edit-sheet',
@@ -72,7 +73,7 @@ export class TvEditSheet implements OnInit {
   readonly tv = input<TvItem | null>(null);
   /** Os computadores que a TV pode usar: os pareados que ainda não têm TV e o dela, se tiver. */
   readonly computers = input.required<readonly TvComputer[]>();
-  readonly closed = output<boolean>();
+  readonly closed = output<boolean | 'joined'>();
 
   protected readonly maxName = NAME_MAX;
   /** A TV de que a folha trata agora: a editada ou, depois de criar, a criada (para tentar de novo só as pessoas). */
@@ -429,6 +430,7 @@ export class TvEditSheet implements OnInit {
       await this.api.deleteTv(tv.id);
       this.leave(true);
     } catch (error) {
+      if (wasJoined(error)) return this.leave('joined');
       this.confirmingRemove.set(false);
       this.error.set(errorText(problemOf(error), 'delete'));
     } finally {
@@ -499,6 +501,7 @@ export class TvEditSheet implements OnInit {
       }
       this.leave(true);
     } catch (error) {
+      if (wasJoined(error)) return this.leave('joined');
       this.error.set(errorText(problemOf(error), step));
       if (asked) this.ask().goBack();
     } finally {
@@ -529,7 +532,8 @@ export class TvEditSheet implements OnInit {
       await this.api.mergeTv(tv.id, into);
       this.leave(true);
     } catch (error) {
-      this.error.set(errorText(problemOf(error), 'merge'));
+      if (wasJoined(error)) return this.leave('joined');
+      this.error.set(errorText(problemOf(error), 'merge', error));
     } finally {
       this.busy.set(false);
     }
@@ -581,7 +585,7 @@ export class TvEditSheet implements OnInit {
   }
 
   /** Toca a descida da folha e só então avisa a página. */
-  private leave(changed: boolean): void {
+  private leave(changed: boolean | 'joined'): void {
     if (this.leaving()) return;
     this.leaving.set(true);
     const dialog = this.dialog().nativeElement;

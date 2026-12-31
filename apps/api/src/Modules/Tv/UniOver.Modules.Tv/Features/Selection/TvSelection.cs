@@ -35,8 +35,11 @@ internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsD
 /// <param name="IsOnly">The account neither owns the TV nor is a member of it.</param>
 internal sealed record ReceivedTv(Guid HolderId, IReadOnlyList<string> Scopes, DateTimeOffset? Until, bool IsOnly);
 
-/// <summary>A TV as the list of the account shows it: whether the account owns it, and whether it is the one it opens on.</summary>
-internal sealed record ListedTv(ConfiguredTv Tv, bool IsOwner, bool IsAccountDefault, ReceivedTv? Received);
+/// <summary>
+/// A TV as the list of the account shows it: whether the account owns it, whether it is the one it opens on, and the records without a
+/// PC that became it.
+/// </summary>
+internal sealed record ListedTv(ConfiguredTv Tv, bool IsOwner, bool IsAccountDefault, ReceivedTv? Received, IReadOnlyList<Guid> Joined);
 
 internal interface ITvCurrentSelection
 {
@@ -156,7 +159,8 @@ internal sealed class TvSelectionService(
             r.Tv,
             reach.Owns(userId, r.Tv.AgentSlug, r.Tv.OwnerId),
             r.Tv.Id == opensOn,
-            reach.Receives(r.Tv.Id, r.Tv.AgentSlug, r.Tv.OwnerId, r.IsMember, r.Joined)))];
+            reach.Receives(r.Tv.Id, r.Tv.AgentSlug, r.Tv.OwnerId, r.IsMember, r.Joined),
+            r.Joined))];
     }
 
     /// <summary>

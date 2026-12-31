@@ -134,6 +134,39 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
         await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
     }
 
+    [Theory]
+    [InlineData("", Follows)]
+    [InlineData(Follows, "")]
+    public async Task AnAppThatDoesNotFollow_StopsTheJoinForFourteenDays_AndNotAfterThem(string registering, string listing)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (owner, from, into) = await TwoRecordsAsync(app, registering);
+        await IdsAsync(app, owner, listing);
+
+        await PassAsync(app, "13 days 23 hours 59 minutes");
+        await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
+
+        await PassAsync(app, "2 minutes");
+        await JoinAsync(app, owner, from, into);
+        (await JoinedAsync(app, owner)).Should().Equal((from, into));
+    }
+
+    [Fact]
+    public async Task EachListGivenToTheOldApp_StartsTheDaysAgain_AndOneThatFollowsDoesNot()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (owner, from, into) = await TwoRecordsAsync(app, registering: "");
+        await PassAsync(app, "10 days");
+        await IdsAsync(app, owner, listing: "");
+
+        await PassAsync(app, "10 days");
+        await IdsAsync(app, owner);
+        await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
+
+        await PassAsync(app, "5 days");
+        await JoinAsync(app, owner, from, into);
+    }
+
     [Fact]
     public async Task TheOldAppOfAPersonWithTheShare_AlsoStopsTheJoin()
     {
@@ -175,8 +208,12 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
         await db.Database.MigrateAsync(Ct);
         await InsertAsPreviousVersionAsync(after);
 
-        (await db.Tvs.AsNoTracking().Where(t => !t.PhonesFollow).Select(t => t.Id).ToListAsync(Ct))
-            .Should().BeEquivalentTo([before, after], "nobody vouched for the phones of these TVs");
+        var seen = await db.Tvs.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.ForgettingAppAt, Ct);
+        seen.Keys.Should().BeEquivalentTo([before, after]);
+        seen.Values.Should().AllSatisfy(at => at.Should().BeCloseTo(
+            DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5), "nobody vouched for the phones of these TVs, so the days start now"));
+        (await db.Database.SqlQuery<bool>($"SELECT phones_follow AS \"Value\" FROM tv.tvs").ToListAsync(Ct))
+            .Should().Equal([false, false], "the previous version still reads its mark, and refuses the join");
         db.TvJoins.Add(TvJoin.Create(Guid.NewGuid(), after, "Sala", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(Ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM tv.tvs WHERE id = {after}", Ct);
@@ -199,6 +236,10 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
         await TvRouteOwnership.ConfirmWithPasswordAsync(app, owner);
         return (owner, from, into);
     }
+
+    /// <summary>Moves the last time an app that does not follow had the TV, and not the clock, which would end the session.</summary>
+    private static Task PassAsync(TvApp app, string interval) =>
+        app.ExecuteSqlAsync($"UPDATE tv.tvs SET forgetting_app_at = forgetting_app_at - interval '{interval}'");
 
     private static async Task<JsonElement> ListAsync(TvApp app, GuestSession person, string listing)
     {

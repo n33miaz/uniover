@@ -1,10 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import type { components } from '../../../../core/api/generated/schema';
 import { APP_CONFIG } from '../../../../core/config/app-config';
 import type { TvDirectCommandType } from '../../../../core/direct/direct-channel';
 import { TvDirect } from '../tv-direct';
+import { TvJoined } from '../tv-joined';
 import { TvSelection } from '../tv-selection';
 import { parsePowerOffOutcome, type TvPowerOffOutcome } from '../tv-types';
 import type { TvCarrier, TvCommand } from './tv-carrier';
@@ -19,6 +19,7 @@ const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 export class AgentCarrier implements TvCarrier {
   private readonly injector = inject(Injector);
   private readonly selection = inject(TvSelection);
+  private readonly joined = inject(TvJoined);
   private readonly direct = inject(TvDirect);
 
   carries(): boolean {
@@ -72,7 +73,7 @@ export class AgentCarrier implements TvCarrier {
   }
 
   private post(path: string, body: unknown, tvId: string | null): Promise<unknown> {
-    return firstValueFrom(
+    return this.joined.send(
       this.injector
         .get(HttpClient)
         .post<unknown>(`${BASE}/${path}`, body, tvId ? { params: { tvId } } : {}),

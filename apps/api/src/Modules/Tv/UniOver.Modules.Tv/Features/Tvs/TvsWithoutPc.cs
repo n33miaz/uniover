@@ -55,24 +55,23 @@ internal sealed class TvsWithoutPcHandler(
     public const string PhoneOutdated = "phone-outdated";
     public const string PersonRemoved = "person-removed";
 
+    private static readonly TimeSpan SightInterval = TimeSpan.FromHours(1);
+
     /// <summary>
     /// An app that does not follow a joined record was given this list. It may link its pairing to any TV without a PC in it, and
-    /// nothing tells the server when it does. Writes once for each TV.
+    /// nothing tells the server when it does. Screens read the list often, so a time less than an hour old stays: against days of wait,
+    /// that hour does not count.
     /// </summary>
     public async Task SeenByAppThatForgetsAsync(IReadOnlyList<ListedTv> listed, CancellationToken cancellationToken)
     {
-        Guid[] ids = [.. listed.Where(l => l.Tv.AgentSlug is null && l.Tv.PhonesFollow).Select(l => l.Tv.Id)];
+        var now = time.GetUtcNow();
+        var recent = now - SightInterval;
+        Guid[] ids = [.. listed.Where(l => l.Tv.AgentSlug is null && !(l.Tv.ForgettingAppAt > recent)).Select(l => l.Tv.Id)];
         if (ids.Length > 0)
         {
-            await db.Tvs.Where(t => ids.Contains(t.Id)).ExecuteUpdateAsync(set => set.SetProperty(t => t.PhonesFollow, false), cancellationToken);
+            await db.Tvs.Where(t => ids.Contains(t.Id))
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.ForgettingAppAt, now), cancellationToken);
         }
-    }
-
-    public async Task<IReadOnlyList<TvJoined>> JoinedIntoAsync(IReadOnlyList<ListedTv> listed, CancellationToken cancellationToken)
-    {
-        Guid[] ids = [.. listed.Select(l => l.Tv.Id)];
-        return await db.TvJoins.AsNoTracking().Where(j => ids.Contains(j.IntoId)).OrderBy(j => j.FromId)
-            .Select(j => new TvJoined(j.FromId, j.IntoId)).ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -138,7 +137,7 @@ internal sealed class TvsWithoutPcHandler(
             return (null, "not-the-same");
         }
 
-        if (!from.PhonesFollow)
+        if (!from.MayBeJoined(time.GetUtcNow(), options.Value.ForgettingAppWait))
         {
             return (null, PhoneOutdated);
         }
