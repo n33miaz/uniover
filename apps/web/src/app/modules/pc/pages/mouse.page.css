@@ -103,6 +103,18 @@
   top: var(--pc-corner-gap);
   right: var(--pc-corner-gap);
 }
+/*
+ * What hangs from the top of the surface rides its edge while the switch above moves (switch-away.css): `translate` slides
+ * with the switch and `transform` takes it back once, when the surface changes size.
+ */
+.settings,
+.armed {
+  translate: 0 calc(-1 * var(--pc-uncovered, 0px));
+  transform: translateY(var(--pc-uncovered, 0px));
+  transition:
+    translate var(--pc-switch-ms, 0s) var(--ease-out),
+    transform 0s var(--pc-switch-wait, 0s);
+}
 .hints svg {
   width: 40px;
   fill: none;

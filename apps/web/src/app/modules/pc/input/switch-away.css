@@ -2,7 +2,7 @@
  * The mouse is in use: the switch slides up behind the header and the area takes its room. Only the slide is animated; the
  * area changes size once, at the start of the way out and at the end of the way back (`--pc-switch-wait`). In between a
  * piece of page as wide as the area, with the shape of its corners, goes along with the switch and covers what it did not
- * leave yet.
+ * leave yet. The top border of the area goes along too, so the edge on show moves with the switch.
  */
 .pc {
   /* The switch (measured, see pc-page.ts) and the space under it: what the area gets. */
@@ -47,6 +47,42 @@
   visibility: hidden;
   animation: pc-switch-back var(--pc-switch-ms);
 }
+/* The border of the area along the edge of that piece: the rim of the touchpad, or the line around the image. */
+.switch-slide::after {
+  --w: var(--pc-edge-width, 2px);
+  content: '';
+  position: absolute;
+  top: calc(100% + var(--pc-frame-gap));
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: var(--pc-frame-radius);
+  border: var(--w) solid transparent;
+  border-bottom: 0;
+  border-radius: var(--pc-frame-radius) var(--pc-frame-radius) 0 0;
+  background-image: var(--pc-edge-paint, var(--a-rim));
+  /* The rim is a diagonal over the whole area: close to its height, so the colours match where the two meet. */
+  background-size: 100% var(--pc-edge-reach, 68dvh);
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  /* The mask can leave a hair of paint along its open side. */
+  clip-path: inset(0 0 2px);
+  visibility: hidden;
+  animation: pc-switch-back var(--pc-switch-ms);
+}
+.switch-slide:has(.seg.right)::after {
+  --pc-edge-width: 1px;
+  --pc-edge-paint: linear-gradient(var(--a-line) 0 0);
+}
+/* A held touch thickens the rim of the touchpad. */
+.pc:has(.pad.holding) .switch-slide::after {
+  --pc-edge-width: 4px;
+  --pc-edge-paint: linear-gradient(var(--a-accent) 0 0);
+}
 .seg {
   pointer-events: auto;
   transition: opacity var(--pc-switch-ms) var(--ease-out);
@@ -61,20 +97,26 @@
 .switch-away .switch-slide {
   transform: translateY(calc(-1 * var(--pc-switch-room)));
 }
-.switch-away .switch-slide::before {
+.switch-away .switch-slide::before,
+.switch-away .switch-slide::after {
   animation-name: pc-switch-out;
 }
 .switch-away .seg {
   opacity: 0;
   pointer-events: none;
 }
-/* Two names, so that each way starts its own: the piece of page is there only while the switch moves. */
+/*
+ * Two names, so that each way starts its own: the piece of page is there only while the switch moves, the first painted
+ * frame included.
+ */
 @keyframes pc-switch-out {
+  from,
   to {
     visibility: visible;
   }
 }
 @keyframes pc-switch-back {
+  from,
   to {
     visibility: visible;
   }
