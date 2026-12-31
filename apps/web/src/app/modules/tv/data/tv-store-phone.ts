@@ -1,5 +1,6 @@
-import { computed, effect, inject, signal, untracked } from '@angular/core';
+import { computed, effect, inject, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
+import { nothingSent } from './transport/phone-errors';
 import { PhoneTvAccount } from './transport/phone-tv-account';
 import {
   type PhoneTurnOn,
@@ -62,12 +63,11 @@ export class TvStorePhone {
   readonly paired = computed(() => this.controls() && this.tv()?.status.needsPairing === false);
   /** The TV itself tells the phone that it is off. */
   readonly saysOff = computed(() => this.carries() && this.tv()?.status.power === 'off');
-  private readonly turningOnId = signal<string | null>(null);
   /** The phone is turning the TV in use on, and the TV has not said yet that it is. */
   readonly turningOn = computed(() => {
     const status = this.tv()?.status;
     const on = status?.reachable === true && status.power === 'on';
-    return status !== undefined && !on && this.turningOnId() === this.selection.tvId();
+    return status !== undefined && !on && this.phones.turningOn(this.selection.tvId());
   });
   /** A TV this phone controls can be turned on by it. */
   readonly turnsOn = computed(() => this.tv()?.features.includes('wake') === true);
@@ -122,7 +122,7 @@ export class TvStorePhone {
 
   /**
    * Opens the session with the TV in use by the phone, or turns the TV on with `power`. The agent must not be called when the
-   * phone reached the TV, the request is no longer `live`, or the TV in use is still unknown.
+   * phone reached the TV or may have acted on it, the request is no longer `live`, or the TV in use is still unknown.
    */
   async open(power: boolean, live: () => boolean): Promise<PhoneOpened> {
     await this.phones.start();
@@ -130,14 +130,15 @@ export class TvStorePhone {
     const tvId = this.selection.tvId();
     // Without the TV in use there is no telling who carries it: the store asks again when the list arrives.
     if (tvId === null && this.phones.any()) return { handled: true, turnOn: null };
-    if (!power) return { handled: await this.phones.open(tvId), turnOn: null };
-    this.turningOnId.set(tvId);
-    try {
-      const turnOn = await this.phones.turnOn(tvId);
-      return { handled: this.phones.reaches(tvId), turnOn };
-    } finally {
-      if (this.turningOnId() === tvId) this.turningOnId.set(null);
+    if (!power) {
+      const turning = this.phones.turningOn(tvId);
+      return { handled: turning || (await this.phones.open(tvId)), turnOn: null };
     }
+    const turnOn = await this.phones.turnOn(tvId);
+    // A second request to a TV that got the first one could turn it off again.
+    const result = turnOn?.result ?? null;
+    const acted = result !== null && !nothingSent(result);
+    return { handled: acted || this.phones.reaches(tvId), turnOn };
   }
 
   /**

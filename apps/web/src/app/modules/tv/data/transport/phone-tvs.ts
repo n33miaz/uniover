@@ -139,6 +139,8 @@ export class PhoneTvs {
   private readonly families = signal<ReadonlyMap<string, readonly string[]>>(new Map());
   private readonly natives = signal<readonly UniOverTvRef[]>([]);
   private readonly statuses = signal<Readonly<Record<string, UniOverTvStatus>>>({});
+  /** The requests to turn a TV on still open, by native id: the app takes one at a time, whoever asked for it. */
+  private readonly turning = signal<ReadonlyMap<string, Promise<PhoneTurnOn>>>(new Map());
   private readonly acceptances = signal<ReadonlyMap<string, UniOverTvAcceptNotice>>(new Map());
   private readonly links = linkedSignal<string | null, PhoneTvLinks>({
     source: () => this.session.accountId(),
@@ -375,25 +377,40 @@ export class PhoneTvs {
     });
   }
 
-  /** Opens the session with the TV. Tells if the phone reaches it. */
+  /** Opens the session with the TV, which one being turned on already does. Tells if the phone reaches it. */
   async open(tvId: string | null): Promise<boolean> {
-    await this.wake(tvId, false);
+    const tv = this.find(tvId);
+    const plugin = this.plugin();
+    if (tv && plugin) await (this.turning().get(tv.nativeId) ?? this.wake(plugin, tv, false));
     return this.reaches(tvId);
   }
 
   /** The same for a person who asked to turn the TV on; `null` for a TV this phone did not pair. */
-  turnOn(tvId: string | null): Promise<PhoneTurnOn | null> {
-    return this.wake(tvId, true);
+  async turnOn(tvId: string | null): Promise<PhoneTurnOn | null> {
+    const tv = this.find(tvId);
+    const plugin = this.plugin();
+    if (!tv || !plugin) return null;
+    const id = tv.nativeId;
+    const open = this.turning().get(id);
+    if (open) return open;
+    const request = this.wake(plugin, tv, true).finally(() =>
+      this.turning.update((all) => new Map([...all].filter(([key]) => key !== id))),
+    );
+    this.turning.update((all) => new Map(all).set(id, request));
+    return request;
+  }
+
+  /** The app is turning the TV on, and the wait for it has not ended. */
+  turningOn(tvId: string | null): boolean {
+    const id = this.find(tvId)?.nativeId;
+    return id !== undefined && this.turning().has(id);
   }
 
   reaches(tvId: string | null): boolean {
     return this.find(tvId)?.status.reachable === true;
   }
 
-  private async wake(tvId: string | null, power: boolean): Promise<PhoneTurnOn | null> {
-    const tv = this.find(tvId);
-    const plugin = this.plugin();
-    if (!tv || !plugin) return null;
+  private async wake(plugin: UniOverTvPlugin, tv: PhoneTv, power: boolean): Promise<PhoneTurnOn> {
     try {
       const status = await withDeadline(
         plugin.wake({ id: tv.nativeId, power }),
@@ -402,7 +419,8 @@ export class PhoneTvs {
       this.put(tv.nativeId, status);
       return { kind: tv.kind, result: status.turnOn ?? null };
     } catch (error) {
-      const code = phoneErrorCode(error);
+      // The end of the wait does not stop the app, which may still turn the TV on.
+      const code = error instanceof StepTimeout ? 'uncertain' : phoneErrorCode(error);
       this.put(tv.nativeId, {
         ...UNKNOWN,
         needsPairing: code === 'not_paired',

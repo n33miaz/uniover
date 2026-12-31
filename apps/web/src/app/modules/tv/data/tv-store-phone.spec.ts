@@ -267,6 +267,176 @@ describe('TvStore with a TV the phone carries', () => {
     });
   });
 
+  describe('while the phone turns the TV on', () => {
+    const uncertain = 'A TV não respondeu se está ligada.';
+    const advice = () => TestBed.inject(FailureHelpService).view()?.help.message ?? null;
+    const nativeCalls = (power: boolean) =>
+      plugin.wake.mock.calls.filter(([options]) => (options as { power: boolean }).power === power);
+    const forgetCalls = () => {
+      plugin.wake.mockClear();
+      api.wake.mockClear();
+      api.powerOn.mockClear();
+    };
+    /** Every request to turn a TV on stays open until its TV answers; the others end as the test says. */
+    const holdPowerOn = (others: () => Promise<typeof REACHABLE>) => {
+      const answers = new Map<string, (status: typeof REACHABLE) => void>();
+      plugin.wake.mockImplementation(((options: { id: string; power: boolean }) =>
+        options.power ? new Promise((done) => answers.set(options.id, done)) : others()) as never);
+      return answers;
+    };
+    const away = () => Promise.reject(nativeError('unreachable'));
+    /** Two TVs of the account, both paired on this phone, with the PC on and none of them answering yet. */
+    const startWithTwo = async () => {
+      plugin.has('n2', 'Quarto');
+      api.tvs.mockResolvedValue([makeTv('casa', { isDefault: true }), makeTv('quarto')]);
+      const answers = holdPowerOn(away);
+      await start('casa', AGENT_HOT);
+      await TestBed.inject(PhoneTvs).keep(
+        { id: 'n2', family: 'android', name: 'Quarto' },
+        'quarto',
+      );
+      await settle();
+      forgetCalls();
+      return answers;
+    };
+
+    it('the calls of the screen itself ask neither the phone nor the PC', async () => {
+      const answers = holdPowerOn(away);
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      const asked = store.wake();
+      await settle();
+      void store.wake(false);
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('pageshow'));
+      await settle();
+      expect(nativeCalls(false)).toHaveLength(0);
+      expect(api.wake).not.toHaveBeenCalled();
+      expect(store.status()).toBe('tv-waking');
+      answers.get('n1')!({ ...REACHABLE, turnOn: 'on' });
+      await asked;
+      expect(store.status()).toBe('hot');
+      expect(nativeCalls(true)).toHaveLength(1);
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it('a call of the screen that was already open does not go on to the PC', async () => {
+      await start('casa', AGENT_HOT);
+      let refuse!: (error: Error) => void;
+      const answers = holdPowerOn(() => new Promise((_, reject) => (refuse = reject)));
+      forgetCalls();
+      const warming = store.wake(false);
+      await settle();
+      const asked = store.wake();
+      await settle();
+      refuse(nativeError('unreachable'));
+      await warming;
+      expect(api.wake).not.toHaveBeenCalled();
+      answers.get('n1')!({ ...REACHABLE, turnOn: 'on' });
+      await asked;
+    });
+
+    it('the end of the wait of the page says it is uncertain, once, and leaves the PC out', async () => {
+      holdPowerOn(away);
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      const shown = vi.spyOn(TestBed.inject(FailureHelpService), 'open');
+      TestBed.inject(PhoneTvs).powerOnMs = 5;
+      await store.wake();
+      await settle();
+      expect(api.powerOn).not.toHaveBeenCalled();
+      expect(api.wake).not.toHaveBeenCalled();
+      expect(advice()).toBe(uncertain);
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(store.notice()).toBeNull();
+    });
+
+    it.each(['uncertain', 'failed'])('"%s" does not prove that nothing was sent', async (code) => {
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      plugin.wake.mockRejectedValue(nativeError(code));
+      await store.wake();
+      expect(api.powerOn).not.toHaveBeenCalled();
+      expect(advice()).toBe(uncertain);
+    });
+
+    it.each(['unreachable', 'no_address', 'no_network'])(
+      '"%s" leaves the request to the PC',
+      async (code) => {
+        await start('casa', AGENT_HOT);
+        forgetCalls();
+        api.powerOn.mockResolvedValue('on');
+        plugin.wake.mockRejectedValue(nativeError(code));
+        await store.wake();
+        expect(api.powerOn).toHaveBeenCalledTimes(1);
+        expect(advice()).toBeNull();
+      },
+    );
+
+    it('another TV chosen during the wait is opened and turned on', async () => {
+      const answers = await startWithTwo();
+      const first = store.wake();
+      await settle();
+      store.selectTv('quarto');
+      await settle();
+      expect(plugin.wake).toHaveBeenCalledWith({ id: 'n2', power: false });
+      expect(store.status()).not.toBe('tv-waking');
+      const second = store.wake();
+      await settle();
+      expect(plugin.wake).toHaveBeenLastCalledWith({ id: 'n2', power: true });
+      answers.get('n1')!({ ...REACHABLE, turnOn: 'still_off' });
+      await first;
+      expect(advice()).toBeNull();
+      expect(store.status()).toBe('tv-waking');
+      answers.get('n2')!({ ...REACHABLE, turnOn: 'on' });
+      await second;
+      expect(store.status()).toBe('hot');
+    });
+
+    it('the TV chosen again during its own wait is not asked a second time', async () => {
+      const answers = await startWithTwo();
+      const first = store.wake();
+      await settle();
+      store.selectTv('quarto');
+      await settle();
+      forgetCalls();
+      store.selectTv('casa');
+      await settle();
+      const again = store.wake();
+      await settle();
+      expect(plugin.wake).not.toHaveBeenCalled();
+      expect(api.wake).not.toHaveBeenCalled();
+      expect(store.status()).toBe('tv-waking');
+      answers.get('n1')!({ ...REACHABLE, turnOn: 'on' });
+      await Promise.all([first, again]);
+      expect(store.status()).toBe('hot');
+      expect(store.notice()).toEqual({ kind: 'info', text: 'TV ligada' });
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it('another account that enters during the wait can turn its TV on', async () => {
+      const answers = holdPowerOn(away);
+      await start('casa', AGENT_HOT);
+      const first = store.wake();
+      await settle();
+      TestBed.inject(SessionState).setUser({
+        id: '2',
+        email: '2@example.com',
+        displayName: '2',
+        role: 'owner',
+      });
+      // The first one notices the account; the second one brings its list.
+      await settle();
+      await settle();
+      forgetCalls();
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      answers.get('n1')!({ ...REACHABLE, turnOn: 'still_off' });
+      await first;
+      expect(advice()).toBeNull();
+    });
+  });
+
   it('opens an app by the phone without waking the PC, and tells the phone which app it is', async () => {
     await start('casa', AGENT_HOT);
     await store.launch(makeShortcut(2));
