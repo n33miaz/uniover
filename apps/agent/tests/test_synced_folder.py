@@ -107,6 +107,21 @@ def test_the_launcher_removes_the_shortcuts_that_open_a_synced_folder(short: Pat
     assert shortcuts(short) == {"Outro.lnk", "Startup/Outro.lnk"}
 
 
+def test_the_launcher_keeps_the_shortcuts_of_a_folder_with_a_longer_name(short: Path) -> None:
+    chosen, beside = short / "d" / "Nuvem" / "UniOver", short / "d" / "Nuvem" / "UniOver2"
+    with cloud_folder(short / "d" / "Nuvem" / "Outra"):
+        install(chosen)
+        point_to(short, chosen)
+        add_shortcuts(short, beside)
+        for name in ("uniover.lnk", "Startup/uniover.lnk"):
+            link = short / PROGRAMS / name
+            link.rename(link.with_name("Vizinho.lnk"))
+        add_shortcuts(short, chosen)
+        assert_refused(short, chosen, start(short, chosen))
+    kept = {"Outro.lnk", "Vizinho.lnk"}
+    assert shortcuts(short) == kept | {f"Startup/{name}" for name in kept}
+
+
 @MARKED
 def test_a_first_install_in_a_synced_folder_uses_the_fixed_one(short: Path, marked: str) -> None:
     anchor, asked = short / "fixa", short / "d" / "Nuvem"
