@@ -223,7 +223,7 @@ na pasta de instalação (a própria pasta fixa, por padrão, então quem já ti
 | `app.staging\<sha>` | cada versão preparada por uma atualização, com o ambiente dela em `runtime\venv-<sha>`; ficam só a em uso e a anterior |
 | `runtime` | ambiente Python (`venv`), o ponteiro da versão em uso (`current.json`), estado das atualizações, fila de diagnóstico, sinais do supervisor, versões recusadas |
 | `config` | `agent.toml` |
-| `logs` | `agent.log` (agente), `supervisor.log` (supervisor e lançador), `crash.log` (falha fatal do interpretador), `instalacao.log` |
+| `logs` | `agent.log` (agente), `tray.log` (ícone da bandeja), `update.log` (atualização), `commands.log` (demais comandos), `supervisor.log` (supervisor e lançador), `crash.log` (falha fatal do interpretador), `instalacao.log` |
 | `web`, `tv`, `icons` | página de conexão, certificado da TV, ícones dos apps |
 
 Ao subir, o agente arruma a pasta sozinho (`adapters/housekeeping.py`): refaz as pastas que faltam, guarda só as duas

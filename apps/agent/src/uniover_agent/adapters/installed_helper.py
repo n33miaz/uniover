@@ -19,6 +19,7 @@ HELPER_CODE: Final = (
     "uniover_agent/adapters/bitlocker.py",
     "uniover_agent/adapters/file_guard_windows.py",
     "uniover_agent/adapters/log_offload.py",
+    "uniover_agent/adapters/log_rotation.py",
     "uniover_agent/adapters/pc_input_refusal.py",
     "uniover_agent/adapters/pc_inputs.py",
     "uniover_agent/adapters/pc_native_inputs.py",
