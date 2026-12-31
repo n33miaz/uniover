@@ -8,6 +8,7 @@ import random
 import struct
 import threading
 import time
+import weakref
 from collections.abc import AsyncIterator, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -297,6 +298,28 @@ async def test_answers_to_a_phone_that_does_not_read_them_are_bounded() -> None:
         hear(json.dumps({"k": "cmd", "i": "c1", "t": "pc.text.v2", "b": {"text": "x"}}))
     assert limit - 1000 < slow.bufferedAmount <= limit
     assert session.end_reason == "peer"
+
+
+async def test_a_command_is_forgotten_once_it_was_typed(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Inputs(list[Any]):
+        """The events of a command, which can be followed after their use."""
+
+    made: list[weakref.ref[Inputs]] = []
+
+    def follow(*parts: Any) -> Inputs:
+        inputs = Inputs(command_inputs(*parts))
+        made.append(weakref.ref(inputs))
+        return inputs
+
+    monkeypatch.setattr(prelogon_direct, "command_inputs", follow)
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    bench.phone.command("pc.text.v2", {"text": "x"})
+    assert (await bench.phone.hear())["ok"] is True
+    await asyncio.sleep(0.1)
+    assert [each() for each in made] == [None]
 
 
 class ScreenChannel:

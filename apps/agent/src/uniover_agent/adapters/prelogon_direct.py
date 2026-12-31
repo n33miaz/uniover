@@ -290,19 +290,23 @@ class PrelogonPeer:
     async def _type(self) -> None:
         """Um comando de cada vez, na ordem em que chegaram."""
         while True:
-            command_id, message_type, body = await self._commands.get()
-            try:
-                inputs = command_inputs(message_type, body, self._monitors)
-            except LayoutChanged:
-                await self._announce(force=True)
-                self._answer(command_id, STALE_LAYOUT)
-                continue
-            except UnknownKey, _NotAllowed, ValueError:
-                self._answer(command_id, "unsupported")
-                continue
-            outcome = await self._phone.send(to_events(inputs))
-            codes = {"ok": None, "rate": "rate", "failed": "failed", "refused": "unlock_required"}
-            self._answer(command_id, codes[outcome])
+            await self._type_next()
+
+    async def _type_next(self) -> None:
+        """Uma chamada por comando: à espera do próximo, o texto do anterior não fica na memória."""
+        command_id, message_type, body = await self._commands.get()
+        try:
+            inputs = command_inputs(message_type, body, self._monitors)
+        except LayoutChanged:
+            await self._announce(force=True)
+            self._answer(command_id, STALE_LAYOUT)
+            return
+        except UnknownKey, _NotAllowed, ValueError:
+            self._answer(command_id, "unsupported")
+            return
+        outcome = await self._phone.send(to_events(inputs))
+        codes = {"ok": None, "rate": "rate", "failed": "failed", "refused": "unlock_required"}
+        self._answer(command_id, codes[outcome])
 
     async def _announce(self, *, force: bool = False) -> None:
         """Relê os monitores e os anuncia se mudaram (ou se o app se enganou deles). Só contam como
