@@ -19,12 +19,22 @@ public final class Dialer {
         this.rule = rule;
     }
 
+    /** A connection of a request: with what is left of it at most, and closed when it ends. */
+    public Socket open(InetAddress address, int port, int timeoutMs, TimeLeft left) throws TvError {
+        return connect(address, port, left.toConnect(timeoutMs), left);
+    }
+
     public Socket open(InetAddress address, int port, int timeoutMs) throws TvError {
+        return connect(address, port, timeoutMs, TimeLeft.NO_LIMIT);
+    }
+
+    private Socket connect(InetAddress address, int port, int timeoutMs, TimeLeft left) throws TvError {
         if (!rule.allows(address)) {
             throw new TvError(TvError.UNREACHABLE);
         }
         Socket socket = new Socket();
         try {
+            left.hold(socket);
             network.bind(socket);
             socket.setTcpNoDelay(true);
             socket.connect(new InetSocketAddress(address, port), timeoutMs);

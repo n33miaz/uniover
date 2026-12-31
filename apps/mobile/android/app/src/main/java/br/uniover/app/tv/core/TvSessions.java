@@ -114,6 +114,7 @@ public final class TvSessions implements AutoCloseable {
         this.limits = limits;
         this.clock = clock;
         this.events = events;
+        timer.setRemoveOnCancelPolicy(true);
         pairStarts = new SlidingLimit(limits.pairStarts, limits.pairWindowMs, clock);
     }
 
@@ -197,11 +198,19 @@ public final class TvSessions implements AutoCloseable {
         final CompletableFuture<InetAddress> address = new CompletableFuture<>();
         private final TvFamily family;
         private final PairedTv tv;
+        /** Its own, so that it ends with the search and closes what still asks a device. */
+        private final TimeLeft time;
         private final Set<InetAddress> asked = ConcurrentHashMap.newKeySet();
 
-        Finding(TvFamily family, PairedTv tv) {
+        Finding(TvFamily family, PairedTv tv, TimeLeft time) {
             this.family = family;
             this.tv = tv;
+            this.time = time;
+        }
+
+        @Override
+        public TimeLeft left() {
+            return time;
         }
 
         @Override
@@ -221,7 +230,7 @@ public final class TvSessions implements AutoCloseable {
 
         @Override
         public void found(String name, InetAddress candidate) {
-            if (stopped() || !rule.allows(candidate) || !asked.add(candidate) || !family.proves(tv, candidate)) {
+            if (stopped() || !rule.allows(candidate) || !asked.add(candidate) || !family.proves(tv, candidate, time)) {
                 return;
             }
             // Back where it was: opening it again now could make it ask again.
@@ -394,16 +403,32 @@ public final class TvSessions implements AutoCloseable {
      * the TV said at the end. It ends in {@link TvLimits#turnOnMs}, counted from here like the wait of the page.
      */
     public CompletableFuture<TvStatus> wake(String id, boolean power) {
-        Lane known = id == null ? null : lanes.get(id);
-        boolean reopening = known != null && known.reopening;
-        TimeLeft left = new TimeLeft(clock, clock.getAsLong() + limits.turnOnMs);
-        return submit(id, power, lane -> {
-            if (!power) {
+        return wake(id, power, wakeTime());
+    }
+
+    /** The time of a request to turn a TV on, counted from now. */
+    TimeLeft wakeTime() {
+        return new TimeLeft(clock, clock.getAsLong() + limits.turnOnMs);
+    }
+
+    CompletableFuture<TvStatus> wake(String id, boolean power, TimeLeft left) {
+        if (!power) {
+            Lane known = id == null ? null : lanes.get(id);
+            boolean reopening = known != null && known.reopening;
+            // Only opening the remote: a turn-on that waits goes on.
+            return submit(id, false, lane -> {
                 lane.ensureOpen(reopening ? lane.notReopened : null);
                 return lane.status();
+            });
+        }
+        try {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
             }
-            return lane.turnOn(left);
-        });
+            return lane(id).turnOnWithin(left);
+        } catch (TvError e) {
+            return Futures.failed(e);
+        }
     }
 
     private boolean sendWakePacket(String id) throws TvError {
@@ -481,7 +506,7 @@ public final class TvSessions implements AutoCloseable {
     }
 
     public CompletableFuture<List<TvApp>> apps(String id) {
-        return submit(id, lane -> {
+        return submit(id, false, lane -> {
             TvLink link = lane.ensureOpen();
             if (!link.listsAppsAside()) {
                 return CompletableFuture.completedFuture(lane.on(lane::readApps));
@@ -556,18 +581,18 @@ public final class TvSessions implements AutoCloseable {
     }
 
     public CompletableFuture<TvInput.Listed> inputs(String id) {
-        return onInputs(id, TvLink::inputs);
+        return onInputs(id, false, TvLink::inputs);
     }
 
     public CompletableFuture<Void> selectInput(String id, String input) {
-        return onInputs(id, link -> {
+        return onInputs(id, true, link -> {
             link.selectInput(input);
             return null;
         });
     }
 
-    private <T> CompletableFuture<T> onInputs(String id, OnLink<T> work) {
-        return submit(id, lane -> {
+    private <T> CompletableFuture<T> onInputs(String id, boolean asked, OnLink<T> work) {
+        return submit(id, asked, lane -> {
             TvLink link = lane.ensureOpen();
             if (!link.listsInputsAside()) {
                 return CompletableFuture.completedFuture(lane.on(work));
@@ -625,7 +650,7 @@ public final class TvSessions implements AutoCloseable {
                 throw new TvError(TvError.HIDDEN);
             }
             Lane lane = lane(id);
-            int turn = asked ? lane.endWait() : lane.turn.get();
+            int turn = asked ? lane.takeOver() : lane.turn.get();
             Task<T> task = new Task<>(() -> {
                 lane.mine = turn;
                 return work.run(lane);
@@ -654,6 +679,8 @@ public final class TvSessions implements AutoCloseable {
 
         final CompletableFuture<T> answer = new CompletableFuture<>();
         private final Work<T> work;
+        /** It runs or is given up, never both. */
+        private final AtomicBoolean taken = new AtomicBoolean();
 
         Task(Work<T> work) {
             this.work = work;
@@ -661,6 +688,9 @@ public final class TvSessions implements AutoCloseable {
 
         @Override
         public void run() {
+            if (!taken.compareAndSet(false, true)) {
+                return;
+            }
             try {
                 answer.complete(work.run());
             } catch (TvError | RuntimeException e) {
@@ -668,8 +698,13 @@ public final class TvSessions implements AutoCloseable {
             }
         }
 
-        void drop() {
-            answer.completeExceptionally(new TvError(TvError.EXPIRED));
+        /** {@code true} when it had not started: it never does, and answers {@code why}. */
+        boolean drop(String why) {
+            if (!taken.compareAndSet(false, true)) {
+                return false;
+            }
+            answer.completeExceptionally(new TvError(why));
+            return true;
         }
     }
 
@@ -742,6 +777,8 @@ public final class TvSessions implements AutoCloseable {
 
     /** Another network, or a VPN: an address means nothing there until the TV proves again who it is. */
     public void networkChanged() {
+        // What has not started sent nothing: it says so, and does not count as cancelled.
+        lanes.values().forEach(Lane::empty);
         cancelPending();
         synchronized (this) {
             seen.clear();
@@ -842,6 +879,12 @@ public final class TvSessions implements AutoCloseable {
         private final AtomicInteger turn = new AtomicInteger();
         /** The {@link #turn} of the work that runs now. Only the thread of this TV uses it. */
         private int mine;
+        /** The requests to turn this TV on that were not answered yet. */
+        private final Map<TimeLeft, Task<TvStatus>> wakes = new ConcurrentHashMap<>();
+        /** The time of the work that runs now. Only the thread of this TV uses it. */
+        private TimeLeft current = TimeLeft.NO_LIMIT;
+        /** The request to turn the TV on that opened the session, while nobody else used it. */
+        private TimeLeft opener;
         /** When this TV was last searched for at another address. */
         private volatile Long soughtAt;
         private final TvPower power = new TvPower(limits);
@@ -911,7 +954,7 @@ public final class TvSessions implements AutoCloseable {
             List<Runnable> waiting = new ArrayList<>();
             executor.getQueue().drainTo(waiting);
             for (Runnable task : waiting) {
-                ((Task<?>) task).drop();
+                ((Task<?>) task).drop(TvError.EXPIRED);
             }
         }
 
@@ -928,9 +971,58 @@ public final class TvSessions implements AutoCloseable {
             refuseLate(asked, limit, direction);
         }
 
-        /** Ends the wait of a wake given before this one, and the search for the TV at another address. */
+        /** Ends the wakes given before, and the search for the TV at another address. */
         int endWait() {
-            return turn.incrementAndGet();
+            int next = turn.incrementAndGet();
+            wakes.keySet().forEach(left -> end(left, TvError.CANCELLED));
+            return next;
+        }
+
+        /** A new command of the person: what an earlier request opened is its own now, and that request ends. */
+        int takeOver() {
+            synchronized (this) {
+                opener = null;
+            }
+            return endWait();
+        }
+
+        /** A request that waits leaves the queue at once. One that runs answers when its work is over. */
+        private void end(TimeLeft left, String why) {
+            left.end(why);
+            Task<TvStatus> task = wakes.get(left);
+            if (task != null && task.drop(left.why())) {
+                executor.remove(task);
+            }
+        }
+
+        CompletableFuture<TvStatus> turnOnWithin(TimeLeft left) throws TvError {
+            int asked = takeOver();
+            Task<TvStatus> task = new Task<>(() -> {
+                mine = asked;
+                current = left;
+                try {
+                    return turnOn(left);
+                } finally {
+                    current = TimeLeft.NO_LIMIT;
+                }
+            });
+            wakes.put(left, task);
+            try {
+                execute(task);
+            } catch (TvError e) {
+                wakes.remove(left);
+                throw e;
+            }
+            if (turn.get() != asked) {
+                // Ended between the two, when it was not in the list yet.
+                end(left, TvError.CANCELLED);
+            }
+            Future<?> expiry = timer.schedule(() -> end(left, TvError.EXPIRED), left.ms(), TimeUnit.MILLISECONDS);
+            task.answer.whenComplete((done, error) -> {
+                expiry.cancel(false);
+                wakes.remove(left);
+            });
+            return task.answer;
         }
 
         /**
@@ -963,7 +1055,7 @@ public final class TvSessions implements AutoCloseable {
         }
 
         private boolean awaited() {
-            return visible && turn.get() == mine;
+            return visible && turn.get() == mine && !current.ended();
         }
 
         /** {@code false} when nobody waits any more. */
@@ -983,20 +1075,21 @@ public final class TvSessions implements AutoCloseable {
             return false;
         }
 
-        /** Ends when the TV says that it is on, or with the last thing it said. An open session is no proof. */
+        /**
+         * Ends when the TV says that it is on, or with the last thing it said. An open session is no proof. {@code expired} and
+         * {@code cancelled} say that nothing was sent: after that, a request that ends early is {@code uncertain}.
+         */
         TvStatus turnOn(TimeLeft left) throws TvError {
-            if (left.ended()) {
-                // It waited behind another command until nobody expected it any more.
-                throw new TvError(TvError.EXPIRED);
-            }
+            refuseEnded(left);
             if (isOpen() && askPower(left) == TvLook.ON) {
                 return status().turnedOn(TvLook.ON);
             }
+            refuseEnded(left);
             PairedTv tv = tvs.get(id);
             boolean sent = sendWakePacket(id);
             long until = Math.min(clock.getAsLong() + family.wakeWaitMs(limits), left.until);
-            TvLook last;
-            try (WakeCalls calls = new WakeCalls(until)) {
+            TvLook last = TvLook.NOTHING;
+            try (WakeCalls calls = new WakeCalls(until, left)) {
                 if (sent) {
                     pool.execute(calls);
                     awaitStart(until, left);
@@ -1011,10 +1104,36 @@ public final class TvSessions implements AutoCloseable {
                     last = awaitOn(limits.powerOnConfirmMs, known, left);
                 }
             } catch (TvError e) {
+                if (left.ended() || Set.of(TvError.BUSY, TvError.EXPIRED, TvError.HIDDEN).contains(e.code)) {
+                    throw new TvError(TvError.UNCERTAIN);
+                }
                 boolean silent = TvError.UNREACHABLE.equals(e.code) && !e.refused;
                 throw silent && tv != null && WakePacket.of(tv.mac()) == null ? new TvError(TvError.NO_ADDRESS) : e;
+            } finally {
+                if (last != TvLook.ON && left.ended()) {
+                    release(left);
+                }
+            }
+            if (last != TvLook.ON && left.ended()) {
+                throw new TvError(TvError.UNCERTAIN);
             }
             return status().turnedOn(last);
+        }
+
+        private void refuseEnded(TimeLeft left) throws TvError {
+            if (left.ended()) {
+                throw new TvError(left.why());
+            }
+        }
+
+        /** Closes the session that a request which ended opened, unless somebody else has it or waits for this TV. */
+        private void release(TimeLeft left) {
+            synchronized (this) {
+                if (opener != left || !executor.getQueue().isEmpty()) {
+                    return;
+                }
+            }
+            closeLink();
         }
 
         /** A family without this button only opens. One press at most, so what the TV says next is what counts. */
@@ -1049,7 +1168,7 @@ public final class TvSessions implements AutoCloseable {
             TvLook last = askPower(left);
             while (last != TvLook.ON && System.nanoTime() < until && awaited()) {
                 try {
-                    Thread.sleep(left.atMost(limits.powerOnPollMs));
+                    left.rest(limits.powerOnPollMs);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return last;
@@ -1102,18 +1221,20 @@ public final class TvSessions implements AutoCloseable {
 
             private final int asked = mine;
             private final long until;
+            private final TimeLeft left;
             private long sentAt = clock.getAsLong();
             private volatile boolean closed;
 
-            WakeCalls(long until) {
+            WakeCalls(long until, TimeLeft left) {
                 this.until = until;
+                this.left = left;
             }
 
             @Override
             public void run() {
                 while (!closed) {
                     long now = clock.getAsLong();
-                    if (now >= until || !visible || turn.get() != asked) {
+                    if (now >= until || !visible || turn.get() != asked || left.ended()) {
                         return;
                     }
                     try {
@@ -1212,11 +1333,11 @@ public final class TvSessions implements AutoCloseable {
             if (!TvError.UNREACHABLE.equals(why.code) || why.refused || rests || tv == null || !awaited()) {
                 return false;
             }
-            if (network.current() == null || !family.mayHaveMoved(tv) || !awaited()) {
+            if (network.current() == null || !family.mayHaveMoved(tv, left) || !awaited()) {
                 return false;
             }
-            Finding finding = new Finding(family, tv);
             long until = clock.getAsLong() + left.atMost(limits.searchMs);
+            Finding finding = new Finding(family, tv, new TimeLeft(clock, until));
             pool.execute(finding);
             InetAddress address = await(finding, until);
             soughtAt = clock.getAsLong();
@@ -1246,6 +1367,7 @@ public final class TvSessions implements AutoCloseable {
                 // It never ends with an error.
             } finally {
                 finding.address.complete(null);
+                finding.time.end(TvError.CANCELLED);
             }
             return null;
         }
@@ -1255,6 +1377,9 @@ public final class TvSessions implements AutoCloseable {
             int started;
             synchronized (this) {
                 if (isOpen()) {
+                    if (opener != current) {
+                        opener = null;
+                    }
                     keepLooking();
                     return watcher.link;
                 }
@@ -1287,18 +1412,32 @@ public final class TvSessions implements AutoCloseable {
             } finally {
                 connecting = false;
             }
+            boolean late;
             synchronized (this) {
                 if (ended || started != round) {
                     link.close();
                     throw new TvError(TvError.UNREACHABLE);
                 }
-                next.link = link;
-                watcher = next;
-                needsPairing = false;
-                power.opened();
-                hears(next);
-                cancelLook();
-                keepLooking();
+                late = !left.keep();
+                if (!late) {
+                    opener = current == TimeLeft.NO_LIMIT ? null : current;
+                    next.link = link;
+                    watcher = next;
+                    needsPairing = false;
+                    power.opened();
+                    hears(next);
+                    cancelLook();
+                    keepLooking();
+                }
+            }
+            if (late) {
+                // Nobody waits for the session, but what it taught stays: the TV may have given a new token.
+                PairedTv learned = link.tv();
+                if (!learned.equals(tv)) {
+                    tvs.change(id, now -> learned);
+                }
+                link.close();
+                throw new TvError(TvError.UNREACHABLE);
             }
             if (!link.tv().equals(tv)) {
                 tvs.put(link.tv());

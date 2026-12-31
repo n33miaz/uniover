@@ -75,9 +75,14 @@ public final class RokuFamily implements TvFamily {
             }
 
             @Override
+            public TimeLeft left() {
+                return search.left();
+            }
+
+            @Override
             public void found(String name, InetAddress address) {
                 try {
-                    search.found(RokuInfo.read(http(address)).name(), address);
+                    search.found(RokuInfo.read(http(address).within(search.left())).name(), address);
                 } catch (TvError e) {
                     // Another service on the same port.
                 }
@@ -160,7 +165,12 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public boolean mayHaveMoved(PairedTv tv) {
-        return TvFamily.isGone(dialer, tv, options.port(), limits);
+        return mayHaveMoved(tv, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
+        return TvFamily.isGone(dialer, tv, options.port(), limits, left);
     }
 
     /** There is no lasting connection to tell anything. */
@@ -185,8 +195,13 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public boolean proves(PairedTv tv, InetAddress address) {
+        return proves(tv, address, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
         try {
-            String serial = RokuInfo.read(http(address)).serial();
+            String serial = RokuInfo.read(http(address).within(left)).serial();
             return serial != null && serial.equals(tv.data().get(SERIAL));
         } catch (TvError e) {
             return false;

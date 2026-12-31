@@ -41,6 +41,10 @@ public interface TvFamily {
         return false;
     }
 
+    default boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
+        return mayHaveMoved(tv);
+    }
+
     /**
      * Whether the device at this address proves that it is this TV, by what its pairing or first session taught. It gets no
      * token and no key, and it never asks anything on its screen.
@@ -49,16 +53,20 @@ public interface TvFamily {
         return false;
     }
 
+    default boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
+        return proves(tv, address);
+    }
+
     /** The TV, still with its old address here, was found at this one: what is kept by address goes along or starts clean. */
     default void moved(PairedTv tv, InetAddress address) {}
 
     /** Whether nobody answers at the stored address of this TV. A refusal is an answer: a device is there. */
-    static boolean isGone(Dialer dialer, PairedTv tv, int port, TvLimits limits) {
+    static boolean isGone(Dialer dialer, PairedTv tv, int port, TvLimits limits, TimeLeft left) {
         try {
-            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.sweepTimeoutMs));
+            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.sweepTimeoutMs, left));
             return false;
         } catch (TvError e) {
-            return !e.refused;
+            return !e.refused && !left.ended();
         } catch (UnknownHostException e) {
             return false;
         }
@@ -97,7 +105,7 @@ public interface TvFamily {
     /** What the port alone tells: a refusal is an answer too. */
     static TvLook knock(Dialer dialer, PairedTv tv, int port, TvLimits limits, TimeLeft left) {
         try {
-            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, left.toConnect(limits.lookConnectMs)));
+            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.lookConnectMs, left));
             return TvLook.ANSWERS;
         } catch (TvError e) {
             return e.refused ? TvLook.ANSWERS : TvLook.SILENT;

@@ -72,7 +72,7 @@ final class Http {
         headers.forEach((name, value) -> head.append(name).append(": ").append(value).append("\r\n"));
         head.append("Content-Length: ").append(content.length).append("\r\n\r\n");
         try (
-            Socket socket = dialer.open(address, port, left.toConnect(timeoutMs));
+            Socket socket = dialer.open(address, port, timeoutMs, left);
             Deadline whole = new Deadline(socket, left.atMost(timeoutMs))
         ) {
             ByteArrayOutputStream request = new ByteArrayOutputStream();

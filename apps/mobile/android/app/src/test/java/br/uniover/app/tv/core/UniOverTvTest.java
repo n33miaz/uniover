@@ -98,6 +98,11 @@ public class UniOverTvTest {
                         }
 
                         @Override
+                        public NetworkAccess snapshot() {
+                            return this;
+                        }
+
+                        @Override
                         public void bind(Socket socket) {}
 
                         @Override
@@ -513,6 +518,35 @@ public class UniOverTvTest {
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
         idle();
         assertEquals(TvError.PERMISSION, search.outcome());
+    }
+
+    /** The person asked to turn the TV on, and grants the local network {@code afterMs} later. */
+    private String turnOnGrantedAfter(long afterMs) throws Exception {
+        String tv = paired();
+        int openings = family.openings.get();
+        family.links.forEach(FakeFamily.FakeLink::drop);
+        asksPermission = true;
+        FakeCall wake = call(plugin::wake, "wake", "id", tv, "power", true);
+        idle();
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        now.addAndGet(afterMs);
+        asksPermission = false;
+        Method answered = UniOverTv.class.getDeclaredMethod("permissionAnswered", PluginCall.class);
+        answered.setAccessible(true);
+        answered.invoke(plugin, wake);
+        String outcome = wake.outcome();
+        assertEquals("ok".equals(outcome), family.openings.get() > openings);
+        return outcome;
+    }
+
+    @Test
+    public void aPermissionGivenInTimeTurnsTheTvOn() throws Exception {
+        assertEquals("ok", turnOnGrantedAfter(new TvLimits().turnOnMs - 1));
+    }
+
+    @Test
+    public void aPermissionGivenTooLateTurnsNothingOn() throws Exception {
+        assertEquals(TvError.EXPIRED, turnOnGrantedAfter(new TvLimits().turnOnMs));
     }
 
     @Test

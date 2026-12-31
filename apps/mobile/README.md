@@ -207,7 +207,7 @@ it has in `list` when it proved to be a TV this phone paired. Keys, link schemes
 | `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
 | `pairFinish` | Ends a pairing by code. With `retry`, a mistyped code answers `code_mismatch` and the pairing stays open for the right one; without it, or in the last try, it answers `wrong_code` and ends |
 | `pairCancel` | Gives up a pairing |
-| `wake` | Opens the session; with `power`, also turns the TV on (wake packet, then its button, once) and answers in `turnOn` what the TV said: `on`, `still_off` or `unknown`. `no_address` is a silent TV that never told its hardware address |
+| `wake` | Opens the session; with `power`, also turns the TV on (wake packet, then its button, once) and answers in `turnOn` what the TV said: `on`, `still_off` or `unknown`. `no_address` is a silent TV that never told its hardware address. A turn-on that another command, leaving the page or its time limit ends early answers `cancelled` or `expired` only when nothing was sent, and `uncertain` otherwise |
 | `key` | One key, with `direction` (`SHORT`, `START_LONG`, `END_LONG`) and `maxAgeMs`, which only shortens the limit |
 | `text` | The whole text of the field in focus |
 | `launch` | Opens a `link` or an `app` of the TV's list |
@@ -606,7 +606,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Rest after each start that did not help; the last one repeats | 1, 2, 5, 10 min | `restartRestMs` |
 | Wait for the TV to tell its volume before ADB asks | 2 s | `volumeWaitMs` |
 | UDP ports of the wake packet | 9, 7 | `wakePorts` |
-| Turning a TV on: whole wait, rest between tries and least time between two wake packets | 30 s, 1 s | `wakeWaitMs`, `wakeRetryMs` |
+| Turning a TV on: whole wait, rest between tries and least time between two wake packets | 50 s, 1 s | `wakeWaitMs`, `wakeRetryMs` |
 | Turning a Samsung on: whole wait, time for the packet to work before the button, least time between two presses | 65 s, 4 s, 60 s | `wakeWaitMs`, `wakeSettleMs`, `powerOnRepeatMs` in `SamsungOptions` |
 | Wait for the TV to say that it is on after the button, rest between two questions | 10 s, 500 ms | `powerOnConfirmMs`, `powerOnPollMs` |
 

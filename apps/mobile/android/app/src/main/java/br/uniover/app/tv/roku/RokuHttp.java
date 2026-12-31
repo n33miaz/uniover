@@ -80,9 +80,8 @@ final class RokuHttp {
     }
 
     private Answer send(String method, String path, String lost) throws TvError {
-        int connectMs = left.toConnect(Math.min(options.connectMs(), options.totalMs()));
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(left.atMost(options.totalMs()));
-        Socket socket = dialer.open(address, options.port(), connectMs);
+        Socket socket = dialer.open(address, options.port(), Math.min(options.connectMs(), options.totalMs()), left);
         try {
             String head =
                 method + " " + path + " HTTP/1.1\r\n" +
