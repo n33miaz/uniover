@@ -403,6 +403,9 @@ function Sleep-Beating([double]$Seconds) {
         if (((Get-Date) - $touched).TotalSeconds -ge 5) { Touch-Alive; $touched = Get-Date }
         $left = ($end - (Get-Date)).TotalMilliseconds
         Start-Sleep -Milliseconds ([int][Math]::Min(1000, [Math]::Max(50, $left)))
+        # An agent that keeps exiting leaves most of the time to these waits: the deadlines of the start end here too.
+        Complete-Start
+        Complete-Session
         if ($script:trayWatch -and ($null -eq $script:tray -or $script:tray.HasExited)) { Update-Tray $script:trayWatch }
     }
 }
@@ -1397,12 +1400,18 @@ function Get-StartSteps {
     return $steps
 }
 
+$script:firstLaunch = $null
+function Test-LaunchDeadline([double]$Seconds) {
+    # Counted once, from the first agent this supervisor launched: $script:started moves with every new attempt.
+    return ($null -ne $script:firstLaunch -and ((Get-Date) - $script:firstLaunch).TotalSeconds -ge $Seconds)
+}
+
 function Complete-Start {
     # Fecha a partida uma vez, quando o agente conecta (ou depois de $startLimitSeconds): devolve as prioridades ao normal e
     # grava a linha com os segundos desde a entrada no Windows, o numero que acompanha a partida.
     if (-not $script:startOpen) { return }
     $connected = Get-ConnectedTime
-    if ($null -eq $connected -and ((Get-Date) - $script:started).TotalSeconds -lt $startLimitSeconds) { return }
+    if ($null -eq $connected -and -not (Test-LaunchDeadline $startLimitSeconds)) { return }
     $script:startOpen = $false
     Remove-Item -LiteralPath 'Env:UNIOVER_START_BOOST' -ErrorAction SilentlyContinue
     $own = [System.Diagnostics.Process]::GetCurrentProcess()
@@ -1485,7 +1494,7 @@ function Initialize-Session {
 function Complete-Session {
     # O icone (outro Python inteiro) e os atalhos disputavam disco e processador com o agente: esperam ele conectar, ou o prazo.
     if (-not $script:sessionWaits) { return }
-    if ($null -eq (Get-ConnectedTime) -and ((Get-Date) - $script:started).TotalSeconds -lt $sessionWaitSeconds) { return }
+    if ($null -eq (Get-ConnectedTime) -and -not (Test-LaunchDeadline $sessionWaitSeconds)) { return }
     $script:sessionWaits = $false
     Initialize-Session
 }
@@ -2600,6 +2609,7 @@ while ($true) {
     $processPaths = @($source, $script:agentVenv)
     $process = Start-Hidden $uv $arguments ([bool]$script:noSyncLaunch)
     $started = Get-Date
+    if ($null -eq $script:firstLaunch) { $script:firstLaunch = $started }
     Write-SupLog 'INFO' ('agente iniciado (pid ' + $process.Id + ')')
     if ($fastPass) { $script:sessionWaits = $true }
     $fastPass = $false
