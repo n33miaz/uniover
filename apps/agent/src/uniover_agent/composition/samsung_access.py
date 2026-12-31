@@ -1,18 +1,24 @@
 """What the agent checks before it opens a Samsung TV: client name, permission mark and pin."""
 
+import logging
 from functools import partial
 
+from uniover_agent.adapters.known_tvs import DEFAULT_TV_NAME, load_known_tvs
 from uniover_agent.adapters.tv_samsung import SAMSUNG_CLIENT_NAME
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.composition.samsung_tokens import (
+    adopt_samsung_token,
     first_use_allowed,
     remember_samsung_certificate,
     samsung_certificate,
+    samsung_identity,
     samsung_permission_slot,
     samsung_token_name,
 )
-from uniover_agent.config import Settings
+from uniover_agent.config import Settings, config_path
 from uniover_agent.ports import SecretStore
+
+_log = logging.getLogger(__name__)
 
 
 def samsung_client_name_key(tv_name: str) -> str:
@@ -41,6 +47,22 @@ def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name:
     name = legacy_name if secrets.get(samsung_token_name(tv_name)) else SAMSUNG_CLIENT_NAME
     secrets.set(key, name)
     return name
+
+
+def reuse_samsung_permission(settings: Settings, secrets: SecretStore) -> None:
+    """Before the TV is asked anything: a permission it gave this PC under another name is used.
+
+    The name of the client goes with the token, because the TV ties one to the other.
+    """
+    names = [tv["tv_name"] for tv in load_known_tvs(config_path()) if tv.get("tv_name")]
+    name = settings.tv_name
+    found = adopt_samsung_token(
+        secrets, name, samsung_identity(settings), (*names, DEFAULT_TV_NAME)
+    )
+    if found is not None:
+        client_name = resolve_samsung_client_name(secrets, found, settings.tv_client_name)
+        secrets.set(samsung_client_name_key(name), client_name)
+        _log.info("permissão da TV Samsung: achei a que esta TV já tinha dado a este PC")
 
 
 def samsung_cert_check(settings: Settings) -> bool:
