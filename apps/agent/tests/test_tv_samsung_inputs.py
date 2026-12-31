@@ -26,6 +26,7 @@ from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTranspo
 from uniover_agent.adapters.tv_samsung import SAMSUNG_TIMEOUT_SECONDS
 from uniover_agent.adapters.tv_samsung_inputs import SamsungInputs, _InputsWs, read_sources
 from uniover_agent.adapters.tv_samsung_pin import open_samsung_tls
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
 from uniover_agent.composition import samsung_inputs as inputs_module
 from uniover_agent.composition.samsung_tokens import save_samsung_token, select_samsung_token
 from uniover_agent.composition.tv import TvSetup, build_tv
@@ -147,9 +148,11 @@ class InputsTv:
 def tv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[InputsTv]:
     local = InputsTv(tmp_path)
 
-    def open_local(_host: str, port: int, timeout: float | None) -> tuple[ssl.SSLSocket, str]:
+    def open_local(
+        _host: str, port: int, timeout: float | None, steps: OpenSteps | None = None
+    ) -> tuple[ssl.SSLSocket, str]:
         assert port == 8002
-        return open_samsung_tls("127.0.0.1", local.port, timeout)
+        return open_samsung_tls("127.0.0.1", local.port, timeout, steps)
 
     class Client(_InputsWs):
         """Waits less only for what the TV was told not to say."""
@@ -474,11 +477,13 @@ async def test_another_certificate_gets_no_token(
     other = InputsTv(tmp_path, "other")
     opened = 0
 
-    def open_local(_host: str, _port: int, timeout: float | None) -> tuple[ssl.SSLSocket, str]:
+    def open_local(
+        _host: str, _port: int, timeout: float | None, steps: OpenSteps | None = None
+    ) -> tuple[ssl.SSLSocket, str]:
         nonlocal opened
         opened += 1
         port = tv.port if opened == 1 else other.port
-        return open_samsung_tls("127.0.0.1", port, timeout)
+        return open_samsung_tls("127.0.0.1", port, timeout, steps)
 
     monkeypatch.setattr(tv_samsung_channel, "open_samsung_tls", open_local)
     store = paired(tv)

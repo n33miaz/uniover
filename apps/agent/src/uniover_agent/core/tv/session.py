@@ -27,7 +27,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any, NoReturn, TypeVar
+from typing import Any, NoReturn, Protocol, TypeVar, runtime_checkable
 
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
 from uniover_agent.core.tv.presence import (
@@ -111,6 +111,31 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+
+@runtime_checkable
+class ReportsOpenSteps(Protocol):
+    """Driver que mede cada passo da própria abertura (a Samsung), para o registro."""
+
+    @property
+    def open_steps(self) -> tuple[tuple[str, float], ...]:
+        """Nome fixo e segundos de cada passo da última abertura; nunca endereço nem segredo."""
+        ...
+
+
+def _open_steps_text(
+    elapsed: float,
+    attempts: int,
+    before: float,
+    network: float,
+    steps: tuple[tuple[str, float], ...],
+) -> str:
+    """Os passos em ms. `anteriores` são as tentativas sem resposta e as esperas entre elas, e
+    `outros`, o que nenhum passo mediu: a soma dos tempos é o total da abertura."""
+    timed = [("anteriores", before), ("rede", network), *steps]
+    rest = max(0.0, elapsed - sum(seconds for _, seconds in timed))
+    parts = [f"{name}={seconds * 1000:.0f}" for name, seconds in [*timed, ("outros", rest)]]
+    return " ".join([f"tentativas={attempts}", *parts])
 
 
 class TvSessionManager:
@@ -1168,8 +1193,9 @@ class TvSessionManager:
         delays: list[float | None] = [*self._backoff, None] if quick else [None]
         signaled = False
         for attempt, step in enumerate(delays, start=1):
+            before = self._clock.monotonic() - started
             try:
-                await self._attempt()
+                network = await self._attempt()
             except TvPermissionNeeded as exc:
                 await self._give_up(TV_PERMISSION_NEEDED, str(exc))
             except TvNotPaired as exc:
@@ -1200,7 +1226,7 @@ class TvSessionManager:
             await self._channels.close()
             self._raise_if_repairing()
         elapsed = self._clock.monotonic() - started
-        _log.info("sessão da TV aberta em %.2f s", elapsed)
+        self._log_opened(elapsed, attempt, before, network)
         self._offline_backoff.note_online()
         self._state = SessionState.HOT
         self._set_connection("hot")
@@ -1219,14 +1245,26 @@ class TvSessionManager:
         # Uma leitura ao abrir a sessão: o contador já aparece antes de qualquer tecla de volume.
         self._volume_readback.schedule()
 
-    async def _attempt(self) -> None:
-        """Uma tentativa: o teste de vida primeiro e o WebSocket só se alguém atende."""
-        self._opening.last_attempt_at = self._clock.monotonic()
+    def _log_opened(self, elapsed: float, attempts: int, before: float, network: float) -> None:
+        _log.info("sessão da TV aberta em %.2f s", elapsed)
+        if isinstance(self._remote, ReportsOpenSteps):
+            _log.info(
+                "etapas da abertura da TV em ms: %s",
+                _open_steps_text(elapsed, attempts, before, network, self._remote.open_steps),
+            )
+
+    async def _attempt(self) -> float:
+        """Uma tentativa: o teste de vida primeiro e o WebSocket só se alguém atende.
+
+        Devolve quantos segundos o teste de vida levou."""
+        started = self._clock.monotonic()
+        self._opening.last_attempt_at = started
         self._network_answered = None
         if self._liveness is not None:
             self._network_answered = await self._liveness()
             if not self._network_answered:
                 raise TvUnreachable("a TV não atende na rede")
+        network = self._clock.monotonic() - started
         try:
             await self._open_channels()
         except TvCertificateRefused as exc:
@@ -1240,6 +1278,7 @@ class TvSessionManager:
             self._opening.certificate_refusals = 0
             raise
         self._opening.certificate_refusals = 0
+        return network
 
     def _certificate_refusal_confirmed(self) -> bool:
         """Conta a recusa (se passou o intervalo da anterior); diz se já se repetiu o bastante."""

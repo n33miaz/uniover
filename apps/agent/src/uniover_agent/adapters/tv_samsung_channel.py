@@ -28,6 +28,7 @@ from uniover_agent.adapters.tv_samsung_pin import (
     SamsungPin,
     open_samsung_tls,
 )
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
 
 # De quanto em quanto tempo a espera do aceite confere se ainda interessa a alguém.
 SAMSUNG_PERMISSION_SLICE_SECONDS = 1.0
@@ -55,6 +56,8 @@ class SamsungChannel(SamsungMessages):
     pin: SamsungPin | None = None
     # Pairing goes on without the token on a TV that shows another certificate: it asks "Allow".
     pair_without_token = False
+    # Where the duration of each step of `open` goes; the driver gives one to each opening.
+    steps: OpenSteps | None = None
     _certificate: str | None = None
     _opening: websocket.WebSocket | None = None
     _pending: websocket.WebSocket | None = None
@@ -62,9 +65,12 @@ class SamsungChannel(SamsungMessages):
 
     def _checked_socket(self, pin: SamsungPin) -> ssl.SSLSocket:
         """The connection the WebSocket starts on, once the token may go to who answered it."""
-        secure, self._certificate = open_samsung_tls(self.host, self.port, self.timeout)
+        steps = self.steps or OpenSteps()
+        secure, self._certificate = open_samsung_tls(self.host, self.port, self.timeout, steps)
         try:
-            if self.token and not pin.allows(self._certificate):
+            with steps.measure("certificado"):
+                allowed = not self.token or pin.allows(self._certificate)
+            if not allowed:
                 if not self.pair_without_token:
                     raise SamsungCertificateMismatch
                 self.token = None

@@ -20,6 +20,7 @@ from uniover_agent.adapters.tv_samsung_messages import (
     SamsungSocket,
     receive,
 )
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
 
 # Antes de enviar só se lê o que a TV já mandou: esperar por notícia aqui atrasaria todo texto. O
 # mínimo que ainda é uma leitura com tempo (zero faria a biblioteca ler sem esperar o quadro).
@@ -46,22 +47,25 @@ class _SamsungTvWs(SamsungChannel):
         WebSocket vira `SamsungAwaitingPermission`: a TV está viva e espera o aceite."""
         if self.connection:
             return self.connection
+        steps = self.steps or OpenSteps()
         # No redirects on a checked connection: they would open another one, which nobody checked.
         checked: dict[str, Any] = (
             {"socket": self._checked_socket(self.pin), "redirect_limit": 0} if self.pin else {}
         )
         url = self._format_websocket_url(self.endpoint)
         sslopt = {"cert_reqs": ssl.CERT_NONE} if self._is_ssl_connection() else {}
-        connection = websocket.create_connection(
-            url,
-            self.timeout,
-            SamsungSocket,
-            sslopt=sslopt,
-            connection="Connection: Upgrade",
-            # Rede local: o proxy das variáveis do ambiente não chega à TV.
-            http_no_proxy=[self.host],
-            **checked,
-        )
+        # Sem a conferência do certificado, a biblioteca faz TCP, TLS e o WebSocket de uma vez.
+        with steps.measure("websocket" if checked else "tcp+tls+websocket"):
+            connection = websocket.create_connection(
+                url,
+                self.timeout,
+                SamsungSocket,
+                sslopt=sslopt,
+                connection="Connection: Upgrade",
+                # Rede local: o proxy das variáveis do ambiente não chega à TV.
+                http_no_proxy=[self.host],
+                **checked,
+            )
         if self._abandoned:
             # Quem abria desistiu antes do aperto de mão: a conexão não pode ficar com a TV.
             connection.close()
@@ -69,7 +73,8 @@ class _SamsungTvWs(SamsungChannel):
         self.reached = True
         self._opening = connection
         try:
-            self._await_connect(connection, time.monotonic() + float(self.timeout or 0))
+            with steps.measure("aceite"):
+                self._await_connect(connection, time.monotonic() + float(self.timeout or 0))
             if self._abandoned:
                 raise ConnectionAbortedError("quem abria o canal desistiu")
         except SamsungAwaitingPermission:

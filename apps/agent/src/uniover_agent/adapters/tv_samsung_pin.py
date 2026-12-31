@@ -15,6 +15,8 @@ from collections.abc import Callable
 import websocket
 from samsungtvws.exceptions import UnauthorizedError
 
+from uniover_agent.adapters.tv_samsung_steps import OpenSteps
+
 
 class SamsungCertificateMismatch(UnauthorizedError):  # noqa: N818
     """The TV that answered is not known to be the one the token belongs to; nothing was sent."""
@@ -24,17 +26,22 @@ def same_certificate(remembered: str | None, seen: str) -> bool:
     return remembered is not None and hmac.compare_digest(remembered.lower(), seen.lower())
 
 
-def open_samsung_tls(host: str, port: int, timeout: float | None) -> tuple[ssl.SSLSocket, str]:
+def open_samsung_tls(
+    host: str, port: int, timeout: float | None, steps: OpenSteps | None = None
+) -> tuple[ssl.SSLSocket, str]:
     """The encrypted connection, with nothing sent on it, and the SHA-256 of the certificate."""
+    steps = steps or OpenSteps()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    raw = socket.create_connection((host, port), timeout)
+    with steps.measure("tcp"):
+        raw = socket.create_connection((host, port), timeout)
     try:
         for option in websocket.DEFAULT_SOCKET_OPTION:
             raw.setsockopt(*option)
-        secure = context.wrap_socket(raw, server_hostname=host)
+        with steps.measure("tls"):
+            secure = context.wrap_socket(raw, server_hostname=host)
     except BaseException:
         raw.close()
         raise
