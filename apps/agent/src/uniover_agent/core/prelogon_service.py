@@ -26,7 +26,7 @@ from uniover_agent.core.envelope_gate import EnvelopeGate, Rejected
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.core.pc.prelogon import MonitorRow, StartLog
-from uniover_agent.core.pc.secure_desktop import MAX_EVENTS, InputEvent
+from uniover_agent.core.pc.secure_desktop import MAX_EVENTS, InputEvent, RateLimiter
 from uniover_agent.core.pc.unlock_gate import MAX_PROOF_SECONDS, PROOF
 from uniover_agent.ports.transport import (
     ConnectionReplaced,
@@ -141,7 +141,8 @@ class PrelogonTimings:
     """Ritmos da peça de rede. `retry_seconds`: sem credencial, de quanto em quanto se olha de novo.
     `max_backoff_seconds`: o teto da espera crescente sem rede, baixo porque é ela que atrasa o PC
     recém-ligado. `refused_seconds`: a API respondeu e recusou. `stable_seconds`: quanto uma conexão
-    dura para a espera recomeçar do início."""
+    dura para a espera recomeçar do início. `inbound_per_second` e `inbound_burst`: quantas
+    mensagens da API são lidas; o resto é descartado sem ser conferido."""
 
     report_seconds: float = 25.0
     poll_seconds: float = 1.0
@@ -151,6 +152,8 @@ class PrelogonTimings:
     rejected_seconds: float = 300.0
     stable_seconds: float = 60.0
     accept_seconds: float = 12.0
+    inbound_per_second: float = 10.0
+    inbound_burst: float = 20.0
 
 
 class PrelogonEnvelopes(EnvelopeFactory):
@@ -353,6 +356,12 @@ class PrelogonService:
     _reaper: asyncio.Task[None] | None = field(default=None, init=False)
     _wake: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _told: str = field(default="", init=False)
+    # Do serviço, não da conexão: reconectar não ganha fichas novas.
+    _intake: RateLimiter = field(init=False)
+
+    def __post_init__(self) -> None:
+        rate, burst = self.timings.inbound_per_second, self.timings.inbound_burst
+        self._intake = RateLimiter(rate, burst, self.monotonic)
 
     async def run(self, stop: asyncio.Event) -> None:
         """Conecta e reconecta até `stop`, sem limite de tentativas."""
@@ -473,6 +482,10 @@ class PrelogonService:
 
     async def _read(self, api: ApiLink) -> None:
         async for raw in api.transport.incoming():
+            if not self._intake.take():
+                # Lida e descartada, nunca deixada na fila: o fechamento que revoga vem atrás dela.
+                self._tell("mensagens da API acima do limite, descartadas")
+                continue
             checked = api.gate.check_inbound(raw)
             if isinstance(checked, Rejected):
                 _log.warning("mensagem recusada: %s %s", checked.reason, checked.detail)

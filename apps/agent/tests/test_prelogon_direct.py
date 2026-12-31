@@ -9,6 +9,7 @@ import struct
 import threading
 import time
 from collections.abc import AsyncIterator, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -74,6 +75,32 @@ class Link:
         return WIDTH, HEIGHT, self.noise or bytes([self.color]) * (WIDTH * HEIGHT * 3)
 
     def close(self) -> None: ...
+
+
+class SlowChannel:
+    """A channel whose other end never reads: everything sent stays pending."""
+
+    ordered, maxRetransmits, maxPacketLifeTime = True, None, None  # noqa: N815 - aiortc names
+    readyState = "open"  # noqa: N815 - aiortc name
+
+    def __init__(self, label: str, pending: int = 0) -> None:
+        self.label = label
+        self.bufferedAmount = pending  # noqa: N803, N815, RUF100 - aiortc name
+        self.handlers: dict[str, Any] = {}
+
+    def on(self, event: str, handler: Any) -> None:
+        self.handlers[event] = handler
+
+    def send(self, data: str | bytes) -> None:
+        self.bufferedAmount += len(data)
+
+
+class CountingGate(EnvelopeGate):
+    checked = 0
+
+    def check_inbound(self, raw: str | bytes) -> Any:
+        self.checked += 1
+        return super().check_inbound(raw)
 
 
 class Phone:
@@ -204,6 +231,46 @@ async def test_an_unchanged_screen_is_not_told_after_a_revocation(bench: Bench) 
         await asyncio.wait_for(bench.session.ended.wait(), 3)
     await asyncio.sleep(0.2)
     assert bench.phone.seen.empty()
+
+
+async def _slow_peer(gate: EnvelopeGate, pending: int = 0) -> tuple[PhoneSession, SlowChannel, Any]:
+    """An approved session whose input channel never drains, and what takes its messages."""
+    session = PhoneSession("id", TOKEN, 60, 300, lambda: 0.0)
+    session.attach(Link())
+    slow = SlowChannel("input", pending)
+    PrelogonPeer(session, gate, AGENT)._adopt(slow)
+    hear = slow.handlers["message"]
+    hear(json.dumps({"k": "auth", "tok": TOKEN}))
+    return session, slow, hear
+
+
+async def test_a_flood_is_dropped_before_it_is_read_or_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate, read = CountingGate(AGENT), 0
+
+    def loads(text: str) -> Any:
+        nonlocal read
+        read += 1
+        return json.loads(text)
+
+    session, _, hear = await _slow_peer(gate)
+    assert await session.present(PROOF)
+    monkeypatch.setattr(prelogon_direct, "json", SimpleNamespace(loads=loads, dumps=json.dumps))
+    for _ in range(1000):
+        hear(json.dumps({"k": "cmd", "i": "c1", "t": "pc.text.v2", "b": {"text": "x"}}))
+    assert read <= 150
+    assert gate.checked <= 50
+    assert session.end_reason == "peer"
+
+
+async def test_answers_to_a_phone_that_does_not_read_them_are_bounded() -> None:
+    limit = 128 * 1024
+    session, slow, hear = await _slow_peer(EnvelopeGate(AGENT), limit - 1000)
+    for _ in range(100):  # no proof yet: each one is only refused
+        hear(json.dumps({"k": "cmd", "i": "c1", "t": "pc.text.v2", "b": {"text": "x"}}))
+    assert limit - 1000 < slow.bufferedAmount <= limit
+    assert session.end_reason == "peer"
 
 
 class ScreenChannel:

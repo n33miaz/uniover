@@ -509,6 +509,22 @@ async def test_the_network_side_confirms_with_the_helper_before_each_output() ->
     assert session.end_reason == "helper"
 
 
+async def test_a_flood_from_the_api_is_dropped_before_it_is_validated(
+    lab: Lab, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    await lab.api.expect("state", state="ready")
+    for _ in range(500):
+        lab.api.inbox.put_nowait("not an envelope")
+    await asyncio.sleep(0.3)
+    assert lab.api.inbox.empty()  # still read: a close with a revocation is not held behind them
+    texts = [record.getMessage() for record in caplog.records]
+    assert 0 < sum("mensagem recusada" in text for text in texts) <= 30
+    assert sum("acima do limite" in text for text in texts) == 1
+    _, session = lab.offer()  # the allowance came back
+    await lab.api.expect("challenge", sessionId=session)
+
+
 async def test_after_a_sign_in_every_request_of_the_link_tells_the_same_reason() -> None:
     windows = Windows()
     link = channel.PipeLink(windows.open)
