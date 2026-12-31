@@ -74,6 +74,26 @@ test('distinguishes clearing the field from finishing by their visible content',
   await expect(bar).toHaveCount(0);
 });
 
+test('keeps the reason on one line with a wider font at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 664 });
+  const { tv, bar, field } = await openKeyboard(page);
+  // A fallback font cannot be chosen here: the extra spacing stands for its wider letters.
+  // Set through the CSSOM: the content security policy refuses an added style sheet.
+  await bar.getByRole('status').evaluate((el) => (el.style.letterSpacing = '0.125em'));
+  tv.commandFailure = closedField;
+  await field.fill('Mapa lunar');
+  await expect(bar.locator('.field')).toHaveAttribute('data-state', 'trouble');
+  const status = bar.getByRole('status');
+  const lines = await status.evaluate((el) =>
+    el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+  );
+  expect(lines).toBeCloseTo(1, 1);
+  const reason = (await status.boundingBox())!;
+  const input = (await field.boundingBox())!;
+  const done = (await bar.getByRole('button', { name: /Pronto/i }).boundingBox())!;
+  expect(reason.y).toBeGreaterThanOrEqual(Math.max(input.y + input.height, done.y + done.height));
+});
+
 for (const [width, height] of [[320, 664], [390, 844], [1280, 800], [844, 390]]) {
   test(`keeps touch targets clear of the remote at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

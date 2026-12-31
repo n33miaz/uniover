@@ -36,12 +36,6 @@
         <span><app-tv-icon name="close" /></span>
       </button>
     }
-    <p class="reason" [class.ui-visually-hidden]="state() !== 'trouble'" role="status">
-      @if (state() === 'trouble') {
-        <app-tv-icon class="mark" name="info" />
-      }
-      {{ spoken() }}
-    </p>
   </form>
   <button
     type="button"
@@ -53,4 +47,10 @@
   >
     Pronto
   </button>
+  <p class="reason" [class.ui-visually-hidden]="state() !== 'trouble'" role="status">
+    @if (state() === 'trouble') {
+      <app-tv-icon class="mark" name="info" />
+    }
+    {{ spoken() }}
+  </p>
 </div>
