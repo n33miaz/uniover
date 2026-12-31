@@ -140,6 +140,26 @@ describe('PowerWindow', () => {
     expect(closed).not.toHaveBeenCalled();
     expect(dialog.hasAttribute('open')).toBe(true);
   });
+
+  it('recusa o cancelar nativo enquanto busy e sai uma vez só quando o busy acaba', () => {
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    const refused = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(refused);
+    fixture.detectChanges();
+    expect(refused.defaultPrevented).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+    expect(dialog.hasAttribute('open')).toBe(true);
+
+    fixture.componentRef.setInput('busy', false);
+    fixture.detectChanges();
+    const accepted = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(accepted);
+    fixture.detectChanges();
+    expect(accepted.defaultPrevented).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(dialog.hasAttribute('open')).toBe(false);
+  });
 });
 
 describe('PowerRow', () => {
