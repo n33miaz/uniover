@@ -131,7 +131,9 @@ internal sealed class PrelogonConnections(TimeProvider time)
             }
 
             live.State = state;
-            if (state == PrelogonStates.Closed)
+
+            // Ready after its answer means that the phone left. Before it, it is only the periodic report crossing with the offer.
+            if (state == PrelogonStates.Closed || (state == PrelogonStates.Ready && live.Setup is { Offered.Task.IsCompleted: true }))
             {
                 End(live);
             }
@@ -139,8 +141,8 @@ internal sealed class PrelogonConnections(TimeProvider time)
     }
 
     /// <summary>
-    /// Starts a connection, already claimed. A connection nobody is using gives its place: the person opened the page again. Null
-    /// with the reason: <c>gone</c> without a channel, <c>busy</c> or <c>not_ready</c>.
+    /// Starts a connection, already claimed. One that is being set up keeps its place until it ends or expires. Null with the reason:
+    /// <c>gone</c> without a channel, <c>busy</c> or <c>not_ready</c>.
     /// </summary>
     public (PrelogonSetup? Setup, string? Reason) Begin(string slug, Guid userId, Guid signInId)
     {
@@ -151,7 +153,8 @@ internal sealed class PrelogonConnections(TimeProvider time)
                 return (null, PrelogonOutcome.Gone);
             }
 
-            if (live.State == PrelogonStates.Connected || live.Setup is { Claimed: true })
+            var now = time.GetUtcNow();
+            if (live.State == PrelogonStates.Connected || (live.Setup is { } current && (current.Claimed || current.ExpiresAt > now)))
             {
                 return (null, PrelogonOutcome.Busy);
             }
@@ -161,7 +164,7 @@ internal sealed class PrelogonConnections(TimeProvider time)
                 return (null, PrelogonOutcome.NotReady);
             }
 
-            live.Setup = new PrelogonSetup(IdGenerator.NewId(), userId, signInId, live.Session, time.GetUtcNow() + SetupLifetime);
+            live.Setup = new PrelogonSetup(IdGenerator.NewId(), userId, signInId, live.Session, now + SetupLifetime);
             return (live.Setup, null);
         }
     }
