@@ -9,7 +9,7 @@ failures=0
 total=0
 
 # The fake gh: the branch tip is FAKE_TIP (empty = API error) and FAKE_TIP_RUNS the ids of its Deploy runs, separated by
-# commas (unset = API error). No call reaches the GitHub API.
+# commas (unset = API error). The last publication ended just now. No call reaches the GitHub API.
 gh() {
   case "$2" in
     repos/owner/repo/git/ref/heads/develop)
@@ -19,6 +19,12 @@ gh() {
     repos/owner/repo/actions/workflows/deploy.yml/runs\?head_sha="${FAKE_TIP:-}"\&event=push\&branch=develop*)
       [ -n "${FAKE_TIP_RUNS+x}" ] || return 1
       jq -n --argjson ids "[$FAKE_TIP_RUNS]" '{workflow_runs: [$ids[] | {id: .}]}'
+      ;;
+    repos/owner/repo/actions/workflows/deploy.yml/runs\?branch=develop*)
+      jq -n '{workflow_runs: [{id: 40, status: "completed", updated_at: (now | floor | todateiso8601)}]}'
+      ;;
+    repos/owner/repo/actions/runs/40/jobs*)
+      jq -n '{jobs: [{name: "deploy", conclusion: "success", completed_at: (now | floor | todateiso8601)}]}'
       ;;
     *) return 1 ;;
   esac

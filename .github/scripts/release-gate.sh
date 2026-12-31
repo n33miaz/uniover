@@ -12,7 +12,9 @@
 #   SKIP_SUPERSEDED  on (default) or off: whether a continuous push that is no longer the tip of the branch stops here.
 #   DEPLOY_GROUP_MINUTES  0 (default) to 60: how long after the last successful publication a continuous push waits, so
 #                 the pushes of that time publish once (see "Grouping"). 0 or empty never waits.
-#   GH_TOKEN, GH_REPO, HEAD_SHA, GH_BRANCH, CURRENT_RUN_ID, DEPLOY_WORKFLOW  used only by these two checks (defaults: the
+#   DEPLOY_MAX_STALE_MINUTES  0 to 1440, 20 by default (also when empty): how old the last successful publication may get
+#                 before a push that is no longer the tip publishes anyway (see "Staleness"). 0 never does.
+#   GH_TOKEN, GH_REPO, HEAD_SHA, GH_BRANCH, CURRENT_RUN_ID, DEPLOY_WORKFLOW  used only by these three checks (defaults: the
 #                 GITHUB_* variables of the run and deploy.yml; the token needs contents: read and actions: read).
 #
 # Saída: imprime `publish=true|false` e `release_commit=true|false` e, se GITHUB_OUTPUT existir, grava as
@@ -38,6 +40,11 @@
 #     does not leave its commit to a manual run, which publishes nothing when VERSION already has a tag on another commit.
 # A release, a manual run and the alert drill never wait. SKIP_SUPERSEDED=off deploys each push, so it never waits either.
 # An unreadable answer or a value outside 0 to 60 warns and publishes.
+#
+# Staleness (DEPLOY_MAX_STALE_MINUTES=M): with merges arriving faster than the gate runs, no push is still the tip and
+# none would publish. So a superseded push, at the start or during the grouping wait, publishes when the last successful
+# `deploy` job of the branch ended M minutes ago or more. It still stops when a newer run has already published: an older
+# commit never replaces a newer one. An unreadable answer or a value outside 0 to 1440 warns and publishes.
 #
 # A checagem é só pelo assunto; a validação de VERSION, tags e metadados continua na etapa version do Deploy.
 set -euo pipefail
@@ -86,24 +93,46 @@ superseded_by() {
   echo "$tip"
 }
 
-# Prints when (epoch) the last successful `deploy` job of the branch ended, or 0 when none ended after $1. Fails on an
-# unreadable answer. A run is updated after its jobs end, so the newest updates come first and the older ones are skipped.
+# Prints `<ended> <newer>`: when (epoch) the last successful `deploy` job of the branch ended, or 0 when none ended after
+# $1, and 1 when a run newer than this one has published, or else 0. Fails on an unreadable answer. A run is updated after
+# its jobs end, so the newest updates come first and the older ones are skipped, unless their run is newer than this one.
 last_publication() {
-  local since="$1" last=0 runs id updated ended
+  local since="$1" last=0 newer=0 runs id updated ended
   runs=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=$branch&per_page=100" |
     jq -r --argjson since "$since" --argjson run "${run:-0}" '
       [.workflow_runs[] | select(.id != $run and .status != "pending" and .status != "queued")
-        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since)]
+        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since or .id > $run)]
       | sort_by(-.updated)[] | "\(.id) \(.updated)"' | tr -d '\r') || return 1
   while read -r id updated; do
-    [ -n "$id" ] && [ "$updated" -gt "$last" ] || break
+    [ -n "$id" ] || break
+    [ "$updated" -gt "$last" ] || { [ "$newer" -eq 0 ] && [ "$id" -gt "${run:-0}" ]; } || continue
     ended=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" |
       jq -r '[.jobs[] | select(.name == "deploy" and .conclusion == "success") | .completed_at | fromdateiso8601] | max // 0' |
       tr -d '\r') || return 1
     [[ "$ended" =~ ^[0-9]+$ ]] || return 1
     [ "$ended" -le "$last" ] || last="$ended"
+    [ "$ended" -eq 0 ] || [ "$id" -le "${run:-0}" ] || newer=1
   done <<< "$runs"
-  echo "$last"
+  echo "$last $newer"
+}
+
+# Succeeds when this push, no longer the tip, publishes anyway (see "Staleness").
+publishes_stale() {
+  local value="${DEPLOY_MAX_STALE_MINUTES:-20}" window=0 now last newer
+  if [[ "$value" =~ ^0*([0-9]{1,4})$ ]] && [ "$((10#${BASH_REMATCH[1]}))" -le 1440 ]; then
+    window=$((10#${BASH_REMATCH[1]} * 60))
+    [ "$window" -gt 0 ] || return 1
+  else
+    echo "::warning::DEPLOY_MAX_STALE_MINUTES must be a whole number from 0 to 1440, got '${value}': this push publishes unless a newer one already has."
+  fi
+  now=$(date +%s)
+  if ! last=$(last_publication "$((now - window))"); then
+    echo "::warning::the last publication could not be read: this push publishes now."
+    return 0
+  fi
+  read -r last newer <<< "$last"
+  [ "$newer" -eq 0 ] && [ "$last" -le "$((now - window))" ] || return 1
+  echo "::notice::no longer the tip, but the last publication is older than DEPLOY_MAX_STALE_MINUTES allows: this push publishes."
 }
 
 # Prints `manual run` or `release` when one is pending in the production queue, which this run holds while it waits, or
@@ -131,6 +160,7 @@ wait_for_group() {
     echo "::warning::the last publication could not be read: this push publishes now."
     return 0
   fi
+  last="${last% *}"
   # A publication dated ahead of this clock counts as one that ended now.
   [ "$last" -le "$now" ] || last="$now"
   deadline=$((last + window))
@@ -139,7 +169,10 @@ wait_for_group() {
   while :; do
     status=0
     superseded=$(superseded_by) || status=$?
-    [ "$status" -ne 0 ] || return 0
+    if [ "$status" -eq 0 ]; then
+      ! publishes_stale || superseded=""
+      return 0
+    fi
     superseded=""
     if [ "$status" -ne 1 ]; then
       echo "::warning::the tip of the branch could not be read: this push publishes now."
@@ -197,7 +230,7 @@ if [ "$event" = push ] && [ "$publish" = true ] && [ "$release_commit" = false ]
   case "${SKIP_SUPERSEDED:-on}" in
     on)
       if superseded=$(superseded_by); then
-        publish=false
+        if publishes_stale; then superseded=""; else publish=false; fi
       else
         superseded=""
         wait_for_group
