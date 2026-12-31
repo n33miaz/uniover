@@ -191,6 +191,15 @@ async def test_a_request_without_its_fields_is_rejected(body: dict[str, object])
     assert result.status is ResultStatus.REJECTED
 
 
+async def test_a_request_for_zero_lines_is_rejected_without_reading_the_log() -> None:
+    transport = FakeTransport()
+    source = ListSource(["x"])
+    result = await agent_logs_handler(source, transport, factory())(logs_command(lines=0))
+    assert result.status is ResultStatus.REJECTED
+    assert source.asked == []
+    assert transport.sent == []
+
+
 async def test_a_missing_log_file_answers_with_a_stable_code() -> None:
     transport = FakeTransport()
     handle = agent_logs_handler(BrokenSource(LogUnavailable("sem arquivo")), transport, factory())
