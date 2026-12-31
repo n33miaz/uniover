@@ -108,3 +108,37 @@ def test_without_the_script_the_check_fails(tmp_path: Path) -> None:
     (program.parent / "tray-open.vbs").unlink()
 
     assert _run(program, tmp_path / "local", base, "--check-tray") == 1
+
+
+def _anchor(tmp_path: Path, code: int) -> Path:
+    """The fixed folder: a copy of the program beside a launcher that ends with `code`."""
+    anchor = tmp_path / "Jos\u00e9 Uni" / "UniOver"
+    anchor.mkdir(parents=True)
+    (anchor / "uniover.exe").write_bytes(PROGRAM.read_bytes())
+    (anchor / "launcher.ps1").write_text(
+        f"[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'opened.txt'), 'x')\nexit {code}\n",
+        encoding="ascii",
+    )
+    return anchor
+
+
+@windows_only
+def test_the_run_argument_stays_up_with_the_launcher_beside_it(tmp_path: Path) -> None:
+    anchor = _anchor(tmp_path, 7)
+
+    assert _run(anchor / "uniover.exe", tmp_path, tmp_path, "--run") == 7
+
+    assert (anchor / "opened.txt").read_text(encoding="ascii") == "x"
+
+
+@windows_only
+def test_the_task_check_opens_nothing_and_needs_the_launcher(tmp_path: Path) -> None:
+    anchor = _anchor(tmp_path, 0)
+    program, report = anchor / "uniover.exe", str(tmp_path / "report.txt")
+
+    assert _run(program, tmp_path, tmp_path, "--check", report) == 0
+    assert not (anchor / "opened.txt").exists()
+
+    (anchor / "launcher.ps1").unlink()
+    assert _run(program, tmp_path, tmp_path, "--check", report) == 1
+    assert _run(program, tmp_path, tmp_path, "--run") == 2

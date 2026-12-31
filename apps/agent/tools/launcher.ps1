@@ -296,12 +296,14 @@ function Remove-FolderShortcuts([string]$Root) {
 
 function Test-PossibleLeftover {
     # Ler a linha de comando de todos os processos custa meio segundo na entrada do Windows: so quando ha nesta sessao outro
-    # programa com um nome que um dos nossos pode ter (Test-OwnProcess). Na duvida, le.
+    # programa com um nome que um dos nossos pode ter (Test-OwnProcess). Na duvida, le. O programa da pasta fixa nao conta: a
+    # tarefa o abre, e ele fica de pe com este lancador.
     try {
         $session = (Get-Process -Id $PID -ErrorAction Stop).SessionId
         return (@(Get-Process -ErrorAction Stop | Where-Object {
             ($_.Id -ne $PID) -and ($_.SessionId -eq $session) -and
-                ($_.ProcessName -match '^(python.*|uniover.*|uvx?|powershell|pwsh|wscript|cscript|adb)$')
+                ($_.ProcessName -match '^(python.*|uniover.*|uvx?|powershell|pwsh|wscript|cscript|adb)$') -and
+                -not ($_.ProcessName -ieq 'uniover' -and $_.Path -ieq (Join-Path $anchor 'uniover.exe'))
         }).Count -gt 0)
     } catch { return $true }
 }

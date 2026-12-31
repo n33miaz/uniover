@@ -1,6 +1,7 @@
 """Layout persistente do agente instalado e migração sem perder o pareamento."""
 
 import contextlib
+import hashlib
 import os
 import shutil
 import subprocess
@@ -35,7 +36,9 @@ RETRY_AFTER_SECONDS = 24 * 3600
 LEGACY_TASK_NAME = "UniOver agente"
 
 # Versão da tarefa registrada; mudar (o número ou a prioridade) refaz as tarefas já instaladas.
-LAUNCHER_TASK_VERSION = f"wscript-5-desc-priority-{TASK_PRIORITY}"
+LAUNCHER_TASK_VERSION = f"program-1-priority-{TASK_PRIORITY}"
+# A tarefa ficou no Script Host porque o programa não rodou; a data diz quando tentar de novo.
+FALLBACK_FILE = "launcher-task.fallback"
 
 # Mesmo texto de `tools/launcher.vbs` (um teste confere): o WScript não tem console e `Run(..., 0)`
 # cria o PowerShell já oculto, então nada pisca no logon. Escrito daqui para não depender de a
@@ -234,11 +237,41 @@ def _wscript() -> str:
 
 
 def program_path(anchor: Path) -> Path:
-    """O programa instalado que o instalador baixado deixa ao lado do lançador; o `.cmd` não o cria.
+    """O programa que a tarefa abre, ao lado do lançador: o do instalador baixado ou o do pacote.
 
     Se ele existe e roda, a tarefa abre o programa; senão vale o Script Host.
     """
     return anchor / "uniover.exe"
+
+
+def _place_program(anchor: Path, root: Path) -> None:
+    """Sem o programa do instalador baixado, deixa no lugar o que veio na versão, se está íntegro.
+
+    O Windows mostra o nome do programa que a tarefa abre: com o Script Host, não seria o nosso.
+    """
+    program = program_path(anchor)
+    packaged = current_pointer.current_app(root) / "tools" / program.name
+    try:
+        if program.exists():
+            return
+        expected = packaged.with_name(f"{packaged.name}.sha256").read_text(encoding="ascii")
+        intact = hashlib.sha256(packaged.read_bytes()).hexdigest() == expected.strip().lower()
+    except OSError, ValueError:
+        return
+    if intact:
+        _copy_launcher(packaged, program, root)
+
+
+def _task_is_current(anchor: Path, root: Path) -> bool:
+    """A tarefa já está em dia, a menos que use o Script Host e o programa tenha voltado a rodar."""
+    fallback = root / "runtime" / FALLBACK_FILE
+    if not fallback.exists() or _recently_failed(fallback):
+        return True
+    _place_program(anchor, root)
+    if _program_works(anchor, root):
+        return False
+    fallback.touch()
+    return True
 
 
 def _program_works(anchor: Path, root: Path) -> bool:
@@ -493,6 +526,7 @@ def _register_launcher_task(
     root = root if root is not None else anchor
     # With the program the task never opens the .vbs; it is still written, for a later fallback.
     launcher_ready = _write_launcher_vbs(anchor, root)
+    _place_program(anchor, root)
     program = _program_works(anchor, root)
     if not program and not (launcher_ready and os.path.exists(_wscript())):
         return False
@@ -520,7 +554,15 @@ def _register_launcher_task(
         return False
     if result.returncode != 0:
         _note(root, f"tarefa mantida: a troca não passou na conferência ({result.returncode})")
-    return result.returncode == 0
+        return False
+    fallback = root / "runtime" / FALLBACK_FILE
+    with contextlib.suppress(OSError):
+        if program:
+            fallback.unlink(missing_ok=True)
+        else:
+            fallback.parent.mkdir(parents=True, exist_ok=True)
+            fallback.touch()
+    return True
 
 
 def _ensure_hidden_launcher_task(root: Path, anchor: Path | None = None) -> None:
@@ -529,7 +571,9 @@ def _ensure_hidden_launcher_task(root: Path, anchor: Path | None = None) -> None
     failed = root / "runtime" / "launcher-task.failed"
     try:
         old_marker = marker.read_text(encoding="utf-8").strip()
-        if old_marker == f"{LAUNCHER_TASK_VERSION}|{TASK_NAME}":
+        if old_marker == f"{LAUNCHER_TASK_VERSION}|{TASK_NAME}" and _task_is_current(
+            anchor if anchor is not None else root, root
+        ):
             return
     except OSError:
         old_marker = ""

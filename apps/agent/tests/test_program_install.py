@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -406,6 +407,109 @@ def test_a_missing_task_needs_the_script_host_only_without_the_program(
         assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
 
 
+def packaged_program(app: Path, *, damaged: bool = False) -> bytes:
+    """The program that every version carries, in the `tools` folder of `app`."""
+    tools = app / "tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    data = INSTALLER.with_name("uniover.exe").read_bytes()
+    (tools / "uniover.exe").write_bytes(data + (b"x" if damaged else b""))
+    digest = INSTALLER.with_name("uniover.exe.sha256").read_bytes()
+    (tools / "uniover.exe.sha256").write_bytes(digest)
+    return data
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_an_updated_old_install_stops_opening_the_script_host(
+    tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks, damaged: bool
+) -> None:
+    # The task of an install made without the downloaded installer: the Script Host.
+    name = scheduler_tasks.name()
+    assert register_from_script(tmp_path, name, anchor).execute.lower().endswith("wscript.exe")
+    data = packaged_program(anchor / "app", damaged=damaged)
+
+    assert installation._register_launcher_task(anchor, name=name)
+
+    state = query_task(name, anchor)
+    assert state is not None
+    if damaged:
+        assert state.execute.lower().endswith("wscript.exe")
+        assert not (anchor / "uniover.exe").exists()
+        assert (anchor / "runtime" / "launcher-task.fallback").is_file()
+    else:
+        assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
+        assert (anchor / "uniover.exe").read_bytes() == data
+        assert not (anchor / "runtime" / "launcher-task.fallback").exists()
+    assert not (anchor / "uniover.exe.new").exists()
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_a_new_install_from_the_script_opens_the_packaged_program(
+    tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks, damaged: bool
+) -> None:
+    app = tmp_path / "source"
+    packaged_program(app, damaged=damaged)
+    for script in ("run-agent.ps1", "launcher.ps1", "launcher.vbs"):
+        (app / "tools" / script).write_bytes(INSTALLER.with_name(script).read_bytes())
+    name = scheduler_tasks.name()
+    body = (
+        f"$taskName = '{name}'; $previousTaskName = $taskName; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
+        "$program = Join-Path $anchor 'uniover.exe'; $fallback = Join-Path $anchor 'fallback.ps1'\n"
+        "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
+        "$source = $env:UNIOVER_TEST_SOURCE\nWrite-AgentLauncher\nRegister-AgentTask"
+    )
+    names = ("Write-AgentLauncher", "Install-AgentProgram", "Register-AgentTask")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
+        patch.setenv("UNIOVER_TEST_SOURCE", str(app))
+        done = run(tmp_path, body, b"", *names, "Test-AgentProgram")
+    assert done.returncode == 0, done.stderr
+    state = query_task(name, anchor)
+    assert state is not None
+    if damaged:
+        assert state.execute.lower().endswith("wscript.exe")
+    else:
+        assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
+
+
+def test_the_program_of_the_downloaded_installer_is_kept(tmp_path: Path, anchor: Path) -> None:
+    packaged_program(anchor / "app")
+    (anchor / "uniover.exe").write_bytes(b"installer")
+    installation._place_program(anchor, anchor)
+    assert (anchor / "uniover.exe").read_bytes() == b"installer"
+
+
+def test_the_script_host_is_left_once_the_program_runs_again(
+    anchor: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = anchor / "runtime"
+    runtime.mkdir()
+    marker = f"{installation.LAUNCHER_TASK_VERSION}|{installation.TASK_NAME}"
+    (runtime / "launcher-task").write_text(marker, encoding="utf-8")
+    fallback = runtime / "launcher-task.fallback"
+    fallback.write_text("", encoding="ascii")
+    works, calls = [False], []
+    monkeypatch.setattr(installation, "_program_works", lambda _anchor, _root: works[0])
+
+    def register(folder: Path, **_names: str) -> bool:
+        calls.append(folder)
+        return True
+
+    monkeypatch.setattr(installation, "_register_launcher_task", register)
+
+    def start(*, day_later: bool) -> int:
+        if day_later:
+            old = time.time() - installation.RETRY_AFTER_SECONDS - 10
+            os.utime(fallback, (old, old))
+        installation._ensure_hidden_launcher_task(anchor)
+        return len(calls)
+
+    assert start(day_later=False) == 0
+    assert start(day_later=True) == 0, "still blocked: the task that works stays"
+    works[0] = True
+    assert start(day_later=False) == 0, "the failed try waits for another day"
+    assert start(day_later=True) == 1
+
+
 def test_a_file_that_is_not_a_program_is_not_trusted(tmp_path: Path, anchor: Path) -> None:
     assert not installation._program_works(anchor, tmp_path)
     (anchor / "uniover.exe").write_bytes(b"not a program")
@@ -652,6 +756,26 @@ def test_the_launcher_reads_every_command_line_only_when_one_can_be_ours(
         "    $own = [pscustomobject]@{ Id = $PID; SessionId = 1; ProcessName = 'powershell' }\n"
         "    if ($Id) { return $own }\n"
         f"    $own; [pscustomobject]@{{ Id = 900001; SessionId = {session}; ProcessName = '{running}' }} }}\n"
+    )
+    assert stopped(tmp_path, LAUNCHER, body + stop_call(LAUNCHER, r"C:\a\UniOver")) == (
+        {"900001"} if swept else set()
+    )
+
+
+@pytest.mark.parametrize(
+    ("folder", "swept"), [(r"C:\a\UniOver", False), (r"C:\a\UniOver\app\tools", True)]
+)
+def test_the_program_that_opened_the_launcher_does_not_cost_a_sweep(
+    tmp_path: Path, folder: str, swept: bool
+) -> None:
+    body = process(r"C:\Python\python.exe", r'"C:\a\UniOver\runtime\venv\Scripts\python.exe" -m x')
+    body += (
+        "$anchor = 'C:\\a\\UniOver'\n"
+        "function Get-Process { param($Id)\n"
+        "    $own = [pscustomobject]@{ Id = $PID; SessionId = 1; ProcessName = 'powershell' }\n"
+        "    if ($Id) { return $own }\n"
+        "    $own; [pscustomobject]@{ Id = 900001; SessionId = 1; ProcessName = 'uniover';"
+        f" Path = '{folder}\\uniover.exe' }} }}\n"
     )
     assert stopped(tmp_path, LAUNCHER, body + stop_call(LAUNCHER, r"C:\a\UniOver")) == (
         {"900001"} if swept else set()

@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 import shutil
+import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -190,6 +192,31 @@ def test_sync_comes_first_when_the_environment_is_not_ready(tmp_path: Path, brok
     order = _order(pc, tmp_path)
     with pc.running(**({} if broken == "restart" else {"UNIOVER_START_TRIGGER": "click"})):
         assert _steps(order, 1) == ["sync"]
+
+
+@windows_only
+def test_the_agent_program_is_named_after_a_full_sync_and_before_it_opens(tmp_path: Path) -> None:
+    pc = Pc(tmp_path)
+    _ready(pc)
+    (pc.runtime / "env-ready.txt").unlink()
+    order = _order(pc, tmp_path)
+    source = tmp_path / "python.cs"
+    source.write_text(
+        "class P { static void Main(string[] a) { System.IO.File.AppendAllText("
+        f'@"{order}", (string.Join(" ", a).Contains("uniover_agent.adapters.program_name")'
+        ' ? "name" : "other") + "\\r\\n"); } }',
+        encoding="utf-8",
+    )
+    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    python = pc.runtime / "venv" / "Scripts" / "python.exe"
+    subprocess.run(  # noqa: S603 - compiler that ships with Windows, on the test's own source
+        [str(compiler), "/nologo", "/target:winexe", f"/out:{python}", str(source)],
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    with pc.running(UNIOVER_START_TRIGGER="click"):
+        assert _steps(order, 2) == ["sync", "name"]
 
 
 @windows_only

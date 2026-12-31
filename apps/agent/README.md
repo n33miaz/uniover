@@ -847,8 +847,9 @@ Na conta, sem pedir: o início com o Windows, o atalho no menu Iniciar e os avis
    caracteres que a TV mostra é digitado **no app do celular** (aviso "TV não pareada" na tela da TV), nunca numa janela
    no PC (`tv-pair --code-on-phone` devolve o código 8 e o instalador mostra o que falta);
 8. cria a tarefa **UniOver** (ao entrar no Windows, sem janela, sem perguntar) que roda o
-   lançador estável `%LOCALAPPDATA%\UniOver\launcher.ps1`. O instalador também deixa um atalho **UniOver** no
-   Menu Iniciar. Os rótulos da tarefa e de **Aplicativos de inicialização** ficam em
+   lançador estável `%LOCALAPPDATA%\UniOver\launcher.ps1`, aberto pelo `uniover.exe` ao lado dele (o do instalador
+   baixado ou o que vem em cada versão). Se esse programa não rodar no PC, a tarefa usa o Script Host e o agente tenta
+   de novo no dia seguinte. O instalador também deixa um atalho **UniOver** no Menu Iniciar. Os rótulos da tarefa e de **Aplicativos de inicialização** ficam em
    `tools/windows-startup.json`; a atualização do agente os aplica na conta do usuário, sem novo UAC.
 
 O lançador chama o `app\tools\run-agent.ps1` que veio com a versão atual e mantém uma cópia conhecida para
@@ -1016,8 +1017,8 @@ elevado. Parâmetros: `-Action` (`install` ou `uninstall`, obrigatório), `-Sour
 `-Uv`, `-PythonVersion` (`3.14`), `-ServiceWaitSeconds` (`30`) e `-AllowInsecure` (só para API local de desenvolvimento).
 
 Os demais arquivos de `tools/`: `launcher.ps1` e `launcher.vbs` (lançador estável da tarefa), `run-agent.ps1`
-(supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `uniover.exe` (o que os atalhos abrem, para o
-Windows mostrar o nome `uniover`; refeito por `apps/windows-installer/build-tray.ps1`), `conectar-uniover.cmd` (instalação em um clique),
+(supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `uniover.exe` (o que os atalhos e a tarefa
+abrem, para o Windows mostrar o nome `uniover`; refeito por `apps/windows-installer/build-tray.ps1`), `conectar-uniover.cmd` (instalação em um clique),
 `windows-startup.json` (nomes da tarefa e da entrada de inicialização), `windows-permissions.json` (permissões que o
 instalador pede ao Windows), `update-channel.json` (`production_ref`),
 `build_tray_icons.mjs`, `check_memory_protection.py`, `measure_tv_session.py`, `sign_agent_manifest.py` e os do ensaio
