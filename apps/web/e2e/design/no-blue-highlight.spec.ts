@@ -542,6 +542,8 @@ test.describe('no default blue highlight', () => {
   });
 
   test('home: the Customize sheet controls show no UA blue', async ({ page }) => {
+    // Every control is reached by keyboard and then pressed: WebKit can take most of the default limit for that.
+    test.slow();
     await openRoute('/')(page);
     await page.getByRole('button', { name: 'Editar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
