@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from websockets.asyncio.server import ServerConnection
 
+from uniover_agent import main as main_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.adapters.local_config import save_agent_config
 from uniover_agent.composition import pairing as pairing_module
@@ -17,6 +18,7 @@ from uniover_agent.composition.connection import run
 from uniover_agent.composition.pairing import pairing_info
 from uniover_agent.composition.system import (
     EXIT_CREDENTIAL_REJECTED,
+    EXIT_FAILURE,
     EXIT_NOT_PAIRED,
     configure_logging,
     silence_noisy_loggers,
@@ -222,6 +224,41 @@ def test_default_command_is_run(capsys: pytest.CaptureFixture[str]) -> None:
 def test_missing_api_url_is_a_clear_error(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["pair"], secrets=FakeSecretStore()) == 1
     assert "UNIOVER_API_URL" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b'api_url = "conteudo-do-arquivo\n', b'api_url = "conteudo-do-arquivo\xff"\n'],
+    ids=["syntax", "encoding"],
+)
+def test_run_refuses_an_unreadable_config_without_quoting_it_and_recovers_once_fixed(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_env: Path,
+    capsys: pytest.CaptureFixture[str],
+    content: bytes,
+) -> None:
+    failures: list[tuple[str, str]] = []
+    monkeypatch.setattr(main_module, "session_started", lambda: False)
+    monkeypatch.setattr(
+        main_module,
+        "record_startup_failure",
+        lambda reason, detail, **_: failures.append((reason, detail)),
+    )
+    isolated_env.write_bytes(content)
+
+    assert main(["run"], secrets=FakeSecretStore()) == EXIT_FAILURE
+
+    refused = capsys.readouterr()
+    assert "agent.toml ilegível" in refused.err
+    assert "conteudo-do-arquivo" not in refused.out + refused.err
+    assert [reason for reason, _ in failures] == ["configuracao"]
+    assert "conteudo-do-arquivo" not in failures[0][1]
+    assert isolated_env.read_bytes() == content
+
+    isolated_env.write_text('log_level = "INFO"\n', encoding="utf-8")
+
+    assert main(["run"], secrets=FakeSecretStore()) == EXIT_NOT_PAIRED
+    assert "agent.toml ilegível" not in capsys.readouterr().err
 
 
 def test_pairing_info_fits_what_the_api_accepts() -> None:
