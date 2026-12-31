@@ -50,11 +50,16 @@ $DataRoot = Join-Path $DataParent $PrelogonFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 $SettingsName = 'prelogon.json'
 $SettingsNew = 'prelogon.json.new'
+$SettingsAside = $SettingsName + $PreviousSuffix
+# O *.previous que outra execucao deixou, enquanto esta nao termina.
+$SettingsStale = 'prelogon.json.stale'
 $KnownDataFiles = @(
-    $SettingsName, $SettingsNew, ($SettingsName + $PreviousSuffix),
+    $SettingsName, $SettingsNew, $SettingsAside, $SettingsStale,
     'logs\prelogon.log', 'logs\prelogon.log.1', 'logs\prelogon.log.2'
 )
 $RuleName = 'UniOver-Prelogon-UDP-In'
+# A regra anterior, desativada e inteira, ate a troca terminar.
+$RuleAside = $RuleName + $PreviousSuffix
 # So o prelogon.json.new que esta execucao criou sai numa falha.
 $SettingsCreated = $false
 # O carregador da propria peca, com a conferencia de permissoes e o formato que ela exige. Sem aspas duplas ($UnlockCheck).
@@ -127,29 +132,47 @@ function Write-NewSettings([string]$Python) {
 }
 
 function Switch-Settings {
-    # O arquivo que valia vira *.previous; o novo, se ha um, entra no lugar. $before e o de Invoke-PrelogonChange: so o que
-    # foi guardado nesta execucao volta em Restore-Prelogon, nunca a sobra de outra.
+    # O arquivo que valia vira *.previous; o novo, se ha um, entra no lugar. $before e o de Invoke-PrelogonChange: so volta ou
+    # sai o que esta execucao marcou nele.
     $path = Join-Path $DataRoot $SettingsName
-    $new = Join-Path $DataRoot $SettingsNew
-    Clear-Leftover $path $false
-    if (Test-Path -LiteralPath $path) { Move-Entry $path ($path + $PreviousSuffix); $before.Moved = $true }
-    if (Test-Path -LiteralPath $new) { Move-Entry $new $path }
+    $aside = Join-Path $DataRoot $SettingsAside
+    $stale = Join-Path $DataRoot $SettingsStale
+    Remove-DataFile $stale
+    if (Test-Path -LiteralPath $aside) { Move-Entry $aside $stale; $before.Stale = $true }
+    if (Test-Path -LiteralPath $path) { Move-Entry $path $aside; $before.Moved = $true }
+    if ($SettingsCreated) { Move-Entry (Join-Path $DataRoot $SettingsNew) $path; $before.Placed = $true }
 }
 
-function Get-PrelogonRule {
+function Restore-Files {
+    $path = Join-Path $DataRoot $SettingsName
+    $aside = Join-Path $DataRoot $SettingsAside
+    if ($before.Placed) { Remove-DataFile $path }
+    if ($before.Moved) { Move-Entry $aside $path }
+    if ($before.Stale) { Move-Entry (Join-Path $DataRoot $SettingsStale) $aside }
+    if ($SettingsCreated) { Remove-DataFile (Join-Path $DataRoot $SettingsNew) }
+    if (-not $before.Data) { foreach ($folder in @($DataLogs, $DataRoot)) { Remove-EmptyFolder $folder } }
+}
+
+function Get-PrelogonRule([string]$Name) {
     # So "nao existe" vale como sem regra: uma falha ao ler o Firewall nunca passa por desligado.
-    try { return Get-NetFirewallRule -Name $RuleName -ErrorAction Stop } catch {
+    try { return Get-NetFirewallRule -Name $Name -ErrorAction Stop } catch {
         if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
     }
 }
 
-function Remove-PrelogonRule {
-    $rule = Get-PrelogonRule
+function Remove-PrelogonRule([string]$Name) {
+    $rule = Get-PrelogonRule $Name
     if ($rule) { $rule | Remove-NetFirewallRule -ErrorAction Stop }
 }
 
 function Set-PrelogonRule([string]$Program, [string[]]$Addresses, [bool]$Enabled) {
-    Remove-PrelogonRule
+    # A anterior muda de nome em vez de sair: se voltar, volta com tudo o que tinha.
+    if (Get-PrelogonRule $RuleName) {
+        Remove-PrelogonRule $RuleAside
+        Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop
+        Rename-NetFirewallRule -Name $RuleName -NewName $RuleAside -ErrorAction Stop
+        $before.RuleMoved = $true
+    }
     New-NetFirewallRule -Name $RuleName -DisplayName 'uniover tela de entrada pelo celular' -Direction Inbound -Protocol UDP -Program $Program -Service $ServiceName -Action Allow -Profile Private -RemoteAddress $Addresses -Enabled $(if ($Enabled) { 'True' } else { 'False' }) -ErrorAction Stop | Out-Null
 }
 
@@ -169,6 +192,7 @@ function Register-PrelogonService([string]$Python) {
     if ($null -eq $existing) {
         $arguments += @{ Name = $ServiceName; ServiceType = [byte]16; ErrorControl = [byte]1; DesktopInteract = $false }
         $result = Invoke-CimMethod -ClassName Win32_Service -MethodName Create -Arguments $arguments
+        $before.Created = $result.ReturnValue -eq 0
     } else {
         $result = Invoke-CimMethod -InputObject $existing -MethodName Change -Arguments $arguments
     }
@@ -183,37 +207,42 @@ function Register-PrelogonService([string]$Python) {
 
 function Get-PrelogonState {
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
-    $state = @{ Binary = $null; Start = ''; Running = $false; Rule = $null; Moved = $false; Settings = (Test-Path -LiteralPath (Join-Path $DataRoot $SettingsName)) }
+    $state = @{ Binary = $null; Start = ''; Running = $false; Created = $false; Rule = ''; RuleMoved = $false; Data = (Test-Path -LiteralPath $DataRoot); Placed = $false; Moved = $false; Stale = $false }
     if ($null -ne $service) {
         $state.Binary = [string]$service.PathName
         $state.Start = @{ Auto = 'auto'; Manual = 'demand'; Disabled = 'disabled' }[[string]$service.StartMode]
         $state.Running = $service.State -ne 'Stopped'
     }
-    $rule = Get-PrelogonRule
-    if ($rule) {
-        $program = [string]($rule | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program
-        $state.Rule = @{ Program = $program; Addresses = @(($rule | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress); Enabled = [string]$rule.Enabled -eq 'True' }
-    }
+    $rule = Get-PrelogonRule $RuleName
+    if ($rule) { $state.Rule = [string]$rule.Enabled }
     return $state
 }
 
 function Restore-Prelogon($Before) {
-    # Volta ao que havia. Se algum passo da volta falhar, o modo fica desligado, nunca pela metade.
-    try {
-        if ($null -eq $Before.Binary) { Uninstall-Prelogon; return }
-        Stop-PresenceService
-        $path = Join-Path $DataRoot $SettingsName
-        if ($Before.Moved -or -not $Before.Settings) { Remove-DataFile $path }
-        if ($Before.Moved) { Move-Entry ($path + $PreviousSuffix) $path }
-        Set-ServiceBinary $Before.Binary
-        if ($Before.Rule) { Set-PrelogonRule $Before.Rule.Program $Before.Rule.Addresses $Before.Rule.Enabled } else { Remove-PrelogonRule }
-        Set-ServiceStart $Before.Start
-        if ($Before.Running) { Start-PresenceService }
-        Write-Log 'estado anterior de volta'
-    } catch {
-        Write-Log ('o estado anterior nao voltou por inteiro: ' + $_.Exception.Message)
-        try { Disable-Prelogon } catch { Write-Log 'o modo pode ter ficado ligado; rode disable de novo' }
-    }
+    # Cada item volta ao que era, e a falha de um nao segura os outros. So com todos de volta o modo religa; senao fica
+    # desligado.
+    $failed = @()
+    $steps = @(
+        { Stop-PresenceService },
+        { Restore-Files },
+        {
+            if ($Before.Created) { Remove-PresenceServiceEntry }
+            elseif ($Before.Binary) { Set-ServiceBinary $Before.Binary }
+        },
+        {
+            if ($Before.RuleMoved -or -not $Before.Rule) { Remove-PrelogonRule $RuleName }
+            if ($Before.RuleMoved) { Rename-NetFirewallRule -Name $RuleAside -NewName $RuleName -ErrorAction Stop }
+        },
+        {
+            if ($failed) { return }
+            if ($Before.Binary) { Set-ServiceStart $Before.Start }
+            if ($Before.Running) { Start-PresenceService }
+            if ($Before.Rule -eq 'True') { Enable-NetFirewallRule -Name $RuleName -ErrorAction Stop }
+        })
+    foreach ($step in $steps) { try { & $step | Out-Null } catch { $failed += $_.Exception.Message } }
+    if (-not $failed) { Write-Log 'estado anterior de volta'; return }
+    Write-Log ('o estado anterior nao voltou por inteiro: ' + ($failed -join '; '))
+    try { Disable-Prelogon } catch { Write-Log 'o modo pode ter ficado ligado; rode disable de novo' }
 }
 
 function Invoke-PrelogonChange([scriptblock]$Change) {
@@ -224,7 +253,12 @@ function Invoke-PrelogonChange([scriptblock]$Change) {
         Restore-Prelogon $before | Out-Null
         throw $failure
     }
-    try { Remove-DataFile (Join-Path $DataRoot ($SettingsName + $PreviousSuffix)) } catch { Write-Log ('sobrou o arquivo anterior: ' + $_.Exception.Message) }
+    $left = @()
+    foreach ($old in @($SettingsAside, $SettingsStale | ForEach-Object { Join-Path $DataRoot $_ })) {
+        try { Invoke-FileStep $old { Remove-DataFile $old } } catch { $left += "$old ($($_.Exception.Message))" }
+    }
+    try { Remove-PrelogonRule $RuleAside } catch { $left += "$RuleAside ($($_.Exception.Message))" }
+    if ($left) { throw ('a acao terminou, mas a copia anterior nao saiu: ' + ($left -join '; ')) }
 }
 
 function Install-Prelogon {
@@ -268,7 +302,7 @@ function Disable-Prelogon {
     # Uma falha nao segura os outros passos, e nada e desfeito: fechar em parte e melhor do que reabrir.
     $failed = @()
     foreach ($step in @(
-            { if (Get-PrelogonRule) { Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop } },
+            { if (Get-PrelogonRule $RuleName) { Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop } },
             { if ($null -ne (Get-PresenceService)) { Set-ServiceStart 'disabled' } },
             { Stop-PresenceService })) {
         try { & $step | Out-Null } catch { $failed += $_.Exception.Message }
@@ -278,7 +312,7 @@ function Disable-Prelogon {
 
 function Uninstall-Prelogon {
     $problem = $null
-    try { Remove-PrelogonRule } catch { $problem = $_ }
+    foreach ($name in @($RuleName, $RuleAside)) { try { Remove-PrelogonRule $name } catch { $problem = $_ } }
     # A pasta do programa e do UniOverDesktop: so sai daqui se ele ja nao existe.
     if ($null -ne (Get-Service -Name $DesktopService -ErrorAction SilentlyContinue)) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
     Uninstall-Presence

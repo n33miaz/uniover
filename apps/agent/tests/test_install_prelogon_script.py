@@ -446,7 +446,7 @@ def test_a_reinstall_turns_the_mode_off(on: Pc, credential: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "fail", ["stop", "cim Change", "sc sidtype", "sc privs", "rule remove", "rule new"]
+    "fail", ["stop", "cim Change", "sc sidtype", "sc privs", "rule rename", "rule new"]
 )
 def test_a_failed_reinstall_restores_the_mode_and_the_credential(on: Pc, fail: str) -> None:
     before = on.snapshot
@@ -681,6 +681,26 @@ def test_a_failed_enable_leaves_a_file_it_did_not_create(on: Pc) -> None:
     before = on.snapshot
     assert "trava" in on.run("enable", SECOND)
     assert on.snapshot == before
+
+
+@pytest.mark.parametrize("name", ["prelogon.json", "prelogon.json.previous"])
+def test_a_failed_install_without_a_service_keeps_the_earlier_files(pc: Pc, name: str) -> None:
+    assert pc.run("install", FIRST) == "ok"
+    stored = pc.file.read_bytes()
+    pc.file.rename(pc.data / name)
+    pc.change(service=None, rule=None)
+    before = pc.snapshot
+    assert pc.run("install", SECOND, fail="cim Create").startswith("failed: failed on purpose")
+    assert pc.snapshot == before
+    assert (pc.data / name).read_bytes() == stored
+
+
+def test_a_failed_install_returns_the_whole_earlier_rule(on: Pc) -> None:
+    on.change(rule=on.state["rule"] | {"local_port": "5000", "profile": "Domain"})
+    before = on.state["rule"]
+    assert on.run("install", SECOND, fail="rule new").startswith("failed: failed on purpose")
+    assert on.state["rule"] == before
+    assert on.state["aside"] is None
 
 
 # --- Disable and removal ---
