@@ -189,17 +189,16 @@ if sys.platform == "win32":
         if not inputs:
             return
         array = (_Input * len(inputs))(*(to_native(raw) for raw in inputs))
-        # O lote já está pronto: dentro de `hold` só a última conferência, o envio e, se ele entrou
-        # em parte, a soltura, que depois de uma revogação já não poderia sair.
+        # Lote pronto: em `hold` só a última conferência, o envio e, se entrou em parte, a soltura.
         with hold() if hold is not None else nullcontext():
             sent = _user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
-            last_error = ctypes.get_last_error()  # lido já, na mesma thread: a soltura o trocaria
+            last_error = ctypes.get_last_error()  # antes da soltura, que o trocaria
             if hold is not None and sent != len(inputs):
                 _let_go(inputs[:sent])
         if sent != len(inputs):
             # O Windows recusa na tela de bloqueio (desktop seguro) e quando outra janela com mais
-            # privilégio (UAC) tem o foco. O resto é medido só agora (o envio que dá certo não
-            # paga).
+            # privilégio (UAC) tem o foco. O erro é lido já, na mesma thread; o resto é medido só
+            # agora (o envio que dá certo não paga).
             try:
                 cause, detail = diagnose_refusal(last_error)
             except Exception as exc:

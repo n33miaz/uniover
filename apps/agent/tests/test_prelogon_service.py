@@ -509,6 +509,16 @@ async def test_the_network_side_confirms_with_the_helper_before_each_output() ->
     assert session.end_reason == "helper"
 
 
+async def test_after_a_sign_in_every_request_of_the_link_tells_the_same_reason() -> None:
+    windows = Windows()
+    link = channel.PipeLink(windows.open)
+    windows.alone = False
+    for _ in range(2):  # the helper hangs up after the first one
+        with pytest.raises(HelperGone) as gone:
+            link.authorized()
+        assert gone.value.signed_in
+
+
 async def test_a_passing_refusal_is_asked_again_and_a_sign_in_ends_the_session() -> None:
     answers: list[bool | None] = [None, None, True]
 
