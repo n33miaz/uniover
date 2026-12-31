@@ -84,6 +84,34 @@ public sealed class StepUpTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task StepUpOptions_AskForTheTarget_OnlyInTheActionsConfirmedForOne()
+    {
+        var (app, login, authenticator) = await StartRegisteredAsync();
+        await using var appScope = app;
+        using var authScope = authenticator;
+        var target = Guid.NewGuid();
+        object[] refused =
+        [
+            new { action = "devices.pc-prelogon" },
+            new { action = "devices.pc-prelogon", target = "not-an-id" },
+            new { action = "devices.pc-unlock", target },
+            new { action = PasskeyApp.DangerousAction, target },
+        ];
+
+        foreach (var body in refused)
+        {
+            using var response = await app.SendAsync(HttpMethod.Post, "/api/v1/identity/step-up/options", body, login.AccessToken);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        await using var db = app.Db();
+        (await db.WebAuthnChallenges.CountAsync(Ct)).Should().Be(0);
+        using var accepted = await app.SendAsync(
+            HttpMethod.Post, "/api/v1/identity/step-up/options", new { action = "devices.pc-prelogon", target }, login.AccessToken);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task StepUp_HappyPath_RecordsConfirmation_UpdatesThePasskey_AndAudits()
     {
         var (app, login, authenticator) = await StartRegisteredAsync();

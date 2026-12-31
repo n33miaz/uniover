@@ -8,6 +8,7 @@ using NSec.Cryptography;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Devices.UnlockApproval;
+using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Features.UnlockApproval;
@@ -45,14 +46,37 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         return authenticator;
     }
 
-    private static Task ConfirmAsync(TransportApp app, VirtualAuthenticator authenticator, string action = StepUpAction) =>
-        app.App.ConfirmStepUpAsync(app.Login, authenticator, action);
+    /// <summary>One touch of the passkey, for one connection.</summary>
+    private static Task ConfirmAsync(TransportApp app, VirtualAuthenticator authenticator, Guid sessionId, LoggedIn? login = null) =>
+        app.App.ConfirmStepUpAsync(login ?? app.Login, authenticator, StepUpAction, sessionId);
+
+    /// <summary>The PC accepts the proof of this connection.</summary>
+    private static async Task ApprovedAsync(TransportApp app, FakePrelogonService service, Guid sessionId, Guid? agentId = null)
+    {
+        var http = ApproveAsync(app, sessionId, agentId);
+        var proof = await service.ReceiveAsync("prelogon.proof.v1");
+        FakePrelogonService.SessionOf(proof).Should().Be(sessionId.ToString());
+        await service.SendResultAsync(proof, true);
+        using var response = await Within(http);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>The refusal says which connection the passkey has to confirm.</summary>
+    private static async Task NeedsATouchAsync(TransportApp app, Guid sessionId, Guid? agentId = null)
+    {
+        using var response = await Within(ApproveAsync(app, sessionId, agentId));
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var problem = await DevicesApp.JsonAsync(response);
+        problem.GetProperty("code").GetString().Should().Be("step_up_required");
+        problem.GetProperty("action").GetString().Should().Be(StepUpAction);
+        problem.GetProperty("target").GetGuid().Should().Be(sessionId);
+    }
 
     /// <summary>A connection set up and waiting for the approval.</summary>
     private static async Task<(Guid SessionId, JsonElement Offer, string Code)> SetUpAsync(
-        TransportApp app, FakePrelogonService service, string seed, string? bearer = null)
+        TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null)
     {
-        var http = OpenAsync(app, bearer: bearer);
+        var http = OpenAsync(app, agentId);
         var offer = await service.ReceiveAsync("prelogon.offer.v1");
         var code = NewCode();
         await service.AnswerAsync(offer, AnswerSdp, code, IdOf(seed));
@@ -90,7 +114,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         offer.GetProperty("body").GetProperty("sdp").GetString().Should().Be(OfferSdp);
         offer.GetProperty("body").GetProperty("maxLifetimeSeconds").GetInt32().Should().BeInRange(30, 900);
 
-        await ConfirmAsync(app, authenticator);
+        await ConfirmAsync(app, authenticator, sessionId);
         var http = ApproveAsync(app, sessionId);
         var delivered = await service.ReceiveAsync("prelogon.proof.v1");
         await service.SendResultAsync(delivered, true);
@@ -129,26 +153,60 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         var (first, _, _) = await SetUpAsync(app, service, seed);
 
         // The confirmation of the lock screen is another action.
-        await ConfirmAsync(app, authenticator, "devices.pc-unlock");
-        using var before = await ApproveAsync(app, first);
-        before.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var problem = await DevicesApp.JsonAsync(before);
-        problem.GetProperty("code").GetString().Should().Be("step_up_required");
-        problem.GetProperty("action").GetString().Should().Be(StepUpAction);
+        await app.App.ConfirmStepUpAsync(app.Login, authenticator, "devices.pc-unlock");
+        await NeedsATouchAsync(app, first);
 
-        await ConfirmAsync(app, authenticator);
-        var http = ApproveAsync(app, first);
-        await service.SendResultAsync(await service.ReceiveAsync("prelogon.proof.v1"), true);
-        (await Within(http)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ConfirmAsync(app, authenticator, first);
+        await ApprovedAsync(app, service, first);
 
         // The same connection does not get a second proof, and a new one needs another touch.
         using var repeated = await ApproveAsync(app, first);
         repeated.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var (second, _, _) = await SetUpAsync(app, service, seed);
-        using var again = await ApproveAsync(app, second);
-        again.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await NeedsATouchAsync(app, second);
         (await AuditAsync(app)).Should().BeEquivalentTo(
             "pc_prelogon_refused_passkey", "pc_prelogon_approved", "pc_prelogon_failed", "pc_prelogon_refused_passkey");
+    }
+
+    [Fact]
+    public async Task ATouchForOnePc_IsNotWorthOnAnotherPcOfTheSameAccount()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        var other = await app.PairAnotherAsync("PC Escritorio");
+        await using var service = await ReadyAsync(app);
+        await using var otherService = await ReadyAsync(app, agent: other);
+        var authenticator = await PasskeyAsync(app);
+        var (here, _, _) = await SetUpAsync(app, service, seed);
+        var (there, _, _) = await SetUpAsync(app, otherService, seed, other.Id);
+
+        await ConfirmAsync(app, authenticator, here);
+        await NeedsATouchAsync(app, there, other.Id);
+
+        // Each touch stays for its own connection, whatever the order of use.
+        await ConfirmAsync(app, authenticator, there);
+        await ApprovedAsync(app, otherService, there, other.Id);
+        await ApprovedAsync(app, service, here);
+    }
+
+    [Fact]
+    public async Task AConnection_IsApprovedOnlyByTheSignInThatOpenedIt()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+        var authenticator = await PasskeyAsync(app);
+        var laptop = await app.App.LoginAsync();
+        var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+
+        await ConfirmAsync(app, authenticator, sessionId, laptop);
+        using var fromLaptop = await Within(ApproveAsync(app, sessionId, bearer: laptop.AccessToken));
+        fromLaptop.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // The touch given in the other sign-in is not worth here, and the connection is still waiting for its own.
+        await NeedsATouchAsync(app, sessionId);
+        await ConfirmAsync(app, authenticator, sessionId);
+        await ApprovedAsync(app, service, sessionId);
     }
 
     [Fact]
@@ -157,8 +215,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         var seed = NewSeed();
         await using var app = await StartAsync(postgres, seed);
         await using var service = await ReadyAsync(app);
-        await ConfirmAsync(app, await PasskeyAsync(app));
         var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, await PasskeyAsync(app), sessionId);
         var guest = await app.App.NewGuestAsync(["module:pc", "pc:screen"]);
         await using var db = app.App.Db();
         var owner = await db.Agents.Where(a => a.Id == app.Agent.Id).Select(a => a.PairedBy).SingleAsync(Ct);
@@ -281,8 +339,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         var seed = NewSeed();
         await using var app = await StartAsync(postgres, seed);
         await using var service = await ReadyAsync(app);
-        await ConfirmAsync(app, await PasskeyAsync(app));
         var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, await PasskeyAsync(app), sessionId);
 
         var http = ApproveAsync(app, sessionId);
         await service.SendResultAsync(await service.ReceiveAsync("prelogon.proof.v1"), false, "proof");
@@ -300,13 +358,14 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     [InlineData("signed_in")]
     [InlineData("reconnected")]
     [InlineData("revoked")]
-    public async Task ASetupThatEnded_GetsNoProof_AndKeepsTheConfirmation(string ending)
+    public async Task ASetupThatEnded_GetsNoProof_AndTheNextOneNeedsItsOwnTouch(string ending)
     {
         var seed = NewSeed();
         await using var app = await StartAsync(postgres, seed);
         await using var service = await ReadyAsync(app);
-        await ConfirmAsync(app, await PasskeyAsync(app));
+        var authenticator = await PasskeyAsync(app);
         var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, authenticator, sessionId);
         var expected = HttpStatusCode.Conflict;
         FakePrelogonService? replacement = null;
 
@@ -338,12 +397,11 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
         if (expected == HttpStatusCode.Conflict)
         {
-            // The touch was not spent: the next connection uses it.
             var live = replacement ?? service;
             var (next, _, _) = await SetUpAsync(app, live, seed);
-            var http = ApproveAsync(app, next);
-            await live.SendResultAsync(await live.ReceiveAsync("prelogon.proof.v1"), true);
-            (await Within(http)).StatusCode.Should().Be(HttpStatusCode.OK);
+            await NeedsATouchAsync(app, next);
+            await ConfirmAsync(app, authenticator, next);
+            await ApprovedAsync(app, live, next);
         }
 
         if (replacement is not null)
@@ -359,8 +417,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         await using var app = await StartAsync(
             postgres, seed, options: new DevicesAppOptions { CommandInterceptor = new ApprovalLineFailure() });
         await using var service = await ReadyAsync(app);
-        await ConfirmAsync(app, await PasskeyAsync(app));
         var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, await PasskeyAsync(app), sessionId);
 
         using var response = await Within(ApproveAsync(app, sessionId));
 

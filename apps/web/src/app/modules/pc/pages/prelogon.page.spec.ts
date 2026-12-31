@@ -17,6 +17,7 @@ describe('PrelogonPage', () => {
   const connections: FakeConnection[] = [];
   const api = { own: vi.fn(), available: vi.fn(), open: vi.fn(), approve: vi.fn() };
   const confirm = vi.fn();
+  const cancel = vi.fn();
   const choose = vi.fn();
   const gone = vi.fn();
   let logged: unknown[][] = [];
@@ -45,6 +46,7 @@ describe('PrelogonPage', () => {
       steps.push('passkey');
       return Promise.resolve(true);
     });
+    cancel.mockReset();
     choose.mockReset();
     gone.mockReset().mockResolvedValue(undefined);
     TestBed.configureTestingModule({
@@ -54,7 +56,7 @@ describe('PrelogonPage', () => {
           { path: 'fim', children: [] },
         ]),
         { provide: PrelogonApi, useValue: api },
-        { provide: StepUpService, useValue: { confirm, cancel: vi.fn(), gone } },
+        { provide: StepUpService, useValue: { confirm, cancel, gone } },
         { provide: PcChoice, useValue: { choose } },
         {
           provide: PC_RTC_FACTORY,
@@ -113,32 +115,96 @@ describe('PrelogonPage', () => {
     return { router, el, settle, text, action, field, channel, goLive, type, typed };
   }
 
-  it('connects nothing before the passkey confirmation', async () => {
+  /** The passkey dialog stays open until the test answers it. */
+  function holdPasskey() {
     let answer!: (ok: boolean) => void;
     confirm.mockImplementation(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    return (ok: boolean) => answer(ok);
+  }
+
+  it('asks for the passkey of this connection, and approves and shows nothing before it', async () => {
+    const answer = holdPasskey();
     const { action, settle, field, el } = await render();
     expect(action()?.textContent?.trim()).toBe('Abrir Tela de Entrada');
 
     action()!.click();
     await settle();
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('devices.pc-prelogon');
-    expect(connections).toHaveLength(0);
-    expect(api.open).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('devices.pc-prelogon', 's1');
+    expect(steps).toEqual(['connection', 'offer']);
+    expect(api.approve).not.toHaveBeenCalled();
     expect(field()).toBeNull();
 
     answer(false);
     await settle();
-    expect(connections).toHaveLength(0);
-    expect(api.open).not.toHaveBeenCalled();
+    expect(connections).toHaveLength(1);
+    expect(connections[0].closed).toBe(true);
     expect(api.approve).not.toHaveBeenCalled();
     expect(el().querySelector('canvas')).toBeNull();
     expect(action()).not.toBeNull();
   });
 
+  it('asks for another passkey confirmation for the next connection', async () => {
+    const { goLive, channel, settle, action } = await render();
+    await goLive();
+    channel().close();
+    await settle();
+    api.open.mockResolvedValue({ sessionId: 's2', sdp: 'ANSWER' });
+    action()!.click();
+    await settle();
+    expect(confirm.mock.calls).toEqual([
+      ['devices.pc-prelogon', 's1'],
+      ['devices.pc-prelogon', 's2'],
+    ]);
+    expect(api.approve).toHaveBeenLastCalledWith(PC, 's2');
+  });
+
+  it('waits for the passkey as long as it takes, and only then for the screen', async () => {
+    const answer = holdPasskey();
+    const { action, settle } = await render();
+    action()!.click();
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(connections[0].closed).toBe(false);
+
+    answer(true);
+    await settle();
+    expect(api.approve).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(connections[0].closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connections[0].closed).toBe(true);
+  });
+
+  it('closes the passkey dialog when the connection ends under it', async () => {
+    const answer = holdPasskey();
+    const { action, settle, channel, text } = await render();
+    action()!.click();
+    await settle();
+    expect(cancel).not.toHaveBeenCalled();
+    channel().close();
+    await settle();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(text()).toContain('Não foi possível abrir a tela de entrada.');
+
+    answer(true);
+    await settle();
+    expect(api.approve).not.toHaveBeenCalled();
+  });
+
+  it('closes the passkey dialog and the connection when the person leaves', async () => {
+    holdPasskey();
+    const { action, settle, router } = await render();
+    action()!.click();
+    await settle();
+    await router.navigateByUrl('/fim');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(connections[0].closed).toBe(true);
+  });
+
   it('asks for the passkey once and then opens the screen and the typing', async () => {
     const { goLive, field, el, channel } = await render();
     await goLive();
-    expect(steps).toEqual(['passkey', 'connection', 'offer', 'approval']);
+    expect(steps).toEqual(['connection', 'offer', 'passkey', 'approval']);
     expect(api.approve).toHaveBeenCalledExactlyOnceWith(PC, 's1');
     expect(channel().sent[0]).toEqual({ k: 'auth', token: 'tok' });
     expect(channel().last('s.get')).toMatchObject({ monitor: 1, width: 1280 });
@@ -337,6 +403,7 @@ describe('PrelogonPage', () => {
     await settle();
     expect(text()).toContain(message);
     expect(connections[0].closed).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
     expect(api.approve).not.toHaveBeenCalled();
   });
 

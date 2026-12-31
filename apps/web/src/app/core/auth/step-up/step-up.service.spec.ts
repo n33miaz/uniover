@@ -90,6 +90,20 @@ describe('StepUpService', () => {
     return result;
   }
 
+  it('asks for the confirmation of one target, also when it waits for another dialog', async () => {
+    const first = service().confirm('devices.pc-prelogon', 's1');
+    const second = service().confirm('devices.pc-prelogon', 's2');
+    await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+    expect(api.stepUpOptions.mock.calls).toEqual([['tok', 'devices.pc-prelogon', 's1']]);
+    service().cancel();
+    await expect(first).resolves.toBe(false);
+    await vi.waitFor(() =>
+      expect(api.stepUpOptions).toHaveBeenLastCalledWith('tok', 'devices.pc-prelogon', 's2'),
+    );
+    service().cancel();
+    await expect(second).resolves.toBe(false);
+  });
+
   describe('account that is not an administrator', () => {
     const asGuest = () =>
       TestBed.inject(SessionState).setUser({
