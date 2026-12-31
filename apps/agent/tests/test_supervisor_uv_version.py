@@ -107,6 +107,47 @@ def test_a_uv_that_understands_the_project_is_left_alone(pc: Pc, version: str) -
     assert not marker.exists()
 
 
+def record_version_calls(pc: Pc) -> Path:
+    """Faz o `uv` falso, já escrito, anotar cada `--version` pedido."""
+    seen = pc.bin.parent / "version-calls.txt"
+    script = pc.bin / "uv.cmd"
+    text = script.read_text("ascii")
+    assert "\n:version\n" in text
+    script.write_text(
+        text.replace("\n:version\n", f'\n:version\necho x>>"{seen}"\n'), encoding="ascii"
+    )
+    return seen
+
+
+def test_build_metadata_is_not_part_of_an_old_uv_version(pc: Pc) -> None:
+    fake_winget(pc, installed=False)
+    pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"])
+    version = "0.9.7+5 (85b1b6a4e 2025-11-07)"
+    with heartbeat(pc.alive), pc.running(UNIOVER_TEST_UV_VERSION=version, **CHECK_SOON):
+        settle_agent(pc)
+        assert wait_for(lambda: "supervisor.old_uv" in diagnostic_kinds(pc), 40), (
+            pc.supervisor_log()
+        )
+    detail = next(e["detail"] for e in pc.diagnostics() if e["kind"] == "supervisor.old_uv")
+    assert "(0.9.7)" in detail
+    assert "85b1b6a4e" not in detail
+
+
+@pytest.mark.parametrize(
+    "version", ["0.9.8+5 (85b1b6a4e 2025-11-07)", "0.11.19 (85b1b6a4e 2025-11-07)"]
+)
+def test_build_metadata_does_not_make_a_current_uv_old(pc: Pc, version: str) -> None:
+    marker = fake_winget(pc, installed=True)
+    pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"])
+    seen = record_version_calls(pc)
+    with heartbeat(pc.alive), pc.running(UNIOVER_TEST_UV_VERSION=version, **CHECK_SOON):
+        settle_agent(pc)
+        assert wait_for(seen.exists, 40), pc.supervisor_log()
+        time.sleep(2)
+    assert "supervisor.old_uv" not in diagnostic_kinds(pc)
+    assert not marker.exists()
+
+
 def test_a_uv_that_does_not_say_its_version_is_left_alone(pc: Pc) -> None:
     marker = fake_winget(pc, installed=True)
     pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"])
