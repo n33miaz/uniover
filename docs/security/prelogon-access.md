@@ -135,6 +135,8 @@ An approval ends when it is revoked, when it expires, when its connection closes
   fragment (16 KiB) or one notice. An answer that arrives after the connection ended is dropped.
 - **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
   nor captures, and does not look at the pipe of its connection.
+- **The place of the connection:** only one phone is served at a time. The network component also asks the helper about
+  the open connection at each check (once a second), so a revoked approval frees the place even when the phone is idle.
 - **Sign-in to Windows:** the helper reads the Windows sessions right before each batch. The approval ends when the
   helper sees the sign-in, not at the instant Windows records it; a batch checked between the two is still sent.
 

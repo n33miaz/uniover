@@ -444,6 +444,15 @@ async def test_a_sign_in_ends_an_idle_connection_too(lab: Lab) -> None:
     assert await ended(phone) == "signed_in"
 
 
+async def test_a_revoked_approval_gives_an_idle_phone_s_place_to_the_next(lab: Lab) -> None:
+    phone = await lab.approved()
+    lab.windows.gate.revoke()  # nothing else is asked: no output would find it out
+    assert await ended(phone) == "helper"
+    await lab.api.expect("state", 2, state="ready")
+    second, _, _ = await lab.connected()
+    assert second is not phone
+
+
 async def test_the_helper_leaving_ends_the_connection(lab: Lab) -> None:
     phone = await lab.approved()
     lab.windows.up = False
