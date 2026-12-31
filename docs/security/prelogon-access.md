@@ -88,6 +88,8 @@ in `test_prelogon_end_to_end.py`.
 | 4 | Account that did not pair the PC, including an administrator of the app | No proof is issued | API (5) | `PrelogonApprovalTests` |
 | 4 | Passkey confirmation used a second time | No proof is issued | API (5) | `PrelogonApprovalTests` |
 | 4 | Passkey confirmation of another connection, PC or sign-in session | No proof is issued | API (5) | `PrelogonApprovalTests` |
+| 5 | Connection that ends while it is being approved | No proof is issued | API (5) | `PrelogonApprovalTests` |
+| 11 | Second connection while one is being set up | Refused as busy; the first one goes on | API (5) | `PrelogonApprovalTests` |
 | 11 | Repeated attempts | Limited per account and per PC | API (5) | `PrelogonApprovalTests` |
 | 11 | Any approval or refusal | One audit line for each | API (5) | `PrelogonApprovalTests` |
 
@@ -110,6 +112,8 @@ in `test_prelogon_end_to_end.py`.
 | 7 | Any desktop other than `Winlogon` | Refused | Helper (6) | `test_prelogon_helper.py` |
 | 8 | Another process, including the presence service, calls the helper | Refused before its request is read | Helper (6) | `test_prelogon_helper.py` |
 | 8 | Agent or presence token used on this channel, or this credential used on their routes | Refused | API (4) | `PrelogonChannelTests` |
+| 8 | Channel opened with a credential that another one replaced | Refused; the channel of the credential in use stays | API (4) | `PrelogonChannelTests` |
+| 11 | More messages on the channel than its limit | The channel closes | API (4) | `PrelogonChannelTests` |
 | 9 | Typed text in a log, audit line, error or API message | Never present | Contracts (3), API (5), network component (7) | `npm run validate`, `PrelogonApprovalTests`, `test_prelogon_service.py` |
 | 9 | Typed text kept on the phone | Never kept | Web (9) | `prelogon.page.spec.ts` |
 
@@ -139,7 +143,10 @@ An approval ends when it is revoked, when it expires, when its connection closes
 - **Limits:** the confirmations of an approved connection have their own limit in the helper. They do not spend the
   typing limit. The network component counts every message of the phone (120 per second) and of the API (10 per second,
   with a reserve of 20) before it reads the contents; the excess is dropped. A phone that stops reading its answers loses
-  the connection when 128 KiB are waiting.
+  the connection when 128 KiB are waiting. The API also counts the messages of each channel before it reads them
+  (`MessagesPerMinute`, 120 by default), and closes the channel of a component that goes over.
+- **A new credential:** it replaces the one in use only when a channel opens with it. A request that opens nothing leaves
+  the installed one valid.
 - **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
   nor captures, and does not look at the pipe of its connection.
 - **The place of the connection:** only one phone is served at a time. The network component also asks the helper about
