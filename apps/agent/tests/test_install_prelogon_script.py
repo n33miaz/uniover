@@ -67,6 +67,7 @@ $State = Join-Path $root 'pc.json'
 $Pc = [IO.File]::ReadAllText($State) | ConvertFrom-Json
 $Calls = New-Object System.Collections.Generic.List[string]
 $Python = Join-Path $ProgramRoot 'python\cpython\python.exe'
+$FullPython = Join-Path $ProgramRoot 'python\cpython-full\python.exe'
 
 function Test-Elevated { return $Fail -ne 'not-elevated' }
 function Add-Call([string]$Text) {
@@ -109,7 +110,9 @@ function Invoke-CimMethod {
 function Get-Service {
     [CmdletBinding()] param([string]$Name)
     if ($Name -eq 'UniOverDesktop') {
+        if ($Fail -eq 'desktop query') { Write-Error 'failed on purpose: desktop query'; return }
         if ($Pc.desktop) { return [pscustomobject]@{ Status = 'Running' } }
+        Write-Error "no service named $Name" -Category ObjectNotFound
         return
     }
     if ($Name -ne 'UniOverPrelogon') { throw "unexpected service: $Name" }
@@ -141,7 +144,8 @@ function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
         }
         return ''
     }
-    if ($Exe -ne $Python -or $Arguments[0] -ne '-I' -or $Arguments[1] -ne '-c') {
+    $known = @($Python, $FullPython) -contains $Exe
+    if (-not $known -or $Arguments[0] -ne '-I' -or $Arguments[1] -ne '-c') {
         throw "unexpected program: $Exe"
     }
     Add-Call "python $What"
@@ -156,7 +160,30 @@ function Get-NetFirewallRule {
         $enabled = if ($Pc.rule.enabled) { 'True' } else { 'False' }
         return [pscustomobject]@{ Name = $Name; Enabled = $enabled }
     }
+    if ($Pc.aside -and $Pc.aside.name -eq $Name) {
+        return [pscustomobject]@{ Name = $Name; Enabled = 'False' }
+    }
     Write-Error "no rule named $Name" -Category ObjectNotFound
+}
+function Rename-NetFirewallRule {
+    [CmdletBinding()] param([string]$Name, [string]$NewName)
+    Add-Call "rule rename $NewName"
+    if ($Pc.rule -and $Pc.rule.name -eq $Name) {
+        if ($Pc.aside -or $Pc.rule.enabled) { throw 'only one closed rule is put aside' }
+        $Pc.aside = $Pc.rule
+        $Pc.aside.name = $NewName
+        $Pc.rule = $null
+    } elseif ($Pc.aside -and $Pc.aside.name -eq $Name -and -not $Pc.rule) {
+        $Pc.rule = $Pc.aside
+        $Pc.rule.name = $NewName
+        $Pc.aside = $null
+    } else { throw "no rule to rename: $Name" }
+}
+function Enable-NetFirewallRule {
+    [CmdletBinding()] param([string]$Name)
+    Add-Call 'rule enable'
+    if ($Pc.rule.name -ne $Name) { throw "unexpected rule: $Name" }
+    $Pc.rule.enabled = $true
 }
 function Get-NetFirewallAddressFilter {
     [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)]$Rule)
@@ -168,11 +195,16 @@ function Get-NetFirewallApplicationFilter {
 }
 function Remove-NetFirewallRule {
     [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)]$Rule)
-    process { Add-Call 'rule remove'; $Pc.rule = $null }
+    process {
+        Add-Call 'rule remove'
+        $place = if ($Pc.rule -and $Pc.rule.name -eq $Rule.Name) { 'rule' } else { 'aside' }
+        $Pc.$place = $null
+    }
 }
 function Disable-NetFirewallRule {
     [CmdletBinding()] param([string]$Name)
     Add-Call 'rule disable'
+    if (-not $Pc.rule) { Write-Error "no rule named $Name" -Category ObjectNotFound; return }
     $Pc.rule.enabled = $false
 }
 function New-NetFirewallRule {
@@ -326,7 +358,7 @@ def pc(tmp_path: Path) -> Pc:
     made.lock.parent.mkdir(parents=True)
     made.lock.write_text(LOCK, "ascii")
     (tmp_path / "pc.json").write_text(
-        json.dumps({"desktop": True, "service": None, "rule": None}), "utf-8"
+        json.dumps({"desktop": True, "service": None, "rule": None, "aside": None}), "utf-8"
     )
     return made
 
@@ -629,6 +661,26 @@ def test_a_failed_replacement_brings_the_earlier_credential_back(on: Pc, fail: s
     assert on.run("enable", SECOND, fail=fail).startswith("failed: failed on purpose")
     assert on.snapshot == before
     assert on.mode == ON
+
+
+# --- What a failure gives back ---
+
+
+def test_a_failed_enable_leaves_a_folder_it_refused_alone(on: Pc) -> None:
+    elsewhere = on.root / "elsewhere"
+    on.data.rename(elsewhere)
+    (elsewhere / "prelogon.json.new").write_text("kept", "ascii")
+    junction(on.data, elsewhere)
+    assert "e um link" in on.run("enable", SECOND)
+    assert (elsewhere / "prelogon.json.new").read_text("ascii") == "kept"
+
+
+def test_a_failed_enable_leaves_a_file_it_did_not_create(on: Pc) -> None:
+    (on.data / "prelogon.json.new").write_text("kept", "ascii")
+    on.lock.unlink()
+    before = on.snapshot
+    assert "trava" in on.run("enable", SECOND)
+    assert on.snapshot == before
 
 
 # --- Disable and removal ---

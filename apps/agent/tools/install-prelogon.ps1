@@ -55,6 +55,8 @@ $KnownDataFiles = @(
     'logs\prelogon.log', 'logs\prelogon.log.1', 'logs\prelogon.log.2'
 )
 $RuleName = 'UniOver-Prelogon-UDP-In'
+# So o prelogon.json.new que esta execucao criou sai numa falha.
+$SettingsCreated = $false
 # O carregador da propria peca, com a conferencia de permissoes e o formato que ela exige. Sem aspas duplas ($UnlockCheck).
 $SettingsCheck = 'import sys; from pathlib import Path; from uniover_agent.adapters import prelogon_channel as c; ' +
     'c.SETTINGS_FILE = sys.argv[2]; c.load_settings(Path(sys.argv[1]))'
@@ -117,6 +119,7 @@ function Write-NewSettings([string]$Python) {
     $security = New-UnlockSecurity
     $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($ServiceSid, 'Read', 'Allow')))
     $stream = New-Object System.IO.FileStream($path, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $security)
+    $script:SettingsCreated = $true
     try {
         try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
         Assert-Settings $Python $SettingsNew
@@ -258,7 +261,7 @@ function Enable-Prelogon {
             Set-ServiceStart 'auto'
             Start-PresenceService
         }
-    } finally { if ($Handoff) { Remove-DataFile (Join-Path $DataRoot $SettingsNew) } }
+    } finally { if ($SettingsCreated) { Remove-DataFile (Join-Path $DataRoot $SettingsNew) } }
 }
 
 function Disable-Prelogon {
