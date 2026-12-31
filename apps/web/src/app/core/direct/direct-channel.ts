@@ -424,6 +424,7 @@ export class DirectChannel {
         if (this.keptForTv() && Date.now() - this.hiddenAt > DIRECT_TV_HIDDEN_GRACE_MS) {
           onPageHide();
         }
+        if (this.keptForTv()) this.checkReturn();
         this.clearHiddenTimer();
         if (this.hidden) {
           this.hidden = false;
@@ -442,6 +443,16 @@ export class DirectChannel {
       window.removeEventListener('pagehide', onPageHide);
     };
     this.evaluate();
+  }
+
+  /** Back to a kept channel: it proves itself now, not at the next ping, and a dead one gives way to another without a wait. */
+  private checkReturn(): void {
+    const link = this.link;
+    if (link === null) return;
+    this.clock.check(link, () => {
+      if (this.standby !== null) this.endStalled();
+      else this.teardown('stalled', { unexpected: true, renew: true, event: 'stalled' });
+    });
   }
 
   private hiddenGrace(): number {

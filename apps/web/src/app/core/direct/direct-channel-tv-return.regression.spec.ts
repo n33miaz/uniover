@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { PcAvailability } from '../modules/pc-availability';
 import { DirectChannel, DirectSignaling, PC_RTC_FACTORY } from './direct-channel';
+import { CHECK_MS, PING_MS, STALL_MS } from './direct-channel-clock';
 import { DIRECT_TV_HIDDEN_GRACE_MS } from './direct-channel-timing';
 
 const ROUND_TRIP_MS = 20;
@@ -140,6 +141,26 @@ describe('the TV channel over a short trip away from the page', () => {
     show('hidden');
     vi.setSystemTime(Date.now() + DIRECT_TV_HIDDEN_GRACE_MS + 10);
     show('visible');
+    expect(channel.mode()).toBe('cloud');
+    await accept(1);
+  });
+
+  it('serves the TV one round trip after a return from a frozen page', async () => {
+    show('hidden');
+    vi.setSystemTime(Date.now() + STALL_MS + 500);
+    expect(channel.canUseTv()).toBe(false);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(ROUND_TRIP_MS);
+    expect(ROUND_TRIP_MS).toBeLessThan(PING_MS);
+    expect(channel.canUseTv()).toBe(true);
+  });
+
+  it('gives up soon on a channel that died while the page was frozen', async () => {
+    connections[0]!.pointer.answers = false;
+    show('hidden');
+    vi.setSystemTime(Date.now() + STALL_MS + 500);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
     expect(channel.mode()).toBe('cloud');
     await accept(1);
   });
