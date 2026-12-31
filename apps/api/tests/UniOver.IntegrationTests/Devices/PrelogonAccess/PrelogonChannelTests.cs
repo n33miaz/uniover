@@ -154,6 +154,15 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         {
             await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the newer one is in place");
         }
+        else
+        {
+            // The older one is already taking the place: the newer one waits for its turn.
+            for (var i = 0; i < 10; i++)
+            {
+                (await AvailableAsync(app)).Should().BeFalse("one opening is decided at a time");
+                await Task.Delay(100, Ct);
+            }
+        }
 
         held.Release();
         await using var older = await opening;
