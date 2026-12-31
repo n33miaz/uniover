@@ -26,6 +26,9 @@ public sealed class GuestPasskeyTests(PostgresFixture postgres)
 
     private static string PasskeyUrl(Guid id) => $"{PasskeysRoute}/{id}";
 
+    /// <summary>Um alvo novo para as ações confirmadas para um alvo (<see cref="StepUpActions.NeedsTarget"/>); nulo nas outras.</summary>
+    private static Guid? TargetFor(string action) => StepUpActions.NeedsTarget(action) ? Guid.NewGuid() : null;
+
     private async Task<(PasskeyApp App, GuestSession Guest, VirtualAuthenticator Authenticator, Guid PasskeyId)> StartAsync()
     {
         var app = await PasskeyApp.StartAsync(postgres);
@@ -90,16 +93,29 @@ public sealed class GuestPasskeyTests(PostgresFixture postgres)
         var (app, guest, authenticator, _) = await StartAsync();
         await using var appScope = app;
         using var authScope = authenticator;
-        var route = PasskeyApp.StepUpRoute(action);
+        var target = TargetFor(action);
+        var route = PasskeyApp.StepUpRoute(action, target);
 
         using var before = await app.CallDangerousAsync(guest.Login, route);
         using var withPassword = await app.SendAsync(
             HttpMethod.Post, "/api/v1/identity/step-up/password", new { action, password = guest.Password }, guest.Login.AccessToken);
-        using var confirmed = await app.ConfirmAsync(guest.Login, authenticator, action);
+        using var confirmed = await app.ConfirmAsync(guest.Login, authenticator, action, target);
+        // Antes do alvo certo: nas ações de uso único o pedido aceito gasta a confirmação.
+        if (target is not null)
+        {
+            using var otherTarget = await app.CallDangerousAsync(guest.Login, PasskeyApp.StepUpRoute(action, Guid.NewGuid()));
+            otherTarget.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
         using var after = await app.CallDangerousAsync(guest.Login, route);
 
         before.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await PasskeyApp.JsonAsync(before)).GetProperty("code").GetString().Should().Be("step_up_required");
+        // Só a política da própria rota responde com o código; com alvo, quem decide a resposta é o módulo dono da ação.
+        if (target is null)
+        {
+            (await PasskeyApp.JsonAsync(before)).GetProperty("code").GetString().Should().Be("step_up_required");
+        }
+
         withPassword.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         confirmed.StatusCode.Should().Be(HttpStatusCode.OK);
         after.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -241,8 +257,9 @@ public sealed class GuestPasskeyTests(PostgresFixture postgres)
         app.Time.Advance(TimeSpan.FromSeconds(31));
         await using var db = app.Db();
         var session = await db.RefreshTokens.Where(t => t.UserId == guest.UserId).Select(t => t.FamilyId).FirstAsync(Ct);
-        db.StepUpConfirmations.AddRange(GuestPasskeyActions.All.Select(
-            a => StepUpConfirmation.Create(guest.UserId, session, a, app.Time.GetUtcNow(), TimeSpan.FromMinutes(5))));
+        var targets = GuestPasskeyActions.All.ToDictionary(a => a, TargetFor);
+        db.StepUpConfirmations.AddRange(targets.Select(
+            t => StepUpConfirmation.Create(guest.UserId, session, t.Key, app.Time.GetUtcNow(), TimeSpan.FromMinutes(5), t.Value)));
         await db.SaveChangesAsync(Ct);
         var calls = new List<(HttpMethod Method, string Url, object? Body)>
         {
@@ -254,7 +271,7 @@ public sealed class GuestPasskeyTests(PostgresFixture postgres)
             (HttpMethod.Post, OptionsRoute, new { action = StepUpActions.PcUnlock }),
             (HttpMethod.Post, "/api/v1/identity/step-up/complete", new { }),
         };
-        calls.AddRange(GuestPasskeyActions.All.Select(a => (HttpMethod.Post, PasskeyApp.StepUpRoute(a), (object?)null)));
+        calls.AddRange(targets.Select(t => (HttpMethod.Post, PasskeyApp.StepUpRoute(t.Key, t.Value), (object?)null)));
         foreach (var (method, url, body) in calls)
         {
             using var response = await app.SendAsync(method, url, body, token);

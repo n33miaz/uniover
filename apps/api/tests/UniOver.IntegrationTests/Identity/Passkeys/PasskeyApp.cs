@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -66,8 +67,12 @@ internal sealed class PasskeyApp : IAsyncDisposable
         "devices.agent-maintenance",
     ];
 
-    /// <summary>Rota de teste protegida pela política de <paramref name="action"/>, como um módulo a usaria.</summary>
-    public static string StepUpRoute(string action) => "/api/test/step-up/" + action;
+    /// <summary>
+    /// Rota de teste protegida pela política de <paramref name="action"/>, como um módulo a usaria. Com <paramref name="target"/>,
+    /// a rota decide a política para esse alvo, como o módulo dono de uma ação confirmada para um alvo.
+    /// </summary>
+    public static string StepUpRoute(string action, Guid? target = null) =>
+        "/api/test/step-up/" + action + (target is { } id ? $"/{id}" : string.Empty);
 
     /// <summary>A permission the guest of <c>GuestSeed</c> does not have, plus an action a guest may confirm.</summary>
     public const string PermissionStepUpRoute = "/api/test/permission-step-up";
@@ -239,9 +244,10 @@ internal sealed class PasskeyApp : IAsyncDisposable
         return await JsonAsync(response);
     }
 
-    public async Task<(Guid ChallengeId, JsonElement Options)> BeginStepUpAsync(LoggedIn login, string action)
+    public async Task<(Guid ChallengeId, JsonElement Options)> BeginStepUpAsync(LoggedIn login, string action, Guid? target = null)
     {
-        using var response = await SendAsync(HttpMethod.Post, "/api/v1/identity/step-up/options", new { action }, login.AccessToken);
+        using var response = await SendAsync(
+            HttpMethod.Post, "/api/v1/identity/step-up/options", new { action, target }, login.AccessToken);
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
         var body = await JsonAsync(response);
         return (body.GetProperty("challengeId").GetGuid(), body.GetProperty("options"));
@@ -251,9 +257,10 @@ internal sealed class PasskeyApp : IAsyncDisposable
         SendAsync(HttpMethod.Post, "/api/v1/identity/step-up/complete", new { challengeId, credential }, login.AccessToken);
 
     /// <summary>Confirmação completa (opções e resposta do autenticador); devolve a resposta final do servidor.</summary>
-    public async Task<HttpResponseMessage> ConfirmAsync(LoggedIn login, VirtualAuthenticator authenticator, string action)
+    public async Task<HttpResponseMessage> ConfirmAsync(
+        LoggedIn login, VirtualAuthenticator authenticator, string action, Guid? target = null)
     {
-        var (challengeId, options) = await BeginStepUpAsync(login, action);
+        var (challengeId, options) = await BeginStepUpAsync(login, action, target);
         return await CompleteStepUpRawAsync(login, challengeId, authenticator.CreateAssertion(options));
     }
 
@@ -283,6 +290,14 @@ internal sealed class PasskeyApp : IAsyncDisposable
             foreach (var action in GuestPasskeyActions.All.Concat(OwnerOnlyActions))
             {
                 routes.MapPost(StepUpRoute(action), () => Results.Ok("feito")).RequireAuthorization(StepUp.Policy(action));
+                routes.MapPost(
+                    StepUpRoute(action) + "/{target:guid}",
+                    async (Guid target, HttpContext http, IAuthorizationService authorization) =>
+                        (await authorization.AuthorizeAsync(http.User, new StepUpTarget(target), StepUp.Policy(action))).Succeeded
+                            ? Results.Ok("feito")
+                            : Results.StatusCode(StatusCodes.Status403Forbidden))
+                    // A política padrão é só do administrador; quem decide aqui é a da ação, chamada acima.
+                    .RequireAuthorization(policy => policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest));
             }
 
             routes.MapPost(PermissionStepUpRoute, () => Results.Ok("feito")).RequireAuthorization(
