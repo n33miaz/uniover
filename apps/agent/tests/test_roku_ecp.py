@@ -264,6 +264,18 @@ async def test_compressed_or_oversized_answers_are_refused() -> None:
             await roku_call("http://roku/query/apps", transport=httpx.MockTransport(handler))
 
 
+async def test_answer_of_exactly_the_size_limit_is_kept_and_one_byte_more_is_refused() -> None:
+    limit = 256 * 1024
+
+    async def answer(size: int) -> tuple[int, bytes]:
+        transport = httpx.MockTransport(lambda _r: httpx.Response(200, content=b"a" * size))
+        return await roku_call("http://roku/query/apps", transport=transport)
+
+    assert await answer(limit) == (200, b"a" * limit)
+    with pytest.raises(TvUnreachable, match="grande demais"):
+        await answer(limit + 1)
+
+
 async def test_a_slow_trickle_hits_the_total_deadline() -> None:
     class Slow(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
