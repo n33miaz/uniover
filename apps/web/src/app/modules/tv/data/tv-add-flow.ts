@@ -17,6 +17,7 @@ import { AddFailure, addFailureText, createFailureOf } from './tv-add-failure';
 import { TvAddAccepted } from './tv-add-flow-accepted';
 import { finishWithCode } from './tv-add-flow-code';
 import { TvAddConnected } from './tv-add-flow-connected';
+import { TvAddCreations } from './tv-add-flow-creations';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import { TvAddLease } from './tv-add-lease';
 import { PcClaims, PcState, bestPc, pcChoosable, pcState } from './tv-add-pc-choice';
@@ -147,8 +148,6 @@ export class TvAddFlowState implements OnDestroy {
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
   );
-  /** PCs que a API recusou por já terem TV (409), antes de a lista de TVs deste aparelho saber disso. */
-  private readonly refused = signal<ReadonlySet<string>>(new Set());
   /**
    * A lista do administrador já mostrou o "Permitir" desta TV como pedido nesta espera: só então a API vê o aceite
    * (o pedido passa a não constar). Uma TV recém-criada costuma nunca aparecer assim.
@@ -166,8 +165,12 @@ export class TvAddFlowState implements OnDestroy {
   /** The last search showed the PC controlling a TV, of the account or not. */
   private controls = false;
   private created: { slug: string; id: string } | null = null;
-  /** A criação de cada PC neste passo a passo, a caminho ou pronta: voltar não a repete. A que falha sai daqui. */
-  private readonly creations = new Map<string, Promise<{ id: string }>>();
+  /** The TV each PC creates, once, and the PCs the API refused (`TvAddCreations`). */
+  private readonly creations = new TvAddCreations(
+    this.api,
+    () => this.taken(),
+    (slug) => this.leaveRefused(slug),
+  );
   /**
    * As TVs para as quais o PC trocou, ou pode ter trocado sem confirmar a tempo, neste passo a passo: elas sempre pedem o
    * aceite, mesmo num PC que já tinha TV.
@@ -220,7 +223,7 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   pcChoosable(pc: AddPc): boolean {
-    return pcChoosable(pc, this.refused());
+    return pcChoosable(pc, this.creations.refused());
   }
 
   /** The list was read and nothing in it can connect a TV now: the screen says what works on this device. */
@@ -237,7 +240,7 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   private pcClaims(): PcClaims {
-    return { taken: this.taken(), refused: this.refused(), created: this.created?.slug };
+    return { taken: this.taken(), refused: this.creations.refused(), created: this.created?.slug };
   }
 
   /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
@@ -401,7 +404,7 @@ export class TvAddFlowState implements OnDestroy {
       }
     } else {
       try {
-        const made = await this.send(run, () => this.createOnce(pc, ownName(tv)));
+        const made = await this.send(run, () => this.creations.once(pc, ownName(tv)));
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
@@ -711,28 +714,11 @@ export class TvAddFlowState implements OnDestroy {
 
   readonly failureText = computed(() => addFailureText(this.failure()));
 
-  private createOnce({ slug, shared }: AddPc, name: string): Promise<{ id: string }> {
-    let request = this.creations.get(slug);
-    if (!request) {
-      request = this.api.create(slug, name);
-      this.creations.set(slug, request);
-      // Runs even when the step that asked was left: a refusal that answers late still counts.
-      request.catch((error: unknown) => {
-        this.creations.delete(slug);
-        if (createFailureOf(error) === 'taken' && (shared || !this.taken().has(slug))) {
-          this.refuse(slug);
-        }
-      });
-    }
-    return request;
-  }
-
   /**
-   * Marks a PC the API refused. Off the accept step, which shows the failure itself, it also stops being chosen and the
-   * search goes on with another way.
+   * A PC the API refused: off the accept step, which shows the failure itself, it stops being chosen and the search goes
+   * on with another way.
    */
-  private refuse(slug: string): void {
-    this.refused.update((slugs) => new Set([...slugs, slug]));
+  private leaveRefused(slug: string): void {
     const step = this.step();
     if (step !== 'accept' && step !== 'done' && this.pc()?.slug === slug) this.restart();
   }
