@@ -19,8 +19,9 @@ instalado têm o mesmo nome, `uniover.exe`. Sem ferramenta paga e sem assinatura
 - O programa se copia para `%LOCALAPPDATA%\UniOver\uniover.exe`. A tarefa de início abre `uniover.exe --run`, que sobe o
   mesmo `launcher.ps1` oculto e fica de pé com ele. O supervisor e a atualização automática não mudam.
 - A presença do `uniover.exe` ao lado do lançador decide a ação da tarefa, no script e no reparo do agente. Uma instalação
-  feita só pelo `.cmd` não tem o arquivo e mantém a tarefa dela. Se o programa sumir ou não rodar, o reparo volta ao Script
-  Host.
+  feita só pelo `.cmd`, nova ou já existente, recebe o `uniover.exe` pequeno que vem em cada versão (`apps/agent/tools`),
+  conferido pelo SHA-256; o do instalador baixado nunca é trocado por ele. Se o programa sumir ou não rodar, o reparo volta
+  ao Script Host e tenta o programa de novo depois de um dia.
 - A desinstalação para e apaga o `uniover.exe`. Pareamento e configurações seguem a regra de antes.
 - O arquivo e o SHA-256 são anexados depois que o Release fica público. Uma falha nesse passo abre o alerta de publicação e
   não segura o Release nem a atualização dos agentes.

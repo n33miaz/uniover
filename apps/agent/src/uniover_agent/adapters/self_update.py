@@ -43,6 +43,7 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.current_pointer import base_of
 from uniover_agent.adapters.process import run_hidden
+from uniover_agent.adapters.program_name import name_agent_program
 from uniover_agent.adapters.self_update_failure_text import summarize_failure as summarize_failure  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_basics import (
     CHANNELS,
@@ -1540,6 +1541,8 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                 run_check(new)
                 within_budget()
                 if staged:
+                    # Before the version is in use: Windows does not change a program that is open.
+                    name_agent_program(candidate_env(new), new)
                     current_pointer.write_prepared(base, sha)
                 else:
                     # Baixar e montar leva minutos: a TV pode ter voltado a ser usada nesse tempo.

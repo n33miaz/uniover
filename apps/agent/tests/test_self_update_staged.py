@@ -119,6 +119,23 @@ def test_preparing_builds_the_new_version_beside_the_old_one_and_stops_there(pc:
     assert prepared.sha == NEW
 
 
+def test_the_program_takes_the_product_name_before_the_version_can_be_used(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named: list[tuple[Path, Path, bool]] = []
+
+    def name(venv: Path, app: Path) -> bool:
+        named.append((venv, app, pointer.read_prepared(pc.base) is None))
+        return False  # the version is prepared all the same
+
+    monkeypatch.setattr(module, "name_agent_program", name)
+
+    assert pc.prepare(NEW).outcome == "prepared"
+
+    app = pc.base / "app.staging" / NEW
+    assert named == [(candidate_env(app), app, True)]
+
+
 def test_preparing_the_same_version_again_does_not_download_it_again(pc: Pc) -> None:
     pc.prepare(NEW)
     again = pc.prepare(NEW)

@@ -1480,6 +1480,18 @@ function Save-EnvironmentReady {
     if ($mark) { try { [System.IO.File]::WriteAllText($envReadyFile, $mark, [System.Text.Encoding]::UTF8) } catch { Clear-EnvironmentReady } }
 }
 
+function Set-AgentProgramName {
+    # O uv grava o uniover-agent.exe sem descricao e o Windows mostra o nome do arquivo. Sem o nome o agente sobe igual.
+    $python = Join-Path (Get-VenvDir) 'Scripts\python.exe'
+    # Direto, sem o cmd.exe do Invoke-Bounded: ele abre um aviso na tela quando o programa nao e valido, e espera por ele.
+    $naming = $null
+    try {
+        $naming = Start-Hidden $python ('-I -m uniover_agent.adapters.program_name "' + $source + '"')
+        # Passado o prazo o agente sobe: o ajuste tem o prazo dele e nao troca um programa que ja esta aberto.
+        [void]$naming.WaitForExit(30000)
+    } catch { } finally { if ($naming) { $naming.Dispose() } }
+}
+
 function Test-EnvironmentReady {
     # Uma versao em prova (ou o que sobrou dela) sempre passa pelo sync primeiro.
     if (Test-Path -LiteralPath $trial) { return $false }
@@ -2555,7 +2567,7 @@ while ($true) {
     elseif (-not $script:ownedElsewhere) {
         Clear-EnvironmentReady
         $synced = Sync-Agent $uv $rollbackReady
-        if ($synced -and $script:syncReal) { Save-EnvironmentReady }
+        if ($synced -and $script:syncReal) { Set-AgentProgramName; Save-EnvironmentReady }
         # `syncedVersion` (UV_NO_SYNC do update) so com sync real desta versao: falha ou ambiente apenas mantido o limpam.
         # `noSyncLaunch` (agente e icone) vale tambem com o ambiente mantido: o sync acabou de rodar, com prazo.
         $script:syncedVersion = $null

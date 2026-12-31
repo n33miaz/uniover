@@ -95,7 +95,7 @@ $anchor = Join-Path $env:LOCALAPPDATA 'UniOver'
 $pointerFile = Join-Path $anchor 'location.txt'
 $launcher = Join-Path $anchor 'launcher.ps1'
 $launcherVbs = Join-Path $anchor 'launcher.vbs'
-# So existe quando o instalador baixado instalou: ele se copia para ca e a tarefa passa a abri-lo.
+# O programa que a tarefa abre: o instalador baixado se copia para ca; sem ele, vale o do pacote (Install-AgentProgram).
 $program = Join-Path $anchor 'uniover.exe'
 $installerUrl = "https://raw.githubusercontent.com/n33miaz/uniover/$Ref/apps/agent/tools/install-windows.ps1"
 $automatic = -not $PSBoundParameters.ContainsKey('TvHost')
@@ -1779,6 +1779,22 @@ if ($Uninstall) {
     exit 0
 }
 
+function Install-AgentProgram {
+    # Sem o programa do instalador baixado, a tarefa abre o do pacote, se ele confere com o resumo que veio junto: o
+    # Windows mostra o nome do programa. Falhou: Register-AgentTask usa o Script Host.
+    $packaged = Join-Path $source 'tools\uniover.exe'
+    try {
+        if ((Test-Path -LiteralPath $program) -or -not (Test-Path -LiteralPath $packaged)) { return }
+        $expected = [System.IO.File]::ReadAllText("$packaged.sha256").Trim()
+        $bytes = [System.IO.File]::ReadAllBytes($packaged)
+        $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) -replace '-', ''
+        if ($hash -ine $expected) { throw 'o programa do pacote nao confere' }
+        [System.IO.File]::WriteAllBytes("$program.new", $bytes)
+        [System.IO.File]::Move("$program.new", $program)
+    }
+    catch { Write-InstallLog ('Nao coloquei o uniover.exe: ' + $_.Exception.Message) }
+}
+
 function Write-AgentLauncher {
     $updatedWrapper = Join-Path $source 'tools\run-agent.ps1'
     $updatedLauncher = Join-Path $source 'tools\launcher.ps1'
@@ -1791,6 +1807,7 @@ function Write-AgentLauncher {
     if (Test-Path -LiteralPath $updatedVbs) {
         Copy-Item -LiteralPath $updatedVbs -Destination $launcherVbs -Force
     }
+    Install-AgentProgram
     # Esta copia fica conhecida boa ate o proximo instalador; protege contra um supervisor futuro ruim.
     Copy-Item -LiteralPath $updatedWrapper -Destination $fallback -Force
 }
