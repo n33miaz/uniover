@@ -86,12 +86,12 @@ public final class GreeFamily implements ClimateFamily {
 
     @Override
     public void search(Search search) throws TvError {
-        LocalNetwork now = network.current();
-        InetAddress all = now == null ? null : broadcast.apply(now);
+        NetworkAccess home = network.snapshot();
+        InetAddress all = home == null ? null : broadcast.apply(home.current());
         if (all == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
-        UdpQuestion.ask(network, all, limits.greePort, SCAN, limits.searchMs, (from, text) -> {
+        UdpQuestion.ask(home, all, limits.greePort, SCAN, limits.searchMs, (from, text) -> {
             JSONObject message = GreeText.read(text);
             JSONObject device = message == null || !rule.allows(from) ? null : device(message);
             return device != null && !search.found(device.optString("name"), identity(device.optString("mac")), from);

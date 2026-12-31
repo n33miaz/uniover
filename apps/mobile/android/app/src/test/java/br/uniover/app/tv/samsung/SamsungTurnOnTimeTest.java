@@ -67,6 +67,11 @@ public class SamsungTurnOnTimeTest {
             }
 
             @Override
+            public NetworkAccess snapshot() {
+                return this;
+            }
+
+            @Override
             public void bind(Socket socket) {}
 
             @Override

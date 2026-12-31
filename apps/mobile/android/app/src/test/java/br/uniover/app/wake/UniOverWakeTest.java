@@ -89,6 +89,11 @@ public class UniOverWakeTest {
                     }
 
                     @Override
+                    public NetworkAccess snapshot() {
+                        return network == null ? null : this;
+                    }
+
+                    @Override
                     public void bind(Socket socket) {}
 
                     @Override

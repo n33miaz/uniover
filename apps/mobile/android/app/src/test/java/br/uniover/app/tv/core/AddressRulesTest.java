@@ -2,6 +2,7 @@ package br.uniover.app.tv.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.net.InetAddress;
@@ -64,5 +65,16 @@ public class AddressRulesTest {
         assertFalse(hosts.contains(ip("10.1.3.4")));
         assertEquals(4, AddressRules.searchable(network("192.168.40.2", 29, "192.168.40.1")).size());
         assertTrue(AddressRules.searchable(null).isEmpty());
+    }
+
+    @Test
+    public void broadcastsOnlyWhenTheWholeSubnetIsPrivate() {
+        assertNull("holds 172.0.0.0 to 172.15.255.255", AddressRules.broadcast(network("172.16.1.9", 11, "172.16.0.1")));
+        assertNull(AddressRules.broadcast(network("10.1.2.3", 7, "10.1.0.1")));
+        assertNull(AddressRules.broadcast(network("192.168.40.23", 15, "192.168.40.1")));
+        assertEquals(ip("172.31.255.255"), AddressRules.broadcast(network("172.16.1.9", 12, "172.16.0.1")));
+        assertEquals(ip("172.16.1.255"), AddressRules.broadcast(network("172.16.1.9", 24, "172.16.1.1")));
+        assertEquals(ip("10.255.255.255"), AddressRules.broadcast(network("10.1.2.3", 8, "10.1.0.1")));
+        assertEquals(ip("192.168.255.255"), AddressRules.broadcast(network("192.168.40.23", 16, "192.168.40.1")));
     }
 }

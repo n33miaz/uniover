@@ -101,6 +101,27 @@ public class AndroidNetworkTest {
     }
 
     @Test
+    public void aSnapshotKeepsItsNetworkOrRefusesTheSocket() throws Exception {
+        assertNull(network.snapshot());
+        Network wifi = FakeConnectivity.active = FakeConnectivity.connect(WIFI, TRANSPORT_WIFI);
+        NetworkAccess held = network.snapshot();
+        Network cable = FakeConnectivity.active = FakeConnectivity.connect(CABLE, TRANSPORT_ETHERNET);
+        assertEquals(CABLE, address(network));
+        assertEquals(WIFI, held.current().address().getHostAddress());
+        try (Socket socket = new Socket(); DatagramSocket datagram = new DatagramSocket()) {
+            held.bind(socket);
+            held.bind(datagram);
+            assertTrue(shadowOf(wifi).isSocketBound(socket));
+            assertTrue(shadowOf(wifi).isSocketBound(datagram));
+            FakeConnectivity.readdress(wifi, "203.0.113.5");
+            assertThrows(IOException.class, () -> held.bind(datagram));
+            FakeConnectivity.disconnect(wifi);
+            assertThrows(IOException.class, () -> held.bind(datagram));
+        }
+        assertEquals(0, shadowOf(cable).boundSocketCount());
+    }
+
+    @Test
     public void skipsAWifiWithoutAnAddress() throws Exception {
         FakeConnectivity.active = FakeConnectivity.connect(null, TRANSPORT_WIFI);
         assertNull(network.current());

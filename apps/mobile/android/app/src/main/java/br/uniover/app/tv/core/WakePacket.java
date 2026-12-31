@@ -44,12 +44,10 @@ final class WakePacket {
         return blank || (packet[6] & 1) != 0 ? null : packet;
     }
 
-    static void send(String mac, InetAddress target, int[] ports, Binder network) {
+    /** {@code false} when no packet left. */
+    static boolean send(String mac, InetAddress target, int[] ports, Binder network) {
         byte[] packet = of(mac);
-        if (packet == null) {
-            return;
-        }
-        send(packet, List.of(target), ports, network, DatagramSocket::new);
+        return packet != null && send(packet, List.of(target), ports, network, DatagramSocket::new);
     }
 
     /**

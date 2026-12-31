@@ -1,6 +1,7 @@
 package br.uniover.app.climate;
 
 import br.uniover.app.tv.core.LocalNetwork;
+import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.TvError;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -22,6 +23,11 @@ public final class FakeAccess implements UnitNetwork {
     @Override
     public LocalNetwork current() {
         return network;
+    }
+
+    @Override
+    public NetworkAccess snapshot() {
+        return network == null ? null : this;
     }
 
     @Override

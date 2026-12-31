@@ -93,8 +93,8 @@ public final class TuyaFamily implements VacuumFamily {
     /** One at a time: the ports are fixed, and a second search would not have them. */
     @Override
     public synchronized void search(Search search) throws TvError {
-        LocalNetwork now = network.current();
-        InetAddress all = now == null ? null : broadcast.apply(now);
+        NetworkAccess home = network.snapshot();
+        InetAddress all = home == null ? null : broadcast.apply(home.current());
         if (all == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
@@ -102,12 +102,12 @@ public final class TuyaFamily implements VacuumFamily {
         AutoCloseable hearing = broadcasts.get();
         try {
             for (int port : limits.tuyaHeard) {
-                listenTo(port, ports);
+                listenTo(home, port, ports);
             }
             if (ports.isEmpty()) {
                 throw new TvError(TvError.FAILED);
             }
-            ask(now, all);
+            ask(home, all);
             hear(ports, search);
         } finally {
             ports.forEach(Dialer::closeQuietly);
@@ -116,11 +116,11 @@ public final class TuyaFamily implements VacuumFamily {
     }
 
     /** A port that another app has is left out: sharing it could leave one of the two deaf. */
-    private void listenTo(int port, List<DatagramSocket> ports) {
+    private static void listenTo(NetworkAccess home, int port, List<DatagramSocket> ports) {
         DatagramSocket socket = null;
         try {
             socket = new DatagramSocket(null);
-            network.bind(socket);
+            home.bind(socket);
             socket.bind(new InetSocketAddress(port));
             ports.add(socket);
         } catch (IOException | RuntimeException e) {
@@ -129,10 +129,10 @@ public final class TuyaFamily implements VacuumFamily {
     }
 
     /** Once. Without it only the devices that announce themselves are found. */
-    private void ask(LocalNetwork now, InetAddress all) {
+    private void ask(NetworkAccess home, InetAddress all) {
         try (DatagramSocket socket = new DatagramSocket()) {
-            byte[] question = TuyaAnnouncement.question(now.address());
-            network.bind(socket);
+            byte[] question = TuyaAnnouncement.question(home.current().address());
+            home.bind(socket);
             socket.setBroadcast(true);
             int port = limits.tuyaHeard[limits.tuyaHeard.length - 1];
             socket.send(new DatagramPacket(question, question.length, all, port));

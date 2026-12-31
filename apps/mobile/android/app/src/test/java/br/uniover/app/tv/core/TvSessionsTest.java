@@ -52,6 +52,11 @@ public class TvSessionsTest {
         }
 
         @Override
+        public NetworkAccess snapshot() {
+            return network == null ? null : this;
+        }
+
+        @Override
         public void bind(Socket socket) {}
 
         @Override
