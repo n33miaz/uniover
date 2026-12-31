@@ -21,12 +21,12 @@ import { PressFx, type PressFxKind } from '../../../shared/ui/press-fx';
 import { PC_KEYS_DESIGN, PcKeysOpen, type PcKeysPlace } from './pc-bottom-keys-state';
 
 /** What a bottom key does; the shell decides how (a sheet, the page's keyboard, a sub-page). */
-export type PcBottomKey = 'keyboard' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
+export type PcBottomKey = 'keyboard' | 'arrows' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
 
-/** The 4 keys of the bottom bar, left to right. The menu shows whatever is not here. */
+/** The 5 keys of the bottom bar, left to right. The menu shows whatever is not here. */
 export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOTTOM_KEYS', {
   providedIn: 'root',
-  factory: () => ['keyboard', 'shortcuts', 'media', 'clipboard'],
+  factory: () => ['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard'],
 });
 
 /** The typing asks the bar of the PC screen to come back with its keys out. */
@@ -52,6 +52,7 @@ interface KeyLook {
 
 export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
   keyboard: { icon: 'keyboard', fx: 'keyboard', label: $localize`:@@pc.keys.keyboard:Teclado` },
+  arrows: { icon: 'arrows', fx: 'pop', label: $localize`:@@pc.keys.arrows:Setas` },
   shortcuts: { icon: 'shortcuts', fx: 'pop', label: $localize`:@@pc.keys.shortcuts:Atalhos` },
   media: { icon: 'media', fx: 'pop', label: $localize`:@@pc.keys.media:Mídia` },
   clipboard: {
@@ -66,7 +67,7 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
 export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
 
 /**
- * The bottom bar of the PC remote: 4 round keys, icons only, with the TV press light. The key of something open (`opened`)
+ * The bottom bar of the PC remote: 5 round keys, icons only, with the TV press light. The key of something open (`opened`)
  * stays lit until it closes, like the TV keyboard key. An arrow puts the keys away and brings them back, as
  * `PC_KEYS_DESIGN` says, and the choice is remembered on the device. On the PC screen the page holds the state
  * (`collapsed`, `flip`), because the image grows with it; in landscape (`side`) the keys are a column on the right edge.
@@ -215,9 +216,9 @@ export class PcBottomKeys {
     if (this.collapsible()) this.flip.emit();
   }
 
-  /** Esc with the focus in the open row closes it; closed, Esc belongs to the page. */
+  /** Esc with the focus in the open row closes it; closed, or with the arrows open over the page, Esc belongs to the page. */
   protected escape(event: Event): void {
-    if (!this.corner || this.folded()) return;
+    if (!this.corner || this.folded() || this.opened().includes('arrows')) return;
     event.preventDefault();
     event.stopPropagation();
     // The keys are about to be inert: the focus goes to what brings them back.

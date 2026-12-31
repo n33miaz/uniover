@@ -97,7 +97,7 @@ for (const path of ['/pc', '/pc/tela'] as const) {
       expect(pill.right).toBeLessThanOrEqual(size.width);
       expect(pill.top).toBeGreaterThanOrEqual(0);
       expect(pill.bottom).toBeLessThanOrEqual(size.height);
-      expect(opened.keys).toHaveLength(4);
+      expect(opened.keys).toHaveLength(5);
       const all = [opened.arrow, ...opened.keys];
       for (const [index, key] of opened.keys.entries()) {
         expect(key.left).toBeGreaterThanOrEqual(pill.left);

@@ -18,6 +18,15 @@
   min-height: var(--pc-h, calc(100dvh - 170px - var(--safe-bottom)));
 }
 /*
+ * The pad of arrows is open over the area (168 px, and the row of small keys or of click buttons under it): what floats above
+ * the bottom keys goes above it too. A low window has no room for both, and the notice lies over the pad.
+ */
+@media (min-height: 520px) {
+  :host(:has(app-pc-arrow-pad.open)) .pc {
+    --pc-bar: 288px;
+  }
+}
+/*
  * Em tablet as abas de teclas (atalhos, mídia, mais) não esticam de ponta a ponta: ficam numa coluna de 40 rem, centrada,
  * a mesma largura das outras telas do app. A tela do mouse, abaixo, segue com a largura toda: a superfície vale cada pixel.
  */

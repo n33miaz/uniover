@@ -25,7 +25,7 @@ import { PC_KEYS_DESIGN, PC_KEYS_OPEN_KEY, PcKeysOpen } from './pc-bottom-keys-s
   `,
 })
 class Host {
-  readonly keys: readonly PcBottomKey[] = ['keyboard', 'shortcuts', 'media', 'clipboard'];
+  readonly keys: readonly PcBottomKey[] = ['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard'];
   readonly collapsible = signal(false);
   readonly collapsed = signal(false);
   readonly side = signal(false);
@@ -46,17 +46,19 @@ describe('PcBottomKeys', () => {
   beforeEach(() => localStorage.removeItem(PC_KEYS_OPEN_KEY));
   afterEach(() => localStorage.removeItem(PC_KEYS_OPEN_KEY));
 
-  it('draws the 4 keys centred, in order, each with its icon and name', () => {
+  it('draws the 5 keys centred, in order, each with its icon and name', () => {
     const { root } = setup();
     const keys = [...root.querySelectorAll<HTMLButtonElement>('.key')];
     expect(keys.map((key) => key.dataset['key'])).toEqual([
       'keyboard',
+      'arrows',
       'shortcuts',
       'media',
       'clipboard',
     ]);
     expect(keys.map((key) => key.textContent?.trim())).toEqual([
       'Teclado',
+      'Setas',
       'Atalhos',
       'Mídia',
       'Transferência',
@@ -87,7 +89,7 @@ describe('PcBottomKeys', () => {
   it('shows only the icons: the names stay for the screen reader', () => {
     const { root } = setup();
     const labels = [...root.querySelectorAll('.key .label')];
-    expect(labels).toHaveLength(4);
+    expect(labels).toHaveLength(5);
     expect(labels.every((label) => label.classList.contains('ui-visually-hidden'))).toBe(true);
   });
 
@@ -209,7 +211,7 @@ describe('PcBottomKeys', () => {
     const names = [...root.querySelectorAll<HTMLButtonElement>('.key')].map((key) =>
       key.getAttribute('aria-label'),
     );
-    expect(names).toEqual(['Teclado', 'Atalhos', 'Mídia', 'Transferência']);
+    expect(names).toEqual(['Teclado', 'Setas', 'Atalhos', 'Mídia', 'Transferência']);
   });
 
   it('says which key was touched, so the shell can tell a typing key from one that opens a sheet', () => {

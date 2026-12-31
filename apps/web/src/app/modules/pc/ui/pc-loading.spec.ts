@@ -3,7 +3,7 @@ import type { PcBottomKey } from './pc-bottom-keys';
 import { PC_KEYS_DESIGN, PC_KEYS_OPEN_KEY, PcKeysDesign, PcKeysOpen } from './pc-bottom-keys-state';
 import { PcLoading } from './pc-loading';
 
-const KEYS: readonly PcBottomKey[] = ['keyboard', 'shortcuts', 'media', 'clipboard'];
+const KEYS: readonly PcBottomKey[] = ['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard'];
 
 describe('PcLoading', () => {
   beforeEach(() => {

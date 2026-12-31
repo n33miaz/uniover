@@ -19,7 +19,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { PcArmed } from '../data/pc-armed';
-import { MAX_BATCHES_IN_FLIGHT, MAX_KEYS_IN_FLIGHT, PcInput } from '../data/pc-input';
+import { PcInput } from '../data/pc-input';
 import { PcPrefs } from '../data/pc-prefs';
 import { SessionState } from '../../../core/session/session-state';
 import { PcStore } from '../data/pc-store';
@@ -32,8 +32,10 @@ import { PcSwitchAway } from '../input/switch-away';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcKeyPanel } from '../ui/key-panel';
+import { PcArrowPad } from '../ui/pc-arrow-pad';
 import { PC_KEYS_DESIGN, PcKeysOpen } from '../ui/pc-bottom-keys-state';
 import { PcIcon } from '../ui/pc-icon';
+import { PcKeySender } from '../ui/pc-key-sender';
 import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
@@ -68,6 +70,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
   },
   imports: [
     PcActionBar,
+    PcArrowPad,
     PcIcon,
     PcKeyPanel,
     PcLiveKeyboard,
@@ -146,6 +149,11 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         <app-pc-icon name="options" />
       </button>
 
+      <app-pc-arrow-pad
+        [place]="'mouse'"
+        [typing]="typing()"
+        [class.over-arrow]="besideArrow() && !prefs.clickButtons()"
+      />
       @if (panelOpen()) {
         <app-pc-key-panel
           class="overlay ui-rise"
@@ -318,14 +326,8 @@ export class MousePage {
   );
   private errorTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Devolve `true` quando já há teclas demais sem resposta (a repetição pula a rodada em vez de empilhar). */
-  private readonly keysBusy = () => this.input.pending >= MAX_KEYS_IN_FLIGHT;
-  /** O mesmo para a repetição em lotes: cada pedido leva vários apertos, então só um por vez. */
-  private readonly batchesBusy = () => this.input.pending >= MAX_BATCHES_IN_FLIGHT;
   /** A rodada que a barra e o painel usam: a de lotes num PC com `pc.key.v2`, a de sempre nos outros. */
-  protected readonly repeatBusy = computed(() =>
-    this.store.supportsKeyV2() ? this.batchesBusy : this.keysBusy,
-  );
+  protected readonly repeatBusy = inject(PcKeySender).busy;
 
   private readonly wakeLock = new ScreenWakeLock(this.doc);
 

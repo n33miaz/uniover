@@ -154,6 +154,14 @@
           </div>
         }
       </div>
+      <!-- Only with the bottom keys of the shell, which close it: not on the hidden layer, nor alone on the display. -->
+      <app-pc-arrow-pad
+        [place]="'screen'"
+        [typing]="typing()"
+        [off]="!warm() || !active() || fullscreen() !== 'off'"
+        [side]="fit()"
+        (pointerdown)="$event.stopPropagation()"
+      />
     </div>
     <p class="ui-visually-hidden" role="status">{{ loadingLight.status() }}</p>
     @if (notice(); as text) {
