@@ -1,4 +1,5 @@
 import { makeTv } from '../tv-test-kit';
+import { parseTv } from './tv-types';
 import { controllableTv, hiddenInfo } from './tv-hidden';
 
 describe('controllableTv', () => {
@@ -44,8 +45,32 @@ describe('hiddenInfo', () => {
     expect(info.fix).toBe('Ligue a TV e use o mesmo Wi-Fi.');
   });
 
-  it('says off when the phone read the TV as off', () => {
-    expect(hiddenInfo(silent, true, { ...nothingRead, power: 'off' }).title).toBe('Desligada');
+  it('says off when the TV itself reported standby to the phone', () => {
+    const read = { ...nothingRead, power: 'off' as const, mode: 'standby' as const };
+
+    expect(hiddenInfo(silent, true, read).title).toBe('Desligada');
+  });
+
+  it.each(['off', null, undefined] as const)(
+    'does not call a TV off when only its silence says so (mode %s)',
+    (mode) => {
+      const info = hiddenInfo(silent, true, { ...nothingRead, power: 'off', mode });
+
+      expect(info.title).toBe('Sem resposta');
+    },
+  );
+
+  it.each([
+    ['no link', undefined],
+    ['an unfamiliar link version', { version: 99, state: 'ready' }],
+    ['an unfamiliar link state', { version: 1, state: 'something_new' }],
+  ])('blames the connection, not the power, of an offline PC with %s', (_, link) => {
+    const tv = parseTv({ ...makeTv('casa', { online: false }), link })!;
+    const info = hiddenInfo(tv);
+
+    expect(info.reason).toBe('pc-off');
+    expect(info.title).toBe('PC sem conexão');
+    expect(info.fix).toBe('Ligue o PC, confira a internet e abra o UniOver nele.');
   });
 
   it.each(['tv_off', 'tv_standby'] as const)('says off when the link reads %s', (link) => {

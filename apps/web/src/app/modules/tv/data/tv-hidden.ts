@@ -2,7 +2,7 @@ import type { UniOverTvStatus } from '../../../core/native/native-plugins';
 import { TvSummary } from './tv-types';
 
 /**
- * Por que uma TV saiu da lista das controláveis: o PC dela está desligado (ou o conector parou) ou o PC está ligado mas a
+ * Por que uma TV saiu da lista das controláveis: o PC dela está sem conexão (desligado, sem rede ou com o conector parado) ou o PC está ligado mas a
  * TV não responde a ele (fora da tomada, em outra rede ou ainda sem pareamento).
  */
 export type TvHiddenReason = 'pc-off' | 'tv-unreachable';
@@ -52,11 +52,12 @@ export function pickerState(tv: TvSummary): string {
 }
 
 /** What the phone that paired a TV without a PC knows of it. */
-type PhoneReading = Pick<UniOverTvStatus, 'needsPairing' | 'needsPermission' | 'power'>;
+type PhoneReading = Pick<UniOverTvStatus, 'needsPairing' | 'needsPermission' | 'power' | 'mode'>;
 
 /**
  * A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it.
- * A failed contact says nothing of the power: "off" needs a reading, of the link or of the phone.
+ * A failed contact says nothing of the power: "off" needs a reading of the link, or the standby the TV reported to the
+ * phone. An "off" the phone only inferred from silence may be the TV without its Wi-Fi.
  */
 function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvHiddenInfo {
   const reason = 'tv-unreachable';
@@ -81,7 +82,7 @@ function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvH
       fix: $localize`:@@tv.switcher.hidden.phone-permission-fix:Permita que o app acesse a rede local nas configurações do Android.`,
     };
   }
-  const off = tv.link === 'tv_off' || tv.link === 'tv_standby' || phone?.power === 'off';
+  const off = tv.link === 'tv_off' || tv.link === 'tv_standby' || phone?.mode === 'standby';
   return {
     reason,
     title: off ? offText() : $localize`:@@tv.switcher.hidden.phone-silent:Sem resposta`,
@@ -92,27 +93,18 @@ function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvH
 /**
  * O motivo de uma TV indisponível, em uma linha, e o que fazer para ela voltar. O `link` da API vale mais que `online`:
  * ele só diz "PC fora" (`pc_offline`) quando o PC realmente calou; os valores que provam que o PC respondeu nunca
- * levam a "PC desligado" por causa de `online` falso (a lista pode estar um passo atrás do estado). `unknown` e a falta de
+ * levam a "PC sem conexão" por causa de `online` falso (a lista pode estar um passo atrás do estado). `unknown` e a falta de
  * `link` não confirmam nada: aí `online` decide.
  */
-export function hiddenInfo(
-  tv: TvSummary,
-  pairs = false,
-  phone?: PhoneReading,
-): TvHiddenInfo {
+export function hiddenInfo(tv: TvSummary, pairs = false, phone?: PhoneReading): TvHiddenInfo {
   if (tv.appOnly) return withoutPcInfo(tv, pairs, phone);
-  if (tv.link === 'pc_offline') {
+  // Calar não prova que o PC desligou: ligado e sem rede, ele cai aqui do mesmo jeito.
+  const unconfirmed = !tv.link || tv.link === 'unknown';
+  if (tv.link === 'pc_offline' || (unconfirmed && !tv.online)) {
     return {
       reason: 'pc-off',
       title: $localize`:@@tv.switcher.hidden.pc-silent:PC sem conexão`,
       fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC, confira a internet e abra o UniOver nele.`,
-    };
-  }
-  if ((!tv.link || tv.link === 'unknown') && !tv.online) {
-    return {
-      reason: 'pc-off',
-      title: $localize`:@@tv.switcher.hidden.pc-off:PC desligado`,
-      fix: $localize`:@@tv.switcher.hidden.pc-off-fix:Ligue o PC e abra o UniOver nele.`,
     };
   }
   return {
