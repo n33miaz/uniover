@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final, Protocol
 
+from uniover_agent.core.tv.livre_apps import set_apps
 from uniover_agent.core.tv.livre_config import (
     InvalidConfigError,
     build_launcher_config,
@@ -45,7 +46,6 @@ from uniover_agent.core.tv.livre_shell import (
     _HOME_ROLE_HOLDER,
     _LAUNCHER_LEVEL,
     _OPEN_LAUNCHER,
-    _OWNER_OF_COMPONENT,
     _PID,
     _QUERY_HOME,
     _QUERY_LEVEL,
@@ -307,7 +307,12 @@ class TvLivre:
             elif action == "apply":
                 await self._apply(body)
             elif action == "set-apps":
-                await self._set_apps(body.get("disable") or [], body.get("enable") or [])
+                await set_apps(
+                    self._adb,
+                    self._state,
+                    body.get("disable") or [],
+                    body.get("enable") or [],
+                )
             elif action == "sleep":
                 await self._sleep(body.get("minutes"), skip_install=body.get("skipInstall") is True)
             else:
@@ -721,57 +726,6 @@ class TvLivre:
             self._state.save({"sleepMinutes": stored["sleepMinutes"]})
         elif not remaining:
             self._state.delete()
-
-    async def _live_protected(self) -> frozenset[str]:
-        """Pacotes que a TV usa agora e que nunca se desativam (lidos; falha de leitura recusa)."""
-        protected = {PACKAGE}
-        stored = self._state.load()
-        if isinstance(stored.get("factory"), str):
-            protected.add(_package_of(stored["factory"]))
-        protected.update(
-            _package_of(c) for c in _components((await self._adb.shell(_QUERY_HOME)).text)
-        )
-        ime = (await self._adb.shell("settings get secure default_input_method")).text.strip()
-        accessibility = (
-            await self._adb.shell("settings get secure enabled_accessibility_services")
-        ).text.strip()
-        protected.update(_OWNER_OF_COMPONENT.findall(f"{ime}\n{accessibility}"))
-        return frozenset(protected)
-
-    async def _set_apps(self, disable: list[str], enable: list[str]) -> None:
-        packages = [*disable, *enable]
-        if not all(is_valid_package_name(p) for p in packages):
-            raise LivreError("invalid_package", "Nome de pacote inválido.", rejected=True)
-        stored = self._state.load()
-        disabled = [p for p in stored.get("disabled", []) if is_valid_package_name(p)]
-        if disable:
-            live = await self._live_protected()
-            blocked = [p for p in disable if is_protected_for_disable(p, live)]
-            if blocked:
-                raise LivreError(
-                    "protected_package",
-                    "Um dos apps é peça do sistema e não pode ser desativado.",
-                    rejected=True,
-                )
-        for package in disable:
-            if package not in disabled:
-                disabled.append(package)
-                stored["disabled"] = disabled
-                self._state.save(stored)  # antes: se cair no meio, a volta ainda reativa
-            result = await self._adb.shell(f"pm disable-user --user 0 {package}")
-            if not result.ok or "disabled" not in result.text:
-                disabled.remove(package)
-                stored["disabled"] = disabled
-                self._state.save(stored)
-                raise LivreError("disable_failed", "A TV não deixou desativar o app.")
-        for package in enable:
-            result = await self._adb.shell(f"pm enable --user 0 {package}")
-            if not result.ok:
-                raise LivreError("enable_failed", "A TV não deixou reativar o app.")
-            if package in disabled:
-                disabled.remove(package)
-                stored["disabled"] = disabled
-                self._state.save(stored)
 
     async def _sleep(self, minutes: object = None, *, skip_install: bool = False) -> None:
         if minutes is not None and (
