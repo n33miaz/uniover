@@ -51,17 +51,17 @@ export const PRESS_LIGHT = new InjectionToken<PressLight>('PRESS_LIGHT', {
 
 /**
  * As teclas cujo ícone não se mexe ao toque: só afundam com o botão (a resposta comum de pressionar). Os três pontos do
- * menu ficam assim a pedido do dono.
+ * menu ficam assim a pedido do dono; o relógio do agendamento (`ScheduleClock`) se move pelo estado dele, não pelo toque.
  */
 export const TV_PRESS_STILL = new InjectionToken<ReadonlySet<PressFxKind>>('TV_PRESS_STILL', {
   providedIn: 'root',
-  factory: () => new Set<PressFxKind>(['more']),
+  factory: () => new Set<PressFxKind>(['more', 'clock']),
 });
 
 /**
  * Animação curta do ícone a cada toque (ou Enter/Espaço) numa tecla: cada desenho tem a sua (a casa pula, a engrenagem
  * gira, as setas andam e voltam). Marca a tecla com `data-fx` e, durante a animação, com a classe `fx`; também propaga a
- * classe `fx` para ícones internos (ex.: relógio animado com ponteiros individuais). Quem pediu menos movimento não
+ * classe `fx` para ícones internos (os que têm animação própria, como `wiggle`). Quem pediu menos movimento não
  * vê animação nenhuma (a regra só existe com `prefers-reduced-motion: no-preference`). As teclas de `TV_PRESS_STILL`
  * nunca ganham a classe `fx`.
  *

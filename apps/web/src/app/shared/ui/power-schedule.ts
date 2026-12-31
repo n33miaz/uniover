@@ -8,7 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { PowerFold } from './power-window';
-import { TvIcon } from './tv-icon';
+import { ScheduleClock } from './schedule-clock';
 
 /** O desligamento que espera a hora dele. */
 export interface PendingPowerOff {
@@ -27,11 +27,11 @@ export interface PendingPowerOff {
  */
 @Component({
   selector: 'app-power-schedule',
-  imports: [PowerFold, TvIcon],
+  imports: [PowerFold, ScheduleClock],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-power-fold class="schedule" name="schedule" [fx]="'clock'" [heading]="heading">
-      <app-tv-icon name="clock-animated" />
+    <app-power-fold #fold class="schedule" name="schedule" [fx]="'clock'" [heading]="heading">
+      <app-schedule-clock [active]="active() !== null" [open]="fold.open()" />
       <ng-container body>
         @if (active(); as active) {
           <p class="schedule-active">

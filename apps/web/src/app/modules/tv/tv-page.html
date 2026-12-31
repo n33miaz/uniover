@@ -109,7 +109,7 @@
           <app-tv-icon name="power" />
           @if (scheduled()) {
             <!-- O desligamento agendado aparece como um relógio miúdo no canto; a hora só dentro da folha. -->
-            <span class="scheduled" aria-hidden="true"><app-tv-icon name="clock" /></span>
+            <span class="scheduled" aria-hidden="true"><app-schedule-clock [active]="true" /></span>
           }
         </button>
       }

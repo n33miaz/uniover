@@ -166,5 +166,6 @@ export class PowerFold {
   /** O que distingue os ids desta linha dos das outras. */
   readonly name = input.required<string>();
   readonly fx = input<PressFxKind>('pop');
-  protected readonly open = signal(false);
+  /** O corpo está aberto: quem põe o ícone aqui dentro pode acompanhar. */
+  readonly open = signal(false);
 }

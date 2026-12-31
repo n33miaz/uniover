@@ -56,6 +56,7 @@ import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
+import { ScheduleClock } from '../../shared/ui/schedule-clock';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { TvPanel } from './ui/tv-panel';
 import { TvPageClaims } from './tv-page-claims';
@@ -96,6 +97,7 @@ const HANDOVER_CONTROLS =
     ControlPage,
     ViewOnlyPage,
     StatusIndicator,
+    ScheduleClock,
     TvIcon,
     PressFx,
     PowerSheet,
