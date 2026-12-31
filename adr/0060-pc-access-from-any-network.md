@@ -1,6 +1,6 @@
 # 0060. Reach the PC from any network
 
-- **Status:** Proposed
+- **Status:** Proposed (API implemented, off by default; agent and client pending)
 - **Date:** 30/12/2026
 
 ## Context
@@ -21,8 +21,10 @@ For that reason `Enabled` alone issues nothing. `AcceptEstimatedCeiling` (defaul
 
 ### Implementation status
 
-- **API: implemented.** `POST /api/v1/pc/rtc/ice` issues the relay credential with the checks, estimated ceiling, limits, channel binding, revocation and audit above. The switch is off by default.
-- **Agent acceptance: pending.** The agent still drops every candidate and peer outside the LAN and the extra ranges, so a relayed peer cannot connect. Until relayed peers can be authorised, it refuses to start with a non-empty `pc_direct_ice_servers`. That authorisation is not designed here.
+Checked against `develop` on 31/12/2026.
+
+- **API: implemented.** `POST /api/v1/pc/rtc/ice` issues the relay credential with the checks, estimated ceiling, limits, channel binding, revocation and audit above. The switch is off by default. Turning it off stops new credentials only: it does not close open channels or revoke their credentials, unlike the closure described in the decision and in the security model.
+- **Agent acceptance: pending.** The agent still drops every candidate and peer outside the LAN and the extra ranges, so a relayed peer cannot connect. The screen and file workers are built with no ICE server. Until relayed peers can be authorised, it refuses to start with a non-empty `pc_direct_ice_servers`. That authorisation is not designed here.
 - **Client: pending.** No client asks the API for a credential or sends a grant id; the web app's ICE server list is empty.
 
 **Do not enable the API switch yet** (`Modules__Devices__RemoteIce__Enabled` with `AcceptEstimatedCeiling`): issued credentials would spend quota and could not connect anyone.
