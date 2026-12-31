@@ -168,6 +168,7 @@ class Lab:
         ttl: int = 30,
         *,
         block_clicks: bool = False,
+        zoom_delay: float = 0.0,
         factory: DirectPeerFactory | None = None,
         pacer: ClickPacer | None = None,
         pc: Any | None = None,
@@ -203,6 +204,14 @@ class Lab:
                 return await inner(command)
 
             handlers["pc.click.v1"] = slow_click
+        if zoom_delay:
+            zoom = handlers["pc.pointer.zoom.v1"]
+
+            async def late_zoom(command: Any) -> Any:
+                await asyncio.sleep(zoom_delay)
+                return await zoom(command)
+
+            handlers["pc.pointer.zoom.v1"] = late_zoom
         self.peers: list[FakePeer] = []
         self.closed: list[tuple[str, str]] = []
         self.tv_counts: list[TvCounts | None] = []
@@ -303,6 +312,13 @@ async def settle() -> None:
     for _ in range(30):
         await asyncio.sleep(0)
     await asyncio.sleep(0.01)
+
+
+async def wait_until(condition: Callable[[], bool]) -> None:
+    """Espera o efeito observável em vez de um tempo fixo; o prazo só existe para não travar."""
+    async with asyncio.timeout(5):
+        while not condition():  # noqa: ASYNC110 - o par falso não avisa quando algo chega
+            await asyncio.sleep(0.001)
 
 
 async def settle_close() -> None:
