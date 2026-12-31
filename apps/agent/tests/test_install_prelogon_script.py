@@ -751,9 +751,9 @@ def test_the_runtime_behind_the_short_version_link_is_used(pc: Pc) -> None:
 
 def _script(folder: Path, command: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    env["PSExecutionPolicyPreference"] = "Bypass"
     return subprocess.run(  # noqa: S603 - the system PowerShell with a copy of the script
-        [str(powershell_path()), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
-        + ["-Command", command],
+        [str(powershell_path()), "-NoProfile", "-NonInteractive", "-Command", command],
         cwd=folder,
         capture_output=True,
         encoding="utf-8",
@@ -781,7 +781,8 @@ def test_a_neighbor_script_other_accounts_can_change_is_never_loaded(
         "$ast = [Management.Automation.Language.Parser]::ParseFile("
         f"'{tools / SCRIPT.name}', [ref]$null, [ref]$null); "
         "$found = $ast.Find({ $args[0].Name -eq 'Assert-ScriptsProtected' }, $false); "
-        f". ([scriptblock]::Create($found.Extent.Text)); Assert-ScriptsProtected '{tools}' {trusted}"
+        ". ([scriptblock]::Create($found.Extent.Text)); "
+        f"Assert-ScriptsProtected '{tools}' {trusted}"
     )
     accepted = _script(tmp_path, f"$ErrorActionPreference = 'Stop'; {check}; exit 5")
     assert accepted.returncode == 5, accepted.stderr
