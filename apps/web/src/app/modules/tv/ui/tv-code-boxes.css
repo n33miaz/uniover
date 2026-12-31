@@ -1,0 +1,49 @@
+:host {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: clamp(4px, 2vw, 8px);
+}
+
+b {
+  display: grid;
+  width: 46px;
+  min-width: 0;
+  height: var(--code-box, 58px);
+  box-sizing: border-box;
+  place-items: center;
+  border: 2px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface-2);
+  font-size: 1.5rem;
+}
+
+.now,
+.in {
+  border-color: var(--a-accent);
+}
+
+.in {
+  background: var(--a-accent-soft);
+}
+
+.code {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 1rem;
+  cursor: text;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .in {
+    animation: pop 0.5s var(--ease-out) backwards;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+  }
+}

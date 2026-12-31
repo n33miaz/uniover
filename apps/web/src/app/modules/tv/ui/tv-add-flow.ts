@@ -33,6 +33,7 @@ import { TvStore } from '../data/tv-store';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { AddScene, TvAddScene } from './tv-add-scene';
 import { TvAddWay } from './tv-add-way';
+import { TvCodeBoxes } from './tv-code-boxes';
 import { FOUND_CARDS_MAX, FoundTvPick, TvFoundList } from './tv-found-list';
 import { TvPeopleList } from './tv-people-list';
 
@@ -96,10 +97,19 @@ export class TvGetApp {
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [RouterLink, TvAddScene, TvAddWay, TvFoundList, TvGetApp, TvIcon, TvPeopleList],
+  imports: [
+    RouterLink,
+    TvAddScene,
+    TvAddWay,
+    TvCodeBoxes,
+    TvFoundList,
+    TvGetApp,
+    TvIcon,
+    TvPeopleList,
+  ],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
-  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-add-flow.css'],
+  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-cards.css', './tv-add-flow.css'],
   host: { '[class.many]': 'many()' },
 })
 export class TvAddFlow {
@@ -119,7 +129,6 @@ export class TvAddFlow {
   readonly dismissed = output<void>();
 
   protected readonly screens = Array.from({ length: ADD_SCREENS }, (_, at) => at + 1);
-  protected readonly cells = [0, 1, 2, 3, 4, 5];
   protected readonly names = [
     $localize`:@@tv.add.done.name-living:Sala`,
     $localize`:@@tv.add.done.name-bedroom:Quarto`,

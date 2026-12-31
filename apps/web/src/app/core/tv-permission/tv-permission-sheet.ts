@@ -134,7 +134,7 @@ function phaseViews(): Record<PermissionPhase, PhaseView> {
   selector: 'app-tv-permission-sheet',
   imports: [NgTemplateOutlet, TvScene],
   templateUrl: './tv-permission-sheet.html',
-  styleUrl: './tv-permission-sheet.css',
+  styleUrls: ['../../shared/ui/scene-sheet.css', './tv-permission-sheet.css'],
 })
 export class TvPermissionSheet implements OnInit {
   private readonly permission = inject(TvPermissionService);

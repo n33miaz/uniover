@@ -173,7 +173,7 @@ Pesos em uso: 600 (data, aviso), 650 (título de linha, botão, rótulo de campo
 | Título do dia de treino | `clamp(1.125rem, 5.6vw, 1.5rem)` | `apps/web/src/app/modules/training/today/workout-day.css:54` |
 | Próxima rotina | `clamp(1rem, 4.7vw, 1.25rem)` | `apps/web/src/app/modules/training/routines/routines-list.page.css` |
 | Título de exercício | `clamp(1.0625rem, 5.2vw, 1.375rem)` | `apps/web/src/app/modules/training/exercises/detail/detail.page.css:17` |
-| Título de folha de permissão | `clamp(1.1rem, 5.4vw, var(--fs-title))` | `apps/web/src/app/core/tv-permission/tv-permission-sheet.css:70` |
+| Título de folha de permissão | `clamp(1.1rem, 5.4vw, var(--fs-title))` | `apps/web/src/app/shared/ui/scene-sheet.css` |
 
 Exceção que não é fluida: o título da barra superior das páginas de módulo é `1.35rem` fixo, em uma linha com reticências (`apps/web/src/app/shared/ui/page-top-bar.ts:144-153`).
 
