@@ -1770,10 +1770,14 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
 - **`-Action install`:** termina sempre desligado, também numa reinstalação. Sem credencial, nenhum `prelogon.json` fica.
 - **`-Action enable`:** liga o serviço e a regra. Recusa, sem mudar nada, sem uma credencial (nova ou guardada) ou sem a
   trava da tela ligada (`unlock.json` válido e protegido).
-- **`-Action disable`:** para e desativa o serviço, desativa a regra e guarda a credencial.
+- **`-Action disable`:** para e desativa o serviço, desativa a regra e guarda a credencial. Repete uma vez o passo que
+  falhar, confere o estado no fim e diz o que continua ligado.
 - **`-Action uninstall`:** tira o serviço, a regra, a credencial, os arquivos e o log. A pasta do programa só sai se o
-  `UniOverDesktop` já não existe.
-- **Falha no meio:** `install` e `enable` voltam ao estado anterior; se nem isso der certo, o modo fica desligado.
+  `UniOverDesktop` comprovadamente já não existe. No fim confere o que restou e diz o nome de cada item.
+- **Antes de rodar o código:** os arquivos que serão carregados e os scripts vizinhos passam pela mesma conferência de
+  dono e permissões da pasta. O Firewall recebe só as faixas que o validador da credencial aceitou.
+- **Falha no meio:** em `install` e `enable`, arquivo, serviço e regra voltam cada um ao seu estado anterior; se algum
+  não voltar, o modo fica desligado. O acesso já fica fechado antes de a reinstalação rodar o código.
 - **Ainda não conectado:** nenhum instalador ou comando chama este script, e a credencial só entra pelo pipe de
   `-Handoff`, que ainda não tem quem a envie. O `"prelogon": true` do `unlock.json` também não é escrito por ele.
 
