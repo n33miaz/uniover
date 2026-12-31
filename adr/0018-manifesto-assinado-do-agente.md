@@ -109,7 +109,12 @@ Each step waits for the previous one. Skipping one can leave every PC without up
    replace an existing secret. `AGENT_SIGNING_KEY` must exist too: the second signature never goes out alone.
 2. **One Release goes out with both signatures**, with `MANIFEST_PUBLIC_KEYS_PQ` still empty. The log of the job
    shows the public key that signed. Download both files of the public Release and check them against that key.
-3. **Only a later Release embeds that public key**, together with, or after, the Ed25519 one. From the installation of
+3. **The agent's own fetch reads that public Release**, before any key is embedded, Ed25519 included. A download by
+   browser or `gh` does not prove that the agent can get the files. From `apps/agent`, outside the drill, this must
+   print both sizes:
+   `uv run python -c "from uniover_agent.adapters import self_update as u; print(len(u.fetch_manifest()), len(u.fetch_manifest_signature_pq()))"`.
+   For a Release with Ed25519 only, call `fetch_manifest` alone.
+4. **Only a later Release embeds that public key**, together with, or after, the Ed25519 one. From the installation of
    that version on, the PC requires both signatures in every following Release.
 
 ### Rotation

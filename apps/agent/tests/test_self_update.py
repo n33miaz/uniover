@@ -3,8 +3,9 @@
 import io
 import shutil
 import subprocess
+import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
@@ -328,6 +329,60 @@ def patch_http(monkeypatch: pytest.MonkeyPatch, handler: Handler) -> list[httpx.
     monkeypatch.setattr(httpx, "get", get)
     monkeypatch.setattr(httpx, "stream", stream)
     return requests
+
+
+RELEASE_FILES = [
+    (module.fetch_manifest, module.MANIFEST_URL),
+    (module.fetch_manifest_signature_pq, module.MANIFEST_SIGNATURE_PQ_URL),
+]
+
+
+@pytest.mark.parametrize(("fetch", "url"), RELEASE_FILES, ids=["manifest", "second signature"])
+def test_a_release_file_is_read_through_the_redirect(
+    monkeypatch: pytest.MonkeyPatch, fetch: Callable[[], bytes], url: str
+) -> None:
+    target = "https://objects.example.test/asset"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == url:
+            return httpx.Response(302, headers={"Location": target})
+        return httpx.Response(200, content=b"signed bytes")
+
+    requests = patch_http(monkeypatch, answer)
+    assert fetch() == b"signed bytes"
+    assert [str(r.url) for r in requests] == [url, target]
+
+
+@pytest.mark.parametrize("fetch", [fetch for fetch, _ in RELEASE_FILES])
+def test_a_release_file_above_the_size_cap_is_refused(
+    monkeypatch: pytest.MonkeyPatch, fetch: Callable[[], bytes]
+) -> None:
+    size = 64 * 1024
+    patch_http(monkeypatch, lambda r: httpx.Response(200, content=b"x" * size))
+    assert len(fetch()) == size
+    patch_http(monkeypatch, lambda r: httpx.Response(200, content=b"x" * (size + 1)))
+    with pytest.raises(SelfUpdateError, match="grande demais"):
+        fetch()
+
+
+@pytest.mark.parametrize("fetch", [fetch for fetch, _ in RELEASE_FILES])
+def test_a_release_file_that_trickles_stops_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, fetch: Callable[[], bytes]
+) -> None:
+    now = [0.0]
+    sent: list[int] = []
+
+    def trickle() -> Iterator[bytes]:
+        for _ in range(100):
+            now[0] += 25.0
+            sent.append(1)
+            yield b"x"
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    patch_http(monkeypatch, lambda r: httpx.Response(200, content=trickle()))
+    with pytest.raises(SelfUpdateError, match="passou de 60 s"):
+        fetch()
+    assert len(sent) == 3
 
 
 def test_latest_commit_reads_the_sha_from_the_github_api(monkeypatch: pytest.MonkeyPatch) -> None:

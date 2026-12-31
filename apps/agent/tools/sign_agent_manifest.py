@@ -8,6 +8,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -25,6 +26,7 @@ VARIABLE_PQ = "AGENT_SIGNING_KEY_PQ"
 PQ_SUFFIX = ".mldsa65"
 DEFAULT_REPOSITORY = "n33miaz/uniover"
 DEFAULT_ENVIRONMENT = "production"
+SECRET_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 
 type PrivateKey = Ed25519PrivateKey | MLDSA65PrivateKey
 
@@ -86,7 +88,11 @@ def generate_key(
     cannot be read back.
     """
     pq = args.algorithm == "ml-dsa-65"
-    name = args.name or (VARIABLE_PQ if pq else VARIABLE)
+    # GitHub ignores the case of secret names, so a name in another case is the same secret.
+    name = (args.name or (VARIABLE_PQ if pq else VARIABLE)).upper()
+    if not SECRET_NAME.fullmatch(name):
+        print("erro: nome de segredo inválido (use letras, números e _).", file=sys.stderr)
+        return 2
     place = ["--env", args.environment, "--repo", args.repo]
     try:
         listed = run(
@@ -98,7 +104,7 @@ def generate_key(
         if listed.returncode != 0:
             print("erro: não consegui listar os segredos; nada foi criado.", file=sys.stderr)
             return 2
-        if name in listed.stdout.split():
+        if name in listed.stdout.upper().split():
             print(f"erro: o segredo {name} já existe e não é substituído.", file=sys.stderr)
             return 1
         private_key: PrivateKey = (
