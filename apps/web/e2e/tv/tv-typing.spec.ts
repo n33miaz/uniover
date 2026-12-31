@@ -30,13 +30,16 @@ async function openTv(page: Page, path = '/tv') {
   await expect(key(page, 'Voltar')).toBeEnabled();
 }
 
-/** O texto que se vê na barra, fora o que é só do leitor de tela. */
+/** O texto que se vê na barra, fora o que é só do leitor de tela, com os espaços juntados. */
 const visibleText = (page: Page) =>
   bar(page).evaluate((element) => {
     const copy = element.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('.ui-visually-hidden').forEach((hidden) => hidden.remove());
-    return copy.textContent.trim();
+    return copy.textContent.replace(/\s+/g, ' ').trim();
   });
+
+const close = (page: Page) =>
+  bar(page).getByRole('button', { name: 'Pronto, fechar', exact: true });
 
 const SIZES = [
   { name: 'celular', width: 390, height: 664 },
@@ -49,7 +52,7 @@ for (const { name, ...viewport } of SIZES) {
   }, info) => {
     await page.setViewportSize(viewport);
     await openTv(page);
-    // Nenhum campo aberto na TV ainda: o texto espera, sem palavra nenhuma na tela.
+    // Nenhum campo aberto na TV ainda: o texto espera, e a barra mostra Pronto e o motivo.
     tv.commandFailure = {
       status: 502,
       kind: 'command-failed',
@@ -60,7 +63,7 @@ for (const { name, ...viewport } of SIZES) {
     await page.keyboard.type('bat');
     await expect(state(page)).toHaveAttribute('data-state', 'trouble');
     await expect(bar(page).getByRole('status')).toHaveText('Abra um campo de texto na TV.');
-    expect(await visibleText(page)).toBe('');
+    expect(await visibleText(page)).toBe('Pronto Abra um campo de texto na TV.');
     await expect(page.locator('.tv-notice.shown')).toHaveCount(0);
     await screenshot(page, `test-results/tv-typing-trouble-${name}-${info.project.name}.png`);
 
@@ -71,7 +74,8 @@ for (const { name, ...viewport } of SIZES) {
     await expect(field(page)).toBeFocused();
     await expect(state(page)).toHaveAttribute('data-state', 'sent', { timeout: 10_000 });
     expect(texts().at(-1)).toBe('bat');
-    expect(await visibleText(page)).toBe('');
+    // Com o texto chegando à TV, a única palavra na tela é a do botão.
+    expect(await visibleText(page)).toBe('Pronto');
 
     await page.keyboard.type('man');
     await expect.poll(() => texts().at(-1)).toBe('batman');
@@ -126,7 +130,7 @@ test('aberta pelo endereço a barra aparece sem foco, e o toque no campo o põe'
   await expect(field(page)).not.toBeFocused();
   await field(page).click();
   await expect(field(page)).toBeFocused();
-  await bar(page).getByRole('button', { name: 'Fechar' }).click();
+  await close(page).click();
   await expect(key(page, 'Teclado')).toBeFocused();
 });
 
@@ -141,7 +145,7 @@ test('colar com quebras de linha, tabulação e mais de 200 caracteres põe no c
   const full = 'um dois três ' + '😀'.repeat(187);
   await expect(field(page)).toHaveValue(full);
   await expect.poll(() => texts().at(-1)).toBe(full);
-  expect(await visibleText(page)).toBe('');
+  expect(await visibleText(page)).toBe('Pronto');
 });
 
 for (const size of [
@@ -170,7 +174,8 @@ for (const size of [
     expect(box.x + box.width).toBeLessThanOrEqual(size.width);
     for (const target of [
       field(page),
-      ...['Limpar', 'Fechar'].map((name) => bar(page).getByRole('button', { name })),
+      bar(page).getByRole('button', { name: 'Limpar' }),
+      close(page),
     ]) {
       const area = (await target.boundingBox())!;
       expect(area.width).toBeGreaterThanOrEqual(44);
