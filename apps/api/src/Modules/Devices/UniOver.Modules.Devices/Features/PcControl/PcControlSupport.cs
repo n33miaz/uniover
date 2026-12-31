@@ -143,7 +143,14 @@ internal sealed class PcDeviceStates(TimeProvider time) : IAgentPresenceListener
     {
         lock (_gate)
         {
-            _ = accepted && _accepted.Count < MaxEntries ? _accepted.Add((agentSlug, deviceId)) : _accepted.Remove((agentSlug, deviceId));
+            if (!accepted)
+            {
+                _accepted.Remove((agentSlug, deviceId));
+            }
+            else if (_accepted.Count < MaxEntries)
+            {
+                _accepted.Add((agentSlug, deviceId));
+            }
         }
     }
 
