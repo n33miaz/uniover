@@ -95,6 +95,21 @@ Limites, conforme a documentação oficial do Google:
 
 O `Resend` precisa permanecer no plano gratuito para esta instalação.
 
+## Acesso ao PC por outras redes (relay)
+
+Desligado por padrão ([ADR 0060](../../adr/0060-pc-access-from-any-network.md)). Configuração em
+`Modules__Devices__RemoteIce__*`:
+
+- `Enabled` (padrão `false`): liga a emissão de credenciais do relay. Sozinho não emite nada: veja a opção seguinte.
+- `AcceptEstimatedCeiling` (padrão `false`): confirma que o teto mensal é uma estimativa e que o provedor pode cobrar
+  pelo excesso. Com `Enabled=true` e esta opção em `false`, nenhuma credencial é emitida, o pedido responde como
+  desligado e a API grava um aviso no log ao iniciar.
+- `KeyId` e `ApiToken`: a chave do provedor; `ApiToken` é segredo e fica só no ambiente da API.
+- `MonthlyGigabytes` (padrão 900, máximo 950): limita **quantas credenciais** são emitidas em 31 dias, reservando
+  12 GB para cada uma. Não limita os bytes: o uso real pode passar desse valor e da franquia gratuita, e o provedor
+  pode cobrar por isso.
+- `PerAccountPerDay` (padrão 10) e `Concurrent` (padrão 3): credenciais por conta em um dia e válidas ao mesmo tempo.
+
 ## Persistência por módulo
 
 - Cada módulo tem o **seu schema** e o **seu `DbContext`** (herda `ModuleDbContext`). Não há `search_path` nem
