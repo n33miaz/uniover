@@ -1,12 +1,10 @@
 """Conexão com a API: handler, cuidados remotos, vigia do endereço e laço `run`."""
 
 import asyncio
-import json
 import logging
 import random
 import sys
 import time
-import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
 from pathlib import Path
@@ -68,6 +66,7 @@ from uniover_agent.care_setup import (
     roll_back_if_in_trial,
 )
 from uniover_agent.composition.connection_capabilities import hello_capabilities
+from uniover_agent.composition.connection_commands import OwnerCommands
 from uniover_agent.composition.connection_events import ConnectionEvents
 from uniover_agent.composition.connection_features import bind_api_features
 from uniover_agent.composition.connection_handlers import (
@@ -198,11 +197,6 @@ TIDY_TIMEOUT_SECONDS = 60.0
 AFTER_CONNECT_WAIT_SECONDS = 20.0
 # A consulta por uma falha de partida na fila: passado isto, a conexão segue sem a resposta.
 DIAGNOSTICS_PREPARE_SECONDS = 1.0
-# Comando que chega antes de esta execução ser a dona (a TV e o PC ainda são da antiga): é recusado
-# com este código, para quem o mandou saber já.
-AGENT_STARTING = "agent_starting"
-_STARTING_MESSAGE = "o agente está assumindo o PC; tente de novo em instantes"
-_KEEPALIVE_TYPE = "api.keepalive.v1"
 # Prazo de cada passo do encerramento: uma TV ou um canal que não fecha não prende a saída (a
 # trava da instalação só é solta com o processo morto, e o `uv` e o supervisor esperam por ela).
 SHUTDOWN_STEP_SECONDS = 10.0
@@ -431,28 +425,6 @@ async def _handover_features(
     api_url: str, clock: Clock, limit: float = HANDOVER_PROBE_SECONDS
 ) -> frozenset[str] | None:
     return await handover_features(api_url, clock, limit, fetch=fetch_api_features)
-
-
-def _command_to_refuse(raw: str | bytes) -> tuple[str, str] | None:
-    """O `id` e o tipo do comando da API que espera resposta; `None` para o que não espera (o
-    batimento)."""
-    try:
-        message = json.loads(raw)
-    except ValueError:
-        return None
-    if (
-        not isinstance(message, dict)
-        or message.get("source") != "api"
-        or message.get("type") == _KEEPALIVE_TYPE
-    ):
-        return None
-    identifier = message.get("id")
-    if not isinstance(identifier, str):
-        return None
-    try:
-        return str(uuid.UUID(identifier)), str(message.get("type", ""))
-    except ValueError:
-        return None
 
 
 async def _close_within(what: str, step: Awaitable[Any]) -> None:
@@ -941,25 +913,6 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
 
     update_source = FileUpdateStatus(default_status_path(), agent_source_dir())
 
-    async def process_when_owner(raw: str | bytes) -> None:
-        if owner.is_set() and tv_ready.is_set():
-            await process(raw)
-            return
-        refusal = _command_to_refuse(raw)
-        if owner.is_set() and (refusal is None or not refusal[1].startswith("tv.")):
-            # Dona do PC, com a TV ainda sendo preparada: só os comandos da TV esperam.
-            await process(raw)
-            return
-        # A TV (e, antes da posse, o PC) ainda são da antiga ou estão sendo preparados: o comando é
-        # recusado na hora, sem prender a leitura do canal (que precisa seguir para ver a
-        # confirmação da API, o fechamento e os batimentos).
-        if refusal is not None:
-            await transport.send(
-                envelopes.result(
-                    refusal[0], ok=False, code=AGENT_STARTING, message=_STARTING_MESSAGE
-                )
-            )
-
     # Atrasos menores que a parada do vigia também explicam lentidão do controle. O piso do
     # conjunto de trabalho é metade do mínimo pedido ao Windows: medido no PC do dono, o agente
     # fica em 38-48 MB sem nada o tirar da memória e caiu a 3-20 MB nas paradas de 12/11. O maior
@@ -982,7 +935,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     greeting = HelloAnnouncer(features, windows_uptime_seconds, local_wake_target, resend_hello)
     supervisor = ConnectionSupervisor(
         transport,
-        process_when_owner,
+        OwnerCommands(process, transport, envelopes, owner=owner, tv_ready=tv_ready),
         envelopes,
         clock,
         random.SystemRandom().random,
