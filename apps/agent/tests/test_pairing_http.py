@@ -143,5 +143,32 @@ async def test_non_json_body_is_an_error() -> None:
         await client_with(handler).start(INFO)
 
 
+@pytest.mark.parametrize("failure", [503, httpx.ReadTimeout])
+async def test_failed_claim_is_unavailable_and_can_be_retried(
+    failure: int | type[httpx.TransportError],
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) > 1:
+            return httpx.Response(200)
+        if isinstance(failure, int):
+            return httpx.Response(failure)
+        raise failure("DEVICE-CODE PAGE-LINK", request=request)
+
+    client = client_with(handler)
+    with pytest.raises(PairingUnavailable) as caught:
+        await client.claim(TICKET, "PAGE-LINK")
+    assert "DEVICE-CODE" not in str(caught.value)
+    assert "PAGE-LINK" not in str(caught.value)
+
+    await client.claim(TICKET, "PAGE-LINK")
+
+    assert [str(request.url) for request in seen] == [f"{BASE}/api/v1/devices/pairing/claim"] * 2
+    body = {"pairingId": TICKET.pairing_id, "deviceCode": "DEVICE-CODE", "ticket": "PAGE-LINK"}
+    assert [json.loads(request.content) for request in seen] == [body, body]
+
+
 async def test_probe_api_returns_false_when_unreachable() -> None:
     assert await probe_api("http://127.0.0.1:1", wait_seconds=1.0) is False
