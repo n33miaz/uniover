@@ -256,6 +256,11 @@ public class TvTurnOnTest {
         return answer;
     }
 
+    /** What the lane does to the requests made so far, before it says that their turn is over. */
+    private void cancel() {
+        turnOn.cancelBefore(lane.turn.get() + 1);
+    }
+
     private static String told(CompletableFuture<TvStatus> answer) throws Exception {
         return answer.get(5, TimeUnit.SECONDS).turnOn;
     }
@@ -315,7 +320,7 @@ public class TvTurnOnTest {
         lane.looks.add(TvLook.ON);
         assertEquals("on", told(request()));
         assertTrue("its limit is not awaited", sessions.timer.getQueue().isEmpty());
-        turnOn.cancel();
+        cancel();
         assertNull("nothing to cancel", left.why());
     }
 
@@ -326,7 +331,7 @@ public class TvTurnOnTest {
         lane.full = true;
         assertEquals(TvError.BUSY, assertThrows(TvError.class, () -> turnOn.turnOnWithin(left)).code);
         assertTrue(sessions.timer.getQueue().isEmpty());
-        turnOn.cancel();
+        cancel();
         assertNull("nothing to cancel", left.why());
         assertEquals(0, packets.get());
     }
@@ -401,12 +406,23 @@ public class TvTurnOnTest {
     @Test
     public void cancellingARequestThatWaitsTakesItOutOfTheQueue() throws Exception {
         CompletableFuture<TvStatus> answer = turnOn.turnOnWithin(left);
-        turnOn.cancel();
+        cancel();
         assertEquals(TvError.CANCELLED, error(answer).code);
         assertEquals(1, lane.removed.size());
         assertTrue(lane.queue.isEmpty());
         assertEquals(0, lane.started);
         assertEquals(0, packets.get());
+    }
+
+    @Test
+    public void onlyTheRequestsOfEarlierTurnsAreCancelled() throws Exception {
+        // The next turn passes the largest number.
+        lane.turn.set(Integer.MAX_VALUE - 1);
+        CompletableFuture<TvStatus> answer = turnOn.turnOnWithin(left);
+        turnOn.cancelBefore(lane.turn.get());
+        assertFalse("its own turn", answer.isDone());
+        turnOn.cancelBefore(lane.turn.get() + 1);
+        assertEquals(TvError.CANCELLED, error(answer).code);
     }
 
     /** The other command came before the request could be told to end. */
@@ -425,7 +441,7 @@ public class TvTurnOnTest {
         CompletableFuture<TvStatus> answer = turnOn.turnOnWithin(left);
         lane.looks.addAll(List.of(TvLook.STANDBY, TvLook.STANDBY));
         lane.whilePressing = () -> {
-            turnOn.cancel();
+            cancel();
             assertFalse(answer.isDone());
         };
         lane.run();
@@ -438,7 +454,7 @@ public class TvTurnOnTest {
     public void aSessionThatSomebodyElseHasStaysOpen() throws Exception {
         lane.onlyForTheRequest = false;
         lane.looks.addAll(List.of(TvLook.STANDBY, TvLook.STANDBY));
-        lane.whilePressing = turnOn::cancel;
+        lane.whilePressing = this::cancel;
         assertEquals(TvError.UNCERTAIN, error(request()).code);
         assertEquals(0, lane.closed);
     }
@@ -476,7 +492,7 @@ public class TvTurnOnTest {
 
     @Test
     public void cancellingStopsThePackets() throws Exception {
-        lane.whileOpening = () -> repeatsUntil(turnOn::cancel);
+        lane.whileOpening = () -> repeatsUntil(this::cancel);
         lane.looks.addAll(List.of(TvLook.STANDBY, TvLook.STANDBY));
         assertEquals(TvError.UNCERTAIN, error(request()).code);
         assertEquals("no late key", 0, lane.presses);

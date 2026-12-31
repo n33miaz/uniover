@@ -37,7 +37,10 @@ final class TvTurnOn {
     private final Host lane;
     private final TvLimits limits;
     /** The requests to turn this TV on that were not answered yet. */
-    private final Map<TimeLeft, TvSessions.Task<TvStatus>> wakes = new ConcurrentHashMap<>();
+    private final Map<TimeLeft, Wake> wakes = new ConcurrentHashMap<>();
+
+    /** {@code asked}: its turn in the lane. */
+    private record Wake(int asked, TvSessions.Task<TvStatus> task) {}
 
     TvTurnOn(TvSessions sessions, String id, TvFamily family, Host lane) {
         this.sessions = sessions;
@@ -57,7 +60,7 @@ final class TvTurnOn {
                 lane.finished();
             }
         });
-        wakes.put(left, task);
+        wakes.put(left, new Wake(asked, task));
         try {
             lane.execute(task);
         } catch (TvError e) {
@@ -76,16 +79,22 @@ final class TvTurnOn {
         return task.answer;
     }
 
-    void cancel() {
-        wakes.keySet().forEach(left -> end(left, TvError.CANCELLED));
+    /** Ends the requests of the turns before {@code turn}. One made meanwhile has a later turn and goes on. */
+    void cancelBefore(int turn) {
+        wakes.forEach((left, wake) -> {
+            // The difference, because the turn may pass the largest number.
+            if (wake.asked() - turn < 0) {
+                end(left, TvError.CANCELLED);
+            }
+        });
     }
 
     /** A request that waits leaves the queue at once. One that runs answers when its work is over. */
     private void end(TimeLeft left, String why) {
         left.end(why);
-        TvSessions.Task<TvStatus> task = wakes.get(left);
-        if (task != null && task.drop(left.why())) {
-            lane.remove(task);
+        Wake wake = wakes.get(left);
+        if (wake != null && wake.task().drop(left.why())) {
+            lane.remove(wake.task());
         }
     }
 

@@ -84,6 +84,8 @@ public final class TvSessions implements AutoCloseable {
     final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1, threads);
     private final AtomicBoolean idleCheck = new AtomicBoolean();
     WakePacket.Sockets wakeSockets = DatagramSocket::new;
+    /** Runs between the two steps of {@link Lane#endWait}. Only a test sets it, to hold the thread there. */
+    volatile Runnable whileEnding = () -> {};
     private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
     final Map<String, Seen> seen = new HashMap<>();
     private final SlidingLimit pairStarts;
@@ -926,7 +928,8 @@ public final class TvSessions implements AutoCloseable {
         /** Ends the wakes given before, and the search for the TV at another address. */
         int endWait() {
             int next = turn.incrementAndGet();
-            turningOn.cancel();
+            whileEnding.run();
+            turningOn.cancelBefore(next);
             return next;
         }
 
@@ -960,9 +963,17 @@ public final class TvSessions implements AutoCloseable {
             current = TimeLeft.NO_LIMIT;
         }
 
+        /**
+         * Work that sees here that nobody waits for it ends its own request: who raised the {@link #turn}, or hid the app, may
+         * not have come to that yet, and the request would answer as if it had never been ended.
+         */
         @Override
         public boolean awaited() {
-            return visible && turn.get() == mine && !current.ended();
+            if (visible && turn.get() == mine) {
+                return !current.ended();
+            }
+            current.end(TvError.CANCELLED);
+            return false;
         }
 
         /** {@code false} when nobody waits any more. */
