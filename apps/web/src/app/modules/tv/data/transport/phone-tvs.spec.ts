@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { makeTv } from '../../tv-test-kit';
 import { parseTvs } from '../tv-types';
-import { FakeTvPlugin, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
+import { FakeTvPlugin, REACHABLE, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
 import {
   PHONE_ACCEPT_RESULT_MS,
   PhoneTvs,
@@ -149,6 +149,23 @@ describe('PhoneTvs', () => {
     expect(phones.find('casa')?.status).toMatchObject({ reachable: false, needsPairing: true });
   });
 
+  it('waits for a request to turn the TV on longer than the app takes to give up', async () => {
+    plugin.has('n1');
+    const phones = await create();
+    await phones.keep({ id: 'n1', family: 'android', name: null }, 'casa');
+    vi.useFakeTimers();
+    try {
+      plugin.wake.mockImplementation(
+        () => new Promise((done) => setTimeout(() => done({ ...REACHABLE, turnOn: 'on' }), 90_000)),
+      );
+      const asked = phones.turnOn('casa');
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(await asked).toEqual({ kind: 'android', result: 'on' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens the session and remembers why it could not', async () => {
     plugin.has('n1');
     const phones = await create();
@@ -156,7 +173,8 @@ describe('PhoneTvs', () => {
     expect(await phones.open('casa')).toBe(true);
     expect(plugin.wake).toHaveBeenCalledWith({ id: 'n1', power: false });
     plugin.wake.mockRejectedValue(nativeError('permission'));
-    expect(await phones.open('casa', true)).toBe(false);
+    expect(await phones.turnOn('casa')).toEqual({ kind: 'android', result: 'permission' });
+    expect(phones.reaches('casa')).toBe(false);
     expect(plugin.wake).toHaveBeenLastCalledWith({ id: 'n1', power: true });
     expect(phones.find('casa')?.status).toMatchObject({ reachable: false, needsPermission: true });
     plugin.wake.mockRejectedValue(nativeError('not_paired'));

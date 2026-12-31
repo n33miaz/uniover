@@ -5,6 +5,8 @@ import { Subject } from 'rxjs';
 import { ConnectivityService, ServerState } from '../../../core/connectivity/connectivity.service';
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { FailureHelpService } from '../../../shared/ui/help-sheet/failure-help.service';
 import { makeShortcut, makeTv } from '../tv-test-kit';
 import {
   type FakeTvPlugin,
@@ -172,6 +174,97 @@ describe('TvStore with a TV the phone carries', () => {
     expect(plugin.wake).toHaveBeenCalledTimes(1);
     expect(api.powerOn).toHaveBeenCalledTimes(1);
     expect(api.wake).not.toHaveBeenCalled();
+  });
+
+  describe('turning the TV on', () => {
+    const advice = () => TestBed.inject(FailureHelpService).view()?.help.message ?? null;
+    const recorded = () => {
+      const record = vi.spyOn(TestBed.inject(ClientTelemetry), 'record');
+      return () => record.mock.calls.map(([event]) => event.code);
+    };
+    const OFF = { ...REACHABLE, power: 'off' as const };
+
+    it('shows the TV turning on until it answers, and on only when it says so', async () => {
+      plugin.wake.mockResolvedValue(OFF);
+      await start('casa');
+      expect(store.status()).toBe('tv-off');
+      let answer!: (status: typeof REACHABLE) => void;
+      plugin.wake.mockReturnValue(new Promise((done) => (answer = done)));
+      const asked = store.wake();
+      await settle();
+      expect(store.status()).toBe('tv-waking');
+      expect(store.disabledReason()).toBe('Ligando a TV. Aguarde a resposta dela.');
+      expect(store.notice()).toBeNull();
+      answer({ ...REACHABLE, turnOn: 'on' });
+      await asked;
+      expect(store.status()).toBe('hot');
+      expect(store.notice()).toEqual({ kind: 'info', text: 'TV ligada' });
+      expect(advice()).toBeNull();
+    });
+
+    it('says that a TV that answered is still off, and records it', async () => {
+      await start('casa');
+      const codes = recorded();
+      plugin.wake.mockResolvedValue({ ...OFF, turnOn: 'still_off' });
+      await store.wake();
+      expect(store.status()).toBe('tv-off');
+      expect(advice()).toBe('A TV respondeu, mas continua desligada. Ligue pelo controle.');
+      expect(codes()).toEqual(['tv-on:android:confirm:still_off']);
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it('asks the person to look when the TV answers without telling its power', async () => {
+      await start('casa');
+      plugin.wake.mockResolvedValue({ ...REACHABLE, power: 'unknown', turnOn: 'unknown' });
+      await store.wake();
+      expect(advice()).toBe('A TV respondeu. Veja se a tela acendeu.');
+      expect(store.notice()).toBeNull();
+    });
+
+    it('shows the setting once when the TV does not answer', async () => {
+      await start('casa');
+      const codes = recorded();
+      plugin.wake.mockRejectedValue(nativeError('unreachable'));
+      await store.wake();
+      expect(advice()).toContain('confira este ajuste');
+      await store.wake();
+      expect(advice()).toBe('A TV não respondeu. Ligue pelo controle.');
+      expect(codes()).toContain('tv-on:android:wake:unreachable');
+    });
+
+    it('says how the app learns to turn on a TV whose address it never saw', async () => {
+      await start('casa');
+      plugin.wake.mockRejectedValue(nativeError('no_address'));
+      await store.wake();
+      expect(advice()).toContain('Ligue a TV pelo controle uma vez, com o app aberto');
+    });
+
+    it('speaks of the TV, not of the PC, when the PC could not help either', async () => {
+      plugin.wake.mockRejectedValue(nativeError('unreachable'));
+      await start('casa', AGENT_HOT);
+      api.powerOn.mockRejectedValue(new HttpErrorResponse({ status: 503 }));
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      expect(advice()).toContain('A TV não respondeu.');
+    });
+
+    it('leaves the answer to the PC when it turned the TV on', async () => {
+      plugin.wake.mockRejectedValue(nativeError('unreachable'));
+      await start('casa', AGENT_HOT);
+      api.powerOn.mockResolvedValue('on');
+      await store.wake();
+      expect(advice()).toBeNull();
+    });
+
+    it('says nothing new with an app that does not tell how it ended', async () => {
+      await start('casa');
+      const codes = recorded();
+      plugin.wake.mockResolvedValue(OFF);
+      await store.wake();
+      expect(store.notice()).toBeNull();
+      expect(advice()).toBeNull();
+      expect(codes()).toEqual([]);
+    });
   });
 
   it('opens an app by the phone without waking the PC, and tells the phone which app it is', async () => {

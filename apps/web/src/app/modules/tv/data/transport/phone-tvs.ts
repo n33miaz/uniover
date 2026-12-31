@@ -24,6 +24,8 @@ export const sameContent = (a: unknown, b: unknown): boolean =>
 /** How long the app may take to say what it has; and to open the session with a TV, which includes turning it on. */
 export const PHONE_READ_MS = 10_000;
 export const PHONE_WAKE_MS = 40_000;
+/** Longer than the app waits for the slowest family: the packet, the last try to connect, the button and its answer. */
+export const PHONE_POWER_ON_MS = 100_000;
 export const PHONE_ACCEPT_RESULT_MS = 4_000;
 
 const PHONE_PREFIX = 'phone:';
@@ -100,6 +102,13 @@ export interface PhoneTv {
   readonly tried: boolean;
 }
 
+/** How a request to turn a TV on, carried by the phone, ended. */
+export interface PhoneTurnOn {
+  readonly kind: TvKind;
+  /** What the TV said, or the code the app gave up with; `null` in a version of the app that does not tell. */
+  readonly result: string | null;
+}
+
 /** The kind of TV a family of the app controls; `null` for one this page does not know. */
 export function familyKind(family: string): TvKind | null {
   return family === 'adb' ? 'android' : tvKind(family);
@@ -144,6 +153,7 @@ export class PhoneTvs {
   /** An app that does not answer counts as one that refused, so nobody waits for it forever. */
   readMs = PHONE_READ_MS;
   wakeMs = PHONE_WAKE_MS;
+  powerOnMs = PHONE_POWER_ON_MS;
   private readonly _unread = signal(false);
 
   /** The app could not read its TVs, which is not the same as having none: the next `start` asks again. */
@@ -365,14 +375,32 @@ export class PhoneTvs {
     });
   }
 
-  /** Opens the session with the TV. `power` when the person asked to turn it on. Tells if the phone reaches it. */
-  async open(tvId: string | null, power = false): Promise<boolean> {
+  /** Opens the session with the TV. Tells if the phone reaches it. */
+  async open(tvId: string | null): Promise<boolean> {
+    await this.wake(tvId, false);
+    return this.reaches(tvId);
+  }
+
+  /** The same for a person who asked to turn the TV on; `null` for a TV this phone did not pair. */
+  turnOn(tvId: string | null): Promise<PhoneTurnOn | null> {
+    return this.wake(tvId, true);
+  }
+
+  reaches(tvId: string | null): boolean {
+    return this.find(tvId)?.status.reachable === true;
+  }
+
+  private async wake(tvId: string | null, power: boolean): Promise<PhoneTurnOn | null> {
     const tv = this.find(tvId);
     const plugin = this.plugin();
-    if (!tv || !plugin) return false;
+    if (!tv || !plugin) return null;
     try {
-      const status = await withDeadline(plugin.wake({ id: tv.nativeId, power }), this.wakeMs);
+      const status = await withDeadline(
+        plugin.wake({ id: tv.nativeId, power }),
+        power ? this.powerOnMs : this.wakeMs,
+      );
       this.put(tv.nativeId, status);
+      return { kind: tv.kind, result: status.turnOn ?? null };
     } catch (error) {
       const code = phoneErrorCode(error);
       this.put(tv.nativeId, {
@@ -380,8 +408,8 @@ export class PhoneTvs {
         needsPairing: code === 'not_paired',
         needsPermission: code === 'permission',
       });
+      return { kind: tv.kind, result: code };
     }
-    return this.find(tvId)?.status.reachable === true;
   }
 
   /**
