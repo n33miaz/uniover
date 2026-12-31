@@ -72,6 +72,19 @@ public interface TvFamily {
         return TvLook.NOTHING;
     }
 
+    /** How long a TV of this family gets the wake packet and may take to answer it. */
+    default long wakeWaitMs(TvLimits limits) {
+        return limits.wakeWaitMs;
+    }
+
+    /**
+     * How long a TV that answers and says that it is off has to obey the packet before its button is pressed: with a button
+     * that is a toggle, both together could turn it on and off again.
+     */
+    default long wakeSettleMs() {
+        return 0;
+    }
+
     /** What the port alone tells: a refusal is an answer too. */
     static TvLook knock(Dialer dialer, PairedTv tv, int port, TvLimits limits) {
         try {

@@ -66,6 +66,9 @@ public final class TvLimits {
      */
     public long wakeWaitMs = 30_000;
     public long wakeRetryMs = 1_000;
+    /** After the button, how long a TV has to say that it is on, and the rest between two questions meanwhile. */
+    public long powerOnConfirmMs = 10_000;
+    public long powerOnPollMs = 500;
     /** Between two searches for a paired TV that left its address, so a TV that is off is not searched for on each tap. */
     public long findAgainGapMs = 30_000;
     /** Between two questions about the power of a TV, only while its remote is on the screen. */

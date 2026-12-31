@@ -522,6 +522,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             .put("needsPermission", needsPermission())
             .put("power", status.state.power())
             .put("mode", status.mode)
+            .put("turnOn", status.turnOn)
             .put("app", status.state.app())
             .put("volume", status.state.volume())
             .put("adb", status.adb);
