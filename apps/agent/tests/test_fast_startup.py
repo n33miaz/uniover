@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import re
+import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -119,7 +120,7 @@ def _steps(order: Path, count: int, seconds: float = 60) -> list[str]:
 
 
 def _agent_steps() -> dict[str, float]:
-    return dict.fromkeys(("python", "code", "imports", "ask"), round(time.time(), 3))
+    return dict.fromkeys(("python", "code", "main", "imports", "ask"), round(time.time(), 3))
 
 
 def _connect(pc: Pc) -> None:
@@ -147,11 +148,30 @@ def test_agent_starts_before_sync_and_update_when_the_environment_is_ready(tmp_p
         line = written.search(pc.supervisor_log())
     assert line is not None
     assert re.fullmatch(
-        r"trigger=task_repeat mode=agent_first supervisor_s=[\d.]+ agent_s=[\d.]+"
+        r"trigger=task_repeat mode=agent_first via=uv supervisor_s=[\d.]+ agent_s=[\d.]+"
         r" connected_s=[\d.]+ launcher_s=- python_s=[\d.]+ code_s=[\d.]+"
-        r" imports_s=[\d.]+ ask_s=[\d.]+",
+        r" main_s=[\d.]+ imports_s=[\d.]+ ask_s=[\d.]+",
         line[1].strip(),
     )
+
+
+@windows_only
+def test_a_ready_environment_opens_its_own_program_without_uv(tmp_path: Path) -> None:
+    pc = Pc(tmp_path)
+    _ready(pc)
+    order = _order(pc, tmp_path)
+    # A Windows program that stays alive when asked to "run" stands in for the agent.
+    program = pc.runtime / "venv" / "Scripts" / "uniover-agent.exe"
+    shutil.copyfile(SYSTEM32 / "waitfor.exe", program)
+    with pc.running(UNIOVER_START_TRIGGER="task", UNIOVER_SUPERVISOR_HANG_LAPS="1000"):
+        assert wait_for(lambda: "agente iniciado" in pc.supervisor_log(), 60), pc.supervisor_log()
+        time.sleep(2)
+        assert not order.exists()  # neither `uv run` nor a sync
+        _connect(pc)
+        assert _steps(order, 2) == ["check", "update"], pc.supervisor_log()
+        assert wait_for(lambda: "partida: " in pc.supervisor_log(), 60), pc.supervisor_log()
+        assert " mode=agent_first via=direct " in pc.supervisor_log()
+        assert pc.starts() == 0
 
 
 @windows_only

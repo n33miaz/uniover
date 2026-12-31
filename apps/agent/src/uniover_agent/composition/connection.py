@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from uniover_agent import start_steps
+from uniover_agent import start_ahead, start_steps
 from uniover_agent.adapters.absence_diary import AbsenceDiary, windows_uptime_seconds
 from uniover_agent.adapters.agent_log_file import FileLogSource
 from uniover_agent.adapters.cloud_link_thread import CloudLinkThread
@@ -408,6 +408,11 @@ def build_relocator(  # noqa: PLR0913, PLR0915, PLR0917
     )
 
 
+def _tidy_after_start(base: Path) -> None:
+    start_ahead.save(base / "runtime")
+    tidy(base)
+
+
 def _acquire_all(agent_id: str) -> bool:
     """As duas travas: a da instalação (uma execução por pasta) e a da identidade (uma por slug)."""
     return acquire() and acquire_slug(agent_id)
@@ -612,7 +617,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         installation_base,
         kit.recorder,
         announce=lambda: announce_start(run_state, kit, settings, build_version()),
-        tidy=tidy,
+        tidy=_tidy_after_start,
         tidy_timeout=TIDY_TIMEOUT_SECONDS,
     )
     asyncio.get_running_loop().set_exception_handler(loop_exception_handler(kit.recorder))
@@ -1085,6 +1090,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         if not tv_ready.is_set():
             handover_tasks.append(asyncio.create_task(startup.prepare_tv_within(), name="tv-ready"))
     start_steps.note("ask")
+    start_ahead.remember()
     takeover = asyncio.create_task(startup.take_over(), name="takeover") if handover else None
     relocator = (
         build_relocator(

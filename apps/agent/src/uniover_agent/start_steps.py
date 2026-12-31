@@ -1,8 +1,9 @@
 """When each step of this start happened, for the supervisor's start line.
 
 The supervisor only sees the process it opened; these are the steps inside it, in Unix seconds:
-`python` (the interpreter was created), `code` (first line of the package), `imports` (everything
-the connection needs is loaded) and `ask` (the connection to the API was requested).
+`python` (the interpreter was created), `code` (first line of the package), `main` (the command
+started), `imports` (everything the connection needs is loaded) and `ask` (the connection to the API
+was requested).
 """
 
 import time
