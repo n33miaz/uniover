@@ -84,6 +84,16 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public AgentHelloV1BodyPcMouse? PcMouse { get; set; }
 
         /// <summary>
+        /// What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also
+        /// with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not
+        /// read). Never a key, a password or a protector ID. Only for an API that lists
+        /// `agent.hello.startup_protector` in `features`.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("startupProtector")]
+        public AgentHelloV1BodyStartupProtector? StartupProtector { get; set; }
+
+        /// <summary>
         /// O serverInstance do api.restart.v1: só vai na conexão candidata aberta por causa do
         /// aviso, junto de handover e instanceId. A instância cujo id é este recusa a candidata com
         /// 1012 (o agente ainda alcançou a que vai sair e tenta de novo).
@@ -192,6 +202,14 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
 
     public enum AgentHelloV1BodyCapabilitiesItem { AgentDiagnosticsV1, AgentHandoverV1, AgentLogsV1, AgentMaintenanceV1, NetWakeV1, PcAbsV1, PcClickV2, PcClipboardV1, PcControlV1, PcDeviceV1, PcFilesV1, PcKeyV2, PcMediaStateV1, PcMouseV1, PcOpV1, PcPointerZoomV1, PcPowerCancelV1, PcPowerHibernateV1, PcPowerLidV1, PcPowerOutcomeAckV1, PcPowerScheduleV1, PcPowerV2, PcRtcReconcileV1, PcRtcV1, PcScreenBlocksV1, PcScreenV1, PcTargetV1, PcTextV2, PcTextV3, PcUnlockV1, PcVolumeV1, TransportKeepaliveV1, TransportRestartV1, TransportSwapV1, TvAdb, TvAdbRebindV1, TvCleanupAutomaticV1, TvDiscoveryV1, TvFocusCatalogV1, TvFocusClosesBackgroundV1, TvInputsV1, TvKeyAspect, TvKeyBlue, TvKeyChannelList, TvKeyEManual, TvKeyExit, TvKeyFastForward, TvKeyGreen, TvKeyGuide, TvKeyInfo, TvKeyInput, TvKeyPause, TvKeyPlay, TvKeyPreviousChannel, TvKeyRed, TvKeyRewind, TvKeySleep, TvKeyStop, TvKeySubtitle, TvKeyTools, TvKeyV3, TvKeyYellow, TvKindAndroid, TvKindRoku, TvKindSamsung, TvLightSettingsV1, TvLivreNoticeV1, TvLivreSleepNoInstallV1, TvLivreV1, TvLivreV2, TvMaintenanceV1, TvPairV1, TvPermissionLeaseV1, TvPermissionV1, TvPowerOffV1, TvPowerOnV1, TvPresenceV1, TvRemote, TvRtcV1, TvSelectV1, TvSettingsOpenV1, TvTextV1, VacuumV1 };
 
+    /// <summary>
+    /// What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also
+    /// with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not
+    /// read). Never a key, a password or a protector ID. Only for an API that lists
+    /// `agent.hello.startup_protector` in `features`.
+    /// </summary>
+    public enum AgentHelloV1BodyStartupProtector { None, Password, Pin, Unknown, Usb };
+
     public enum AgentHelloV1BodyTvKind { Android, Roku, Samsung };
 
     public enum AgentHelloV1BodyUpdateOutcome { Blocked, Failed, NotChecked, RolledBack, UpToDate, Updated, Updating };
@@ -213,6 +231,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
             Converters =
             {
                 AgentHelloV1MessageAgentHelloV1BodyCapabilitiesItemConverter.Singleton,
+                AgentHelloV1MessageAgentHelloV1BodyStartupProtectorConverter.Singleton,
                 AgentHelloV1MessageAgentHelloV1BodyTvKindConverter.Singleton,
                 AgentHelloV1MessageAgentHelloV1BodyUpdateOutcomeConverter.Singleton,
                 AgentHelloV1MessageIsoDateTimeOffsetConverter.Singleton
@@ -711,6 +730,55 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         }
 
         public static readonly AgentHelloV1MessageFluffyMinMaxLengthCheckConverter Singleton = new AgentHelloV1MessageFluffyMinMaxLengthCheckConverter();
+    }
+
+    internal class AgentHelloV1MessageAgentHelloV1BodyStartupProtectorConverter : JsonConverter<AgentHelloV1BodyStartupProtector>
+    {
+        public override bool CanConvert(Type t) => t == typeof(AgentHelloV1BodyStartupProtector);
+
+        public override AgentHelloV1BodyStartupProtector Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString();
+            switch (value)
+            {
+                case "none":
+                    return AgentHelloV1BodyStartupProtector.None;
+                case "password":
+                    return AgentHelloV1BodyStartupProtector.Password;
+                case "pin":
+                    return AgentHelloV1BodyStartupProtector.Pin;
+                case "unknown":
+                    return AgentHelloV1BodyStartupProtector.Unknown;
+                case "usb":
+                    return AgentHelloV1BodyStartupProtector.Usb;
+            }
+            throw new Exception("Cannot unmarshal type AgentHelloV1BodyStartupProtector");
+        }
+
+        public override void Write(Utf8JsonWriter writer, AgentHelloV1BodyStartupProtector value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case AgentHelloV1BodyStartupProtector.None:
+                    JsonSerializer.Serialize(writer, "none", options);
+                    return;
+                case AgentHelloV1BodyStartupProtector.Password:
+                    JsonSerializer.Serialize(writer, "password", options);
+                    return;
+                case AgentHelloV1BodyStartupProtector.Pin:
+                    JsonSerializer.Serialize(writer, "pin", options);
+                    return;
+                case AgentHelloV1BodyStartupProtector.Unknown:
+                    JsonSerializer.Serialize(writer, "unknown", options);
+                    return;
+                case AgentHelloV1BodyStartupProtector.Usb:
+                    JsonSerializer.Serialize(writer, "usb", options);
+                    return;
+            }
+            throw new Exception("Cannot marshal type AgentHelloV1BodyStartupProtector");
+        }
+
+        public static readonly AgentHelloV1MessageAgentHelloV1BodyStartupProtectorConverter Singleton = new AgentHelloV1MessageAgentHelloV1BodyStartupProtectorConverter();
     }
 
     internal class AgentHelloV1MessageTentacledMinMaxLengthCheckConverter : JsonConverter<string>

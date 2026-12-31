@@ -47,6 +47,7 @@
           "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"
         },
         "startupProtector": {
+          "description": "What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not read). Never a key, a password or a protector ID. Only for an API that lists `agent.hello.startup_protector` in `features`.",
           "enum": ["none", "pin", "password", "usb", "unknown"]
         },
         "pcMouse": {
