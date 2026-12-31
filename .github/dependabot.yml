@@ -72,6 +72,11 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # Acima da 26.0.0, o quicktype reordena os membros dos enums C# gerados (os valores numéricos mudam) e adiciona
+    # validação de entrada.
+    ignore:
+      - dependency-name: quicktype
+        versions: [">26.0.0"]
     groups:
       npm-contracts-minor-patch:
         update-types: [minor, patch]
