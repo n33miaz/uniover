@@ -366,7 +366,7 @@ export class TvStore {
   /** Se já se tinha o controle quando o aquecimento rodou pela última vez: ganhar o controle depois aquece na hora. */
   private hadControl = false;
   private streamSub: Subscription | null = null;
-  /** O pedido de ligar a TV em uso que ainda está aberto: outro toque espera por ele, em vez de pedir de novo. */
+  /** O pedido de ligar a TV em uso que ainda está aberto: outro toque e as chamadas da tela esperam por ele, sem pedir de novo. */
   private turningOn: Promise<void> | null = null;
   /** The TVs whose setting to be turned on by the network was already shown since the app opened. */
   private readonly settingShown = new Set<string>();
@@ -729,8 +729,8 @@ export class TvStore {
     if (!this.visible() || !this.access.control() || this.account === null || this.listFirst()) {
       return;
     }
-    if (!power) return this.reach(epoch, false);
     if (this.turningOn) return this.turningOn;
+    if (!power) return this.reach(epoch, false);
     const request = this.reach(epoch, true).finally(() => {
       if (this.turningOn === request) this.turningOn = null;
     });
@@ -743,7 +743,8 @@ export class TvStore {
     let byPhone: PhoneTurnOn | null = null;
     if (this.phone.present) {
       const { handled, turnOn } = await this.phone.open(power, () => this.live(epoch));
-      if (!this.live(epoch)) return;
+      // Um pedido de ligar que começou no meio desta espera já cuida da TV.
+      if (!this.live(epoch) || (!power && this.turningOn)) return;
       byPhone = turnOn;
       const code = byPhone && powerOnFailureCode(byPhone);
       if (code) this.telemetry.record({ kind: 'command-failure', module: 'tv', code });

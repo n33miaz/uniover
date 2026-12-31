@@ -5,6 +5,7 @@ import { parseTvs } from '../tv-types';
 import { FakeTvPlugin, REACHABLE, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
 import {
   PHONE_ACCEPT_RESULT_MS,
+  PHONE_POWER_ON_MS,
   PhoneTvs,
   isPhoneTv,
   phoneTvEndsStorageKey,
@@ -164,6 +165,36 @@ describe('PhoneTvs', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not tell a request that got no answer in time from one that may have worked', async () => {
+    plugin.has('n1');
+    const phones = await create();
+    await phones.keep({ id: 'n1', family: 'android', name: null }, 'casa');
+    vi.useFakeTimers();
+    try {
+      plugin.wake.mockReturnValue(new Promise(() => undefined));
+      const asked = phones.turnOn('casa');
+      await vi.advanceTimersByTimeAsync(PHONE_POWER_ON_MS);
+      expect(await asked).toEqual({ kind: 'android', result: 'uncertain' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks the app once while a TV is being turned on, and asks again after it', async () => {
+    plugin.has('n1');
+    const phones = await create();
+    await phones.keep({ id: 'n1', family: 'android', name: null }, 'casa');
+    let answer!: (status: typeof REACHABLE) => void;
+    plugin.wake.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    const all = [phones.turnOn('casa'), phones.open('casa'), phones.turnOn('casa')];
+    expect(plugin.wake).toHaveBeenCalledTimes(1);
+    answer({ ...REACHABLE, turnOn: 'on' });
+    const on = { kind: 'android', result: 'on' };
+    expect(await Promise.all(all)).toEqual([on, true, on]);
+    await phones.open('casa');
+    expect(plugin.wake).toHaveBeenCalledTimes(2);
   });
 
   it('opens the session and remembers why it could not', async () => {
