@@ -1,5 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { DestroyRef, Injectable, InjectionToken, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  DestroyRef,
+  Injectable,
+  InjectionToken,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Subject } from 'rxjs';
 import { PcAvailability } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
@@ -96,7 +105,8 @@ export const PC_DIRECT_ICE_SERVERS = new InjectionToken<() => readonly RTCIceSer
   { providedIn: 'root', factory: () => () => [] },
 );
 
-const ICE_URI = /^(stun|stuns|turn|turns):(\[[\da-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?(\?transport=(?:tcp|udp))?$/;
+const ICE_URI =
+  /^(stun|stuns|turn|turns):(\[[\da-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?(\?transport=(?:tcp|udp))?$/;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function validIceUrl(url: unknown): url is string {
@@ -116,17 +126,26 @@ function validIceUrl(url: unknown): url is string {
   const name = host.replace(/\.$/, '');
   const labels = name.split('.');
   if (/^[\d.]+$/.test(name)) {
-    return labels.length === 4 && labels.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && +part <= 255);
+    return (
+      labels.length === 4 && labels.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && +part <= 255)
+    );
   }
   return name.length <= 253 && labels.every((label) => DNS_LABEL.test(label));
 }
 
-function configuredPeer(factory: () => RTCPeerConnection, servers: readonly RTCIceServer[]): RTCPeerConnection {
+function configuredPeer(
+  factory: () => RTCPeerConnection,
+  servers: readonly RTCIceServer[],
+): RTCPeerConnection {
   const invalid = () => new Error('invalid_pc_direct_ice_servers');
   if (!Array.isArray(servers)) throw invalid();
   for (const server of servers as readonly RTCIceServer[]) {
-    if (!server || typeof server !== 'object' ||
-        Object.keys(server).some((key) => !['urls', 'username', 'credential'].includes(key))) throw invalid();
+    if (
+      !server ||
+      typeof server !== 'object' ||
+      Object.keys(server).some((key) => !['urls', 'username', 'credential'].includes(key))
+    )
+      throw invalid();
     const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
     if (!urls.length || !Array.from(urls).every(validIceUrl)) throw invalid();
     for (const field of ['username', 'credential'] as const) {
