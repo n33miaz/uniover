@@ -658,8 +658,8 @@ async def test_run_declares_the_capability_and_serves_tv_commands(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # `tv.select.v1` waits for the API to list it in `features`.
-        *[key for key in ANDROID_KEYS if key != "tv.select.v1"],
+        # These two wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
     ]
     # A tela do dono mostra o tipo e o endereço da TV que este PC controla.
     assert hello["body"]["tv"] == {"kind": "android", "host": TV_HOST}
@@ -802,8 +802,8 @@ async def test_later_deliveries_extend_the_composition_with_one_line_each(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # `tv.select.v1` waits for the API to list it in `features`.
-        *[key for key in ANDROID_KEYS if key != "tv.select.v1"],
+        # These two wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
         "tv.adb",
     ]
     assert sorted(ran) == ["apps", "fundo"]

@@ -271,7 +271,7 @@ async def test_another_address_with_the_same_identifier_pairs_without_the_token(
     with pytest.raises(TvPermissionNeeded):
         await driver.connect()
     # Allowed on that TV: it is paired as a new one, and from then on its certificate counts.
-    assert await driver.request_permission()
+    await driver.request_permission()
     await reopened(driver)
     assert not any(TOKEN.encode() in request for request in network.other.received)
     assert b"token=new-token" in network.other.received[-1]
@@ -323,7 +323,7 @@ async def test_a_token_from_before_is_not_sent_to_a_tv_chosen_later(
         await driver.connect()
     for tv in (network.tv, network.other):
         tv.hands_out = "new-token"
-    assert await driver.request_permission()
+    await driver.request_permission()
     await reopened(driver)
     received = network.tv.received + network.other.received
     assert len(received) == 2
@@ -347,7 +347,7 @@ async def test_a_tv_with_a_new_certificate_may_allow_the_same_token(
     driver = build(store)
     with pytest.raises(TvPermissionNeeded):
         await driver.connect()
-    assert await driver.request_permission()
+    await driver.request_permission()
     assert samsung_certificate(store, "tv") == network.tv.certificate
     await reopened(driver)
 
@@ -358,7 +358,7 @@ async def test_a_new_tv_is_remembered_when_it_is_allowed(network: Network, build
     driver = build(store)
     with pytest.raises((TvPermissionNeeded, TvNotPaired)):
         await driver.connect()
-    assert await driver.request_permission()
+    await driver.request_permission()
     await reopened(driver)
     assert store.get("samsung:tv") == "first-token"
     assert samsung_certificate(store, "tv") == network.tv.certificate

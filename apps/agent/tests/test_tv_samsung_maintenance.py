@@ -97,8 +97,8 @@ def make(  # noqa: PLR0913 - cada parte da cena é um parâmetro de teste
         del host
         return power
 
-    async def request_token(current: str | None) -> str:
-        del current
+    async def request_token(current: str | None, asked: Any) -> str:
+        del current, asked
         raise AssertionError("a manutenção não pode pedir permissão à TV")
 
     driver = SamsungTvDriver(

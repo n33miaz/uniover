@@ -168,7 +168,8 @@ async def test_with_a_tv_the_hello_is_the_same_as_before(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS,
+        # This API does not list `tv.target.v1` in `features`.
+        *[key for key in ANDROID_KEYS if key != "tv.target.v1"],
     ]
     assert received[0]["body"]["tv"] == {"kind": "android", "host": TV_HOST}
     assert scans == []

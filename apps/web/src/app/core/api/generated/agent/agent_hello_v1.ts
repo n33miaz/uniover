@@ -30,6 +30,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.pair.v1'
   | 'tv.discovery.v1'
   | 'tv.select.v1'
+  | 'tv.target.v1'
   | 'tv.presence.v1'
   | 'tv.settings.open.v1'
   | 'tv.inputs.v1'

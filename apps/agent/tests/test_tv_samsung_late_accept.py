@@ -295,11 +295,11 @@ async def test_a_leftover_unanswered_mark_never_asks_the_tv(
         asked += 1
         raise SamsungPairingError("ninguém aceitou")
 
-    async def reachable(_self: SamsungTvDriver) -> bool:
-        return True
+    async def available(_self: SamsungTvDriver) -> None:
+        return None
 
     monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
-    monkeypatch.setattr(SamsungTvDriver, "reachable", reachable)
+    monkeypatch.setattr(SamsungTvDriver, "unavailable", available)
     store = FakeSecretStore()
     store.set(samsung_permission_key("sala"), "unanswered")
     for _ in range(3):

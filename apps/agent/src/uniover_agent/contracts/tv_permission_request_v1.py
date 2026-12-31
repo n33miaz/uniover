@@ -4,10 +4,17 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+class TvPermissionRequestV1Body(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    tvId: Annotated[str | None, Field(pattern='^[0-9a-f]{16}$')] = None
 
 
 class TvPermissionRequestV1Message(BaseModel):
@@ -21,6 +28,4 @@ class TvPermissionRequestV1Message(BaseModel):
     target: Annotated[str, Field(pattern='^(api|agent:[a-z0-9][a-z0-9-]*)$')]
     ts: AwareDatetime
     correlationId: UUID | None
-    body: Annotated[
-        dict[str, Any], Field(max_length=0, title='TvPermissionRequestV1Body')
-    ]
+    body: Annotated[TvPermissionRequestV1Body, Field(title='TvPermissionRequestV1Body')]

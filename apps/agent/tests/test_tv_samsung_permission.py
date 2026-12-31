@@ -264,7 +264,7 @@ async def test_permission_needed_is_a_not_paired_error_for_the_existing_handling
 async def test_an_explicit_request_asks_with_the_stored_token_and_saves_the_new_one() -> None:
     asked: list[str | None] = []
 
-    async def requester(token: str | None) -> str:
+    async def requester(token: str | None, _asked: Any) -> str:
         asked.append(token)
         return "token-novo"
 
@@ -272,7 +272,7 @@ async def test_an_explicit_request_asks_with_the_stored_token_and_saves_the_new_
     driver, counting, changes = driver_with(
         FakeSamsungClient(), permission_needed=True, requester=requester, saved=saved
     )
-    assert await driver.request_permission() is True
+    await driver.request_permission()
     assert asked == ["velho"]
     assert saved == ["token-novo"]
     assert not driver.permission_needed
@@ -283,7 +283,7 @@ async def test_an_explicit_request_asks_with_the_stored_token_and_saves_the_new_
 
 
 async def test_a_request_that_nobody_accepts_keeps_the_state_and_the_old_token() -> None:
-    async def requester(token: str | None) -> str:
+    async def requester(token: str | None, _asked: Any) -> str:
         del token
         raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos")
 
@@ -291,7 +291,8 @@ async def test_a_request_that_nobody_accepts_keeps_the_state_and_the_old_token()
     driver, counting, changes = driver_with(
         FakeSamsungClient(), permission_needed=True, requester=requester, saved=saved
     )
-    assert await driver.request_permission() is False
+    with pytest.raises(SamsungPairingError):
+        await driver.request_permission()
     assert driver.permission_needed
     assert saved == []
     assert changes == []
@@ -430,23 +431,22 @@ class FakePermissionDriver:
     def on_permission(self, callback: Any) -> None:
         self.callbacks.append(callback)
 
-    async def reachable(self) -> bool:
-        return self._reachable
+    async def unavailable(self) -> str | None:
+        return None if self._reachable else "tv_unreachable"
 
-    async def request_permission(self) -> bool:
+    async def request_permission(self, asked: Any) -> None:
         self.requests += 1
+        asked()
         await self.gate.wait()
         if self._grants:
             self.permission_needed = False
             for callback in self.callbacks:
                 callback(False)
-        return self._grants
 
 
 class PassThroughSession:
-    async def while_closed(self, action: Any) -> bool:
-        result: bool = await action()
-        return result
+    async def while_closed(self, action: Any) -> None:
+        await action()
 
 
 def permission_service(driver: FakePermissionDriver) -> tuple[TvPermission, FakeTransport]:
@@ -455,7 +455,7 @@ def permission_service(driver: FakePermissionDriver) -> tuple[TvPermission, Fake
     leases = PromptLeases(lambda: 0.0)
     leases.grant("tela", 30)
     return TvPermission(
-        driver, PassThroughSession(), transport, envelopes(), leases=leases
+        driver, PassThroughSession(), transport, envelopes(), leases=leases, refusal_seconds=0.01
     ), transport
 
 
@@ -474,7 +474,7 @@ async def test_announce_tells_the_api_the_current_state_after_hello() -> None:
     assert other.sent[0]["body"]["state"] == "granted"
 
 
-async def test_the_request_answers_at_once_and_the_grant_arrives_later() -> None:
+async def test_the_request_answers_when_the_tv_takes_it_and_the_grant_arrives_later() -> None:
     driver = FakePermissionDriver(needed=True)
     service, transport = permission_service(driver)
     handler = service.handler()

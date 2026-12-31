@@ -6,6 +6,7 @@ A biblioteca aceita `token=`; não há motivo para criar o `token_file` que ela 
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 
 import websocket
 
@@ -18,7 +19,10 @@ from uniover_agent.adapters.tv_samsung import (
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.adapters.tv_samsung_refusal import is_permission_failure, permission_reason
 from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
+from uniover_agent.core.tv.pairing import PAIR_FAILED, PAIR_TIMEOUT, TV_UNREACHABLE_CODE
+from uniover_agent.core.tv.permission import PERMISSION_REFUSED
 from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
+from uniover_agent.ports import TvPairingFailed
 
 SAMSUNG_PAIR_TIMEOUT_SECONDS = SAMSUNG_PERMISSION_TIMEOUT_SECONDS
 # `close()` é síncrono na biblioteca e algumas TVs não respondem ao fechamento. O pareamento já
@@ -35,15 +39,20 @@ SAMSUNG_REFUSED_MESSAGE = (
 _log = logging.getLogger(__name__)
 
 
-class SamsungPairingError(Exception):
+class SamsungPairingError(TvPairingFailed):
     """Falha do pareamento Samsung, sem propagar detalhes que podem trazer o token."""
 
 
 class _PairingWs(_SamsungTvWs):
     """A abertura do pedido da pessoa: registra quando a TV a atendeu e passou a perguntar."""
 
+    # Runs in the thread that opens the channel.
+    asked: Callable[[], object] | None = None
+
     def _await_connect(self, connection: websocket.WebSocket, deadline: float) -> None:
         _log.info("permissão da TV Samsung: aviso enviado; esperando a resposta da TV")
+        if self.asked is not None:
+            self.asked()
         super()._await_connect(connection, deadline)
 
 
@@ -63,6 +72,7 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
     token: str | None = None,
     factory: SamsungFactory = _pairing_factory,
     pin: SamsungPin | None = None,
+    asked: Callable[[], None] | None = None,
 ) -> str:
     """Espera o aceite na TV e devolve apenas o token para quem o guarda no cofre.
 
@@ -74,6 +84,7 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
     pendente: `PermissionScreenRequired` sobe sem ter deixado o aviso na TV.
 
     Com `pin`, uma TV que mostra outro certificado não recebe o `token`: é pareada como nova.
+    `asked` roda no laço quando a TV recebe o pedido, antes da resposta dela.
     """
     started = time.monotonic()
 
@@ -84,6 +95,9 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
     client: SamsungClient = factory(host, token, name)
     if isinstance(client, _SamsungTvWs):
         client.pin, client.pair_without_token = pin, True
+    if isinstance(client, _PairingWs) and asked is not None:
+        loop, notify = asyncio.get_running_loop(), asked
+        client.asked = lambda: loop.call_soon_threadsafe(notify)
     try:
 
         async def wait_for_accept() -> None:
@@ -96,9 +110,6 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
             raise SamsungPairingError("a TV não entregou o token de pareamento")
         answered("aceito")
         return client.token
-    except TimeoutError:
-        answered("sem aceite no prazo")
-        raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
     except PermissionScreenRequired:
         answered("sem aceite; a tela de espera do celular fechou")
         raise
@@ -107,15 +118,22 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
     except Exception as exc:
         if permission_reason(exc) == "refused":
             answered("recusado pela TV")
-            raise SamsungPairingError(SAMSUNG_REFUSED_MESSAGE) from None
-        if is_permission_failure(exc):
+            raise SamsungPairingError(SAMSUNG_REFUSED_MESSAGE, PERMISSION_REFUSED) from None
+        # Before the handshake a timeout is the network: the TV was not asked anything.
+        reached = getattr(client, "reached", True)
+        if is_permission_failure(exc) or (reached and isinstance(exc, TimeoutError)):
             # Tempo esgotado do aviso ou a TV desistindo: nenhum token chegou.
             answered("sem aceite no prazo")
-            raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
+            raise SamsungPairingError(
+                "o aviso na TV não foi aceito em até 60 segundos", PAIR_TIMEOUT
+            ) from None
         answered(f"sem conexão com a TV, {type(exc).__name__}")
         raise SamsungPairingError(
             "não consegui parear com a TV Samsung; confira o endereço, se ela está ligada "
-            "e aceite o aviso"
+            "e aceite o aviso",
+            TV_UNREACHABLE_CODE
+            if not reached and isinstance(exc, OSError | websocket.WebSocketTimeoutException)
+            else PAIR_FAILED,
         ) from None
     finally:
         try:

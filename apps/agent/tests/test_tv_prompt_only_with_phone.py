@@ -43,6 +43,8 @@ class FakeTv:
         self.opens = 0
         # The TV answers the handshake and holds the opening until the client gives up.
         self.hold = False
+        # Tells the request that the TV took it.
+        self.asked: Any = lambda: None
         self.clients: list[Any] = []
         self.started = threading.Event()
         self.clock = FakeClock()
@@ -64,6 +66,7 @@ class FakeTv:
                     raise TimeoutError  # the TCP connection itself: nothing reached the TV
                 self.reached = True
                 tv.started.set()
+                tv.asked()
                 if tv.hold and not tv.forgot:
                     self.gone.wait(5)
                     raise ConnectionAbortedError
@@ -111,13 +114,18 @@ def build(
         driver = real(*args, **kwargs, factory=tv.factory, fetch_power=tv.read_power)
         if drivers is not None:
             drivers.append(driver)
-        monkeypatch.setattr(driver, "reachable", alive)
+        monkeypatch.setattr(driver, "unavailable", available)
         return driver
 
     async def alive() -> bool:
         return True
 
+    async def available() -> None:
+        return None
+
     async def pair(host: str, name: str, **kwargs: Any) -> str:
+        loop, asked = asyncio.get_running_loop(), kwargs["asked"]
+        tv.asked = lambda: loop.call_soon_threadsafe(asked)
         return await pair_samsung_tv(host, name, factory=tv.factory, **kwargs)
 
     monkeypatch.setattr(tv_module, "SamsungTvDriver", make)

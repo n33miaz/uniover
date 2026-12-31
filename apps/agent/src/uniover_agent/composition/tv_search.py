@@ -2,7 +2,7 @@
 
 import asyncio
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from uniover_agent.adapters.known_tvs import (
@@ -34,6 +34,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.locator import normalize_id
+from uniover_agent.core.tv.question_target import TARGET_CAPABILITY, only_for_this_tv
 from uniover_agent.ports import Transport
 
 
@@ -44,6 +45,10 @@ class TvSearch:
     handlers: dict[str, Handler]
     capabilities: tuple[str, ...]
     background_commands: frozenset[str]
+    # Another TV was chosen and this process is about to restart for it.
+    switching: Callable[[], bool] = lambda: False
+    # The address each TV had in the last search, by opaque id.
+    shown: Callable[[], Mapping[str, str]] = dict
 
 
 def build_search(
@@ -69,7 +74,13 @@ def build_search(
         "tv.discover.v1": tv_discover_handler(finder, transport, envelopes),
         "tv.select.v1": tv_select_handler(selector),
     }
-    return TvSearch(handlers, (DISCOVERY_CAPABILITY, SELECT_CAPABILITY), frozenset(handlers))
+    return TvSearch(
+        handlers,
+        (DISCOVERY_CAPABILITY, SELECT_CAPABILITY),
+        frozenset(handlers),
+        lambda: pending.active,
+        lambda: search.shown,
+    )
 
 
 def attach_discovery(setup: TvSetup, settings: Settings) -> None:
@@ -80,6 +91,22 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
     setup.background_commands.add("tv.discover.v1")
     setup.background_commands.add("tv.select.v1")
     setup.capabilities.extend(search.capabilities)
+    host, kind, known = settings.tv_host, settings.tv_kind, setup.known
+
+    def is_this_tv(tv_id: str) -> bool:
+        if (address := search.shown().get(tv_id)) is not None:
+            return address == host
+        # No search since the start: the id comes from an identifier, or from the address.
+        ids = [(value,) for value in (known.hint, *known.macs) if value]
+        return host is not None and tv_id in {
+            opaque_id(DiscoveredTv(host, kind, value)) for value in (*ids, ())
+        }
+
+    asking = [name for name in ("tv.permission.request.v1", "tv.pair.v1") if name in setup.handlers]
+    for name in asking:
+        setup.handlers[name] = only_for_this_tv(setup.handlers[name], search.switching, is_this_tv)
+    if asking:
+        setup.capabilities.append(TARGET_CAPABILITY)
 
 
 async def ask_line(prompt: str) -> str:
