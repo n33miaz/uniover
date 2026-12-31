@@ -6,6 +6,8 @@ import io
 import json
 import random
 import struct
+import threading
+import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -201,6 +203,76 @@ async def test_an_unchanged_screen_is_not_told_after_a_revocation(bench: Bench) 
         await asyncio.wait_for(bench.session.ended.wait(), 3)
     await asyncio.sleep(0.2)
     assert bench.phone.seen.empty()
+
+
+class ScreenChannel:
+    """The screen channel without a network: it only counts what waits to leave."""
+
+    readyState = "open"  # noqa: N815 - mirrors the aiortc attribute
+    bufferedAmountLowThreshold = 0  # noqa: N815
+
+    def __init__(self) -> None:
+        self.bufferedAmount = 0
+        self.sent: list[Any] = []
+
+    def send(self, data: str | bytes) -> None:
+        self.bufferedAmount += len(data)
+        self.sent.append(data)
+
+
+async def approved_peer(link: Link) -> tuple[PhoneSession, PrelogonPeer, ScreenChannel]:
+    session = PhoneSession("id", TOKEN, 60, 300, lambda: 0.0)
+    session.attach(link)
+    assert session.authenticate(TOKEN)
+    assert await session.present(PROOF)
+    peer, screen = PrelogonPeer(session, EnvelopeGate(AGENT), AGENT), ScreenChannel()
+    peer._channels["screen"] = screen
+    return session, peer, screen
+
+
+async def test_only_one_confirmed_output_can_be_on_its_way() -> None:
+    asking: list[int] = []
+    most: list[int] = []
+
+    class Slow(Link):
+        def authorized(self) -> bool | None:
+            asking.append(1)
+            most.append(len(asking))
+            time.sleep(0.05)
+            asking.pop()
+            return True
+
+    _, peer, screen = await approved_peer(Slow())
+    await asyncio.gather(*(peer._announce(force=True) for _ in range(3)))
+    assert len(screen.sent) == 3
+    assert max(most) == 1
+
+
+@pytest.mark.parametrize("late", ["monitors", "authorized"])
+async def test_an_answer_that_arrives_after_the_end_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    link = Link()
+    session, peer, screen = await approved_peer(link)
+    answer = getattr(link, late)
+    loop = asyncio.get_running_loop()
+
+    over = threading.Event()
+
+    def end() -> None:
+        session.end("api_lost")
+        over.set()
+
+    def slow() -> Any:
+        loop.call_soon_threadsafe(end)
+        assert over.wait(5)
+        return answer()
+
+    monkeypatch.setattr(link, late, slow)
+    if late == "monitors":
+        assert await session.monitors() == []
+    await peer._announce(force=True)
+    assert screen.sent == []
 
 
 async def test_a_wrong_first_message_ends_everything(bench: Bench) -> None:
