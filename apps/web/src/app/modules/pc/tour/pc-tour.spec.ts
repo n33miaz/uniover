@@ -84,7 +84,7 @@ describe('PC tour', () => {
     expect(PC_TOUR.steps.map((step) => [step.title, step.text])).toEqual([
       ['A tela é o mouse', 'Arraste para mover. Um toque clica, dois dedos rolam.'],
       ['Mouse ou Tela', 'Em Tela você vê o PC e toca direto nele.'],
-      ['Teclado, atalhos, mídia e transferência', 'Abrem por cima, sem sair daqui.'],
+      ['Teclado, setas, atalhos, mídia e transferência', 'Abrem por cima, sem sair daqui.'],
       ['Energia do PC', 'Desligue ou reinicie o PC daqui.'],
     ]);
     expect(PC_TOUR.steps.every((step) => step.anchor && step.art)).toBe(true);

@@ -5,7 +5,7 @@ import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { bottomKey } from './pc-keys';
 import { mockPcApi, type PcMock } from './pc-mock';
-import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
+import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc, rtcLog } from './rtc-fake';
 
 // The API is mocked by the Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -35,6 +35,15 @@ test.beforeEach(async ({ context, page }) => {
     localStorage.setItem('uniover.pc.keys-open.v1', '{"mouse":true,"screen":true}'),
   );
 });
+
+/** The keys that reached the PC: through the cloud while the direct channel opens, and through the channel from then on. */
+async function sentKeys(page: Page): Promise<unknown[]> {
+  const cloud = pc.sent('/key').map((body) => body['key']);
+  const direct = ((await rtcLog(page))?.input ?? [])
+    .filter((message) => message['k'] === 'cmd' && message['t'] === 'pc.key.v1')
+    .map((message) => (message['b'] as Record<string, unknown>)['key']);
+  return [...cloud, ...direct];
+}
 
 const pad = (page: Page) => page.locator('[data-arrow-pad]');
 
@@ -134,7 +143,7 @@ for (const [path, tab] of Object.entries(TABS) as [Path, string][]) {
       await button.click(at ? { position: at } : {});
     }
     await expect
-      .poll(() => pc.sent('/key').map((body) => body['key']))
+      .poll(() => sentKeys(page))
       .toEqual(['UP', 'LEFT', 'DOWN', 'RIGHT', 'ENTER', 'ESCAPE', 'TAB']);
 
     await open(page, path);

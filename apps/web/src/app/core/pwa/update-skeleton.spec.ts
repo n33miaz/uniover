@@ -177,6 +177,15 @@ describe('UpdateSkeleton', () => {
     expect(el.querySelector('.bs-tabs, .bs-generic')).toBeNull();
   });
 
+  it('draws the PC remote with the header of the TV, the pad and five keys', async () => {
+    history.pushState({}, '', '/pc/');
+    const { service, fixture, el } = setup();
+    service.applyingUpdate.set(true);
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.bs-pc > .bs-tv-head, .bs-pc > .bs-pc-pad').length).toBe(2);
+    expect(el.querySelectorAll('.bs-pc-keys > .bs-pc-key > .bs-pc-round').length).toBe(5);
+  });
+
   it('draws the training home (single top bar, today cards, three tabs) and the settings list (top bar, appearance control, two groups)', async () => {
     history.pushState({}, '', '/treino/');
     const first = setup();
