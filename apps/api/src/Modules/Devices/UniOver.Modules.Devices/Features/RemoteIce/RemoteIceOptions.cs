@@ -1,3 +1,4 @@
+using System.Buffers;
 using UniOver.Modules.Devices.Features.PcControl;
 
 namespace UniOver.Modules.Devices.Features.RemoteIce;
@@ -17,6 +18,13 @@ public sealed class RemoteIceOptions
     /// </summary>
     public const int ReservedGigabytes = 12;
 
+    private const string LettersAndDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+    private static readonly SearchValues<char> KeyIdCharacters = SearchValues.Create(LettersAndDigits + "-_");
+
+    /// <summary>What a bearer token may have (RFC 6750); the padding at the end is checked apart.</summary>
+    private static readonly SearchValues<char> TokenCharacters = SearchValues.Create(LettersAndDigits + "-._~+/");
+
     /// <summary>The ceiling looks back this much, so it holds whatever day the month of the provider starts.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromDays(31);
 
@@ -35,9 +43,10 @@ public sealed class RemoteIceOptions
     /// </summary>
     public bool AcceptEstimatedCeiling { get; set; }
 
+    /// <summary>ASCII letters, digits, <c>-</c> and <c>_</c>. Any other character counts as no key: see <see cref="MalformedOptions"/>.</summary>
     public string KeyId { get; set; } = string.Empty;
 
-    /// <summary>Secret: comes from the environment, never from the repository.</summary>
+    /// <summary>Secret: comes from the environment, never from the repository. A line break at the end counts as no key, like in the id.</summary>
     public string ApiToken { get; set; } = string.Empty;
 
     /// <summary>
@@ -51,10 +60,24 @@ public sealed class RemoteIceOptions
     /// <summary>Keys alive at the same time for one account, and for one PC.</summary>
     public int Concurrent { get; set; } = 3;
 
-    internal bool HasKey => !string.IsNullOrWhiteSpace(KeyId) && !string.IsNullOrWhiteSpace(ApiToken);
+    /// <summary>Both values are there and a request can carry them.</summary>
+    internal bool HasKey => !string.IsNullOrWhiteSpace(KeyId) && !string.IsNullOrWhiteSpace(ApiToken) && MalformedOptions.Count == 0;
+
+    /// <summary>
+    /// The options with a character that an address or a header does not accept: the names, never the values. It is not part of
+    /// <see cref="IsValid"/>, because a bad key leaves only this feature off and the API still starts.
+    /// </summary>
+    internal IReadOnlyList<string> MalformedOptions =>
+    [
+        .. IsMalformed(KeyId, KeyIdCharacters) ? [nameof(KeyId)] : Array.Empty<string>(),
+        .. IsMalformed(ApiToken.AsSpan().TrimEnd('='), TokenCharacters) ? [nameof(ApiToken)] : Array.Empty<string>(),
+    ];
 
     internal bool Issues => Enabled && AcceptEstimatedCeiling;
 
     internal static bool IsValid(RemoteIceOptions o) =>
         o.MonthlyGigabytes is >= 0 and <= MaxMonthlyGigabytes && o.PerAccountPerDay >= 1 && o.Concurrent >= 1;
+
+    private static bool IsMalformed(ReadOnlySpan<char> value, SearchValues<char> accepted) =>
+        !value.IsWhiteSpace() && value.ContainsAnyExcept(accepted);
 }

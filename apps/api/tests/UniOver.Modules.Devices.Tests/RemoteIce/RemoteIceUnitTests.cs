@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.RemoteIce;
+using UniOver.Modules.Devices.Tests.PresenceService;
 using UniOver.Tests.Support;
 using Xunit;
 
@@ -37,12 +38,16 @@ public sealed class RemoteIceUnitTests
         public IDisposable? OnChange(Action<DevicesModuleOptions, string?> listener) => null;
     }
 
-    private static CloudflareIceProvider Provider(HttpMessageHandler transport)
+    private static CloudflareIceProvider Provider(HttpMessageHandler transport, string keyId = "key", string apiToken = "token")
     {
         var client = new HttpClient(transport);
         CloudflareIceProvider.Configure(client);
-        return new CloudflareIceProvider(client, new Monitor(new() { RemoteIce = new() { Enabled = true, KeyId = "key", ApiToken = "token" } }));
+        return new CloudflareIceProvider(client, new Monitor(new() { RemoteIce = new() { Enabled = true, KeyId = keyId, ApiToken = apiToken } }));
     }
+
+    /// <summary>Values, all invented, that a header or an address does not accept.</summary>
+    public static TheoryData<string> Malformed =>
+        ["value-zeta\n", "value-zeta\r\nX-Other: 1", "value-zet\u00e3", "value zeta", "value-zeta\0", "value-zeta\ud800"];
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.Created) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
@@ -69,11 +74,64 @@ public sealed class RemoteIceUnitTests
         using var refused = new Transport(() => Json("{}", HttpStatusCode.Forbidden));
         using var broken = new Transport(() => throw new HttpRequestException("no route"));
         using var slow = new Transport(() => throw new TaskCanceledException("timeout"));
-        foreach (var transport in new[] { refused, broken, slow })
+        using var unexpected = new Transport(() => throw new FormatException("The format of value 'token' is invalid."));
+        foreach (var transport in new[] { refused, broken, slow, unexpected })
         {
             (await Provider(transport).IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), Ct)).Should().BeNull();
             (await Provider(transport).RevokeAsync("u", Ct)).Should().BeFalse();
         }
+
+        using var page = new Transport(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>", Encoding.UTF8, "text/html") });
+        (await Provider(page).IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), Ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(Malformed))]
+    public async Task AMalformedKeyIdOrToken_AsksNothingOfTheProvider_AndThrowsNothing(string value)
+    {
+        using var transport = new Transport(() => Json("""{"iceServers":[{"urls":["turn:a.test"],"username":"u","credential":"c"}]}"""));
+        foreach (var provider in new[] { Provider(transport, apiToken: value), Provider(transport, keyId: value), Provider(transport, keyId: "..") })
+        {
+            (await provider.IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), Ct)).Should().BeNull();
+            (await provider.RevokeAsync("u", Ct)).Should().BeFalse();
+        }
+
+        transport.Asked.Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(Malformed))]
+    public async Task TheStartNamesTheMalformedOption_NeverItsValue_AndGoesOn(string value)
+    {
+        foreach (var (option, other, ice) in new[]
+        {
+            ("ApiToken", "KeyId", new RemoteIceOptions { KeyId = "key", ApiToken = value }),
+            ("KeyId", "ApiToken", new RemoteIceOptions { KeyId = value, ApiToken = "token" }),
+        })
+        {
+            var options = new DevicesModuleOptions { RemoteIce = ice };
+            DevicesModuleOptions.IsValid(options).Should().BeTrue("the API still starts");
+            var logger = new CapturingLogger<RemoteIceStartupNotice>();
+
+            await new RemoteIceStartupNotice(new Monitor(options), logger).StartAsync(Ct);
+
+            logger.Entries.Should().ContainSingle().Which.Message.Should().Contain($"RemoteIce:{option} ").And.NotContain(other).And.NotContain("zet");
+        }
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", "abc-DEF_1.2~3+4/5==")]
+    [InlineData("", "")]
+    [InlineData("key", " ")]
+    public async Task AWellFormedOrMissingKey_GivesNoWarning(string keyId, string apiToken)
+    {
+        var logger = new CapturingLogger<RemoteIceStartupNotice>();
+        var options = new DevicesModuleOptions { RemoteIce = new() { KeyId = keyId, ApiToken = apiToken } };
+
+        await new RemoteIceStartupNotice(new Monitor(options), logger).StartAsync(Ct);
+
+        logger.Entries.Should().BeEmpty();
+        options.RemoteIce.HasKey.Should().Be(keyId.Length > 3);
     }
 
     [Fact]
