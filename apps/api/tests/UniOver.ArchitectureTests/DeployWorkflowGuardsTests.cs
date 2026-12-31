@@ -383,7 +383,13 @@ public partial class DeployWorkflowTests
             fi
             """.Replace("\n", "\n          ", StringComparison.Ordinal),
             "sign_agent_manifest.py activation)",
-            "gh release upload \"$tag\" agent-manifest/uniover-agent-manifest.json --clobber",
+            "if: steps.sign.outputs.signed == 'true'",
+            // The second signature goes up first, when it exists, and the manifest last.
+            "for name in uniover-agent-manifest.mldsa65 uniover-agent-manifest.json; do\n",
+            "if [ \"$name\" = uniover-agent-manifest.mldsa65 ] && [ ! -f \"agent-manifest/$name\" ]; then continue; fi\n",
+            "gh release upload \"$tag\" \"agent-manifest/$name\" --clobber\n",
+            "cmp \"agent-manifest/$name\" \"release-manifest/$name\"\n",
+            "\n          done\n",
             "if: steps.release.outputs.draft == 'false'",
             "sign_agent_manifest.py verify",
         ];
