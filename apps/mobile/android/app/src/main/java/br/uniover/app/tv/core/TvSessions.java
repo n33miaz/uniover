@@ -15,7 +15,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -24,7 +23,6 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
@@ -188,53 +186,6 @@ public final class TvSessions implements AutoCloseable {
             return next.answer;
         } catch (TvError e) {
             return Futures.failed(e);
-        }
-    }
-
-    /** The search of a family, for one paired TV. It ends at the first address where the TV proves who it is. */
-    private final class Finding implements TvSearch, Runnable {
-
-        /** {@code null} when the TV has no other address, or the search ended without it. */
-        final CompletableFuture<InetAddress> address = new CompletableFuture<>();
-        private final TvFamily family;
-        private final PairedTv tv;
-        /** Its own, so that it ends with the search and closes what still asks a device. */
-        private final TimeLeft time;
-        private final Set<InetAddress> asked = ConcurrentHashMap.newKeySet();
-
-        Finding(TvFamily family, PairedTv tv, TimeLeft time) {
-            this.family = family;
-            this.tv = tv;
-            this.time = time;
-        }
-
-        @Override
-        public TimeLeft left() {
-            return time;
-        }
-
-        @Override
-        public void run() {
-            try {
-                family.discover(this);
-            } catch (TvError | RuntimeException e) {
-                // A search that fails finds nothing.
-            }
-            address.complete(null);
-        }
-
-        @Override
-        public boolean stopped() {
-            return address.isDone();
-        }
-
-        @Override
-        public void found(String name, InetAddress candidate) {
-            if (stopped() || !rule.allows(candidate) || !asked.add(candidate) || !family.proves(tv, candidate, time)) {
-                return;
-            }
-            // Back where it was: opening it again now could make it ask again.
-            address.complete(candidate.getHostAddress().equals(tv.address()) ? null : candidate);
         }
     }
 
@@ -843,7 +794,7 @@ public final class TvSessions implements AutoCloseable {
     }
 
     /** One TV: its thread, its short queue and its connection. */
-    final class Lane implements TvTurnOn.Host {
+    final class Lane implements TvTurnOn.Host, TvSearchAgain.Host {
 
         private final String id;
         private final TvFamily family;
@@ -880,12 +831,11 @@ public final class TvSessions implements AutoCloseable {
         /** The {@link #turn} of the work that runs now. Only the thread of this TV uses it. */
         private int mine;
         private final TvTurnOn turningOn;
+        private final TvSearchAgain searching;
         /** The time of the work that runs now. Only the thread of this TV uses it. */
         private TimeLeft current = TimeLeft.NO_LIMIT;
         /** The request to turn the TV on that opened the session, while nobody else used it. */
         private TimeLeft opener;
-        /** When this TV was last searched for at another address. */
-        private volatile Long soughtAt;
         private final TvPower power = new TvPower(limits);
         /** Somebody asks about the power, or will soon. */
         private boolean looking;
@@ -896,6 +846,7 @@ public final class TvSessions implements AutoCloseable {
             this.id = id;
             this.family = family;
             this.turningOn = new TvTurnOn(TvSessions.this, id, family, this);
+            this.searching = new TvSearchAgain(TvSessions.this, id, family, this);
             executor.allowCoreThreadTimeOut(true);
         }
 
@@ -1009,7 +960,8 @@ public final class TvSessions implements AutoCloseable {
             current = TimeLeft.NO_LIMIT;
         }
 
-        private boolean awaited() {
+        @Override
+        public boolean awaited() {
             return visible && turn.get() == mine && !current.ended();
         }
 
@@ -1172,55 +1124,19 @@ public final class TvSessions implements AutoCloseable {
             return open(left);
         }
 
-        /** After an opening that failed with {@code why}. {@code true} when the TV proved who it is at a new address. */
         @Override
         public boolean findAgain(TvError why, TimeLeft left) throws TvError {
-            if (left.ended()) {
-                return false;
-            }
-            Long last = soughtAt;
-            boolean rests = last != null && clock.getAsLong() - last < limits.findAgainGapMs;
-            PairedTv tv = tvs.get(id);
-            if (!TvError.UNREACHABLE.equals(why.code) || why.refused || rests || tv == null || !awaited()) {
-                return false;
-            }
-            if (network.current() == null || !family.mayHaveMoved(tv, left) || !awaited()) {
-                return false;
-            }
-            long until = clock.getAsLong() + left.atMost(limits.searchMs);
-            Finding finding = new Finding(family, tv, new TimeLeft(clock, until));
-            pool.execute(finding);
-            InetAddress address = await(finding, until);
-            soughtAt = clock.getAsLong();
-            if (address == null || !awaited()) {
-                return false;
-            }
-            if (!tvs.change(id, now -> now.withAddress(address.getHostAddress()))) {
-                return false;
-            }
-            family.moved(tv, address);
-            return true;
+            return searching.findAgain(why, left);
         }
 
-        /** {@code null} when it was not found in time, or nobody waits any more. */
-        private InetAddress await(Finding finding, long until) {
-            try {
-                while (awaited() && clock.getAsLong() < until) {
-                    try {
-                        return finding.address.get(TURN_POLL_MS, TimeUnit.MILLISECONDS);
-                    } catch (TimeoutException e) {
-                        // Still looking.
-                    }
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (ExecutionException e) {
-                // It never ends with an error.
-            } finally {
-                finding.address.complete(null);
-                finding.time.end(TvError.CANCELLED);
-            }
-            return null;
+        @Override
+        public boolean atHome() {
+            return network.current() != null;
+        }
+
+        @Override
+        public void beside(Runnable work) {
+            pool.execute(work);
         }
 
         @Override
