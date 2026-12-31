@@ -30,6 +30,7 @@ import tomllib
 import zipfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -126,6 +127,8 @@ DRILL_SOURCE_ENV = "UNIOVER_UPDATE_SOURCE_URL"
 _DRILL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 # Beside it, and only for this module: the digest of the installed files of each blocked commit.
 BLOCKED_FILES_FILE = ".blocked-files.json"
+# The due time of the last wait for the daily limit that was logged.
+INTERVAL_NOTED_FILE = ".update-interval-noted"
 AGENT_PREFIX = ("apps", "agent")
 # The only file from outside `AGENT_PREFIX` that `extract_agent` installs.
 APP_ICON = "apps/web/public/icons/icon-192.png"
@@ -1306,6 +1309,33 @@ def _blocked_result(base: Path, sha: str) -> UpdateResult:
     )
 
 
+def _note_interval_wait(source: Path, sha: str) -> None:
+    """Logs once per wait that a version waits for the daily limit, and until when.
+
+    Every check is a new process, so the due time already logged stays in a file. It is the key,
+    and not the commit: the channel may move many times during one wait."""
+    runtime = base_of(source) / "runtime"
+    try:
+        _, _, stamp = (runtime / LAST_ATTEMPT_FILE).read_text(encoding="utf-8").partition("|")
+        moment = datetime.fromtimestamp(float(stamp) + min_interval_seconds(), UTC).astimezone()
+    except OSError, ValueError, OverflowError:
+        return
+    due = moment.isoformat(timespec="minutes")
+    noted = runtime / INTERVAL_NOTED_FILE
+    with contextlib.suppress(OSError, ValueError):
+        if noted.read_text(encoding="utf-8") == due:
+            return
+    _log.info(
+        "há versão nova (%s); ela espera o intervalo entre trocas automáticas, até %s",
+        sha[:12],
+        due,
+    )
+    try:
+        current_pointer.replace_text(noted, due)
+    except OSError:
+        _log.debug("não consegui guardar que a espera já foi registrada")
+
+
 def _prepared_result(sha: str) -> UpdateResult:
     return UpdateResult(
         False, "a versão nova está preparada e entra sem derrubar o agente", "prepared", latest=sha
@@ -1462,6 +1492,7 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         if prepared:
             return noted(_prepared_result(sha))
         if not ignore_deferral and swapped_recently(source, wall()) and urgent_commit() != sha:
+            _note_interval_wait(source, sha)
             # Not "deferred": that one tells the owner that this PC gave the version back.
             return noted(
                 UpdateResult(

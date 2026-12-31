@@ -1,6 +1,7 @@
 """At most one automatic swap per `update_min_interval_seconds`, and the cases that never wait."""
 
 import json
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,49 @@ def test_the_waiting_version_is_shown_as_pending_and_not_as_a_failure(pc: Pc) ->
     status = FileUpdateStatus(path, pc.source).read()
     # The site calls it pending because the newest version is not the installed one.
     assert (status.outcome, status.installed_sha, status.latest_sha) == ("up_to_date", NEW, NEXT)
+
+
+def waiting_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in caplog.messages if "intervalo entre trocas" in line]
+
+
+def test_the_wait_is_logged_once_with_the_reason_and_the_due_time(
+    pc: Pc, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger=module.__name__)
+    swap(pc, NEW)
+    # Every check is a new process, and the channel may move to another commit during the wait.
+    for latest, at in ((NEXT, 600.0), (NEXT, 1200.0), (OLD, 1800.0)):
+        check(pc, latest, at)
+    due = datetime.fromtimestamp(NOW + DAY).astimezone().isoformat(timespec="minutes")
+    (line,) = waiting_lines(caplog)
+    assert NEXT[:12] in line
+    assert due in line
+
+
+def test_the_wait_after_another_swap_is_logged_again(
+    pc: Pc, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger=module.__name__)
+    swap(pc, NEW)
+    check(pc, NEXT, 600)
+    swap(pc, NEXT, DAY)
+    check(pc, OLD, DAY + 600)
+    assert len(waiting_lines(caplog)) == 2
+
+
+def test_a_wait_that_cannot_be_noted_is_logged_and_does_not_fail_the_check(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger=module.__name__)
+    swap(pc, NEW)
+
+    def full(path: Path, text: str, **kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pointer, "replace_text", full)
+    assert check(pc, NEXT, 600).outcome == "up_to_date"
+    assert len(waiting_lines(caplog)) == 1
 
 
 def test_a_person_who_asks_does_not_wait(pc: Pc) -> None:
