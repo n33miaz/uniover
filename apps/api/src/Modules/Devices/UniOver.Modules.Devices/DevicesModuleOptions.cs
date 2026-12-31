@@ -1,5 +1,6 @@
 using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.PcUsageTime;
+using UniOver.Modules.Devices.Features.RemoteIce;
 
 namespace UniOver.Modules.Devices;
 
@@ -109,6 +110,8 @@ public sealed class DevicesModuleOptions
 
     public PcUsageTimeOptions PcUsageTime { get; set; } = new();
 
+    public RemoteIceOptions RemoteIce { get; set; } = new();
+
     /// <summary>
     /// The PCs reach the family and the guests of who paired them (ADR 0058). On by default; with <c>false</c> the module does not ask the
     /// family, offers it no PC, and only what was shared by a link goes on. Read when the API starts.
@@ -164,6 +167,7 @@ public sealed class DevicesModuleOptions
         UnlockApprovalOptions.IsValid(o.UnlockApproval)
         && PcSharingOptions.IsValid(o.PcSharing)
         && PcUsageTimeOptions.IsValid(o.PcUsageTime)
+        && RemoteIceOptions.IsValid(o.RemoteIce)
         && o.Pairing.ExpiresMinutes is >= 1 and <= 60
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1

@@ -135,6 +135,24 @@ internal sealed class PcDeviceStates(TimeProvider time) : IAgentPresenceListener
 
     private readonly object _gate = new();
     private readonly Dictionary<(string Agent, string Device), (string State, DateTimeOffset Until)> _states = [];
+    private readonly HashSet<(string Agent, string Device)> _accepted = [];
+
+    /// <summary>What the PC answered to an offer that named this device. Accepted is a positive proof of the approval, until the PC says otherwise or its connection ends; with no room there is no proof.</summary>
+    public void Answered(string agentSlug, string deviceId, bool accepted)
+    {
+        lock (_gate)
+        {
+            _ = accepted && _accepted.Count < MaxEntries ? _accepted.Add((agentSlug, deviceId)) : _accepted.Remove((agentSlug, deviceId));
+        }
+    }
+
+    public bool IsAccepted(string agentSlug, string deviceId)
+    {
+        lock (_gate)
+        {
+            return _accepted.Contains((agentSlug, deviceId));
+        }
+    }
 
     public void Set(string agentSlug, string deviceId, string state)
     {
@@ -146,6 +164,7 @@ internal sealed class PcDeviceStates(TimeProvider time) : IAgentPresenceListener
                 return;
             }
 
+            _accepted.Remove((agentSlug, deviceId));
             var now = time.GetUtcNow();
             foreach (var old in _states.Where(s => s.Value.Until <= now).Select(s => s.Key).ToList())
             {
@@ -181,6 +200,7 @@ internal sealed class PcDeviceStates(TimeProvider time) : IAgentPresenceListener
 
         lock (_gate)
         {
+            _accepted.RemoveWhere(k => k.Agent == info.AgentId);
             foreach (var key in _states.Keys.Where(k => k.Agent == info.AgentId).ToList())
             {
                 _states.Remove(key);

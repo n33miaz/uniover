@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using UniOver.Modules.Devices.Features.PcUsageTime;
+using UniOver.Modules.Devices.Features.RemoteIce;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -8,7 +9,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// fechamento de outra pessoa dão "não existe"), a janela de negociação do token vence sozinha (candidato depois dela é
 /// recusado) e a trilha só grava "fechado" uma vez por sessão. Nada do SDP nem o token ficam aqui.
 /// </summary>
-internal sealed partial class PcRtcSessions(TimeProvider time)
+internal sealed partial class PcRtcSessions(TimeProvider time, RemoteIceLeases? relayKeys = null)
 {
     /// <summary>
     /// Vida do token (contada pelo agente a partir do recebimento da oferta) e janela em que a API ainda aceita candidatos.
@@ -109,6 +110,7 @@ internal sealed partial class PcRtcSessions(TimeProvider time)
         _tvTotals.Prune(now);
 
         _sessions[session.Id] = session;
+        relayKeys?.ChannelOpened(session);
         return session;
     }
 
@@ -136,6 +138,7 @@ internal sealed partial class PcRtcSessions(TimeProvider time)
     {
         _sessions.Remove(session.Id);
         _tombstones.Remember(session.Id, time.GetUtcNow());
+        relayKeys?.ChannelClosed(session.Id);
         if (!PcRtcOfferScopes.IsAttached(session.Scopes))
         {
             _usage.Remember(session, _sessions, time.GetUtcNow());

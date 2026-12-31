@@ -170,6 +170,12 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_files_changed':
     case 'pc_files_changed_failed':
     case 'pc_files_changed_refused':
+    case 'pc_remote_ice_issued':
+    case 'pc_remote_ice_revoked':
+    case 'pc_remote_ice_refused':
+    case 'pc_remote_ice_quota_stopped':
+    case 'pc_remote_ice_switched_off':
+    case 'pc_remote_ice_failed':
     case 'pc_unlock_approved':
     case 'pc_unlock_refused_role':
     case 'pc_unlock_refused_owner':

@@ -207,6 +207,12 @@ internal sealed partial class PcRtcHandler(
             return await HandleAgentRejectionAsync(offer, opened, reply.Value.Error?.Code, cancellationToken);
         }
 
+        // Without the capability the offer does not carry the device, so accepting it proves nothing about the approval.
+        if (opened.Check.WithPc && opened.Origin.DeviceId is { } device && target.Capabilities.Contains(PcMessages.DeviceCapability, StringComparer.Ordinal))
+        {
+            deviceStates.Answered(target.Slug, device, accepted: true);
+        }
+
         return await CompleteAcceptedOfferAsync(
             pending, session, opened.Previous, target, token, issuedAt, maxLifetime, offer.Client, cancellationToken);
     }
@@ -273,6 +279,7 @@ internal sealed partial class PcRtcHandler(
         // revogação é descoberta depois, e o app não insiste.
         if (PcProblems.IsDeviceRefusal(errorCode))
         {
+            deviceStates.Answered(opened.Target.Slug, opened.Origin.DeviceId ?? string.Empty, accepted: false);
             // A decisão do aparelho só vale para PC. O agente pode ser o primeiro a saber que ele está pendente ou recusado (a API ainda
             // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
             // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,

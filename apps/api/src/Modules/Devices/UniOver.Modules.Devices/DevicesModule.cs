@@ -29,6 +29,7 @@ using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.PollPairing;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
+using UniOver.Modules.Devices.Features.RemoteIce;
 using UniOver.Modules.Devices.Features.RenameAgent;
 using UniOver.Modules.Devices.Features.RevokeAgent;
 using UniOver.Modules.Devices.Features.StartPairing;
@@ -188,6 +189,7 @@ public static class DevicesModule
         services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, PcFilesAccessListener>();
 
         // Canal direto (WebRTC): sessões e esperas em memória da instância; a API só faz a sinalização autenticada.
+        services.AddRemoteIce();
         services.AddSingleton<PcRtcSessions>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PcRtcUsageAuthorizer>();
         services.AddSingleton<PcRtcAnswers>();
@@ -249,6 +251,7 @@ public static class DevicesModule
         endpoints.MapPcLid();
         endpoints.MapPcFiles();
         endpoints.MapPcRtc();
+        endpoints.MapRemoteIce();
         endpoints.MapPcSharing();
         return endpoints;
     }

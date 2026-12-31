@@ -130,6 +130,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/pc/clipboard/read", RateLimitPolicies.PcPower),
         ("POST", "/api/v1/pc/clipboard/write", RateLimitPolicies.PcPower),
         ("GET", "/api/v1/pc/status", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/pc/rtc/ice", RateLimitPolicies.PcRtc),
         ("POST", "/api/v1/pc/rtc/offer", RateLimitPolicies.PcRtc),
         ("POST", "/api/v1/pc/rtc/{sessionId:guid}/candidates", RateLimitPolicies.PcRtc),
         ("POST", "/api/v1/pc/rtc/{sessionId:guid}/close", RateLimitPolicies.PcRtc),
