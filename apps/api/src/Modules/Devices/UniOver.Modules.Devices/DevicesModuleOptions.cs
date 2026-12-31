@@ -114,10 +114,17 @@ public sealed class PrelogonAccessOptions
     /// <summary>Attempts per minute for each PC.</summary>
     public int AttemptsPerMinutePerPc { get; set; } = 6;
 
+    /// <summary>
+    /// Messages per minute the PC sends on its channel; one more closes it. In normal use it sends about 2, plus up to 6 for each
+    /// connection.
+    /// </summary>
+    public int MessagesPerMinute { get; set; } = 120;
+
     internal static bool IsValid(PrelogonAccessOptions o) =>
         o.ProofSeconds is >= 1 and <= Features.UnlockApproval.UnlockProof.MaxSeconds
         && o.AttemptsPerMinutePerPerson >= 1
-        && o.AttemptsPerMinutePerPc >= 1;
+        && o.AttemptsPerMinutePerPc >= 1
+        && o.MessagesPerMinute >= 1;
 }
 
 /// <summary>Tudo que é ajustável do módulo, em <c>Modules:Devices</c>.</summary>

@@ -1,8 +1,10 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Messaging;
@@ -19,8 +21,11 @@ namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 /// of the four messages of that component, from the PC of the credential; anything else closes the channel.
 /// </summary>
 internal sealed partial class PrelogonChannel(
-    AgentEnvelopeValidator validator, PrelogonConnections connections, IServiceScopeFactory scopes, ILogger<PrelogonChannel> logger)
-    : IPresenceSessionHandler, IDisposable
+    AgentEnvelopeValidator validator,
+    PrelogonConnections connections,
+    IServiceScopeFactory scopes,
+    IOptions<DevicesModuleOptions> options,
+    ILogger<PrelogonChannel> logger) : IPresenceSessionHandler, IDisposable
 {
     /// <summary>One opening at a time: the check of the credential and the place of the PC are one step.</summary>
     private readonly SemaphoreSlim _opening = new(1, 1);
@@ -40,6 +45,11 @@ internal sealed partial class PrelogonChannel(
         }
 
         LogConnected(session.AgentId);
+        using var messages = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = options.Value.PrelogonAccess.MessagesPerMinute,
+            Window = TimeSpan.FromMinutes(1),
+        });
         try
         {
             if (replaced is not null)
@@ -49,7 +59,9 @@ internal sealed partial class PrelogonChannel(
 
             while (await session.ReceiveAsync(stopping) is { } frame)
             {
-                if (Accept(session, frame) is { } refusal)
+                // The limit comes first: a message over it is not even read.
+                using var permit = messages.AttemptAcquire();
+                if ((permit.IsAcquired ? Accept(session, frame) : "rate_limited") is { } refusal)
                 {
                     LogRefused(session.AgentId, refusal);
                     await session.CloseAsync(AgentCloseReason.PolicyViolation, CancellationToken.None);
