@@ -16,7 +16,7 @@ import stat
 import threading
 import time
 from base64 import b64decode
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit, urlunsplit
@@ -222,6 +222,24 @@ class PrelogonTransport(WebSocketTransport):
             if self._answer.answered:
                 raise ApiRefused(str(exc)) from None
             raise
+
+    async def send(self, message: dict[str, Any]) -> None:
+        try:
+            await super().send(message)
+        except TransportError as exc:
+            raise self._without_reason(exc) from None
+
+    async def incoming(self) -> AsyncIterator[str | bytes]:
+        try:
+            async for raw in super().incoming():
+                yield raw
+        except TransportError as exc:
+            raise self._without_reason(exc) from None
+
+    def _without_reason(self, exc: TransportError) -> TransportError:
+        """A mesma categoria, só com o código: o motivo é texto do servidor e iria para o log."""
+        code = self.last_close_code
+        return type(exc)("o canal caiu" if code is None else f"fechado com o código {code}")
 
 
 # ---------------------------------------------------------------------------------------------
