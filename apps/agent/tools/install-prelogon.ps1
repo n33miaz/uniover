@@ -62,9 +62,10 @@ $RuleName = 'UniOver-Prelogon-UDP-In'
 $RuleAside = $RuleName + $PreviousSuffix
 # So o prelogon.json.new que esta execucao criou sai numa falha.
 $SettingsCreated = $false
-# O carregador da propria peca, com a conferencia de permissoes e o formato que ela exige. Sem aspas duplas ($UnlockCheck).
+# O carregador da propria peca, com a conferencia de permissoes e o formato que ela exige; devolve as faixas que aceitou. Sem
+# aspas duplas ($UnlockCheck).
 $SettingsCheck = 'import sys; from pathlib import Path; from uniover_agent.adapters import prelogon_channel as c; ' +
-    'c.SETTINGS_FILE = sys.argv[2]; c.load_settings(Path(sys.argv[1]))'
+    'c.SETTINGS_FILE = sys.argv[2]; print(*c.load_settings(Path(sys.argv[1])).extra_ranges)'
 
 function Assert-PrelogonPaths {
     # O programa e o do UniOverDesktop; so os dados sao desta peca.
@@ -93,10 +94,12 @@ function Assert-UnlockFile {
     }
 }
 
-function Assert-Settings([string]$Python, [string]$Name) {
-    try { Invoke-Checked 'confere a credencial' $Python @('-I', '-c', $SettingsCheck, $DataRoot, $Name) | Out-Null } catch {
+function Get-CheckedRanges([string]$Python, [string]$Name) {
+    # As faixas do arquivo, como a propria peca as leu: sao elas que vao para o Firewall.
+    try { $found = Invoke-Checked 'confere a credencial' $Python @('-I', '-c', $SettingsCheck, $DataRoot, $Name) } catch {
         throw 'falta uma credencial valida e protegida (veja prelogon-install.log)'
     }
+    return @($found -split '\s+' | Where-Object { $_ })
 }
 
 function Initialize-DataFolders {
@@ -127,7 +130,7 @@ function Write-NewSettings([string]$Python) {
     $script:SettingsCreated = $true
     try {
         try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
-        Assert-Settings $Python $SettingsNew
+        return @(Get-CheckedRanges $Python $SettingsNew)
     } catch { Remove-DataFile $path; throw }
 }
 
@@ -165,7 +168,7 @@ function Remove-PrelogonRule([string]$Name) {
     if ($rule) { $rule | Remove-NetFirewallRule -ErrorAction Stop }
 }
 
-function Set-PrelogonRule([string]$Program, [string[]]$Addresses, [bool]$Enabled) {
+function Set-PrelogonRule([string]$Program, [string[]]$Ranges, [bool]$Enabled) {
     # A anterior muda de nome em vez de sair: se voltar, volta com tudo o que tinha.
     if (Get-PrelogonRule $RuleName) {
         Remove-PrelogonRule $RuleAside
@@ -173,14 +176,7 @@ function Set-PrelogonRule([string]$Program, [string[]]$Addresses, [bool]$Enabled
         Rename-NetFirewallRule -Name $RuleName -NewName $RuleAside -ErrorAction Stop
         $before.RuleMoved = $true
     }
-    New-NetFirewallRule -Name $RuleName -DisplayName 'uniover tela de entrada pelo celular' -Direction Inbound -Protocol UDP -Program $Program -Service $ServiceName -Action Allow -Profile Private -RemoteAddress $Addresses -Enabled $(if ($Enabled) { 'True' } else { 'False' }) -ErrorAction Stop | Out-Null
-}
-
-function Get-RuleAddresses {
-    # A rede local e as faixas do arquivo que vale, ja conferido.
-    $path = Join-Path $DataRoot $SettingsName
-    if (-not (Test-Path -LiteralPath $path)) { return 'LocalSubnet' }
-    return @('LocalSubnet') + @(([IO.File]::ReadAllText($path) | ConvertFrom-Json) | Select-Object -ExpandProperty extra_ranges -ErrorAction SilentlyContinue)
+    New-NetFirewallRule -Name $RuleName -DisplayName 'uniover tela de entrada pelo celular' -Direction Inbound -Protocol UDP -Program $Program -Service $ServiceName -Action Allow -Profile Private -RemoteAddress (@('LocalSubnet') + $Ranges) -Enabled $(if ($Enabled) { 'True' } else { 'False' }) -ErrorAction Stop | Out-Null
 }
 
 function Get-ServiceLine([string]$Python) { return '"' + $Python + '" -I -m uniover_agent.main ' + $ServiceCommand }
@@ -269,10 +265,10 @@ function Install-Prelogon {
         Disable-Prelogon
         Initialize-DataFolders
         Remove-DataFile (Join-Path $DataRoot $SettingsNew)
-        if ($Handoff) { Write-NewSettings $python }
+        $ranges = @(if ($Handoff) { Write-NewSettings $python })
         Switch-Settings
         Register-PrelogonService $python
-        Set-PrelogonRule $python (Get-RuleAddresses) $false
+        Set-PrelogonRule $python $ranges $false
     }
 }
 
@@ -285,13 +281,13 @@ function Enable-Prelogon {
         if ($Handoff) {
             Read-Handoff
             Initialize-DataFolders
-            Write-NewSettings $python
-        } else { Assert-Settings $python $SettingsName }
+            $ranges = @(Write-NewSettings $python)
+        } else { $ranges = @(Get-CheckedRanges $python $SettingsName) }
         Invoke-PrelogonChange {
             Stop-PresenceService
             if ($Handoff) { Switch-Settings }
             Set-ServiceBinary (Get-ServiceLine $python)
-            Set-PrelogonRule $python (Get-RuleAddresses) $true
+            Set-PrelogonRule $python $ranges $true
             Set-ServiceStart 'auto'
             Start-PresenceService
         }
