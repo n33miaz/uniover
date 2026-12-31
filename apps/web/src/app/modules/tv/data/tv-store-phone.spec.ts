@@ -373,6 +373,77 @@ describe('TvStore with a TV the phone carries', () => {
       },
     );
 
+    it.each(['busy', 'expired'])(
+      '"%s" refused before the wake started leaves the request to the PC',
+      async (code) => {
+        await start('casa', AGENT_HOT);
+        forgetCalls();
+        api.powerOn.mockResolvedValue('on');
+        plugin.wake.mockRejectedValue(nativeError(code));
+        await store.wake();
+        expect(api.powerOn).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('a refused wake leaves the PC out while another wake of the TV is open', async () => {
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      plugin.wake.mockImplementation(((options: { power: boolean }) =>
+        options.power
+          ? Promise.reject(nativeError('busy'))
+          : new Promise(() => undefined)) as never);
+      void store.wake(false);
+      await settle();
+      await store.wake();
+      expect(nativeCalls(true)).toHaveLength(1);
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it('a wake the app dropped because the page was hidden leaves the PC out', async () => {
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      let refuse!: (error: Error) => void;
+      plugin.wake.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+      const asked = store.wake();
+      await settle();
+      const show = (value: string) => {
+        Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      show('hidden');
+      show('visible');
+      refuse(nativeError('expired'));
+      await asked;
+      expect(api.powerOn).not.toHaveBeenCalled();
+    });
+
+    it('a later poll leaves the PC out while the overdue wake of the app is still open', async () => {
+      let answer!: (status: typeof REACHABLE) => void;
+      await start('casa', AGENT_HOT);
+      forgetCalls();
+      const phones = TestBed.inject(PhoneTvs);
+      phones.powerOnMs = 5;
+      phones.wakeMs = 5;
+      plugin.wake.mockImplementation(
+        ((options: { power: boolean }) =>
+          new Promise((done) => {
+            if (options.power) answer = done;
+          })) as never,
+      );
+      await store.wake();
+      await store.wake(false);
+      await store.wake();
+      expect(api.wake).not.toHaveBeenCalled();
+      expect(api.powerOn).not.toHaveBeenCalled();
+      expect(plugin.wake).toHaveBeenCalledTimes(1);
+
+      answer({ ...REACHABLE, turnOn: 'on' });
+      await settle();
+      plugin.wake.mockResolvedValue(REACHABLE);
+      await store.wake(false);
+      expect(plugin.wake).toHaveBeenCalledTimes(2);
+    });
+
     it('another TV chosen during the wait is opened and turned on', async () => {
       const answers = await startWithTwo();
       const first = store.wake();
