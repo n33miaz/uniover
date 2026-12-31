@@ -75,6 +75,17 @@ def test_writing_an_empty_text_is_passed_on_to_clear_the_clipboard() -> None:
     assert api.written == [""]
 
 
+def test_mixed_line_endings_cross_the_clipboard_unchanged_both_ways() -> None:
+    text = "one\r\ntwo\nthree\rfour\n\rfive\r\r\n\nsix\r\n"
+    api = Api()
+    clipboard = WindowsPcClipboard(lambda: api)
+    clipboard.write(text)
+    assert api.written == [text]
+
+    api.text = text
+    assert clipboard.read() == text
+
+
 def test_a_text_too_big_is_refused_before_the_system_is_even_asked() -> None:
     calls: list[int] = []
 
