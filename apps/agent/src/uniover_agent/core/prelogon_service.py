@@ -312,6 +312,15 @@ class PhoneSession:
                 await asyncio.sleep(CONFIRM_RETRY_SECONDS)
         return False
 
+    async def watch(self, seconds: float) -> None:
+        """Com o celular quieto, quem nota que o ajudante já revogou: a vaga não espera o prazo."""
+        await self.accepted.wait()
+        link = self._link
+        while link is not None and not self.ended.is_set():
+            if await self._ask(link.authorized) is False:
+                self.end(END_HELPER)
+            await asyncio.sleep(seconds)
+
     async def _ask(self, call: Callable[..., Any], *args: Any) -> Any:
         try:
             return await asyncio.to_thread(call, *args)
@@ -533,7 +542,10 @@ class PrelogonService:
         return "proof"
 
     async def _reap(self, phone: PhoneSession, peer: PhonePeer, link: HelperLink) -> None:
+        # À parte do `_report`: um ajudante lento não atrasa o estado nem os prazos.
+        watching = asyncio.create_task(phone.watch(self.timings.poll_seconds))
         await phone.ended.wait()
+        watching.cancel()
         _log.info("conexão %s encerrada: %s", phone.id[:8], phone.end_reason)
         try:
             await self._dispose(phone, peer, link)
