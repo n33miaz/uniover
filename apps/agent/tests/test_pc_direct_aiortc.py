@@ -559,13 +559,107 @@ async def test_the_description_of_a_peer_without_states_never_fails() -> None:
     )
 
 
-def test_classic_dtls_groups_patch_is_applied_once() -> None:
-    class Certificate:
-        def _create_ssl_context(self) -> Any:
-            return SimpleNamespace(_context=None)
+_HYBRID_GROUP = 0x11EC  # X25519MLKEM768
+_DTLS_1_2 = 0xFEFD
 
-    fake = SimpleNamespace(RTCCertificate=Certificate)
-    pc_direct_aiortc._use_classic_dtls_groups(fake)
-    first = Certificate._create_ssl_context
-    pc_direct_aiortc._use_classic_dtls_groups(fake)
-    assert Certificate._create_ssl_context is first
+
+def negotiated_group(connection: Any) -> str:
+    return str(connection.sctp.transport._ssl.get_group_name()).upper()
+
+
+def client_hello(datagrams: list[bytes]) -> tuple[list[int], int]:
+    """Os grupos que o ClientHello lista e em quantos datagramas ele foi."""
+    fragments: dict[int, bytes] = {}
+    carriers: set[bytes] = set()
+    for datagram in datagrams:
+        at = 0
+        while at + 25 <= len(datagram) and 19 < datagram[at] < 26:
+            end = at + 13 + int.from_bytes(datagram[at + 11 : at + 13], "big")
+            # Registro 22 (handshake) da época 0, mensagem 1 (ClientHello).
+            if (
+                datagram[at] == 22
+                and datagram[at + 3 : at + 5] == b"\0\0"
+                and datagram[at + 13] == 1
+            ):
+                fragments[int.from_bytes(datagram[at + 19 : at + 22], "big")] = datagram[
+                    at + 25 : end
+                ]
+                carriers.add(datagram)
+            at = end
+    body = b"".join(fragments[offset] for offset in sorted(fragments))
+
+    def number(start: int, size: int = 2) -> int:
+        return int.from_bytes(body[start : start + size], "big")
+
+    at = 34  # versão e aleatório
+    at += 1 + body[at]  # sessão
+    at += 1 + body[at]  # cookie
+    at += 2 + number(at)  # cifras
+    at += 1 + body[at]  # compressão
+    at += 2  # tamanho das extensões
+    while number(at) != 10:  # supported_groups
+        at += 4 + number(at + 2)
+    return [number(i) for i in range(at + 6, at + 4 + number(at + 2), 2)], len(carriers)
+
+
+async def test_the_channel_opens_with_the_hybrid_group_in_small_datagrams(
+    loopback_only: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aioice.ice import Connection
+
+    aiortc = await pc_direct_aiortc.load_aiortc()
+    sent: list[bytes] = []
+    send = Connection.send
+
+    async def record(self: Any, data: bytes) -> None:
+        sent.append(data)
+        await send(self, data)
+
+    monkeypatch.setattr(Connection, "send", record)
+    lab = Lab(factory=build_peer)
+    phone = Phone(aiortc)
+    try:
+        offer = await phone.offer()
+        answer = await asyncio.wait_for(lab.service.open(SESSION, offer, TOKEN, 30), 20)
+        await phone.accept(answer)
+        await asyncio.wait_for(phone.opened.wait(), 20)
+
+        assert max(map(len, sent)) <= 1200
+        groups, datagrams = client_hello(sent)
+        assert _HYBRID_GROUP in groups
+        assert datagrams > 1
+        assert negotiated_group(phone.connection) == "X25519MLKEM768"
+    finally:
+        await close_quietly(phone)
+        await lab.aclose()
+
+
+async def test_a_peer_with_only_classic_groups_and_dtls_1_2_opens_the_channel(
+    loopback_only: None,
+) -> None:
+    from OpenSSL import SSL
+
+    aiortc = await pc_direct_aiortc.load_aiortc()
+    lab = Lab(factory=build_peer)
+    phone = Phone(aiortc)
+    certificate = phone.connection._RTCPeerConnection__certificates[0]
+    create_context = certificate._create_ssl_context
+
+    def classic_context(*args: Any, **kwargs: Any) -> Any:
+        context = create_context(*args, **kwargs)
+        assert SSL._lib.SSL_CTX_set1_curves_list(context._context, b"X25519:P-256:P-384")  # type: ignore[attr-defined]
+        context.set_max_proto_version(_DTLS_1_2)
+        return context
+
+    certificate._create_ssl_context = classic_context
+    try:
+        offer = await phone.offer()
+        answer = await asyncio.wait_for(lab.service.open(SESSION, offer, TOKEN, 30), 20)
+        await phone.accept(answer)
+        await asyncio.wait_for(phone.opened.wait(), 20)
+
+        assert phone.connection.sctp.transport._ssl.get_protocol_version_name() == "DTLSv1.2"
+        assert negotiated_group(phone.connection) == "X25519"
+    finally:
+        await close_quietly(phone)
+        await lab.aclose()
