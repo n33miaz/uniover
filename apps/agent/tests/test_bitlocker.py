@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -100,11 +99,13 @@ def _answer(monkeypatch: pytest.MonkeyPatch, code: int, output: bytes) -> list[l
 def test_asks_only_for_the_status_of_the_os_volume(
     monkeypatch: pytest.MonkeyPatch, encoding: str
 ) -> None:
+    # The volume of the system, wherever Python itself is installed.
+    monkeypatch.setenv("SystemRoot", r"E:\Windows")
     text = summary("TPM And PIN")
     calls = _answer(monkeypatch, 0, text.encode(encoding))
     assert bitlocker.detect() == "pin"
     # `-protectors -get` would print the IDs and the recovery password.
-    assert [str(part) for part in calls[0][1:]] == ["-status", Path(sys.executable).drive or "C:"]
+    assert calls[0] == [r"E:\Windows\System32\manage-bde.exe", "-status", "E:"]
 
 
 @windows_only

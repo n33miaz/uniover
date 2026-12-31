@@ -62,6 +62,8 @@ def loaded_modules(script: str, tmp_path: Path) -> set[str]:
         "UNIOVER_HOME": str(tmp_path / "home"),
         "UNIOVER_CONFIG_FILE": str(tmp_path / "agent.toml"),
         "UNIOVER_UPDATE_DRILL": "1",
+        # O que é lido abaixo: sem isto o Windows escreve na página de códigos dele.
+        "PYTHONIOENCODING": "utf-8",
     }
     env.pop("UNIOVER_TRAY_NATIVE", None)
     done = subprocess.run(  # noqa: S603 - o próprio interpretador dos testes
