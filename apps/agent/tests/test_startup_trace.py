@@ -1,11 +1,14 @@
 """Falhas de partida deixam rastro em disco e na fila do diagnóstico, sem repetir sem fim."""
 
+import ctypes
 import json
 import os
+import sys
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +21,7 @@ from uniover_agent.adapters.startup_trace import (
     KIND,
     LOG_FILE,
     REPEAT_SECONDS,
+    process_alive,
     record_startup_failure,
     sanitize,
 )
@@ -152,6 +156,31 @@ def test_a_fresh_claim_blocks_and_a_stale_one_is_taken_over(tmp_path: Path) -> N
     stale = 2000.0 + CLAIM_UNREADABLE_SECONDS + 1
     assert record_startup_failure("cofre", "x", base=tmp_path, clock=lambda: stale) is True
     assert not claim.exists()
+
+
+def test_an_unreadable_exit_code_counts_as_alive_and_closes_the_handle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[int] = []
+
+    def open_process(access: int, inherit: bool, pid: int) -> int:
+        return 77
+
+    def get_exit_code(handle: int, code: object) -> int:
+        return 0
+
+    def close_handle(handle: int) -> int:
+        closed.append(handle)
+        return 1
+
+    kernel32 = SimpleNamespace(
+        OpenProcess=open_process, GetExitCodeProcess=get_exit_code, CloseHandle=close_handle
+    )
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel32, raising=False)
+
+    assert process_alive(4321) is True
+    assert closed == [77]
 
 
 def test_anything_that_looks_like_a_secret_or_a_person_is_removed(
