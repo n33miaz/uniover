@@ -123,6 +123,14 @@ async def test_wait_is_capped_at_the_contract_limit(gap: float) -> None:
     assert clock.sleeps == [pytest.approx(MAX_PACE_SECONDS)]
 
 
+async def test_cap_limits_the_remaining_wait_not_the_requested_gap() -> None:
+    pacer, clock = make()
+    pacer.mark("LEFT")
+    clock.now += 0.25
+    await pacer.wait("LEFT", 0.5)  # faltam 0,25 s; cortar o intervalo antes daria 0,15 s
+    assert clock.sleeps == [pytest.approx(0.25)]
+
+
 async def test_tiny_gap_sleeps_exactly_that_gap() -> None:
     pacer, clock = make()
     pacer.mark("LEFT")
