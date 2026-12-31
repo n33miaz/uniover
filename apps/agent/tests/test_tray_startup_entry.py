@@ -28,6 +28,7 @@ POWERSHELL = os.path.join(
     "powershell.exe",
 )
 NO_WINDOW = 0x08000000
+WSCRIPT = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "wscript.exe")
 pytestmark = pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
 
 # ASCII only: the system PowerShell reads the script without a BOM as ANSI.
@@ -35,6 +36,7 @@ SCRIPT = r"""
 $ErrorActionPreference = 'Continue'
 $base = $env:UNIOVER_TEST_BASE
 $anchor = $base
+if ($env:UNIOVER_TEST_CURRENT -eq 'moved') { $anchor = Join-Path (Split-Path -Parent $base) 'Fixed' }
 $source = Join-Path $base 'app'
 $runtime = Join-Path $base 'runtime'
 # The real identity from tools/windows-startup.json, handed over by the test.
@@ -47,12 +49,16 @@ function Move-StartupApproval { param([string]$OldFile, [string]$NewFile)
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
     $env:UNIOVER_TEST_RUNNER, [ref]$tokens, [ref]$errors)
-foreach ($wanted in 'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Start-Hidden',
+foreach ($wanted in 'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Test-OwnShortcut',
+    'Start-Hidden',
     'Test-TrayProgram', 'Ensure-TrayShortcut') {
     $found = $ast.Find({ param($node)
         ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
         ($node.Name -eq $wanted) }, $true)
-    if ($null -eq $found) { throw "$wanted ausente" }
+    if ($null -eq $found) {
+        if ($wanted -eq 'Test-OwnShortcut') { continue } # the earlier rule had no such function
+        throw "$wanted ausente"
+    }
     Invoke-Expression $found.Extent.Text
 }
 
@@ -84,6 +90,26 @@ if ($env:UNIOVER_TEST_FOREIGN_SCRIPT) {
     $foreign = '"' + (Join-Path (Split-Path -Parent $base) 'Other\tools\tray-open.vbs') + '"'
     New-TestLink (Join-Path $programs 'UniOver Agente.lnk') $wscript $foreign
 }
+$current = $env:UNIOVER_TEST_APP_NAME + '.lnk'
+$other = Join-Path (Split-Path -Parent $base) 'Other\tools'
+if ($env:UNIOVER_TEST_CURRENT -eq 'program') {
+    # Another installation, with the exact label of this one.
+    foreach ($folder in @($programs, $startup)) {
+        New-TestLink (Join-Path $folder $current) (Join-Path $other 'uniover.exe') '--tray'
+    }
+}
+if ($env:UNIOVER_TEST_CURRENT -eq 'script') {
+    foreach ($folder in @($programs, $startup)) {
+        New-TestLink (Join-Path $folder $current) $wscript ('"' + (Join-Path $other 'tray-open.vbs') + '"')
+        $link = $shell.CreateShortcut((Join-Path $folder $current))
+        $link.Description = 'Abrir o UniOver'
+        $link.Save()
+    }
+}
+if ($env:UNIOVER_TEST_CURRENT -eq 'moved') {
+    $former = '"' + (Join-Path $anchor 'app\tools\tray-open.vbs') + '"'
+    foreach ($folder in @($programs, $startup)) { New-TestLink (Join-Path $folder $current) $wscript $former }
+}
 
 Ensure-TrayShortcut
 
@@ -94,6 +120,10 @@ $answer.programs = @(Get-ChildItem -LiteralPath $programs -File | ForEach-Object
 $new = Join-Path $startup ($env:UNIOVER_TEST_APP_NAME + '.lnk')
 $answer.newArguments = if (Test-Path -LiteralPath $new) { $shell.CreateShortcut($new).Arguments } else { '' }
 $answer.moved = @($script:moved)
+$answer.currentLinks = @(foreach ($folder in @($programs, $startup)) {
+    $path = Join-Path $folder $current
+    if (Test-Path -LiteralPath $path) { $found = $shell.CreateShortcut($path); $found.TargetPath + ' ' + $found.Arguments }
+})
 $answer.label = ''
 try { $answer.label = [System.IO.File]::ReadAllText((Join-Path $runtime 'startup-label.txt')).Trim() } catch { }
 $answer | ConvertTo-Json
@@ -112,6 +142,7 @@ def _run(
     empty_target: bool = False,
     approval_fails: bool = False,
     foreign_script: bool = False,
+    current: str = "",
 ) -> dict[str, Any]:
     base = tmp_path / "UniOver"
     (base / "runtime").mkdir(parents=True)
@@ -137,6 +168,7 @@ def _run(
             "UNIOVER_TEST_EMPTY_TARGET": "1" if empty_target else "",
             "UNIOVER_TEST_APPROVAL_FAILS": "1" if approval_fails else "",
             "UNIOVER_TEST_FOREIGN_SCRIPT": "1" if foreign_script else "",
+            "UNIOVER_TEST_CURRENT": current,
             "UNIOVER_TEST_APP_NAME": installation.STARTUP_APP_NAME,
             "UNIOVER_TEST_TASK_NAME": installation.TASK_NAME,
         },
@@ -212,3 +244,32 @@ def test_an_old_label_shortcut_to_a_script_outside_our_folders_stays(
     # O nosso, de outra geração, sai do mesmo jeito.
     assert "UniOverAntigo.lnk" not in _as_list(answer["programs"])
     assert answer["label"] == installation.STARTUP_APP_NAME
+
+
+@pytest.mark.parametrize("kind", ["program", "script"])
+def test_a_shortcut_of_another_installation_with_the_current_label_stays(
+    tmp_path: Path, kind: str
+) -> None:
+    answer = _run(tmp_path, current=kind)
+
+    other = tmp_path / "Other" / "tools"
+    wanted = (
+        f"{other / 'uniover.exe'} --tray"
+        if kind == "program"
+        else f'{WSCRIPT} "{other / "tray-open.vbs"}"'
+    )
+    assert [link.lower() for link in _as_list(answer["currentLinks"])] == [wanted.lower()] * 2
+    # Nothing of ours took the label, so the old entry and its on/off setting stay as they are.
+    assert "UniOverAntigo.lnk" in _as_list(answer["startup"])
+    assert _as_list(answer["moved"]) == []
+
+
+def test_a_shortcut_into_the_fixed_folder_follows_an_installation_that_moved(
+    tmp_path: Path,
+) -> None:
+    answer = _run(tmp_path, current="moved")
+
+    source = tmp_path / "UniOver" / "app" / "tools" / "tray-open.vbs"
+    links = _as_list(answer["currentLinks"])
+    assert len(links) == 2
+    assert all(link.endswith(f'"{source}"') for link in links)

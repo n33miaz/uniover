@@ -752,6 +752,14 @@ def test_the_shortcut_that_opens_the_tray_program_leaves(
     assert (pc.startup / "UniOver Agente.lnk").exists()
 
 
+def test_the_current_label_of_another_installation_stays(pc: Pc) -> None:
+    pc.tray = pc.outside / "tools" / "tray-open.vbs"
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (pc.startup / "uniover.lnk").exists()
+    assert "approval-left:True" in pc.calls()
+
+
 def test_hidden_mode_without_force_exits_cleanly_without_waiting_for_input(pc: Pc) -> None:
     done = pc.run(timeout=60)  # stdin fechado e sem janela: um Read-Host travaria ou falharia
     assert done.returncode == 0, done.stdout + done.stderr
