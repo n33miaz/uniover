@@ -52,6 +52,12 @@ def test_a_known_secret_that_is_too_short_to_be_one_is_ignored() -> None:
     assert redact_line("conexão aberta", ["ab"]) == "conexão aberta"
 
 
+def test_a_known_secret_is_removed_from_eight_characters_and_not_before() -> None:
+    line = "valor solto abcdefgh no meio"
+    assert redact_line(line, ["abcdefg"]) == line
+    assert redact_line(line, ["abcdefgh"]) == f"valor solto {REDACTED} no meio"
+
+
 def test_the_field_name_stays_so_the_log_still_reads() -> None:
     assert redact_line("senha=abc123def") == f"senha={REDACTED}"
     assert redact_line('{"token": "abcdef123456"}') == f'{{"token": {REDACTED}}}'
