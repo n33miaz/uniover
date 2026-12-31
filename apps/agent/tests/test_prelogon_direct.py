@@ -46,6 +46,7 @@ class Link:
 
     def __init__(self) -> None:
         self.typed: list[InputEvent] = []
+        self.outcome: SendOutcome = "ok"
         self.grabs = 0
         self.color = 40
         self.noise = b""
@@ -67,7 +68,7 @@ class Link:
 
     def send(self, events: Sequence[InputEvent]) -> SendOutcome:
         self.typed += events
-        return "ok"
+        return self.outcome
 
     def capture(self, area: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
         assert area == SCREEN.area
@@ -425,6 +426,15 @@ async def test_only_typing_and_touch_are_taken(bench: Bench) -> None:
     phone.command("pc.tap.v1", tap | {"button": "LEFT", "action": "CLICK"})
     assert (await phone.hear())["ok"] is True
     assert [event.kind for event in bench.link.typed] == ["mouse"] * 3
+
+
+async def test_input_that_windows_did_not_take_is_answered_as_failed(bench: Bench) -> None:
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    bench.link.outcome = "failed"
+    bench.phone.command("pc.text.v2", {"text": "x"})
+    # The code the page already words as "not executed", without trying again.
+    assert await bench.phone.hear() == {"k": "ack", "i": "c1", "ok": False, "c": "failed"}
 
 
 async def test_the_end_says_goodbye_and_closes(bench: Bench) -> None:
