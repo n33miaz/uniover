@@ -85,11 +85,16 @@ def parse_config(raw: dict[str, Any]) -> PresenceConfig:
         raise PresenceConfigError("allow_insecure precisa ser verdadeiro ou falso")
     if not isinstance(api_url, str):
         raise PresenceConfigError("falta api_url")
-    parts = urlsplit(api_url)
+    try:  # a porta e o nome só são conferidos quando lidos: aqui, e não na hora de conectar
+        parts = urlsplit(api_url)
+        host, _port = parts.hostname or "", parts.port
+        host.encode("idna")
+    except ValueError:  # sem a causa: ela repete o valor
+        raise PresenceConfigError("api_url fora do formato") from None
     allowed = {"https", "http"} if allow_insecure else {"https"}
-    if parts.scheme not in allowed or not parts.hostname:
+    if parts.scheme not in allowed or not host:
         raise PresenceConfigError("api_url precisa ser um endereço https completo")
-    if parts.scheme == "http" and not is_loopback_host(parts.hostname):
+    if parts.scheme == "http" and not is_loopback_host(host):
         raise PresenceConfigError("api_url com http só vale para a API local")
     if not isinstance(agent_id, str) or len(agent_id) > _SLUG_MAX or not _SLUG.fullmatch(agent_id):
         raise PresenceConfigError("agent_id fora do formato")
