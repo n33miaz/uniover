@@ -154,6 +154,18 @@ describe('VacuumStore', () => {
       expect(store.note()).toBeNull();
       await all;
     });
+
+    it('drops the old state and the reading line when asking again fails', async () => {
+      await store.open();
+      app.state.mockRejectedValueOnce(nativeError('unreachable'));
+
+      const reading = store.again('n1');
+      expect(store.note()).toEqual({ kind: 'reading', unit: 'n1' });
+      expect(value('battery')).toBe(82);
+      await reading;
+      expect([unit()?.failure, unit()?.controls]).toEqual(['unreachable', null]);
+      expect(store.note()).toBeNull();
+    });
   });
 
   describe('commands', () => {
