@@ -747,6 +747,19 @@ describe('TvPage', () => {
       expect(titleButton().getAttribute('aria-label')).toContain('trocar de TV');
     });
 
+    it('asks the PC that is on by itself, instead of offering to connect one', async () => {
+      const api = TestBed.inject(TvAddApi);
+      vi.mocked(api.pcs).mockResolvedValue([{ slug: 'pc', name: 'Sala', online: true }]);
+      const scan = vi.fn<TvAddApi['scan']>().mockResolvedValue({ status: 'ok', items: [] });
+      api.scan = scan;
+      await show('app-only');
+      await new Promise((done) => setTimeout(done));
+      await render();
+      expect(scan).toHaveBeenCalledExactlyOnceWith('pc');
+      expect(root.textContent).toContain('O PC Sala não encontrou esta TV na rede dele.');
+      expect(root.textContent).not.toContain('Conectar por um PC');
+    });
+
     it('offers the app in an Android browser, and tells which network the phone needs', async () => {
       fixture.destroy();
       TestBed.resetTestingModule();

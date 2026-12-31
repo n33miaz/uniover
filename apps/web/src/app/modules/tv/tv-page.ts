@@ -43,6 +43,7 @@ import { SuggestionSheet } from './ui/suggestion-sheet';
 import { TvHelp } from './ui/tv-help';
 import { TvMenu, TvMenuChoice } from './ui/tv-menu';
 import { TvAddFlow, TvGetApp } from './ui/tv-add-flow';
+import { TvPcSearch } from './ui/tv-pc-search';
 import { TvSwitcher } from './ui/tv-switcher';
 import { PowerSheet } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
@@ -110,6 +111,7 @@ const HANDOVER_CONTROLS =
     TvHelp,
     TvSwitcher,
     TvAddFlow,
+    TvPcSearch,
     TvGetApp,
     SuggestionSheet,
     KeyboardPanel,
