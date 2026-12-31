@@ -190,6 +190,69 @@ describe('PcStoreDrag', () => {
     expect(drag.dragging()).toBe(false);
   });
 
+  /** A movement in flight that lands after `ms`, unless the limit given to `settle` ends first. */
+  const landsAfter = (ms: number) => (limit?: number) =>
+    new Promise<boolean>((resolve) => {
+      const giveUp = setTimeout(() => resolve(false), limit);
+      setTimeout(() => {
+        clearTimeout(giveUp);
+        resolve(true);
+      }, ms);
+    });
+
+  it('sends the UP as soon as the pending movement lands, without waiting out the limit', async () => {
+    const drag = await held();
+    settle = landsAfter(200);
+
+    const released = drag.release();
+    await vi.advanceTimersByTimeAsync(199);
+    expect(sent).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await released).toBeNull();
+    expect(sent).toEqual([['UP']]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ignores other requests while a release drains, then accepts a new press', async () => {
+    const drag = await held();
+    settle = landsAfter(UP_DRAIN_MS * 2);
+
+    const released = drag.release();
+    expect(await drag.release({ persistent: true })).toBeNull();
+    expect(await drag.toggle()).toBeNull();
+    expect(await drag.start()).toBeNull();
+    expect(sent).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(UP_DRAIN_MS);
+    await released;
+    expect(sent).toEqual([['UP']]);
+    expect(drag.busy).toBe(false);
+
+    settle = () => Promise.resolve(true);
+    await drag.toggle();
+    expect(sent).toEqual([['UP'], ['DOWN']]);
+    expect(drag.dragging()).toBe(true);
+  });
+
+  it('does not wait for the drain when the page is hidden during a release', async () => {
+    const drag = await held();
+    settle = landsAfter(200);
+
+    const released = drag.release();
+    drag.releaseOnHide(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([['UP', { keepalive: true }]]);
+    expect(drag.dragging()).toBe(false);
+
+    // The release that was draining still sends its own UP: one more is harmless.
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await released).toBeNull();
+    expect(sent).toEqual([['UP', { keepalive: true }], ['UP']]);
+    expect(drag.busy).toBe(false);
+    expect(drag.mayBeHeld).toBe(false);
+  });
+
   it('drops the UP when the PC changes while the pointer drains', async () => {
     const drag = await held();
     settle = () => {
