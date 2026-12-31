@@ -490,6 +490,19 @@ def test_the_state_tells_a_connection_whether_it_is_still_authorized(bench: Benc
     assert bench.ask({"op": "state"})[0] == {"ok": False, "error": "rate"}
 
 
+def test_confirmations_and_typing_do_not_spend_each_other_s_limit(bench: Bench) -> None:
+    bench.greet()
+    bench.prove()
+    bench.broker.events = RateLimiter(0, len(KEYS), time.monotonic)  # exactly one batch
+    bench.broker.confirms = RateLimiter(0, 5, time.monotonic)
+    for _ in range(4):
+        assert bench.ask({"op": "state"})[0]["authorized"] is True
+    assert bench.ask(TYPING)[0]["ok"] is True
+    assert bench.ask({"op": "state"})[0]["authorized"] is True
+    for message in ({"op": "state"}, TYPING):  # each one still has its own
+        assert bench.ask(message)[0] == {"ok": False, "error": "rate"}
+
+
 @windows_only
 def test_the_channel_knows_when_the_other_side_hung_up() -> None:
     import msvcrt  # noqa: PLC0415

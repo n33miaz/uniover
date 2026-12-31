@@ -21,6 +21,7 @@ import math
 import re
 import struct
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
@@ -453,6 +454,8 @@ class BrokerSession:
     gate: UnlockGate | None = None
     # Só no ajudante da tela de entrada (ADR 0046); com ele, a trava é sempre obrigatória.
     sign_in: SignInScreen | None = None
+    # As confirmações de uma conexão liberada, uma por saída de até 16 KiB; sem prova, não serve.
+    confirms: RateLimiter = field(default_factory=lambda: RateLimiter(1000, 1000, time.monotonic))
     # Se o outro lado ainda está no pipe; só vale na tela de entrada, onde desligar é revogar.
     connected: Callable[[], bool] = lambda: True
     # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
@@ -482,10 +485,10 @@ class BrokerSession:
             return self._signed_in()
         # `challenge` e `unlock` dividem o limite de `state`: o do ajudante, não o da conexão.
         light = StateRequest | ChallengeRequest | UnlockRequest
-        # Na tela de entrada, uma conexão liberada consulta o estado antes de cada saída: conta
-        # como um evento dela, sem gastar o limite de quem ainda não provou nada.
+        # Na tela de entrada, uma conexão liberada consulta o estado antes de cada saída: tem
+        # cota própria, sem gastar a do teclado nem a de quem ainda não provou nada.
         asks = isinstance(request, StateRequest) and self.sign_in is not None and self._gate_open()
-        if isinstance(request, light) and not self._take(self.events if asks else self.states):
+        if isinstance(request, light) and not self._take(self.confirms if asks else self.states):
             return self._refuse(ERROR_RATE)
         try:
             name = self.desktop.current()

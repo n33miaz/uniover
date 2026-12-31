@@ -135,6 +135,8 @@ An approval ends when it is revoked, when it expires, when its connection closes
 - **Screen, to the phone:** every message on the screen channel has its own confirmation from the helper, and the next one
   is asked for only after it has left. A revocation can cross with one message already confirmed: at most one image
   fragment (16 KiB) or one notice. An answer that arrives after the connection ended is dropped.
+- **Limits:** the confirmations of an approved connection have their own limit in the helper. They do not spend the
+  typing limit.
 - **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
   nor captures, and does not look at the pipe of its connection.
 - **The place of the connection:** only one phone is served at a time. The network component also asks the helper about
