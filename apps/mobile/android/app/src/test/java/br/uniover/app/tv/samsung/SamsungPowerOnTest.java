@@ -3,6 +3,7 @@ package br.uniover.app.tv.samsung;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import br.uniover.app.tv.core.CancelledWake;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
@@ -142,5 +143,33 @@ public class SamsungPowerOnTest {
         assertEquals(TvError.UNCERTAIN, outcome);
         link.powerOn();
         until(() -> presses() == 1);
+    }
+
+    /** There is plenty of time: only the cancellation ends the wait for the connection. */
+    @Test(timeout = 30_000)
+    public void aCancelledButtonBehindAnotherFrameEndsAtOnceAndIsNotPressed() throws Exception {
+        ReentrantLock writing = (ReentrantLock) field(field(field(link, "channel"), "socket"), "writing");
+        LongSupplier clock = () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        TimeLeft left = new TimeLeft(clock, clock.getAsLong() + 20_000);
+        writing.lock();
+        try {
+            CompletableFuture<String> button = CompletableFuture.supplyAsync(() -> {
+                try {
+                    link.powerOn(left);
+                    return "ok";
+                } catch (TvError e) {
+                    return e.code;
+                }
+            });
+            until(writing::hasQueuedThreads);
+            CancelledWake.cancel(left);
+            assertEquals(TvError.UNCERTAIN, button.get(2, TimeUnit.SECONDS));
+        } finally {
+            writing.unlock();
+        }
+        // A press would arrive before this key.
+        link.key("OK", TvLink.Direction.SHORT);
+        until(() -> bench.tv.received.stream().anyMatch(text -> text.contains("KEY_ENTER")));
+        assertEquals("no late button", 0, presses());
     }
 }

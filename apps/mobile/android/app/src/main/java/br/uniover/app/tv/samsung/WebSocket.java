@@ -13,7 +13,6 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -223,7 +222,7 @@ final class WebSocket {
             return true;
         }
         try {
-            return writing.tryLock(left.ms(), TimeUnit.MILLISECONDS);
+            return left.take(writing, left.ms());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import br.uniover.app.tv.core.CancelledWake;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.NetworkAccess;
@@ -22,6 +23,8 @@ import java.net.Socket;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -254,6 +257,31 @@ public class RokuPowerOnTest {
         roku.replies.put(INFO, out -> now.addAndGet(1_000));
         assertEquals(TvError.UNCERTAIN, assertThrows(TvError.class, () -> link.powerOn(left)).code);
         assertTrue(roku.posts.isEmpty());
+    }
+
+    /** The Roku has the key and does not answer: the connection closes with the request, and nobody knows what the key did. */
+    @Test(timeout = 20_000)
+    public void aCancelledKeyWithoutAnswerEndsAtOnceAndIsUncertain() throws Exception {
+        mode("Ready");
+        AtomicLong now = new AtomicLong(1_000_000);
+        TimeLeft left = new TimeLeft(now::get, now.get() + 15_000);
+        CountDownLatch release = new CountDownLatch(1);
+        try (TvLink link = open()) {
+            roku.replies.put(POWER_ON, out -> {
+                CancelledWake.cancel(left);
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            long started = System.nanoTime();
+            assertEquals(TvError.UNCERTAIN, assertThrows(TvError.class, () -> link.powerOn(left)).code);
+            long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            assertTrue(took + " ms", took < 1_500);
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test

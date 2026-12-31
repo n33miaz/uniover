@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import br.uniover.app.tv.core.CancelledWake;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
@@ -632,5 +633,58 @@ public class AdbTvsTest {
         assertTrue(adb.restartRemote(tv, left));
         assertEquals(RESTART, adbd.ran());
         assertFalse(adbd.commands.contains(FakeAdbd.KEEP_COMMAND));
+    }
+
+    /** {@code false} when nothing was started, or the code of the error. */
+    private CompletableFuture<String> restart(TimeLeft left) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return String.valueOf(adb.restartRemote(tv, left));
+            } catch (TvError e) {
+                return e.code;
+            }
+        });
+    }
+
+    /** Another command keeps the turn, and there is plenty of time: only the cancellation ends the wait. */
+    @Test(timeout = 20_000)
+    public void aCancelledRestartBehindAnotherCommandEndsAtOnce() throws Exception {
+        ask();
+        limits.restartMs = 100;
+        adbd.commands.clear();
+        int connections = adbd.connections.get();
+        TimeLeft left = real(15_000);
+        CompletableFuture<String> restart;
+        adb.turn.lock();
+        try {
+            restart = restart(left);
+            while (!adb.turn.hasQueuedThreads()) {
+                Thread.sleep(1);
+            }
+            CancelledWake.cancel(left);
+            assertEquals("false", restart.get(2, TimeUnit.SECONDS));
+        } finally {
+            adb.turn.unlock();
+        }
+        assertEquals("no late connection", connections, adbd.connections.get());
+        assertEquals(List.of(), adbd.ran());
+    }
+
+    @Test(timeout = 20_000)
+    public void aCancelledRestartClosesTheDebuggingConnection() throws Exception {
+        ask();
+        limits.adbCommandMs = 10_000;
+        limits.restartMs = 100;
+        adbd.commands.clear();
+        adbd.mute = RESTART.get(1);
+        TimeLeft left = real(15_000);
+        CompletableFuture<String> restart = restart(left);
+        while (!adbd.commands.contains(RESTART.get(1))) {
+            Thread.sleep(1);
+        }
+        CancelledWake.cancel(left);
+        assertEquals(TvError.ADB_UNREACHABLE, restart.get(2, TimeUnit.SECONDS));
+        assertEquals("nothing more is started", RESTART.subList(0, 2), adbd.ran());
+        assertFalse("the turn is free", adb.turn.isLocked());
     }
 }

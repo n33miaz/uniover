@@ -241,7 +241,7 @@ public final class AdbTvs {
     private AdbWire connect(PairedTv tv, TvQuestion question, TimeLeft left) throws TvError {
         try {
             AdbKey own = key.get();
-            Socket socket = dialer.open(InetAddress.getByName(tv.address()), port, left.toConnect(limits.adbConnectMs));
+            Socket socket = dialer.open(InetAddress.getByName(tv.address()), port, limits.adbConnectMs, left);
             if (question != null) {
                 question.use(socket);
             }
@@ -447,7 +447,7 @@ public final class AdbTvs {
     private boolean turnWithin(TimeLeft left) {
         long wait = left.ms() - limits.restartMs;
         try {
-            return wait >= 0 && turn.tryLock(wait, TimeUnit.MILLISECONDS);
+            return wait >= 0 && left.take(turn, wait);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
