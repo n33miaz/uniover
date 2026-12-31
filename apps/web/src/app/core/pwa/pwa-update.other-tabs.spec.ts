@@ -521,7 +521,7 @@ describe('PwaUpdateService: tap and other tabs', () => {
       expect(reload).toHaveBeenCalledTimes(1);
       service.updateReady.set(false);
       // A página de verdade teria sido trocada; aqui a mesma instância segue viva para a segunda troca.
-      Object.assign(service, { reloading: false });
+      Object.assign(service['pageReload'], { reloading: false });
 
       container.dispatchEvent(new Event('controllerchange'));
       await flush();

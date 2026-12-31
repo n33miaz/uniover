@@ -5,7 +5,7 @@ import { askWorkerServesShell } from './ask-worker-shell';
 import { serverHasNewerPage } from './page-freshness';
 import { holdTabLock, otherTabsMayBeOpen, otherWindowInUse } from './open-tabs';
 import { PageLeaving } from './page-leaving';
-import { type HeldDestination, holdDestination, planReload } from './reload-destination';
+import { PageReload } from './page-reload';
 import { guardLeftMs, readStamp, removeKey, writeStamp } from './pwa-update-helpers';
 import {
   AUTO_APPLY_GUARD_MS,
@@ -13,7 +13,6 @@ import {
   AUTO_APPLY_RETRY_MS,
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
-  ENTRY_RELOAD_PAGE_KEY,
   FIRST_CONTENT_WATCHDOG_MS,
   LAST_RELOAD_KEY,
   PWA_ENABLED,
@@ -84,7 +83,6 @@ export class PwaUpdateService {
   /** The app was torn down: whatever still waits must not touch the page, its storage or the workers any more. */
   private destroyed = false;
   private applying = false;
-  private reloading = false;
   private watchdogTimer: number | undefined;
   /** A causa da recarga que espera (`undefined`: nenhuma espera). */
   private deferred: ReloadCause | undefined;
@@ -108,8 +106,6 @@ export class PwaUpdateService {
   /** Os scripts de módulo que estavam no HTML ao abrir: a casca. Os que entram depois não dizem nada sobre ela. */
   private readonly bootScripts: readonly string[];
   private readonly router = inject(Router);
-  /** O destino de uma navegação que falhou, para a próxima recarga (senão, recarrega onde está). */
-  private held: HeldDestination | undefined;
   /** Registration of the worker and the search for a new version. */
   private readonly search = new UpdateSearch(
     this.enabled,
@@ -117,6 +113,13 @@ export class PwaUpdateService {
     () => this.raiseForNewWorker(),
   );
   private readonly bootRefreshing = signal(false);
+  /** The reload itself and the destination held for it. */
+  private readonly pageReload = new PageReload(
+    this.win,
+    () => this.bootScripts,
+    () => this.destroyed,
+    () => this.onReloadFailed(),
+  );
 
   readonly updateReady = signal(false);
   /** A casca atual precisa ser trocada, mas a recarga está adiada até um momento seguro (o toque no aviso segue valendo). */
@@ -287,7 +290,7 @@ export class PwaUpdateService {
       stepRunning:
         this.applying ||
         this.tap.deciding ||
-        this.reloading ||
+        this.pageReload.running ||
         this.checking ||
         this.confirmingUpdate() !== null,
       opening: this.bootRefreshing(),
@@ -295,7 +298,7 @@ export class PwaUpdateService {
       // A reload on entry that brought the same page back did not move it: it does not hold the worker.
       guardMs: Math.max(
         guard(GUARDS[cause]),
-        cause === 'worker' && seen.sameVersion === false && !this.entryReloadFailed()
+        cause === 'worker' && seen.sameVersion === false && !this.pageReload.entryReloadFailed()
           ? guard(GUARDS.entry)
           : 0,
       ),
@@ -362,7 +365,7 @@ export class PwaUpdateService {
     if (this.look('entry', true).act !== 'apply') return;
     const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
     if (!(await serverHasNewerPage(win, paths, OLD_PAGE_CHECK_TIMEOUT_MS))) return;
-    if (this.look('entry', true).act === 'apply') this.reload(true);
+    if (this.look('entry', true).act === 'apply') this.pageReload.reload(true);
   }
 
   /** A held page cannot reload on return, so it searches for the new worker at once, inside the minimum interval too. */
@@ -371,15 +374,6 @@ export class PwaUpdateService {
     if (entry.act !== 'never' || entry.reason !== 'next-entry') return;
     const { registration } = this.search;
     if (registration) this.search.search(win, registration);
-  }
-
-  /** The last reload was on entry and this page has the same scripts as the one that asked for it. */
-  private entryReloadFailed(): boolean {
-    try {
-      return this.win?.sessionStorage.getItem(ENTRY_RELOAD_PAGE_KEY) === this.bootScripts.join(' ');
-    } catch {
-      return false;
-    }
   }
 
   /** The tap on the notice (see `UpdateTap.applyUpdate`). */
@@ -417,7 +411,7 @@ export class PwaUpdateService {
    */
   onNavigated(): void {
     this.pageLeaving?.cancelGrace();
-    this.held = undefined;
+    this.pageReload.forgetTarget();
     this.missedInSwap = undefined;
     this.navigationBlocked.set(false);
     this.navigationHeld.set(false);
@@ -459,16 +453,11 @@ export class PwaUpdateService {
     const held = this.deferred;
     const cause = held === undefined || held === 'takeover' ? 'missing' : held;
     if (!this.win || this.look(cause, true).act === 'never') return false;
-    this.rememberTarget(target);
+    this.pageReload.rememberTarget(target);
     void this.reloadFor(cause, true).then((started) => {
       if (!started) this.explainBlockedNavigation();
     });
     return true;
-  }
-
-  /** Um alvo que não serve de destino deixa o que já estava guardado. */
-  private rememberTarget(target: string | undefined): void {
-    this.held = holdDestination(target, Date.now()) ?? this.held;
   }
 
   /**
@@ -476,11 +465,11 @@ export class PwaUpdateService {
    * pelo tratador global de erros, e não apaga o que já se sabia.
    */
   private leftToSwap(target: string | undefined): boolean {
-    if (this.reloading) return true;
+    if (this.pageReload.running) return true;
     if (!this.applying && !this.checking) return false;
     if (!this.pageLeaving?.gone) {
       this.missedInSwap = { target: target ?? this.missedInSwap?.target };
-      this.rememberTarget(target);
+      this.pageReload.rememberTarget(target);
     }
     return true;
   }
@@ -534,11 +523,11 @@ export class PwaUpdateService {
     const wasControlled = this.controlled;
     const controller = win.navigator.serviceWorker.controller;
     this.controlled = controller !== null;
-    if (!wasControlled || this.applying || this.reloading) return;
+    if (!wasControlled || this.applying || this.pageReload.running) return;
     void this.workerServesThisPage(controller).then((sameVersion) => {
       // While the worker answered: another one took over (its own event decides), or a reload already started.
       if (win.navigator.serviceWorker?.controller !== controller) return;
-      if (this.destroyed || this.applying || this.reloading) return;
+      if (this.destroyed || this.applying || this.pageReload.running) return;
       if (!sameVersion) void this.reloadFor('takeover', false);
       else if (!this.deferred && !this.search.registration?.waiting) this.updateReady.set(false);
     });
@@ -576,7 +565,7 @@ export class PwaUpdateService {
       await clearRuntimeCaches(this.win, this.limit);
       await this.dropStaleWorker();
     }
-    this.reload();
+    this.pageReload.reload();
     return true;
   }
 
@@ -722,7 +711,7 @@ export class PwaUpdateService {
     }
     // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
     this.applyingUpdate.set(true);
-    this.reload();
+    this.pageReload.reload();
   }
 
   /** O `worker` guarda os scripts de módulo desta página (ela é da versão dele)? Sem resposta no prazo: não. */
@@ -779,48 +768,12 @@ export class PwaUpdateService {
     return dropStaleWorker(this.win, this.search.registration, this.limit, forget, stillWanted);
   }
 
-  /**
-   * Um único caminho de recarregamento. A marca no `sessionStorage` faz a página nova nascer já com o esqueleto, para o
-   * fundo vazio nunca aparecer entre o fim da casca velha e o primeiro conteúdo da nova.
-   */
-  private reload(onEntry = false): void {
-    if (this.reloading || this.destroyed) return;
-    this.reloading = true;
-    const win = this.win;
-    try {
-      const location = win?.location;
-      if (!win || !location) throw new Error('Janela indisponível para recarregar.');
-      writeStamp(win, UPDATE_REFRESHING_KEY);
-      writeStamp(win, LAST_RELOAD_KEY);
-      this.markEntryReload(win, onEntry);
-      const current = `${location.pathname}${location.search}${location.hash}`;
-      const plan = planReload(current, this.held, Date.now());
-      if (plan.how === 'assign') location.assign(plan.url);
-      else {
-        if (plan.replace !== undefined) {
-          win.history.replaceState(win.history.state, '', plan.replace);
-        }
-        location.reload();
-      }
-    } catch {
-      // Só mostra erro se o recarregamento em si falhou; senão o toque sempre termina numa página nova.
-      if (this.win) removeKey(this.win, UPDATE_REFRESHING_KEY);
-      this.reloading = false;
-      this.applying = false;
-      this.applyingUpdate.set(false);
-      this.updateError.set(true);
-      // A recarga falhou depois de o registro ter sido desfeito: sem worker o app não abre offline, então registra de novo.
-      if (this.win && this.enabled && !this.search.registration)
-        void this.search.register(this.win);
-    }
-  }
-
-  private markEntryReload(win: Window, onEntry: boolean): void {
-    if (!onEntry) return removeKey(win, ENTRY_RELOAD_PAGE_KEY);
-    try {
-      win.sessionStorage.setItem(ENTRY_RELOAD_PAGE_KEY, this.bootScripts.join(' '));
-    } catch {
-      // Without storage there is no guard to lift either.
-    }
+  /** The reload failed: give the screen back, with the notice saying so. */
+  private onReloadFailed(): void {
+    this.applying = false;
+    this.applyingUpdate.set(false);
+    this.updateError.set(true);
+    // A recarga falhou depois de o registro ter sido desfeito: sem worker o app não abre offline, então registra de novo.
+    if (this.win && this.enabled && !this.search.registration) void this.search.register(this.win);
   }
 }
