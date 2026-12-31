@@ -301,6 +301,10 @@ describe('grouped publications', () => {
     assert.match(gate, /^ {10}DEPLOY_GROUP_MINUTES: \$\{\{ vars\.DEPLOY_GROUP_MINUTES \|\| '0' \}\}$/m);
   });
 
+  test('the gate reads DEPLOY_MAX_STALE_MINUTES, 20 by default', () => {
+    assert.match(gate, /^ {10}DEPLOY_MAX_STALE_MINUTES: \$\{\{ vars\.DEPLOY_MAX_STALE_MINUTES \|\| '20' \}\}$/m);
+  });
+
   test('the gate job outlives the longest wait, which a run never adds to the wait for the Nightly', () => {
     const longest = Number(read('scripts/release-gate.sh').match(/-gt (\d+) \]; then\n +echo "::warning::DEPLOY_GROUP_MINUTES /)[1]);
     assert.ok(Number(gate.match(/^ {4}timeout-minutes: (\d+)$/m)[1]) >= longest + 10);

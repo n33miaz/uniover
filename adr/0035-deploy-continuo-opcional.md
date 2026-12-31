@@ -20,7 +20,8 @@ contínuo levava 11,9 min do push ao fim, quase metade esperando o CI; em 15/12,
 - Uma execução só atesta uma árvore quando o próprio commit de cabeça dela tem essa árvore. Custo: um PR atrás da
   `develop` não serve de prova, e o deploy espera a execução de push.
 - As migrations seguem antes do código novo, e a fila de produção não cancela execuções. Um push que já não é a ponta,
-  quando a ponta tem a própria execução, para verde no `gate`.
+  quando a ponta tem a própria execução, para verde no `gate`, salvo se a última publicação passou de
+  `DEPLOY_MAX_STALE_MINUTES`.
 - A imagem retém os arquivos com hash do build no ar, lidos do `sw.js`, para uma aba aberta não perder rotas.
 - `DEPLOY_IMAGE=registry` constrói a imagem no job `image`, ao lado do `migrate`, que espera por ela antes de tocar o banco.
   O host só a baixa, pelo digest. Uma construção que falha não migra nem chama o hook. O padrão `off` deixa a construção no host.
@@ -35,6 +36,7 @@ Variáveis do repositório, lidas a cada execução, sem mudança de código:
 | `DEPLOY_WAIT_CI` (`on`) | `off`: consulta o push uma vez e só para se já estiver vermelho; deixa sem efeito a prova da árvore e o intervalo do CI |
 | `DEPLOY_DAST` (`always`) | `release`: varredura só nas versões |
 | `DEPLOY_SKIP_SUPERSEDED` (`on`) | `off`: publica cada push |
+| `DEPLOY_MAX_STALE_MINUTES` (20, de 0 a 1440) | idade da última publicação a partir da qual um push que já não é a ponta publica assim mesmo, nunca sobre um mais novo; `0` desliga |
 | `DEPLOY_SKIP_UNCHANGED_MIGRATIONS` (`on`) | `off`: sempre gera e aplica os bundles |
 | `DEPLOY_REUSE_CI_TREE` (`on`) | `off`: só a execução de push vale como prova |
 | `DEPLOY_CI_POLL_SECONDS` (10), `DEPLOY_HEALTH_POLL_SECONDS` (5) | intervalos de consulta do CI e do `/health/version` |

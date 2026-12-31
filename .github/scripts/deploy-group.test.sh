@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Cases of the grouping of close publications (DEPLOY_GROUP_MINUTES in release-gate.sh), on a fake clock: nothing sleeps
-# and no call reaches the GitHub API.
+# Cases of the grouping of close publications (DEPLOY_GROUP_MINUTES in release-gate.sh) and of the longest a superseded
+# push lets the site go without one (DEPLOY_MAX_STALE_MINUTES), on a fake clock: nothing sleeps and no call reaches the
+# GitHub API.
 # Usage: bash .github/scripts/deploy-group.test.sh
 set -euo pipefail
 
@@ -104,6 +105,7 @@ expect() {
 reset() {
   echo 0 > "$CLOCK"
   : > "$CLOCK.calls"
+  unset DEPLOY_MAX_STALE_MINUTES
   export DEPLOY_GROUP_MINUTES=10 PUSHES="0:$a:50" PENDING='' HISTORY='40:-240:success:-240' FAIL='' GARBLED=''
 }
 
@@ -194,6 +196,53 @@ for read in history jobs pending tip; do
 done
 reset; PUSHES="0:$a:50 40:$b:51"; FAIL=newer; start "$a" 50
 expect true 60 'an API error on the runs of the new tip warns and publishes' '::warning::'
+
+# A push that is no longer the tip still publishes once the last publication is too old
+# behind <history>: push a (run 50) starts already superseded by b (run 51), without grouping.
+behind() { reset; DEPLOY_GROUP_MINUTES=0; PUSHES="0:$a:50 0:$b:51"; HISTORY="$1"; }
+behind '40:-1500:success:-1500'; start "$a" 50
+expect true 0 'superseded, last publication 25 minutes ago: publishes' 'DEPLOY_MAX_STALE_MINUTES'
+behind '40:-300:success:-300'; start "$a" 50
+expect false 0 'superseded, last publication 5 minutes ago: stops' 'no longer the tip'
+behind '40:-1200:success:-1200'; start "$a" 50
+expect true 0 'the default is 20 minutes: publishes at exactly that age'
+behind '40:-1199:success:-1199'; start "$a" 50
+expect false 0 'one second younger than the default stops'
+behind '41:-60:skipped:-60 40:-1500:success:-1500'; start "$a" 50
+expect true 0 'superseded runs that published nothing do not count'
+behind ''; start "$a" 50
+expect true 0 'superseded with no earlier publication: publishes'
+behind '52:-1500:success:-1500 40:-3000:success:-3000'; start "$a" 50
+expect false 0 'a newer commit already live is never replaced, however old' 'no longer the tip'
+behind '40:-1500:success:-1500 52:-1800:success:-1800'; start "$a" 50
+expect false 0 'also when an older run published after the newer one' 'no longer the tip'
+behind '52:-1500:skipped:-1500 40:-1500:success:-1500'; start "$a" 50
+expect true 0 'a newer run that published nothing does not hold this one'
+for value in 0 00; do
+  behind '40:-90000:success:-90000'; DEPLOY_MAX_STALE_MINUTES="$value" start "$a" 50
+  [ "$(tr '\n' ' ' < "$CLOCK.calls")" = 'tip newer ' ] || published="$published with more calls than before"
+  expect false 0 "DEPLOY_MAX_STALE_MINUTES='$value' stops as before" 'no longer the tip'
+done
+behind '40:-300:success:-300'; DEPLOY_MAX_STALE_MINUTES=05 start "$a" 50
+expect true 0 'a leading zero is still a decimal number of minutes'
+behind '40:-86400:success:-86400'; DEPLOY_MAX_STALE_MINUTES=1440 start "$a" 50
+expect true 0 'the longest value is 1440 minutes'
+for value in ten 1.5 -5 ' ' 1441 99999999999999999999; do
+  behind '40:-60:success:-60'; DEPLOY_MAX_STALE_MINUTES="$value" start "$a" 50
+  expect true 0 "DEPLOY_MAX_STALE_MINUTES='$value' warns and publishes" '::warning::DEPLOY_MAX_STALE_MINUTES'
+done
+behind '52:-60:success:-60'; DEPLOY_MAX_STALE_MINUTES=ten start "$a" 50
+expect false 0 'an invalid value still never replaces a newer commit' '::warning::'
+for read in history jobs; do
+  behind '40:-60:success:-60'; FAIL="$read"; start "$a" 50
+  expect true 0 "superseded, an API error ($read) warns and publishes" '::warning::'
+  behind '40:-60:success:-60'; GARBLED="$read"; start "$a" 50
+  expect true 0 "superseded, an unexpected answer ($read) warns and publishes" '::warning::'
+done
+reset; DEPLOY_GROUP_MINUTES=60; HISTORY='40:-1180:success:-1180'; PUSHES="0:$a:50 40:$b:51"; start "$a" 50
+expect true 60 'superseded during the grouping wait with a stale site: publishes' 'DEPLOY_MAX_STALE_MINUTES'
+reset; DEPLOY_GROUP_MINUTES=60; DEPLOY_MAX_STALE_MINUTES=0; export DEPLOY_MAX_STALE_MINUTES; HISTORY='40:-1180:success:-1180'; PUSHES="0:$a:50 40:$b:51"; start "$a" 50
+expect false 60 'with 0 the grouping wait stops as before' 'no longer the tip'
 
 echo "$((total - failures))/$total cases passed."
 [ "$failures" -eq 0 ]
