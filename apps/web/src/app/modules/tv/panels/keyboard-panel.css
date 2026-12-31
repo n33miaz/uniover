@@ -11,6 +11,7 @@
   pointer-events: none;
 }
 .bar {
+  position: relative;
   display: flex;
   gap: var(--space-1);
   align-items: center;
@@ -72,8 +73,8 @@ input:focus-visible {
 }
 .reason:not(.ui-visually-hidden) {
   position: absolute;
-  inset-inline-start: var(--space-3);
-  bottom: 0;
+  inset-inline-start: calc(var(--space-1) + var(--space-3));
+  bottom: var(--space-1);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -125,6 +126,25 @@ input:focus-visible {
 .clear:focus-visible,
 .close:focus-visible {
   outline-offset: -3px;
+}
+
+/* Numa tela estreita o motivo ganha uma linha própria, da largura da barra: ao lado de "Pronto" uma fonte larga quebraria. */
+@media (max-width: 359.98px) {
+  .bar {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .field {
+    flex-basis: 0;
+  }
+  [data-state='trouble'] input {
+    padding-block-end: 0;
+  }
+  .reason:not(.ui-visually-hidden) {
+    position: static;
+    flex-basis: 100%;
+    padding-inline-start: var(--space-3);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
