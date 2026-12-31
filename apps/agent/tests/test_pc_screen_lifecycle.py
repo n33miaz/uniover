@@ -736,6 +736,7 @@ def test_composition_passes_the_extra_ranges_to_the_screen_and_the_service(
         pc_direct_api_grace_seconds=30,
         pc_direct_reconcile_seconds=30,
         pc_direct_extra_ranges=["100.64.0.0/10"],
+        pc_direct_ice_servers=[],
     )
     service = pc_composition._build_direct(
         settings, unused, None, unused, unused, "agente", unused, None, None, unused
@@ -758,6 +759,7 @@ def test_composition_refuses_an_invalid_extra_range(monkeypatch: pytest.MonkeyPa
         pc_direct_api_grace_seconds=30,
         pc_direct_reconcile_seconds=30,
         pc_direct_extra_ranges=["8.8.8.0/24"],
+        pc_direct_ice_servers=[],
     )
     with pytest.raises(ConfigError):
         pc_composition._build_direct(
@@ -777,6 +779,7 @@ def test_composition_gives_the_screen_process_the_diagnostic_record(
         pc_direct_api_grace_seconds=30,
         pc_direct_reconcile_seconds=30,
         pc_direct_extra_ranges=[],
+        pc_direct_ice_servers=[],
     )
 
     def record(_kind: str, _severity: str, _detail: str) -> None:
