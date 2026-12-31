@@ -45,8 +45,12 @@ describe('a TV without a PC, by a PC that is on', () => {
     [...root.querySelectorAll<HTMLButtonElement>('button')].find((item) =>
       item.textContent?.includes(text),
     );
-  /** Opens the flow and waits for what the PC found. */
+  /** Waits for the page to hear from the PC, then opens the flow to say which TV it is. */
   const search = async () => {
+    await vi.waitFor(async () => {
+      await render();
+      expect(offer()).toBeDefined();
+    });
     offer()!.click();
     await vi.waitFor(async () => {
       await render();
@@ -54,7 +58,7 @@ describe('a TV without a PC, by a PC that is on', () => {
     });
   };
   const card = () => root.querySelector<HTMLButtonElement>('app-tv-add-flow .card');
-  const offer = () => button('Conectar por um PC');
+  const offer = () => button('Escolher a TV');
 
   beforeEach(() => {
     localStorage.clear();
@@ -88,14 +92,18 @@ describe('a TV without a PC, by a PC that is on', () => {
     localStorage.clear();
   });
 
-  it('says which PC can control it, and asks no PC before the tap', async () => {
+  it('asks the PC that is on by itself, and changes nothing on it', async () => {
     await show('app-only');
-    expect(root.textContent).toContain('ligado na mesma rede da TV');
-    expect(offer()).toBeDefined();
-    expect(api.scan).not.toHaveBeenCalled();
+    await vi.waitFor(async () => {
+      await render();
+      expect(root.textContent).toContain('vê uma TV deste tipo');
+    });
+    expect(api.scan).toHaveBeenCalledExactlyOnceWith(PC.slug);
+    expect(api.select).not.toHaveBeenCalled();
+    expect(api.create).not.toHaveBeenCalled();
   });
 
-  it('asks the PC that is on for the TVs of its network, from one button', async () => {
+  it('shows the TVs of the network of that PC, from one button', async () => {
     await show('app-only');
     await search();
     expect(api.scan).toHaveBeenCalledWith(PC.slug);
@@ -106,7 +114,9 @@ describe('a TV without a PC, by a PC that is on', () => {
   });
 
   it('pairs a Samsung by that PC, and says to accept it on the TV', async () => {
+    // The search of the page and the one of the flow see it free; after the choice the PC controls it.
     api.scan
+      .mockResolvedValueOnce({ status: 'ok', items: [FOUND] })
       .mockResolvedValueOnce({ status: 'ok', items: [FOUND] })
       .mockResolvedValue({ status: 'ok', items: [{ ...FOUND, controlled: true }] });
     await show('app-only');
