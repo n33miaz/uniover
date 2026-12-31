@@ -75,4 +75,4 @@ que o código é como é, sem precisar adivinhar.
 | [0057](0057-ar-condicionado-pela-nuvem-oficial.md) | Ar-condicionado pela nuvem oficial do fabricante | Proposto |
 | [0058](0058-familia-e-convidados.md) | Família e convidados: um acesso só, com fim, no lugar dos links de cada módulo | Proposto |
 | [0059](0059-aspirador-pelo-agente.md) | Aspirador pelo agente, com a chave selada até o PC | Proposto |
-| [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed |
+| [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed (API implemented, off by default; agent and client pending) |
