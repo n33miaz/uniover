@@ -291,6 +291,14 @@ describe('PcFilesApi cancel', () => {
     await cancelling;
   });
 
+  it('escapes reserved characters of the pc id in the query', async () => {
+    const cancelling = api.cancel('target-123', 'desk&all#1+2 3');
+    const request = http.expectOne({ method: 'POST' });
+    expect(request.request.urlWithParams).toBe(`${CANCEL_URL}?pcId=desk%26all%231%2B2%203`);
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await cancelling;
+  });
+
   it('propagates errors from the server', async () => {
     const cancelling = api.cancel('target-123', 'pc-456');
     const request = http.expectOne({ method: 'POST', url: `${CANCEL_URL}?pcId=pc-456` });
