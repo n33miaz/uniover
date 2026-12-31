@@ -41,6 +41,7 @@ function setup(startupProtector?: PcStartupProtector, online = true) {
   const info = { version: 1, known: true, localNetwork: true, needsPermission: false };
   const phoneWake = vi.fn(() => Promise.resolve<string | null>(null));
   const wake = vi.fn(() => Promise.resolve({ ok: true, message: 'Enviado.' }));
+  const refresh = vi.fn(() => Promise.resolve(true));
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -54,7 +55,7 @@ function setup(startupProtector?: PcStartupProtector, online = true) {
           status: current.asReadonly(),
           capabilities: () => [],
           inUse: computed(() => current()?.agentId ?? null),
-          refresh: () => Promise.resolve(true),
+          refresh,
         },
       },
     ],
@@ -73,7 +74,11 @@ function setup(startupProtector?: PcStartupProtector, online = true) {
     current.set(of(pc, on, protector));
     TestBed.tick();
   };
-  return { store, answer, phoneWake, wake, wait: TestBed.inject(PcStartupWait) };
+  const signIn = (id: string) => {
+    session.setUser({ id, email: `${id}@example.com`, displayName: id, role: 'owner' });
+    TestBed.tick();
+  };
+  return { store, answer, refresh, signIn, phoneWake, wake, wait: TestBed.inject(PcStartupWait) };
 }
 
 function render<T>(type: Type<T>) {
@@ -206,6 +211,68 @@ describe('a PC that asks for a BitLocker secret to start', () => {
     await restart(page);
     answer(DESK, false, 'pin');
     await vi.advanceTimersByTimeAsync(WAIT);
+    expect(wait.waitingFor()).toBeNull();
+  });
+
+  it('is dropped when the PC never went away after the restart was asked', async () => {
+    const { answer, wait } = setup('pin');
+    const page = render(PcPowerWindow);
+    await restart(page);
+    page.fixture.destroy();
+    await vi.advanceTimersByTimeAsync(WAIT);
+    answer(DESK, false, 'pin');
+    expect(wait.waitingFor()).toBeNull();
+  });
+
+  it('asks the API again before taking the PC as never gone', async () => {
+    const { answer, refresh, wait } = setup('pin');
+    await restart(render(PcPowerWindow));
+    refresh.mockImplementationOnce(() => {
+      answer(DESK, false, 'pin');
+      return Promise.resolve(true);
+    });
+    await vi.advanceTimersByTimeAsync(WAIT);
+    expect(wait.waitingFor()).toBe('pin');
+  });
+
+  it('keeps following when the API does not answer at the end of the wait', async () => {
+    const { answer, refresh, wait } = setup('pin');
+    await restart(render(PcPowerWindow));
+    refresh.mockResolvedValueOnce(false);
+    await vi.advanceTimersByTimeAsync(WAIT);
+    answer(DESK, false, 'pin');
+    expect(wait.waitingFor()).toBe('pin');
+  });
+
+  it('is not followed once the PC reports the restart as lost', async () => {
+    const { store, answer, wait } = setup('pin');
+    const page = render(PcPowerWindow);
+    await restart(page);
+    store.powerOutcome.set({
+      countdownId: 'c1',
+      action: 'RESTART',
+      outcome: 'lost',
+      at: '2026-01-01T00:00:00Z',
+    });
+    await page.settle();
+    answer(DESK, false, 'pin');
+    await vi.advanceTimersByTimeAsync(WAIT);
+    expect(wait.waitingFor()).toBeNull();
+  });
+
+  it.each([
+    ['during the wait', 0],
+    ['after the notice', WAIT],
+  ])('is forgotten when the account changes %s', async (_when, before) => {
+    const { answer, signIn, wait } = setup('pin', false);
+    wait.begin(DESK.id, 'pin');
+    await vi.advanceTimersByTimeAsync(before);
+    signIn('other');
+    await vi.advanceTimersByTimeAsync(WAIT);
+    expect(wait.waitingFor()).toBeNull();
+
+    signIn('person');
+    answer(DESK, false, 'pin');
     expect(wait.waitingFor()).toBeNull();
   });
 
