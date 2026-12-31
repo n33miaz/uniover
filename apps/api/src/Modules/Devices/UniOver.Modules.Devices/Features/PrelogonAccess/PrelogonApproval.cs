@@ -210,9 +210,8 @@ internal sealed class PrelogonHandler(
         // Administrator or not, only who paired this PC. The 404 tells nobody that the PC of another person exists.
         if (await OwnedAsync(caller.UserId, caller.AgentId).SingleOrDefaultAsync(cancellationToken) is not { } slug)
         {
-            // The line, which only the administrator reads, names the PC when there is one.
-            Guid? known = await db.Agents.AnyAsync(a => a.Id == caller.AgentId, cancellationToken) ? caller.AgentId : null;
-            return (null, await RefuseAsync(caller, PairingEvents.PcPrelogonRefusedOwner, TypedResults.NotFound(), known));
+            // Nor does the line of the audit: it is the same for both.
+            return (null, await RefuseAsync(caller, PairingEvents.PcPrelogonRefusedOwner, TypedResults.NotFound(), agentId: null));
         }
 
         return attempts.Limiter.TryTakePc(caller.AgentId, settings.AttemptsPerMinutePerPc)

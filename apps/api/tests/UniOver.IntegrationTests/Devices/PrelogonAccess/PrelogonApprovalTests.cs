@@ -254,6 +254,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         }
 
         (await AuditAsync(app)).Should().HaveCount(6).And.AllBe("pc_prelogon_refused_owner");
+        (await db.PairingAudit.Where(a => a.Event == "pc_prelogon_refused_owner").Select(a => a.AgentId).Distinct().ToListAsync(Ct))
+            .Should().Equal((Guid?)null);
         await UnlockApprovalTests.SetOwnerAsync(app, owner);
         await PhoneLeavesAsync(app, service);
         await NothingWasSentAsync(app, service);
