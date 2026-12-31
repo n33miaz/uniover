@@ -1,8 +1,9 @@
 import { Signal, computed } from '@angular/core';
 import { TvAccess } from './data/tv-access';
 import { TvPrefs } from './data/tv-prefs';
+import { turnOnText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
-import { showsSleep } from './ui/power-sheet';
+import { offersTurnOn, showsSleep } from './ui/power-sheet';
 
 /**
  * Até quantas letras o nome cabe numa linha no tamanho inteiro (curto) e no médio. A coluna do meio do cabeçalho é a
@@ -40,13 +41,21 @@ export class TvPageHeader {
       !this.sources.access.power() &&
       showsSleep(this.sources.store.selectedTv()?.kind),
   );
-  readonly powerLabel = computed(() =>
-    !this.sources.access.power()
-      ? $localize`:@@tv.power.label-sleep:Apagar a tela da TV`
-      : this.scheduled()
-        ? $localize`:@@tv.power.label-scheduled:Desligar a TV, há desligamento agendado`
-        : $localize`:@@tv.power.label:Desligar a TV`,
-  );
+  /** The power key leads to turning the TV on, the same rule as the notice and the sheet. */
+  readonly turnsOn = computed(() => offersTurnOn(this.sources.store, this.sources.access));
+  /** The sheet has something to send: a command to the TV, or the request to turn it on. */
+  readonly powerEnabled = computed(() => this.sources.store.canSend() || this.turnsOn());
+  readonly powerLabel = computed(() => {
+    if (this.turnsOn()) {
+      return this.scheduled()
+        ? $localize`:@@tv.power.label-on-scheduled:Ligar a TV, há desligamento agendado`
+        : turnOnText();
+    }
+    if (!this.sources.access.power()) return $localize`:@@tv.power.label-sleep:Apagar a tela da TV`;
+    return this.scheduled()
+      ? $localize`:@@tv.power.label-scheduled:Desligar a TV, há desligamento agendado`
+      : $localize`:@@tv.power.label:Desligar a TV`;
+  });
   /**
    * Quantos botões tem o lado mais cheio do cabeçalho (a volta e os três pontos à esquerda; o ponto de estado e o desligar à
    * direita): as duas colunas dos lados têm a largura dele, e o nome fica no centro da tela.

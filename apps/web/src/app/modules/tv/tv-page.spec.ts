@@ -1319,6 +1319,42 @@ describe('TvPage', () => {
       expect(root.querySelector('app-power-sheet')).toBeNull();
     });
 
+    it('is green, enabled and named "Ligar a TV" with the TV off, and only opens the sheet', async () => {
+      const key = root.querySelector<HTMLButtonElement>('.head .power')!;
+      expect(key.classList).not.toContain('turn-on');
+      store.status.set('tv-off');
+      // The phone controls the TV and its PC is off: no other key has a way out.
+      store.canSend.set(false);
+      await render();
+      expect(key.classList).toContain('turn-on');
+      expect(key.getAttribute('aria-label')).toBe('Ligar a TV');
+      expect(key.disabled).toBe(false);
+
+      store.wake.mockClear();
+      key.click();
+      await render();
+      expect(root.querySelector('app-power-sheet dialog')?.getAttribute('aria-label')).toBe(
+        'Ligar a TV',
+      );
+      expect(store.wake).not.toHaveBeenCalled();
+      expect(store.powerOff).not.toHaveBeenCalled();
+      expect(store.sendKey).not.toHaveBeenCalled();
+
+      sheetButton('Ligar').click();
+      await vi.waitFor(() => expect(store.wake).toHaveBeenCalledOnce());
+      expect(store.powerOff).not.toHaveBeenCalled();
+    });
+
+    it('stays disabled with the PC off', async () => {
+      store.status.set('pc-off');
+      store.pcOff.set(true);
+      store.canSend.set(false);
+      await render();
+      const key = byLabel('Desligar a TV');
+      expect(key.disabled).toBe(true);
+      expect(key.classList).not.toContain('turn-on');
+    });
+
     it('Esc closes the modal and sends nothing', async () => {
       byLabel('Desligar a TV').click();
       await render();

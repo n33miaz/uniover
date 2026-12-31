@@ -151,12 +151,7 @@ export class PowerSheet {
   protected readonly sleepLabel = $localize`:@@tv.power.black-out:Modo Dormir`;
   protected readonly busy = signal(false);
   /** A TV está desligada ou calada, e o pedido de ligar tem por onde sair. */
-  protected readonly turnsOn = computed(
-    () =>
-      wantsTurnOn(this.store.status(), this.store.linkState(), this.store.state()?.power) &&
-      this.store.canTurnOn() &&
-      this.access.control(),
-  );
+  protected readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
   /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
   protected readonly dialogLabel = computed(() => {
     if (this.turnsOn()) return turnOnText();
@@ -328,6 +323,18 @@ export class PowerSheet {
       this.busy.set(false);
     }
   }
+}
+
+/**
+ * This account may turn the TV on, the TV needs it and the request has a way out. The notice line, the power key and its
+ * sheet all ask here, so they never disagree.
+ */
+export function offersTurnOn(store: TvStore, access: TvAccess): boolean {
+  return (
+    wantsTurnOn(store.status(), store.linkState(), store.state()?.power) &&
+    store.canTurnOn() &&
+    access.control()
+  );
 }
 
 /** O Modo Dormir vale para toda TV que roda o TV Livre (não a Samsung nem o Roku). */
