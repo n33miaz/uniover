@@ -18,6 +18,7 @@ from tests.test_pc_direct_aiortc import loopback_only as loopback_only  # noqa: 
 from uniover_agent.adapters import pc_direct_aiortc, prelogon_direct
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
 from uniover_agent.adapters.pc_inputs import UnknownKey, edit_inputs
+from uniover_agent.adapters.pc_screen_frame import FrameRequest
 from uniover_agent.adapters.pc_screen_monitors import Monitor
 from uniover_agent.adapters.prelogon_direct import PrelogonPeer, command_inputs, to_events
 from uniover_agent.core.envelope_gate import EnvelopeGate
@@ -246,6 +247,32 @@ async def test_only_one_confirmed_output_can_be_on_its_way() -> None:
     await asyncio.gather(*(peer._announce(force=True) for _ in range(3)))
     assert len(screen.sent) == 3
     assert max(most) == 1
+
+
+async def test_the_screen_queue_never_passes_its_limit() -> None:
+    link = Link()
+    link.noise = random.Random(1).randbytes(WIDTH * HEIGHT * 3)  # noqa: S311 - an image
+    _, peer, screen = await approved_peer(link)
+    peaks: list[int] = []
+    send = screen.send
+
+    def record(data: str | bytes) -> None:
+        send(data)
+        peaks.append(screen.bufferedAmount)
+
+    screen.send = record  # type: ignore[method-assign]
+    screen.bufferedAmount = 65_535  # an odd amount, as a short last fragment leaves behind
+    showing = asyncio.create_task(peer._show())
+    async with asyncio.timeout(10):
+        for _ in range(3):
+            peer._frames.put_nowait(FrameRequest.parse({"k": "s.get", "fps": 10}))
+            while not peer._frames.empty() or screen.bufferedAmount:
+                screen.bufferedAmount = max(0, screen.bufferedAmount - 1_001)
+                peer._drained.set()
+                await asyncio.sleep(0.001)
+    showing.cancel()
+    assert len(peaks) >= 4  # the monitors and an image in several fragments
+    assert max(peaks) <= 65_536
 
 
 @pytest.mark.parametrize("late", ["monitors", "authorized"])
