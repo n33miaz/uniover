@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import logging
-import re
 import time
 from collections.abc import Callable
 
@@ -38,7 +37,7 @@ MS = 1_000_000
 
 
 class NsClock:
-    """Relógio de nanossegundos que só anda quando o teste manda."""
+    """Relógio de nanossegundos que só anda quando o teste manda (`seconds`: o monotônico)."""
 
     def __init__(self) -> None:
         self.now = 1_000 * MS
@@ -46,21 +45,15 @@ class NsClock:
     def __call__(self) -> int:
         return self.now
 
+    def seconds(self) -> float:
+        return self.now / 1e9
+
     def advance_ms(self, ms: float) -> None:
         self.now += round(ms * MS)
 
 
 def lines(caplog: pytest.LogCaptureFixture, start: str) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.getMessage().startswith(start)]
-
-
-_JITTER_MS = 3
-
-
-def _stat(line: str, name: str) -> tuple[int, int, int]:
-    found = re.search(rf"{name} p50 (\d+)/p95 (\d+)/máx (\d+)", line)
-    assert found, line
-    return int(found[1]), int(found[2]), int(found[3])
 
 
 def timings(**kw: object) -> KeyTimings:
@@ -306,7 +299,9 @@ class SlowRemote(FakeTvRemote):
 def build(ns: NsClock, remote: FakeTvRemote, t: KeyTimings) -> ProcessMessage:
     clock = FakeClock()
     gate = EnvelopeGate(AGENT_ID)
-    keys = tv_key_handler(TvSessionManager(clock, remote), timings=t, clock_ns=ns)
+    keys = tv_key_handler(
+        TvSessionManager(clock, remote), timings=t, clock_ns=ns, monotonic=ns.seconds
+    )
     return ProcessMessage(
         AGENT_ID,
         gate,
@@ -314,6 +309,7 @@ def build(ns: NsClock, remote: FakeTvRemote, t: KeyTimings) -> ProcessMessage:
         EnvelopeFactory(AGENT_ID, gate, clock),
         FakeTransport(),
         timestamp_age=lambda _ts: 0.040,
+        monotonic=ns.seconds,
         clock_ns=ns,
     )
 
@@ -336,11 +332,9 @@ async def test_keys_through_the_queue_become_one_summary_line(
     assert line.startswith("teclas da TV no último minuto: 4 (nuvem 4; ok 4)")
     # Chegaram juntas: cada uma espera na fila o envio das anteriores (0, 2, 4 e 6 ms); ponta a
     # ponta = idade 40 (do `ts`) + fila + envio 2 na TV falsa.
-    # The queue wait also adds the real time between the arrival and the enqueue (the lane reads
-    # the real monotonic clock), so allow a few ms of host jitter instead of exact figures.
-    assert _stat(line, "ms ponta a ponta") == pytest.approx((44, 48, 48), abs=_JITTER_MS)
+    assert "ms ponta a ponta p50 44/p95 48/máx 48" in line
     assert "idade p50 40/p95 40/máx 40" in line
-    assert _stat(line, "fila") == pytest.approx((2, 6, 6), abs=_JITTER_MS)
+    assert "fila p50 2/p95 6/máx 6" in line
     assert "sessão p50 0/p95 0/máx 0" in line
     assert "envio p50 2/p95 2/máx 2" in line
 
@@ -371,7 +365,7 @@ async def test_a_direct_key_counts_the_wait_before_the_main_loop_took_it(
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         # O canal recebeu a tecla 200 ms antes de o laço principal a pegar (uma pausa do laço).
         process.submit_direct_tv(
-            Command("d1", "tv.key.v1", {"key": "OK"}), time.monotonic() - 0.2, results.append
+            Command("d1", "tv.key.v1", {"key": "OK"}), ns.seconds() - 0.2, results.append
         )
         await drain_all(process)
         t.report()
@@ -379,9 +373,7 @@ async def test_a_direct_key_counts_the_wait_before_the_main_loop_took_it(
     (line,) = lines(caplog, "teclas da TV no último minuto")
     assert line.startswith("teclas da TV no último minuto: 1 (canal direto 1; ok 1)")
     assert "idade n/d" in line
-    match = re.search(r"fila p50 (\d+)/", line)
-    assert match is not None
-    assert 200 <= int(match.group(1)) < 260
+    assert "fila p50 200/p95 200/máx 200" in line
 
 
 async def test_a_failed_key_is_counted_by_its_code(caplog: pytest.LogCaptureFixture) -> None:
