@@ -34,6 +34,12 @@ describe('set card defaults', () => {
       });
     });
 
+    it('starts at a single rep when the range begins at one', () => {
+      const singles = { ...focus, repMin: 1 };
+
+      expect(setCardDefaults(singles, lifting, infoWith(null), [], 0).fields.reps).toBe(1);
+    });
+
     it('starts a timed exercise with the default duration and no reps', () => {
       expect(setCardDefaults(focus, timed, infoWith(null), [], 0).fields).toMatchObject({
         weightKg: null,
