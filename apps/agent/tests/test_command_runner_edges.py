@@ -231,6 +231,16 @@ class TestDeadline:
         assert [r.code for r in got] == ["tv_unreachable"]
         assert rig.sender.sent == []
 
+    async def test_direct_execute_ignores_the_deadline(self) -> None:
+        async def yielding(command: Command) -> CommandResult:
+            await asyncio.sleep(0)  # ponto em que um prazo 0 cortaria o comando
+            return CommandResult(command.id, ResultStatus.OK)
+
+        rig = _Rig({"tv.key.v1": yielding}, timeout=0)
+        await rig.runner.execute(_cmd("t9", key="MUTE"))
+        assert rig.last.status is ResultStatus.OK
+        assert rig.sender.sent[0]["body"] == {"ok": True}
+
     async def test_pc_prefix_ignores_the_deadline(self) -> None:
         rig = _Rig({"pc.key.v1": _ok}, timeout=0)
         await rig.runner.execute_detached(_cmd("t4", "pc.key.v1", key="A"))
