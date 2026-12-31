@@ -13,6 +13,7 @@ import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamilies;
 import br.uniover.app.tv.core.TvInput;
@@ -404,7 +405,8 @@ public class SamsungInputsTest {
             data.get(PairedTv.CERTIFICATE),
             data.get(SamsungFamily.TOKEN),
             limits,
-            options
+            options,
+            TimeLeft.NO_LIMIT
         );
         assertEquals(RemoteChannel.Answer.ACCEPTED, remote.answer(5_000));
         return remote;

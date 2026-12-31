@@ -1,6 +1,7 @@
 package br.uniover.app.tv.samsung;
 
 import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -27,11 +28,22 @@ final class Http {
     private final Dialer dialer;
     private final int timeoutMs;
     private final int bodyMax;
+    private final TimeLeft left;
 
     Http(Dialer dialer, int timeoutMs, int bodyMax) {
+        this(dialer, timeoutMs, bodyMax, TimeLeft.NO_LIMIT);
+    }
+
+    private Http(Dialer dialer, int timeoutMs, int bodyMax, TimeLeft left) {
         this.dialer = dialer;
         this.timeoutMs = timeoutMs;
         this.bodyMax = bodyMax;
+        this.left = left;
+    }
+
+    /** The same client for requests that must also fit in {@code left}. */
+    Http within(TimeLeft left) {
+        return new Http(dialer, timeoutMs, bodyMax, left);
     }
 
     /** The body of a page; {@code null} for any failure. */
@@ -59,7 +71,10 @@ final class Http {
         head.append("Connection: close\r\nAccept-Encoding: identity\r\n");
         headers.forEach((name, value) -> head.append(name).append(": ").append(value).append("\r\n"));
         head.append("Content-Length: ").append(content.length).append("\r\n\r\n");
-        try (Socket socket = dialer.open(address, port, timeoutMs); Deadline whole = new Deadline(socket, timeoutMs)) {
+        try (
+            Socket socket = dialer.open(address, port, left.toConnect(timeoutMs));
+            Deadline whole = new Deadline(socket, left.atMost(timeoutMs))
+        ) {
             ByteArrayOutputStream request = new ByteArrayOutputStream();
             request.write(head.toString().getBytes(StandardCharsets.US_ASCII));
             request.write(content);

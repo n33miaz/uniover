@@ -4,6 +4,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvApp;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
@@ -394,10 +395,13 @@ public final class AdbTvs {
 
     /**
      * Starts the remote service of a TV whose remote port refuses connections. {@code false}: nothing was tried, because the
-     * TV did not give the permission or the last start is too recent.
+     * TV did not give the permission, the last start is too recent or {@code left} is less than it may take.
      */
-    public boolean restartRemote(PairedTv tv) throws TvError {
+    public boolean restartRemote(PairedTv tv, TimeLeft left) throws TvError {
         synchronized (turn) {
+            if (left.ms() < limits.restartMs) {
+                return false;
+            }
             Rest last = rests.get(tv.id());
             long now = clock.getAsLong();
             if (!isAllowed(tv) || (last != null && now < last.until())) {
@@ -408,6 +412,9 @@ public final class AdbTvs {
             rests.put(tv.id(), new Rest(tries + 1, now, now + rest));
             try (AdbWire wire = enter(tv)) {
                 for (String command : RESTART) {
+                    if (left.ended()) {
+                        return false;
+                    }
                     wire.shell(command);
                 }
             }

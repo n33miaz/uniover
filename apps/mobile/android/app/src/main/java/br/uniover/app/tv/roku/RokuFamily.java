@@ -5,6 +5,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.Feature;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PortSweep;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
@@ -113,7 +114,7 @@ public final class RokuFamily implements TvFamily {
     }
 
     @Override
-    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+    public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         String serial = tv.data().get(SERIAL);
         if (serial == null) {
             throw new TvError(TvError.NOT_PAIRED);
@@ -125,11 +126,12 @@ public final class RokuFamily implements TvFamily {
             throw new TvError(TvError.FAILED);
         }
         // Two questions at once: the first key does not wait for one answer after the other.
-        FutureTask<String> front = new FutureTask<>(() -> RokuLink.activeApp(http, limits.appMax));
+        RokuHttp opening = http.within(left);
+        FutureTask<String> front = new FutureTask<>(() -> RokuLink.activeApp(opening, limits.appMax));
         Thread asking = new Thread(front, "tv-roku-app");
         asking.setDaemon(true);
         asking.start();
-        RokuInfo info = RokuInfo.read(http);
+        RokuInfo info = RokuInfo.read(opening);
         boolean another = info.serial() != null && !info.serial().equals(serial);
         if (info.blocked() && !another) {
             explain(tv);
@@ -168,12 +170,12 @@ public final class RokuFamily implements TvFamily {
     }
 
     @Override
-    public TvLook look(PairedTv tv) {
+    public TvLook look(PairedTv tv, TimeLeft left) {
         RokuInfo info;
         try {
-            info = RokuInfo.read(http(InetAddress.getByName(tv.address())));
+            info = RokuInfo.read(http(InetAddress.getByName(tv.address())).within(left));
         } catch (TvError e) {
-            return TvFamily.knock(dialer, tv, options.port(), limits);
+            return TvFamily.knock(dialer, tv, options.port(), limits, left);
         } catch (UnknownHostException e) {
             return TvLook.NOTHING;
         }

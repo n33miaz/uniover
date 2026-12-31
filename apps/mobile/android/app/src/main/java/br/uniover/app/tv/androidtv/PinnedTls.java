@@ -2,6 +2,7 @@ package br.uniover.app.tv.androidtv;
 
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PinnedHandshake;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.IOException;
@@ -26,10 +27,15 @@ final class PinnedTls {
 
     /** {@code pin}: the fingerprint this TV must show, or {@code null} while pairing, when the code proves it. */
     static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, TvLimits limits) throws TvError {
+        return over(plain, identity, pin, limits, TimeLeft.NO_LIMIT);
+    }
+
+    static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, TvLimits limits, TimeLeft left)
+        throws TvError {
         try {
             plain.setSoTimeout(limits.connectMs);
             KeyManager[] keys = { identity.get().keyManager() };
-            return PinnedHandshake.over(plain, keys, pin, limits.exchangeMs).socket();
+            return PinnedHandshake.over(plain, keys, pin, left.atMost(limits.exchangeMs)).socket();
         } catch (PinnedHandshake.OtherCertificate e) {
             Dialer.closeQuietly(plain);
             throw new TvError(TvError.NOT_PAIRED);

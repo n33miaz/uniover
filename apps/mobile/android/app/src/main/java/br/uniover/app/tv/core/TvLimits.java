@@ -69,6 +69,11 @@ public final class TvLimits {
     /** After the button, how long a TV has to say that it is on, and the rest between two questions meanwhile. */
     public long powerOnConfirmMs = 10_000;
     public long powerOnPollMs = 500;
+    /**
+     * How long a request to turn a TV on may take in all, from the moment it is made. After it nothing else is sent for it.
+     * Shorter than what the page waits, which is 100 s.
+     */
+    public long turnOnMs = 90_000;
     /** Between two searches for a paired TV that left its address, so a TV that is off is not searched for on each tap. */
     public long findAgainGapMs = 30_000;
     /** Between two questions about the power of a TV, only while its remote is on the screen. */

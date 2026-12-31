@@ -4,6 +4,7 @@ import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
@@ -64,8 +65,15 @@ final class RemoteLink implements TvLink {
     /** When this session pressed the button of a TV that was off. Used by one thread at a time, like the commands. */
     private Long turnedOnAt;
 
-    RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TvMemory memory, Listener listener, AdbTvs adb)
-        throws TvError {
+    RemoteLink(
+        SSLSocket socket,
+        PairedTv tv,
+        TvLimits limits,
+        TvMemory memory,
+        Listener listener,
+        AdbTvs adb,
+        TimeLeft left
+    ) throws TvError {
         this.socket = socket;
         this.tv = tv;
         this.limits = limits;
@@ -85,7 +93,7 @@ final class RemoteLink implements TvLink {
         reader.setDaemon(true);
         reader.start();
         try {
-            if (started.await(limits.connectMs, TimeUnit.MILLISECONDS) && open) {
+            if (started.await(left.atMost(limits.connectMs), TimeUnit.MILLISECONDS) && open) {
                 askVolume(limits.volumeWaitMs);
                 return;
             }
@@ -381,13 +389,13 @@ final class RemoteLink implements TvLink {
 
     /** The same toggle: a TV that is still going off, or that was just told to turn on, is not pressed again. */
     @Override
-    public void powerOn() throws TvError {
+    public void powerOn(TimeLeft left) throws TvError {
         synchronized (stateLock) {
             if (!"off".equals(state.power())) {
                 return;
             }
         }
-        if (!memory.justPoweredOff()) {
+        if (!memory.justPoweredOff() && !left.ended()) {
             pressPower();
             turnedOnAt = System.nanoTime();
         }

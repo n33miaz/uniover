@@ -7,6 +7,7 @@ import br.uniover.app.tv.core.Feature;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PortSweep;
 import br.uniover.app.tv.core.ServiceBrowser;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
@@ -25,7 +26,10 @@ import java.security.cert.X509Certificate;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLSocket;
@@ -117,7 +121,7 @@ public final class AndroidTvFamily implements TvFamily {
     }
 
     @Override
-    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+    public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         if (certificate == null) {
             // Any device at that address would pass for the TV.
@@ -129,12 +133,11 @@ public final class AndroidTvFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        Socket plain = dial(tv, address);
+        Socket plain = dial(tv, address, left);
         TvMemory memory = memories.computeIfAbsent(tv.id(), id -> new TvMemory(limits.textIdleMs, clock));
         RemoteLink link;
         try {
-            SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits);
-            link = new RemoteLink(socket, tv, limits, memory, listener, adb);
+            link = remote(plain, certificate, tv, memory, listener, left);
         } catch (TvError e) {
             if (!PinnedTls.CERTIFICATE_REFUSED.equals(e.code)) {
                 throw e;
@@ -146,26 +149,33 @@ public final class AndroidTvFamily implements TvFamily {
         return link;
     }
 
+    private RemoteLink remote(
+        Socket plain, String certificate, PairedTv tv, TvMemory memory, TvLink.Listener listener, TimeLeft left
+    ) throws TvError {
+        SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits, left);
+        return new RemoteLink(socket, tv, limits, memory, listener, adb, left);
+    }
+
     /** A TV that is on and refuses the remote port has its service stopped: it is started again, once, and waited for. */
-    private Socket dial(PairedTv tv, InetAddress address) throws TvError {
+    private Socket dial(PairedTv tv, InetAddress address, TimeLeft left) throws TvError {
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.restartMs);
         try {
-            return dialer.open(address, ports.remote(), limits.connectMs);
+            return dialer.open(address, ports.remote(), left.toConnect(limits.connectMs));
         } catch (TvError e) {
-            if (!e.refused || !restarted(tv)) {
+            if (!e.refused || !restarted(tv, left)) {
                 throw e;
             }
         }
         while (true) {
             try {
-                return dialer.open(address, ports.remote(), limits.connectMs);
+                return dialer.open(address, ports.remote(), left.toConnect(limits.connectMs));
             } catch (TvError e) {
-                if (System.nanoTime() > until) {
+                if (System.nanoTime() > until || left.ended()) {
                     throw e;
                 }
             }
             try {
-                Thread.sleep(limits.restartProbeMs);
+                Thread.sleep(left.atMost(limits.restartProbeMs));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new TvError(TvError.UNREACHABLE);
@@ -173,10 +183,18 @@ public final class AndroidTvFamily implements TvFamily {
         }
     }
 
-    private boolean restarted(PairedTv tv) {
+    /** Aside, because the debugging port may be busy with something longer than the time left. */
+    private boolean restarted(PairedTv tv, TimeLeft left) {
+        FutureTask<Boolean> restart = new FutureTask<>(() -> adb.restartRemote(tv, left));
+        Thread aside = new Thread(restart, "tv-restart");
+        aside.setDaemon(true);
+        aside.start();
         try {
-            return adb.restartRemote(tv);
-        } catch (TvError e) {
+            return restart.get(left.ms(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException | TimeoutException e) {
             return false;
         }
     }
@@ -191,14 +209,14 @@ public final class AndroidTvFamily implements TvFamily {
      * leaves alone what the app remembers of this TV, and a stopped service is not started again.
      */
     @Override
-    public TvLook look(PairedTv tv) {
+    public TvLook look(PairedTv tv, TimeLeft left) {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         Socket plain;
         try {
             if (certificate == null) {
                 return TvLook.NOTHING;
             }
-            plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), limits.lookConnectMs);
+            plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), left.toConnect(limits.lookConnectMs));
         } catch (TvError e) {
             return e.refused ? TvLook.ANSWERS : TvLook.SILENT;
         } catch (UnknownHostException e) {
@@ -215,7 +233,7 @@ public final class AndroidTvFamily implements TvFamily {
             public void onClosed(TvError why) {}
         };
         TvMemory apart = new TvMemory(limits.textIdleMs, clock);
-        try (TvLink link = new RemoteLink(PinnedTls.over(plain, identity, certificate, limits), tv, limits, apart, reader, adb)) {
+        try (TvLink link = remote(plain, certificate, tv, apart, reader, left)) {
             return "on".equals(power.get()) ? TvLook.ON : TvLook.STANDBY;
         } catch (TvError e) {
             return TvError.NOT_PAIRED.equals(e.code) ? TvLook.NOTHING : TvLook.ANSWERS;

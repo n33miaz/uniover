@@ -12,6 +12,7 @@ import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
@@ -262,7 +263,7 @@ public class AdbTvsTest {
         assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.launch(tv, "com.example.app")));
         assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.openSettings(tv, "WIFI")));
         assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.volume(tv)));
-        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.restartRemote(tv)));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.restartRemote(tv, TimeLeft.NO_LIMIT)));
         assertEquals(List.of(), adbd.ran());
     }
 
@@ -525,11 +526,11 @@ public class AdbTvsTest {
 
     @Test
     public void restartsTheServiceOnlyWithThePermission() throws Exception {
-        assertFalse(adb.restartRemote(tv));
+        assertFalse(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         assertEquals(0, adbd.connections.get());
         ask();
         adbd.commands.clear();
-        assertTrue(adb.restartRemote(tv));
+        assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         assertEquals(RESTART, adbd.ran());
     }
 
@@ -537,9 +538,9 @@ public class AdbTvsTest {
     public void restsLongerAfterEachRestartThatDidNotHelp() throws Exception {
         ask();
         for (long rest : new long[] { 60_000, 120_000, 300_000, 600_000, 600_000 }) {
-            assertTrue(adb.restartRemote(tv));
+            assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
             now.addAndGet(rest - 1);
-            assertFalse("still resting", adb.restartRemote(tv));
+            assertFalse("still resting", adb.restartRemote(tv, TimeLeft.NO_LIMIT));
             now.incrementAndGet();
         }
     }
@@ -547,14 +548,14 @@ public class AdbTvsTest {
     @Test
     public void aRestartThatWorkedRestsTheShortestTime() throws Exception {
         ask();
-        assertTrue(adb.restartRemote(tv));
+        assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         now.addAndGet(60_000);
-        assertTrue(adb.restartRemote(tv));
+        assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         adb.remoteOpened(tv);
-        assertFalse(adb.restartRemote(tv));
+        assertFalse(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         now.addAndGet(60_000);
-        assertTrue(adb.restartRemote(tv));
+        assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         now.addAndGet(60_000);
-        assertTrue(adb.restartRemote(tv));
+        assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
     }
 }

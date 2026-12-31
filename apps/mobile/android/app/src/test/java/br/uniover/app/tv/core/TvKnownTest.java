@@ -124,7 +124,7 @@ public class TvKnownTest {
         }
 
         @Override
-        public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
             prompts.incrementAndGet();
             throw new TvError(TvError.UNREACHABLE);
         }

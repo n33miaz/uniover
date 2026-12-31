@@ -1,6 +1,7 @@
 package br.uniover.app.tv.samsung;
 
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
@@ -238,7 +239,7 @@ final class SamsungLink implements TvLink {
      */
     @Override
     public String powerOff() throws TvError {
-        SamsungInfo now = toldPower();
+        SamsungInfo now = toldPower(TimeLeft.NO_LIMIT);
         if (now != null) {
             power(now.power());
             if (SamsungInfo.OFF.equals(now.power())) {
@@ -284,22 +285,26 @@ final class SamsungLink implements TvLink {
      * is pressed.
      */
     @Override
-    public void powerOn() throws TvError {
+    public void powerOn(TimeLeft left) throws TvError {
         if (leftMs(family.powerOnPresses.get(address), options.powerOnRepeatMs) > 0) {
             return;
         }
+        long rest = leftMs(family.powerPresses.get(address), options.powerRepeatMs);
+        if (rest >= left.ms()) {
+            return;
+        }
         try {
-            Thread.sleep(leftMs(family.powerPresses.get(address), options.powerRepeatMs));
+            Thread.sleep(rest);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
         }
-        SamsungInfo now = toldPower();
+        SamsungInfo now = toldPower(left);
         if (now == null) {
             return;
         }
         power(now.power());
-        if (!SamsungInfo.OFF.equals(now.power())) {
+        if (!SamsungInfo.OFF.equals(now.power()) || left.ended()) {
             return;
         }
         try {
@@ -318,17 +323,17 @@ final class SamsungLink implements TvLink {
     }
 
     /** What the TV says before the button, asked a few times; {@code null} when it does not tell its power. */
-    private SamsungInfo toldPower() {
+    private SamsungInfo toldPower(TimeLeft left) {
         try {
             for (int read = 1; ; read++) {
-                SamsungInfo now = family.info(address);
+                SamsungInfo now = family.info(address, left);
                 if (now != null && !"unknown".equals(now.power())) {
                     return now;
                 }
-                if (read >= options.powerReads) {
+                if (read >= options.powerReads || left.ended()) {
                     return null;
                 }
-                Thread.sleep(options.powerPollMs);
+                Thread.sleep(left.atMost(options.powerPollMs));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

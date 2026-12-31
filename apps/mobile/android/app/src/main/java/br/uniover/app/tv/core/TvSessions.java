@@ -391,17 +391,18 @@ public final class TvSessions implements AutoCloseable {
     /**
      * Opens the session. With {@code power} the person asked to turn the TV on: one that does not say it is on gets the wake
      * packet and some time to start, and then its button pressed if it says that it is off. {@link TvStatus#turnOn} has what
-     * the TV said at the end.
+     * the TV said at the end. It ends in {@link TvLimits#turnOnMs}, counted from here like the wait of the page.
      */
     public CompletableFuture<TvStatus> wake(String id, boolean power) {
         Lane known = id == null ? null : lanes.get(id);
         boolean reopening = known != null && known.reopening;
+        TimeLeft left = new TimeLeft(clock, clock.getAsLong() + limits.turnOnMs);
         return submit(id, power, lane -> {
             if (!power) {
                 lane.ensureOpen(reopening ? lane.notReopened : null);
                 return lane.status();
             }
-            return lane.turnOn();
+            return lane.turnOn(left);
         });
     }
 
@@ -936,12 +937,12 @@ public final class TvSessions implements AutoCloseable {
          * long is also looked for at another address, once: not at the first failure, when it may only be starting, and
          * still with time for another try after it.
          */
-        private void awaitStart(long until) throws TvError {
+        private void awaitStart(long until, TimeLeft left) throws TvError {
             long seekAt = until - limits.searchMs - limits.wakeRetryMs - limits.connectMs;
             boolean sought = false;
             while (true) {
                 try {
-                    open();
+                    open(left);
                     return;
                 } catch (TvError e) {
                     if (!TvError.UNREACHABLE.equals(e.code)) {
@@ -949,7 +950,7 @@ public final class TvSessions implements AutoCloseable {
                     }
                     if (!sought && clock.getAsLong() >= seekAt) {
                         sought = true;
-                        if (findAgain(e)) {
+                        if (findAgain(e, left)) {
                             continue;
                         }
                     }
@@ -982,25 +983,31 @@ public final class TvSessions implements AutoCloseable {
         }
 
         /** Ends when the TV says that it is on, or with the last thing it said. An open session is no proof. */
-        TvStatus turnOn() throws TvError {
-            if (isOpen() && askPower() == TvLook.ON) {
+        TvStatus turnOn(TimeLeft left) throws TvError {
+            if (left.ended()) {
+                // It waited behind another command until nobody expected it any more.
+                throw new TvError(TvError.EXPIRED);
+            }
+            if (isOpen() && askPower(left) == TvLook.ON) {
                 return status().turnedOn(TvLook.ON);
             }
             PairedTv tv = tvs.get(id);
             boolean sent = sendWakePacket(id);
-            long until = clock.getAsLong() + family.wakeWaitMs(limits);
+            long until = Math.min(clock.getAsLong() + family.wakeWaitMs(limits), left.until);
             TvLook last;
             try (WakeCalls calls = new WakeCalls(until)) {
                 if (sent) {
                     pool.execute(calls);
-                    awaitStart(until);
+                    awaitStart(until, left);
                 }
-                ensureOpen();
-                last = awaitOn(family.wakeSettleMs());
+                ensureOpen(null, left);
+                last = awaitOn(family.wakeSettleMs(), TvLook.NOTHING, left);
                 if (last != TvLook.ON) {
                     calls.close();
-                    pressOn();
-                    last = awaitOn(limits.powerOnConfirmMs);
+                    // What it said before the button says nothing of what the button did.
+                    TvLook known = left.ended() ? last : TvLook.NOTHING;
+                    pressOn(left);
+                    last = awaitOn(limits.powerOnConfirmMs, known, left);
                 }
             } catch (TvError e) {
                 boolean silent = TvError.UNREACHABLE.equals(e.code) && !e.refused;
@@ -1010,12 +1017,18 @@ public final class TvSessions implements AutoCloseable {
         }
 
         /** A family without this button only opens. One press at most, so what the TV says next is what counts. */
-        private void pressOn() throws TvError {
+        private void pressOn(TimeLeft left) throws TvError {
+            if (left.ended()) {
+                return;
+            }
             try {
-                on(link -> {
-                    link.powerOn();
-                    return null;
-                });
+                on(
+                    link -> {
+                        link.powerOn(left);
+                        return null;
+                    },
+                    left
+                );
             } catch (TvError e) {
                 if (!TvError.UNSUPPORTED.equals(e.code) && !TvError.UNCERTAIN.equals(e.code)) {
                     throw e;
@@ -1023,24 +1036,33 @@ public final class TvSessions implements AutoCloseable {
             }
         }
 
-        /** What the TV says, asked until it is on, the time ends or nobody waits any more. */
-        private TvLook awaitOn(long ms) {
-            long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms);
-            TvLook last = askPower();
+        /**
+         * What the TV says, asked until it is on, the time ends or nobody waits any more. {@code known} is what it had said:
+         * the answer when no time is left to ask.
+         */
+        private TvLook awaitOn(long ms, TvLook known, TimeLeft left) {
+            if (left.ended()) {
+                return known;
+            }
+            long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(left.atMost(ms));
+            TvLook last = askPower(left);
             while (last != TvLook.ON && System.nanoTime() < until && awaited()) {
                 try {
-                    Thread.sleep(limits.powerOnPollMs);
+                    Thread.sleep(left.atMost(limits.powerOnPollMs));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return last;
                 }
-                last = askPower();
+                if (left.ended()) {
+                    return last;
+                }
+                last = askPower(left);
             }
             return last;
         }
 
         /** The power now: from the open session when it tells every change, otherwise from the TV itself. */
-        private TvLook askPower() {
+        private TvLook askPower(TimeLeft left) {
             int question;
             synchronized (this) {
                 if (!family.asksPower()) {
@@ -1056,9 +1078,13 @@ public final class TvSessions implements AutoCloseable {
             TvLook seen = TvLook.NOTHING;
             try {
                 PairedTv tv = tvs.get(id);
-                seen = tv == null ? seen : family.look(tv);
+                seen = tv == null ? seen : family.look(tv, left);
             } catch (TvError e) {
                 // The list of TVs could not be read: nothing was learned.
+            }
+            if (seen == TvLook.SILENT && left.ended()) {
+                // It had no time to answer.
+                seen = TvLook.NOTHING;
             }
             synchronized (this) {
                 power.answered(question, seen, clock.getAsLong());
@@ -1111,7 +1137,11 @@ public final class TvSessions implements AutoCloseable {
 
         /** Runs on an open connection. A connection found closed before the first byte is opened again, once. */
         <T> T on(OnLink<T> work) throws TvError {
-            TvLink link = ensureOpen();
+            return on(work, TimeLeft.NO_LIMIT);
+        }
+
+        private <T> T on(OnLink<T> work, TimeLeft left) throws TvError {
+            TvLink link = ensureOpen(null, left);
             try {
                 return checked(work, link);
             } catch (TvError e) {
@@ -1120,7 +1150,7 @@ public final class TvSessions implements AutoCloseable {
                 }
                 forgetLink(link);
             }
-            return checked(work, ensureOpen());
+            return checked(work, ensureOpen(null, left));
         }
 
         private <T> T checked(OnLink<T> work, TvLink link) throws TvError {
@@ -1137,7 +1167,7 @@ public final class TvSessions implements AutoCloseable {
         void reopen() throws TvError {
             notReopened = null;
             try {
-                open();
+                open(TimeLeft.NO_LIMIT);
             } catch (TvError e) {
                 notReopened = e;
                 throw e;
@@ -1153,21 +1183,28 @@ public final class TvSessions implements AutoCloseable {
          * opening that just ended failed, so that the same one is not made twice.
          */
         TvLink ensureOpen(TvError failed) throws TvError {
+            return ensureOpen(failed, TimeLeft.NO_LIMIT);
+        }
+
+        private TvLink ensureOpen(TvError failed, TimeLeft left) throws TvError {
             try {
                 if (failed != null && !isOpen()) {
                     throw failed;
                 }
-                return open();
+                return open(left);
             } catch (TvError e) {
-                if (!findAgain(e)) {
+                if (!findAgain(e, left)) {
                     throw e;
                 }
             }
-            return open();
+            return open(left);
         }
 
         /** After an opening that failed with {@code why}. {@code true} when the TV proved who it is at a new address. */
-        private boolean findAgain(TvError why) throws TvError {
+        private boolean findAgain(TvError why, TimeLeft left) throws TvError {
+            if (left.ended()) {
+                return false;
+            }
             Long last = soughtAt;
             boolean rests = last != null && clock.getAsLong() - last < limits.findAgainGapMs;
             PairedTv tv = tvs.get(id);
@@ -1178,7 +1215,7 @@ public final class TvSessions implements AutoCloseable {
                 return false;
             }
             Finding finding = new Finding(family, tv);
-            long until = clock.getAsLong() + limits.searchMs;
+            long until = clock.getAsLong() + left.atMost(limits.searchMs);
             pool.execute(finding);
             InetAddress address = await(finding, until);
             soughtAt = clock.getAsLong();
@@ -1212,7 +1249,7 @@ public final class TvSessions implements AutoCloseable {
             return null;
         }
 
-        private TvLink open() throws TvError {
+        private TvLink open(TimeLeft left) throws TvError {
             usedAt = clock.getAsLong();
             int started;
             synchronized (this) {
@@ -1221,6 +1258,9 @@ public final class TvSessions implements AutoCloseable {
                     return watcher.link;
                 }
                 started = round;
+            }
+            if (left.ended()) {
+                throw new TvError(TvError.UNREACHABLE);
             }
             PairedTv tv = tvs.get(id);
             if (tv == null) {
@@ -1233,7 +1273,7 @@ public final class TvSessions implements AutoCloseable {
             connecting = true;
             TvLink link;
             try {
-                link = family.open(tv, next);
+                link = family.open(tv, next, left);
             } catch (TvError e) {
                 synchronized (this) {
                     needsPairing = TvError.NOT_PAIRED.equals(e.code);

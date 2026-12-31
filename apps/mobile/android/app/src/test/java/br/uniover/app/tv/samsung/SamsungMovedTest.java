@@ -14,6 +14,7 @@ import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamilies;
 import br.uniover.app.tv.core.TvFamily;
@@ -141,8 +142,8 @@ public class SamsungMovedTest {
             }
 
             @Override
-            public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
-                return family.open(tv, listener);
+            public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
+                return family.open(tv, listener, left);
             }
         };
     }

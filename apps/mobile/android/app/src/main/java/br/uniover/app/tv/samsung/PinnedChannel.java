@@ -1,6 +1,7 @@
 package br.uniover.app.tv.samsung;
 
 import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.IOException;
@@ -25,11 +26,12 @@ record PinnedChannel(Socket plain, WebSocket socket, String certificate) {
         String pin,
         String token,
         TvLimits limits,
-        SamsungOptions options
+        SamsungOptions options,
+        TimeLeft left
     ) throws TvError {
-        Socket plain = dialer.open(address, options.remotePort, limits.connectMs);
-        PinnedConnection secure = PinnedConnection.over(plain, pin, limits.exchangeMs);
-        try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
+        Socket plain = dialer.open(address, options.remotePort, left.toConnect(limits.connectMs));
+        PinnedConnection secure = PinnedConnection.over(plain, pin, left.atMost(limits.exchangeMs));
+        try (Deadline whole = new Deadline(plain, left.atMost(limits.exchangeMs))) {
             String name = Base64.getEncoder().encodeToString(CLIENT_NAME.getBytes(StandardCharsets.UTF_8));
             String path =
                 PATH + channel + "?name=" + name + (token == null ? "" : "&token=" + URLEncoder.encode(token, "UTF-8"));

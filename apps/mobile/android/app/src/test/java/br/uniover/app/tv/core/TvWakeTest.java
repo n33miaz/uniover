@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -65,6 +66,8 @@ public class TvWakeTest {
         volatile boolean turnsOn = true;
         volatile String power = "off";
         volatile Step whileOpening = () -> {};
+        /** How long an opening takes from {@link #startsAt} on, by the clock of the test. */
+        volatile long opensInMs;
         volatile Thread openedBy;
         volatile Thread closedBy;
 
@@ -79,7 +82,7 @@ public class TvWakeTest {
         }
 
         @Override
-        public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
             openedBy = Thread.currentThread();
             if (tv.id().equals(TV)) {
                 opened.incrementAndGet();
@@ -90,6 +93,11 @@ public class TvWakeTest {
                 }
                 if (now.get() < startsAt) {
                     throw new TvError(error);
+                }
+                long taken = left.atMost(opensInMs);
+                now.addAndGet(taken);
+                if (taken < opensInMs) {
+                    throw new TvError(TvError.UNREACHABLE);
                 }
             }
             listener.onState(new TvState(power, null, null));
@@ -112,9 +120,9 @@ public class TvWakeTest {
                 }
 
                 @Override
-                public void powerOn() throws TvError {
+                public void powerOn(TimeLeft left) throws TvError {
                     if (!turnsOn) {
-                        TvLink.super.powerOn();
+                        TvLink.super.powerOn(left);
                     }
                     pressed.add("POWER");
                 }
@@ -361,6 +369,54 @@ public class TvWakeTest {
             assertEquals(TvError.NO_ADDRESS, code(sessions.wake(TV, true)));
         }
         assertTrue(packets.toString(), packets.isEmpty());
+    }
+
+    /** The window of a Samsung, whose opening may take long after it answers. */
+    private long startsLate(long afterMs, long opensInMs) {
+        limits.wakeWaitMs = 65_000;
+        family.opensInMs = opensInMs;
+        long start = now.get();
+        family.startsAt = start + afterMs;
+        return start;
+    }
+
+    @Test
+    public void aTvThatOpensNearTheEndOfItsWindowEndsInsideTheTotal() throws Exception {
+        long start = startsLate(63_000, 40_000);
+        assertEquals(TvError.UNREACHABLE, code(sessions.wake(TV, true)));
+        long took = now.get() - start;
+        // The time moves at each look, so it ends a little after.
+        assertTrue(String.valueOf(took), took >= limits.turnOnMs && took < limits.turnOnMs + 5_000);
+        assertTrue("no late key", family.pressed.isEmpty());
+    }
+
+    @Test
+    public void aTvThatAnswersLateInItsWindowStillTurnsOn() throws Exception {
+        for (long afterMs : new long[] { 45_000, 63_000 }) {
+            long start = startsLate(afterMs, 15_000);
+            family.pressed.clear();
+            assertEquals("still_off", sessions.wake(TV, true).get(10, TimeUnit.SECONDS).turnOn);
+            assertEquals(List.of("POWER"), family.pressed);
+            assertTrue(now.get() - start < limits.turnOnMs);
+            sessions.networkChanged();
+            until(() -> family.closedBy != null);
+            family.closedBy = null;
+        }
+    }
+
+    @Test
+    public void aRequestThatWaitedForAllItsTimeSendsNothing() throws Exception {
+        CountDownLatch answers = new CountDownLatch(1);
+        family.whileOpening = () -> assertTrue(answers.await(10, TimeUnit.SECONDS));
+        CompletableFuture<TvStatus> page = sessions.wake(TV, false);
+        until(() -> family.opened.get() == 1);
+        CompletableFuture<TvStatus> wake = sessions.wake(TV, true);
+        now.addAndGet(limits.turnOnMs);
+        answers.countDown();
+        assertEquals("ok", code(page));
+        assertEquals(TvError.EXPIRED, code(wake));
+        assertTrue(packets.isEmpty());
+        assertTrue(family.pressed.isEmpty());
     }
 
     /** A silent TV holds each try to connect for seconds. */
