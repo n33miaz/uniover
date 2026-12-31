@@ -632,7 +632,8 @@ class BrokerSession:
             self._nonce = nonce
             return {"ok": True, "nonce": nonce.hex()}, b"", True
         nonce = PROOF.unpack(request.proof)[1]
-        if nonce != self._nonce or not gate.authorize(request.proof, self.connection):
+        known = self._nonce is not None and hmac.compare_digest(nonce, self._nonce)
+        if not known or not gate.authorize(request.proof, self.connection):
             return self._refuse(ERROR_UNLOCK_REQUIRED)
         return {"ok": True}, b"", True
 
