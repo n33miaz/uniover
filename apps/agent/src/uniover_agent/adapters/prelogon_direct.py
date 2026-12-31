@@ -61,6 +61,10 @@ MAX_MESSAGE_CHARS: Final = 4096
 MAX_INVALID: Final = 30
 MAX_WAITING: Final = 32
 COMMANDS_PER_SECOND: Final = 40.0
+# Tudo o que chega, contado antes de ser lido: comandos, pedidos de quadro e o que não é nada disso.
+MESSAGES_PER_SECOND: Final = 120.0
+# O que pode esperar num canal antes de a conexão acabar; o da tela espera esvaziar bem antes.
+MAX_PENDING_BYTES: Final = 128 * 1024
 CHUNK_BYTES: Final = 16 * 1024
 # O que pode esperar no canal da tela, contando a mensagem que vai entrar.
 MAX_BUFFERED: Final = 4 * CHUNK_BYTES
@@ -110,8 +114,15 @@ def render(
 class PrelogonPeer:
     """Implementa `PhonePeer`. Tudo passa por `phone`, que sabe se já se pode agir."""
 
-    def __init__(
-        self, phone: PhoneSession, gate: EnvelopeGate, agent_id: str, extra_ranges: ExtraRanges = ()
+    def __init__(  # noqa: PLR0913 - a conexão, o contrato e os limites, estes com padrão
+        self,
+        phone: PhoneSession,
+        gate: EnvelopeGate,
+        agent_id: str,
+        extra_ranges: ExtraRanges = (),
+        *,
+        messages_per_second: float = MESSAGES_PER_SECOND,
+        max_pending_bytes: int = MAX_PENDING_BYTES,
     ) -> None:
         self._phone = phone
         self._gate = gate
@@ -121,6 +132,8 @@ class PrelogonPeer:
         self._channels: dict[str, Any] = {}
         self._known: set[str] = set()  # os canais que já apresentaram o token
         self._invalid = 0
+        self._intake = RateLimiter(messages_per_second, messages_per_second, time.monotonic)
+        self._max_pending = max_pending_bytes
         self._rate = RateLimiter(COMMANDS_PER_SECOND, COMMANDS_PER_SECOND, time.monotonic)
         self._commands: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(MAX_WAITING)
         self._frames: asyncio.Queue[FrameRequest] = asyncio.Queue(1)
@@ -173,6 +186,9 @@ class PrelogonPeer:
 
     def _on_message(self, label: str, message: object) -> None:
         if self._phone.ended.is_set():
+            return
+        if not self._intake.take():
+            self._reject()
             return
         data: object = None
         if isinstance(message, str) and len(message) <= MAX_MESSAGE_CHARS:
@@ -227,11 +243,11 @@ class PrelogonPeer:
             self._reject()
         elif not self._phone.may_act():
             self._answer(command_id, "unlock_required")
+        elif self._commands.full() or not self._rate.take():
+            self._answer(command_id, "rate")
         elif not self._valid(message_type, body):
             self._answer(command_id, "invalid_message")
             self._reject()
-        elif self._commands.full() or not self._rate.take():
-            self._answer(command_id, "rate")
         else:
             self._commands.put_nowait((command_id, message_type, dict(body or {})))
 
@@ -250,11 +266,17 @@ class PrelogonPeer:
         }
         return not isinstance(self._gate.check_inbound(json.dumps(envelope)), Rejected)
 
-    def _send(self, label: str, data: dict[str, Any] | str | bytes) -> None:
+    def _send(self, label: str, data: dict[str, Any] | str | bytes) -> bool:
+        """Se saiu. Um celular que não lê o que recebe perde a conexão em vez de encher a fila."""
         channel = self._channels.get(label)
         if channel is None or channel.readyState != "open":
-            return
-        channel.send(json.dumps(data) if isinstance(data, dict) else data)
+            return False
+        message = json.dumps(data) if isinstance(data, dict) else data
+        if channel.bufferedAmount + len(message) > self._max_pending:
+            self._phone.end(END_PEER)
+            return False
+        channel.send(message)
+        return True
 
     def _answer(self, command_id: str, code: str | None = None) -> None:
         reply: dict[str, Any] = {"k": "ack", "i": command_id, "ok": code is None}
