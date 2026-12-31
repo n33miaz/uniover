@@ -34,6 +34,17 @@ from uniover_agent.core.redaction import PATH_MARK, scrub_personal
         (r"rede \\servidor\pasta\Jane Doe", f"rede {PATH_MARK}"),
         (r"rede \\servidor", f"rede {PATH_MARK}"),
         (r"pasta C:\Users\Jane Doe\AppData\Local\UniOver\app", f"pasta {PATH_MARK}"),
+        # Entre aspas o caminho termina na aspa: ela, a pontuação e o resto da frase ficam.
+        (r'erro em "C:\Users\Jane Doe", tente de novo', f'erro em "{PATH_MARK}", tente de novo'),
+        (r'(veja "C:\Users\Jane Doe\a.txt"). Fim!', f'(veja "{PATH_MARK}"). Fim!'),
+        ('antes; "/home/Jane Doe"; depois', f'antes; "{PATH_MARK}"; depois'),
+        ("abriu '/Users/Jane Doe'? Sim.", f"abriu '{PATH_MARK}'? Sim."),
+        (r'[rede="\\servidor\pasta\Jane Doe"] ok', f'[rede="{PATH_MARK}"] ok'),
+        (
+            r'de "C:\Users\Jane Doe","D:\Users\John Doe" fim',
+            f'de "{PATH_MARK}","{PATH_MARK}" fim',
+        ),
+        ('linha 1\n"/home/Jane Doe"\nlinha 3', f'linha 1\n"{PATH_MARK}"\nlinha 3'),
     ],
 )
 def test_a_path_with_spaces_is_removed_whole(text: str, expected: str) -> None:
