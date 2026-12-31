@@ -1760,6 +1760,23 @@ Select-String -Path "$env:ProgramData\UniOver\desktop\logs\desktop.log*" -Encodi
 8. **Registre:** a versão do Windows, se há Área de Trabalho Remota ligada e as linhas dos passos 2, 4, 5 e 6. Se a tela
    de entrada aparecer como `há alguém logado` ou `não deu para ler todas as sessões`, anote também a saída de `qwinsta`.
 
+### Instalar o acesso antes do logon
+
+`tools/install-prelogon.ps1` instala a peça de rede desse acesso: o serviço `UniOverPrelogon` (`LocalService`), que roda o
+código já instalado do `UniOverDesktop`, a credencial em `%ProgramData%\UniOver\prelogon\prelogon.json` e uma regra do
+Firewall só para ele (UDP de entrada, perfil privado, rede local e as faixas de `-ExtraRanges`). Roda com elevação e
+escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credencial.
+
+- **`-Action install`:** termina sempre desligado, também numa reinstalação. Sem credencial, nenhum `prelogon.json` fica.
+- **`-Action enable`:** liga o serviço e a regra. Recusa, sem mudar nada, sem uma credencial (nova ou guardada) ou sem a
+  trava da tela ligada (`unlock.json` válido e protegido).
+- **`-Action disable`:** para e desativa o serviço, desativa a regra e guarda a credencial.
+- **`-Action uninstall`:** tira o serviço, a regra, a credencial, os arquivos e o log. A pasta do programa só sai se o
+  `UniOverDesktop` já não existe.
+- **Falha no meio:** `install` e `enable` voltam ao estado anterior; se nem isso der certo, o modo fica desligado.
+- **Ainda não conectado:** nenhum instalador ou comando chama este script, e a credencial só entra pelo pipe de
+  `-Handoff`, que ainda não tem quem a envie. O `"prelogon": true` do `unlock.json` também não é escrito por ele.
+
 ## Atualização
 
 O canal de produção segue o ramo em `tools/update-channel.json` na `main`; `main` e `develop` no arquivo local são valores legados desse canal. Antes de trocar a pasta, a candidata passa por:
