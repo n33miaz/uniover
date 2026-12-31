@@ -522,8 +522,9 @@ class PrelogonService:
         )
         link: HelperLink | None = None
         peer: PhonePeer | None = None
+        opening = asyncio.create_task(asyncio.to_thread(self.helper.open))
         try:
-            link = await asyncio.to_thread(self.helper.open)
+            link = await asyncio.shield(opening)
             code = await asyncio.to_thread(link.challenge)
             if code is None:
                 raise HelperGone
@@ -535,6 +536,9 @@ class PrelogonService:
             challenge = api.envelopes.prelogon_challenge(offer_id, phone.id, link, code)
         except BaseException as exc:
             phone.end(END_HELPER)
+            if link is None:  # a parada não interrompe a thread que abre: o que ela abrir é fechado
+                await asyncio.wait({opening})
+                link = opening.result() if opening.exception() is None else None
             await self._dispose(phone, peer, link)
             if not isinstance(exc, Exception):
                 raise

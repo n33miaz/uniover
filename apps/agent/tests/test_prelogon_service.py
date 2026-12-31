@@ -509,6 +509,35 @@ async def test_the_network_side_confirms_with_the_helper_before_each_output() ->
     assert session.end_reason == "helper"
 
 
+async def test_a_pipe_that_opens_after_the_stop_is_closed(lab: Lab) -> None:
+    await lab.api.expect("state", state="ready")
+    started, go, late = threading.Event(), threading.Event(), threading.Event()
+    closed: list[bool] = []
+
+    def slow() -> tuple[int, channel.Channel, bytes]:
+        started.set()
+        assert go.wait(5)
+        session, pipe, secret = lab.windows.open()
+        close = pipe.close
+
+        def closing() -> None:
+            closed.append(True)
+            close()
+            late.set()
+
+        pipe.close = closing  # type: ignore[method-assign]
+        return session, pipe, secret
+
+    lab.service.helper._opener = slow  # type: ignore[attr-defined]
+    lab.offer()
+    assert await asyncio.to_thread(started.wait, 5)
+    lab.stop.set()
+    await asyncio.sleep(0.05)  # the offer is cancelled while the pipe is opening
+    go.set()
+    assert await asyncio.to_thread(late.wait, 2)
+    assert closed == [True]
+
+
 async def test_a_flood_from_the_api_is_dropped_before_it_is_validated(
     lab: Lab, caplog: pytest.LogCaptureFixture
 ) -> None:
