@@ -16,6 +16,7 @@ import {
   PC_RTC_FACTORY,
   directOpenCauseOf,
 } from './direct-channel';
+import { GATHER_SETTLE_MS } from './direct-signaling';
 
 class FakeChannel extends EventTarget {
   readyState: 'connecting' | 'open' | 'closed' = 'connecting';
@@ -174,6 +175,33 @@ describe('direct channel open failure cause', () => {
       iceServers: servers,
     });
     expect(JSON.stringify(signaling.offer.mock.calls)).not.toContain(servers[1]!.credential!);
+  });
+
+  it('holds the offer until the gathering completes with ICE servers', async () => {
+    const connection = Object.assign(new FakeConnection(), {
+      iceGatheringState: 'gathering',
+      setLocalDescription() {
+        connection.localDescription = {
+          type: 'offer',
+          sdp: 'v=0\r\na=candidate:1 1 udp 1 host.local 9 typ host',
+        };
+        return Promise.resolve();
+      },
+    });
+    const { channel, signaling } = setup({
+      factory: () => connection,
+      iceServers: () => [{ urls: 'stun:ice.example' }],
+    });
+    vi.useFakeTimers();
+    channel.start('pc');
+
+    await vi.advanceTimersByTimeAsync(GATHER_SETTLE_MS * 3);
+    expect(signaling.offer).not.toHaveBeenCalled();
+
+    connection.iceGatheringState = 'complete';
+    connection.dispatchEvent(new Event('icegatheringstatechange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signaling.offer).toHaveBeenCalledOnce();
   });
 
   it.each([

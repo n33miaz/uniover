@@ -100,7 +100,10 @@ export class DirectSignaling {
 }
 
 /** Espera a coleta de candidatos terminar (ou parar de achar outros, ou o prazo curto): a oferta sai inteira, sem depender de trickle. */
-export function gatherDirectIce(connection: RTCPeerConnection): Promise<void> {
+export function gatherDirectIce(
+  connection: RTCPeerConnection,
+  { waitComplete = false }: { readonly waitComplete?: boolean } = {},
+): Promise<void> {
   if (connection.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise<void>((resolve) => {
     const timer = setTimeout(done, GATHER_TIMEOUT_MS);
@@ -123,6 +126,8 @@ export function gatherDirectIce(connection: RTCPeerConnection): Promise<void> {
       if (event.candidate) settle();
     }
     connection.addEventListener('icegatheringstatechange', check);
+    // Candidates from external ICE servers arrive well after the host ones: only the end of the gathering (or the deadline) counts.
+    if (waitComplete) return;
     connection.addEventListener('icecandidate', found);
     if (connection.localDescription?.sdp.includes('a=candidate')) settle();
   });
