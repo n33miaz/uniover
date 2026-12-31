@@ -17,7 +17,7 @@ from uniover_agent.ports import TransportError
 
 from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
 from .test_connection import Harness
-from .test_supervisor_guardrails import CURRENT, Pc, heartbeat, wait_for
+from .test_supervisor_guardrails import CURRENT, SYSTEM32, Pc, heartbeat, wait_for
 
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="needs Windows")
 TOOLS = Path(__file__).parents[1] / "tools"
@@ -236,6 +236,56 @@ def test_an_agent_that_keeps_exiting_does_not_hold_the_session_or_the_boost(
         assert launcher.read_text(encoding="ascii") == "old"
         assert pc.supervisor_log().count("partida: ") == 1
         assert "mode=agent_first" in pc.supervisor_log()
+
+
+@windows_only
+@pytest.mark.parametrize("sync", [["exit /b 1"], STAY], ids=["fails", "hangs"])
+def test_a_first_sync_that_never_passes_does_not_hold_the_boost(
+    tmp_path: Path, sync: list[str]
+) -> None:
+    pc = Pc(tmp_path)
+    pc.uv(STAY, sync_lines=sync)
+    limits = {"UNIOVER_SUPERVISOR_START_LIMIT_SECONDS": "8"}
+    with pc.running(UNIOVER_START_TRIGGER="task", **limits) as supervisor:
+        assert wait_for(lambda: _priority_class(supervisor.pid) == 0x80, 30)
+        assert wait_for(lambda: "partida: " in pc.supervisor_log(), 60), pc.supervisor_log()
+        assert _priority_class(supervisor.pid) == 0x20
+        time.sleep(3)
+        assert pc.supervisor_log().count("partida: ") == 1
+        assert "mode=sync_first" in pc.supervisor_log()
+        assert " agent_s=- connected_s=- " in pc.supervisor_log()
+        assert (pc.starts(), pc.tray_starts()) == (0, 0)
+
+
+@windows_only
+def test_a_missing_uv_does_not_hold_the_session_or_the_boost(tmp_path: Path) -> None:
+    pc = Pc(tmp_path)
+    _ready(pc)
+    fresh = pc.base / "app" / "tools" / "launcher.ps1"
+    fresh.parent.mkdir()
+    fresh.write_text("new", encoding="ascii")
+    launcher = pc.base / "launcher.ps1"
+    launcher.write_text("old", encoding="ascii")
+    # Without this folder PowerShell keeps its module cache in the current one.
+    profile = tmp_path / "profile"
+    (profile / "AppData" / "Local").mkdir(parents=True)
+    settings = {
+        "UNIOVER_SUPERVISOR_SESSION_WAIT_SECONDS": "4",
+        "UNIOVER_SUPERVISOR_START_LIMIT_SECONDS": "12",
+        # Neither the PATH nor the profile leads to the uv of this machine.
+        "PATH": str(SYSTEM32),
+        "USERPROFILE": str(profile),
+    }
+    with pc.running(UNIOVER_START_TRIGGER="task", **settings) as supervisor:
+        assert wait_for(lambda: _priority_class(supervisor.pid) == 0x80, 30)
+        assert wait_for(lambda: "sem uv" in pc.supervisor_log(), 30), pc.supervisor_log()
+        assert wait_for(lambda: launcher.read_text(encoding="ascii") == "new", 30)
+        assert wait_for(lambda: "partida: " in pc.supervisor_log(), 30), pc.supervisor_log()
+        assert _priority_class(supervisor.pid) == 0x20
+        time.sleep(3)
+        assert pc.supervisor_log().count("partida: ") == 1
+        assert "mode=agent_first" in pc.supervisor_log()
+        assert (pc.starts(), pc.tray_starts()) == (0, 0)
 
 
 @windows_only
