@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
 
 namespace UniOver.Modules.Tv.Features.Selection;
@@ -50,7 +51,7 @@ internal static class TvOwnerAccess
         var http = context.HttpContext;
         if (http.RequestServices.GetRequiredService<ICurrentUser>().UserId is not { } userId)
         {
-            return Commands.TvProblems.Unauthenticated();
+            return TvProblems.Unauthenticated();
         }
 
         Guid tvId;
@@ -75,6 +76,6 @@ internal static class TvOwnerAccess
 
         return await http.RequestServices.GetRequiredService<ITvOwnership>().OwnsAsync(userId, tvId, http.RequestAborted)
             ? await next(context)
-            : Results.NotFound();
+            : TvProblems.NotFound(await http.RequestServices.GetRequiredService<TvSelectionService>().JoinedIntoAsync(userId, tvId, http.RequestAborted));
     }
 }

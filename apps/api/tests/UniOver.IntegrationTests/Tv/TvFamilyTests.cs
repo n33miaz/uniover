@@ -18,8 +18,11 @@ using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 using UniOver.Modules.Tv;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.PowerSchedule;
 using UniOver.Modules.Tv.Features.Selection;
+using UniOver.Modules.Tv.Features.Tvs;
+using ClientInfo = UniOver.Modules.Tv.Domain.ClientInfo;
 using Schedule = UniOver.Modules.Tv.Domain.PowerSchedule;
 
 namespace UniOver.IntegrationTests.Tv;
@@ -285,6 +288,42 @@ public sealed class TvFamilyTests(PostgresFixture postgres)
         (await house.KeyAsync(bia, house.TvId)).Should().Be(404);
         (await house.KeyAsync(bia, Guid.NewGuid())).Should().Be(404);
         (await house.DirectAsync(bia, house.TvId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AGuestOfTheTvOfAPhone_KeepsItWithTheSameScopesAndEnd_AndTheHolderCanStillTakeItBack()
+    {
+        await using var house = await StartAsync();
+        var (guest, other) = (await house.NewcomerAsync(), await house.NewcomerAsync());
+        using var registered = await house.App.PostAsync(
+            TvUrl + "/tvs?followsJoined=true", new { name = "Sala do Celular", family = "android", deviceHash = new string('a', 64) });
+        var fromPhone = (await TvApp.JsonAsync(registered)).GetProperty("id").GetGuid();
+        var another = await house.AnotherTvAsync();
+        var until = house.App.Time.GetUtcNow().AddHours(3);
+        await house.GiveAsync(guest, [ShareScopes.Control], tvId: fromPhone, until: until);
+        await house.GiveAsync(other, Everything, tvId: another.Id);
+
+        await using (var scope = house.App.Services.CreateAsyncScope())
+        {
+            var (_, error) = await scope.ServiceProvider.GetRequiredService<TvsWithoutPcHandler>().MergeAsync(
+                fromPhone, house.TvId, new TvCommandOrigin(house.HolderId, new ClientInfo(null, null)), Ct);
+            error.Should().BeNull();
+        }
+
+        var tv = (await house.ListAsync(guest)).Should().ContainSingle().Subject;
+        tv.GetProperty("id").GetGuid().Should().Be(house.TvId);
+        tv.GetProperty("until").GetDateTimeOffset().Should().Be(until);
+        (await house.KeyAsync(guest, house.TvId)).Should().Be(503);
+        (await house.PowerOffAsync(guest, house.TvId)).Should().Be(403, "the scope was not given");
+        (await house.IdsAsync(other)).Should().Equal(another.Id);
+
+        // The share is stored with the old id: the holder still sees it by the name it had, and can save or remove it.
+        using var things = await house.App.GetAsync(FamilyUrl + "/things");
+        (await TvApp.JsonAsync(things)).EnumerateArray().Single(m => Text(m, "module") == AccessPermissions.TvModule)
+            .GetProperty("things").EnumerateArray().Select(t => (t.GetProperty("id").GetGuid(), Text(t, "name")))
+            .Should().Contain((fromPhone, "Sala do Celular"));
+        house.App.Time.Advance(TimeSpan.FromHours(3));
+        (await house.IdsOfAsync(guest)).Should().BeEmpty();
     }
 
     [Fact]

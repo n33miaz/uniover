@@ -24,6 +24,7 @@ internal static class TvProblems
     public const string CommandFailedType = "command-failed";
     public const string AgentNotConfiguredType = "agent-not-configured";
     public const string AppOnlyType = "tv-app-only";
+    public const string JoinedType = "tv-joined";
     public const string ShortcutDisabledType = "shortcut-disabled";
     public const string InternalType = "internal-error";
     public const string AccessNotReadyType = "tv-access-not-ready";
@@ -87,6 +88,13 @@ internal static class TvProblems
 
     /// <summary>The answer to every request that needs a PC, on a TV without one.</summary>
     public static IResult AppOnly() => Fail(TvSendOutcome.Failed(TvSendStatus.AppOnly));
+
+    /// <summary>The 404 of a TV the account does not see. Only with <paramref name="joinedInto"/>, one it sees, it says where the record went.</summary>
+    public static IResult NotFound(Guid? joinedInto) => joinedInto is null
+        ? Results.NotFound()
+        : Results.Problem(
+            statusCode: StatusCodes.Status404NotFound, title: "Esta TV agora é uma só com a do computador.",
+            type: ProblemDetailsExtensions.TypeBase + JoinedType, extensions: new Dictionary<string, object?> { ["tvId"] = joinedInto });
 
     public static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");

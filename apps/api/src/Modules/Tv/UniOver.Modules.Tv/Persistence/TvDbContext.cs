@@ -34,6 +34,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvAccountDefault> TvAccountDefaults => Set<TvAccountDefault>();
 
+    public DbSet<TvJoin> TvJoins => Set<TvJoin>();
+
     public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
 
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
@@ -138,6 +140,7 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.FocusClosesBackground).HasDefaultValue(false);
             e.Property(x => x.AutoMaintenanceEnabled).HasDefaultValue(true);
             e.Property(x => x.PermissionNeeded).HasDefaultValue(false);
+            e.Property(x => x.PhonesFollow).HasDefaultValue(false);
             e.Property(x => x.RestrictedBackgroundPackages).HasMaxLength(4000).HasDefaultValue("[]").IsRequired();
             e.Property(x => x.FocusPackages).HasMaxLength(4000);
 
@@ -197,6 +200,16 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.UserId).ValueGeneratedNever();
             // The choice goes away with the TV, whoever deletes it.
             e.HasOne<ConfiguredTv>().WithMany().HasForeignKey(x => x.TvId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TvJoin>(e =>
+        {
+            e.ToTable("tv_joins");
+            e.HasKey(x => x.FromId);
+            e.Property(x => x.FromId).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(ConfiguredTv.NameMax).IsRequired();
+            // Also when the previous version deletes the TV.
+            e.HasOne<ConfiguredTv>().WithMany().HasForeignKey(x => x.IntoId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TvImplicitAccessEnd>(e =>

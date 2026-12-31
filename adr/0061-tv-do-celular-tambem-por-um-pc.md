@@ -45,17 +45,44 @@ ou num compartilhado e livre ([ADR 0043](0043-de-quem-e-a-tv.md)).
 - **1. Conectar pela página da TV (esta fatia, conferida com Samsung).** A página da TV sem PC oferece "Conectar por um
   PC", que abre o passo a passo que já existe. A TV conectada entra na lista como a TV do PC, e o registro do celular
   continua como está. São dois registros da mesma TV.
-- **2. Um registro só.** Juntar os dois com `sameAs` hoje apaga o registro sem PC, e o celular ligado a ele esquece a TV
-  no próximo contato com o servidor. Antes de a tela oferecer a junção, a API precisa dizer para qual TV o registro foi,
-  e o app precisa seguir essa resposta sem perder o pareamento.
+- **2. Um registro só.** Juntar os dois com `sameAs` apaga o registro sem PC, e o celular ligado a ele esquece a TV no
+  próximo contato com o servidor. Por isso a etapa tem duas partes:
+  - **2a. Servidor e app.** A API diz para qual TV o registro foi, e o app segue essa resposta sem perder o pareamento. A
+    parte da API está feita; as regras estão em "Um registro só" abaixo. Falta o app: a ligação entre o pareamento e a TV da
+    conta mora no site que o app abre (`phone-tvs.ts`), não no código Android, que só conhece o próprio id.
+  - **2b. A tela oferece a junção,** depois de o app da 2a estar no ar.
 - **3. Ir direto ao PC.** Com um registro só, a página abre o controle pelo PC que já está pareado, sem passar pelo aviso,
   e pergunta sozinha a todos os PCs ligados da conta.
 - **4. Android TV, ADB e Roku** conferidos em aparelho de verdade.
 
+## Um registro só
+
+A é o registro sem PC, e B, o do PC, que fica.
+
+- **Para onde foi.** `tv.tv_joins` guarda A, B e o nome que A tinha, na mesma transação da junção, e some com B. `GET /tvs`
+  traz em `joined` os registros que viraram uma TV da lista. Uma rota pedida com o id de A continua em 404, agora com o tipo
+  `tv-joined` e o id de B. Quem não vê B recebe o mesmo 404 de um id que nunca existiu.
+- **Quem usa.** Ninguém perde nem ganha acesso à TV:
+
+  | Quem | Antes | Depois |
+  | --- | --- | --- |
+  | Dono | dono de A e de B | dono de B |
+  | Pessoa com o compartilhamento de A | usa A | usa B, sem administrar |
+  | Convidado da família só com A | usa A, com permissões e fim | usa B, com as mesmas permissões e o mesmo fim |
+  | Quem usa A e foi retirado de B | usa só A | a junção é recusada (`person-removed`) e nada muda |
+  | Quem não vê nenhuma das duas | nada | nada, nem sabe que houve junção |
+  | Celular que controla a TV | ligado a A | recebe B no lugar de A; o comando segue direto à TV |
+
+  O compartilhamento da família continua guardado com o id de A. Por isso A segue na lista do que o dono pode dar, com o nome
+  que tinha, e ele consegue retirá-lo.
+- **App que não segue.** O servidor não sabe quais celulares se ligaram a uma TV. O app que segue diz `followsJoined=true` ao
+  registrar e ao listar. Se algum app que não disse isso registrou A ou a recebeu numa lista, a junção é recusada
+  (`phone-outdated`). Vale para toda TV que já existe e não volta atrás sozinho: um celular em dia não responde por outro.
+
 ## Consequências
 
 - Na web, quem tem um PC ligado na rede da TV passa a controlá-la depois de um aceite. O app não muda.
-- Até a etapa 2, a TV aparece duas vezes na lista da conta que usa os dois caminhos.
+- Até a etapa 2b, a TV aparece duas vezes na lista da conta que usa os dois caminhos.
 - A TV pode mostrar dois controles autorizados, o celular e o PC. Tirar um não tira o outro.
 
 ## Alternativas consideradas

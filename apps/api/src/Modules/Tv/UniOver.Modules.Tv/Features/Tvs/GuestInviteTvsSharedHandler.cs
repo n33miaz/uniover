@@ -36,10 +36,15 @@ internal sealed partial class GuestInviteTvsSharedHandler(
             return;
         }
 
-        var owned = await ownership.OwnedAmongAsync(integrationEvent.InvitedBy, integrationEvent.TvIds, cancellationToken);
-        if (owned.Count < integrationEvent.TvIds.Count)
+        // A TV named in the invite may have been joined to another record since.
+        var named = integrationEvent.TvIds;
+        var joined = await db.TvJoins.AsNoTracking().Where(j => named.Contains(j.FromId))
+            .ToDictionaryAsync(j => j.FromId, j => j.IntoId, cancellationToken);
+        Guid[] invited = [.. named.Select(id => joined.GetValueOrDefault(id, id)).Distinct()];
+        var owned = await ownership.OwnedAmongAsync(integrationEvent.InvitedBy, invited, cancellationToken);
+        if (owned.Count < invited.Length)
         {
-            LogSkipped(logger, integrationEvent.TvIds.Count - owned.Count);
+            LogSkipped(logger, invited.Length - owned.Count);
         }
 
         var settled = await db.TvMembers.AsNoTracking().Where(m => m.UserId == userId).Select(m => m.TvId)

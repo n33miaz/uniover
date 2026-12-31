@@ -32,10 +32,15 @@ internal static class ManageTvsEndpoint
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
-    private static async Task<IResult> ListAsync(ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
+    /// <param name="followsJoined">The app moves its link by <c>joined</c>. Without it, a TV without a PC in this list is not joined later.</param>
+    private static async Task<IResult> ListAsync(
+        bool? followsJoined, ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc,
+        CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
-        return TypedResults.Ok(await handler.DescribeAsync(await selection.ListAsync(userId, ct), ct));
+        var listed = await selection.ListAsync(userId, ct);
+        if (followsJoined != true) await withoutPc.SeenByAppThatForgetsAsync(listed, ct);
+        return TypedResults.Ok(await handler.DescribeAsync(listed, ct) with { Joined = await withoutPc.JoinedIntoAsync(listed, ct) });
     }
 
     /// <summary>
@@ -51,12 +56,13 @@ internal static class ManageTvsEndpoint
             IsAccountDefault = (await selection.ResolveAsync(userId, requestedId: null, ct))?.Id == tv.Id,
         };
 
+    /// <param name="followsJoined">The same as in the list, said by the app that registers a TV without a PC.</param>
     private static async Task<IResult> CreateAsync(
-        CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc, TvLinkedAgents linked,
+        bool? followsJoined, CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc, TvLinkedAgents linked,
         TvSharedPcs sharedPcs, SharedPcHolds holds, TvSelectionService selection, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
-        if (request.AgentSlug is null) return await RegisterWithoutPcAsync(request, origin, withoutPc, selection, ct);
+        if (request.AgentSlug is null) return await RegisterWithoutPcAsync(request, followsJoined == true, origin, withoutPc, selection, ct);
         if (request.Family is not null || request.DeviceHash is not null || request.Separate is not null) return Result(null, "invalid");
         if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug, ct))
         {
@@ -101,12 +107,12 @@ internal static class ManageTvsEndpoint
 
     /// <summary>Asks for no confirmation: it only creates a record of the account, and reaches no PC and no TV.</summary>
     private static async Task<IResult> RegisterWithoutPcAsync(
-        CreateTvRequest request, TvCommandOrigin origin, TvsWithoutPcHandler handler, TvSelectionService selection, CancellationToken ct)
+        CreateTvRequest request, bool phonesFollow, TvCommandOrigin origin, TvsWithoutPcHandler handler, TvSelectionService selection, CancellationToken ct)
     {
         var errors = TvWithoutPcValidator.Validate(request, out var name);
         if (errors.Count > 0) return ProblemDetailsExtensions.ValidationProblem(errors);
         var (tv, known) = await handler.RegisterAsync(
-            name!, request.Family!, request.DeviceHash!, request.Separate == true, origin, ct);
+            name!, request.Family!, request.DeviceHash!, request.Separate == true, phonesFollow, origin, ct);
         if (known is { } tvId)
         {
             return Results.Problem(
@@ -179,6 +185,11 @@ internal static class ManageTvsEndpoint
         return members is null ? TypedResults.NotFound() : TypedResults.Ok(members);
     }
 
+    /// <summary>One type, which the screens already know; <c>reason</c> tells the refusals apart.</summary>
+    private static IResult MergeRefused(string reason, string title) => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict, title: title, type: ProblemDetailsExtensions.TypeBase + "tv-merge-refused",
+        extensions: new Dictionary<string, object?> { ["reason"] = reason });
+
     private static IResult Result(TvSummary? tv, string? error) => error switch
     {
         null => TypedResults.Ok(tv!),
@@ -187,9 +198,11 @@ internal static class ManageTvsEndpoint
         "too-many" => Results.Problem(
             statusCode: StatusCodes.Status409Conflict, title: "Sua conta já tem TVs demais sem computador. Remova alguma antes.",
             type: ProblemDetailsExtensions.TypeBase + "tv-too-many"),
-        "not-the-same" => Results.Problem(
-            statusCode: StatusCodes.Status409Conflict, title: "Só dá para juntar uma TV sem computador com a mesma TV em um computador.",
-            type: ProblemDetailsExtensions.TypeBase + "tv-merge-refused"),
+        "not-the-same" => MergeRefused(error, "Só dá para juntar uma TV sem computador com a mesma TV em um computador."),
+        TvsWithoutPcHandler.PhoneOutdated => MergeRefused(
+            error, "Um celular com uma versão anterior do app pode estar ligado a esta TV e a esqueceria. Nada foi alterado."),
+        TvsWithoutPcHandler.PersonRemoved => MergeRefused(
+            error, "Alguém que usa esta TV pelo celular foi retirado da TV do computador. Deixe as duas com as mesmas pessoas e tente de novo."),
         // Tipo próprio: a tela não pode confundir esta recusa com o 409 de "computador já em uso".
         "unsupported" => Results.Problem(
             statusCode: StatusCodes.Status409Conflict, title: "Esta TV não suporta esses ajustes.",

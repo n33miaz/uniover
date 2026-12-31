@@ -88,6 +88,12 @@ public sealed class ConfiguredTv
     /// </summary>
     public string? DeviceHash { get; private set; }
 
+    /// <summary>
+    /// Only for a TV without a PC: every app that registered it or saw it in a list says that it follows a joined record
+    /// (<see cref="TvJoin"/>). An app that does not would forget the TV after a join, and the server never learns which phones paired it.
+    /// </summary>
+    public bool PhonesFollow { get; private set; }
+
     public bool IsDefault { get; private set; }
 
     /// <summary>Permite encerrar apps de fundo nesta TV; desligado até o dono optar explicitamente.</summary>
@@ -159,7 +165,7 @@ public sealed class ConfiguredTv
     }
 
     /// <summary>A TV registered by the app, with no PC. It is never the installation-wide default, which follows a PC.</summary>
-    public static ConfiguredTv CreateWithoutPc(string name, string family, string deviceHash, Guid ownerId, DateTimeOffset now)
+    public static ConfiguredTv CreateWithoutPc(string name, string family, string deviceHash, Guid ownerId, DateTimeOffset now, bool phonesFollow = false)
     {
         var cleanName = NormalizeName(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(cleanName);
@@ -174,6 +180,7 @@ public sealed class ConfiguredTv
             OwnerId = ownerId,
             Family = family,
             DeviceHash = deviceHash,
+            PhonesFollow = phonesFollow,
             CreatedAt = now,
             UpdatedAt = now,
             UpdatedBy = ownerId,
