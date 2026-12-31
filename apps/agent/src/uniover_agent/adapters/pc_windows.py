@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from functools import partial
 from typing import Any, Final, NoReturn, Protocol
 
@@ -82,6 +83,8 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 Sender = Callable[[Sequence[RawInput]], None]
+# O que fica em volta da chamada que envia; levanta erro se ela não pode mais acontecer.
+Hold = Callable[[], AbstractContextManager[None]] | None
 
 # Sem nenhuma mensagem `pc.*` por este tempo, o que ainda está apertado é solto sozinho: o app
 # fechou, a rede caiu ou o telefone dormiu no meio de um arrasto, e o botão não pode ficar preso no
@@ -168,13 +171,13 @@ if sys.platform == "win32":
         )
         return cause, detail
 
-    def _send_input(inputs: Sequence[RawInput], before: Callable[[], None] | None = None) -> None:
+    def _send_input(inputs: Sequence[RawInput], hold: Hold = None) -> None:
         if not inputs:
             return
         array = (_Input * len(inputs))(*(to_native(raw) for raw in inputs))
-        if before is not None:
-            before()  # o lote já está pronto: a última conferência antes de ele sair
-        sent = _user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
+        # O lote já está pronto: dentro de `hold` só a última conferência e o envio.
+        with hold() if hold is not None else nullcontext():
+            sent = _user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
         if sent != len(inputs):
             # O Windows recusa na tela de bloqueio (desktop seguro) e quando outra janela com mais
             # privilégio (UAC) tem o foco. O erro é lido já, na mesma thread; o resto é medido só
@@ -235,7 +238,7 @@ else:
     def _foreground_image() -> str | None:
         return None
 
-    def _send_input(inputs: Sequence[RawInput], before: Callable[[], None] | None = None) -> None:
+    def _send_input(inputs: Sequence[RawInput], hold: Hold = None) -> None:
         raise PcUnsupported(_UNSUPPORTED)
 
     def _key_is_down(vk: int) -> bool:

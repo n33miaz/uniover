@@ -184,11 +184,14 @@ def to_raw(event: InputEvent) -> Any:
     return RawInput(event.kind, event.flags, event.dx, event.dy, event.data, event.vk, event.scan)
 
 
-def send_events(events: Sequence[InputEvent], before: Callable[[], None] | None = None) -> int:
+def send_events(
+    events: Sequence[InputEvent],
+    hold: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+) -> int:
     from uniover_agent.adapters.pc_windows import PartialSendError, _send_input  # noqa: PLC0415
 
     try:
-        _send_input([to_raw(event) for event in events], before)
+        _send_input([to_raw(event) for event in events], hold)
     except PartialSendError as exc:
         return exc.sent
     return len(events)

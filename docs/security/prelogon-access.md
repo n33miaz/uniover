@@ -122,6 +122,15 @@ in `test_prelogon_end_to_end.py`.
 | 12 | Removal | No service, rule, credential or file remains | Installer (8) | `test_install_prelogon_script.py` |
 | 13 | Restart and power cut on a real PC | Sign-in from the phone works, the mode ends, the agent takes over | All parts, checked together (10) | `test-prelogon.ps1`, run on a real PC |
 
+## How an ending takes effect
+
+An approval ends when it is revoked, when it expires, when its connection closes or when someone signs in to Windows.
+
+- **Typing:** the last check of the approval and the Windows call that types a batch run as one step, and ending the
+  approval waits for that step. Once a revocation has finished, no batch follows it.
+- **Sign-in to Windows:** the helper reads the Windows sessions right before each batch. The approval ends when the
+  helper sees the sign-in, not at the instant Windows records it; a batch checked between the two is still sent.
+
 ## What the design relies on
 
 These are conditions of the design, taken from the ADR:
