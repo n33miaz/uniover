@@ -1,7 +1,10 @@
+using System.Data.Common;
 using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Infrastructure;
 using static UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApp;
@@ -17,6 +20,7 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
 {
     private const int PolicyViolation = 1008;
     private const int Revoked = 4403;
+    private const int Replaced = 4409;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -61,7 +65,7 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         var credential = await CredentialAsync(app);
         using var issued = await app.App.SendAsync(
             HttpMethod.Post, $"/api/v1/devices/agents/{app.Agent.Slug}/presence-token", bearer: app.Agent.Token);
-        var presence = (await Pairing.DevicesApp.JsonAsync(issued)).GetProperty("token").GetString()!;
+        var presence = (await DevicesApp.JsonAsync(issued)).GetProperty("token").GetString()!;
 
         // The other identities do not open this channel, nor does the credential of another PC.
         foreach (var bearer in new[] { null, app.Login.AccessToken, app.Agent.Token, presence, credential[..^1] + "!" })
@@ -103,6 +107,40 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
 
         (await HandshakeAsync(app, "prelogon", second)).Should().Be(HttpStatusCode.BadRequest);
         (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>The older opening stops at one of its two reads of the credential, and the newer one arrives in between.</summary>
+    [Theory]
+    [InlineData(1, Revoked)]
+    [InlineData(2, Replaced)]
+    public async Task TheChannelOfTheNewCredential_Stays_WhenAnOlderOpeningEndsLater(int heldRead, int closedWith)
+    {
+        var held = new HeldCredentialRead(heldRead);
+        await using var app = await StartAsync(postgres, NewSeed(), options: new DevicesAppOptions { CommandInterceptor = held });
+        var first = await CredentialAsync(app);
+        await using (await FakePrelogonService.ConnectAsync(app, first))
+        {
+            // The first one is in use.
+        }
+
+        var second = await CredentialAsync(app);
+        held.Arm();
+        var opening = FakePrelogonService.ConnectAsync(app, first);
+        await held.Reached.WaitAsync(FakeAgent.Patience, Ct);
+        await using var newer = await FakePrelogonService.ConnectAsync(app, second);
+        await newer.SendStateAsync("ready");
+        if (heldRead == 1)
+        {
+            await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the newer one is in place");
+        }
+
+        held.Release();
+        await using var older = await opening;
+
+        (await older.WaitForCloseAsync()).Should().Be(closedWith);
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the newer one is in place");
+        await newer.SendStateAsync("closed", "signed_in");
+        await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "the newer one is still heard");
     }
 
     [Fact]
@@ -160,5 +198,34 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         (await HandshakeAsync(app, "prelogon", credential)).Should().Be(HttpStatusCode.Forbidden);
         using var again = await app.App.SendAsync(HttpMethod.Post, CredentialRoute, bearer: app.Agent.Token);
         again.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>Holds the result of one read of the credential, counted from <see cref="Arm"/>.</summary>
+    private sealed class HeldCredentialRead(int position) : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _armed;
+        private int _reads;
+
+        public Task Reached => _reached.Task;
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public void Release() => _release.TrySetResult();
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Volatile.Read(ref _armed) == 1
+                && command.CommandText.Contains("prelogon_credential_hash", StringComparison.OrdinalIgnoreCase)
+                && Interlocked.Increment(ref _reads) == position)
+            {
+                _reached.TrySetResult();
+                await _release.Task.WaitAsync(FakeAgent.Patience, cancellationToken);
+            }
+
+            return result;
+        }
     }
 }

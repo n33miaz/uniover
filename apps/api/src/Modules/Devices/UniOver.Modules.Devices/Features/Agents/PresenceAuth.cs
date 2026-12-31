@@ -45,8 +45,16 @@ internal sealed class PrelogonCredentialAuthentication(
 
     protected override PresenceAdmission BeginAdmission() => connections.BeginAdmission();
 
-    protected override Task<DeviceTokenValidation> ValidateAsync(string token, string client, CancellationToken cancellationToken) =>
-        validator.ValidateAsync(token, client, cancellationToken);
+    protected override Task<DeviceTokenValidation> ValidateAsync(string token, string client, CancellationToken cancellationToken)
+    {
+        // The channel checks it once more, in the same step that takes the place of the PC.
+        if (Context.Items[DeviceAuth.PresenceAdmissionItem] is PresenceAdmission admission)
+        {
+            admission.CredentialHash = DeviceSecrets.HashPresentedPrelogonCredential(token);
+        }
+
+        return validator.ValidateAsync(token, client, cancellationToken);
+    }
 }
 
 /// <summary>
