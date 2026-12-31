@@ -715,7 +715,8 @@ export class DirectChannel {
     const mine = () => link !== null && (this.link === link || this.standby === link);
     let stage: DirectOpenStage = 'setup';
     try {
-      const connection = configuredPeer(factory, this.iceServers());
+      const servers = this.iceServers();
+      const connection = configuredPeer(factory, servers);
       link = createLink(
         connection,
         desired,
@@ -726,7 +727,7 @@ export class DirectChannel {
       this.listen(link);
       stage = 'local-offer';
       await connection.setLocalDescription(await connection.createOffer());
-      await gatherDirectIce(connection);
+      await gatherDirectIce(connection, { waitComplete: servers.length > 0 });
       if (!mine() || this.session.accountId() !== account) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('sem oferta');

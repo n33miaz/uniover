@@ -190,3 +190,48 @@ describe('gatherDirectIce without something to wait for', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('gatherDirectIce with external ICE servers', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function peer() {
+    const connection = Object.assign(new EventTarget(), {
+      iceGatheringState: 'gathering' as RTCIceGatheringState,
+      localDescription: { sdp: 'a=candidate:1 1 udp 1 host.local 9 typ host' },
+    });
+    const found = (type: string) =>
+      connection.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type } }));
+    return { connection, found, asPeer: connection as unknown as RTCPeerConnection };
+  }
+
+  it('waits for the relay candidate and the end of the gathering', async () => {
+    const { connection, found, asPeer } = peer();
+    let done = false;
+    void gatherDirectIce(asPeer, { waitComplete: true }).then(() => (done = true));
+
+    found('host');
+    await vi.advanceTimersByTimeAsync(GATHER_SETTLE_MS * 3);
+    found('relay');
+    await vi.advanceTimersByTimeAsync(GATHER_SETTLE_MS);
+    expect(done).toBe(false);
+
+    connection.iceGatheringState = 'complete';
+    connection.dispatchEvent(new Event('icegatheringstatechange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives up at the deadline when the gathering never completes', async () => {
+    const { found, asPeer } = peer();
+    let done = false;
+    void gatherDirectIce(asPeer, { waitComplete: true }).then(() => (done = true));
+
+    found('host');
+    await vi.advanceTimersByTimeAsync(GATHER_TIMEOUT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+  });
+});
