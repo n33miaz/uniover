@@ -189,6 +189,24 @@
         }
       }
     </section>
+    @if (way === 'elsewhere' && canAdd()) {
+      <!-- A second way, besides the phone: a PC controls only a TV of its own network, so the flow asks the PC first. -->
+      <section class="blocked ui-rise">
+        <p i18n="@@tv.app-only.by-pc-text">
+          Para usar daqui, conecte a TV por um PC ligado na mesma rede da TV.
+        </p>
+        <button
+          #byPc
+          type="button"
+          class="ui-btn secondary"
+          [attr.aria-haspopup]="'dialog'"
+          (click)="openFirstAdd(byPc)"
+          i18n="@@tv.app-only.by-pc"
+        >
+          Conectar por um PC
+        </button>
+      </section>
+    }
   } @else {
     <!-- Com o PC desligado as teclas seguem tocáveis: cada toque tenta de novo. -->
     @if (access.control()) {
