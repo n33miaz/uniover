@@ -133,6 +133,8 @@ An approval ends when it is revoked, when it expires, when its connection closes
 - **Screen, to the phone:** every message on the screen channel has its own confirmation from the helper, and the next one
   is asked for only after it has left. A revocation can cross with one message already confirmed: at most one image
   fragment (16 KiB) or one notice. An answer that arrives after the connection ended is dropped.
+- **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
+  nor captures, and does not look at the pipe of its connection.
 - **Sign-in to Windows:** the helper reads the Windows sessions right before each batch. The approval ends when the
   helper sees the sign-in, not at the instant Windows records it; a batch checked between the two is still sent.
 

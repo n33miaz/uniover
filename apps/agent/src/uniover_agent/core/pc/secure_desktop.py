@@ -24,6 +24,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Final, Literal, Protocol, cast, get_args
 
 from uniover_agent.core.pc.prelogon import SignInScreen
@@ -458,6 +459,9 @@ class BrokerSession:
     connection: object = field(init=False, default_factory=object, repr=False)
     # O último código que esta conexão pediu, o único que vale; só a thread dela o toca.
     _nonce: bytes | None = field(init=False, default=None, repr=False)
+    # O pedido que as threads do desktop podem atender agora; `None`: nenhum. Na tela de entrada, um
+    # trabalho que passou do prazo na fila encontra outro aqui e não age nem consulta o pipe.
+    _current: object | None = field(init=False, default=None, repr=False)
     # Guarda só as contagens e os limites, divididos entre as conexões. O trabalho no desktop corre
     # fora dela: a entrada de uma conexão não espera a captura de outra.
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -546,14 +550,28 @@ class BrokerSession:
             return self.gate is not None and self.gate.open(self.connection)
 
     @contextmanager
-    def _acting(self) -> Iterator[None]:
+    def _serving(self) -> Iterator[tuple[Callable[[], bool], Callable[[], bool]]]:
+        """Enquanto o pedido espera pela thread do desktop: se ele ainda é o atual e, só então, se
+        a conexão pode agir."""
+        request = self._current = object()
+
+        def mine() -> bool:
+            return self._current is request
+
+        try:
+            yield mine, lambda: mine() and self._gate_open()
+        finally:
+            self._current = None
+
+    @contextmanager
+    def _acting(self, mine: Callable[[], bool]) -> Iterator[None]:
         """Na tela de entrada, em volta do envio: uma revogação que terminou nunca é seguida de um
         lote, e uma que chega durante o envio espera por ele. Só a trava é consultada aqui: ler as
         sessões do Windows pode demorar, e já foi feito logo antes."""
         if self.gate is None:
             raise UnlockRequiredError
         with self.gate.held(self.connection) as allowed:
-            if not allowed:
+            if not (allowed and mine()):
                 raise UnlockRequiredError
             yield
 
@@ -616,7 +634,9 @@ class BrokerSession:
         try:
             if self.sign_in is not None:
                 desktop = cast(SignInDesktopPort, self.desktop)
-                sent = desktop.send(request.events, ready=self._gate_open, hold=self._acting)
+                with self._serving() as (mine, ready):
+                    hold = partial(self._acting, mine)
+                    sent = desktop.send(request.events, ready=ready, hold=hold)
             elif self.gate is not None:
                 sent = self.desktop.send(request.events, ready=self._gate_open)
             else:
@@ -634,11 +654,13 @@ class BrokerSession:
         if not self._take(self.captures):
             return self._refuse(ERROR_RATE)
         try:
-            width, height, pixels = (
-                self.desktop.grab(request)
-                if not self._gated()
-                else self.desktop.grab(request, ready=self._gate_open)
-            )
+            if self.sign_in is not None:
+                with self._serving() as (_, ready):
+                    width, height, pixels = self.desktop.grab(request, ready=ready)
+            elif self.gate is not None:
+                width, height, pixels = self.desktop.grab(request, ready=self._gate_open)
+            else:
+                width, height, pixels = self.desktop.grab(request)
         except UserDesktopError, OtherDesktopError, UnlockRequiredError:
             raise
         except Exception:

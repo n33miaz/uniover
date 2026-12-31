@@ -21,8 +21,9 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -414,6 +415,21 @@ if sys.platform == "win32":
     class PipeChannel:
         def __init__(self, handle: int) -> None:
             self.handle = handle
+            # O handle é síncrono: uma consulta feita durante a leitura espera por ela, e depois de
+            # fechado o número pode ser de outro. Sob a tranca, a consulta só corre fora dos dois.
+            self._use = threading.Lock()
+            self._moving = False
+            self._closed = False
+
+        @contextlib.contextmanager
+        def _transfer(self) -> Iterator[None]:
+            with self._use:
+                self._moving = True
+            try:
+                yield
+            finally:
+                with self._use:
+                    self._moving = False
 
         def read_exact(self, size: int) -> bytes:
             out = bytearray()
@@ -421,7 +437,9 @@ if sys.platform == "win32":
             while len(out) < size:
                 want = min(size - len(out), len(buffer))
                 got = DWORD(0)
-                if not _kernel32.ReadFile(self.handle, buffer, want, ctypes.byref(got), None):
+                with self._transfer():
+                    done = _kernel32.ReadFile(self.handle, buffer, want, ctypes.byref(got), None)
+                if not done:
                     raise EOFError
                 if got.value == 0:
                     raise EOFError
@@ -436,23 +454,33 @@ if sys.platform == "win32":
                 if allowed is not None and not allowed():
                     raise EOFError
                 chunk = bytes(view[: 1 << 20])
-                done = DWORD(0)
-                if not _kernel32.WriteFile(
-                    self.handle, chunk, len(chunk), ctypes.byref(done), None
-                ):
+                sent = DWORD(0)
+                with self._transfer():
+                    done = _kernel32.WriteFile(
+                        self.handle, chunk, len(chunk), ctypes.byref(sent), None
+                    )
+                if not done:
                     raise EOFError
-                view = view[done.value :]
+                view = view[sent.value :]
 
         def connected(self) -> bool:
-            """O outro lado ainda não fechou? Não lê nem espera."""
-            return bool(_kernel32.PeekNamedPipe(self.handle, None, 0, None, None, None))
+            """O outro lado ainda não fechou? Não lê nem espera: `False` também se este lado já
+            fechou ou se há uma leitura ou escrita em curso, quando quem pergunta é um trabalho
+            cujo pedido já terminou."""
+            with self._use:
+                if self._closed or self._moving:
+                    return False
+                return bool(_kernel32.PeekNamedPipe(self.handle, None, 0, None, None, None))
 
         def cancel(self) -> None:
             """De outra thread: a leitura ou a escrita em curso termina com `EOFError`."""
             _kernel32.CancelIoEx(self.handle, None)
 
         def close(self) -> None:
-            _kernel32.CloseHandle(self.handle)
+            with self._use:
+                if not self._closed:
+                    self._closed = True
+                    _kernel32.CloseHandle(self.handle)
 
     def create_pipe(session: int, user_sid: str, *, first: bool) -> int:
         open_mode, pipe_mode = pipe_modes(first=first)
