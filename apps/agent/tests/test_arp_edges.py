@@ -144,6 +144,16 @@ def test_native_table_unusable_macs_are_skipped(mac: str) -> None:
     assert parse_ip_net_table(table(row("192.168.0.14", mac))) == {}
 
 
+def test_native_table_rejected_rows_do_not_stop_later_ones() -> None:
+    raw = table(
+        row("192.168.0.11", "746dfa5d5201", length=0),
+        row("192.168.0.12", "746dfa5d5202", kind=2),
+        row("192.168.0.13", "ffffffffffff"),
+        row("192.168.0.14", "746dfa5d5208"),
+    )
+    assert parse_ip_net_table(raw) == {"74:6D:FA:5D:52:08": ["192.168.0.14"]}
+
+
 def test_native_table_mac_padding_bytes_do_not_leak_into_the_address() -> None:
     raw = table(row("10.0.0.5", "746dfa5d5208"))
     assert list(parse_ip_net_table(raw)) == ["74:6D:FA:5D:52:08"]
