@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.PcControl;
@@ -38,11 +39,12 @@ public sealed class RemoteIceUnitTests
         public IDisposable? OnChange(Action<DevicesModuleOptions, string?> listener) => null;
     }
 
-    private static CloudflareIceProvider Provider(HttpMessageHandler transport, string keyId = "key", string apiToken = "token")
+    private static CloudflareIceProvider Provider(HttpMessageHandler transport, string keyId = "key", string apiToken = "token",
+        CapturingLogger<CloudflareIceProvider>? logger = null)
     {
         var client = new HttpClient(transport);
         CloudflareIceProvider.Configure(client);
-        return new CloudflareIceProvider(client, new Monitor(new() { RemoteIce = new() { Enabled = true, KeyId = keyId, ApiToken = apiToken } }));
+        return new CloudflareIceProvider(client, new Monitor(new() { RemoteIce = new() { Enabled = true, KeyId = keyId, ApiToken = apiToken } }), logger ?? new());
     }
 
     /// <summary>Values, all invented, that a header or an address does not accept.</summary>
@@ -84,6 +86,48 @@ public sealed class RemoteIceUnitTests
 
         using var page = new Transport(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>", Encoding.UTF8, "text/html") });
         (await Provider(page).IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), Ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("refused", "HTTP 403", "HTTP 403")]
+    [InlineData("dns", "HttpRequestException", "HttpRequestException")]
+    [InlineData("timeout", "TaskCanceledException", "TaskCanceledException")]
+    [InlineData("body", "JsonException", null)]
+    [InlineData("keyless", "HTTP 201", null)]
+    public async Task AFailureOfTheProvider_LogsTheOperationAndTheCause_AndNothingElse(string failure, string issueCause, string? revokeCause)
+    {
+        using var transport = new Transport(() => failure switch
+        {
+            "refused" => Json("""{"error":"message-zeta"}""", HttpStatusCode.Forbidden),
+            "dns" => throw new HttpRequestException("message-zeta"),
+            "timeout" => throw new TaskCanceledException("message-zeta"),
+            "body" => Json("message-zeta"),
+            _ => Json("""{"iceServers":[{"urls":["stun:zeta.test"]}]}"""),
+        });
+        var logger = new CapturingLogger<CloudflareIceProvider>();
+        var provider = Provider(transport, keyId: "key-zeta", apiToken: "token-zeta", logger: logger);
+
+        await provider.IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), Ct);
+        await provider.RevokeAsync("user-zeta", Ct);
+
+        // A cancellation reads no body: an answer of success is enough for it.
+        (string Operation, string? Cause)[] expected = [("issue", issueCause), ("revocation", revokeCause)];
+        logger.Entries.Should().Equal(expected.Where(e => e.Cause is not null)
+            .Select(e => (LogLevel.Warning, $"Relay key {e.Operation} failed ({e.Cause}).")));
+    }
+
+    [Fact]
+    public async Task ACancellationOfTheCaller_IsNotLoggedAsAFailure()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        using var transport = new Transport(() => throw new TaskCanceledException());
+        var logger = new CapturingLogger<CloudflareIceProvider>();
+
+        var issue = () => Provider(transport, logger: logger).IssueAsync(Guid.NewGuid(), TimeSpan.FromSeconds(90), cancelled.Token);
+
+        await issue.Should().ThrowAsync<OperationCanceledException>();
+        logger.Entries.Should().BeEmpty();
     }
 
     [Theory]
