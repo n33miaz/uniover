@@ -1,0 +1,266 @@
+using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Ports;
+using UniOver.SharedKernel;
+
+namespace UniOver.Modules.Devices.Features.PrelogonAccess;
+
+/// <summary>What the PC asked to be signed for one connection. Not a <c>record</c>: the code cannot leave in a <c>ToString</c>.</summary>
+internal sealed class PrelogonChallenge(uint windowsSession, IReadOnlyList<string> keyIds, byte[] code)
+{
+    public uint WindowsSession { get; } = windowsSession;
+
+    public IReadOnlyList<string> KeyIds { get; } = keyIds;
+
+    public byte[] Code { get; } = code;
+}
+
+/// <summary>How a step of a connection ended. <paramref name="Reason"/> is one of the contract, or <see cref="Gone"/>.</summary>
+internal sealed record PrelogonOutcome(bool Accepted, string? Reason = null)
+{
+    /// <summary>The channel closed, or the PC stopped accepting connections, before the answer.</summary>
+    public const string Gone = "gone";
+
+    public const string NotReady = "not_ready";
+    public const string Busy = "busy";
+}
+
+/// <summary>One connection being set up: from the offer of the app to the result of the proof. Only in memory, never logged.</summary>
+internal sealed class PrelogonSetup(Guid id, Guid userId, IAgentSession session, DateTimeOffset expiresAt)
+{
+    public Guid Id { get; } = id;
+
+    public Guid UserId { get; } = userId;
+
+    /// <summary>The channel that received the offer: only it receives the proof.</summary>
+    public IAgentSession Session { get; } = session;
+
+    public DateTimeOffset ExpiresAt { get; } = expiresAt;
+
+    public Guid OfferId { get; } = IdGenerator.NewId();
+
+    public Guid ProofId { get; } = IdGenerator.NewId();
+
+    public string? Sdp { get; set; }
+
+    public PrelogonChallenge? Challenge { get; set; }
+
+    /// <summary>A request is using it now: the offer waiting for the PC, or an approval.</summary>
+    public bool Claimed { get; set; } = true;
+
+    /// <summary>Completes with the answer and the challenge, or with the refusal.</summary>
+    public TaskCompletionSource<PrelogonOutcome> Offered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource<PrelogonOutcome> Proved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+/// <summary>
+/// The live channels of the network components, one per PC, what each one last said and the connection it is setting up. The
+/// registration, and the refusal of a channel whose PC was revoked while it opened, are those of <see cref="PresenceServiceStates"/>,
+/// in an instance of its own: the two channels never mix.
+/// </summary>
+internal sealed class PrelogonConnections(TimeProvider time)
+{
+    /// <summary>How long a connection waits for the approval, and the token of the offer lives.</summary>
+    public static readonly TimeSpan SetupLifetime = TimeSpan.FromSeconds(120);
+
+    private readonly PresenceServiceStates _sessions = new();
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Live> _live = new(StringComparer.Ordinal);
+
+    public PresenceAdmission BeginAdmission() => _sessions.BeginAdmission();
+
+    public bool TryAttach(IAgentSession session, PresenceAdmission admission, out IAgentSession? replaced)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (_gate)
+        {
+            if (!_sessions.TryAttach(session, admission, out replaced))
+            {
+                return false;
+            }
+
+            Remove(session.AgentId);
+            _live[session.AgentId] = new Live(session);
+            return true;
+        }
+    }
+
+    public void Detach(IAgentSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (_gate)
+        {
+            _sessions.Detach(session);
+            if (Of(session) is not null)
+            {
+                Remove(session.AgentId);
+            }
+        }
+    }
+
+    /// <summary>Closes the channel of a revoked PC and ends what was being set up on it.</summary>
+    public Task CloseRevokedAsync(string slug, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Remove(slug);
+        }
+
+        return _sessions.CloseAsync(slug, AgentCloseReason.Revoked, cancellationToken);
+    }
+
+    /// <summary>What the PC last said: null without a channel or before its first state.</summary>
+    public string? StateOf(string slug)
+    {
+        lock (_gate)
+        {
+            return _live.GetValueOrDefault(slug)?.State;
+        }
+    }
+
+    public void RecordState(IAgentSession session, string state)
+    {
+        lock (_gate)
+        {
+            if (Of(session) is not { } live)
+            {
+                return;
+            }
+
+            live.State = state;
+            if (state == PrelogonStates.Closed)
+            {
+                End(live);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a connection, already claimed. A connection nobody is using gives its place: the person opened the page again. Null
+    /// with the reason: <c>gone</c> without a channel, <c>busy</c> or <c>not_ready</c>.
+    /// </summary>
+    public (PrelogonSetup? Setup, string? Reason) Begin(string slug, Guid userId)
+    {
+        lock (_gate)
+        {
+            if (_live.GetValueOrDefault(slug) is not { } live)
+            {
+                return (null, PrelogonOutcome.Gone);
+            }
+
+            if (live.State == PrelogonStates.Connected || live.Setup is { Claimed: true })
+            {
+                return (null, PrelogonOutcome.Busy);
+            }
+
+            if (live.State != PrelogonStates.Ready)
+            {
+                return (null, PrelogonOutcome.NotReady);
+            }
+
+            live.Setup = new PrelogonSetup(IdGenerator.NewId(), userId, live.Session, time.GetUtcNow() + SetupLifetime);
+            return (live.Setup, null);
+        }
+    }
+
+    /// <summary>The connection that waits for its approval, now claimed by the caller; null if it ended, expired or is in use.</summary>
+    public PrelogonSetup? Claim(string slug, Guid setupId, Guid userId)
+    {
+        lock (_gate)
+        {
+            if (_live.GetValueOrDefault(slug)?.Setup is not { Claimed: false } setup
+                || setup.Id != setupId || setup.UserId != userId || setup.ExpiresAt <= time.GetUtcNow())
+            {
+                return null;
+            }
+
+            setup.Claimed = true;
+            return setup;
+        }
+    }
+
+    /// <summary>The caller finished: with <paramref name="keep"/> the connection waits for an approval, without it it ends.</summary>
+    public void Release(PrelogonSetup setup, bool keep)
+    {
+        lock (_gate)
+        {
+            setup.Claimed = false;
+            if (!keep && Of(setup.Session) is { } live && ReferenceEquals(live.Setup, setup))
+            {
+                live.Setup = null;
+            }
+        }
+    }
+
+    public bool Answer(IAgentSession session, Guid setupId, Guid? offerId, string sdp) =>
+        Offered(session, setupId, offerId, setup => setup.Sdp ??= sdp);
+
+    public bool Challenge(IAgentSession session, Guid setupId, Guid? offerId, PrelogonChallenge challenge) =>
+        Offered(session, setupId, offerId, setup => setup.Challenge ??= challenge);
+
+    /// <summary>The result of the proof or, before it, the refusal of the offer: which one, the correlation says.</summary>
+    public bool Result(IAgentSession session, Guid setupId, Guid? correlationId, PrelogonOutcome outcome)
+    {
+        lock (_gate)
+        {
+            return Of(session)?.Setup is { } setup && setup.Id == setupId
+                && (correlationId == setup.ProofId ? setup.Proved.TrySetResult(outcome)
+                    : correlationId == setup.OfferId && !outcome.Accepted && setup.Offered.TrySetResult(outcome));
+        }
+    }
+
+    private bool Offered(IAgentSession session, Guid setupId, Guid? offerId, Action<PrelogonSetup> keep)
+    {
+        lock (_gate)
+        {
+            if (Of(session)?.Setup is not { } setup || setup.Id != setupId || setup.OfferId != offerId || setup.Offered.Task.IsCompleted)
+            {
+                return false;
+            }
+
+            keep(setup);
+            if (setup is { Sdp: not null, Challenge: not null })
+            {
+                setup.Offered.TrySetResult(new PrelogonOutcome(true));
+            }
+
+            return true;
+        }
+    }
+
+    // The ones below run with the gate taken.
+    private Live? Of(IAgentSession session) =>
+        _live.GetValueOrDefault(session.AgentId) is { } live && ReferenceEquals(live.Session, session) ? live : null;
+
+    private void Remove(string slug)
+    {
+        if (_live.Remove(slug, out var live))
+        {
+            End(live);
+        }
+    }
+
+    private static void End(Live live)
+    {
+        live.Setup?.Offered.TrySetResult(new PrelogonOutcome(false, PrelogonOutcome.Gone));
+        live.Setup?.Proved.TrySetResult(new PrelogonOutcome(false, PrelogonOutcome.Gone));
+        live.Setup = null;
+    }
+
+    private sealed class Live(IAgentSession session)
+    {
+        public IAgentSession Session { get; } = session;
+
+        public string? State { get; set; }
+
+        public PrelogonSetup? Setup { get; set; }
+    }
+}
+
+/// <summary>The values of <c>state</c> in <c>prelogon.state.v1</c>.</summary>
+internal static class PrelogonStates
+{
+    public const string Ready = "ready";
+    public const string Connected = "connected";
+    public const string Closed = "closed";
+}

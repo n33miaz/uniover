@@ -27,6 +27,7 @@ using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.PollPairing;
+using UniOver.Modules.Devices.Features.PrelogonAccess;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Features.RemoteIce;
@@ -140,6 +141,12 @@ public static class DevicesModule
         services.AddScoped<IAgentMessageHandler, UnlockMessageHandler>();
         services.AddScoped<UnlockApprovalHandler>();
 
+        // Access before the first sign-in (ADR 0046), off by default. Its channel is registered with the transport.
+        services.AddSingleton<PrelogonSigner>();
+        services.AddSingleton<PrelogonAttempts>();
+        services.AddScoped<PrelogonCredentialValidator>();
+        services.AddScoped<PrelogonHandler>();
+
         // Controle do PC: os favoritos que cada agente anunciou ficam em memória (o agente os manda a cada conexão).
         services.AddSingleton<PcAppsStore>();
         services.AddSingleton<PcVolumeStore>();
@@ -204,6 +211,7 @@ public static class DevicesModule
         services.AddScoped<IIntegrationEventHandler<UniOver.Modules.Tv.Contracts.TvDirectAccessRemoved>, TvDirectAccessRemovedHandler>();
         services.AddAuthorizationBuilder()
             .AddPolicy(UnlockApprovalEndpoint.Policy, UnlockApprovalEndpoint.ConfigurePolicy)
+            .AddPolicy(PrelogonCredentialEndpoint.Policy, PrelogonCredentialEndpoint.ConfigurePolicy)
             .AddPolicy(PcRtcEndpoints.Policy, PcRtcEndpoints.ConfigurePolicy)
             .AddPolicy(PcRtcEndpoints.UsagePolicy, PcRtcEndpoints.ConfigureUsagePolicy)
             .AddPolicy(PairingPolicies.ApproveOwn, PairingPolicies.Configure)
@@ -247,6 +255,7 @@ public static class DevicesModule
         var unlockKeys = endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>();
         group.MapUnlockApproval(unlockKeys);
         group.MapUnlockTrust(unlockKeys);
+        group.MapPrelogonAccess(endpoints, endpoints.ServiceProvider.GetRequiredService<PrelogonSigner>());
         endpoints.MapPcControl();
         endpoints.MapPcLid();
         endpoints.MapPcFiles();

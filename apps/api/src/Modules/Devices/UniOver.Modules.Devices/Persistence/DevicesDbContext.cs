@@ -114,6 +114,12 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.HasIndex(x => x.PresenceTokenHash).IsUnique();
             e.Property(x => x.PresencePendingHash).HasColumnType("bytea");
             e.HasIndex(x => x.PresencePendingHash).IsUnique();
+
+            // The credential of the network component of the sign-in screen (ADR 0046), found by the hash like the presence one.
+            e.Property(x => x.PrelogonCredentialHash).HasColumnType("bytea");
+            e.HasIndex(x => x.PrelogonCredentialHash).IsUnique();
+            e.Property(x => x.PrelogonPendingHash).HasColumnType("bytea");
+            e.HasIndex(x => x.PrelogonPendingHash).IsUnique();
             e.Property(x => x.RevokeReason).HasMaxLength(Agent.ReasonMax);
             // Revogação e entrega do primeiro token não podem vencer com base na mesma leitura antiga.
             e.Property(x => x.RevokedAt).IsConcurrencyToken();

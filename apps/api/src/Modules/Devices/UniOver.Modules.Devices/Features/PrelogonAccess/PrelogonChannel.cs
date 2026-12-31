@@ -1,0 +1,170 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using UniOver.BuildingBlocks.AgentProtocol;
+using UniOver.BuildingBlocks.AgentProtocol.Generated;
+using UniOver.BuildingBlocks.Messaging;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Contracts.Pairing;
+using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Ports;
+
+namespace UniOver.Modules.Devices.Features.PrelogonAccess;
+
+/// <summary>
+/// Conducts the channel of the network component (ADR 0046). Each frame passes through the contract before any effect and must be one
+/// of the four messages of that component, from the PC of the credential; anything else closes the channel.
+/// </summary>
+internal sealed partial class PrelogonChannel(
+    AgentEnvelopeValidator validator, PrelogonConnections connections, ILogger<PrelogonChannel> logger) : IPresenceSessionHandler
+{
+    public async Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (!connections.TryAttach(session, admission, out var replaced))
+        {
+            await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None);
+            return;
+        }
+
+        LogConnected(session.AgentId);
+        try
+        {
+            if (replaced is not null)
+            {
+                await replaced.CloseAsync(AgentCloseReason.Replaced, CancellationToken.None);
+            }
+
+            while (await session.ReceiveAsync(stopping) is { } frame)
+            {
+                if (Accept(session, frame) is { } refusal)
+                {
+                    LogRefused(session.AgentId, refusal);
+                    await session.CloseAsync(AgentCloseReason.PolicyViolation, CancellationToken.None);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // The API is stopping: the session already told the component, which comes back by itself.
+        }
+        finally
+        {
+            connections.Detach(session);
+            LogDisconnected(session.AgentId);
+        }
+    }
+
+    /// <summary>Null when the frame was accepted; otherwise a fixed code, with nothing of the content.</summary>
+    private string? Accept(IAgentSession session, byte[] frame)
+    {
+        var validation = validator.Validate(frame);
+        if (validation.IsFailure)
+        {
+            return validation.Error.Code;
+        }
+
+        var envelope = validation.Value;
+        if (!AgentMessageDirections.FromPrelogonService.Contains(envelope.Type))
+        {
+            return "wrong_type";
+        }
+
+        // The PC comes from the credential, never from what the component writes.
+        if (!string.Equals(envelope.Source, $"agent:{session.AgentId}", StringComparison.Ordinal))
+        {
+            return "source_mismatch";
+        }
+
+        if (!string.Equals(envelope.Target, OutboundEnvelopeFactory.ApiEndpoint, StringComparison.Ordinal))
+        {
+            return "target_mismatch";
+        }
+
+        // A late answer, of a connection that already ended, is only dropped.
+        if (!Deliver(session, envelope))
+        {
+            LogDropped(session.AgentId, envelope.Type);
+        }
+
+        return null;
+    }
+
+    private bool Deliver(IAgentSession session, ValidatedEnvelope envelope)
+    {
+        var body = envelope.Body;
+        if (envelope.Type == AgentMessageTypes.PrelogonStateV1)
+        {
+            connections.RecordState(session, body.GetProperty("state").GetString()!);
+            return true;
+        }
+
+        var setup = body.GetProperty("sessionId").GetGuid();
+        return envelope.Type switch
+        {
+            AgentMessageTypes.PrelogonAnswerV1 =>
+                connections.Answer(session, setup, envelope.CorrelationId, body.GetProperty("sdp").GetString()!),
+            AgentMessageTypes.PrelogonChallengeV1 => connections.Challenge(session, setup, envelope.CorrelationId, new PrelogonChallenge(
+                body.GetProperty("windowsSession").GetUInt32(),
+                [.. body.GetProperty("keyIds").EnumerateArray().Select(k => k.GetString()!)],
+                Convert.FromHexString(body.GetProperty("code").GetString()!))),
+            _ => connections.Result(session, setup, envelope.CorrelationId, new PrelogonOutcome(
+                body.GetProperty("accepted").GetBoolean(),
+                body.TryGetProperty("reason", out var reason) ? reason.GetString() : null)),
+        };
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sign-in screen component of the agent {AgentId} connected.")]
+    private partial void LogConnected(string agentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sign-in screen component of the agent {AgentId} disconnected.")]
+    private partial void LogDisconnected(string agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sign-in screen component of the agent {AgentId} sent a refused frame ({Reason}); the channel was closed.")]
+    private partial void LogRefused(string agentId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Sign-in screen component of the agent {AgentId} answered a connection that ended ({Type}).")]
+    private partial void LogDropped(string agentId, string type);
+}
+
+/// <summary>Also closes the channel by the event of the revocation, which is delivered at least once.</summary>
+internal sealed class PrelogonRevokedCloser(PrelogonConnections connections) : IIntegrationEventHandler<AgentRevoked>
+{
+    public Task HandleAsync(AgentRevoked integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        return connections.CloseRevokedAsync(integrationEvent.Slug, cancellationToken);
+    }
+}
+
+internal static class PrelogonChannelEndpoint
+{
+    private const string PresenceRoute = "/api/v1/devices/agents/{agentId}/presence";
+
+    /// <summary>
+    /// The route of the channel, with a policy of its own. Only the transport adapter knows sockets, so the upgrade is the one it
+    /// already does for the other service of the PC, with this channel as who conducts the session.
+    /// </summary>
+    public static void MapPrelogonChannel(this RouteGroupBuilder group, IEndpointRouteBuilder endpoints) =>
+        group.MapMethods("/agents/{agentId}/prelogon", ["GET"], context =>
+            {
+                var upgrade = endpoints.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+                    .Single(endpoint => endpoint.RoutePattern.RawText == PresenceRoute).RequestDelegate!;
+                context.RequestServices = new ChannelServices(context.RequestServices);
+                return upgrade(context);
+            })
+            .RequireAuthorization(DeviceAuth.PrelogonPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Pairing)
+            .ExcludeFromDescription();
+
+    /// <summary>The services of the request, with this channel in the place of the presence one.</summary>
+    private sealed class ChannelServices(IServiceProvider inner) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IPresenceSessionHandler) ? inner.GetRequiredService<PrelogonChannel>() : inner.GetService(serviceType);
+    }
+}

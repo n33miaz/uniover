@@ -64,6 +64,15 @@ public sealed class Agent
     /// <summary>Quando o último token de presença foi emitido.</summary>
     public DateTimeOffset? PresenceIssuedAt { get; private set; }
 
+    /// <summary>
+    /// SHA-256 of the credential in use by the network component of the sign-in screen (ADR 0046). It opens only the channel of that
+    /// component.
+    /// </summary>
+    public byte[]? PrelogonCredentialHash { get; private set; }
+
+    /// <summary>SHA-256 of the credential issued and not used yet: it takes the place of the one in use on its first use.</summary>
+    public byte[]? PrelogonPendingHash { get; private set; }
+
     /// <summary>O id é decidido por quem cria porque a aprovação o grava também no pareamento.</summary>
     public static Agent Create(
         Guid id, string slug, string name, string platform, Guid pairedBy, DateTimeOffset now, string? machineHash = null)
@@ -130,6 +139,18 @@ public sealed class Agent
 
         PresencePendingHash = tokenHash;
         PresenceIssuedAt = now;
+    }
+
+    /// <summary>Issues a credential for the network component of the sign-in screen, pending until its first use.</summary>
+    public void IssuePrelogonCredential(byte[] credentialHash)
+    {
+        ArgumentNullException.ThrowIfNull(credentialHash);
+        if (IsRevoked || TokenHash is null)
+        {
+            throw new InvalidOperationException("This agent cannot receive a credential for the sign-in screen.");
+        }
+
+        PrelogonPendingHash = credentialHash;
     }
 
     /// <summary>Tira o token de presença (o em uso e o pendente). Devolve <c>false</c> quando não havia nenhum.</summary>

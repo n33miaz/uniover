@@ -32,17 +32,18 @@ is split again along the same boundary.
 | 1 | Threat model and abuse cases | - | 2, 3 |
 | 2 | Service: recognize the state | - | 1, 3 |
 | 3 | Contracts | - | 1, 2 |
-| - | **Gate: checks on a real PC** | - | - |
-| 4 | API: credential and channel | 1, 3, gate | 6 |
+| 4 | API: credential and channel | 1, 3 | 6 |
 | 5 | API: approval and connection setup | 4 | 6, 7 |
-| 6 | Service: proof and helper | 1, 2, 3, gate | 4, 5 |
+| 6 | Service: proof and helper | 1, 2, 3 | 4, 5 |
 | 7 | Service: network component | 4, 6 | 5, 9 |
 | 8 | Service: installer | 7 | 9 |
 | 9 | Web | 3, 5 | 7, 8 |
 | 10 | Tests across the parts | 5, 7, 8, 9 | - |
+| - | **Gate: checks on a real PC** | 10 | - |
 
-**Gate.** Parts 4 to 10 start only after two existing pieces are confirmed on a real PC: the helper working on a real
-lock screen (ADR 0036) and the passkey approval route working end to end (ADR 0041). Parts 1 to 3 accept no connection.
+**Gate.** By the decision of 2026-12-31, all the parts are built before the check on a real PC. The mode is offered to
+anybody else only after that check: the helper on a real lock screen (ADR 0036), the passkey approval route end to end
+(ADR 0041) and test 13. Until then it stays off by default, and no part turns it on.
 
 ### 1. Threat model and abuse cases
 

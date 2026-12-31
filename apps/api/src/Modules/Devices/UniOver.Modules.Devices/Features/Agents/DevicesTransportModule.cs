@@ -14,6 +14,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Features.Events;
 using UniOver.Modules.Devices.Features.Presence;
+using UniOver.Modules.Devices.Features.PrelogonAccess;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Ports;
@@ -81,11 +82,17 @@ public static class DevicesTransportModule
         services.AddSingleton<RevokedAgentCloser>();
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PresenceRevokedCloser>();
 
+        // Network component of the sign-in screen (ADR 0046): channels of its own, also closed by the revocation.
+        services.AddSingleton<PrelogonConnections>();
+        services.AddSingleton<PrelogonChannel>();
+        services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PrelogonRevokedCloser>();
+
         // Autenticação do agente: esquema do token de dispositivo e a política que a rota de conexão declara.
         services.AddHttpContextAccessor();
         services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthentication>(DeviceAuth.Scheme, _ => { })
-            .AddScheme<AuthenticationSchemeOptions, PresenceTokenAuthentication>(DeviceAuth.PresenceScheme, _ => { });
+            .AddScheme<AuthenticationSchemeOptions, PresenceTokenAuthentication>(DeviceAuth.PresenceScheme, _ => { })
+            .AddScheme<AuthenticationSchemeOptions, PrelogonCredentialAuthentication>(DeviceAuth.PrelogonScheme, _ => { });
         services.AddSingleton<IAuthorizationHandler, AgentRouteAuthorizer>();
         services.AddAuthorizationBuilder()
             .AddPolicy(DeviceAuth.AgentPolicy, policy => policy
@@ -95,6 +102,10 @@ public static class DevicesTransportModule
             // Cada política conhece um esquema só: o token de presença nunca abre o canal do agente, e o contrário também.
             .AddPolicy(DeviceAuth.PresencePolicy, policy => policy
                 .AddAuthenticationSchemes(DeviceAuth.PresenceScheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new AgentRouteRequirement()))
+            .AddPolicy(DeviceAuth.PrelogonPolicy, policy => policy
+                .AddAuthenticationSchemes(DeviceAuth.PrelogonScheme)
                 .RequireAuthenticatedUser()
                 .AddRequirements(new AgentRouteRequirement()));
         return services;

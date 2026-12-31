@@ -219,6 +219,14 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("platform");
 
+                    b.Property<byte[]>("PrelogonCredentialHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("prelogon_credential_hash");
+
+                    b.Property<byte[]>("PrelogonPendingHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("prelogon_pending_hash");
+
                     b.Property<DateTimeOffset?>("PresenceIssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("presence_issued_at");
@@ -262,6 +270,14 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_agents");
+
+                    b.HasIndex("PrelogonCredentialHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_agents_prelogon_credential_hash");
+
+                    b.HasIndex("PrelogonPendingHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_agents_prelogon_pending_hash");
 
                     b.HasIndex("PresencePendingHash")
                         .IsUnique()

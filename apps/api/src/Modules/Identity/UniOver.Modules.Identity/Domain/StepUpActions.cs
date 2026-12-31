@@ -37,6 +37,9 @@ public static class StepUpActions
     /// <summary>Do Devices (ADR 0041): agir na tela de bloqueio de um PC. Aqui só porque é de uso único.</summary>
     public const string PcUnlock = "devices.pc-unlock";
 
+    /// <summary>From Devices (ADR 0046): connect to the Windows sign-in screen of a PC. Here only because it is single use.</summary>
+    public const string PcPrelogon = "devices.pc-prelogon";
+
     /// <summary>The actions an administrator of people confirms too, with their own passkey.</summary>
     public static bool IsForPeopleManager(string? action) => action is GuestInvite or PermissionsChange;
 
@@ -44,7 +47,7 @@ public static class StepUpActions
     public static bool IsForHolder(string? action) => action is HouseholdInvite or HouseholdManage;
 
     /// <summary>Ações em que cada confirmação libera um pedido só: a política a gasta ao conferir.</summary>
-    public static bool IsSingleUse(string action) => action == PcUnlock;
+    public static bool IsSingleUse(string action) => action is PcUnlock or PcPrelogon;
 
     /// <summary>O administrador confirma qualquer ação com a passkey; as outras contas, só as de <see cref="GuestPasskeyActions"/>.</summary>
     /// <param name="managesPeople">Whether the account is an administrator of people, who also confirms <see cref="IsForPeopleManager"/>.</param>

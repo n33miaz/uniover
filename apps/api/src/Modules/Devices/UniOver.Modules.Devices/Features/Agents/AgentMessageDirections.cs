@@ -63,8 +63,8 @@ internal static class AgentMessageDirections
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Tipos que só o serviço da tela de entrada envia, e só pela rota própria (ADR 0046), ainda sem implementação. Os canais
-    /// do agente e da presença os recusam.
+    /// Tipos que só o serviço da tela de entrada envia, e só pela rota própria (ADR 0046). Os canais do agente e da
+    /// presença os recusam.
     /// </summary>
     public static FrozenSet<string> FromPrelogonService { get; } = new[]
     {
