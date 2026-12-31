@@ -102,6 +102,7 @@ from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.composition.system import (
     _NOT_PAIRED,
     EXIT_NOT_PAIRED,
+    UPDATE_LOG_NAME,
     agent_version,
     build_version,
     describe_os,
@@ -238,6 +239,7 @@ def build_remote_care(
         log_file_path(settings),
         fallback=installation_base() / "agent.log",
         supervisor=installation_base() / "logs" / "supervisor.log",
+        update=log_file_path(settings).with_name(UPDATE_LOG_NAME),
     )
 
     def known_secrets() -> list[str]:

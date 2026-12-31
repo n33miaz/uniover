@@ -176,8 +176,8 @@ def test_a_bad_vpn_range_does_not_stop_the_tray_command(
 
     assert main(["tray"]) == 0
     assert calls == ["tray"]
-    assert logged == [("INFO", os.environ["UNIOVER_LOG_FILE"])]
-    assert str(logged[0][1]).endswith("agent.log")
+    own = Path(os.environ["UNIOVER_LOG_FILE"]).with_name("tray.log")
+    assert logged == [("INFO", str(own))]
     warning = capsys.readouterr().err
     assert "pc_direct_extra_ranges" in warning
     assert "8.8.8.0/24" not in warning

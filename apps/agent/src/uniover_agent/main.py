@@ -224,7 +224,10 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
                 # apagá-la (o `tray._show` já usa o site padrão e o ícone de aviso). O nível sai
                 # do padrão (o arquivo recusado não é lido); o destino do registro vem do ambiente.
                 print(f"Aviso: {exc}", file=sys.stderr)
-                system.configure_logging(_TRAY_LOG_LEVEL, os.environ.get("UNIOVER_LOG_FILE"))
+                system.configure_logging(
+                    _TRAY_LOG_LEVEL,
+                    system.log_file_for(command, os.environ.get("UNIOVER_LOG_FILE")),
+                )
             elif command == "presence" and args.action == "uninstall":
                 # Tirar o serviço de presença é um passo local: a configuração recusada só impede
                 # tirar o token na API, que fica para depois.
@@ -237,7 +240,9 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         if settings is None:
             # Fora do `except`: a bandeja vive por horas e não deve carregar o erro como contexto.
             return _run_tray()
-        system.configure_logging(settings.log_level, settings.log_file)
+        system.configure_logging(
+            settings.log_level, system.log_file_for(command, settings.log_file)
+        )
         kit: DiagnosticsKit | None = None
         if command in {"run", "self-update"} and settings.self_care:
             from uniover_agent.care_setup import attach_log_handler, build_diagnostics  # noqa: PLC0415

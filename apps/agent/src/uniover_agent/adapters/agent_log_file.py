@@ -14,15 +14,24 @@ _READ_LIMIT_BYTES: Final = 512 * 1024
 # rodízio do agente.
 SUPERVISOR_LINES: Final = 40
 SUPERVISOR_HEADER: Final = "--- supervisor.log (supervisor e lançador do Windows) ---"
+# A atualização roda em outro processo, com registro próprio.
+UPDATE_LINES: Final = 20
+UPDATE_HEADER: Final = "--- update.log (atualização) ---"
 
 
 class FileLogSource:
     def __init__(
-        self, path: Path, *, fallback: Path | None = None, supervisor: Path | None = None
+        self,
+        path: Path,
+        *,
+        fallback: Path | None = None,
+        supervisor: Path | None = None,
+        update: Path | None = None,
     ) -> None:
         self._path = path
         self._fallback = fallback
         self._supervisor = supervisor
+        self._update = update
 
     def _file(self) -> Path:
         if self._path.is_file():
@@ -32,17 +41,23 @@ class FileLogSource:
         raise LogUnavailable("este agente ainda não grava registro em arquivo")
 
     def tail(self, lines: int) -> list[str]:
-        extra = self._supervisor_tail(min(SUPERVISOR_LINES, max(0, lines // 4)))
-        found = self._tail(self._file(), lines - len(extra) - (1 if extra else 0))
-        return [*found, SUPERVISOR_HEADER, *extra] if extra else found
+        extra = [
+            *self._section(UPDATE_HEADER, self._update, min(UPDATE_LINES, max(0, lines // 8))),
+            *self._section(
+                SUPERVISOR_HEADER, self._supervisor, min(SUPERVISOR_LINES, max(0, lines // 4))
+            ),
+        ]
+        return [*self._tail(self._file(), lines - len(extra)), *extra]
 
-    def _supervisor_tail(self, lines: int) -> list[str]:
-        if self._supervisor is None or lines < 1 or not self._supervisor.is_file():
+    def _section(self, header: str, path: Path | None, lines: int) -> list[str]:
+        """O cabeçalho e o fim de um registro vizinho; vazio se ele não existe ou não se lê."""
+        if path is None or lines < 1 or not path.is_file():
             return []
         try:
-            return self._tail(self._supervisor, lines)
+            found = self._tail(path, lines)
         except LogUnavailable:
             return []
+        return [header, *found] if found else []
 
     @staticmethod
     def _tail(path: Path, lines: int) -> list[str]:

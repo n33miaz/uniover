@@ -5,10 +5,10 @@ import platform
 import re
 import sys
 from importlib import metadata
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from uniover_agent.adapters.log_offload import OffloadHandler
+from uniover_agent.adapters.log_rotation import ResilientRotatingFileHandler
 from uniover_agent.adapters.update_basics import read_version
 from uniover_agent.config import agent_source_dir
 
@@ -85,6 +85,21 @@ def silence_noisy_loggers() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+# Cada arquivo de registro tem um só processo dono: o `agent.log` é do `run`. A bandeja e o
+# `self-update` vivem ao mesmo tempo que ele e, abrindo o mesmo arquivo, impediam o rodízio.
+UPDATE_LOG_NAME = "update.log"
+_OWN_LOG_NAMES = {"run": None, "tray": "tray.log", "self-update": UPDATE_LOG_NAME}
+_OTHER_LOG_NAME = "commands.log"
+
+
+def log_file_for(command: str, log_file: str | None) -> str | None:
+    """O arquivo de registro do comando, na mesma pasta do registro configurado."""
+    name = _OWN_LOG_NAMES.get(command, _OTHER_LOG_NAME)
+    if not log_file or name is None:
+        return log_file
+    return str(Path(log_file).with_name(name))
+
+
 def configure_logging(level: str, log_file: str | None = None) -> None:
     # Cada destino escreve numa thread própria (`OffloadHandler`): um console oculto que não
     # esvazia ou um disco travado nunca param o laço de eventos dentro de `logging`.
@@ -96,7 +111,7 @@ def configure_logging(level: str, log_file: str | None = None) -> None:
             Path(log_file).parent.mkdir(parents=True, exist_ok=True)
             handlers.append(
                 OffloadHandler(
-                    RotatingFileHandler(
+                    ResilientRotatingFileHandler(
                         log_file, maxBytes=1_000_000, backupCount=2, encoding="utf-8"
                     )
                 )
