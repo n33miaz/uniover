@@ -710,6 +710,15 @@ def test_the_shared_program_stays_when_its_service_cannot_be_looked_up(on: Pc) -
     assert not on.data.exists()
 
 
+def test_the_rule_receives_only_the_ranges_the_component_accepted(pc: Pc) -> None:
+    assert pc.run("install", FIRST, ranges=VPN) == "ok"
+    data = json.loads(pc.file.read_bytes())
+    data["EXTRA_RANGES"] = [*data.pop("extra_ranges"), "192.0.2.0/24"]
+    pc.file.write_text(json.dumps(data), "ascii")
+    assert pc.run("enable") == "ok"
+    assert pc.state["rule"]["addresses"] == ["LocalSubnet"]
+
+
 # --- Disable and removal ---
 
 
