@@ -42,6 +42,12 @@ final class SamsungOptions {
     int powerReads = 3;
     /** The button is a toggle: a second request this soon after a press repeats the first one. */
     long powerRepeatMs = 10_000;
+    /** After a press that turns on, the TV may say for a while that it is still off: another press would turn it off. */
+    long powerOnRepeatMs = 60_000;
+    /** How long the packet, or the open channel, has to turn on a TV in standby before the button does. */
+    long wakeSettleMs = 4_000;
+    /** Some TVs obey the packet only a minute after they were turned off. */
+    long wakeWaitMs = 65_000;
     /** How long the volume takes to settle after a key. */
     long volumeSettleMs = 800;
     /** The wait after each reading of the volume that failed. After the last one the TV counts as without the service. */

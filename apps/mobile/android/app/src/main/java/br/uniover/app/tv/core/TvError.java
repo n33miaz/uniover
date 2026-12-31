@@ -11,6 +11,8 @@ public final class TvError extends Exception {
     public static final String PERMISSION = "permission";
     public static final String NO_NETWORK = "no_network";
     public static final String UNREACHABLE = "unreachable";
+    /** The TV does not answer, and it never told its hardware address: no wake packet can be made for it. */
+    public static final String NO_ADDRESS = "no_address";
     public static final String NOT_PAIRED = "not_paired";
     public static final String WRONG_CODE = "wrong_code";
     /** The code cannot be the one on the TV. Nothing was sent, and the pairing still waits for the right one. */

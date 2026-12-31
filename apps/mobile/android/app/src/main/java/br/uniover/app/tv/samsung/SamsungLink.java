@@ -43,6 +43,8 @@ final class SamsungLink implements TvLink {
     private boolean settling;
     private boolean pressedAgain;
     private long followLeftMs;
+    /** What the TV said when the session opened. Only the side thread uses it. */
+    private String mac;
 
     SamsungLink(PairedTv tv, InetAddress address, RemoteChannel channel, SamsungFamily family, Listener listener) {
         this.tv = tv;
@@ -57,6 +59,7 @@ final class SamsungLink implements TvLink {
             volume.opened();
             SamsungInfo now = family.info(address);
             if (now != null) {
+                mac = now.mac();
                 power(now.power());
             }
         });
@@ -85,6 +88,23 @@ final class SamsungLink implements TvLink {
     public void kept() {
         if (inputs != null) {
             Deadline.daemon(inputs::learn, "tv-samsung-inputs").start();
+        }
+        try {
+            side.execute(this::learnMac);
+        } catch (RejectedExecutionException e) {
+            // The session ended.
+        }
+    }
+
+    /** Only a TV that is on tells where its wake packet goes, so one paired without it, or with another, learns it here. */
+    private void learnMac() {
+        if (mac == null || mac.equalsIgnoreCase(tv.mac()) || family.tvs == null) {
+            return;
+        }
+        try {
+            family.tvs.change(tv.id(), now -> now.withMac(mac));
+        } catch (TvError e) {
+            // The next session tries again.
         }
     }
 
@@ -256,6 +276,45 @@ final class SamsungLink implements TvLink {
             Thread.currentThread().interrupt();
         }
         return "sent";
+    }
+
+    /**
+     * The same toggle: pressed once, only on a TV that has just said that it is off, and not again while that press may still
+     * be turning it on. A TV that this phone is turning off gets the time to finish. Without a word about the power nothing
+     * is pressed.
+     */
+    @Override
+    public void powerOn() throws TvError {
+        if (leftMs(family.powerOnPresses.get(address), options.powerOnRepeatMs) > 0) {
+            return;
+        }
+        try {
+            Thread.sleep(leftMs(family.powerPresses.get(address), options.powerRepeatMs));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        SamsungInfo now = toldPower();
+        if (now == null) {
+            return;
+        }
+        power(now.power());
+        if (!SamsungInfo.OFF.equals(now.power())) {
+            return;
+        }
+        try {
+            channel.key(SamsungKeys.POWER, "Click");
+        } catch (TvError e) {
+            if (TvError.UNCERTAIN.equals(e.code)) {
+                family.powerOnPresses.put(address, System.nanoTime());
+            }
+            throw e;
+        }
+        family.powerOnPresses.put(address, System.nanoTime());
+    }
+
+    private static long leftMs(Long pressed, long ms) {
+        return pressed == null ? 0 : Math.max(0, ms - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - pressed));
     }
 
     /** What the TV says before the button, asked a few times; {@code null} when it does not tell its power. */

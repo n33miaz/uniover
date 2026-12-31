@@ -49,6 +49,10 @@ public class TvWakeTest {
     private PairedTvs tvs;
     private TvSessions sessions;
 
+    private interface Step {
+        void run() throws Exception;
+    }
+
     /** A family whose TV answers with {@link #error} until {@link #startsAt}. */
     private final class StartingTv implements TvFamily {
 
@@ -57,6 +61,8 @@ public class TvWakeTest {
         volatile long startsAt;
         volatile String error = TvError.UNREACHABLE;
         volatile boolean turnsOn = true;
+        volatile String power = "off";
+        volatile Step whileOpening = () -> {};
         volatile Thread openedBy;
         volatile Thread closedBy;
 
@@ -75,11 +81,16 @@ public class TvWakeTest {
             openedBy = Thread.currentThread();
             if (tv.id().equals(TV)) {
                 opened.incrementAndGet();
+                try {
+                    whileOpening.run();
+                } catch (Exception e) {
+                    throw new TvError(TvError.FAILED);
+                }
                 if (now.get() < startsAt) {
                     throw new TvError(error);
                 }
             }
-            listener.onState(new TvState("off", null, null));
+            listener.onState(new TvState(power, null, null));
             return new TvLink() {
                 private volatile boolean open = true;
 
@@ -117,6 +128,8 @@ public class TvWakeTest {
 
     @Before
     public void setUp() throws Exception {
+        // This TV never says that it is on after the button.
+        limits.powerOnConfirmMs = 0;
         tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), new MemoryVault());
         tvs.put(new PairedTv(TV, "android", "Sala", "192.168.40.50", MAC, Map.of()));
         tvs.put(new PairedTv(OTHER, "android", "Quarto", "192.168.40.51", null, Map.of()));
@@ -200,10 +213,17 @@ public class TvWakeTest {
     }
 
     @Test
-    public void thePacketGoesToTheNetworkAndToTheLimitedBroadcast() throws Exception {
+    public void thePacketGoesToTheNetworkToTheLimitedBroadcastAndToTheLastAddress() throws Exception {
         assertEquals("ok", code(sessions.wake(TV, true)));
         assertEquals(
-            List.of("192.168.40.255:9", "192.168.40.255:7", "255.255.255.255:9", "255.255.255.255:7"),
+            List.of(
+                "192.168.40.255:9",
+                "192.168.40.255:7",
+                "255.255.255.255:9",
+                "255.255.255.255:7",
+                "192.168.40.50:9",
+                "192.168.40.50:7"
+            ),
             packets
         );
     }
@@ -212,7 +232,10 @@ public class TvWakeTest {
     public void aTargetThatFailsDoesNotHideTheOther() throws Exception {
         sessions.wakeSockets = () -> capture("192.168.40.255");
         assertEquals("ok", code(sessions.wake(TV, true)));
-        assertEquals(List.of("255.255.255.255:9", "255.255.255.255:7"), packets);
+        assertEquals(
+            List.of("255.255.255.255:9", "255.255.255.255:7", "192.168.40.50:9", "192.168.40.50:7"),
+            packets
+        );
     }
 
     @Test
@@ -232,11 +255,11 @@ public class TvWakeTest {
         assertTrue(now.get() - start >= limits.wakeWaitMs);
     }
 
-    /** When each wake packet left; one goes to two addresses, on two ports. */
+    /** When each wake packet left; one goes to three addresses, on two ports. */
     private List<Long> wakes() {
-        assertEquals(0, sentAt.size() % 4);
+        assertEquals(0, sentAt.size() % 6);
         List<Long> wakes = new ArrayList<>();
-        for (int i = 0; i < sentAt.size(); i += 4) {
+        for (int i = 0; i < sentAt.size(); i += 6) {
             wakes.add(sentAt.get(i));
         }
         return wakes;
@@ -303,9 +326,45 @@ public class TvWakeTest {
     public void withoutAPacketThereIsNoWait() throws Exception {
         family.startsAt = Long.MAX_VALUE;
         tvs.put(new PairedTv(TV, "android", "Sala", "192.168.40.50", null, Map.of()));
-        assertEquals(TvError.UNREACHABLE, code(sessions.wake(TV, true)));
+        assertEquals(TvError.NO_ADDRESS, code(sessions.wake(TV, true)));
         assertEquals(1, family.opened.get());
         assertTrue(packets.isEmpty());
+    }
+
+    /** A silent TV holds each try to connect for seconds. */
+    @Test
+    public void thePacketIsRepeatedWhileOneTryToConnectLasts() throws Exception {
+        family.whileOpening = () -> {
+            until(() -> packets.size() >= 18);
+            family.whileOpening = () -> {};
+        };
+        assertEquals("ok", code(sessions.wake(TV, true)));
+        assertEquals("one try", 1, family.opened.get());
+        atMostOneASecond(wakes());
+    }
+
+    @Test
+    public void aTvInStandbyWithAnOpenSessionGetsThePacketToo() throws Exception {
+        assertEquals("ok", code(key(TV)));
+        assertTrue(packets.isEmpty());
+        assertEquals("ok", code(sessions.wake(TV, true)));
+        assertFalse(packets.isEmpty());
+        assertEquals(List.of("OK", "POWER"), family.pressed);
+    }
+
+    @Test
+    public void onlyWhatTheTvSaysCountsAsOn() throws Exception {
+        assertEquals("still_off", sessions.wake(TV, true).get(10, TimeUnit.SECONDS).turnOn);
+        assertEquals(null, sessions.wake(TV, false).get(10, TimeUnit.SECONDS).turnOn);
+    }
+
+    @Test
+    public void aTvThatIsOnGetsNeitherPacketNorButton() throws Exception {
+        family.power = "on";
+        assertEquals("ok", code(key(TV)));
+        assertEquals("on", sessions.wake(TV, true).get(10, TimeUnit.SECONDS).turnOn);
+        assertTrue(packets.isEmpty());
+        assertEquals(List.of("OK"), family.pressed);
     }
 
     @Test

@@ -52,10 +52,22 @@ final class WakePacket {
         send(packet, List.of(target), ports, network, DatagramSocket::new);
     }
 
-    /** To the broadcast address of the network and to the limited one. {@code false} when no packet left. */
-    static boolean sendWide(String mac, InetAddress broadcast, int[] ports, Binder network, Sockets sockets) {
+    /**
+     * To the broadcast address of the network, to the limited one and to {@code last}, the last address of the TV, which a
+     * router that holds broadcasts back may still know; {@code null} without it. {@code false} when no packet left.
+     */
+    static boolean sendWide(
+        String mac,
+        InetAddress broadcast,
+        InetAddress last,
+        int[] ports,
+        Binder network,
+        Sockets sockets
+    ) {
         byte[] packet = of(mac);
-        return packet != null && send(packet, List.of(broadcast, LIMITED_BROADCAST), ports, network, sockets);
+        List<InetAddress> targets =
+            last == null ? List.of(broadcast, LIMITED_BROADCAST) : List.of(broadcast, LIMITED_BROADCAST, last);
+        return packet != null && send(packet, targets, ports, network, sockets);
     }
 
     private static boolean send(byte[] packet, List<InetAddress> targets, int[] ports, Binder network, Sockets sockets) {

@@ -53,6 +53,8 @@ public final class SamsungFamily implements TvFamily {
     private final Map<String, ReentrantLock> turns = new ConcurrentHashMap<>();
     /** When the button that turns each TV off was pressed last, in {@link System#nanoTime}. */
     final Map<InetAddress, Long> powerPresses = new ConcurrentHashMap<>();
+    /** The same, for the press that turned the TV on, until the TV says that it is on. */
+    final Map<InetAddress, Long> powerOnPresses = new ConcurrentHashMap<>();
     /** The certificates of the TVs that did not answer about their inputs since the app started. */
     final Set<String> silentInputs = ConcurrentHashMap.newKeySet();
 
@@ -180,7 +182,11 @@ public final class SamsungFamily implements TvFamily {
 
     /** What the TV says now, or {@code null} without an answer. It never puts a question on the screen. */
     SamsungInfo info(InetAddress address) {
-        return SamsungInfo.parse(http.get(address, options.restPort, SamsungInfo.PATH));
+        SamsungInfo info = SamsungInfo.parse(http.get(address, options.restPort, SamsungInfo.PATH));
+        if (info != null && "on".equals(info.power())) {
+            powerOnPresses.remove(address);
+        }
+        return info;
     }
 
     private static boolean isVerdict(RemoteChannel.Answer answer) {
@@ -307,6 +313,16 @@ public final class SamsungFamily implements TvFamily {
         return true;
     }
 
+    @Override
+    public long wakeWaitMs(TvLimits limits) {
+        return options.wakeWaitMs;
+    }
+
+    @Override
+    public long wakeSettleMs() {
+        return options.wakeSettleMs;
+    }
+
     /** By plain HTTP: opening the channel may turn some models on. */
     @Override
     public TvLook look(PairedTv tv) {
@@ -353,10 +369,12 @@ public final class SamsungFamily implements TvFamily {
      */
     @Override
     public void moved(PairedTv tv, InetAddress address) {
-        for (InetAddress old : powerPresses.keySet()) {
-            Long pressed = isAt(tv, old) ? powerPresses.remove(old) : null;
-            if (pressed != null) {
-                powerPresses.merge(address, pressed, Math::max);
+        for (Map<InetAddress, Long> presses : List.of(powerPresses, powerOnPresses)) {
+            for (InetAddress old : presses.keySet()) {
+                Long pressed = isAt(tv, old) ? presses.remove(old) : null;
+                if (pressed != null) {
+                    presses.merge(address, pressed, Math::max);
+                }
             }
         }
         volumes.keySet().removeIf(old -> old.equals(address) || isAt(tv, old));
