@@ -719,6 +719,72 @@ def test_the_rule_receives_only_the_ranges_the_component_accepted(pc: Pc) -> Non
     assert pc.state["rule"]["addresses"] == ["LocalSubnet"]
 
 
+@pytest.mark.parametrize("action", ["install", "enable"])
+@pytest.mark.parametrize("place", ["app/module.py", "python/cpython/Lib/module.py"])
+def test_a_loaded_file_other_accounts_can_change_is_refused(
+    on: Pc, action: str, place: str
+) -> None:
+    module = on.shared / place
+    module.parent.mkdir(exist_ok=True)
+    module.write_text("", "ascii")
+    _open(module, "M")
+    before = on.snapshot
+    assert on.run(action).endswith("pode ser alterada por outros usuarios deste PC")
+    assert on.snapshot == before
+    assert not [call for call in on.calls if call.startswith("python")]
+
+
+def test_the_runtime_behind_the_short_version_link_is_used(pc: Pc) -> None:
+    full = pc.python.parent.with_name("cpython-full")
+    pc.python.parent.rename(full)
+    junction(pc.python.parent, full)
+    assert pc.run("install", FIRST) == "ok"
+    assert pc.state["rule"]["program"] == str(full / "python.exe")
+
+
+def _script(folder: Path, command: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    return subprocess.run(  # noqa: S603 - the system PowerShell with a copy of the script
+        [str(powershell_path()), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+        + ["-Command", command],
+        cwd=folder,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        check=False,
+        timeout=110,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+@pytest.mark.parametrize("opened", ["install-desktop.ps1", "install-presence.ps1", "."])
+def test_a_neighbor_script_other_accounts_can_change_is_never_loaded(
+    tmp_path: Path, opened: str
+) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / SCRIPT.name).write_bytes(SCRIPT.read_bytes())
+    for name in ("install-desktop.ps1", "install-presence.ps1"):
+        (tools / name).write_text("Set-Content loaded x; exit 7", "ascii")
+    me = "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"
+    trusted = f"@('{ADMINS}', '{SYSTEM}', 'S-1-3-4', {me})"
+    # Loaded with a dot, the inert neighbor would end the process before the check exists.
+    check = (
+        "$ast = [Management.Automation.Language.Parser]::ParseFile("
+        f"'{tools / SCRIPT.name}', [ref]$null, [ref]$null); "
+        "$found = $ast.Find({ $args[0].Name -eq 'Assert-ScriptsProtected' }, $false); "
+        f". ([scriptblock]::Create($found.Extent.Text)); Assert-ScriptsProtected '{tools}' {trusted}"
+    )
+    accepted = _script(tmp_path, f"$ErrorActionPreference = 'Stop'; {check}; exit 5")
+    assert accepted.returncode == 5, accepted.stderr
+    _open(tools / opened, "M")
+    assert "pode ser alterada" in _script(tmp_path, check).stderr.replace("\n", "")
+    done = _script(tmp_path, f"& '{tools / SCRIPT.name}' -Action install; exit $LASTEXITCODE")
+    assert done.returncode == 1
+    assert not (tmp_path / "loaded").exists()
+
+
 # --- Disable and removal ---
 
 
