@@ -18,6 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
+from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
 from uniover_agent.adapters.prelogon_channel import (
     HelperClient,
@@ -30,7 +31,8 @@ from uniover_agent.adapters.secure_desktop_windows import uptime_seconds
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition import system
 from uniover_agent.core.envelope_gate import EnvelopeGate
-from uniover_agent.core.pc.prelogon import PRELOGON_SERVICE, StartLog
+from uniover_agent.core.pc.prelogon import PRELOGON_SERVICE, PRELOGON_SID, StartLog
+from uniover_agent.core.pc.secure_desktop import service_refusal
 from uniover_agent.core.prelogon_service import (
     ApiLink,
     PhoneSession,
@@ -61,6 +63,10 @@ def run_service(*, console: bool = False, data_dir: Path | None = None) -> int:
     start.step("peça de rede iniciada")
 
     def body(stop: threading.Event) -> int:
+        reason = _identity_refusal()
+        if reason is not None:
+            _log.error("peça de rede fora da identidade do serviço (%s); saindo", reason)
+            return system.EXIT_FAILURE
         asyncio.run(_serve(data, stop, start))
         _log.info("peça de rede da tela de entrada parada")
         return system.EXIT_OK
@@ -72,6 +78,15 @@ def run_service(*, console: bool = False, data_dir: Path | None = None) -> int:
     from uniover_agent.adapters.windows_service import run_as_service  # noqa: PLC0415
 
     return run_as_service(PRELOGON_SERVICE, body)
+
+
+def _identity_refusal() -> str | None:
+    """Antes da credencial e da rede: este processo é mesmo o serviço, na conta e na sessão dele?
+    Registrado sem conta, o Windows o abriria como `LocalSystem`. Na dúvida, recusa."""
+    try:
+        return service_refusal(win.own_facts(PRELOGON_SID))
+    except Exception as exc:
+        return f"identidade ilegível: {type(exc).__name__}"
 
 
 class _Links:

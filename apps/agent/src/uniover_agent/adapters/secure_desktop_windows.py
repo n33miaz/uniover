@@ -724,6 +724,21 @@ if sys.platform == "win32":
 
     # --- ajudante: desktop e segredo -----------------------------------------------------------
 
+    def own_facts(service_sid: str) -> PeerFacts:
+        """Este processo, lido do próprio token como `client_facts` lê o de quem conecta; o que não
+        der para ler levanta `OSError`."""
+        token = HANDLE()
+        own = _kernel32.GetCurrentProcess()
+        _check(
+            _advapi32.OpenProcessToken(own, _TOKEN_QUERY, ctypes.byref(token)), "OpenProcessToken"
+        )
+        try:
+            user, integrity = token_user_sid(token), token_integrity(token)
+            service = token_has_group(token, service_sid)
+        finally:
+            _kernel32.CloseHandle(token)
+        return PeerFacts(os.getpid(), own_session(), user, integrity, service)
+
     def own_session() -> int:
         session = DWORD(0)
         _check(
