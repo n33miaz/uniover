@@ -144,6 +144,20 @@ async def test_no_local_network_and_a_failed_send_have_their_own_codes() -> None
     assert (failed.status, failed.code) == (ResultStatus.FAILED, WAKE_FAILED)
 
 
+async def test_a_failed_send_uses_a_slot_and_the_next_one_recovers() -> None:
+    clock = FakeClock()
+    send = RecordingSend(error=OSError("rede"))
+    handle = net_wake_handler(send, limit(per_hour=2, clock=clock))
+    assert (await handle(wake(MAC, "c1"))).code == WAKE_FAILED
+    send.error = None
+    assert (await handle(wake(MAC, "c2"))).status is ResultStatus.OK
+    assert (await handle(wake(MAC, "c3"))).code == RATE_LIMITED
+    assert len(send.macs) == 2
+    clock.advance(WINDOW_SECONDS)
+    assert (await handle(wake(MAC, "c4"))).status is ResultStatus.OK
+    assert len(send.macs) == 3
+
+
 def test_the_capability_goes_only_when_enabled_and_listed_by_the_api() -> None:
     assert NET_WAKE_CAPABILITY in API_LISTED_CAPABILITIES
     listed = {NET_WAKE_CAPABILITY}.__contains__
