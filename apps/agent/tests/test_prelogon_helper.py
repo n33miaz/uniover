@@ -44,6 +44,7 @@ from uniover_agent.core.pc.secure_desktop import (
     PeerFacts,
     RateLimiter,
     SupervisorTimings,
+    UnlockRequiredError,
     admit_peer,
     capture_message,
     encode_message,
@@ -448,6 +449,75 @@ def test_the_channel_knows_when_the_other_side_hung_up() -> None:
         assert not channel.connected()
     finally:
         os.close(reader)
+
+
+@windows_only
+def test_the_other_side_is_never_looked_up_on_a_busy_or_closed_handle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked: list[int] = []
+    closed: list[int] = []
+    reading, release = threading.Event(), threading.Event()
+
+    def read_file(*_: Any) -> bool:
+        reading.set()
+        release.wait(5)
+        return False
+
+    def peek(handle: int, *_: Any) -> bool:
+        looked.append(handle)
+        return True
+
+    kernel = SimpleNamespace(ReadFile=read_file, PeekNamedPipe=peek, CloseHandle=closed.append)
+    monkeypatch.setattr(win, "_kernel32", kernel)
+    channel = win.PipeChannel(7)
+    assert channel.connected()
+
+    def read() -> None:
+        with contextlib.suppress(EOFError):
+            channel.read_exact(1)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    assert reading.wait(5)
+    assert not channel.connected()
+    release.set()
+    reader.join(5)
+    assert channel.connected()
+    channel.close()
+    channel.close()
+    assert not channel.connected()
+    assert (looked, closed) == ([7, 7], [7])
+
+
+@pytest.mark.parametrize("message", [SCREEN, TYPING])
+def test_work_left_from_a_request_that_ran_out_of_time_does_nothing(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, message: dict[str, Any]
+) -> None:
+    late: list[Callable[[], Any]] = []
+
+    def out_of_time(work: Callable[[], Any]) -> Any:
+        late.append(work)
+        raise TimeoutError
+
+    looked: list[bool] = []
+
+    def look() -> bool:
+        looked.append(True)
+        return True
+
+    bench.greet()
+    bench.prove()
+    monkeypatch.setattr(bench.worker, "current", lambda: "Winlogon")
+    call = bench.worker._input.call
+    monkeypatch.setattr(bench.worker._input, "call", out_of_time)
+    assert bench.ask(message)[0] == {"ok": False, "error": "failed"}
+    bench.broker.connected = look
+    with pytest.raises(UnlockRequiredError):
+        call(late[0])
+    assert (looked, bench.grabs, bench.typed) == ([], 0, [])
+    monkeypatch.setattr(bench.worker._input, "call", call)
+    assert bench.ask(message)[0]["ok"] is True  # the connection itself goes on
 
 
 def test_the_helper_leaves_when_someone_signs_in_or_the_reading_fails() -> None:
