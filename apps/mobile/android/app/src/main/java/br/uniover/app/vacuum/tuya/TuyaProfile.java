@@ -23,9 +23,11 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.vacuum.Control;
 import br.uniover.app.vacuum.Control.Option;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.json.JSONObject;
 
 /**
@@ -186,7 +188,10 @@ record TuyaProfile(String name, List<Entry> entries) {
     List<Control> controls(JSONObject points) {
         List<Control> controls = new ArrayList<>();
         for (Entry entry : entries) {
-            List<Option> options = entry.words().stream().map(word -> new Option(word.id(), word.label())).distinct().toList();
+            // Not Stream.toList(), which needs Android 14.
+            List<Option> options = Collections.unmodifiableList(
+                entry.words().stream().map(word -> new Option(word.id(), word.label())).distinct().collect(Collectors.toList())
+            );
             Object value = value(entry, points);
             controls.add(new Control(entry.id(), entry.kind(), entry.place(), entry.label(), value, options, entry.unit()));
         }

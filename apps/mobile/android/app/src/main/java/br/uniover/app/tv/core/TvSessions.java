@@ -186,7 +186,7 @@ public final class TvSessions implements AutoCloseable {
             }
             return next.answer;
         } catch (TvError e) {
-            return CompletableFuture.failedFuture(e);
+            return Futures.failed(e);
         }
     }
 
@@ -268,7 +268,7 @@ public final class TvSessions implements AutoCloseable {
             pool.execute(next::start);
             return next.started;
         } catch (TvError e) {
-            return CompletableFuture.failedFuture(e);
+            return Futures.failed(e);
         }
     }
 
@@ -286,10 +286,10 @@ public final class TvSessions implements AutoCloseable {
         synchronized (this) {
             open = pairing;
             if (open == null || !open.foundId.equals(foundId) || !open.waitsCode()) {
-                return CompletableFuture.failedFuture(new TvError(TvError.PAIR_CLOSED));
+                return Futures.failed(new TvError(TvError.PAIR_CLOSED));
             }
             if (retry && open.triesAgain(code)) {
-                return CompletableFuture.failedFuture(new TvError(TvError.CODE_MISMATCH));
+                return Futures.failed(new TvError(TvError.CODE_MISMATCH));
             }
             pairing = null;
         }
@@ -502,7 +502,7 @@ public final class TvSessions implements AutoCloseable {
             lane = lane(id);
             question = lane.newQuestion();
         } catch (TvError e) {
-            return CompletableFuture.failedFuture(e);
+            return Futures.failed(e);
         }
         return submit(id, same -> {
             TvLink link = lane.ensureOpen();
@@ -543,7 +543,7 @@ public final class TvSessions implements AutoCloseable {
             pool.execute(task);
             return task.answer;
         } catch (TvError e) {
-            return CompletableFuture.failedFuture(e);
+            return Futures.failed(e);
         }
     }
 
@@ -583,7 +583,7 @@ public final class TvSessions implements AutoCloseable {
 
     public CompletableFuture<Void> forget(String id) {
         if (id == null) {
-            return CompletableFuture.failedFuture(new TvError(TvError.UNKNOWN_TV));
+            return Futures.failed(new TvError(TvError.UNKNOWN_TV));
         }
         CompletableFuture<Void> answer = new CompletableFuture<>();
         pool.execute(() -> {
@@ -632,7 +632,7 @@ public final class TvSessions implements AutoCloseable {
             lane.execute(task);
             return task.answer;
         } catch (TvError e) {
-            return CompletableFuture.failedFuture(e);
+            return Futures.failed(e);
         }
     }
 
