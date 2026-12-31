@@ -13,7 +13,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn, Protocol
 
 import httpx
-from samsungtvws import exceptions as samsung_exceptions
 
 from uniover_agent.adapters.tv_discovery import (
     get_json_bounded,
@@ -28,7 +27,8 @@ from uniover_agent.adapters.tv_samsung_catalog import (
     SAMSUNG_OPTIONAL_KEYS,
 )
 from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission
-from uniover_agent.adapters.tv_samsung_pin import SamsungCertificateMismatch, SamsungPin
+from uniover_agent.adapters.tv_samsung_pin import SamsungPin
+from uniover_agent.adapters.tv_samsung_refusal import is_permission_failure, permission_reason
 from uniover_agent.adapters.tv_samsung_reopen import (
     PERMISSION_MARKED,
     PERMISSION_RECOVERED,
@@ -76,8 +76,6 @@ SAMSUNG_PORT = 8002
 SAMSUNG_CLIENT_NAME = "UniOver"
 # Quanto o aviso "Permitir" fica à espera de alguém na frente da TV.
 SAMSUNG_PERMISSION_TIMEOUT_SECONDS = 60.0
-# Evento com que a TV desiste do aviso que ninguém respondeu.
-MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
 # Por quanto tempo a conexão que a TV acabou de aceitar espera a sessão usá-la.
 SAMSUNG_ACCEPTED_KEEP_SECONDS = 15.0
 _VOLUME_WAYS = {"VOLUME_UP": 1, "VOLUME_DOWN": -1}
@@ -121,29 +119,6 @@ IdentitySink = Callable[[TvIdentity], None]
 TokenRequester = Callable[[str | None], Awaitable[str]]
 # Para onde vão os eventos da permissão (tipo, gravidade, texto sem endereço nem token).
 PermissionRecorder = Callable[[str, Severity, str], None]
-
-
-def is_permission_failure(exc: BaseException) -> bool:
-    """A TV recusou ou deixou pendente a permissão do UniOver (e não: está fora do ar ou lenta)."""
-    if isinstance(exc, SamsungAwaitingPermission | samsung_exceptions.UnauthorizedError):
-        return True
-    if isinstance(exc, samsung_exceptions.ConnectionFailure):
-        payload = exc.args[0] if exc.args else None
-        return isinstance(payload, dict) and payload.get("event") == MS_CHANNEL_TIMEOUT
-    return False
-
-
-def permission_reason(exc: BaseException) -> PermissionReason | None:
-    """O que a TV disse: recusa explícita, silêncio ou a desistência dela; `None` se é da rede."""
-    if not is_permission_failure(exc):
-        return None
-    if isinstance(exc, SamsungAwaitingPermission):
-        return "timeout"
-    if isinstance(exc, SamsungCertificateMismatch):
-        return "certificate"
-    if isinstance(exc, samsung_exceptions.UnauthorizedError):
-        return "refused"
-    return "ms.channel.timeOut"
 
 
 def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
