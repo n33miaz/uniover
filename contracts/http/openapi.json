@@ -10857,6 +10857,23 @@
         ],
         "type": "object"
       },
+      "TvJoined": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tvId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tvId"
+        ],
+        "type": "object"
+      },
       "TvLayoutDocument": {
         "properties": {
           "buttonSize": {
@@ -10936,6 +10953,15 @@
               "$ref": "#/components/schemas/TvSummary"
             },
             "type": "array"
+          },
+          "joined": {
+            "items": {
+              "$ref": "#/components/schemas/TvJoined"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -33646,6 +33672,15 @@
     },
     "/api/v1/tv/tvs": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "followsJoined",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -33663,6 +33698,15 @@
         ]
       },
       "post": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "followsJoined",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

@@ -20671,7 +20671,9 @@ export interface paths {
     };
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          followsJoined?: boolean;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -20692,7 +20694,9 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          followsJoined?: boolean;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -24319,6 +24323,12 @@ export interface components {
       /** Format: int32 */
       number: null | number | string;
     };
+    TvJoined: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      tvId: string;
+    };
     TvLayoutDocument: {
       buttonSize: string;
       dismissedSuggestions: string[];
@@ -24337,6 +24347,7 @@ export interface components {
     };
     TvListResponse: {
       items: components['schemas']['TvSummary'][];
+      joined?: null | components['schemas']['TvJoined'][];
     };
     TvLivreView: {
       /** @default false */

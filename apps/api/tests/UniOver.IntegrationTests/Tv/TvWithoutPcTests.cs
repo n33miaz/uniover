@@ -358,12 +358,10 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
         var fromPhone = await RegisterAsync(app, owner, "Sala", "android", Hash('a'));
         var fromPc = await TvRouteOwnership.TvOfAsync(app, owner.UserId, "TV do PC");
         await TvRouteOwnership.ShareAsync(app, fromPhone, member.UserId);
-        await TvRouteOwnership.ShareAsync(app, fromPhone, removed.UserId);
         await using (var db = app.Db())
         {
             db.TvMemberRemovals.Add(TvMemberRemoval.Create(fromPc, removed.UserId, app.Time.GetUtcNow()));
             db.TvAccountDefaults.Add(TvAccountDefault.Create(owner.UserId, fromPhone));
-            db.TvAccountDefaults.Add(TvAccountDefault.Create(removed.UserId, fromPhone));
             db.Shortcuts.Add(Shortcut.Create(fromPc, "com.exemplo.a", "A", 1, app.Time.GetUtcNow()));
             await db.SaveChangesAsync(Ct);
         }
@@ -537,14 +535,14 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
 
     private static async Task<Guid> RegisterAsync(TvApp app, GuestSession person, string name, string family, string hash)
     {
-        using var response = await app.PostAsync(TvsUrl, Body(name, family, hash), person.Login.AccessToken);
+        using var response = await app.PostAsync(TvsUrl + "?followsJoined=true", Body(name, family, hash), person.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await TvApp.JsonAsync(response)).GetProperty("id").GetGuid();
     }
 
     private static async Task<List<JsonElement>> ListAsync(TvApp app, GuestSession person)
     {
-        using var response = await app.GetAsync(TvsUrl, person.Login.AccessToken);
+        using var response = await app.GetAsync(TvsUrl + "?followsJoined=true", person.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return [.. (await TvApp.JsonAsync(response)).GetProperty("items").EnumerateArray()];
     }

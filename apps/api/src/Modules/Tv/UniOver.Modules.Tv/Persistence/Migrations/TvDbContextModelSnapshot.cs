@@ -379,6 +379,12 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("permission_changed_at");
 
+                    b.Property<bool>("PhonesFollow")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("phones_follow");
+
                     b.Property<bool>("PermissionNeeded")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -654,6 +660,35 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasDatabaseName("ix_tv_account_defaults_tv_id");
 
                     b.ToTable("tv_account_defaults", "tv");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvJoin", b =>
+                {
+                    b.Property<Guid>("FromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_id");
+
+                    b.Property<Guid>("IntoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("into_id");
+
+                    b.Property<DateTimeOffset>("JoinedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("joined_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.HasKey("FromId")
+                        .HasName("pk_tv_joins");
+
+                    b.HasIndex("IntoId")
+                        .HasDatabaseName("ix_tv_joins_into_id");
+
+                    b.ToTable("tv_joins", "tv");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>
@@ -1038,6 +1073,16 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_tv_account_defaults_tvs_tv_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvJoin", b =>
+                {
+                    b.HasOne("UniOver.Modules.Tv.Domain.ConfiguredTv", null)
+                        .WithMany()
+                        .HasForeignKey("IntoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tv_joins_tvs_into_id");
                 });
 #pragma warning restore 612, 618
         }

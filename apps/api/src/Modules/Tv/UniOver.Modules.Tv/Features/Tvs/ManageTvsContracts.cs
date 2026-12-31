@@ -18,7 +18,15 @@ internal sealed record TvSummary(
     string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null,
     bool IsAccountDefault = false, bool IsOwner = false, bool AppOnly = false,
     DateTimeOffset? Until = null, string? SharedBy = null);
-internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items);
+
+/// <summary>The record <c>Id</c>, which had no PC, is now the TV <c>TvId</c> of the same list.</summary>
+internal sealed record TvJoined(Guid Id, Guid TvId);
+
+/// <summary>
+/// <c>Joined</c> tells where the records that left the list went, only for the TVs in it: an app that linked its pairing to one of
+/// them moves the link instead of forgetting the TV.
+/// </summary>
+internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items, IReadOnlyList<TvJoined>? Joined = null);
 
 /// <summary>
 /// A TV on a PC, by <c>AgentSlug</c>, or one the app controls with no PC: then the name, the <c>Family</c> and the

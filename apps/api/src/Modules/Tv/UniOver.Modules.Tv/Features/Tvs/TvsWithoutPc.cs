@@ -5,6 +5,7 @@ using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
 
@@ -51,12 +52,35 @@ internal sealed class TvsWithoutPcHandler(
     TvDbContext db, ITvOwnership ownership, ManageTvsHandler tvs, ITvCommandAudit audit, TimeProvider time,
     IOptions<TvModuleOptions> options)
 {
+    public const string PhoneOutdated = "phone-outdated";
+    public const string PersonRemoved = "person-removed";
+
+    /// <summary>
+    /// An app that does not follow a joined record was given this list. It may link its pairing to any TV without a PC in it, and
+    /// nothing tells the server when it does. Writes once for each TV.
+    /// </summary>
+    public async Task SeenByAppThatForgetsAsync(IReadOnlyList<ListedTv> listed, CancellationToken cancellationToken)
+    {
+        Guid[] ids = [.. listed.Where(l => l.Tv.AgentSlug is null && l.Tv.PhonesFollow).Select(l => l.Tv.Id)];
+        if (ids.Length > 0)
+        {
+            await db.Tvs.Where(t => ids.Contains(t.Id)).ExecuteUpdateAsync(set => set.SetProperty(t => t.PhonesFollow, false), cancellationToken);
+        }
+    }
+
+    public async Task<IReadOnlyList<TvJoined>> JoinedIntoAsync(IReadOnlyList<ListedTv> listed, CancellationToken cancellationToken)
+    {
+        Guid[] ids = [.. listed.Select(l => l.Tv.Id)];
+        return await db.TvJoins.AsNoTracking().Where(j => ids.Contains(j.IntoId)).OrderBy(j => j.FromId)
+            .Select(j => new TvJoined(j.FromId, j.IntoId)).ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// With <c>Known</c> nothing was saved: the hash found a TV of the account, and the person says whether it is the same. With
     /// neither, the account has as many of these TVs as allowed.
     /// </summary>
     public async Task<(TvSummary? Tv, Guid? Known)> RegisterAsync(
-        string name, string family, string deviceHash, bool separate, TvCommandOrigin origin, CancellationToken cancellationToken)
+        string name, string family, string deviceHash, bool separate, bool phonesFollow, TvCommandOrigin origin, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Two phones registering the same TV at once: the second one finds the first.
@@ -73,7 +97,7 @@ internal sealed class TvsWithoutPcHandler(
         }
 
         var now = time.GetUtcNow();
-        var tv = ConfiguredTv.CreateWithoutPc(name, family, deviceHash, origin.UserId, now);
+        var tv = ConfiguredTv.CreateWithoutPc(name, family, deviceHash, origin.UserId, now, phonesFollow);
         db.Tvs.Add(tv);
         await RecordAsync(TvCommandNames.Add, tv, $"kind={family}", origin, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -82,9 +106,13 @@ internal sealed class TvsWithoutPcHandler(
 
     /// <summary>
     /// The owner confirmed that both records are the same TV. The one of the PC stays, with its settings, and receives what the other
-    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. Who was taken out of the TV stays out.
+    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. Where the other went is kept.
     /// </summary>
-    /// <returns>The error <c>missing</c> when one of them is not a TV of the account; <c>not-the-same</c> when the two cannot be one.</returns>
+    /// <returns>
+    /// The error <c>missing</c> when one of them is not a TV of the account; <c>not-the-same</c> when the two cannot be one;
+    /// <see cref="PhoneOutdated"/> when some phone could forget the TV; <see cref="PersonRemoved"/> when someone uses the TV of the
+    /// phone and was taken out of the one of the PC: joining would either end an access or give back one that was taken.
+    /// </returns>
     public async Task<(TvSummary? Tv, string? Error)> MergeAsync(Guid fromId, Guid intoId, TvCommandOrigin origin, CancellationToken cancellationToken)
     {
         var userId = origin.UserId;
@@ -110,6 +138,18 @@ internal sealed class TvsWithoutPcHandler(
             return (null, "not-the-same");
         }
 
+        if (!from.PhonesFollow)
+        {
+            return (null, PhoneOutdated);
+        }
+
+        if (await db.TvMembers.AnyAsync(
+            m => m.TvId == fromId && db.TvMemberRemovals.Any(r => r.TvId == intoId && r.UserId == m.UserId)
+                && !db.TvMembers.Any(o => o.TvId == intoId && o.UserId == m.UserId), cancellationToken))
+        {
+            return (null, PersonRemoved);
+        }
+
         var now = time.GetUtcNow();
         await MoveMembersAsync(fromId, intoId, origin, now, cancellationToken);
         await MoveRemovalsAsync(fromId, intoId, cancellationToken);
@@ -127,6 +167,7 @@ internal sealed class TvsWithoutPcHandler(
 
         into.TakeDeviceOf(from, userId, now);
         db.Tvs.Remove(from);
+        db.TvJoins.Add(TvJoin.Create(fromId, intoId, from.Name, now));
         db.TvRemovalAudit.Add(TvRemovalAuditEntry.Create(fromId, userId, string.Empty, from.Family!, origin.Client, now));
         await RecordAsync(TvCommandNames.Remove, from, $"kind={from.Family} merged-into={intoId}", origin, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -137,9 +178,7 @@ internal sealed class TvsWithoutPcHandler(
     private async Task MoveMembersAsync(Guid fromId, Guid intoId, TvCommandOrigin origin, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var members = await db.TvMembers.Where(m => m.TvId == fromId).ToListAsync(cancellationToken);
-        var settled = await db.TvMembers.Where(m => m.TvId == intoId).Select(m => m.UserId)
-            .Union(db.TvMemberRemovals.Where(r => r.TvId == intoId).Select(r => r.UserId))
-            .ToListAsync(cancellationToken);
+        var settled = await db.TvMembers.Where(m => m.TvId == intoId).Select(m => m.UserId).ToListAsync(cancellationToken);
         var entering = members.Where(m => !settled.Contains(m.UserId))
             .Select(m => TvMember.Create(intoId, m.UserId, now, m.Source, m.GrantedBy)).ToList();
         db.TvMembers.RemoveRange(members);

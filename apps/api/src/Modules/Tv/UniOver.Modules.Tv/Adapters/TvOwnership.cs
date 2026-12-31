@@ -39,7 +39,10 @@ internal sealed class TvOwnership(TvDbContext db, IAgentDirectory agents) : ITvO
         t => slugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId);
 }
 
-/// <summary>The TVs an account can give to its family: the ones it owns, read when asked, so one connected later is already there.</summary>
+/// <summary>
+/// The TVs an account can give to its family: the ones it owns, read when asked, so one connected later is already there. A joined
+/// record stays, by the name it had: what was given with its id still gives the TV, and the holder has to see it to take it back.
+/// </summary>
 internal sealed class TvShareableThings(TvDbContext db, IAgentDirectory agents) : IShareableThings
 {
     public string ModulePermission => AccessPermissions.TvModule;
@@ -47,9 +50,14 @@ internal sealed class TvShareableThings(TvDbContext db, IAgentDirectory agents) 
     public async Task<IReadOnlyList<ShareableThing>> ListAsync(Guid holderId, CancellationToken cancellationToken = default)
     {
         var slugs = await agents.ListSlugsPairedByAsync(holderId, cancellationToken);
-        return await db.Tvs.AsNoTracking().Where(TvOwnership.OwnedBy(holderId, slugs))
-            .OrderBy(t => t.Name).ThenBy(t => t.Id)
+        var owned = db.Tvs.AsNoTracking().Where(TvOwnership.OwnedBy(holderId, slugs));
+        var things = await owned.OrderBy(t => t.Name).ThenBy(t => t.Id)
             .Select(t => new ShareableThing(t.Id, t.Name))
             .ToListAsync(cancellationToken);
+        var joined = await db.TvJoins.AsNoTracking().Where(j => owned.Any(t => t.Id == j.IntoId))
+            .OrderBy(j => j.Name).ThenBy(j => j.FromId)
+            .Select(j => new ShareableThing(j.FromId, j.Name))
+            .ToListAsync(cancellationToken);
+        return [.. things, .. joined];
     }
 }

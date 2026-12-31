@@ -91,10 +91,11 @@ internal sealed class TvSelectionService(
 
         public bool Owns(Guid userId, string? slug, Guid? ownerId) => slug is null ? ownerId == userId : SlugsOf(userId).Contains(slug, StringComparer.Ordinal);
 
-        public ReceivedTv? Receives(Guid tvId, string? slug, Guid? ownerId, bool isMember)
+        /// <param name="joined">The records that became this TV: what was shared with their ids is now shared with this one.</param>
+        public ReceivedTv? Receives(Guid tvId, string? slug, Guid? ownerId, bool isMember, IReadOnlyList<Guid> joined)
         {
             // A TV has one holder, and a person has one end in the family of each holder.
-            var shares = Received.Where(r => (r.ItemId is null || r.ItemId == tvId) && Owns(r.HolderId, slug, ownerId)).ToList();
+            var shares = Received.Where(r => (r.ItemId is not { } item || item == tvId || joined.Contains(item)) && Owns(r.HolderId, slug, ownerId)).ToList();
             return shares.Count == 0
                 ? null
                 : new ReceivedTv(
@@ -103,7 +104,7 @@ internal sealed class TvSelectionService(
         }
     }
 
-    private sealed record Row(Guid Id, string? AgentSlug, Guid? OwnerId, string Name, bool IsDefault, bool IsMember);
+    private sealed record Row(Guid Id, string? AgentSlug, Guid? OwnerId, string Name, bool IsDefault, bool IsMember, List<Guid> Joined);
 
     public async Task<IReadOnlyList<TvTarget>> ListVisibleAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -147,6 +148,7 @@ internal sealed class TvSelectionService(
                 Tv = t,
                 Chosen = db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id),
                 IsMember = db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
+                Joined = db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(),
             })
             .ToListAsync(cancellationToken);
         var opensOn = (rows.Find(r => r.Chosen) ?? rows.FirstOrDefault())?.Tv.Id;
@@ -154,7 +156,7 @@ internal sealed class TvSelectionService(
             r.Tv,
             reach.Owns(userId, r.Tv.AgentSlug, r.Tv.OwnerId),
             r.Tv.Id == opensOn,
-            reach.Receives(r.Tv.Id, r.Tv.AgentSlug, r.Tv.OwnerId, r.IsMember)))];
+            reach.Receives(r.Tv.Id, r.Tv.AgentSlug, r.Tv.OwnerId, r.IsMember, r.Joined)))];
     }
 
     /// <summary>
@@ -187,6 +189,12 @@ internal sealed class TvSelectionService(
         return new TvTarget(Guid.Empty, string.Empty, ConfiguredTv.DefaultName, true);
     }
 
+    /// <summary>The TV that the record <paramref name="id"/> became, only when the account sees that TV; null for any other id.</summary>
+    public async Task<Guid?> JoinedIntoAsync(Guid userId, Guid id, CancellationToken cancellationToken) =>
+        await db.TvJoins.AsNoTracking().Where(j => j.FromId == id).Select(j => (Guid?)j.IntoId).SingleOrDefaultAsync(cancellationToken) is { } into
+            ? (await ResolveAsync(userId, into, cancellationToken))?.Id
+            : null;
+
     /// <summary>The TVs the account sees, for a read that filters or projects them in the same command.</summary>
     public async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken) =>
         VisibleTo(await ReachAsync(userId, cancellationToken));
@@ -215,7 +223,7 @@ internal sealed class TvSelectionService(
             if (holder.All(r => r.ItemId is not null))
             {
                 Guid[] items = [.. holder.Select(r => r.ItemId!.Value)];
-                ofHolder = ofHolder.Where(t => items.Contains(t.Id));
+                ofHolder = ofHolder.Where(t => items.Contains(t.Id) || db.TvJoins.Any(j => j.IntoId == t.Id && items.Contains(j.FromId)));
             }
 
             visible = Or(visible, t => ofHolder.Any(h => h.Id == t.Id));
@@ -230,10 +238,11 @@ internal sealed class TvSelectionService(
 
     private IQueryable<Row> Rows(IQueryable<ConfiguredTv> tvs, Guid userId) =>
         tvs.Select(t => new Row(
-            t.Id, t.AgentSlug, t.OwnerId, t.Name, t.IsDefault, db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId)));
+            t.Id, t.AgentSlug, t.OwnerId, t.Name, t.IsDefault, db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
+            db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList()));
 
     private static TvTarget ToTarget(Row tv, Reach reach) =>
-        new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember));
+        new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined));
 }
 
 /// <summary>Marks a route that changes only what the server keeps, and so also serves a TV without a PC.</summary>
@@ -305,7 +314,9 @@ internal static class TvSelectionEndpointFilter
         var selected = await selections.ResolveAsync(userId, requestedId, context.HttpContext.RequestAborted);
         if (selected is null)
         {
-            return Results.NotFound();
+            return TvProblems.NotFound(requestedId is { } gone
+                ? await selections.JoinedIntoAsync(userId, gone, context.HttpContext.RequestAborted)
+                : null);
         }
 
         if (await RefusalAsync(context.HttpContext, endpoint, selections, userId, selected) is { } refusal)
