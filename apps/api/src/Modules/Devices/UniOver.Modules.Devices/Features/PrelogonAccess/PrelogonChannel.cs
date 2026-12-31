@@ -9,6 +9,7 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.Modules.Devices.Features.PrelogonAccess;
@@ -18,13 +19,21 @@ namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 /// of the four messages of that component, from the PC of the credential; anything else closes the channel.
 /// </summary>
 internal sealed partial class PrelogonChannel(
-    AgentEnvelopeValidator validator, PrelogonConnections connections, ILogger<PrelogonChannel> logger) : IPresenceSessionHandler
+    AgentEnvelopeValidator validator, PrelogonConnections connections, IServiceScopeFactory scopes, ILogger<PrelogonChannel> logger)
+    : IPresenceSessionHandler, IDisposable
 {
+    /// <summary>One opening at a time: the check of the credential and the place of the PC are one step.</summary>
+    private readonly SemaphoreSlim _opening = new(1, 1);
+
+    public void Dispose() => _opening.Dispose();
+
     public async Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(admission);
 
-        if (!connections.TryAttach(session, admission, out var replaced))
+        var (attached, replaced) = await AttachAsync(session, admission);
+        if (!attached)
         {
             await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None);
             return;
@@ -56,6 +65,29 @@ internal sealed partial class PrelogonChannel(
         {
             connections.Detach(session);
             LogDisconnected(session.AgentId);
+        }
+    }
+
+    /// <summary>
+    /// Takes the place of the PC only with the credential in use now. The database decides it, and no other opening of this channel
+    /// happens in between.
+    /// </summary>
+    private async Task<(bool Attached, IAgentSession? Replaced)> AttachAsync(IAgentSession session, PresenceAdmission admission)
+    {
+        await _opening.WaitAsync(CancellationToken.None);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var credentials = scope.ServiceProvider.GetRequiredService<PrelogonCredentialValidator>();
+            return admission.CredentialHash is { } hash
+                && await credentials.IsCurrentAsync(session.AgentId, hash, CancellationToken.None)
+                && connections.TryAttach(session, admission, out var replaced)
+                    ? (true, replaced)
+                    : (false, null);
+        }
+        finally
+        {
+            _opening.Release();
         }
     }
 

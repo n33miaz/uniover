@@ -17,5 +17,8 @@ public sealed class PresenceAdmission : IDisposable
     /// <summary>As revogações vistas quando a abertura começou.</summary>
     internal long Mark { get; }
 
+    /// <summary>The hash of the credential this opening presented, for a channel that checks it again when it takes its place.</summary>
+    internal byte[]? CredentialHash { get; set; }
+
     public void Dispose() => _release(this);
 }

@@ -54,4 +54,8 @@ internal sealed class PrelogonCredentialValidator(DevicesDbContext db, IDeviceTo
 
         return new DeviceTokenValidation(TokenCheck.Valid, agent.Id, agent.Slug);
     }
+
+    /// <summary>Whether the credential is still the one in use on this PC: another one may have taken its place since the opening began.</summary>
+    public Task<bool> IsCurrentAsync(string slug, byte[] hash, CancellationToken cancellationToken) =>
+        db.Agents.AnyAsync(a => a.Slug == slug && a.PrelogonCredentialHash == hash && a.RevokedAt == null, cancellationToken);
 }
