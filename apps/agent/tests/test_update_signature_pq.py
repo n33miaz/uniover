@@ -2,10 +2,12 @@
 
 import argparse
 import base64
+import contextlib
 import json
 import re
 import subprocess
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -258,14 +260,14 @@ def test_a_release_without_the_second_file_is_reported_as_a_failed_download(
 ) -> None:
     asked: list[str] = []
 
-    def answer(url: str, **options: Any) -> httpx.Response:
+    def answer(method: str, url: str, **options: Any) -> AbstractContextManager[httpx.Response]:
         asked.append(url)
         found = url == module.MANIFEST_URL
-        return httpx.Response(
-            200 if found else 404, content=b"x", request=httpx.Request("GET", url)
+        return contextlib.nullcontext(
+            httpx.Response(200 if found else 404, content=b"x", request=httpx.Request(method, url))
         )
 
-    monkeypatch.setattr(httpx, "get", answer)
+    monkeypatch.setattr(httpx, "stream", answer)
     assert module.fetch_manifest() == b"x"
     with pytest.raises(SelfUpdateError, match=r"pós-quântica do manifesto \(HTTPStatusError\)"):
         module.fetch_manifest_signature_pq()
@@ -378,6 +380,32 @@ def test_an_existing_or_failed_secret_is_reported_without_the_key(
     assert "erro:" in captured.err
     assert not gh.stored or gh.stored not in captured.err
     assert bool(gh.stored) == (gh.codes["set"] == 1)
+
+
+@pytest.mark.parametrize("name", ["AGENT_SIGNING_KEY_PQ", "agent_signing_key_pq"])
+def test_an_existing_secret_is_never_replaced_under_another_case(name: str) -> None:
+    gh = FakeGh("Agent_Signing_Key_PQ\n")
+    args = key_args("--algorithm", "ml-dsa-65", "--name", name)
+    assert tool.generate_key(args, run=gh) == 1
+    assert [call[2] for call in gh.calls] == ["list"]
+
+
+def test_a_secret_name_is_stored_in_upper_case() -> None:
+    gh = FakeGh()
+    assert tool.generate_key(key_args("--name", "agent_signing_key_2"), run=gh) == 0
+    assert gh.calls[-1][:4] == ["gh", "secret", "set", "AGENT_SIGNING_KEY_2"]
+
+
+@pytest.mark.parametrize("name", ["1KEY", "A-KEY", "A KEY", "--env", "KEY\n"])
+def test_an_invalid_secret_name_never_reaches_gh(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gh = FakeGh()
+    args = key_args()
+    args.name = name
+    assert tool.generate_key(args, run=gh) == 2
+    assert gh.calls == []
+    assert "erro:" in capsys.readouterr().err
 
 
 def test_a_rotation_stores_the_new_key_under_another_name() -> None:

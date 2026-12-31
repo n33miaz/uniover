@@ -141,6 +141,10 @@ _MAX_EXTRACTED_BYTES = 500 * 1024 * 1024
 # O tempo de cada leitura é limitado por `_TIMEOUT`, mas um servidor que pinga um byte a cada 59 s
 # nunca estoura nenhuma: o download inteiro tem um prazo só.
 DOWNLOAD_DEADLINE_SECONDS = 300.0
+# The manifest and its second signature: each one is a few KB, and both fit in the time that
+# `WORST_CASE_SECONDS` reserves for finding the target (`FETCH_TIMEOUT_SECONDS`).
+_MAX_RELEASE_FILE_BYTES = 64 * 1024
+_RELEASE_FILE_DEADLINE_SECONDS = 60.0
 # Abaixo disto de espaço livre a atualização nem começa: o pacote, a pasta nova e o ambiente
 # descartável dela somam centenas de MB, e uma atualização que enche o disco no meio piora o que
 # já estava ruim.
@@ -480,13 +484,27 @@ def record_manifest_sequence(source: Path, manifest: SignedManifest) -> None:
 
 
 def _release_file(url: str) -> bytes:
-    response = httpx.get(
+    """A small file of the latest Release, with a size cap and one deadline for all of it."""
+    body = bytearray()
+    give_up_at = time.monotonic() + _RELEASE_FILE_DEADLINE_SECONDS
+    # GitHub answers `releases/latest/download/...` with a redirect to where the file is.
+    with httpx.stream(
+        "GET",
         url,
         headers={"Accept": "application/json", "User-Agent": "uniover-agent"},
+        follow_redirects=True,
         timeout=_TIMEOUT,
-    )
-    response.raise_for_status()
-    return response.content
+    ) as response:
+        response.raise_for_status()
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > _MAX_RELEASE_FILE_BYTES:
+                raise SelfUpdateError("o arquivo do Release é grande demais")
+            if time.monotonic() > give_up_at:
+                raise SelfUpdateError(
+                    f"o download passou de {_RELEASE_FILE_DEADLINE_SECONDS:.0f} s"
+                )
+    return bytes(body)
 
 
 def fetch_manifest() -> bytes:

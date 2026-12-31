@@ -41,6 +41,7 @@ MESSAGES: dict[str, list[tuple[tuple[str, ...], FailureKind]]] = {
     ],
     "resposta das atualizações fora do esperado": [((), "unknown")],
     "o pacote baixado é grande demais": [((), "unknown")],
+    "o arquivo do Release é grande demais": [((), "unknown")],
     "o download passou de {} s": [(("900",), "no_internet")],
     "não consegui baixar o pacote ({})": [
         (("ReadError",), "no_internet"),
