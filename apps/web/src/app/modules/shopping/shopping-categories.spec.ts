@@ -173,6 +173,13 @@ describe('category keys', () => {
     expect(categoryOf({ name: 'Leite', section: 'Bebidas' })).toBe('laticinios');
   });
 
+  it.each(['Frios', 'Bebidas', ' pet', 'constructor'])(
+    'falls back to "Outros" for an unknown name with the unrecognized section %j',
+    (section) => {
+      expect(categoryOf({ name: 'Pilhas AA', section })).toBe(FALLBACK_CATEGORY);
+    },
+  );
+
   it('returns fallback label and drawing for unknown category at the display boundary', () => {
     // At the display boundary (categoryLabel, categoryDrawing), an unknown key should
     // fall back to the "Outros" category rather than returning undefined.
