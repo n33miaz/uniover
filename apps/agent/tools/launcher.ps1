@@ -59,6 +59,15 @@ function Test-InsideRoot([string]$Path, [string]$Root) {
     } catch { return $false }
 }
 
+function Get-TrayShortcutFile($Link) {
+    # The file of ours that a tray shortcut opens: tools\uniover.exe --tray, or tray-open.vbs through wscript.exe. Else, empty.
+    $target = [string]$Link.TargetPath
+    $arguments = ([string]$Link.Arguments).Trim()
+    if ($target -like '*\tools\uniover.exe' -and $arguments -ceq '--tray') { return $target }
+    if ([System.IO.Path]::GetFileName($target) -ieq 'wscript.exe' -and $arguments -match '^"([^"]+\\tray-open\.vbs)"$') { return $Matches[1] }
+    return ''
+}
+
 function Resolve-InsideRoot([string]$Relative, [string]$Root) {
     # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
     try {
@@ -270,15 +279,15 @@ function Test-SyncedFolder([string]$Path) {
 }
 
 function Remove-FolderShortcuts([string]$Root) {
-    # Os atalhos do menu Iniciar e da inicializacao que abrem, pelo wscript.exe, o tray-open.vbs de dentro desta pasta.
+    # Os atalhos do menu Iniciar e da inicializacao que abrem a bandeja de dentro desta pasta (Get-TrayShortcutFile).
     try {
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $shell = New-Object -ComObject WScript.Shell
         foreach ($file in @(Get-ChildItem -Path "$programs\*.lnk", "$programs\Startup\*.lnk" -File -ErrorAction SilentlyContinue)) {
             try {
                 $link = $shell.CreateShortcut($file.FullName)
-                if ([System.IO.Path]::GetFileName([string]$link.TargetPath) -ine 'wscript.exe' -or $link.Arguments -notmatch '^"([^"]+\\tray-open\.vbs)"$') { continue }
-                if (Test-InsideRoot $Matches[1] $Root) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+                $opens = Get-TrayShortcutFile $link
+                if ($opens -and (Test-InsideRoot $opens $Root)) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
             } catch { }
         }
     } catch { }

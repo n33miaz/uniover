@@ -7,14 +7,17 @@ $base = $env:UNIOVER_TEST_BASE; $anchor = $base
 $source = Join-Path $base 'app'; $runtime = Join-Path $base 'runtime'
 $UninstallKeyName = 'UniOver'; $AboutUrl = 'https://example.invalid'
 function Write-SupLog { param([string]$Level, [string]$Message) }
-function Add-Diagnostic { param([string]$Kind, [string]$Severity, [string]$Detail) }
+$diagnostics = @()
+function Add-Diagnostic { param([string]$Kind, [string]$Severity, [string]$Detail) $script:diagnostics += $Kind }
 function Get-Version { return $null }
 # The Startup shortcut exists only with the scheduled task: without a scheduler of the caller, the answer is that it is there.
 if (-not $env:UNIOVER_TEST_TASK_NAME) { function Get-ScheduledTask { return $true } }
 $scratch = 'Software\UniOverNameTest-' + [Guid]::NewGuid().ToString('N')
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:UNIOVER_TEST_RUNNER, [ref]$null, [ref]$null)
-foreach ($wanted in @('Get-WindowsStartupNames', 'Get-DisplayVersion', 'Ensure-UninstallEntry', 'Move-StartupApproval', 'Ensure-TrayShortcut')) {
+foreach ($wanted in @('Get-WindowsStartupNames', 'Get-DisplayVersion', 'Ensure-UninstallEntry', 'Move-StartupApproval',
+        'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Start-Hidden', 'Test-TrayProgram', 'Ensure-TrayShortcut')) {
     $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and $node.Name -eq $wanted }, $true)
+    if (-not $found) { continue } # an earlier version has fewer functions
     # The real registry keys never enter the test.
     $text = $found.Extent.Text.Replace('Software\Microsoft\Windows\CurrentVersion\Uninstall', $scratch + '\Uninstall')
     $text = $text.Replace('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder', $scratch + '\Approved')
@@ -30,6 +33,36 @@ foreach ($file in 'tray-open.vbs', 'uninstall-windows.ps1') {
     $path = Join-Path $source ('tools\' + $file)
     if (-not (Test-Path -LiteralPath $path)) { Set-Content -LiteralPath $path -Value "' x" -Encoding Ascii }
 }
+$hostFile = Join-Path (Split-Path -Parent $env:UNIOVER_TEST_RUNNER) 'uniover.exe'
+$installedHost = Join-Path $source 'tools\uniover.exe'
+# The program of the tray in the installed version, by step: the one of this version (empty), none ("legacy"), one that does not
+# know the argument ("old"), one that is not what the package says ("changed") or one that nothing may open ("blocked").
+function Set-TrayProgram([string]$Kind) {
+    if ($hostFile -eq $installedHost) { return }
+    if ($Kind -eq 'legacy') { Remove-Item -LiteralPath $installedHost, "$installedHost.sha256" -ErrorAction SilentlyContinue; return }
+    if (-not (Test-Path -LiteralPath $hostFile)) { return }
+    Copy-Item -LiteralPath $hostFile -Destination $installedHost -Force
+    Copy-Item -LiteralPath "$hostFile.sha256" -Destination "$installedHost.sha256" -Force
+    if ($Kind -eq 'changed') { [IO.File]::AppendAllText($installedHost, 'x') }
+    if ($Kind -eq 'old') {
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\whoami.exe') -Destination $installedHost -Force
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $digest = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($installedHost))).Replace('-', '')
+        [IO.File]::WriteAllText("$installedHost.sha256", $digest)
+    }
+}
+function Add-Link([string]$Path, [string]$Target, [string]$Arguments, [string]$Description) {
+    $link = $shell.CreateShortcut($Path)
+    $link.TargetPath = $Target; $link.Arguments = $Arguments; $link.Description = $Description
+    $link.Save()
+}
+$wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+# What was there before: the link to the site that the installer leaves, or a program of someone else.
+if ($env:UNIOVER_TEST_BEFORE -eq 'site') { Add-Link (Join-Path $programs 'uniover.lnk') 'https://example.invalid/' '' 'Abrir o UniOver' }
+if ($env:UNIOVER_TEST_BEFORE -eq 'other') {
+    Add-Link (Join-Path $startup 'Other.lnk') $wscript '"C:\other\start.vbs"' 'Other'
+    Add-Link (Join-Path $programs 'uniover.lnk') $wscript '"C:\other\start.vbs"' 'Other'
+}
 $hkcu = [Microsoft.Win32.Registry]::CurrentUser
 $approved = $hkcu.CreateSubKey($scratch + '\Approved')
 try {
@@ -40,14 +73,22 @@ try {
         if ($step.label) { $startupNames.startup_app_name = $step.label }
         if ($env:UNIOVER_TEST_TASK_NAME) { $startupNames.scheduled_task_name = $env:UNIOVER_TEST_TASK_NAME }
         $ProductName = $(if ($step.product) { $step.product } else { $parameter.DefaultValue.Value })
-        Ensure-TrayShortcut
+        $lock = $null
+        Set-TrayProgram ([string]$step.host)
+        if ($step.host -eq 'blocked') { $lock = [IO.File]::Open($installedHost, 'Open', 'Read', 'None') }
+        try { Ensure-TrayShortcut } finally { if ($lock) { $lock.Dispose() } }
         Ensure-UninstallEntry
     }
-    $answer = [ordered]@{ entries = @(); approved = @() }
+    $answer = [ordered]@{ entries = @(); approved = @(); diagnostics = $diagnostics }
     foreach ($folder in @($programs, $startup)) {
         $links = @(Get-ChildItem -LiteralPath $folder -File)
         $answer[(Split-Path -Leaf $folder)] = @($links | ForEach-Object { $_.Name })
         $answer[(Split-Path -Leaf $folder) + 'Opens'] = @($links | ForEach-Object { $shell.CreateShortcut($_.FullName).Arguments })
+        $answer[(Split-Path -Leaf $folder) + 'Identity'] = @($links | ForEach-Object {
+            $info = (Get-Item -LiteralPath $shell.CreateShortcut($_.FullName).TargetPath).VersionInfo
+            $info.FileDescription
+            $info.ProductName
+        })
     }
     $root = $hkcu.OpenSubKey($scratch + '\Uninstall')
     foreach ($id in $root.GetSubKeyNames()) { $entry = $root.OpenSubKey($id); $answer.entries += ($id + '=' + $entry.GetValue('DisplayName')); $entry.Dispose() }

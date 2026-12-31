@@ -291,6 +291,15 @@ function Test-InsideRoot([string]$Path, [string]$Root) {
     } catch { return $false }
 }
 
+function Get-TrayShortcutFile($Link) {
+    # The file of ours that a tray shortcut opens: tools\uniover.exe --tray, or tray-open.vbs through wscript.exe. Else, empty.
+    $target = [string]$Link.TargetPath
+    $arguments = ([string]$Link.Arguments).Trim()
+    if ($target -like '*\tools\uniover.exe' -and $arguments -ceq '--tray') { return $target }
+    if ([System.IO.Path]::GetFileName($target) -ieq 'wscript.exe' -and $arguments -match '^"([^"]+\\tray-open\.vbs)"$') { return $Matches[1] }
+    return ''
+}
+
 function Resolve-InsideRoot([string]$Relative, [string]$Root) {
     # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
     try {
@@ -1326,7 +1335,7 @@ function Write-StartMenuShortcut {
 
 function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
     # Remove atalhos antigos da pasta Inicializar e do menu Iniciar. Na desinstalacao, inclui o nome atual.
-    # O nome nao basta: so sai um arquivo que abre, pelo wscript.exe, um tray-open.vbs de dentro da pasta de instalacao
+    # O nome nao basta: so sai um atalho que abre a bandeja (Get-TrayShortcutFile) de dentro da pasta de instalacao
     # (por exemplo `app\tools` ou `app.staging\<sha>\tools`), a mesma ideia de Ensure-TrayShortcut em run-agent.ps1.
     try {
         if (-not $env:APPDATA) { return }
@@ -1349,11 +1358,9 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
                     $path = Join-Path $folder ($name + '.lnk')
                     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
                     $link = $shell.CreateShortcut($path)
-                    if ([System.IO.Path]::GetFileName($link.TargetPath) -ine 'wscript.exe') { continue }
-                    if ($link.Arguments -notmatch '^"([^"]+)"$') { continue }
-                    $script = [System.IO.Path]::GetFullPath($Matches[1])
+                    $script = Get-TrayShortcutFile $link
+                    if (-not $script) { continue }
                     if (-not (Test-InsideRoot $script $base) -and -not ($Uninstall -and (Test-InsideRoot $script $existingBase))) { continue }
-                    if ([System.IO.Path]::GetFileName($script) -ine 'tray-open.vbs') { continue }
                     Remove-Item -LiteralPath $path -Force
                 }
                 catch { }
@@ -1506,15 +1513,15 @@ function Test-SyncedFolder([string]$Path) {
 }
 
 function Remove-FolderShortcuts([string]$Root) {
-    # Os atalhos do menu Iniciar e da inicializacao que abrem, pelo wscript.exe, o tray-open.vbs de dentro desta pasta.
+    # Os atalhos do menu Iniciar e da inicializacao que abrem a bandeja de dentro desta pasta (Get-TrayShortcutFile).
     try {
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $shell = New-Object -ComObject WScript.Shell
         foreach ($file in @(Get-ChildItem -Path "$programs\*.lnk", "$programs\Startup\*.lnk" -File -ErrorAction SilentlyContinue)) {
             try {
                 $link = $shell.CreateShortcut($file.FullName)
-                if ([System.IO.Path]::GetFileName([string]$link.TargetPath) -ine 'wscript.exe' -or $link.Arguments -notmatch '^"([^"]+\\tray-open\.vbs)"$') { continue }
-                if (Test-InsideRoot $Matches[1] $Root) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+                $opens = Get-TrayShortcutFile $link
+                if ($opens -and (Test-InsideRoot $opens $Root)) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
             } catch { }
         }
     } catch { }

@@ -665,7 +665,7 @@ def _run_cleanup(
                 "if ($null -eq $found) { throw 'Cleanup-OldStartupShortcuts ausente' }",
                 "if ($found.Extent.Text -match '-Recurse') { throw 'nao pode usar -Recurse' }",
                 "Invoke-Expression $found.Extent.Text",
-                "foreach ($name in 'Get-FullPath', 'Test-InsideRoot') {",
+                "foreach ($name in 'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile') {",
                 "    $rule = $ast.Find({ param($node) "
                 "($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) "
                 "-and ($node.Name -eq $name) }, $true)",
@@ -755,7 +755,12 @@ def test_uninstall_removes_only_owned_tray_shortcuts(tmp_path: Path) -> None:
     }
 
     programs = _run_cleanup(
-        tmp_path, dict.fromkeys(removed, owned) | preserved, label="Saved Label", uninstall=True
+        tmp_path,
+        dict.fromkeys(removed, owned)
+        | {removed[0]: (str(tmp_path / "UniOver/app/tools/uniover.exe"), "--tray")}
+        | preserved,
+        label="Saved Label",
+        uninstall=True,
     )
 
     assert [name for name in removed if (programs / name).exists()] == []

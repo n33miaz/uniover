@@ -40,6 +40,7 @@ PROCESS_EXCEPTIONS = {
     ("run-agent.ps1", "Stop-ProcessTrees"): "trees of roots already chosen, by id and start time",
     ("run-agent.ps1", "Stop-TrackedAgent"): "the agent it started, by its handle",
     ("run-agent.ps1", "Stop-Tree"): "a process it started, by its handle",
+    ("run-agent.ps1", "Test-TrayProgram"): "the check it started, by its handle",
 }
 _ELEVATED = "elevated script with a list of its own (Remove-ProgramFolder), links refused"
 PATH_EXCEPTIONS = {
@@ -57,7 +58,6 @@ PATH_EXCEPTIONS = {
     ("run-agent.ps1", "Send-Beacon"): "a mark whose name comes from fixed codes",
     ("run-agent.ps1", "Move-FileOver"): "both names are fixed by the callers",
     ("run-agent.ps1", "Remove-StaleChildOutputs"): "files listed from $runtime itself",
-    ("run-agent.ps1", "Ensure-TrayShortcut"): "other tests load this function alone; own check",
     ("uninstall-windows.ps1", "Remove-OwnedItems"): "the root itself, only when it is empty",
 }
 

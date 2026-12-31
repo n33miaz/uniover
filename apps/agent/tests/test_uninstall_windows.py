@@ -78,6 +78,10 @@ foreach ($pair in $pairs) {
     $link = $shell.CreateShortcut((Join-Path $startup ($pair[0] + '.lnk')))
     $link.TargetPath = $wscript
     $link.Arguments = '"' + $pair[1] + '"'
+    if ($env:UNIOVER_TEST_TRAY_PROGRAM) {
+        $link.TargetPath = Join-Path (Split-Path -Parent $pair[1]) 'uniover.exe'
+        $link.Arguments = '--tray'
+    }
     $link.Save()
 }
 $splat = @{}
@@ -735,6 +739,17 @@ def test_what_was_installed_under_any_name_leaves(pc: Pc, name: str) -> None:
     assert calls.count(f"stop:{name.lower()}") == calls.count(f"unregister:{name.lower()}") == 1
     assert {"approval-left:false", "entry-left:false"} <= set(calls)
     assert not (pc.startup / f"{name}.lnk").exists()
+
+
+def test_the_shortcut_that_opens_the_tray_program_leaves(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNIOVER_TEST_TRAY_PROGRAM", "1")
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "approval-left:False" in pc.calls()
+    assert not (pc.startup / "uniover.lnk").exists()
+    assert (pc.startup / "UniOver Agente.lnk").exists()
 
 
 def test_hidden_mode_without_force_exits_cleanly_without_waiting_for_input(pc: Pc) -> None:

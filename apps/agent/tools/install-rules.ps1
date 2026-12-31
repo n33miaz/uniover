@@ -18,6 +18,15 @@ function Test-InsideRoot([string]$Path, [string]$Root) {
     } catch { return $false }
 }
 
+function Get-TrayShortcutFile($Link) {
+    # The file of ours that a tray shortcut opens: tools\uniover.exe --tray, or tray-open.vbs through wscript.exe. Else, empty.
+    $target = [string]$Link.TargetPath
+    $arguments = ([string]$Link.Arguments).Trim()
+    if ($target -like '*\tools\uniover.exe' -and $arguments -ceq '--tray') { return $target }
+    if ([System.IO.Path]::GetFileName($target) -ieq 'wscript.exe' -and $arguments -match '^"([^"]+\\tray-open\.vbs)"$') { return $Matches[1] }
+    return ''
+}
+
 function Resolve-InsideRoot([string]$Relative, [string]$Root) {
     # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
     try {

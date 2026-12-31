@@ -589,6 +589,15 @@ function Test-InsideRoot([string]$Path, [string]$Root) {
     } catch { return $false }
 }
 
+function Get-TrayShortcutFile($Link) {
+    # The file of ours that a tray shortcut opens: tools\uniover.exe --tray, or tray-open.vbs through wscript.exe. Else, empty.
+    $target = [string]$Link.TargetPath
+    $arguments = ([string]$Link.Arguments).Trim()
+    if ($target -like '*\tools\uniover.exe' -and $arguments -ceq '--tray') { return $target }
+    if ([System.IO.Path]::GetFileName($target) -ieq 'wscript.exe' -and $arguments -match '^"([^"]+\\tray-open\.vbs)"$') { return $Matches[1] }
+    return ''
+}
+
 function Resolve-InsideRoot([string]$Relative, [string]$Root) {
     # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
     try {
@@ -1517,6 +1526,25 @@ function Move-StartupApproval([string]$OldFile, [string]$NewFile) {
     } finally { if ($null -ne $key) { $key.Dispose() } }
 }
 
+function Test-TrayProgram([string]$Program) {
+    $stream = $null; $hash = $null; $process = $null
+    try {
+        # The digest travels in the verified package. Hold the file read-only through the probe.
+        $expected = [IO.File]::ReadAllText("$Program.sha256").Trim()
+        $stream = [IO.File]::Open($Program, 'Open', 'Read', 'Read')
+        $hash = [Security.Cryptography.SHA256]::Create()
+        if ([BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '') -ine $expected) { return $false }
+        $process = Start-Hidden $Program '--check-tray'
+        if (-not $process.WaitForExit(5000)) { $process.Kill(); return $false }
+        return $process.ExitCode -eq 42
+    } catch { return $false }
+    finally {
+        if ($process) { $process.Dispose() }
+        if ($hash) { $hash.Dispose() }
+        if ($stream) { $stream.Dispose() }
+    }
+}
+
 function Ensure-TrayShortcut {
     # O menu Iniciar traz o icone de volta depois do "Sair". A pasta Inicializar torna o mesmo
     # icone visivel em Aplicativos de inicializacao; a tarefa continua vigiando o agente. Os dois
@@ -1528,7 +1556,13 @@ function Ensure-TrayShortcut {
         $taskName = [string]$startupNames.scheduled_task_name
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $startup = Join-Path $programs 'Startup'
-        $wanted = '"' + $script + '"'
+        $target = Join-Path $source 'tools\uniover.exe'
+        $wanted = '--tray'
+        if (-not (Test-TrayProgram $target)) {
+            Add-Diagnostic 'tray.program_unavailable' 'warn' 'programa da bandeja indisponivel; usando o atalho de script ate a proxima partida'
+            $target = Join-Path $env:SystemRoot 'System32\wscript.exe'
+            $wanted = '"' + $script + '"'
+        }
         $shell = New-Object -ComObject WScript.Shell
         $icon = Join-Path $source 'assets\tray\connected.ico'
         $startupReady = $false
@@ -1539,23 +1573,37 @@ function Ensure-TrayShortcut {
                 -not (Get-ScheduledTask -TaskName 'UniOver agente' -ErrorAction SilentlyContinue)) { continue }
             New-Item -ItemType Directory -Path $folder -Force | Out-Null
             $path = Join-Path $folder ($name + '.lnk')
+            $present = Test-Path -LiteralPath $path
+            $working = if ($folder -eq $startup) { $runtime } else { $base }
+            if ($present) {
+                $existing = $shell.CreateShortcut($path)
+                $file = Get-TrayShortcutFile $existing
+                # O instalador deixa no menu Iniciar um atalho para o site; o alvo dele e um endereco, que volta vazio na leitura.
+                $webLink = $folder -eq $programs -and $existing.Description -ceq 'Abrir o UniOver'
+                # Um atalho nosso de uma instalacao que mudou de pasta ainda abre a bandeja: tambem e refeito.
+                if (-not $file -and -not $webLink) {
+                    Add-Diagnostic 'tray.shortcut_conflict' 'warn' 'outro programa usa o nome do atalho da bandeja'
+                    continue
+                }
+            }
             # Para o Windows, UniOver.lnk e uniover.lnk sao o mesmo arquivo, e gravar por cima mantem as letras antigas.
             try {
                 Get-ChildItem -LiteralPath $folder -Filter ($name + '.lnk') | Where-Object { $_.Name -cne ($name + '.lnk') } |
                     ForEach-Object { [System.IO.File]::Move($_.FullName, $path) }
             } catch { }
-            if (Test-Path -LiteralPath $path) {
-                $existing = $shell.CreateShortcut($path)
-                if ($existing.Arguments -eq $wanted -and $existing.TargetPath -like '*wscript.exe') {
+            if ($present) {
+                if ($existing.Arguments -ceq $wanted -and $existing.TargetPath -eq $target -and
+                    $existing.WorkingDirectory -eq $working -and
+                    (-not (Test-Path -LiteralPath $icon) -or $existing.IconLocation -eq ($icon + ',0'))) {
                     if ($folder -eq $startup) { $startupReady = $true }
                     continue
                 }
             }
             $link = $shell.CreateShortcut($path)
-            $link.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+            $link.TargetPath = $target
             $link.Arguments = $wanted
             # O tray-open.vbs distingue por esta pasta a entrada de inicializacao de um clique no menu Iniciar.
-            $link.WorkingDirectory = $(if ($folder -eq $startup) { $runtime } else { $base })
+            $link.WorkingDirectory = $working
             $link.Description = 'Mostrar o icone do UniOver na bandeja'
             if (Test-Path -LiteralPath $icon) { $link.IconLocation = $icon + ',0' }
             $link.Save()
@@ -1585,26 +1633,8 @@ function Ensure-TrayShortcut {
                     continue
                 }
                 $oldLink = $shell.CreateShortcut($oldPath)
-                # O caminho embutido no atalho velho e o da pasta de origem da geracao que o criou
-                # (agent-src, app, app.staging): exigir o caminho atual deixaria o nome velho para
-                # sempre na aba Inicializar do Gerenciador de Tarefas. Nosso e o que abre, pelo
-                # wscript.exe, um tray-open.vbs de dentro de uma pasta nossa (a mesma prova do
-                # Cleanup-OldStartupShortcuts do instalador).
-                $ours = $false
-                # GetFileName aceita o alvo vazio de um atalho sem arquivo; Split-Path pararia a limpeza.
-                if ([System.IO.Path]::GetFileName([string]$oldLink.TargetPath) -ieq 'wscript.exe' -and
-                    ([string]$oldLink.Arguments).Trim() -match '^"([^"]+)"$') {
-                    $oldScript = ''
-                    try { $oldScript = [System.IO.Path]::GetFullPath($Matches[1]) } catch { }
-                    foreach ($root in @($base, $anchor)) {
-                        try {
-                            $inside = [System.IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
-                            if ($oldScript.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase) -and
-                                ([System.IO.Path]::GetFileName($oldScript) -ieq 'tray-open.vbs')) { $ours = $true }
-                        } catch { }
-                    }
-                }
-                if ($ours) {
+                $file = Get-TrayShortcutFile $oldLink
+                if ((Test-InsideRoot $file $base) -or (Test-InsideRoot $file $anchor)) {
                     if ($folder -eq $startup -and -not (Move-StartupApproval ($old + '.lnk') ($name + '.lnk'))) { continue }
                     Remove-Item -LiteralPath $oldPath -Force
                 }

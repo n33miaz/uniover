@@ -29,7 +29,9 @@ SHOWN_NAMES = WINDOWS_INSTALLER / "tests" / "one-name.ps1"
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
 
 
-def _start_sessions(tmp_path: Path, *steps: dict[str, str], runner: Path = RUNNER) -> Any:
+def _start_sessions(
+    tmp_path: Path, *steps: dict[str, str], runner: Path = RUNNER, before: str = ""
+) -> Any:
     """Uma partida do supervisor por passo, cada uma com os nomes da versão que estava instalada."""
     (tmp_path / "UniOver" / "runtime").mkdir(parents=True)
     # A entrada da pasta Inicializar só existe quando a tarefa existe.
@@ -50,6 +52,7 @@ def _start_sessions(tmp_path: Path, *steps: dict[str, str], runner: Path = RUNNE
             "UNIOVER_TEST_RUNNER": str(runner),
             "UNIOVER_TEST_STEPS": json.dumps(steps),
             "UNIOVER_TEST_TASK_NAME": installation.TASK_NAME,
+            "UNIOVER_TEST_BEFORE": before,
         },
         check=False,
         capture_output=True,
@@ -86,10 +89,57 @@ def test_a_clean_pc_gets_only_the_one_name(tmp_path: Path) -> None:
 
 
 @windows_only
+def test_shortcut_targets_advertise_the_product_name(tmp_path: Path) -> None:
+    answer = _start_sessions(tmp_path, NEW)
+
+    for folder in ("Programs", "Startup"):
+        assert answer[f"{folder}Identity"] == [NAME, NAME]
+        assert answer[f"{folder}Opens"] == ["--tray"]
+
+
+@windows_only
+@pytest.mark.parametrize("available", [False, True])
+@pytest.mark.parametrize("host", ["legacy", "old", "changed", "blocked"])
+def test_without_a_proven_program_the_script_shortcut_works_until_it_is_back(
+    tmp_path: Path, host: str, available: bool
+) -> None:
+    unusable = NEW | {"host": host}
+    answer = _start_sessions(tmp_path, NEW, unusable, *([NEW] if available else []))
+
+    assert "tray.program_unavailable" in answer["diagnostics"]
+    assert answer["Startup"] == [f"{NAME}.lnk"]
+    assert answer["approved"] == [f"{NAME}.lnk=3"]
+    wanted = "--tray" if available else f'"{tmp_path / "UniOver/app/tools/tray-open.vbs"}"'
+    assert answer["StartupOpens"] == [wanted]
+
+
+@windows_only
+def test_the_link_to_the_site_left_by_the_installer_becomes_the_program(tmp_path: Path) -> None:
+    answer = _start_sessions(tmp_path, NEW, before="site")
+
+    assert answer["Programs"] == [f"{NAME}.lnk"]
+    assert answer["ProgramsOpens"] == ["--tray"]
+    assert "tray.shortcut_conflict" not in answer["diagnostics"]
+
+
+@windows_only
+def test_the_shortcuts_of_another_program_stay_as_they_were(tmp_path: Path) -> None:
+    answer = _start_sessions(tmp_path, OLD, NEW, before="other")
+
+    other = '"C:\\other\\start.vbs"'
+    assert dict(zip(answer["Startup"], answer["StartupOpens"], strict=True)) == {
+        "Other.lnk": other,
+        f"{NAME}.lnk": "--tray",
+    }
+    assert answer["ProgramsOpens"] == [other]
+    assert "tray.shortcut_conflict" in answer["diagnostics"]
+
+
+@windows_only
 def test_a_rollback_to_the_old_name_finds_everything_and_duplicates_nothing(
     tmp_path: Path,
 ) -> None:
-    answer = _start_sessions(tmp_path, OLD, NEW, OLD)
+    answer = _start_sessions(tmp_path, OLD, NEW, OLD | {"host": "legacy"})
 
     opens = [f'"{tmp_path / "UniOver" / "app" / "tools" / "tray-open.vbs"}"']
     for folder in ("Programs", "Startup"):
