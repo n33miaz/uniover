@@ -7,9 +7,11 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.core.MemoryVault;
+import br.uniover.app.tv.core.SealedFile;
 import br.uniover.app.tv.core.TvError;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.TimeUnit;
 import org.junit.Before;
@@ -150,15 +152,36 @@ public class PairAgainTest {
     }
 
     @Test
-    public void anEntryEndsWithItsRestAlsoAfterTheClockStartedAgain() throws Exception {
+    public void anEntryEndsWithItsRest() throws Exception {
         now = 5_000;
         listUnanswered(open());
         now += options.unansweredRestMs - 1;
         assertTrue(open().has(TV));
         now++;
         assertFalse(open().has(TV));
-        // The phone restarted: its clock is behind what was stored.
+    }
+
+    @Test
+    public void aDateSetBackStartsTheRestOver() throws Exception {
+        now = TimeUnit.DAYS.toMillis(365);
+        listUnanswered(open());
+        now = 5_000;
+        assertTrue(open().has(TV));
+        // Not until the old date comes again: one whole rest, also when the app restarts.
+        now += options.unansweredRestMs - 1;
+        assertTrue(open().has(TV));
+        now++;
+        assertFalse(open().has(TV));
+    }
+
+    @Test
+    public void anAcceptedOpeningEndsTheRestAlsoWhenTheDateWasSetBack() throws Exception {
+        now = 5_000;
+        PairAgain pairAgain = open();
+        listUnanswered(pairAgain);
         now = 100;
+        pairAgain.accepted(TV);
+        assertFalse(pairAgain.has(TV));
         assertFalse(open().has(TV));
     }
 
@@ -215,6 +238,17 @@ public class PairAgainTest {
         pairAgain.add(TV);
         assertTrue(pairAgain.has(TV));
         assertFalse(open().has(TV));
+    }
+
+    @Test
+    public void aMalformedLineIsIgnoredAndTheOthersLoad() throws Exception {
+        String lines = OTHER + " 1000 1\n" + TV + " soon 1\ncc33 99999999999999999999 0\ndd44 1000 0\n";
+        new SealedFile(file, vault).write(lines.getBytes(StandardCharsets.US_ASCII));
+        PairAgain pairAgain = open();
+        assertFalse(pairAgain.has(TV));
+        assertFalse(pairAgain.has("cc33"));
+        assertTrue(pairAgain.has(OTHER));
+        assertTrue(pairAgain.has("dd44"));
     }
 
     @Test
