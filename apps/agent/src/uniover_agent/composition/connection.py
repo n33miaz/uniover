@@ -1,7 +1,6 @@
 """Conexão com a API: handler, cuidados remotos, vigia do endereço e laço `run`."""
 
 import asyncio
-import contextlib
 import json
 import logging
 import random
@@ -91,11 +90,11 @@ from uniover_agent.composition.connection_handover import (
     handover_budget,
     handover_features,
     handover_takeover_budget,
-    wait_for_lock,
 )
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.connection_jobs import background_jobs
 from uniover_agent.composition.connection_shared_state import SharedStateOpener
+from uniover_agent.composition.connection_startup import ConnectionStartup
 from uniover_agent.composition.connection_stop import _exit_code, _stop_reason_text
 from uniover_agent.composition.connection_supervise import supervise
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
@@ -207,12 +206,6 @@ _KEEPALIVE_TYPE = "api.keepalive.v1"
 # Prazo de cada passo do encerramento: uma TV ou um canal que não fecha não prende a saída (a
 # trava da instalação só é solta com o processo morto, e o `uv` e o supervisor esperam por ela).
 SHUTDOWN_STEP_SECONDS = 10.0
-
-
-def _own_power(pc: PcSetup | None) -> None:
-    """A execução da passagem sem queda virou a dona: a contagem que a antiga deixou é dela."""
-    if pc is not None and pc.resume_power is not None:
-        pc.resume_power()
 
 
 def build_device_approvals(settings: Settings, base: Path) -> DeviceApprovals | None:
@@ -1108,104 +1101,40 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
                 for job in tv_jobs
             )
 
-    async def prepare_tv() -> None:
-        """Preparo da TV (o ADB) de quem acabou de virar a dona, e o `hello` com o que ele declarou.
-
-        Roda como tarefa própria: passado `HANDOVER_TV_PREPARE_SECONDS` a passagem segue sem ele, e
-        ele termina quando terminar (cancelá-lo no meio deixaria a capacidade sem ser declarada).
-        Uma falha é registrada e nunca derruba a execução que já é a dona do PC."""
-        assert tv is not None  # noqa: S101 - só é agendada com TV
-        try:
-            for step in tv.prepare:
-                await tv_hop.call(step)
-        except Exception:
-            _log.exception("falha no preparo da TV depois da passagem; sigo sem ele")
-        # Antes do `hello`, que é o que diz à API que a TV pode ser comandada: um comando pode vir
-        # antes de o envio dele devolver, e não pode ser recusado.
-        tv_ready.set()
-        # As capacidades do preparo não estavam no `hello` da candidata: sem o reenvio, a API só as
-        # leria no `hello` periódico, até 5 minutos depois.
-        try:
-            await supervisor.hello_now()
-        except Exception:
-            _log.warning("não consegui reenviar o hello depois do preparo da TV", exc_info=True)
-
     handover_tasks: list[asyncio.Task[None]] = []
-
-    async def prepare_tv_within() -> None:
-        assert tv is not None  # noqa: S101 - só é chamada com TV
-        preparing = asyncio.create_task(prepare_tv(), name="tv-prepare")
-        handover_tasks.append(preparing)
-        done, _ = await asyncio.wait({preparing}, timeout=HANDOVER_TV_PREPARE_SECONDS)
-        if not done:
-            _log.warning(
-                "o preparo da TV passou de %.0f s; sigo sem esperar por ele",
-                HANDOVER_TV_PREPARE_SECONDS,
-            )
-        tv_ready.set()  # o preparo que passou do prazo ainda não a liberou
-
-    async def after_connect() -> None:
-        """O rastro da execução anterior e a arrumação da pasta: nunca antes da conexão."""
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(AFTER_CONNECT_WAIT_SECONDS):
-                await events.first_connection.wait()
-        await shared_state.start(send_start)
-
-    async def send_start() -> None:
-        # O envio do `hello` já passou: a ocorrência da partida sai agora, e não na próxima volta.
-        if not events.first_connection.is_set():
-            return
-        try:
-            await delivery.after_hello()
-        except Exception:
-            _log.warning("não consegui enviar a ocorrência da partida agora", exc_info=True)
-
-    async def take_over() -> None:
-        """Passagem sem queda: espera a execução antiga largar a trava e só então abre o dela."""
-        await wait_for_lock(
-            partial(_acquire_all, agent_id),
-            clock,
-            accepted,
-            confirm_until=lambda: confirm_until[0],
-            takeover_seconds=_handover_takeover_budget(),
-            log_seconds=HANDOVER_WAIT_LOG_SECONDS,
-            poll_seconds=HANDOVER_POLL_SECONDS,
-        )
-        # Sob a trava, antes de virar dona: a antiga ainda gravou POWER depois que esta nascer.
-        await process.refresh_power_ids()
-        previous = shared_state.begin()
-        if (
-            pc is not None
-            and pc.release_orphans is not None
-            and previous is not None
-            and previous.outcome != "clean"
-        ):
-            # A antiga NÃO saiu de forma ordenada (foi derrubada ou morreu): ela não soltou o que
-            # apertou. Numa saída ordenada ela mesma solta tudo, e o que está apertado agora pode
-            # ser de uma pessoa de verdade. Solto no laço da entrada, antes do primeiro comando.
-            pc.on_lane(pc.release_orphans)
-        _own_power(pc)
-        diary.start()
-        if pc is not None and pc.approvals is not None:
-            pc.on_lane(pc.approvals.load_decisions)
-            pc.on_lane(pc.approvals.note_api)
-        # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
-        # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
-        owner.set()
-        connection_mark.ready()
-        _log.info("passagem concluída: esta execução é a dona do PC")
-        handover_tasks.append(asyncio.create_task(shared_state.tidy_folder(), name="tidy"))
-        if tv is not None:
-            await prepare_tv_within()
-        start_background()
+    startup = ConnectionStartup(
+        tv=tv,
+        tv_hop=tv_hop,
+        pc=pc,
+        clock=clock,
+        process=process,
+        shared_state=shared_state,
+        delivery=delivery,
+        diary=diary,
+        connection_mark=connection_mark,
+        first_connection=events.first_connection,
+        owner=owner,
+        tv_ready=tv_ready,
+        accepted=accepted,
+        acquire=partial(_acquire_all, agent_id),
+        confirm_until=lambda: confirm_until[0],
+        hello_now=supervisor.hello_now,
+        start_background=start_background,
+        tasks=handover_tasks,
+        after_connect_wait_seconds=AFTER_CONNECT_WAIT_SECONDS,
+        tv_prepare_seconds=HANDOVER_TV_PREPARE_SECONDS,
+        takeover_seconds=_handover_takeover_budget,
+        log_seconds=HANDOVER_WAIT_LOG_SECONDS,
+        poll_seconds=HANDOVER_POLL_SECONDS,
+    )
 
     if not handover:
         start_background()
-        handover_tasks.append(asyncio.create_task(after_connect(), name="after-connect"))
+        handover_tasks.append(asyncio.create_task(startup.after_connect(), name="after-connect"))
         if not tv_ready.is_set():
-            handover_tasks.append(asyncio.create_task(prepare_tv_within(), name="tv-ready"))
+            handover_tasks.append(asyncio.create_task(startup.prepare_tv_within(), name="tv-ready"))
     start_steps.note("ask")
-    takeover = asyncio.create_task(take_over(), name="takeover") if handover else None
+    takeover = asyncio.create_task(startup.take_over(), name="takeover") if handover else None
     relocator = (
         build_relocator(
             settings,
