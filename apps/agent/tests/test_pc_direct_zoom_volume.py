@@ -7,6 +7,7 @@ import pytest
 
 from uniover_agent.core import DirectSettings
 from uniover_agent.ports import INPUT_CHANNEL
+from uniover_agent.ports.pc import PcUnsupported
 
 from .support import dump, envelope
 from .test_pc_direct import SESSION, Lab, wait_until
@@ -78,6 +79,34 @@ async def test_a_stale_zoom_or_volume_through_the_channel_is_refused_as_expired(
 
     assert lab.pc.calls == [] and lab.audio.calls == []
     assert {a["i"]: a["c"] for a in peer.acks()} == {"oz": "expired", "ov": "expired"}
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        (PcUnsupported("sem controle de volume"), "unsupported"),
+        (ValueError("nível recusado"), "invalid_message"),
+    ],
+    ids=["unsupported", "invalid-value"],
+)
+async def test_a_volume_the_device_rejects_is_tried_once_and_acknowledged_as_refused(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, failure: Exception, code: str
+) -> None:
+    attempts: list[int] = []
+
+    def reject(level: int) -> None:
+        attempts.append(level)
+        raise failure
+
+    monkeypatch.setattr(lab.audio, "set_level", reject)
+    peer = await lab.open_authenticated()
+    peer.phone(INPUT_CHANNEL, lab.command("pc.volume.v1", {"level": 35, "muted": True}, "v"))
+    await wait_acks(peer, 1)
+    await lab.process.lane.drain(5)
+
+    assert attempts == [35]
+    assert lab.audio.calls == [], "o mudo não é tentado depois de o nível ser recusado"
+    assert peer.acks() == [{"k": "ack", "i": "v", "ok": False, "c": code}]
 
 
 async def test_flooding_zooms_through_the_channel_is_cut_by_the_rate_limit() -> None:
