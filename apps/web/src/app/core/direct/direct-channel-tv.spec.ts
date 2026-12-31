@@ -185,6 +185,7 @@ describe('DirectChannel scopes', () => {
 
       visibility.mockReturnValue('hidden');
       document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
       expect(channel.mode()).toBe('cloud');
 
       visibility.mockReturnValue('visible');

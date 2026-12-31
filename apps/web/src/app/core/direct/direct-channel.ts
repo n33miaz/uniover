@@ -19,6 +19,8 @@ import {
 import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
 import { DirectPageWatch } from './direct-channel-page';
 import {
+  DIRECT_HIDDEN_GRACE_MS,
+  DIRECT_TV_HIDDEN_GRACE_MS,
   DIRECT_TV_MAX_RTT_MS,
   RENEW_MARGIN_MS,
   RENEW_RETRY_MS,
@@ -105,7 +107,7 @@ const DROP_REASONS: ReadonlySet<string> = new Set(['closed', 'stalled', 'failed'
  * que a tela perceba além do ponto de estado.
  *
  * - **Quando tenta:** com a tela do PC aberta e visível, o PC conectado e declarando `pc.rtc.v1`, e o navegador tendo
- *   WebRTC. Falhou, tenta de novo com recuo (5, 15, 60 s). Escondeu a página, fecha (o agente solta o que o PC segurava).
+ *   WebRTC. Falhou, tenta de novo com recuo (5, 15, 60 s). Escondeu a página, fecha depois de uma folga curta ({@link DirectPageWatch}).
  * - **Quando usa:** só com o canal aberto E nenhum pedido da nuvem ainda em voo (ver {@link trackCloud}): o que já saiu
  *   pela nuvem termina antes de o seguinte sair pelo canal, então nada passa na frente de nada na troca. Na volta (o
  *   canal caiu) a nuvem assume na hora; o que estava no canal sem resposta fica como resultado incerto, nunca reenviado.
@@ -186,10 +188,14 @@ export class DirectChannel {
   readonly cloudEpoch = this.cloud.epoch;
   private readonly lostListeners = new Set<() => void>();
   private readonly page = new DirectPageWatch({
-    // A short trip away keeps the PC channel, and the screen on it; with something held on the PC it closes now, to let go.
-    staysAWhile: () => this.owners.has('pc') && this.open() && this.busyProbe?.() !== true,
+    // A short trip away keeps the channel, and the screen on it; with something held on the PC it closes now, to let go.
+    staysAWhile: () => this.open() && this.busyProbe?.() !== true,
+    graceMs: () => (this.owners.has('pc') ? DIRECT_HIDDEN_GRACE_MS : DIRECT_TV_HIDDEN_GRACE_MS),
+    // The agent may have ended a TV channel past its time while the page was frozen: another one opens on return.
+    frozenLimitMs: () => (this.owners.has('pc') ? null : DIRECT_TV_HIDDEN_GRACE_MS),
     left: () => this.teardown('hidden', { keepalive: true }),
-    returned: () => {
+    returned: (withinGrace) => {
+      if (withinGrace && !this.owners.has('pc')) this.checkReturn();
       // A pessoa voltou: tenta já, sem esperar o recuo de uma tentativa de antes de esconder.
       this.backoff.clear();
       this.evaluate();
@@ -407,6 +413,16 @@ export class DirectChannel {
     }
     this.page.start();
     this.evaluate();
+  }
+
+  /** Back to a kept channel: it proves itself now, not at the next ping, and a dead one gives way to another without a wait. */
+  private checkReturn(): void {
+    const link = this.link;
+    if (link === null) return;
+    this.clock.check(link, () => {
+      if (this.standby !== null) this.endStalled();
+      else this.teardown('stalled', { unexpected: true, renew: true, event: 'stalled' });
+    });
   }
 
   /**
@@ -909,7 +925,8 @@ export class DirectChannel {
   private onBye(reason: string): void {
     // `peer`: o agente é quem fechou e já sabe o motivo; devolver o `bye` não diria nada.
     if (reason === 'replaced') {
-      this.suspended = true;
+      // Taken while the TV page was hidden: coming back to it is the person asking for the channel again.
+      this.suspended = !this.page.awayForAMoment || this.owners.has('pc');
       this.teardown(reason, { unexpected: true, peer: true });
     } else if (reason === 'revoked') {
       this.markRevoked();

@@ -19,6 +19,11 @@ export const RENEW_MARGIN_MS = 30_000;
 export const STABLE_MS = 60_000;
 /** How long a hidden page keeps an open PC channel (the screen session it carries has the same grace); a page that goes away closes it at once. */
 export const DIRECT_HIDDEN_GRACE_MS = 30_000;
+/**
+ * The same for a channel that only serves the TV, which has no screen session to keep. Under the 20 s of silence after which the
+ * agent ends a channel by itself, so a page that was frozen meanwhile never comes back to one that is already gone.
+ */
+export const DIRECT_TV_HIDDEN_GRACE_MS = 15_000;
 /** Wait before another renewal after one that failed with the channel in use still alive. */
 export const RENEW_RETRY_MS = 5_000;
 /** How long the new channel may take to serve once the one in use ended: past it, this is a drop like any other. */
