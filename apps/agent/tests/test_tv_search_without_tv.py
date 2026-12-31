@@ -22,7 +22,7 @@ from uniover_agent.composition.system import silence_noisy_loggers
 from uniover_agent.config import Settings, config_path
 
 from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
-from .test_handover_run import features_of
+from .support_handover_run import features_of
 from .test_pc_composition import run_until_rejected
 from .test_tv_composition import TV_HOST, pair_fake_tv
 

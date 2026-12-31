@@ -21,7 +21,7 @@ from uniover_agent.core import ConnectionSupervisor, EnvelopeFactory, EnvelopeGa
 from uniover_agent.ports import CredentialRejected, TransportError
 
 from .support import AGENT_ID, FakeApi, dump, envelope
-from .test_handover_run import (
+from .support_handover_run import (
     LISTED,
     accept,
     features_of,
