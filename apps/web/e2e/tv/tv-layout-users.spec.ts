@@ -184,7 +184,7 @@ for (const profile of profiles) {
     await expect
       .poll(() => tv.requests.find(({ path }) => path === '/text')?.body?.['text'])
       .toBe('UniOver');
-    await keyboard.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await keyboard.getByRole('button', { name: 'Pronto, fechar', exact: true }).click();
 
     await button(page, 'Mais opções').click();
     await button(page, 'Mais botões').click();
