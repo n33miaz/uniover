@@ -43,6 +43,7 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.current_pointer import base_of
 from uniover_agent.adapters.process import run_hidden
+from uniover_agent.adapters.self_update_failure_text import summarize_failure as summarize_failure  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_basics import (
     CHANNELS,
     DEFAULT_CHANNEL,
@@ -1129,27 +1130,6 @@ def _find_uv() -> str:
     if uv is None:
         raise SelfUpdateError("uv não encontrado para sincronizar as dependências")
     return uv
-
-
-_SECRET_PAIR = re.compile(
-    r"(?i)\b(token|password|passwd|secret|authorization|api[_-]?key|bearer)\b(\s*[=:]\s*|\s+)\S+"
-)
-_URL_CREDENTIALS = re.compile(r"(?i)(\w+://)[^/\s:@]+(?::[^/\s@]*)?@")
-_LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
-_REASON_LINES = 4
-_REASON_LIMIT = 400
-
-
-def summarize_failure(text: str) -> str:
-    """O fim da saída de erro do `uv`, curto e sem segredos (para o registro dizer o motivo).
-
-    Tira credenciais de URL, pares `token=...` e sequências longas que parecem chave."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    tail = " | ".join(lines[-_REASON_LINES:])
-    tail = _URL_CREDENTIALS.sub(r"\1***@", tail)
-    tail = _SECRET_PAIR.sub(lambda m: f"{m.group(1)}=***", tail)
-    tail = _LONG_TOKEN.sub("***", tail)
-    return tail[:_REASON_LIMIT]
 
 
 def _run_uv(  # noqa: PLR0913 - cada argumento é um limite ou um caminho, todos por nome
