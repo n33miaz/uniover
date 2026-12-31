@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DirectPageWatch } from './direct-channel-page';
-import { DIRECT_HIDDEN_GRACE_MS } from './direct-channel-timing';
+import { DIRECT_HIDDEN_GRACE_MS, DIRECT_TV_HIDDEN_GRACE_MS } from './direct-channel-timing';
 
 describe('DirectPageWatch', () => {
   let visibility: DocumentVisibilityState;
   let staysAWhile: boolean;
+  let graceMs: number;
+  let frozenLimitMs: number | null;
   const left = vi.fn();
   const returned = vi.fn();
   let page: DirectPageWatch;
@@ -18,10 +20,18 @@ describe('DirectPageWatch', () => {
     vi.useFakeTimers();
     visibility = 'visible';
     staysAWhile = false;
+    graceMs = DIRECT_HIDDEN_GRACE_MS;
+    frozenLimitMs = null;
     left.mockReset();
     returned.mockReset();
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
-    page = new DirectPageWatch({ staysAWhile: () => staysAWhile, left, returned });
+    page = new DirectPageWatch({
+      staysAWhile: () => staysAWhile,
+      graceMs: () => graceMs,
+      frozenLimitMs: () => frozenLimitMs,
+      left,
+      returned,
+    });
   });
 
   afterEach(() => {
@@ -58,6 +68,64 @@ describe('DirectPageWatch', () => {
     expect(left).not.toHaveBeenCalled();
     expect(returned).toHaveBeenCalledOnce();
     expect(page.takeResumedAt()).toBeNull();
+  });
+
+  it('waits for the grace the host gives as the page hides', () => {
+    staysAWhile = true;
+    graceMs = DIRECT_TV_HIDDEN_GRACE_MS;
+    page.start();
+    show('hidden');
+    graceMs = DIRECT_HIDDEN_GRACE_MS;
+    vi.advanceTimersByTime(DIRECT_TV_HIDDEN_GRACE_MS - 1);
+    expect(left).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(left).toHaveBeenCalledOnce();
+  });
+
+  it('tells a return within the grace from one after it', () => {
+    staysAWhile = true;
+    page.start();
+    show('hidden');
+    show('visible');
+    expect(returned).toHaveBeenLastCalledWith(true);
+    show('hidden');
+    vi.advanceTimersByTime(DIRECT_HIDDEN_GRACE_MS);
+    show('visible');
+    expect(returned).toHaveBeenLastCalledWith(false);
+    staysAWhile = false;
+    show('hidden');
+    show('visible');
+    expect(returned).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a page frozen past the limit leaves on return, before it tells of it', () => {
+    staysAWhile = true;
+    graceMs = DIRECT_TV_HIDDEN_GRACE_MS;
+    frozenLimitMs = DIRECT_TV_HIDDEN_GRACE_MS;
+    page.start();
+    show('hidden');
+    vi.setSystemTime(Date.now() + DIRECT_TV_HIDDEN_GRACE_MS + 1);
+    show('visible');
+    expect(left).toHaveBeenCalledOnce();
+    expect(returned).toHaveBeenCalledExactlyOnceWith(false);
+    expect(left.mock.invocationCallOrder[0]).toBeLessThan(returned.mock.invocationCallOrder[0]!);
+    expect(page.takeResumedAt()).not.toBeNull();
+    vi.advanceTimersByTime(DIRECT_TV_HIDDEN_GRACE_MS);
+    expect(left).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['up to the limit', DIRECT_TV_HIDDEN_GRACE_MS, DIRECT_TV_HIDDEN_GRACE_MS],
+    ['for any time without a limit', null, DIRECT_HIDDEN_GRACE_MS * 10],
+  ])('a page frozen %s is still within the grace', (_, limit, away) => {
+    staysAWhile = true;
+    frozenLimitMs = limit;
+    page.start();
+    show('hidden');
+    vi.setSystemTime(Date.now() + away);
+    show('visible');
+    expect(left).not.toHaveBeenCalled();
+    expect(returned).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it('gives the time of the return once, already set when it tells of it', () => {
