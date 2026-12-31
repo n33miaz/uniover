@@ -43,6 +43,24 @@ describe('HoldRepeater', () => {
     expect(action).toHaveBeenCalledTimes(calls);
   });
 
+  it('is active from start until stop, through the delay and the interval', () => {
+    const action = vi.fn();
+    const repeater = new HoldRepeater(action, 400, 250);
+    expect(repeater.active).toBe(false);
+    repeater.start();
+    expect(repeater.active).toBe(true);
+    vi.advanceTimersByTime(399);
+    expect(action).not.toHaveBeenCalled();
+    expect(repeater.active).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(repeater.active).toBe(true);
+    vi.advanceTimersByTime(250);
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(repeater.active).toBe(true);
+    repeater.stop();
+    expect(repeater.active).toBe(false);
+  });
+
   it('a short press never repeats', () => {
     const action = vi.fn();
     const repeater = new HoldRepeater(action, 400, 250);
