@@ -252,9 +252,21 @@ final class RokuLink implements TvLink {
         inFront(app);
     }
 
-    /** The key only turns on, so a Roku that is already turning on is not turned off by it. Waits until the Roku is on. */
+    /**
+     * The key only turns on, so a Roku that is already turning on is not turned off by it. Waits until the Roku is on. An end
+     * of the time is uncertain even without the key, because the request already sent a wake packet.
+     */
     @Override
     public void powerOn(TimeLeft left) throws TvError {
+        try {
+            turnOn(left);
+        } catch (TvError e) {
+            boolean unsent = TvError.EXPIRED.equals(e.code) || TvError.UNREACHABLE.equals(e.code);
+            throw unsent && left.ended() ? new TvError(TvError.UNCERTAIN) : e;
+        }
+    }
+
+    private void turnOn(TimeLeft left) throws TvError {
         requireOpen();
         RokuHttp http = this.http.within(left);
         String mode;
@@ -320,8 +332,9 @@ final class RokuLink implements TvLink {
 
     // --- the end ------------------------------------------------------------------------------------
 
+    /** A request that its own time stopped says nothing of the Roku. */
     private void end(TvError why) {
-        if (open.compareAndSet(true, false)) {
+        if (!TvError.EXPIRED.equals(why.code) && open.compareAndSet(true, false)) {
             boolean forbidden = TvError.NOT_PAIRED.equals(why.code);
             if (forbidden) {
                 refused.run();

@@ -1,5 +1,7 @@
 package br.uniover.app.tv.samsung;
 
+import br.uniover.app.tv.core.Deadline;
+import br.uniover.app.tv.core.TimeLeft;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -11,6 +13,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -34,6 +37,8 @@ final class WebSocket {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Socket socket;
+    /** Under {@link #socket}: closing it ends a write that the other side does not take, which TLS would wait for. */
+    private final Socket plain;
     private final DataInputStream in;
     private final int messageMax;
     private final ReentrantLock writing = new ReentrantLock();
@@ -44,8 +49,9 @@ final class WebSocket {
     private boolean waitsPong;
 
     /** Asks for the channel and returns when the other side opened it. */
-    WebSocket(Socket socket, String host, String path, int messageMax) throws IOException {
+    WebSocket(Socket socket, Socket plain, String host, String path, int messageMax) throws IOException {
         this.socket = socket;
+        this.plain = plain;
         this.messageMax = messageMax;
         in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         String key = Base64.getEncoder().encodeToString(random(16));
@@ -158,6 +164,11 @@ final class WebSocket {
         send(TEXT, text.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** {@code false} when {@code left} ended before the first byte. A write still on its way at that end fails. */
+    boolean send(String text, TimeLeft left) throws IOException {
+        return send(TEXT, text.getBytes(StandardCharsets.UTF_8), left);
+    }
+
     /** After a silence: {@code false} when a side that answers pings left the last one without an answer. */
     boolean stillThere() throws IOException {
         if (waitsPong && answersPings) {
@@ -169,6 +180,10 @@ final class WebSocket {
     }
 
     private void send(int kind, byte[] payload) throws IOException {
+        send(kind, payload, TimeLeft.NO_LIMIT);
+    }
+
+    private boolean send(int kind, byte[] payload, TimeLeft left) throws IOException {
         ByteArrayOutputStream frame = new ByteArrayOutputStream();
         frame.write(LAST | kind);
         if (payload.length <= CONTROL_MAX) {
@@ -185,12 +200,33 @@ final class WebSocket {
         for (int i = 0; i < payload.length; i++) {
             frame.write(payload[i] ^ mask[i % 4]);
         }
-        writing.lock();
+        if (!turnWithin(left)) {
+            return false;
+        }
         try {
-            socket.getOutputStream().write(frame.toByteArray());
-            socket.getOutputStream().flush();
+            if (left.ended()) {
+                return false;
+            }
+            try (Deadline whole = left == TimeLeft.NO_LIMIT ? null : new Deadline(plain, left.ms())) {
+                socket.getOutputStream().write(frame.toByteArray());
+                socket.getOutputStream().flush();
+            }
+            return true;
         } finally {
             writing.unlock();
+        }
+    }
+
+    private boolean turnWithin(TimeLeft left) {
+        if (left == TimeLeft.NO_LIMIT) {
+            writing.lock();
+            return true;
+        }
+        try {
+            return writing.tryLock(left.ms(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

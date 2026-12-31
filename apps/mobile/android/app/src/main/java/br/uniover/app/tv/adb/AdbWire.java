@@ -2,6 +2,7 @@ package br.uniover.app.tv.adb;
 
 import br.uniover.app.tv.core.Deadline;
 import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvQuestion;
@@ -46,6 +47,8 @@ final class AdbWire implements AutoCloseable {
 
     private final Socket socket;
     private final TvLimits limits;
+    /** Every command also ends with this, whatever its own limit. */
+    private final TimeLeft left;
     private int lastStream;
     /** The longest packet both sides accept. */
     private int packetMax = PAYLOAD_MAX;
@@ -53,14 +56,19 @@ final class AdbWire implements AutoCloseable {
     /** What still runs on a healthy connection when its user closes it. */
     private Runnable last;
 
-    private AdbWire(Socket socket, TvLimits limits) {
+    private AdbWire(Socket socket, TvLimits limits, TimeLeft left) {
         this.socket = socket;
         this.limits = limits;
+        this.left = left;
     }
 
     /** {@code question}: {@code null} to enter only with a key the TV already knows. */
     static AdbWire connect(Socket socket, AdbKey key, TvQuestion question, TvLimits limits) throws TvError {
-        AdbWire wire = new AdbWire(socket, limits);
+        return connect(socket, key, question, limits, TimeLeft.NO_LIMIT);
+    }
+
+    static AdbWire connect(Socket socket, AdbKey key, TvQuestion question, TvLimits limits, TimeLeft left) throws TvError {
+        AdbWire wire = new AdbWire(socket, limits, left);
         try {
             if (wire.enters(key) || (question != null && wire.isAllowed(key, question))) {
                 return wire;
@@ -77,7 +85,7 @@ final class AdbWire implements AutoCloseable {
     }
 
     private boolean enters(AdbKey key) throws TvError, GeneralSecurityException {
-        try (Deadline whole = new Deadline(socket, limits.adbCommandMs)) {
+        try (Deadline whole = new Deadline(socket, left.atMost(limits.adbCommandMs))) {
             write(CNXN, VERSION, PAYLOAD_MAX, text("host::"));
             Packet answer = greeting();
             if (answer.command() == CNXN) {
@@ -124,9 +132,13 @@ final class AdbWire implements AutoCloseable {
     }
 
     String shell(String command, long ms) throws TvError {
+        if (left.ended()) {
+            drop();
+            throw new TvError(TvError.ADB_UNREACHABLE);
+        }
         int stream = ++lastStream;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        try (Deadline whole = new Deadline(socket, ms)) {
+        try (Deadline whole = new Deadline(socket, left.atMost(ms))) {
             write(OPEN, stream, 0, text("shell:" + command));
             while (true) {
                 Packet packet = read();
@@ -259,6 +271,7 @@ final class AdbWire implements AutoCloseable {
         return new Packet(command, arg0, arg1, data);
     }
 
+    /** Not run when the time of this connection ended first, or its thread was told to stop. */
     void beforeClose(Runnable work) {
         last = work;
     }
@@ -273,7 +286,7 @@ final class AdbWire implements AutoCloseable {
     public void close() {
         Runnable work = last;
         last = null;
-        if (work != null) {
+        if (work != null && !left.ended() && !Thread.currentThread().isInterrupted()) {
             work.run();
         }
         Dialer.closeQuietly(socket);

@@ -55,7 +55,8 @@ final class AdbShell implements AutoCloseable {
     }
 
     private <T> T connected(Work<T> work) throws TvError {
-        synchronized (adb.turn) {
+        adb.turn.lock();
+        try {
             if (wire == null) {
                 wire = adb.enter(tv);
             }
@@ -65,6 +66,8 @@ final class AdbShell implements AutoCloseable {
                 close();
                 throw e;
             }
+        } finally {
+            adb.turn.unlock();
         }
     }
 

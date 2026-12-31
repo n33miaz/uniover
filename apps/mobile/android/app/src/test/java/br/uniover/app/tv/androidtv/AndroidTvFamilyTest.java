@@ -15,6 +15,7 @@ import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
@@ -31,9 +32,12 @@ import java.net.Socket;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -702,5 +706,131 @@ public class AndroidTvFamilyTest {
     public void nobodyAtTheAddressIsSilence() throws Exception {
         // The rule of these tests refuses it, so a connection to it ends as one that nobody answered.
         assertEquals(TvLook.SILENT, family.look(pair(family).withAddress("192.0.2.9")));
+    }
+
+    // --- the end of the time --------------------------------------------------------------------------
+
+    private static TimeLeft real(long ms) {
+        LongSupplier clock = () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        return new TimeLeft(clock, clock.getAsLong() + ms);
+    }
+
+    /** What {@code work} ends with: {@code ok} or the code of the error. */
+    private static CompletableFuture<String> aside(ThrowingRunnable work) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                work.run();
+                return "ok";
+            } catch (TvError e) {
+                return e.code;
+            } catch (Throwable e) {
+                return e.toString();
+            }
+        });
+    }
+
+    private static boolean restarting() {
+        return Thread.getAllStackTraces().keySet().stream().anyMatch(thread -> thread.getName().equals("tv-restart"));
+    }
+
+    @Test(timeout = 30_000)
+    public void aRestartBehindTheDebuggingPortLeavesNoThread() throws Exception {
+        limits.restartMs = 100;
+        PairedTv paired = allowed();
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        adbd.effects.put(VOLUME, () -> {
+            running.countDown();
+            try {
+                release.await(4, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        TvLink link = family.open(paired, listener);
+        CompletableFuture<String> volume = aside(() -> link.key("VOLUME_UP", TvLink.Direction.SHORT));
+        assertEquals("ok", volume.get(5, TimeUnit.SECONDS));
+        assertTrue(running.await(5, TimeUnit.SECONDS));
+        tv.stopService();
+        try {
+            assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener, real(400))));
+            assertFalse("the restart outlived the opening", restarting());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** A key that the connection holds: the button that waits behind it must not leave after its time. */
+    @Test(timeout = 30_000)
+    public void theButtonBehindAnotherWriteIsNotPressedAfterTheTime() throws Exception {
+        tv.on = false;
+        TvLink link = open();
+        RemoteLink remote = (RemoteLink) link;
+        OutputStream real = remote.out;
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        remote.out = new OutputStream() {
+            @Override
+            public void write(int part) throws IOException {
+                real.write(part);
+            }
+
+            @Override
+            public void write(byte[] bytes, int from, int count) throws IOException {
+                writing.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted");
+                }
+                real.write(bytes, from, count);
+            }
+        };
+        CompletableFuture<String> held = aside(() -> link.key("OK", TvLink.Direction.SHORT));
+        assertTrue(writing.await(5, TimeUnit.SECONDS));
+        CompletableFuture<String> button = aside(() -> link.powerOn(real(300)));
+        Thread.sleep(1_500);
+        boolean ended = button.isDone();
+        release.countDown();
+        assertEquals("ok", held.get(5, TimeUnit.SECONDS));
+        String outcome = button.get(5, TimeUnit.SECONDS);
+        assertEquals("no late button", 0, presses());
+        assertTrue("the wait ended with the time", ended);
+        assertEquals(TvError.UNCERTAIN, outcome);
+        assertTrue("the connection still serves", link.isOpen());
+        link.powerOn(real(5_000));
+        assertEquals("nothing was pressed before", 1, presses());
+        link.close();
+    }
+
+    /** The TV stops taking what the phone writes, and the button is already on its way. */
+    @Test(timeout = 30_000)
+    public void aButtonStillLeavingAtTheEndClosesTheConnectionAndIsUncertain() throws Exception {
+        tv.on = false;
+        TvLink link = open();
+        RemoteLink remote = (RemoteLink) link;
+        OutputStream real = remote.out;
+        byte[] other = RemoteMessages.key(RemoteKeys.code("OK"), TvLink.Direction.SHORT).framed();
+        remote.out = new OutputStream() {
+            @Override
+            public void write(int part) throws IOException {
+                real.write(part);
+            }
+
+            @Override
+            public void write(byte[] bytes, int from, int count) throws IOException {
+                // It ends only when the connection does.
+                for (int i = 0; i < 100; i++) {
+                    real.write(other);
+                    try {
+                        Thread.sleep(20);
+                    } catch (InterruptedException e) {
+                        throw new IOException("interrupted");
+                    }
+                }
+            }
+        };
+        assertEquals(TvError.UNCERTAIN, code(() -> link.powerOn(real(300))));
+        assertFalse(link.isOpen());
     }
 }
