@@ -92,6 +92,14 @@ describe('landing page', () => {
     expect(states).toEqual(['ready', 'classic', 'plan']);
     const text = trust.textContent!;
     expect(text).toMatch(/2035/);
+    const [ready, classic, plan] = [...trust.querySelectorAll('.quantum li')].map(
+      (li) => li.textContent!,
+    );
+    expect(ready).toMatch(/X25519MLKEM768\) quando o navegador oferece as duas/);
+    expect(classic).toMatch(/certificado do site, as passkeys e o canal direto do PC/);
+    expect(classic).toMatch(/assinatura das atualizações, ainda não ativada, também é clássica/);
+    expect(plan).toMatch(/Ainda não está feito/);
+    expect(text).not.toMatch(/(tudo|totalmente|100%|todo o sistema)[^.]*quântic/i);
     expect(text).toMatch(/termina na borda da hospedagem/);
     expect(text).not.toMatch(/borda de proteção/);
     expect(text).toMatch(/Depois da primeira visita/);
