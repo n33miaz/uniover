@@ -1053,6 +1053,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         pc_mouse=pc.mouse_settings if pc is not None else None,
         uptime_seconds=greeting.hello_uptime_seconds,
         wake_mac=greeting.hello_wake_mac,
+        startup_protector=greeting.startup_protector if pc is not None else None,
         tv=(settings.tv_kind, settings.tv_host) if tv is not None and settings.tv_host else None,
         update_status=lambda: update_body(update_source.read()),
         on_startup_failure=delivery.connection_failed,

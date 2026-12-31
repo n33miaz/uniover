@@ -46,6 +46,10 @@
           "type": "string",
           "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"
         },
+        "startupProtector": {
+          "description": "What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not read). Never a key, a password or a protector ID. Only for an API that lists `agent.hello.startup_protector` in `features`.",
+          "enum": ["none", "pin", "password", "usb", "unknown"]
+        },
         "pcMouse": {
           "description": "Os ajustes do mouse do Windows deste PC, só lidos (nunca alterados): `acceleration` é o \"aprimorar a precisão do ponteiro\" e `speed` a velocidade do ponteiro (1 a 20; 10 é o padrão do Windows). O Windows já os aplica ao movimento que o agente manda; o app os mostra e segue a aceleração quando a pessoa não escolheu. Só vai com a capacidade `pc.mouse.v1` (que o agente só declara depois de a API listá-la em `features`).",
           "type": "object", "additionalProperties": false,

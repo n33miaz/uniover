@@ -37,7 +37,7 @@ from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from uniover_agent.adapters import elevated_inputs
+from uniover_agent.adapters import bitlocker, elevated_inputs
 from uniover_agent.adapters.installed_helper import (
     HELPER_CHANGE_FILE,
     HelperChange,
@@ -150,7 +150,14 @@ def run_service(*, console: bool = False, timings: SupervisorTimings | None = No
     def body(stop: threading.Event) -> int:
         win.enable_privileges(SERVICE_PRIVILEGES)
         _log.info("serviço do desktop seguro iniciado")
-        supervise(stop, timings or SupervisorTimings())
+        worker = threading.Thread(target=bitlocker.monitor, args=(stop,), daemon=True)
+        worker.start()
+        try:
+            supervise(stop, timings or SupervisorTimings())
+        finally:
+            stop.set()
+            # A reading in progress does not hold the service back.
+            worker.join(timeout=1)
         _log.info("serviço do desktop seguro parado")
         return EXIT_OK
 

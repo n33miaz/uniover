@@ -5,8 +5,10 @@ import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
+from uniover_agent.adapters import bitlocker
 from uniover_agent.adapters.local_networks import WakeTarget
 from uniover_agent.core.api_features import (
+    HELLO_STARTUP_PROTECTOR_FEATURE,
     HELLO_UPTIME_FEATURE,
     HELLO_WAKE_MAC_FEATURE,
     ApiFeatures,
@@ -43,6 +45,10 @@ class HelloAnnouncer:
         # Fora do Windows não há leitura e o campo não vai.
         seconds = self._read_uptime()
         return None if seconds is None else int(seconds)
+
+    def startup_protector(self) -> str | None:
+        # What the service read, if it runs: this process has no right to ask Windows.
+        return bitlocker.reported() if self._may_send(HELLO_STARTUP_PROTECTOR_FEATURE) else None
 
     def hello_wake_mac(self) -> str | None:
         if not self._may_send(HELLO_WAKE_MAC_FEATURE):

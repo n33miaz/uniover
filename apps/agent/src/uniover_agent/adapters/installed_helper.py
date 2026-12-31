@@ -16,6 +16,7 @@ from typing import Final
 # What the service and the helper run, and the scripts that later run elevated from the same copy.
 # A test follows the imports from `run_service` and `run_helper` and fails when a module is missing.
 HELPER_CODE: Final = (
+    "uniover_agent/adapters/bitlocker.py",
     "uniover_agent/adapters/file_guard_windows.py",
     "uniover_agent/adapters/log_offload.py",
     "uniover_agent/adapters/pc_input_refusal.py",

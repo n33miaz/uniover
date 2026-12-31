@@ -27,6 +27,7 @@ class HelloBuilder:
         pc_mouse: Callable[[], dict[str, Any] | None] | None,
         uptime_seconds: Callable[[], int | None] | None,
         wake_mac: Callable[[], str | None] | None,
+        startup_protector: Callable[[], str | None] | None = None,
         update_status: Callable[[], dict[str, Any] | None] | None,
     ) -> None:
         self._envelopes = envelopes
@@ -45,6 +46,7 @@ class HelloBuilder:
         # O MAC que outro aparelho da rede mira para acordar este PC, lido a cada `hello` (a placa
         # em uso muda). `None`: o campo não vai.
         self._wake_mac = wake_mac
+        self._startup_protector = startup_protector
         # Lido a cada `hello`: o estado da auto-atualização muda com o tempo.
         self._update_status = update_status
 
@@ -97,6 +99,7 @@ class HelloBuilder:
         pc_mouse = self._mouse_for(declared)
         uptime_seconds = self._uptime_for_hello()
         wake_mac = self._wake_mac_for_hello()
+        protector = self._startup_protector() if self._startup_protector else None
         update: dict[str, Any] | None = None
         if self._update_status is not None:
             try:
@@ -116,6 +119,7 @@ class HelloBuilder:
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
                 wake_mac=wake_mac,
+                startup_protector=protector,
             )
         except ValueError:
             if update is None:
@@ -133,4 +137,5 @@ class HelloBuilder:
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
                 wake_mac=wake_mac,
+                startup_protector=protector,
             )
