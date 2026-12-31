@@ -17,18 +17,20 @@ export const PC_STARTUP_WAIT_MS = new InjectionToken<number>('PC_STARTUP_WAIT_MS
 });
 
 interface Start {
+  /** Who asked: another account never inherits the wait. */
+  readonly account: string | null;
   readonly protector: PcStartupProtector;
   readonly late: boolean;
 }
 
 /**
  * The PCs this app asked to turn on or restart and that ask for a BitLocker secret before Windows. Nothing on the PC can
- * tell that it is stopped there: the app only knows that it did not come back. Kept in memory, one entry for each PC, and
- * only for the account that asked.
+ * tell that it is stopped there: the app only knows that it did not come back. Kept in memory, one entry for each PC.
  */
 @Injectable({ providedIn: 'root' })
 export class PcStartupWait {
   private readonly availability = inject(PcAvailability);
+  private readonly account = inject(AccountScope).id;
   private readonly waitMs = inject(PC_STARTUP_WAIT_MS);
   private readonly starts = signal<ReadonlyMap<string, Start>>(new Map());
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -43,14 +45,12 @@ export class PcStartupWait {
   });
 
   constructor() {
-    const account = inject(AccountScope).id;
-    let owner = untracked(account);
     effect(() => {
-      const next = account();
-      if (next === owner) return;
-      owner = next;
+      const starts = this.starts();
+      if (starts.size === 0) return;
+      const account = this.account();
       untracked(() => {
-        for (const pc of [...this.starts().keys()]) this.forget(pc);
+        for (const [pc, start] of starts) if (start.account !== account) this.forget(pc);
       });
     });
     effect(() => {
@@ -72,7 +72,7 @@ export class PcStartupWait {
     this.forget(pc);
     if (protector === undefined) return;
     if (this.availability.status()?.online === false) this.away.add(pc);
-    const start: Start = { protector, late: false };
+    const start: Start = { account: untracked(this.account), protector, late: false };
     this.put(pc, start);
     this.timers.set(
       pc,
