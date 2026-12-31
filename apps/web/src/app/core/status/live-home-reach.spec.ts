@@ -150,6 +150,22 @@ describe('LiveHomeStatus: PCs and TVs of the account', () => {
     expect(live.status().agent).toBe('offline');
   });
 
+  it('a shared TV stops counting when its time ends with the home open and the API down', async () => {
+    const lasts = QUIET_DROP_MS + 60_000;
+    localStorage.setItem(
+      phoneTvEndsStorageKey('conta'),
+      JSON.stringify({ 'tv-0': Date.now() + lasts }),
+    );
+    phone({ n1: 'tv-0' }, ['n1']);
+    server['/tv/tvs'] = 503;
+    server['/pc/status'] = 503;
+    await open();
+    await advance(QUIET_DROP_MS + 9_000);
+    expect(live.status()).toMatchObject({ agent: 'online', serviceDown: true });
+    await advance(lasts - QUIET_DROP_MS - 9_000);
+    expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
+  });
+
   it('is off when nothing of the account answers', async () => {
     await open();
     expect(live.status()).toMatchObject({ agent: 'offline', serviceDown: false });
