@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } fr
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { AdminMark } from '../../../shared/ui/admin-mark';
 import { SessionState } from '../../../core/session/session-state';
+import { PcStartupWait } from '../data/pc-bitlocker';
 import { PcSharing } from '../data/pc-sharing';
 import { PcWakeApi, type WakeOutcome, type WakePc } from '../data/pc-wake';
 
@@ -50,6 +51,7 @@ export class PcWake {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
   private readonly sharing = inject(PcSharing);
+  private readonly startup = inject(PcStartupWait);
 
   /** A computer of somebody else is neither woken nor asked to wake another one. */
   private readonly targetId = computed(() =>
@@ -86,7 +88,9 @@ export class PcWake {
     if (this.sending()) return;
     this.sending.set(true);
     this.outcome.set(null);
+    const protector = this.availability.status()?.startupProtector;
     const outcome = await this.api.wake(pc, helper);
+    if (outcome.ok) this.startup.begin(pc.id, protector);
     if (this.targetId() !== pc.id) return;
     this.sending.set(false);
     this.outcome.set(outcome);

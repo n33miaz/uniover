@@ -31,7 +31,7 @@ function setup(opts: { loaded: boolean; allowedAfterRead: boolean; accountCanVie
   );
   TestBed.configureTestingModule({
     providers: [
-      { provide: PcAvailability, useValue: { status: () => status, refresh } },
+      { provide: PcAvailability, useValue: { status: () => status, inUse: () => null, refresh } },
       {
         provide: PcScreenAccess,
         useValue: { allowed: () => allowed, accountCanView: () => opts.accountCanView ?? true },

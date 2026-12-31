@@ -20,6 +20,7 @@ import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { PcChoice } from '../../core/direct/pc-choice';
 import { PcAvailability } from '../../core/modules/pc-availability';
 import { PcArmed } from './data/pc-armed';
+import { PcStartupWait, waitingText } from './data/pc-bitlocker';
 import { PcDirect } from './data/pc-direct';
 import { PcLook } from './data/pc-look';
 import { PcSharing } from './data/pc-sharing';
@@ -270,6 +271,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>
             }
             <app-pc-phone-wake />
+            @if (startup.waitingFor(); as protector) {
+              <div class="ui-notice warn" role="status">{{ waitingText(protector) }}</div>
+            }
             <button type="button" class="ui-btn" [attr.aria-busy]="retrying()" (click)="retry()">
               @if (retrying()) {
                 <span class="ui-spinner" aria-hidden="true"></span>
@@ -450,6 +454,8 @@ export class PcPage {
   protected readonly look = inject(PcLook);
   protected readonly choice = inject(PcChoice);
   protected readonly sharing = inject(PcSharing);
+  protected readonly startup = inject(PcStartupWait);
+  protected readonly waitingText = waitingText;
   private readonly availability = inject(PcAvailability);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
