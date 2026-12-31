@@ -684,32 +684,8 @@ def _serve(
 ) -> None:
     try:
         with _Patience(channel) as patience:
-            while True:
-                try:
-                    # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
-                    header, _body = read_message(channel.read_exact, max_body=0)
-                except ProtocolError:
-                    with shared:
-                        broker.audit.reject("protocol")
-                    return
-                patience.give(math.inf)  # o trabalho do ajudante não conta
-                # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
-                reply, body, keep = broker.handle(header)
-                verify = broker.gate.verify if broker.gate is not None else None
-                if reply.get("keyIds") and isinstance(verify, SignedProofs):
-                    reply["device"] = verify.device  # o `hello` com a trava ligada
-                patience.give(IDLE_SECONDS)
-                message = encode_message(reply, body)
-                if body and not broker.may_deliver():
-                    body = b""
-                    message = encode_message({"ok": False, "error": ERROR_UNLOCK_REQUIRED})
-                if body and broker.sign_in is not None:
-                    # Uma imagem sai em várias partes: revogada no meio, o resto não sai.
-                    channel.write(message, broker.may_deliver)
-                else:
-                    channel.write(message)
-                if not keep:
-                    return
+            while _serve_one(channel, broker, shared, patience):
+                pass
     except EOFError, OSError:
         return
     finally:
@@ -720,6 +696,37 @@ def _serve(
                 channel.close()
             finally:
                 slots.release()
+
+
+def _serve_one(
+    channel: Any, broker: BrokerSession, shared: threading.Lock, patience: _Patience
+) -> bool:
+    """Um pedido, e se a conexão continua. Uma chamada por pedido: à espera do próximo, nem o que
+    foi digitado nem a imagem do anterior continuam na memória."""
+    try:
+        # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
+        header, _body = read_message(channel.read_exact, max_body=0)
+    except ProtocolError:
+        with shared:
+            broker.audit.reject("protocol")
+        return False
+    patience.give(math.inf)  # o trabalho do ajudante não conta
+    # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
+    reply, body, keep = broker.handle(header)
+    verify = broker.gate.verify if broker.gate is not None else None
+    if reply.get("keyIds") and isinstance(verify, SignedProofs):
+        reply["device"] = verify.device  # o `hello` com a trava ligada
+    patience.give(IDLE_SECONDS)
+    message = encode_message(reply, body)
+    if body and not broker.may_deliver():
+        body = b""
+        message = encode_message({"ok": False, "error": ERROR_UNLOCK_REQUIRED})
+    if body and broker.sign_in is not None:
+        # Uma imagem sai em várias partes: revogada no meio, o resto não sai.
+        channel.write(message, broker.may_deliver)
+    else:
+        channel.write(message)
+    return keep
 
 
 def _audit_loop(audit: AuditCounters, shared: threading.Lock) -> None:

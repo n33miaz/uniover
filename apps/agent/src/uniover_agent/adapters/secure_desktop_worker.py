@@ -30,13 +30,22 @@ class _Lane:
         threading.Thread(target=self._run, name=name, daemon=True).start()
 
     def _run(self) -> None:
-        while (job := self._jobs.get()) is not None:
-            work, future = job
-            try:
-                future.set_result(work())
-            except BaseException as exc:
-                future.set_exception(exc)
+        while self._work():
+            pass
         self.tracker.release()
+
+    def _work(self) -> bool:
+        """Um trabalho por chamada: à espera do próximo, nada do anterior (o que foi digitado, a
+        imagem) continua na memória."""
+        job = self._jobs.get()
+        if job is None:
+            return False
+        work, future = job
+        try:
+            future.set_result(work())
+        except BaseException as exc:
+            future.set_exception(exc)
+        return True
 
     def call(self, work: Callable[[], Any]) -> Any:
         future: Future[Any] = Future()

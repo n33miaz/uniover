@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -232,6 +233,50 @@ def test_the_code_of_the_proof_is_compared_in_constant_time(
     assert bench.ask(early)[0] == {"ok": False, "error": "unlock_required"}  # no code yet
     assert bench.prove() == {"ok": True}
     assert len(compared) == 2  # the secret of the pipe and the code
+
+
+def test_nothing_of_a_request_stays_in_memory_while_the_connection_is_idle(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Header(dict[str, Any]):
+        """A header that can be followed after its use."""
+
+    bench.greet()
+    bench.prove()
+    kept: list[bool] = []
+    served: list[weakref.ref[Header]] = []
+
+    def read(*_: Any, **__: Any) -> tuple[Header, bytes]:
+        if served:
+            kept.append(served[0]() is not None)
+            raise EOFError
+        header = Header(TYPING)
+        served.append(weakref.ref(header))
+        return header, b""
+
+    monkeypatch.setattr(secure_desktop, "read_message", read)
+    channel = SimpleNamespace(
+        read_exact=None, write=lambda _data: None, close=lambda: None, cancel=lambda: None
+    )
+    slots = threading.BoundedSemaphore(1)
+    assert slots.acquire()
+    secure_desktop._serve(channel, bench.broker, threading.Lock(), slots)
+    assert (bench.typed, kept) == (KEYS, [False])
+
+
+def test_a_desktop_thread_forgets_the_work_it_finished(bench: Bench) -> None:
+    class Work:
+        def __call__(self) -> int:
+            return 1
+
+    work = Work()
+    followed = weakref.ref(work)
+    assert bench.worker._input.call(work) == 1
+    del work
+    limit = time.monotonic() + 1
+    while followed() is not None and time.monotonic() < limit:
+        time.sleep(0.01)
+    assert followed() is None
 
 
 def test_the_proof_of_the_lock_screen_opens_nothing_here(bench: Bench) -> None:
