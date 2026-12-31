@@ -16,11 +16,14 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid7
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close
 
 from tests.test_prelogon_rules import FakeGuard
 from uniover_agent import main as main_module
@@ -72,7 +75,7 @@ from uniover_agent.core.prelogon_service import (
     PrelogonTimings,
     SettingsUnavailable,
 )
-from uniover_agent.ports.transport import CredentialRejected, TransportError
+from uniover_agent.ports.transport import CredentialRejected, PolicyViolation, TransportError
 
 AGENT = "pc-sala"
 KEY = Ed25519PrivateKey.generate()
@@ -552,6 +555,43 @@ async def test_a_flood_from_the_api_is_dropped_before_it_is_validated(
     assert sum("acima do limite" in text for text in texts) == 1
     _, session = lab.offer()  # the allowance came back
     await lab.api.expect("challenge", sessionId=session)
+
+
+@pytest.mark.parametrize("sending", [False, True])
+@pytest.mark.parametrize("code", [1000, 1008, 1012, 4999])
+async def test_the_reason_of_a_close_never_reaches_the_log(
+    caplog: pytest.LogCaptureFixture, code: int, *, sending: bool
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    close = Close(code, "marker-value")
+
+    class Closed:
+        protocol = SimpleNamespace(close_rcvd=close)
+
+        async def send(self, _text: str) -> None:
+            raise ConnectionClosedError(close, None)
+
+        async def __aiter__(self) -> AsyncIterator[str]:
+            yield "one"
+            raise ConnectionClosedError(close, None)
+
+    transport = channel.PrelogonTransport(SETTINGS)
+    transport._ws = Closed()  # type: ignore[assignment]
+    heard: list[object] = []
+    with pytest.raises(TransportError) as lost:
+        if sending:
+            await transport.send({})
+        async for raw in transport.incoming():
+            heard.append(raw)
+    assert heard == ([] if sending else ["one"])
+    assert isinstance(lost.value, PolicyViolation) is (code == 1008)
+    service = Lab().service
+    assert service._wait_after(lost.value) == (
+        service.timings.refused_seconds if code == 1008 else None
+    )
+    assert str(code) in service._told
+    assert "marker-value" not in service._told + caplog.text + repr(lost.value)
+    assert lost.value.__suppress_context__
 
 
 async def test_a_busy_helper_after_the_first_batch_is_not_reported_as_retryable() -> None:
