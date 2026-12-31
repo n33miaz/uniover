@@ -369,6 +369,10 @@ arquivo vale o layout de sempre (`app` + `runtime\venv`). O supervisor, o lança
   `runtime\stop-reason.txt`), com o PC reiniciado ou sem se despedir (queda).
 - **Pulso**: o agente regrava `runtime\last-alive` a cada minuto de dentro do laço de eventos. O supervisor reinicia um
   agente vivo que ficou mudo por cerca de 5 minutos (e conta como queda para a versão em prova).
+- **Partida na entrada do Windows**: com o ambiente já conferido (`runtime\env-ready.txt`), o supervisor abre direto o
+  `uniover-agent.exe` do ambiente, sem o `uv run` antes; se ele não abrir, usa o `uv`. O primeiro agente lê adiantado, em
+  paralelo, os arquivos que a partida anterior carregou (`runtime\start-files.txt`, regravado depois de conectar). A linha
+  `partida:` de `logs\supervisor.log` traz os segundos de cada passo desde a entrada e `via=direct` ou `via=uv`.
 - **Nada espera sem prazo** (o travamento de 05/11/2026: disco cheio, um `uv` preso e ninguém reiniciando): o supervisor
   roda cada filho (`self-update`, `uv sync`) com prazo e dá sinal de vida (`runtime\supervisor-alive`) enquanto espera; o
   `self-update` nunca deixa `update-status.json` em "atualizando" e nem começa com menos de 600 MB livres; o ambiente

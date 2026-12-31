@@ -633,6 +633,37 @@ def test_a_program_that_only_mentions_the_folder_is_spared(
     assert stopped_one(tmp_path, script, base, image, line) == set()
 
 
+@pytest.mark.parametrize(
+    ("running", "session", "swept"),
+    [
+        ("notepad", 1, False),
+        ("python", 2, False),
+        ("uvicorn", 1, False),
+        *((name, 1, True) for name in ("python", "pythonw", "uniover-agent", "uniover", "uv")),
+        *((name, 1, True) for name in ("powershell", "pwsh", "wscript", "cscript", "adb")),
+    ],
+)
+def test_the_launcher_reads_every_command_line_only_when_one_can_be_ours(
+    tmp_path: Path, running: str, session: int, swept: bool
+) -> None:
+    body = process(r"C:\Python\python.exe", r'"C:\a\UniOver\runtime\venv\Scripts\python.exe" -m x')
+    body += (
+        "function Get-Process { param($Id)\n"
+        "    $own = [pscustomobject]@{ Id = $PID; SessionId = 1; ProcessName = 'powershell' }\n"
+        "    if ($Id) { return $own }\n"
+        f"    $own; [pscustomobject]@{{ Id = 900001; SessionId = {session}; ProcessName = '{running}' }} }}\n"
+    )
+    assert stopped(tmp_path, LAUNCHER, body + stop_call(LAUNCHER, r"C:\a\UniOver")) == (
+        {"900001"} if swept else set()
+    )
+
+
+def test_the_launcher_sweeps_when_the_processes_cannot_be_listed(tmp_path: Path) -> None:
+    body = process(r"C:\Python\python.exe", r'"C:\a\UniOver\runtime\venv\Scripts\python.exe" -m x')
+    body += "function Get-Process { throw 'denied' }\n" + stop_call(LAUNCHER, r"C:\a\UniOver")
+    assert stopped(tmp_path, LAUNCHER, body) == {"900001"}
+
+
 def test_a_reinstall_that_changes_folder_stops_what_runs_in_the_old_one(tmp_path: Path) -> None:
     old = r"D:\data\UniOver"
     body = process(r"C:\Python\python.exe", rf'"{old}\runtime\venv\Scripts\python.exe" -m x')

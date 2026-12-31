@@ -157,6 +157,7 @@ def _keep_responsive() -> None:
 def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por comando
     argv: Sequence[str] | None = None, *, secrets: SecretStore | None = None
 ) -> int:
+    start_steps.note("main")
     args = _parser().parse_args(argv)
     command = args.command or "run"
     if command == "run":

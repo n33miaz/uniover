@@ -311,6 +311,34 @@ try { Move-FileOver ($p + '.tmp') $p; 'trocou' } catch { 'desistiu' }
     assert [p.name for p in pc.runtime.iterdir()] == ["current.json"]
 
 
+READ_AS_LAUNCHER = r"""
+$runtimeDir = $runtime
+$launcher = Join-Path (Split-Path $env:UNIOVER_TEST_RUNNER -Parent) 'launcher.ps1'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($launcher, [ref]$tokens, [ref]$errors)
+foreach ($name in @('Get-CurrentRunner', 'Test-AppFolder')) {
+    $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $name) }, $true)
+    Invoke-Expression $found.Extent.Text
+}
+Get-CurrentRunner
+"""
+
+
+@pytest.mark.parametrize("reader", ["launcher", "supervisor"])
+@pytest.mark.parametrize("prepared", [False, True])
+def test_a_missing_pointer_is_waited_for_only_when_a_version_was_ever_prepared(
+    pc: Pc, reader: str, prepared: bool
+) -> None:
+    if prepared:
+        (pc.base / "app.staging").mkdir()
+    body = "$script:waits = 0; function Start-Sleep([int]$Milliseconds) { $script:waits++ }\n"
+    body += READ_AS_LAUNCHER if reader == "launcher" else "\nUpdate-Layout\n$source\n"
+    done = pc.run(body + "$script:waits\n")
+    assert done.returncode == 0, done.stderr
+    app = pc.base / "app"
+    expected = app / "tools" / "run-agent.ps1" if reader == "launcher" else app
+    assert done.stdout.split("\n")[:2] == [str(expected), "4" if prepared else "0"]
+
+
 @pytest.mark.parametrize("reader", ["launcher", "supervisor"])
 def test_the_active_version_is_read_after_the_pointer_is_replaced_during_contention(
     pc: Pc, reader: str
@@ -347,16 +375,7 @@ function Start-Sleep([int]$Milliseconds) {
 }
 """
     if reader == "launcher":
-        body += r"""
-$runtimeDir = $runtime
-$launcher = Join-Path (Split-Path $env:UNIOVER_TEST_RUNNER -Parent) 'launcher.ps1'
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($launcher, [ref]$tokens, [ref]$errors)
-foreach ($name in @('Get-CurrentRunner', 'Test-AppFolder')) {
-    $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $name) }, $true)
-    Invoke-Expression $found.Extent.Text
-}
-Get-CurrentRunner
-"""
+        body += READ_AS_LAUNCHER
         expected = slot / "tools" / "run-agent.ps1"
     else:
         body += "\nUpdate-Layout\n$source\n"

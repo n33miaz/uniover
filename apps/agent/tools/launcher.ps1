@@ -294,7 +294,20 @@ function Remove-FolderShortcuts([string]$Root) {
 }
 # --- install-windows.ps1: end ---
 
+function Test-PossibleLeftover {
+    # Ler a linha de comando de todos os processos custa meio segundo na entrada do Windows: so quando ha nesta sessao outro
+    # programa com um nome que um dos nossos pode ter (Test-OwnProcess). Na duvida, le.
+    try {
+        $session = (Get-Process -Id $PID -ErrorAction Stop).SessionId
+        return (@(Get-Process -ErrorAction Stop | Where-Object {
+            ($_.Id -ne $PID) -and ($_.SessionId -eq $session) -and
+                ($_.ProcessName -match '^(python.*|uniover.*|uvx?|powershell|pwsh|wscript|cscript|adb)$')
+        }).Count -gt 0)
+    } catch { return $true }
+}
+
 function Stop-Leftovers {
+    if (-not (Test-PossibleLeftover)) { return }
     $leftovers = Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue |
         Where-Object { ($_.ProcessId -ne $PID) -and (Test-OwnProcess $_ $base) }
     foreach ($process in $leftovers) {
@@ -318,14 +331,15 @@ function Get-CurrentRunner {
     # esta inteira, a anterior dele se ela nao esta, e a `app` de sempre no resto. Cada versao preparada mora em `app.staging\<sha>`.
     $fallbackRunner = Join-Path $base 'app\tools\run-agent.ps1'
     $file = Join-Path $runtimeDir 'current.json'
-    # Uma troca em andamento pode negar a leitura ou deixar o nome livre por um instante.
+    # Uma troca em andamento pode negar a leitura ou deixar o nome livre por um instante; sem `app.staging` nunca houve uma.
+    $attempts = $(if (Test-Path -LiteralPath (Join-Path $base 'app.staging')) { 5 } else { 1 })
     for ($attempt = 1; ; $attempt++) {
         try {
             if ((Get-Item -LiteralPath $file -ErrorAction Stop).Length -gt 4096) { return $fallbackRunner }
             $text = [System.IO.File]::ReadAllText($file)
             break
         } catch {
-            if ($attempt -ge 5) { return $fallbackRunner }
+            if ($attempt -ge $attempts) { return $fallbackRunner }
             Start-Sleep -Milliseconds 100
         }
     }

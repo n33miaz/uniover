@@ -1272,6 +1272,14 @@ function Start-Hidden([string]$File, [string]$Arguments, [bool]$NoSync = $false,
     return [System.Diagnostics.Process]::Start($info)
 }
 
+function Start-ReadyAgent([string]$Uv) {
+    # Ambiente ja conferido: o programa dele abre direto, sem o `uv run` antes (que so o conferiria de novo), com as variaveis
+    # que o `uv` daria ao filho. Nulo se nao abrir (bloqueado, incompleto): quem chama usa o `uv`.
+    $scripts = Join-Path $script:agentVenv 'Scripts'
+    $environment = @{ VIRTUAL_ENV = $script:agentVenv; PATH = ($scripts + ';' + $env:PATH); UV = $Uv; UNIOVER_START_FILES = $startFiles }
+    try { return Start-Hidden (Join-Path $scripts 'uniover-agent.exe') 'run' $true $environment } catch { return $null }
+}
+
 function Start-Tray([string]$Uv) {
     $arguments = 'run --project "' + $source + '" --no-dev uniover-agent tray'
     return Start-Hidden $Uv $arguments ([bool]$script:noSyncLaunch)
@@ -1393,7 +1401,7 @@ function Get-StartSteps {
     try { if ($env:UNIOVER_LAUNCHER_PROCESS -match '^\d+:(\d+)$') { $steps['launcher'] = [DateTime]::FromFileTimeUtc([long]$Matches[1]) } } catch { }
     try {
         $text = [System.IO.File]::ReadAllText((Join-Path $runtime 'connected.json'))
-        foreach ($name in @('python', 'code', 'imports', 'ask')) {
+        foreach ($name in @('python', 'code', 'main', 'imports', 'ask')) {
             if ($text -match ('"' + $name + '"\s*:\s*(\d+)(?:\.(\d{1,3}))?')) {
                 $ms = [long]$Matches[1] * 1000 + [long]([string]$Matches[2]).PadRight(3, '0')
                 $steps[$name] = [DateTimeOffset]::FromUnixTimeMilliseconds($ms).UtcDateTime
@@ -1404,6 +1412,10 @@ function Get-StartSteps {
 }
 
 $script:firstLaunch = $null
+# Como o primeiro agente abriu: `direct` (o programa do ambiente) ou `uv`.
+$script:startVia = '-'
+# Os arquivos que a ultima partida leu (o agente grava depois de conectar); so o primeiro agente os le adiantado.
+$startFiles = Join-Path $runtime 'start-files.txt'
 function Test-LaunchDeadline([double]$Seconds) {
     # Counted once, from the first agent this supervisor launched: $script:started moves with every new attempt. Without
     # any launch yet (the sync keeps failing, no uv, no app folder), from the start of the supervisor.
@@ -1437,9 +1449,9 @@ function Complete-Start {
         if ($trigger -eq 'task') { $trigger = $(if (($own.StartTime - $logon).TotalSeconds -le 300) { 'task_sign_in' } else { 'task_repeat' }) }
         $inner = ''
         $steps = $(if ($null -ne $connected) { Get-StartSteps } else { @{} })
-        foreach ($name in @('launcher', 'python', 'code', 'imports', 'ask')) { $inner += ' ' + $name + '_s=' + (& $since $steps[$name]) }
+        foreach ($name in @('launcher', 'python', 'code', 'main', 'imports', 'ask')) { $inner += ' ' + $name + '_s=' + (& $since $steps[$name]) }
         $mode = $(if ($script:fastStart) { 'agent_first' } else { 'sync_first' })
-        Write-SupLog 'INFO' ('partida: trigger=' + $trigger + ' mode=' + $mode + ' supervisor_s=' + (& $since $own.StartTime) + ' agent_s=' + (& $since $script:started) + ' connected_s=' + (& $since $connected) + $inner)
+        Write-SupLog 'INFO' ('partida: trigger=' + $trigger + ' mode=' + $mode + ' via=' + $script:startVia + ' supervisor_s=' + (& $since $own.StartTime) + ' agent_s=' + (& $since $script:started) + ' connected_s=' + (& $since $connected) + $inner)
     } catch { }
 }
 
@@ -1908,7 +1920,9 @@ function Update-Layout {
     $script:source = $legacySource
     $script:previous = Join-Path $base 'app.previous'
     $script:agentVenv = $legacy.venv
-    $pointer = Read-JsonFile (Join-Path $runtime 'current.json') 5
+    # Sem `app.staging` nunca houve uma versao preparada nem troca de ponteiro: o arquivo que falta nao vai aparecer.
+    $attempts = $(if (Test-Path -LiteralPath (Join-Path $base 'app.staging')) { 5 } else { 1 })
+    $pointer = Read-JsonFile (Join-Path $runtime 'current.json') $attempts
     if ($null -ne $pointer -and $pointer -is [System.Collections.IDictionary]) {
         $current = ConvertTo-Slot $pointer['current']
         $before = ConvertTo-Slot $pointer['previous']
@@ -2612,9 +2626,14 @@ while ($true) {
     # Os caminhos desta partida; a conferencia dos sobreviventes junta a eles os de cada versao valida do ponteiro, porque uma
     # passagem de versao troca o processo acompanhado sem passar por aqui.
     $processPaths = @($source, $script:agentVenv)
-    $process = Start-Hidden $uv $arguments ([bool]$script:noSyncLaunch)
+    $process = $null
+    if ($fastPass -and -not $rollbackReady) { $process = Start-ReadyAgent $uv }
+    $via = $(if ($null -ne $process) { 'direct' } else { 'uv' })
+    if ($null -eq $process) {
+        $process = Start-Hidden $uv $arguments ([bool]$script:noSyncLaunch) $(if ($fastPass) { @{ UNIOVER_START_FILES = $startFiles } } else { $null })
+    }
     $started = Get-Date
-    if ($null -eq $script:firstLaunch) { $script:firstLaunch = $started }
+    if ($null -eq $script:firstLaunch) { $script:firstLaunch = $started; $script:startVia = $via }
     Write-SupLog 'INFO' ('agente iniciado (pid ' + $process.Id + ')')
     # Again here: a session prepared before this first launch still keeps the tray waiting for the agent to connect.
     if ($fastPass) { $script:sessionWaits = $true }
