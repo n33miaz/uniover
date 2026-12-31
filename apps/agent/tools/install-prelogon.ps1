@@ -232,6 +232,8 @@ function Set-PrelogonRule([string]$Program, [string[]]$Ranges, [bool]$Enabled) {
 
 function Get-ServiceLine([string]$Python) { return '"' + $Python + '" -I -m uniover_agent.main ' + $ServiceCommand }
 
+function Get-PrelogonService { return Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" }
+
 function Register-PrelogonService([string]$Python) {
     # Como Register-PresenceService, mas o servico ja nasce desativado: nem uma queda no meio o deixa ligado.
     $arguments = @{ DisplayName = $DisplayName; PathName = (Get-ServiceLine $Python); StartMode = 'Disabled'; StartName = $ServiceAccount; StartPassword = '' }
@@ -346,16 +348,39 @@ function Enable-Prelogon {
     } finally { if ($SettingsCreated) { Remove-DataFile (Join-Path $DataRoot $SettingsNew) } }
 }
 
+function Get-OpenParts {
+    # O que ainda esta ligado, ou que nao deu para conferir.
+    try {
+        $rule = Get-PrelogonRule $RuleName
+        if ($rule -and [string]$rule.Enabled -ne 'False') { 'a regra do Firewall continua ativada' }
+    } catch { 'nao deu para conferir a regra do Firewall' }
+    try {
+        $service = Get-PrelogonService
+        if ($service -and $service.State -ne 'Stopped') { 'o servico continua no ar' }
+        if ($service -and $service.StartMode -ne 'Disabled') { 'o servico continua com a partida ligada' }
+    } catch { 'nao deu para conferir o servico' }
+}
+
 function Disable-Prelogon {
-    # Uma falha nao segura os outros passos, e nada e desfeito: fechar em parte e melhor do que reabrir.
+    # Uma falha nao segura os outros passos, e nada e desfeito: fechar em parte e melhor do que reabrir. Cada passo tem uma
+    # segunda chance, e quem decide e o estado no fim. A regra vai pelo nome: nao depende de conseguir le-la.
     $failed = @()
     foreach ($step in @(
-            { if (Get-PrelogonRule $RuleName) { Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop } },
-            { if ($null -ne (Get-PresenceService)) { Set-ServiceStart 'disabled' } },
+            {
+                try { Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop } catch {
+                    if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+                }
+            },
+            { if ($null -ne (Get-PrelogonService)) { Set-ServiceStart 'disabled' } },
             { Stop-PresenceService })) {
-        try { & $step | Out-Null } catch { $failed += $_.Exception.Message }
+        try { & $step | Out-Null } catch {
+            Write-Log ('desligar, de novo: ' + $_.Exception.Message)
+            Start-Sleep -Milliseconds $UnlockRetryMilliseconds
+            try { & $step | Out-Null } catch { $failed += $_.Exception.Message }
+        }
     }
-    if ($failed) { throw ($failed -join '; ') }
+    $open = @(Get-OpenParts)
+    if ($open) { throw (($open + $failed) -join '; ') }
 }
 
 function Test-DesktopService {

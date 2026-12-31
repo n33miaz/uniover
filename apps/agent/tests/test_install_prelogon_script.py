@@ -446,7 +446,7 @@ def test_a_reinstall_turns_the_mode_off(on: Pc, credential: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "fail", ["stop", "cim Change", "sc sidtype", "sc privs", "rule rename", "rule new"]
+    "fail", ["cim Change", "sc sidtype", "sc privs", "rule rename", "rule new"]
 )
 def test_a_failed_reinstall_restores_the_mode_and_the_credential(on: Pc, fail: str) -> None:
     before = on.snapshot
@@ -461,7 +461,7 @@ def test_a_failed_reinstall_restores_the_mode_and_the_credential(on: Pc, fail: s
 def test_a_failed_reinstall_ignores_what_an_earlier_run_left_aside(on: Pc) -> None:
     stale = on.data / "prelogon.json.previous"
     stale.write_text("{}", "ascii")
-    assert on.run("install", SECOND, fail="stop").startswith("failed: failed on purpose")
+    assert on.run("install", SECOND, fail="cim Change").startswith("failed: failed on purpose")
     assert on.credential == FIRST
     assert on.mode == ON
 
@@ -802,15 +802,26 @@ def test_disable_stops_the_service_and_the_rule_and_keeps_the_credential(on: Pc)
 
 
 @pytest.mark.parametrize("fail", ["rule disable", "sc config", "stop"])
-def test_a_failed_disable_still_closes_everything_else(on: Pc, fail: str) -> None:
-    assert on.run("disable", fail=fail).startswith("failed: ")
+def test_disable_repeats_a_step_that_failed_once(on: Pc, fail: str) -> None:
+    assert on.run("disable", fail=fail) == "ok"
+    assert on.mode == OFF
+
+
+@pytest.mark.parametrize(
+    ("fail", "left"),
+    [("!rule disable", "ativada"), ("!sc config", "partida ligada"), ("!stop", "no ar")],
+)
+def test_a_failed_disable_closes_the_rest_and_names_what_is_on(
+    on: Pc, fail: str, left: str
+) -> None:
+    assert left in on.run("disable", fail=fail)
     closed = [now == off for now, off in zip(on.mode, OFF, strict=True)]
     assert closed.count(True) == 2
 
 
-def test_disable_fails_when_the_firewall_cannot_be_read(on: Pc) -> None:
-    assert on.run("disable", fail="rule read") == "failed: failed on purpose: rule read"
-    assert on.mode == ("Disabled", "Stopped", True)
+def test_disable_closes_a_rule_it_cannot_read_and_says_so(on: Pc) -> None:
+    assert "nao deu para conferir a regra" in on.run("disable", fail="rule read")
+    assert on.mode == OFF
 
 
 def test_disable_works_on_a_pc_without_the_component(pc: Pc) -> None:
