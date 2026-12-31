@@ -224,6 +224,14 @@ def test_a_low_beat_exactly_at_the_limit_is_not_an_outlier() -> None:
     assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(9.0)
 
 
+def test_a_low_beat_just_over_the_limit_is_an_outlier() -> None:
+    rig = Rig()
+    rig.confirm(latency=6.0)
+    rig.beat(6.0 - LOW_MARGIN_SECONDS - 0.01, advance=1.0)
+    # Sozinho não entra na janela: o mínimo segue 6,0 e a sonda de 10 s tem idade 4,0.
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(4.0)
+
+
 def test_the_offset_is_none_when_nothing_was_ever_observed() -> None:
     rig = Rig()
     assert rig.clock.offset is None
