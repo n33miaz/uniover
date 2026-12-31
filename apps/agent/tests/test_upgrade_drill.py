@@ -14,8 +14,9 @@ from types import ModuleType, SimpleNamespace
 import httpx
 import pytest
 
-from uniover_agent.adapters import self_update
+from uniover_agent.adapters import pc_windows, self_update
 from uniover_agent.adapters.self_update import extract_agent
+from uniover_agent.composition import pc as pc_composition
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 POWERSHELL = os.path.join(
@@ -797,6 +798,32 @@ def test_the_tree_phase_offers_a_tampered_package_with_the_true_tree(
     assert instance.feed.sha == "a" * 40
 
 
+# O que o apoio do ensaio troca na entrada do PC, no processo em que é carregado.
+SHIM_REPLACES = (
+    (pc_windows, "WindowsPcInput"),
+    (pc_windows, "_send_input"),
+    (pc_composition, "WindowsPcInput"),
+)
+
+
+def load_child_shim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Carrega o apoio do ensaio neste processo e devolve a entrada do PC de verdade no fim do
+    teste: no ensaio ele vive num processo só dele e troca as classes para sempre."""
+    for module, name in SHIM_REPLACES:
+        monkeypatch.setattr(module, name, getattr(module, name))
+    load("drill_sitecustomize", TOOLS / "upgrade_drill_support" / "sitecustomize.py")
+
+
+def test_the_child_shim_does_not_outlive_the_test_that_loads_it() -> None:
+    real = [getattr(module, name) for module, name in SHIM_REPLACES]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNIOVER_UPDATE_DRILL", "1")
+        patch.delenv("UNIOVER_UPDATE_SOURCE_URL", raising=False)
+        load_child_shim(patch)
+        assert pc_windows.WindowsPcInput is not real[0]
+    assert [getattr(module, name) for module, name in SHIM_REPLACES] == real
+
+
 def test_the_child_shim_redirects_only_the_two_github_urls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -814,7 +841,7 @@ def test_the_child_shim_redirects_only_the_two_github_urls(
     monkeypatch.setattr(httpx, "stream", fake_stream)
     monkeypatch.setenv("UNIOVER_UPDATE_DRILL", "1")
     monkeypatch.setenv("UNIOVER_UPDATE_SOURCE_URL", "http://127.0.0.1:777")
-    load("drill_sitecustomize", TOOLS / "upgrade_drill_support" / "sitecustomize.py")
+    load_child_shim(monkeypatch)
     sha = "c" * 40
     httpx.get("https://api.github.com/repos/n33miaz/uniover/commits/main")
     httpx.stream("GET", f"https://github.com/n33miaz/uniover/archive/{sha}.zip")
@@ -833,7 +860,7 @@ def test_the_child_shim_is_inert_without_the_mode_variable(monkeypatch: pytest.M
     monkeypatch.setattr(httpx, "get", fake_get)
     monkeypatch.setenv("UNIOVER_UPDATE_SOURCE_URL", "http://127.0.0.1:777")
     monkeypatch.delenv("UNIOVER_UPDATE_DRILL", raising=False)
-    load("drill_sitecustomize", TOOLS / "upgrade_drill_support" / "sitecustomize.py")
+    load_child_shim(monkeypatch)
     current: object = httpx.get
     assert current is fake_get
 
