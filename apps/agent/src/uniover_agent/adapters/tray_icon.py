@@ -19,9 +19,24 @@ class SharpIcon(pystray.Icon):  # type: ignore[misc]
 
     ico_file: Path | None = None
     icon_size: int = 16
+    # Valem quando o Windows recusa a classe: o `__del__` roda sem o resto do `__init__`.
+    _atom: int | None = None
+    _icon_handle: int | None = None
+
+    def __del__(self) -> None:
+        super().__del__()
+        # O pystray só solta a classe da janela no fim do laço. Sem isto, um ícone que nunca rodou
+        # a deixa presa, e outro no mesmo endereço (o nome leva o `id`) recebe o erro 1410.
+        if self._atom:
+            self._unregister_class(self._atom)
+
+    def _unregister_class(self, atom: int) -> None:
+        # Uma vez só: o Windows pode dar o mesmo número à classe de outro ícone.
+        self._atom = None
+        super()._unregister_class(atom)
 
     def _assert_icon_handle(self) -> None:
-        if self._icon_handle:  # type: ignore[has-type]
+        if self._icon_handle:
             return
         if self.ico_file is not None:
             handle = load_icon_handle(self.ico_file, self.icon_size)
