@@ -219,7 +219,8 @@ export class TvSwitcher {
   }
 
   protected hiddenInfo(tv: TvSummary): TvHiddenInfo {
-    return hiddenInfo(tv, this.access.control() && this.phones.pairs(tv.kind));
+    const pairs = this.access.control() && this.phones.pairs(tv.kind);
+    return hiddenInfo(tv, pairs, this.phones.find(tv.id)?.status);
   }
 
   /** O que aconteceu e o que fazer, para a TV em uso que não está disponível (nulo quando está tudo certo). */
