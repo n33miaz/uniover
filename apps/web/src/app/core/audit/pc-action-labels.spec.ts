@@ -19,6 +19,14 @@ describe('pcActionLabel', () => {
     },
   );
 
+  it.each([
+    ['pc_files_sent', 'Envio de arquivo ao PC iniciado'],
+    ['pc_files_sent_refused', 'Envio de arquivo ao PC recusado'],
+  ])('maps the file action %s to its own words, on both entry points', (code, words) => {
+    expect(pcActionLabel(code)).toBe(words);
+    expect(knownActionLabel(code)).toBe(words);
+  });
+
   it('leaves the other sources and the codes it does not know to whoever asked', () => {
     expect(pcActionLabel('tv.key')).toBeNull();
     expect(pcActionLabel('pc_something_new')).toBeNull();
