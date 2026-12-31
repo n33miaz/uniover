@@ -490,6 +490,15 @@ def test_the_state_tells_a_connection_whether_it_is_still_authorized(bench: Benc
     assert bench.ask({"op": "state"})[0] == {"ok": False, "error": "rate"}
 
 
+def test_a_sign_in_during_the_state_is_told_as_a_sign_in(bench: Bench) -> None:
+    bench.greet()
+    bench.prove()
+    readings = iter([True])  # alone when the request arrives, and no longer right after
+    bench.broker.sign_in = SignInScreen(lambda: next(readings, False), list)
+    assert bench.ask({"op": "state"}) == ({"ok": False, "error": "signed_in"}, False)
+    assert not bench.gate.open(bench.broker.connection)
+
+
 def test_confirmations_and_typing_do_not_spend_each_other_s_limit(bench: Bench) -> None:
     bench.greet()
     bench.prove()

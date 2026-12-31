@@ -256,7 +256,7 @@ class PipeLink:
 
     def __init__(self, opener: Opener) -> None:
         self._lock = threading.Lock()
-        self._closed = False
+        self._closed = self._signed_in = False
         try:
             self.session, self._channel, secret = opener()
         except (OSError, ValueError) as exc:
@@ -284,7 +284,8 @@ class PipeLink:
                 reply, body = read_message(self._channel.read_exact, max_body=max_body)
             except EOFError, OSError, ProtocolError:
                 # Sem a causa: ela pode carregar o pedido.
-                raise HelperGone from None
+                raise HelperGone(signed_in=self._signed_in) from None
+            self._signed_in = reply.get("error") == ERROR_SIGNED_IN  # e o ajudante desliga
         if reply.get("error") == ERROR_SIGNED_IN:
             raise HelperGone(signed_in=True)
         return reply, body

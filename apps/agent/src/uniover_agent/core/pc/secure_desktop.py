@@ -506,6 +506,8 @@ class BrokerSession:
             state: dict[str, Any] = {"ok": True, "desktop": desktop, **self._monitors()}
             if self.sign_in is not None and desktop in self.secure_desktops and self._gate_open():
                 state["authorized"] = True
+            elif self.sign_in is not None and not self.sign_in.alone():
+                return self._signed_in()  # entrou durante o pedido: o motivo é esse
             return state, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
