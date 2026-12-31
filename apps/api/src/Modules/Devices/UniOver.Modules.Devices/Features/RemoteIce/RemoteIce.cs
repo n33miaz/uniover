@@ -52,18 +52,25 @@ internal sealed class RemoteIceHandler(
     public async Task<IResult> IssueAsync(
         ClaimsPrincipal user, Guid userId, Guid? sessionFamily, TimeSpan lifetime, ClientInfo client, CancellationToken cancellationToken)
     {
-        var settings = options.CurrentValue.RemoteIce;
-        if (!settings.HasKey)
-        {
-            return TypedResults.Ok(new RemoteIceResponse([], 0));
-        }
-
         Guid? agentId = null;
         async Task<IResult> Stop(string stopped, IResult problem, Guid? grant = null)
         {
             audit.Add(stopped, client, agentId, grant, userId);
             await db.SaveChangesAsync(cancellationToken);
             return problem;
+        }
+
+        // Before anything about the configuration: who cannot use the PC gets one answer, with the feature on, off or without a key.
+        if (!string.Equals(AccountRoles.Of(user), AccountRoles.Owner, StringComparison.Ordinal)
+            || !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
+        {
+            return await Stop(PairingEvents.PcRemoteIceRefused, PcProblems.DirectForbidden());
+        }
+
+        var settings = options.CurrentValue.RemoteIce;
+        if (!settings.HasKey)
+        {
+            return TypedResults.Ok(new RemoteIceResponse([], 0));
         }
 
         if (!settings.Issues)
@@ -76,9 +83,7 @@ internal sealed class RemoteIceHandler(
             return RemoteCareProblems.Unauthenticated();
         }
 
-        if (sessionFamily is not { } family
-            || !string.Equals(AccountRoles.Of(user), AccountRoles.Owner, StringComparison.Ordinal)
-            || !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
+        if (sessionFamily is not { } family)
         {
             return await Stop(PairingEvents.PcRemoteIceRefused, PcProblems.DirectForbidden());
         }

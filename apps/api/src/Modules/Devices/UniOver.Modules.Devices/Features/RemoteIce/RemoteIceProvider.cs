@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 
@@ -56,16 +55,22 @@ internal sealed class CloudflareIceProvider(HttpClient http, IOptionsMonitor<Dev
     private async Task<T?> SendAsync<T>(
         string path, HttpContent? content, Func<HttpResponseMessage, Task<T?>> read, CancellationToken cancellationToken)
     {
-        var settings = options.CurrentValue.RemoteIce;
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Uri.EscapeDataString(settings.KeyId)}/credentials/{path}") { Content = content };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiToken);
         try
         {
+            var settings = options.CurrentValue.RemoteIce;
+            if (!settings.HasKey)
+            {
+                return default;
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{Uri.EscapeDataString(settings.KeyId)}/credentials/{path}") { Content = content };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiToken);
             using var response = await http.SendAsync(request, cancellationToken);
             return response.IsSuccessStatusCode ? await read(response) : default;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException
-            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+#pragma warning disable CA1031 // Whatever failed, the message could carry the address or the key: only the cancellation of the caller goes on.
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
         {
             return default;
         }

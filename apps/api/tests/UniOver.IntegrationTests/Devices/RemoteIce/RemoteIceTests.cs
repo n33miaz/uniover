@@ -41,6 +41,8 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
     private static readonly string[] OnlyPc = ["module:pc"];
 
+    private static readonly string[] OnlyTv = ["module:tv", "tv:control"];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // ---- support ----
@@ -240,7 +242,46 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
             .Which.Should().NotContain(ProviderKeyId).And.NotContain(ProviderToken);
     }
 
+    [Theory]
+    [InlineData("ApiToken", "malformed-zeta\n")]
+    [InlineData("ApiToken", "malformed-zeta-\u00e3")]
+    [InlineData("KeyId", "malformed-zeta\n")]
+    [InlineData("KeyId", "malformed-zeta-\u00e3")]
+    public async Task AMalformedProviderKey_LeavesTheFeatureOff_AndNeverReachesTheLogs(string option, string value)
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider, (option, value));
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+
+        using var response = await AskAsync(app);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DevicesApp.JsonAsync(response)).GetProperty("iceServers").GetArrayLength().Should().Be(0);
+        provider.Requests.Should().BeEmpty();
+        (await TrailAsync(app)).Should().BeEmpty();
+        app.App.Logs.Lines.Should().ContainSingle(l => l.Contains($"RemoteIce:{option} ", StringComparison.Ordinal));
+        (string.Join('\n', app.App.Logs.Lines) + string.Join('\n', app.App.Logs.Scopes)).Should().NotContain("malformed-zeta");
+    }
+
     // ---- who may ----
+
+    [Theory]
+    [InlineData("Enabled", "true")]
+    [InlineData("Enabled", "false")]
+    [InlineData("ApiToken", "")]
+    public async Task AGuestWithOnlyTheTv_GetsTheSameRefusal_WithTheFeatureOnOrOff(string option, string value)
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider, (option, value));
+        var guest = await GuestSeed.CreateGuestAsync(app.App.Client, app.App.Database, app.App.Time.GetUtcNow(), "Bruno", OnlyTv);
+
+        using var response = await AskAsync(app, guest.Login.AccessToken);
+
+        await ShouldRefuseAsync(response, HttpStatusCode.Forbidden, PcProblems.DirectForbiddenType);
+        provider.Requests.Should().BeEmpty();
+        (await TrailAsync(app)).Select(r => r.Event).Should().Equal("pc_remote_ice_refused");
+    }
 
     [Fact]
     public async Task TheKeyWaitsForTheApprovedDevice_AndThenForThePasskey()
