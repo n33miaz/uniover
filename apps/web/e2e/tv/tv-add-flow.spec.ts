@@ -75,7 +75,7 @@ async function openAdd(page: Page) {
       box.maxOpenDialogs = Math.max(box.maxOpenDialogs ?? 0, count());
     }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] });
   });
-  await switchDialog(page).getByRole('button', { name: 'Conectar nova TV' }).click();
+  await switchDialog(page).getByRole('button', { name: 'Conectar', exact: true }).click();
   await expect(switchDialog(page)).toBeHidden();
   await expect(addDialog(page)).toBeVisible();
   const maxOpen = await page.evaluate(

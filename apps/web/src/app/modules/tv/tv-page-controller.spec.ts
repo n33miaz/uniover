@@ -260,7 +260,7 @@ describe('TvPage: who controls the TV', () => {
       routes['GET /tvs'] = { items: [CASA, { ...QUARTO, link: 'ready', online: true }] };
       await open();
       await tap('button.title.switcher');
-      expect(find('app-tv-switcher')?.textContent).toContain('A TV não responde ao celular');
+      expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('Desligada');
       expect(find('app-tv-switcher')?.textContent).not.toMatch(ANY_PC);
     });
   });
@@ -279,7 +279,7 @@ describe('TvPage: who controls the TV', () => {
     expect(label()).toBeUndefined();
     expect(await everything()).not.toMatch(ANY_PC);
     await tap('button.title.switcher');
-    expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('conectada');
+    expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('Pronta');
   });
 
   it('without the network of the server, a TV that is off is still only a TV that is off', async () => {

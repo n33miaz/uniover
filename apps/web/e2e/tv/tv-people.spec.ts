@@ -178,7 +178,7 @@ test('connecting a TV ends by asking who else uses it, and one touch skips it', 
   );
   await page.goto('/tv');
   await page.locator('.tv > header.head h1 button').click();
-  await page.getByRole('button', { name: 'Conectar nova TV' }).click();
+  await page.getByRole('button', { name: 'Conectar', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Conectar nova TV' });
   await dialog.getByRole('button', { name: 'Samsung UN50' }).click();
   await dialog.getByRole('button', { name: 'Já aceitei' }).click();

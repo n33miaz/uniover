@@ -2,71 +2,132 @@
   display: block;
 }
 
-/* "Conectar nova TV": a largura toda, logo abaixo da lista. */
-.add {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+/* Uma linha só para o nome: o comprido termina em reticências e as linhas ficam da mesma altura. */
+.ui-row-title {
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.add app-tv-icon {
-  width: 1.25rem;
-  height: 1.25rem;
+/* O botão fica preso embaixo: a linha focada pelo teclado para acima dele. */
+.ui-row,
+.hid-toggle,
+.about {
+  scroll-margin-bottom: calc(48px + 2 * var(--space-4));
 }
 
-/* Marca e modelo em tom de texto (o estado, abaixo, fica no tom secundário de sempre). */
-.detail {
-  color: var(--a-ink);
+.ui-row:focus-visible,
+.hid-toggle:focus-visible {
+  outline-offset: -3px;
 }
 
-.ui-row-sub {
-  overflow-wrap: anywhere;
+@media (max-width: 359px) {
+  .ui-row {
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
 }
 
-/* O ponto de estado e o visto da TV em uso, à direita; o visto reserva o lugar para os pontos ficarem em coluna. */
-.end {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
+/* O ponto de estado mora na quina do ladrilho, na mesma coluna em todas as linhas; o texto ao lado diz o estado. */
+.ui-tile {
+  position: relative;
 }
 
 .dot {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: var(--a-surface);
+}
+
+.check,
+.chev {
+  flex: none;
   width: 1.25rem;
   height: 1.25rem;
 }
 
+/* A TV em uso: só o visto a marca. */
 .check {
-  width: 1.25rem;
-  height: 1.25rem;
   color: var(--a-accent);
-  visibility: hidden;
 }
 
-.check.on {
-  visibility: visible;
+.chev {
+  color: var(--a-ink2);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
-/* "Ocultas (N)": um botão no formato de linha que abre a lista das TVs indisponíveis; a seta gira ao abrir. */
+[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+
+.problem {
+  color: var(--a-warn-ink);
+}
+
+/* O que se abre na TV em uso: o que fazer, os detalhes e o apelido, no mesmo recuo da linha. */
+.about {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) var(--space-4);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.about p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.about .fix,
+.about label {
+  color: var(--a-ink);
+  font-weight: 650;
+}
+
+.about label {
+  margin-top: var(--space-1);
+}
+
+.about small {
+  font-size: inherit;
+}
+
+.rename-line {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.rename-line .ui-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+/* "Ocultas (N)": mais discreta que a lista de cima, com as mesmas linhas. */
 .hid {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
 }
 
 .hid-toggle {
   display: flex;
   width: 100%;
-  min-height: 48px;
+  min-height: var(--tap);
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  border: 1px dashed var(--a-line);
-  border-radius: var(--radius-lg);
+  /* 1px a mais: a borda do grupo de cima, para as setas ficarem na mesma coluna. */
+  padding: 0 calc(var(--space-4) + 1px);
+  border: 0;
+  border-radius: var(--radius);
   background: none;
-  color: var(--a-ink);
+  color: var(--a-ink2);
   font: inherit;
+  font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
 }
@@ -81,40 +142,38 @@
   background: var(--a-elev);
 }
 
-.chev {
+.hid-list {
+  box-shadow: none;
+}
+
+.hid-list .ui-tile {
+  background: var(--a-surface-2);
+  color: var(--a-ink2);
+}
+
+/* "Conectar" fica sempre à vista: preso logo acima da margem de 18px do corpo do painel, que a sombra lisa cobre. */
+.foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding-top: var(--space-3);
+  background: var(--a-surface-raised);
+  box-shadow: 0 18px 0 var(--a-surface-raised);
+}
+
+.add {
+  width: 100%;
+  min-height: 48px;
+}
+
+.add app-tv-icon {
   width: 1.25rem;
   height: 1.25rem;
-  flex: none;
-  color: var(--a-ink2);
-  transition: transform var(--dur-base) var(--ease-out);
-}
-
-[aria-expanded='true'] .chev {
-  transform: rotate(180deg);
-}
-
-.hid-list {
-  margin-top: var(--space-2);
-}
-
-/* O estado vem escrito para o meio de uma frase; aqui ele começa a linha. */
-.state::first-letter {
-  text-transform: uppercase;
-}
-
-/* As linhas ocultas ficam esmaecidas, mas o motivo fica no tom de aviso, legível. */
-.hid-list .ui-tile,
-.hid-list .ui-row-title {
-  opacity: 0.7;
-}
-
-.reason {
-  color: var(--a-warn-ink);
 }
 
 /* O visto da TV escolhida entra com um pequeno salto (só para quem não pediu menos movimento). */
 @media (prefers-reduced-motion: no-preference) {
-  .check.on {
+  .check {
     animation: check-in var(--dur-base) var(--ease-out);
   }
 }
@@ -130,43 +189,4 @@
     transform: scale(0.4);
     opacity: 0;
   }
-}
-
-/* A linha da TV em uso ganha o tom suave do acento, além do visto (a cor nunca é a única pista). */
-[aria-current='true'] {
-  background: var(--a-accent-soft);
-}
-
-/* No tom do acento da linha da TV em uso o ladrilho some: ele ganha o fundo do cartão para continuar à vista. */
-[aria-current='true'] .ui-tile {
-  background: var(--a-surface);
-}
-
-.problem {
-  color: var(--a-bad-ink);
-}
-
-.rename {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-4) var(--space-4);
-}
-
-.rename label {
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-
-.rename small {
-  color: var(--a-ink2);
-}
-
-.rename-line {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.rename-line .ui-input {
-  flex: 1;
-  min-width: 0;
 }

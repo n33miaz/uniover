@@ -203,10 +203,12 @@ test('a TV received from another person says whose it is and until when, with no
 
     await page.locator('.tv > header.head h1 button').click();
     const list = page.getByRole('dialog', { name: 'Escolher a TV' });
-    await expect(list.locator('app-received-from')).toHaveText([
+    await expect(list.locator('app-received-from')).toHaveText([/^\s*De Alice\s*$/]);
+    // Until when, for the TV in use, is in the area its row opens.
+    await list.locator('[aria-current="true"]').click();
+    await expect(list.locator('.about app-received-from')).toHaveText(
       /De Alice\s+Até amanhã, 23h59/,
-      /^\s*De Alice\s*$/,
-    ]);
+    );
     await expectOneLine(list.locator('.ui-row-title, app-received-from .ui-row-sub > span'));
     await expectSound(page, `received-list-${colorScheme}`);
     await page.keyboard.press('Escape');

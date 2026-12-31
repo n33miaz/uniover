@@ -1,3 +1,22 @@
+<!-- One TV: the name and a single short line, the most useful one now. -->
+<ng-template #row let-tv>
+  <span class="ui-tile">
+    <app-tv-icon name="tv" />
+    <app-status-dot class="dot" [phase]="phase(tv)" />
+  </span>
+  <span class="ui-row-text">
+    <strong class="ui-row-title">{{ label(tv) }}</strong>
+    @if (problem(tv); as info) {
+      <span class="ui-row-sub problem" [attr.data-reason]="info.reason">{{ info.title }}</span>
+    } @else if (tellsOwner(tv)) {
+      <span class="ui-visually-hidden">{{ stateText(tv) }}</span>
+      <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
+    } @else {
+      <span class="ui-row-sub">{{ stateText(tv) }}</span>
+    }
+  </span>
+</ng-template>
+
 <ul class="ui-group ui-stagger">
   @for (tv of tvs(); track tv.id) {
     <li class="ui-rise">
@@ -10,65 +29,62 @@
         (click)="tap(tv)"
         (focus)="onFocus({ type: 'tv', id: tv.id })"
       >
-        <span class="ui-tile"><app-tv-icon name="tv" /></span>
-        <span class="ui-row-text">
-          <strong class="ui-row-title">{{ label(tv) }}</strong>
-          @if (tv.sharedBy) {
-            <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
-          }
-          @if (detail(tv); as details) {
-            <span class="ui-row-sub detail">{{ details }}</span>
-          }
-          @if (standardName(tv); as standard) {
-            <span class="ui-row-sub" i18n="@@tv.switcher.standard"
-              >Nome padrão: {{ standard }}</span
-            >
-          }
-          <span class="ui-row-sub state">{{ stateText(tv) }}</span>
-          @if (problem(tv); as info) {
-            <span class="ui-row-sub problem" [attr.data-reason]="info.reason">{{ info.fix }}</span>
-          }
-        </span>
-        <span class="end">
-          <app-status-dot class="dot" [phase]="phase(tv)" />
-          <!-- O visto ocupa o lugar mesmo nas outras linhas: os pontos ficam alinhados. -->
-          <app-tv-icon class="check" [class.on]="tv.id === currentId()" name="check" />
-        </span>
+        <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: tv }" />
+        @if (tv.id === currentId()) {
+          <app-tv-icon class="check" name="check" />
+          <app-tv-icon class="chev" name="down" />
+        }
       </button>
       @if (tv.id === currentId() && renaming()) {
-        <div class="rename ui-rise">
-          <label for="tv-switcher-name" i18n="@@tv.switcher.rename.label">Apelido desta TV</label>
-          <div class="rename-line">
-            <input
-              #nameField
-              id="tv-switcher-name"
-              class="ui-input"
-              autocomplete="off"
-              i18n-placeholder="@@tv.switcher.rename.example"
-              placeholder="Ex.: Sala"
-              [attr.maxlength]="nameMax"
-              [value]="draft()"
-              (input)="rename($any($event.target).value)"
-              (keydown.enter)="closeRename()"
-            />
-            @if (prefs.name()) {
-              <button
-                type="button"
-                class="ui-btn secondary"
-                (click)="resetName(nameField)"
-                i18n="@@tv.switcher.rename.reset"
+        <div class="ui-collapse" [animate.leave]="'leaving'">
+          <div class="ui-collapse-inner">
+            <div class="about">
+              @if (problem(tv); as info) {
+                <p class="fix">{{ info.fix }}</p>
+              }
+              @if (tv.sharedBy) {
+                <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
+              }
+              @if (detail(tv); as details) {
+                <p class="detail" i18n="@@tv.switcher.model">Modelo: {{ details }}</p>
+              }
+              @if (standardName(tv); as standard) {
+                <p i18n="@@tv.switcher.standard">Nome padrão: {{ standard }}</p>
+              }
+              <label for="tv-switcher-name" i18n="@@tv.switcher.rename.label"
+                >Apelido desta TV</label
               >
-                Limpar
-              </button>
-            }
+              <div class="rename-line">
+                <input
+                  #nameField
+                  id="tv-switcher-name"
+                  class="ui-input"
+                  autocomplete="off"
+                  i18n-placeholder="@@tv.switcher.rename.example"
+                  placeholder="Ex.: Sala"
+                  [attr.maxlength]="nameMax"
+                  [value]="draft()"
+                  (input)="rename($any($event.target).value)"
+                  (keydown.enter)="closeRename($event)"
+                />
+                @if (prefs.name()) {
+                  <button
+                    type="button"
+                    class="ui-btn secondary"
+                    (click)="resetName(nameField)"
+                    i18n="@@tv.switcher.rename.reset"
+                  >
+                    Limpar
+                  </button>
+                }
+              </div>
+              @if (owner()) {
+                <small i18n="@@tv.switcher.rename.hint-owner">Todos veem este apelido.</small>
+              } @else {
+                <small i18n="@@tv.switcher.rename.hint">Só você vê este apelido.</small>
+              }
+            </div>
           </div>
-          @if (owner()) {
-            <small i18n="@@tv.switcher.rename.hint-owner"
-              >Todos que usam esta TV veem o apelido.</small
-            >
-          } @else {
-            <small i18n="@@tv.switcher.rename.hint">Só você vê o apelido.</small>
-          }
         </div>
       }
     </li>
@@ -86,9 +102,7 @@
       (focus)="onFocus({ type: 'hidden-toggle' })"
     >
       <span class="ui-row-text">
-        <strong class="ui-row-title" i18n="@@tv.switcher.hidden.title"
-          >Ocultas ({{ hidden().length }})</strong
-        >
+        <strong i18n="@@tv.switcher.hidden.title">Ocultas ({{ hidden().length }})</strong>
       </span>
       <app-tv-icon class="chev" name="down" />
     </button>
@@ -106,28 +120,10 @@
                     (click)="pick.emit(tv.id)"
                     (focus)="onFocus({ type: 'tv', id: tv.id })"
                   >
-                    <span class="ui-tile"><app-tv-icon name="tv" /></span>
-                    <span class="ui-row-text">
-                      <strong class="ui-row-title">{{ label(tv) }}</strong>
-                      @if (tv.sharedBy) {
-                        <app-received-from [owner]="tv.sharedBy" [until]="tv.until" />
-                      }
-                      @if (detail(tv); as details) {
-                        <span class="ui-row-sub detail">{{ details }}</span>
-                      }
-                      @if (standardName(tv); as standard) {
-                        <span class="ui-row-sub" i18n="@@tv.switcher.standard"
-                          >Nome padrão: {{ standard }}</span
-                        >
-                      }
-                      @if (hiddenInfo(tv); as info) {
-                        <span class="ui-row-sub reason" [attr.data-reason]="info.reason">{{
-                          info.title
-                        }}</span>
-                        <span class="ui-row-sub">{{ info.fix }}</span>
-                      }
-                    </span>
-                    <span class="end"><app-status-dot class="dot" [phase]="phase(tv)" /></span>
+                    <ng-container
+                      [ngTemplateOutlet]="row"
+                      [ngTemplateOutletContext]="{ $implicit: tv }"
+                    />
                   </button>
                 </li>
               }
@@ -140,13 +136,15 @@
 }
 
 @if (entry()) {
-  <button
-    type="button"
-    class="ui-btn primary add"
-    [attr.aria-haspopup]="'dialog'"
-    (click)="add.emit()"
-    (focus)="onFocus({ type: 'connect' })"
-  >
-    <app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span>
-  </button>
+  <div class="foot">
+    <button
+      type="button"
+      class="ui-btn primary add"
+      [attr.aria-haspopup]="'dialog'"
+      (click)="add.emit()"
+      (focus)="onFocus({ type: 'connect' })"
+    >
+      <app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar</span>
+    </button>
+  </div>
 }

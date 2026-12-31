@@ -1,4 +1,3 @@
-import { linkLabel } from './tv-status';
 import { TvSummary } from './tv-types';
 
 /**
@@ -34,25 +33,42 @@ export function controllableTv(tv: TvSummary): boolean {
   }
 }
 
+const offText = () => $localize`:@@tv.switcher.state.off:Desligada`;
+
+/** The state of a TV that can be controlled, in a word or two. A TV in standby is off for whoever looks at it. */
+export function pickerState(tv: TvSummary): string {
+  switch (tv.link) {
+    case 'tv_off':
+    case 'tv_standby':
+      return offText();
+    case 'tv_sleep':
+      return $localize`:@@tv.switcher.state.sleep:Dormindo`;
+    case 'unknown':
+      return $localize`:@@tv.switcher.state.unknown:Estado desconhecido`;
+    default:
+      return $localize`:@@tv.switcher.state.ready:Pronta`;
+  }
+}
+
 /** A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it. */
 function withoutPcInfo(tv: TvSummary, pairs: boolean): TvHiddenInfo {
   if (!tv.link && pairs) {
     return {
       reason: 'tv-unreachable',
-      title: $localize`:@@tv.app-only.pair-title:Falta parear`,
-      fix: $localize`:@@tv.switcher.hidden.pair-fix:Escolha esta TV para parear este celular.`,
+      title: $localize`:@@tv.switcher.hidden.pair:Falta conectar este celular`,
+      fix: $localize`:@@tv.switcher.hidden.pair-fix:Escolha esta TV para conectar.`,
     };
   }
   return tv.link
     ? {
         reason: 'tv-unreachable',
-        title: $localize`:@@tv.switcher.hidden.phone-silent:A TV não responde ao celular`,
-        fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Confira se a TV está ligada e na mesma rede do celular.`,
+        title: offText(),
+        fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Ligue a TV e use o mesmo Wi-Fi.`,
       }
     : {
         reason: 'tv-unreachable',
         title: $localize`:@@tv.switcher.hidden.app-only:Só pelo app Android`,
-        fix: $localize`:@@tv.switcher.hidden.app-only-fix:Abra esta TV no app, num celular na mesma rede que ela.`,
+        fix: $localize`:@@tv.switcher.hidden.app-only-fix:Abra no app, no mesmo Wi-Fi da TV.`,
       };
 }
 
@@ -67,20 +83,20 @@ export function hiddenInfo(tv: TvSummary, pairs = false): TvHiddenInfo {
   if (tv.link === 'pc_offline') {
     return {
       reason: 'pc-off',
-      title: linkLabel('pc_offline'),
-      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Confira se o PC está ligado e com internet, e deixe o conector do UniOver aberto.`,
+      title: $localize`:@@tv.switcher.hidden.pc-silent:PC sem conexão`,
+      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC, confira a internet e abra o UniOver nele.`,
     };
   }
   if ((!tv.link || tv.link === 'unknown') && !tv.online) {
     return {
       reason: 'pc-off',
-      title: $localize`:@@tv.switcher.hidden.pc-off:O PC desta TV está desligado`,
-      fix: $localize`:@@tv.switcher.hidden.pc-off-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
+      title: $localize`:@@tv.switcher.hidden.pc-off:PC desligado`,
+      fix: $localize`:@@tv.switcher.hidden.pc-off-fix:Ligue o PC e abra o UniOver nele.`,
     };
   }
   return {
     reason: 'tv-unreachable',
-    title: linkLabel('tv_unresponsive'),
-    fix: $localize`:@@tv.switcher.hidden.tv-unreachable-fix:Confira se a TV está na tomada, na mesma rede do PC e pareada.`,
+    title: $localize`:@@tv.switcher.hidden.tv-silent:A TV não responde`,
+    fix: $localize`:@@tv.switcher.hidden.tv-unreachable-fix:Confira a tomada e o Wi-Fi da TV.`,
   };
 }
