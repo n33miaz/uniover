@@ -106,6 +106,12 @@ def test_blocks_are_used_only_when_the_console_can_write_them() -> None:
     ascii_drawing.encode("cp1252")
 
 
+def test_a_console_reporting_an_empty_encoding_gets_the_ascii_drawing() -> None:
+    unnamed = FakeStream("")
+    assert not supports_blocks(unnamed)
+    assert render_for(LINK, unnamed) == render_ascii(LINK)
+
+
 def test_approval_link_carries_the_code_without_a_trailing_slash() -> None:
     assert approval_link("https://uniover.onrender.com", "ABCD-2345") == LINK
 
