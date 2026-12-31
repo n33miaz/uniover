@@ -1,6 +1,7 @@
 package br.uniover.app.tv.androidtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.adb.FakeAdbd;
@@ -25,7 +26,9 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import org.junit.After;
@@ -38,6 +41,9 @@ import org.junit.rules.TemporaryFolder;
 public class PowerOnTest {
 
     private static final String TV = "tv";
+    private static final String START_SERVICE =
+        "am start-foreground-service -a com.android.athome.START_SERVICE " +
+        "-n com.google.android.tv.remote.service/.RemoteService";
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -238,5 +244,25 @@ public class PowerOnTest {
         step = 100;
         answersAt = now.get() + 40_000;
         assertEquals("on", sessions.wake(TV, true).get(20, TimeUnit.SECONDS).turnOn);
+    }
+
+    /** The time ends with the start of the service on its way: "expired" or "unreachable" would let another way press too. */
+    @Test(timeout = 30_000)
+    public void aWakeThatReachesItsLimitWhileItRunsIsUncertain() throws Exception {
+        wake(false);
+        sessions.allowAdb(TV).get(5, TimeUnit.SECONDS);
+        tv.stopService();
+        until(() -> !reachable());
+        AtomicBoolean asked = new AtomicBoolean();
+        adbd.effects.put(START_SERVICE, () -> {
+            asked.set(true);
+            now.addAndGet(limits.turnOnMs);
+        });
+        ExecutionException end = assertThrows(
+            ExecutionException.class,
+            () -> sessions.wake(TV, true).get(10, TimeUnit.SECONDS)
+        );
+        assertTrue(asked.get());
+        assertEquals(TvError.UNCERTAIN, ((TvError) end.getCause()).code);
     }
 }

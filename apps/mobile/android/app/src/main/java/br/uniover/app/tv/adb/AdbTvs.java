@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -84,7 +85,7 @@ public final class AdbTvs {
     private final LongSupplier clock;
     private final int port;
     /** One command at a time: a TV has little memory. */
-    final Object turn = new Object();
+    final ReentrantLock turn = new ReentrantLock();
     /** By TV, the activity that opens each app of its last list. */
     private final Map<String, Map<String, String>> activities = new ConcurrentHashMap<>();
     private final Map<String, Rest> rests = new ConcurrentHashMap<>();
@@ -129,7 +130,7 @@ public final class AdbTvs {
     public void ask(PairedTv tv, TvQuestion question, BooleanSupplier session) throws TvError {
         question.refuseCancelled();
         refuseWithout(session);
-        connect(tv, question).close();
+        connect(tv, question, TimeLeft.NO_LIMIT).close();
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(KEPT_WAIT_MS);
         while (true) {
             try {
@@ -147,20 +148,21 @@ public final class AdbTvs {
 
     /** A TV may accept for one time only: a new connection, by the signature alone, proves that it kept the key. */
     private void prove(PairedTv tv, TvQuestion question, BooleanSupplier session) throws TvError {
-        synchronized (turn) {
-            try (AdbWire wire = connect(tv, null)) {
-                String serial = AdbText.serial(wire.shell(READ_SERIAL));
-                if (serial == null) {
-                    throw new TvError(TvError.UNSUPPORTED);
-                }
-                String mac = readMac(wire, tv);
-                question.refuseCancelled();
-                refuseWithout(session);
-                if (!tvs.change(tv.id(), now -> accepted(mac == null ? now : now.withMac(mac), serial))) {
-                    throw new TvError(TvError.UNKNOWN_TV);
-                }
-                keepForGood(wire, tv.id(), serial);
+        turn.lock();
+        try (AdbWire wire = connect(tv, null, TimeLeft.NO_LIMIT)) {
+            String serial = AdbText.serial(wire.shell(READ_SERIAL));
+            if (serial == null) {
+                throw new TvError(TvError.UNSUPPORTED);
             }
+            String mac = readMac(wire, tv);
+            question.refuseCancelled();
+            refuseWithout(session);
+            if (!tvs.change(tv.id(), now -> accepted(mac == null ? now : now.withMac(mac), serial))) {
+                throw new TvError(TvError.UNKNOWN_TV);
+            }
+            keepForGood(wire, tv.id(), serial);
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -178,7 +180,8 @@ public final class AdbTvs {
      * one. No failure leaves here, and one of the connection is not an answer of the TV: the next command tries again.
      */
     private void keepForGood(AdbWire wire, String id, String serial) {
-        synchronized (turn) {
+        turn.lock();
+        try {
             try {
                 PairedTv tv = tvs.get(id);
                 if (tv == null || !serial.equals(tv.data().get(SERIAL)) || !lastingPending(tv)) {
@@ -202,6 +205,8 @@ public final class AdbTvs {
             } catch (TvError e) {
                 // What the person asked is done.
             }
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -233,14 +238,14 @@ public final class AdbTvs {
         }
     }
 
-    private AdbWire connect(PairedTv tv, TvQuestion question) throws TvError {
+    private AdbWire connect(PairedTv tv, TvQuestion question, TimeLeft left) throws TvError {
         try {
             AdbKey own = key.get();
-            Socket socket = dialer.open(InetAddress.getByName(tv.address()), port, limits.adbConnectMs);
+            Socket socket = dialer.open(InetAddress.getByName(tv.address()), port, left.toConnect(limits.adbConnectMs));
             if (question != null) {
                 question.use(socket);
             }
-            return AdbWire.connect(socket, own, question, limits);
+            return AdbWire.connect(socket, own, question, limits, left);
         } catch (GeneralSecurityException | UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         } catch (TvError e) {
@@ -248,15 +253,19 @@ public final class AdbTvs {
         }
     }
 
-    /** A connection to the TV that gave the permission, and to no other. */
     AdbWire enter(PairedTv tv) throws TvError {
+        return enter(tv, TimeLeft.NO_LIMIT);
+    }
+
+    /** A connection to the TV that gave the permission, and to no other. All that is done on it ends with {@code left}. */
+    private AdbWire enter(PairedTv tv, TimeLeft left) throws TvError {
         PairedTv now = tvs.get(tv.id());
         if (!allowed(now)) {
             throw new TvError(TvError.ADB_UNAUTHORIZED);
         }
         AdbWire wire;
         try {
-            wire = connect(now, null);
+            wire = connect(now, null, left);
         } catch (TvError e) {
             if (TvError.ADB_UNAUTHORIZED.equals(e.code)) {
                 tvs.change(tv.id(), AdbTvs::withoutPermission);
@@ -281,11 +290,12 @@ public final class AdbTvs {
     // --- commands -------------------------------------------------------------------------------
 
     public List<TvApp> apps(PairedTv tv) throws TvError {
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                Map<String, String> found = readActivities(wire, tv);
-                return AppNames.describe(found.keySet(), readOwn(wire));
-            }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            Map<String, String> found = readActivities(wire, tv);
+            return AppNames.describe(found.keySet(), readOwn(wire));
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -311,25 +321,26 @@ public final class AdbTvs {
         if (!AdbText.isPackage(app)) {
             throw new TvError(TvError.INVALID);
         }
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                Map<String, String> known = activities.get(tv.id());
-                if (known == null || !known.containsKey(app)) {
-                    known = readActivities(wire, tv);
-                }
-                String activity = known.get(app);
-                if (
-                    activity != null &&
-                    AdbText.isActivity(activity) &&
-                    AdbText.started(act(wire, "am start -n '" + app + "/" + activity + "'"))
-                ) {
-                    return;
-                }
-                // The TV said no, or the activity is not known: its default launcher.
-                if (!AdbText.injected(act(wire, "monkey -p '" + app + "' -c android.intent.category.LAUNCHER 1"))) {
-                    throw new TvError(TvError.FAILED);
-                }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            Map<String, String> known = activities.get(tv.id());
+            if (known == null || !known.containsKey(app)) {
+                known = readActivities(wire, tv);
             }
+            String activity = known.get(app);
+            if (
+                activity != null &&
+                AdbText.isActivity(activity) &&
+                AdbText.started(act(wire, "am start -n '" + app + "/" + activity + "'"))
+            ) {
+                return;
+            }
+            // The TV said no, or the activity is not known: its default launcher.
+            if (!AdbText.injected(act(wire, "monkey -p '" + app + "' -c android.intent.category.LAUNCHER 1"))) {
+                throw new TvError(TvError.FAILED);
+            }
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -338,37 +349,40 @@ public final class AdbTvs {
         if (action == null) {
             throw new TvError(TvError.INVALID);
         }
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                if (!AdbText.started(act(wire, "am start -a " + action))) {
-                    throw new TvError(TvError.FAILED);
-                }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            if (!AdbText.started(act(wire, "am start -a " + action))) {
+                throw new TvError(TvError.FAILED);
             }
+        } finally {
+            turn.unlock();
         }
     }
 
     public TvInput.Listed inputs(PairedTv tv) throws TvError {
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                return new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null);
-            }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            return new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null);
+        } finally {
+            turn.unlock();
         }
     }
 
     public void selectInput(PairedTv tv, String id) throws TvError {
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                TvInput input = new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null).find(id);
-                // A tuner is not a passthrough input: the key of the live TV opens it.
-                boolean done = input.kind().equals("antenna")
-                    ? AdbText.succeeded(act(wire, "input keyevent KEYCODE_TV"))
-                    : AdbText.started(
-                        act(wire, "am start -a android.intent.action.VIEW -d '" + PASSTHROUGH + InputText.encode(id) + "'")
-                    );
-                if (!done) {
-                    throw new TvError(TvError.FAILED);
-                }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            TvInput input = new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null).find(id);
+            // A tuner is not a passthrough input: the key of the live TV opens it.
+            boolean done = input.kind().equals("antenna")
+                ? AdbText.succeeded(act(wire, "input keyevent KEYCODE_TV"))
+                : AdbText.started(
+                    act(wire, "am start -a android.intent.action.VIEW -d '" + PASSTHROUGH + InputText.encode(id) + "'")
+                );
+            if (!done) {
+                throw new TvError(TvError.FAILED);
             }
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -383,11 +397,12 @@ public final class AdbTvs {
 
     /** In percent; {@code null} when the TV does not tell it. */
     public Integer volume(PairedTv tv) throws TvError {
-        synchronized (turn) {
-            try (AdbWire wire = enter(tv)) {
-                Integer volume = AdbText.sessionVolume(wire.shell("cmd media_session volume --stream 3 --get"));
-                return volume != null ? volume : AdbText.musicVolume(wire.shell("dumpsys audio"));
-            }
+        turn.lock();
+        try (AdbWire wire = enter(tv)) {
+            Integer volume = AdbText.sessionVolume(wire.shell("cmd media_session volume --stream 3 --get"));
+            return volume != null ? volume : AdbText.musicVolume(wire.shell("dumpsys audio"));
+        } finally {
+            turn.unlock();
         }
     }
 
@@ -395,10 +410,14 @@ public final class AdbTvs {
 
     /**
      * Starts the remote service of a TV whose remote port refuses connections. {@code false}: nothing was tried, because the
-     * TV did not give the permission, the last start is too recent or {@code left} is less than it may take.
+     * TV did not give the permission, the last start is too recent, {@code left} is less than it may take or another command
+     * has the turn until then. Nothing of it goes on after {@code left}.
      */
     public boolean restartRemote(PairedTv tv, TimeLeft left) throws TvError {
-        synchronized (turn) {
+        if (!turnWithin(left)) {
+            return false;
+        }
+        try {
             if (left.ms() < limits.restartMs) {
                 return false;
             }
@@ -410,15 +429,28 @@ public final class AdbTvs {
             int tries = last == null ? 0 : last.tries();
             long rest = limits.restartRestMs[Math.min(tries, limits.restartRestMs.length - 1)];
             rests.put(tv.id(), new Rest(tries + 1, now, now + rest));
-            try (AdbWire wire = enter(tv)) {
+            try (AdbWire wire = enter(tv, left)) {
                 for (String command : RESTART) {
-                    if (left.ended()) {
+                    if (left.ended() || Thread.currentThread().isInterrupted()) {
                         return false;
                     }
                     wire.shell(command);
                 }
             }
             return true;
+        } finally {
+            turn.unlock();
+        }
+    }
+
+    /** Waits for the turn only while a start would still fit in {@code left} after it. */
+    private boolean turnWithin(TimeLeft left) {
+        long wait = left.ms() - limits.restartMs;
+        try {
+            return wait >= 0 && turn.tryLock(wait, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

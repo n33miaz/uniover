@@ -10,6 +10,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
@@ -40,6 +42,8 @@ public class RokuPowerOnTest {
     private final List<TvState> states = new CopyOnWriteArrayList<>();
     private final AtomicInteger ends = new AtomicInteger();
     private final AtomicInteger helps = new AtomicInteger();
+    /** Runs before each connection to the Roku. */
+    private volatile Runnable whenDialing = () -> {};
     private FakeRoku roku;
     private RokuFamily family;
 
@@ -62,7 +66,9 @@ public class RokuPowerOnTest {
             }
 
             @Override
-            public void bind(Socket socket) {}
+            public void bind(Socket socket) {
+                whenDialing.run();
+            }
 
             @Override
             public void bind(DatagramSocket socket) {}
@@ -218,6 +224,36 @@ public class RokuPowerOnTest {
             link.powerOn();
         }
         assertEquals(List.of(POWER_ON), roku.posts);
+    }
+
+    /** The connection opens, and by then the time of the request is over. */
+    @Test(timeout = 20_000)
+    public void aKeyWhoseConnectionTookAllTheTimeIsNotSent() throws Exception {
+        mode("Ready");
+        AtomicLong now = new AtomicLong(1_000_000);
+        TimeLeft left = new TimeLeft(now::get, now.get() + 1_000);
+        try (TvLink link = open()) {
+            AtomicInteger dials = new AtomicInteger();
+            // The first one asks for the mode.
+            whenDialing = () -> now.addAndGet(dials.incrementAndGet() == 2 ? 1_000 : 0);
+            String code = assertThrows(TvError.class, () -> link.powerOn(left)).code;
+            assertEquals(2, dials.get());
+            assertEquals(List.of(), roku.posts);
+            assertEquals(TvError.UNCERTAIN, code);
+            assertTrue("the Roku did nothing wrong", link.isOpen());
+        }
+    }
+
+    /** The wake packet left before this, so the end of the time does not say that nothing was sent. */
+    @Test(timeout = 20_000)
+    public void aTimeThatEndsWhileTheModeIsAskedIsUncertain() throws Exception {
+        mode("Ready");
+        AtomicLong now = new AtomicLong(1_000_000);
+        TimeLeft left = new TimeLeft(now::get, now.get() + 1_000);
+        TvLink link = open();
+        roku.replies.put(INFO, out -> now.addAndGet(1_000));
+        assertEquals(TvError.UNCERTAIN, assertThrows(TvError.class, () -> link.powerOn(left)).code);
+        assertTrue(roku.posts.isEmpty());
     }
 
     @Test

@@ -182,9 +182,15 @@ final class RemoteChannel implements AutoCloseable {
     // --- what the phone sends ---------------------------------------------------------------------
 
     void key(String name, String press) throws TvError {
+        key(name, press, TimeLeft.NO_LIMIT);
+    }
+
+    /** {@link TvError#EXPIRED} when {@code left} ends before the first byte: nothing was sent and the session goes on. */
+    void key(String name, String press, TimeLeft left) throws TvError {
         send(
             "ms.remote.control",
-            Map.of("Cmd", press, "DataOfCmd", name, "Option", "false", "TypeOfRemote", "SendRemoteKey")
+            Map.of("Cmd", press, "DataOfCmd", name, "Option", "false", "TypeOfRemote", "SendRemoteKey"),
+            left
         );
     }
 
@@ -245,14 +251,25 @@ final class RemoteChannel implements AutoCloseable {
 
     /** Before the first byte a closed session is "not sent"; once the write began nobody knows, so it is uncertain. */
     private void send(String method, Map<String, Object> params) throws TvError {
+        send(method, params, TimeLeft.NO_LIMIT);
+    }
+
+    private void send(String method, Map<String, Object> params, TimeLeft left) throws TvError {
+        if (left.ended()) {
+            throw new TvError(TvError.EXPIRED);
+        }
         if (!isOpen()) {
             throw new TvError(TvError.UNREACHABLE);
         }
+        boolean sent;
         try {
-            socket.send(new JSONObject(Map.of("method", method, "params", new JSONObject(params))).toString());
+            sent = socket.send(new JSONObject(Map.of("method", method, "params", new JSONObject(params))).toString(), left);
         } catch (IOException e) {
             end();
             throw new TvError(TvError.UNCERTAIN);
+        }
+        if (!sent) {
+            throw new TvError(TvError.EXPIRED);
         }
     }
 

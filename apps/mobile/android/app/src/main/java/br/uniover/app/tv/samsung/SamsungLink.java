@@ -282,7 +282,7 @@ final class SamsungLink implements TvLink {
     /**
      * The same toggle: pressed once, only on a TV that has just said that it is off, and not again while that press may still
      * be turning it on. A TV that this phone is turning off gets the time to finish. Without a word about the power nothing
-     * is pressed.
+     * is pressed. A button that did not leave in time is uncertain too, because the request already sent a wake packet.
      */
     @Override
     public void powerOn(TimeLeft left) throws TvError {
@@ -308,12 +308,12 @@ final class SamsungLink implements TvLink {
             return;
         }
         try {
-            channel.key(SamsungKeys.POWER, "Click");
+            channel.key(SamsungKeys.POWER, "Click", left);
         } catch (TvError e) {
             if (TvError.UNCERTAIN.equals(e.code)) {
                 family.powerOnPresses.put(address, System.nanoTime());
             }
-            throw e;
+            throw TvError.EXPIRED.equals(e.code) ? new TvError(TvError.UNCERTAIN) : e;
         }
         family.powerOnPresses.put(address, System.nanoTime());
     }

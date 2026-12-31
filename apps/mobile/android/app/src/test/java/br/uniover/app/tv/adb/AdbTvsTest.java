@@ -27,10 +27,12 @@ import java.net.Socket;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.LongSupplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -557,5 +559,78 @@ public class AdbTvsTest {
         assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
         now.addAndGet(60_000);
         assertTrue(adb.restartRemote(tv, TimeLeft.NO_LIMIT));
+    }
+
+    private static TimeLeft real(long ms) {
+        LongSupplier clock = () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        return new TimeLeft(clock, clock.getAsLong() + ms);
+    }
+
+    /** Another command keeps the turn past the end: the restart gives up in time and never reaches the TV. */
+    @Test(timeout = 20_000)
+    public void aRestartBehindAnotherCommandEndsWithTheTime() throws Exception {
+        ask();
+        limits.restartMs = 100;
+        adbd.commands.clear();
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        adbd.effects.put(VOLUME, () -> {
+            running.countDown();
+            try {
+                release.await(4, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        CompletableFuture<Integer> volume = CompletableFuture.supplyAsync(() -> {
+            try {
+                return adb.volume(tv);
+            } catch (TvError e) {
+                return null;
+            }
+        });
+        assertTrue(running.await(5, TimeUnit.SECONDS));
+        int connections = adbd.connections.get();
+        CompletableFuture<Boolean> restart = CompletableFuture.supplyAsync(() -> {
+            try {
+                return adb.restartRemote(tv, real(400));
+            } catch (TvError e) {
+                return true;
+            }
+        });
+        try {
+            assertFalse(restart.get(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            volume.get(10, TimeUnit.SECONDS);
+        }
+        assertEquals("no late connection", connections, adbd.connections.get());
+        assertFalse(adbd.commands.contains(RESTART.get(0)));
+    }
+
+    @Test(timeout = 20_000)
+    public void aRestartCommandWithoutAnswerEndsWithTheTime() throws Exception {
+        ask();
+        limits.restartMs = 100;
+        adbd.commands.clear();
+        adbd.mute = RESTART.get(1);
+        long started = System.nanoTime();
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.restartRemote(tv, real(600))));
+        long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(took + " ms", took < 3_000);
+        assertEquals(RESTART.subList(0, 2), adbd.ran());
+    }
+
+    /** The setting that keeps the permission waits for the next command when the time of this one is over. */
+    @Test
+    public void nothingRunsAtTheCloseOfARestartThatUsedItsTime() throws Exception {
+        adbd.answers.put(FakeAdbd.KEPT_COMMAND, "null");
+        ask();
+        adbd.commands.clear();
+        TimeLeft left = new TimeLeft(now::get, now.get() + limits.restartMs);
+        adbd.effects.put(RESTART.get(3), () -> now.addAndGet(limits.restartMs));
+        assertTrue(adb.restartRemote(tv, left));
+        assertEquals(RESTART, adbd.ran());
+        assertFalse(adbd.commands.contains(FakeAdbd.KEEP_COMMAND));
     }
 }

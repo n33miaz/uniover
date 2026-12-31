@@ -1,6 +1,7 @@
 package br.uniover.app.tv.androidtv;
 
 import br.uniover.app.tv.adb.AdbTvs;
+import br.uniover.app.tv.core.Deadline;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
@@ -15,6 +16,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PushbackInputStream;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +24,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSocket;
 
@@ -34,6 +37,8 @@ final class RemoteLink implements TvLink {
     private static final long VOLUME_SETTLE_MS = 800;
 
     private final SSLSocket socket;
+    /** Under {@link #socket}: closing it ends a write that the TV does not take, which TLS would wait for. */
+    private final Socket plain;
     /** Guarded by {@link #writing}. */
     OutputStream out;
     private final PairedTv tv;
@@ -44,7 +49,7 @@ final class RemoteLink implements TvLink {
     private final AdbTvs adb;
     private final CountDownLatch started = new CountDownLatch(1);
     private final Object stateLock = new Object();
-    private final Object writing = new Object();
+    private final ReentrantLock writing = new ReentrantLock();
     /** The listener hears the states in order: each one is read under this lock. */
     private final Object telling = new Object();
     private final AtomicBoolean volumeAsked = new AtomicBoolean();
@@ -67,6 +72,7 @@ final class RemoteLink implements TvLink {
 
     RemoteLink(
         SSLSocket socket,
+        Socket plain,
         PairedTv tv,
         TvLimits limits,
         TvMemory memory,
@@ -75,6 +81,7 @@ final class RemoteLink implements TvLink {
         TimeLeft left
     ) throws TvError {
         this.socket = socket;
+        this.plain = plain;
         this.tv = tv;
         this.limits = limits;
         this.memory = memory;
@@ -267,12 +274,23 @@ final class RemoteLink implements TvLink {
 
     /** Before the first byte a closed session is "not sent"; once the write began nobody knows, so it is uncertain. */
     private void write(Proto.Builder message) throws TvError {
+        write(message, TimeLeft.NO_LIMIT);
+    }
+
+    /** The same, and "expired" when {@code left} ends before the first byte: nothing was sent and the session goes on. */
+    private void write(Proto.Builder message, TimeLeft left) throws TvError {
         byte[] bytes = message.framed();
-        synchronized (writing) {
+        if (!turnWithin(left)) {
+            throw new TvError(TvError.EXPIRED);
+        }
+        try {
+            if (left.ended()) {
+                throw new TvError(TvError.EXPIRED);
+            }
             if (!open) {
                 throw new TvError(TvError.UNREACHABLE);
             }
-            try {
+            try (Deadline whole = left == TimeLeft.NO_LIMIT ? null : new Deadline(plain, left.ms())) {
                 out.write(bytes);
                 out.flush();
                 sentAt = System.nanoTime();
@@ -280,9 +298,24 @@ final class RemoteLink implements TvLink {
             } catch (IOException e) {
                 open = false;
             }
+        } finally {
+            writing.unlock();
         }
         end();
         throw new TvError(TvError.UNCERTAIN);
+    }
+
+    private boolean turnWithin(TimeLeft left) {
+        if (left == TimeLeft.NO_LIMIT) {
+            writing.lock();
+            return true;
+        }
+        try {
+            return writing.tryLock(left.ms(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @Override
@@ -387,7 +420,10 @@ final class RemoteLink implements TvLink {
         askVolume(limits.volumeWaitMs);
     }
 
-    /** The same toggle: a TV that is still going off, or that was just told to turn on, is not pressed again. */
+    /**
+     * The same toggle: a TV that is still going off, or that was just told to turn on, is not pressed again. A button that did
+     * not leave in time is uncertain too, because the request already sent a wake packet.
+     */
     @Override
     public void powerOn(TimeLeft left) throws TvError {
         synchronized (stateLock) {
@@ -396,7 +432,11 @@ final class RemoteLink implements TvLink {
             }
         }
         if (!memory.justPoweredOff() && !left.ended()) {
-            pressPower();
+            try {
+                pressPower(left);
+            } catch (TvError e) {
+                throw TvError.EXPIRED.equals(e.code) ? new TvError(TvError.UNCERTAIN) : e;
+            }
             turnedOnAt = System.nanoTime();
         }
     }
@@ -405,9 +445,9 @@ final class RemoteLink implements TvLink {
         return turnedOnAt != null && System.nanoTime() - turnedOnAt < TimeUnit.MILLISECONDS.toNanos(TvMemory.POWER_REPEAT_MS);
     }
 
-    private void pressPower() throws TvError {
+    private void pressPower(TimeLeft left) throws TvError {
         try {
-            write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT));
+            write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT), left);
             memory.poweredOff();
         } catch (TvError e) {
             if (TvError.UNCERTAIN.equals(e.code)) {
@@ -433,7 +473,7 @@ final class RemoteLink implements TvLink {
             return "sent";
         }
         turnedOnAt = null;
-        pressPower();
+        pressPower(TimeLeft.NO_LIMIT);
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.powerOffConfirmMs);
         synchronized (stateLock) {
             while (open && !"off".equals(state.power())) {

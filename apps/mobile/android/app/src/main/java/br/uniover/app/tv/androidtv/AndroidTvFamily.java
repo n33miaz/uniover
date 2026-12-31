@@ -26,18 +26,13 @@ import java.security.cert.X509Certificate;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLSocket;
 
 /** Android TV and Google TV by their remote service, version 2: TLS on two ports, with a certificate of this phone. */
 public final class AndroidTvFamily implements TvFamily {
-
-    private static final long RESTART_POLL_MS = 10;
 
     static final String ID = "android";
     /** The name the TV shows and keeps for this phone. */
@@ -155,16 +150,26 @@ public final class AndroidTvFamily implements TvFamily {
         Socket plain, String certificate, PairedTv tv, TvMemory memory, TvLink.Listener listener, TimeLeft left
     ) throws TvError {
         SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits, left);
-        return new RemoteLink(socket, tv, limits, memory, listener, adb, left);
+        return new RemoteLink(socket, plain, tv, limits, memory, listener, adb, left);
     }
 
-    /** A TV that is on and refuses the remote port has its service stopped: it is started again, once, and waited for. */
+    /**
+     * A TV that is on and refuses the remote port has its service stopped: it is started again, once, and waited for. Only a
+     * request to turn the TV on has an end, and it already sent its packet: from here on, that end is uncertain.
+     */
     private Socket dial(PairedTv tv, InetAddress address, TimeLeft left) throws TvError {
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.restartMs);
         try {
             return dialer.open(address, ports.remote(), limits.connectMs, left);
         } catch (TvError e) {
-            if (!e.refused || !restarted(tv, left)) {
+            if (!e.refused) {
+                throw e;
+            }
+            boolean restarted = restarted(tv, left);
+            if (left.ended()) {
+                throw new TvError(TvError.UNCERTAIN);
+            }
+            if (!restarted) {
                 throw e;
             }
         }
@@ -172,7 +177,10 @@ public final class AndroidTvFamily implements TvFamily {
             try {
                 return dialer.open(address, ports.remote(), limits.connectMs, left);
             } catch (TvError e) {
-                if (System.nanoTime() > until || left.ended()) {
+                if (left.ended()) {
+                    throw new TvError(TvError.UNCERTAIN);
+                }
+                if (System.nanoTime() > until) {
                     throw e;
                 }
             }
@@ -185,25 +193,12 @@ public final class AndroidTvFamily implements TvFamily {
         }
     }
 
-    /** Aside, because the debugging port may be busy with something longer than the time left. */
+    /** On this thread: the debugging port waits, connects and runs only inside {@code left}, so nothing outlives it. */
     private boolean restarted(PairedTv tv, TimeLeft left) {
-        FutureTask<Boolean> restart = new FutureTask<>(() -> adb.restartRemote(tv, left));
-        Thread aside = new Thread(restart, "tv-restart");
-        aside.setDaemon(true);
-        aside.start();
-        while (true) {
-            try {
-                return restart.get(left.atMost(RESTART_POLL_MS), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            } catch (ExecutionException e) {
-                return false;
-            } catch (TimeoutException e) {
-                if (left.ended()) {
-                    return false;
-                }
-            }
+        try {
+            return adb.restartRemote(tv, left);
+        } catch (TvError e) {
+            return false;
         }
     }
 

@@ -4,8 +4,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
+import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLink;
+import java.lang.reflect.Field;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -95,5 +102,45 @@ public class SamsungPowerOnTest {
                 }
             });
         }
+    }
+
+    private static Object field(Object of, String name) throws Exception {
+        Field field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(of);
+    }
+
+    /** Another frame holds the connection: the button that waits behind it must not leave after its time. */
+    @Test(timeout = 30_000)
+    public void theButtonBehindAnotherFrameIsNotPressedAfterTheTime() throws Exception {
+        ReentrantLock writing = (ReentrantLock) field(field(field(link, "channel"), "socket"), "writing");
+        LongSupplier clock = () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        TimeLeft left = new TimeLeft(clock, clock.getAsLong() + 1_000);
+        CompletableFuture<String> button;
+        boolean ended;
+        writing.lock();
+        try {
+            button = CompletableFuture.supplyAsync(() -> {
+                try {
+                    link.powerOn(left);
+                    return "ok";
+                } catch (TvError e) {
+                    return e.code;
+                }
+            });
+            Thread.sleep(2_500);
+            ended = button.isDone();
+        } finally {
+            writing.unlock();
+        }
+        String outcome = button.get(5, TimeUnit.SECONDS);
+        // A press would arrive before this key.
+        link.key("OK", TvLink.Direction.SHORT);
+        until(() -> bench.tv.received.stream().anyMatch(text -> text.contains("KEY_ENTER")));
+        assertEquals("no late button", 0, presses());
+        assertTrue("the wait ended with the time", ended);
+        assertEquals(TvError.UNCERTAIN, outcome);
+        link.powerOn();
+        until(() -> presses() == 1);
     }
 }

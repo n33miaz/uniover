@@ -1,5 +1,6 @@
 package br.uniover.app.tv.roku;
 
+import br.uniover.app.tv.core.Deadline;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
@@ -74,7 +75,10 @@ final class RokuHttp {
         return send("GET", path, TvError.UNREACHABLE);
     }
 
-    /** The status of a command. Once connected, no answer means that the command may have arrived. */
+    /**
+     * The status of a command. Once it began to leave, no answer means that it may have arrived; {@link TvError#EXPIRED} is of
+     * one that did not, because the time ended first.
+     */
     int post(String path) throws TvError {
         return send("POST", path, TvError.UNCERTAIN).status();
     }
@@ -82,7 +86,12 @@ final class RokuHttp {
     private Answer send(String method, String path, String lost) throws TvError {
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(left.atMost(options.totalMs()));
         Socket socket = dialer.open(address, options.port(), Math.min(options.connectMs(), options.totalMs()), left);
-        try {
+        if (left.ended()) {
+            Dialer.closeQuietly(socket);
+            throw new TvError(method.equals("GET") ? lost : TvError.EXPIRED);
+        }
+        long wholeMs = Math.max(0, TimeUnit.NANOSECONDS.toMillis(until - System.nanoTime()));
+        try (Deadline whole = new Deadline(socket, wholeMs)) {
             String head =
                 method + " " + path + " HTTP/1.1\r\n" +
                 "Host: " + address.getHostAddress() + ":" + options.port() + "\r\n" +

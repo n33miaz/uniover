@@ -36,7 +36,7 @@ record PinnedChannel(Socket plain, WebSocket socket, String certificate) {
             String path =
                 PATH + channel + "?name=" + name + (token == null ? "" : "&token=" + URLEncoder.encode(token, "UTF-8"));
             String host = address.getHostAddress() + ":" + options.remotePort;
-            WebSocket socket = new WebSocket(secure.socket(), host, path, options.messageMax);
+            WebSocket socket = new WebSocket(secure.socket(), plain, host, path, options.messageMax);
             secure.socket().setSoTimeout(limits.silenceMs / 2);
             return new PinnedChannel(plain, socket, secure.certificate());
         } catch (IOException e) {
