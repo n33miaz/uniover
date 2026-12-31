@@ -141,6 +141,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         ["POST /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
         ["DELETE /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
         ["GET /api/v1/devices/agents/{agentId}/token"] = DeviceAuth.Scheme,
+        ["POST /api/v1/devices/agents/prelogon-credential"] = DeviceAuth.Scheme,
     };
 
     /// <summary>
@@ -172,6 +173,16 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
 
     /// <summary>Os PCs da própria conta em Aparelhos: o convidado entra sem permissão nenhuma; cada rota só alcança o que a conta pareou.</summary>
     private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own", "/api/v1/devices/agents/{id:guid}/rename-own"];
+
+    /// <summary>
+    /// Access before sign-in (ADR 0046): like the unlock approval, any active account reaches the handler, which checks
+    /// <c>module:pc</c> and who paired the PC, so that those refusals stay in the audit.
+    /// </summary>
+    private static readonly string[] PrelogonApprovalRoutes =
+    [
+        "/api/v1/devices/agents/{id:guid}/prelogon/sessions",
+        "/api/v1/devices/agents/{id:guid}/prelogon/sessions/{sessionId:guid}/approval",
+    ];
 
     /// <summary>Recusar um código: quem o tem já poderia aprová-lo, então recusar não dá poder novo nem pede senha.</summary>
     private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";
@@ -236,6 +247,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || (pattern.StartsWith("/api/v1/training/", StringComparison.Ordinal) && !TrainingPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
         || GuestPcRoutes.Contains(pattern)
         || OwnAgentRoutes.Contains(pattern)
+        || PrelogonApprovalRoutes.Contains(pattern)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || pattern.StartsWith(ClimatePrefix, StringComparison.Ordinal)
         || pattern.StartsWith(VacuumPrefix, StringComparison.Ordinal)
@@ -357,6 +369,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             var telemetry = MethodsOf(endpoint).All(method => IsRoute("POST", ClientEventsRoute, method, pattern));
             var ownPairing = pattern is TvPermissionMap.OwnPairingRoute or DenyPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
             if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && !OwnAgentRoutes.Contains(pattern)
+                && !PrelogonApprovalRoutes.Contains(pattern)
                 && pattern != PcRtcUsageRoute
                 && !peopleManager
                 && !MethodsOf(endpoint).All(method => IsGuestHouseholdRoute(method, pattern))
@@ -402,7 +415,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         // Em Aparelhos o convidado alcança só a aprovação, a lista e a remoção do próprio computador e o relato de erros do app (o POST: o GET da mesma
         // rota é do dono); nada do que é do administrador.
         allowed.Where(p => p.Contains("/devices/", StringComparison.Ordinal)).Distinct()
-            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, DenyPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, ClientEventsRoute]);
+            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, DenyPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, .. PrelogonApprovalRoutes, ClientEventsRoute]);
         allowedCalls.Should().Contain($"POST {ClientEventsRoute}");
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
