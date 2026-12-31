@@ -18,7 +18,7 @@ describe('formatDay', () => {
   // Local times at noon keep the calendar day stable in every time zone.
   const now = new Date(2026, 5, 15, 12);
 
-  it.each([null, undefined])('returns an empty string for %s', (iso) => {
+  it.each([null, undefined, ''])('returns an empty string for %j', (iso) => {
     expect(formatDay(iso, now)).toBe('');
   });
 
