@@ -7,12 +7,15 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import br.uniover.app.tv.core.AddressRules;
+import br.uniover.app.tv.core.CancelledWake;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
@@ -731,6 +734,28 @@ public class SamsungFamilyTest {
         options.powerRepeatMs = 1;
         assertEquals("sent", again.powerOff());
         assertEquals("KEY_POWER", params().getString("DataOfCmd"));
+    }
+
+    @Test
+    public void aRequestThatEndsStopsWaitingToTurnOn() throws Exception {
+        tv.powerKeyWorks = false;
+        limits.powerOffConfirmMs = 100;
+        options.powerRepeatMs = 5_000;
+        TvLink link = open();
+        assertEquals("sent", link.powerOff());
+        assertEquals("KEY_POWER", params().getString("DataOfCmd"));
+        tv.power = "standby";
+        TimeLeft left = new TimeLeft(SystemClock::elapsedRealtime, SystemClock.elapsedRealtime() + 60_000);
+        CompletableFuture<Void> ending = CompletableFuture.runAsync(() -> {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+            CancelledWake.cancel(left);
+        });
+        long started = System.nanoTime();
+        link.powerOn(left);
+        long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        ending.get();
+        assertTrue("waited " + waitedMs + " ms", waitedMs < 2_000);
+        assertNull(tv.received.poll(100, TimeUnit.MILLISECONDS));
     }
 
     // --- apps -------------------------------------------------------------------------------------

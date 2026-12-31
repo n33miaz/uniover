@@ -294,9 +294,12 @@ final class SamsungLink implements TvLink {
             return;
         }
         try {
-            Thread.sleep(rest);
+            left.rest(rest);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return;
+        }
+        if (left.ended()) {
             return;
         }
         SamsungInfo now = toldPower(left);
