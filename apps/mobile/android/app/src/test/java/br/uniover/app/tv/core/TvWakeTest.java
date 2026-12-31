@@ -16,8 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -34,6 +36,8 @@ public class TvWakeTest {
     private static final String TV = "tv";
     private static final String OTHER = "other";
     private static final String MAC = "02:00:5E:10:20:30";
+    /** A thread that looked at a stopped clock this often did all that this time asks of it, and only waits for more. */
+    private static final int SEEN = 10;
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -43,6 +47,8 @@ public class TvWakeTest {
     private volatile long step = 250;
     /** The time as each thread last saw it: another thread may move the clock between a look and what comes of it. */
     private final ThreadLocal<Long> seenAt = ThreadLocal.withInitial(now::get);
+    /** How often each thread looked at the time since {@link #seenBy} last asked. */
+    private final Map<Thread, Integer> looks = new ConcurrentHashMap<>();
     private final TvLimits limits = new TvLimits();
     private final StartingTv family = new StartingTv();
     private final List<String> packets = Collections.synchronizedList(new ArrayList<>());
@@ -185,6 +191,7 @@ public class TvWakeTest {
     private long look() {
         long seen = now.addAndGet(step);
         seenAt.set(seen);
+        looks.merge(Thread.currentThread(), 1, Integer::sum);
         return seen;
     }
 
@@ -231,6 +238,36 @@ public class TvWakeTest {
         CompletableFuture<TvStatus> wake = sessions.wake(TV, true);
         until(() -> family.opened.get() > before);
         return wake;
+    }
+
+    /** The threads at work beside the lanes, as the one of the packets. */
+    private int beside() {
+        return ((ThreadPoolExecutor) sessions.pool).getActiveCount();
+    }
+
+    /** Waits until {@code lanes} and every thread beside them saw the time as it is, or {@code over}. */
+    private void seenBy(int lanes, BooleanSupplier over) throws Exception {
+        looks.clear();
+        until(
+            () ->
+                over.getAsBoolean() ||
+                looks.values().stream().filter(times -> times >= SEEN).count() >= lanes + beside()
+        );
+    }
+
+    /**
+     * A wake whose time only this thread moves, {@code ms} at once: both the lane, which tries to connect, and the thread
+     * of the packets see each time before the next one, however late the computer runs them.
+     */
+    private String wakeInStepsOf(long ms) throws Exception {
+        step = 0;
+        CompletableFuture<TvStatus> wake = sessions.wake(TV, true);
+        seenBy(1, wake::isDone);
+        while (!wake.isDone()) {
+            now.addAndGet(ms);
+            seenBy(1, wake::isDone);
+        }
+        return code(wake);
     }
 
     /** For a test of exactly one packet: the time stands still, however long the opening takes. */
@@ -284,8 +321,9 @@ public class TvWakeTest {
         assertTrue(now.get() - start >= limits.wakeWaitMs);
     }
 
-    /** When each wake packet left; one goes to three addresses, on two ports. */
-    private List<Long> wakes() {
+    /** When each wake packet left, once none is on its way; one goes to three addresses, on two ports. */
+    private List<Long> wakes() throws Exception {
+        until(() -> beside() == 0);
         assertEquals(0, sentAt.size() % 6);
         List<Long> wakes = new ArrayList<>();
         for (int i = 0; i < sentAt.size(); i += 6) {
@@ -302,9 +340,8 @@ public class TvWakeTest {
 
     @Test
     public void thePacketIsRepeatedUntilTheTvAnswers() throws Exception {
-        step = 100;
         family.startsAt = now.get() + 10_000;
-        assertEquals("ok", code(sessions.wake(TV, true)));
+        assertEquals("ok", wakeInStepsOf(500));
         List<Long> wakes = wakes();
         assertTrue(wakes.toString(), wakes.size() >= 5);
         atMostOneASecond(wakes);
@@ -314,14 +351,19 @@ public class TvWakeTest {
 
     @Test
     public void noPacketLeavesAfterTheLimit() throws Exception {
+        limits.wakeWaitMs = 20_000;
         long start = now.get();
         family.startsAt = Long.MAX_VALUE;
-        assertEquals(TvError.UNREACHABLE, code(sessions.wake(TV, true)));
+        // The tries to connect fall between the packets, so the last rest of the lane goes past the limit.
+        family.whileOpening = () -> {
+            now.addAndGet(500);
+            family.whileOpening = () -> {};
+        };
+        assertEquals(TvError.UNREACHABLE, wakeInStepsOf(500));
         List<Long> wakes = wakes();
         assertTrue(wakes.toString(), wakes.size() >= 10);
         atMostOneASecond(wakes);
-        // The time moves at each look, so the wait starts a little after the request.
-        assertTrue(wakes.toString(), wakes.get(wakes.size() - 1) - start <= limits.wakeWaitMs + 2_000);
+        assertTrue(wakes.toString(), wakes.get(wakes.size() - 1) - start < limits.wakeWaitMs);
     }
 
     @Test
@@ -334,7 +376,7 @@ public class TvWakeTest {
             }
             return capture(null);
         };
-        assertEquals("ok", code(sessions.wake(TV, true)));
+        assertEquals("ok", wakeInStepsOf(500));
         assertTrue(opened.get() > 2);
     }
 
@@ -435,8 +477,14 @@ public class TvWakeTest {
     /** A silent TV holds each try to connect for seconds. */
     @Test
     public void thePacketIsRepeatedWhileOneTryToConnectLasts() throws Exception {
+        step = 0;
         family.whileOpening = () -> {
-            until(() -> packets.size() >= 18);
+            // The lane is here, so only the thread of the packets looks at the time.
+            seenBy(0, () -> false);
+            while (packets.size() < 18) {
+                now.addAndGet(500);
+                seenBy(0, () -> false);
+            }
             family.whileOpening = () -> {};
         };
         assertEquals("ok", code(sessions.wake(TV, true)));
