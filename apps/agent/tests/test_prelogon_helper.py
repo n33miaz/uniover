@@ -387,6 +387,41 @@ def test_an_image_ready_to_leave_is_dropped_when_the_access_is_revoked(
     assert channel.replies == [{"ok": False, "error": "unlock_required"}]
 
 
+@windows_only
+@ENDINGS
+def test_an_image_stops_between_two_writes_when_the_access_ends(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    ending: Callable[[Bench], None],
+) -> None:
+    written: list[int] = []
+
+    def write_file(_handle: int, chunk: bytes, size: int, done: Any, _overlapped: None) -> bool:
+        written.append(len(chunk))
+        done._obj.value = size
+        ending(bench)
+        return True
+
+    closed: list[int] = []
+    kernel = SimpleNamespace(WriteFile=write_file, CloseHandle=closed.append)
+    monkeypatch.setattr(win, "_kernel32", kernel)
+    side = 1024
+    pixels = bytes(side * side * 3)
+    monkeypatch.setattr(bench.worker, "_grab", lambda _request: (side, side, pixels))
+    bench.greet()
+    bench.prove()
+    requests = FakeWin(tmp_path)
+    requests.requests = [encode_message(capture_message((0, 0, side, side)))]
+    channel = win.PipeChannel(7)
+    monkeypatch.setattr(channel, "read_exact", requests.read_exact)
+    slots = threading.BoundedSemaphore(1)
+    assert slots.acquire()
+    secure_desktop._serve(channel, bench.broker, threading.Lock(), slots)
+    assert written == [1 << 20]
+    assert closed == [7]
+
+
 def test_the_state_tells_a_connection_whether_it_is_still_authorized(bench: Bench) -> None:
     bench.greet()
     assert "authorized" not in bench.ask({"op": "state"})[0]
@@ -605,7 +640,7 @@ class FakeWin:
             self.requests.pop(0)
         return data
 
-    def write(self, data: bytes) -> None:
+    def write(self, data: bytes, _allowed: Callable[[], bool] | None = None) -> None:
         view = [data]
 
         def read(size: int) -> bytes:

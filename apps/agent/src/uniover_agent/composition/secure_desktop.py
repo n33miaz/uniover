@@ -702,8 +702,13 @@ def _serve(
                 patience.give(IDLE_SECONDS)
                 message = encode_message(reply, body)
                 if body and not broker.may_deliver():
+                    body = b""
                     message = encode_message({"ok": False, "error": ERROR_UNLOCK_REQUIRED})
-                channel.write(message)
+                if body and broker.sign_in is not None:
+                    # Uma imagem sai em várias partes: revogada no meio, o resto não sai.
+                    channel.write(message, broker.may_deliver)
+                else:
+                    channel.write(message)
                 if not keep:
                     return
     except EOFError, OSError:
