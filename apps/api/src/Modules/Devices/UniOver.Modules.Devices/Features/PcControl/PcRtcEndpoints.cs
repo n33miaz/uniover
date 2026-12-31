@@ -18,9 +18,11 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// <summary>
 /// O pedido do canal: a oferta SDP e o que o app quer levar por ele. <paramref name="Scopes"/> são <c>pc</c> e/ou <c>tv</c> (sem
 /// eles, só o PC, como sempre foi), ou sozinho <c>screen</c> ou <c>files</c>, e <paramref name="TvId"/> a TV (sem ela, a única ou a padrão que a pessoa vê). A API só concede o
-/// que a pessoa pode agora: o que não puder cai sem erro e a resposta diz o que ficou.
+/// que a pessoa pode agora: o que não puder cai sem erro e a resposta diz o que ficou. <paramref name="IceGrantId"/> é a credencial de relay
+/// que este canal usa (ADR 0060), só com o escopo <c>pc</c>: a que não valer para ele recusa a oferta, sem dizer o motivo.
 /// </summary>
-internal sealed record PcRtcOfferRequest(string? Sdp, string[]? Scopes = null, Guid? TvId = null, Guid? ParentSessionId = null);
+internal sealed record PcRtcOfferRequest(
+    string? Sdp, string[]? Scopes = null, Guid? TvId = null, Guid? ParentSessionId = null, Guid? IceGrantId = null);
 
 /// <summary>O TOTAL de segundos com tecla ou mouse que o app mandou por este canal desde que ele abriu (a parte "direta" da paridade).</summary>
 internal sealed record PcRtcUsageRequest(int? TotalSeconds);
@@ -74,6 +76,12 @@ internal static class PcRtcValidator
         if (request?.TvId == Guid.Empty || isAttached && request?.TvId is not null)
         {
             errors["tvId"] = ["Informe a TV."];
+        }
+
+        if (request?.IceGrantId is { } grantId
+            && (grantId == Guid.Empty || !PcRtcScopeNames.Parse(request.Scopes).HasFlag(PcRtcScopes.Pc)))
+        {
+            errors["iceGrantId"] = ["Informe a credencial de outras redes somente com o escopo pc."];
         }
 
         return errors;

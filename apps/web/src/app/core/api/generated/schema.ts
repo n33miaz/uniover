@@ -23474,6 +23474,8 @@ export interface components {
     };
     PcRtcOfferRequest: {
       /** Format: uuid */
+      iceGrantId?: null | string;
+      /** Format: uuid */
       parentSessionId?: null | string;
       scopes?: null | string[];
       sdp: null | string;

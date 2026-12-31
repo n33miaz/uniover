@@ -110,8 +110,19 @@ internal sealed partial class PcRtcSessions(TimeProvider time, RemoteIceLeases? 
         _tvTotals.Prune(now);
 
         _sessions[session.Id] = session;
-        relayKeys?.ChannelOpened(session);
         return session;
+    }
+
+    /// <summary>
+    /// Ties the relay key an offer named to its channel. Under the lock of the registry, so a channel closed meanwhile takes no key that
+    /// nothing would cancel.
+    /// </summary>
+    public bool TakeRelayKey(Guid sessionId, Guid grantId)
+    {
+        lock (_gate)
+        {
+            return TryGetVisible(sessionId, out var session) && relayKeys?.TryTake(grantId, session) == true;
+        }
     }
 
     private bool HasLiveOfAnotherLocked(string agentSlug, Guid userId, DateTimeOffset now) =>

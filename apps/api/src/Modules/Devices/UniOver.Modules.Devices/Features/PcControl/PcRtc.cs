@@ -8,6 +8,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.RemoteCare;
+using UniOver.Modules.Devices.Features.RemoteIce;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Tv.Contracts;
@@ -112,6 +113,13 @@ internal sealed partial class PcRtcHandler(
             return offer.IsAttached
                 ? RefuseOffer(offer, "parent_not_open", PcProblems.DirectForbidden())
                 : PcProblems.DirectBusy();
+        }
+
+        // Before anything leaves for the agent: a refused id replaces no channel.
+        if (request.IceGrantId is { } grantId && !sessions.TakeRelayKey(opened.Session.Id, grantId))
+        {
+            sessions.TakeOwned(opened.Session.Id, userId);
+            return RemoteIceProblems.GrantRefused();
         }
 
         return await NegotiateOfferAsync(offer, opened with { At = resolution.At }, cancellationToken);
@@ -284,11 +292,12 @@ internal sealed partial class PcRtcHandler(
             // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
             // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,
             // e um código desses vindo dela é do agente, não de algo a refazer (e não pode entrar em laço).
+            // The relay key, if there was one, ended with the refused session: the TV alone never carries it.
             if (PcRtcOfferScopes.RetriesAsTvOnly(opened.Check.Granted))
             {
                 return await OfferAsync(
                     offer.UserId, offer.IsOwner, offer.SessionFamily, offer.Lifetime,
-                    offer.Request with { Scopes = [PcRtcScopeNames.Tv] }, offer.Client, cancellationToken);
+                    offer.Request with { Scopes = [PcRtcScopeNames.Tv], IceGrantId = null }, offer.Client, cancellationToken);
             }
 
             return PcProblems.DeviceRefused(errorCode!);

@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Persistence;
@@ -17,8 +18,8 @@ internal sealed record RemoteIceLease(
 }
 
 /// <summary>
-/// The keys alive, in memory. The browser needs the key before it writes its offer, so the key waits here for the next channel of the same
-/// account, login session and PC, and ends with that channel, whatever closes it. After a restart only the validity of the key ends it.
+/// The keys alive, in memory. The browser needs the key before it writes its offer, so the key waits here for the offer that names it, and
+/// ends with the channel of that offer, whatever closes it. After a restart only the validity of the key ends it.
 /// </summary>
 internal sealed class RemoteIceLeases(TimeProvider time)
 {
@@ -38,16 +39,23 @@ internal sealed class RemoteIceLeases(TimeProvider time)
         }
     }
 
-    public void ChannelOpened(PcRtcSession channel)
+    /// <summary>
+    /// Ties a key to the channel of the offer that named it: once, and only to a channel that carries the PC, of the same account, login
+    /// session and PC. The answer never says which of these failed.
+    /// </summary>
+    public bool TryTake(Guid grantId, PcRtcSession channel)
     {
         lock (_gate)
         {
-            var index = _leases.FindIndex(l => l.ChannelId is null && l.UserId == channel.UserId
-                && l.SessionFamily == channel.SessionFamily && l.AgentId == channel.AgentId);
-            if (index >= 0)
+            var index = _leases.FindIndex(l => l.GrantId == grantId && l.ChannelId is null && l.ExpiresAt > time.GetUtcNow()
+                && l.UserId == channel.UserId && l.SessionFamily == channel.SessionFamily && l.AgentId == channel.AgentId);
+            if (index < 0 || !channel.Scopes.HasFlag(PcRtcScopes.Pc))
             {
-                _leases[index] = _leases[index] with { ChannelId = channel.Id };
+                return false;
             }
+
+            _leases[index] = _leases[index] with { ChannelId = channel.Id };
+            return true;
         }
     }
 
@@ -65,6 +73,27 @@ internal sealed class RemoteIceLeases(TimeProvider time)
             }
         }
     }
+}
+
+/// <summary>Says at the start why no key is issued when the switch is on and the estimate of the ceiling was not accepted.</summary>
+internal sealed partial class RemoteIceStartupNotice(
+    IOptionsMonitor<DevicesModuleOptions> options, ILogger<RemoteIceStartupNotice> logger) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (options.CurrentValue.RemoteIce is { Enabled: true, AcceptEstimatedCeiling: false })
+        {
+            LogNotAccepted();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Modules:Devices:RemoteIce is enabled but issues no relay key: MonthlyGigabytes is an "
+        + "estimate, real use can pass it and the provider can charge for the excess. Set AcceptEstimatedCeiling to true to accept this.")]
+    private partial void LogNotAccepted();
 }
 
 /// <summary>Cancels at the provider the keys whose channel closed. It sleeps until there is one, and never wakes the database without it.</summary>
