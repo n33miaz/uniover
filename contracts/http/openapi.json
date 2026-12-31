@@ -7280,6 +7280,13 @@
       },
       "PcRtcOfferRequest": {
         "properties": {
+          "iceGrantId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "parentSessionId": {
             "format": "uuid",
             "type": [

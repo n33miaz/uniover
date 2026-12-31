@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,8 +18,14 @@ using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.RemoteIce;
 
-/// <summary>The servers for the next offer. Empty when no provider is configured: the channel stays direct.</summary>
-internal sealed record RemoteIceResponse(IReadOnlyList<RemoteIceServer> IceServers, int ExpiresInSeconds);
+/// <summary>
+/// The servers for one offer, which names <paramref name="GrantId"/> to use them. Empty, without the id, when no provider is configured: the
+/// channel stays direct.
+/// </summary>
+internal sealed record RemoteIceResponse(
+    IReadOnlyList<RemoteIceServer> IceServers,
+    int ExpiresInSeconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GrantId = null);
 
 /// <summary>
 /// Issues the relay key of ONE channel (ADR 0060): only to the account that paired the PC, with the PC permission, from a device the PC has
@@ -59,7 +66,7 @@ internal sealed class RemoteIceHandler(
             return problem;
         }
 
-        if (!settings.Enabled)
+        if (!settings.Issues)
         {
             return await Stop(PairingEvents.PcRemoteIceSwitchedOff, RemoteIceProblems.SwitchedOff());
         }
@@ -117,7 +124,7 @@ internal sealed class RemoteIceHandler(
         }
 
         leases.Hold(new RemoteIceLease(grantId, userId, family, target.AgentId, username, expiresAt));
-        return TypedResults.Ok(new RemoteIceResponse(servers!, (int)validity.TotalSeconds));
+        return TypedResults.Ok(new RemoteIceResponse(servers!, (int)validity.TotalSeconds, grantId));
     }
 
     /// <summary>Counts and writes under one lock of the database, so two requests (or two instances) never take the same last place.</summary>
@@ -154,6 +161,9 @@ internal static class RemoteIceProblems
         StatusCodes.Status503ServiceUnavailable, "remote-ice-off", "O acesso ao PC por outras redes está desligado.");
     public static IResult DirectFirst() => Problem(
         StatusCodes.Status409Conflict, "remote-ice-direct-first", "Tente primeiro a conexão direta com este computador.");
+    /// <summary>One answer for every id an offer cannot use: unknown, expired, used, or of another account, login session or PC.</summary>
+    public static IResult GrantRefused() => Problem(
+        StatusCodes.Status409Conflict, "remote-ice-grant", "O acesso por outras redes não vale mais. Tente de novo.");
     public static IResult QuotaReached() => Problem(
         StatusCodes.Status429TooManyRequests, "remote-ice-quota", "O limite de uso do acesso por outras redes foi atingido.");
     public static IResult ProviderFailed() => Problem(
@@ -168,6 +178,7 @@ internal static class RemoteIceRegistration
     public static void AddRemoteIce(this IServiceCollection services)
     {
         services.AddSingleton<RemoteIceLeases>();
+        services.AddHostedService<RemoteIceStartupNotice>();
         services.AddHostedService<RemoteIceRevocations>();
         services.AddScoped<RemoteIceHandler>();
         services.AddHttpClient<IRemoteIceProvider, CloudflareIceProvider>(CloudflareIceProvider.Configure)

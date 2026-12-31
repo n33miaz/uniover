@@ -31,6 +31,12 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
     private static readonly string[] Capabilities = ["transport.keepalive.v1", "pc.control.v1", "pc.rtc.v1", "pc.device.v1"];
 
+    private static readonly string[] WithTv = [.. Capabilities, "tv.rtc.v1"];
+
+    private static readonly string[] TvOnly = ["tv"];
+
+    private static readonly string[] PcAndTv = ["pc", "tv"];
+
     private static readonly string[] WithoutApproval = ["transport.keepalive.v1", "pc.control.v1", "pc.rtc.v1"];
 
     private static readonly string[] OnlyPc = ["module:pc"];
@@ -81,7 +87,7 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
     private Task<TransportApp> StartAsync(FakeProvider provider, params (string Key, string Value)[] settings)
     {
-        var all = new Dictionary<string, string?> { ["Enabled"] = "true", ["KeyId"] = ProviderKeyId, ["ApiToken"] = ProviderToken };
+        var all = new Dictionary<string, string?> { ["Enabled"] = "true", ["AcceptEstimatedCeiling"] = "true", ["KeyId"] = ProviderKeyId, ["ApiToken"] = ProviderToken };
         foreach (var (key, value) in settings)
         {
             all[key] = value;
@@ -106,10 +112,23 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
     private static Task<HttpResponseMessage> AskAsync(TransportApp app, string? token = null) =>
         app.App.SendAsync(HttpMethod.Post, "/api/v1/pc/rtc/ice", bearer: token ?? app.Login.AccessToken);
 
-    /// <summary>The direct attempt: the agent accepts the offer. With <paramref name="replacing"/> it is also told to close the one before.</summary>
-    private static async Task<Guid> OpenChannelAsync(TransportApp app, FakeAgent agent, string? token = null, bool replacing = false)
+    /// <summary>Asks for a key that has to be given, and returns the id an offer carries to use it.</summary>
+    private static async Task<Guid> GrantAsync(TransportApp app)
     {
-        var posting = app.App.SendAsync(HttpMethod.Post, "/api/v1/pc/rtc/offer", new { sdp = FakeSdp }, token ?? app.Login.AccessToken);
+        using var response = await AskAsync(app);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await DevicesApp.JsonAsync(response)).GetProperty("grantId").GetGuid();
+    }
+
+    private static Task<HttpResponseMessage> OfferAsync(TransportApp app, string? token = null, Guid? grant = null, string[]? scopes = null) =>
+        app.App.SendAsync(
+            HttpMethod.Post, "/api/v1/pc/rtc/offer", new { sdp = FakeSdp, scopes, iceGrantId = grant }, token ?? app.Login.AccessToken);
+
+    /// <summary>The direct attempt: the agent accepts the offer. With <paramref name="replacing"/> it is also told to close the one before.</summary>
+    private static async Task<Guid> OpenChannelAsync(
+        TransportApp app, FakeAgent agent, string? token = null, bool replacing = false, Guid? grant = null, string[]? scopes = null)
+    {
+        var posting = OfferAsync(app, token, grant, scopes);
         var command = (await agent.ReceiveAsync())!.Value;
         var (id, sessionId) = (command.GetProperty("id").GetGuid(), command.GetProperty("body").GetProperty("sessionId").GetGuid());
         await agent.SendTextAsync(agent.Envelope("pc.rtc.answer.v1", new JsonObject { ["sessionId"] = sessionId, ["sdp"] = "ANSWER" }, id));
@@ -202,6 +221,23 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         await OpenChannelAsync(app, agent, replacing: true);
         provider.Requests.Should().BeEmpty();
         (await TrailAsync(app)).Select(r => r.Event).Should().Equal("pc_remote_ice_switched_off");
+    }
+
+    [Fact]
+    public async Task WithTheSwitchOnButTheEstimateNotAccepted_NoKeyIsIssued_AndTheStartSaysWhy()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider, ("AcceptEstimatedCeiling", "false"));
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+
+        using var response = await AskAsync(app);
+
+        await ShouldRefuseAsync(response, HttpStatusCode.ServiceUnavailable, "remote-ice-off");
+        provider.Requests.Should().BeEmpty();
+        (await TrailAsync(app)).Select(r => r.Event).Should().Equal("pc_remote_ice_switched_off");
+        app.App.Logs.Lines.Should().ContainSingle(l => l.Contains("AcceptEstimatedCeiling", StringComparison.Ordinal))
+            .Which.Should().NotContain(ProviderKeyId).And.NotContain(ProviderToken);
     }
 
     // ---- who may ----
@@ -350,8 +386,8 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         sent.GetProperty("ttl").GetInt32().Should().Be(answer.GetProperty("expiresInSeconds").GetInt32());
         sent.GetProperty("customIdentifier").GetString().Should().Be(issued.PairingId!.Value.ToString("N"), "only the id of the line of the trail");
 
-        // The next channel takes the key and its end cancels it: the address of the cancellation carries the user name.
-        var channel = await OpenChannelAsync(app, agent, replacing: true);
+        // The channel of the offer that names the key ends it: the address of the cancellation carries the user name.
+        var channel = await OpenChannelAsync(app, agent, replacing: true, grant: answer.GetProperty("grantId").GetGuid());
         await CloseAsync(app, agent, channel);
         await WaitForRevokedAsync(app, 1);
 
@@ -361,31 +397,114 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheKeyBelongsToTheNextChannelOfThisLogin_AndEndsOnlyWithIt()
+    public async Task ATvChannelOpenedInBetween_TakesNoKey_AndClosingItCancelsNone()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app, WithTv);
+        await PrepareAsync(app, agent);
+        var first = await GrantAsync(app);
+
+        var tv = await OpenChannelAsync(app, agent, replacing: true, scopes: TvOnly);
+        await CloseAsync(app, agent, tv);
+
+        // Another key, used and closed: were the first one lost to the TV, it would be the first cancelled.
+        var second = await OpenChannelAsync(app, agent, grant: await GrantAsync(app));
+        await CloseAsync(app, agent, second);
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-2");
+
+        await CloseAsync(app, agent, await OpenChannelAsync(app, agent, grant: first));
+        await WaitForRevokedAsync(app, 2);
+        provider.Revoked.Should().Equal("user-zeta-2", "user-zeta-1");
+    }
+
+    [Fact]
+    public async Task OffersOutOfOrder_EndTheKeyEachOneNamed()
     {
         using var provider = new FakeProvider();
         await using var app = await StartAsync(provider);
         await using var agent = await ConnectAsync(app);
         await PrepareAsync(app, agent);
-        using (var issued = await AskAsync(app))
-        {
-            issued.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
+        var (first, second) = (await GrantAsync(app), await GrantAsync(app));
 
-        // Another login of the same account opens and closes a channel: the key is not its own.
-        var another = await app.App.LoginAsync();
-        var foreign = await OpenChannelAsync(app, agent, another.AccessToken, replacing: true);
-        await CloseAsync(app, agent, foreign, another.AccessToken);
+        // An offer without the id, of the same login and PC, takes none of the two.
+        var direct = await OpenChannelAsync(app, agent, replacing: true);
+        await CloseAsync(app, agent, direct);
 
-        var own = await OpenChannelAsync(app, agent);
-        provider.Revoked.Should().BeEmpty();
-        await CloseAsync(app, agent, own);
+        var later = await OpenChannelAsync(app, agent, grant: second);
+        await OpenChannelAsync(app, agent, replacing: true, grant: first);
         await WaitForRevokedAsync(app, 1);
 
-        provider.Revoked.Should().Equal("user-zeta-1");
+        provider.Revoked.Should().Equal("user-zeta-2");
         var trail = await TrailAsync(app);
-        trail.Select(r => r.Event).Should().Equal("pc_remote_ice_issued", "pc_remote_ice_revoked");
-        trail[1].PairingId.Should().Be(trail[0].PairingId);
+        trail.Single(r => r.Event == PairingEvents.PcRemoteIceRevoked).PairingId.Should().Be(second);
+        later.Should().NotBe(direct);
+    }
+
+    [Fact]
+    public async Task AnIdThatCannotBeUsed_GetsTheSameAnswerWhateverTheReason_AndTheOfferNeverLeaves()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        var another = await app.App.LoginAsync();
+        var (used, waiting) = (await GrantAsync(app), await GrantAsync(app));
+        var channel = await OpenChannelAsync(app, agent, replacing: true, grant: used);
+
+        var answers = new List<string>();
+        foreach (var (token, grant) in new[] { (null, used), (null, Guid.NewGuid()), (another.AccessToken, waiting) })
+        {
+            using var refused = await OfferAsync(app, token, grant);
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var problem = await DevicesApp.JsonAsync(refused);
+            answers.Add($"{problem.GetProperty("type")} {problem.GetProperty("title")} {problem.TryGetProperty("detail", out _)}");
+        }
+
+        answers.Distinct().Should().ContainSingle().Which.Should().Contain("remote-ice-grant");
+
+        // The next message to the agent is the close: no refused offer reached it, and the open channel was not replaced.
+        await CloseAsync(app, agent, channel);
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-1");
+    }
+
+    [Fact]
+    public async Task WhenThePcRefusesTheDevice_TheTvGoesOnWithoutTheKey()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app, WithTv);
+        await CloseAsync(app, agent, await PrepareAsync(app, agent));
+        var posting = OfferAsync(app, grant: await GrantAsync(app), scopes: PcAndTv);
+        var refused = (await agent.ReceiveAsync())!.Value;
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1",
+            new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = "device_denied", ["message"] = "no" } },
+            refused.GetProperty("id").GetGuid()));
+        var retried = (await agent.ReceiveAsync())!.Value;
+        var (id, sessionId) = (retried.GetProperty("id").GetGuid(), retried.GetProperty("body").GetProperty("sessionId").GetGuid());
+        await agent.SendTextAsync(agent.Envelope("pc.rtc.answer.v1", new JsonObject { ["sessionId"] = sessionId, ["sdp"] = "ANSWER" }, id));
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", new JsonObject { ["ok"] = true }, id));
+
+        using var response = await posting.WaitAsync(FakeAgent.Patience, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DevicesApp.JsonAsync(response)).GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal(TvOnly);
+        await WaitForRevokedAsync(app, 1);
+    }
+
+    [Fact]
+    public async Task AnOfferWithoutThePc_CannotNameAKey()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+
+        using var response = await OfferAsync(app, grant: Guid.NewGuid(), scopes: TvOnly);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().Contain("iceGrantId");
     }
 
     [Fact]
@@ -449,12 +568,7 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         await using var app = await StartAsync(provider, ("Concurrent", "1"));
         await using var agent = await ConnectAsync(app);
         await PrepareAsync(app, agent);
-        using (var first = await AskAsync(app))
-        {
-            first.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
-
-        var channel = await OpenChannelAsync(app, agent, replacing: true);
+        var channel = await OpenChannelAsync(app, agent, replacing: true, grant: await GrantAsync(app));
         using (var full = await AskAsync(app))
         {
             await ShouldRefuseAsync(full, HttpStatusCode.TooManyRequests, "remote-ice-quota");
