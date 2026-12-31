@@ -62,6 +62,8 @@ MAX_INVALID: Final = 30
 MAX_WAITING: Final = 32
 COMMANDS_PER_SECOND: Final = 40.0
 CHUNK_BYTES: Final = 16 * 1024
+# O que pode esperar no canal da tela, contando a mensagem que vai entrar.
+MAX_BUFFERED: Final = 4 * CHUNK_BYTES
 MONITOR_RECHECK_FRAMES: Final = 30
 CAPTURE_RETRY_SECONDS: Final = 0.25
 # Quanto a despedida tem para sair antes de a conexão fechar.
@@ -248,11 +250,11 @@ class PrelogonPeer:
         }
         return not isinstance(self._gate.check_inbound(json.dumps(envelope)), Rejected)
 
-    def _send(self, label: str, data: dict[str, Any] | bytes) -> None:
+    def _send(self, label: str, data: dict[str, Any] | str | bytes) -> None:
         channel = self._channels.get(label)
         if channel is None or channel.readyState != "open":
             return
-        channel.send(data if isinstance(data, bytes) else json.dumps(data))
+        channel.send(json.dumps(data) if isinstance(data, dict) else data)
 
     def _answer(self, command_id: str, code: str | None = None) -> None:
         reply: dict[str, Any] = {"k": "ack", "i": command_id, "ok": code is None}
@@ -295,10 +297,12 @@ class PrelogonPeer:
         """A única saída do canal da tela. Cada mensagem tem a própria confirmação, e a seguinte só
         a pede depois de esta sair: uma revogação cruza com no máximo uma mensagem, de até
         `CHUNK_BYTES` se é parte de um quadro."""
+        message = data if isinstance(data, bytes) else json.dumps(data)
         async with self._leaving:
+            await self._room(MAX_BUFFERED - len(message))
             if not await self._phone.confirm():
                 return False
-            self._send(SCREEN, data)  # sem espera desde a resposta: o fim não cabe entre as duas
+            self._send(SCREEN, message)  # sem espera desde a resposta: o fim não cabe entre as duas
             return True
 
     async def _show(self) -> None:
@@ -327,7 +331,6 @@ class PrelogonPeer:
             sequence += 1
             payload = frame_header(frame, sequence) + frame.jpeg
             for offset in range(0, len(payload), CHUNK_BYTES):
-                await self._room(4 * CHUNK_BYTES - 1)
                 if not await self._deliver(payload[offset : offset + CHUNK_BYTES]):
                     return
 
