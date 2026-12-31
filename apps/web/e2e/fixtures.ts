@@ -177,15 +177,17 @@ export async function waitForServiceWorkerControl(page: Page): Promise<void> {
  */
 export async function screenshot(
   page: Page,
-  path: string,
-  options: { fullPage?: boolean } = {},
-): Promise<void> {
+  path: string | undefined,
+  options: Omit<NonNullable<Parameters<Page['screenshot']>[0]>, 'path'> = {},
+): Promise<Buffer> {
   muted.add(page);
+  let picture: Buffer;
   try {
-    await page.screenshot({ path, ...options });
+    picture = await page.screenshot({ path, ...options });
     await page.evaluate(() => undefined); // deixa chegarem as mensagens pendentes antes de voltar a registrar
   } finally {
     muted.delete(page);
     toolStyleUntil.set(page, Date.now() + TOOL_STYLE_GRACE_MS);
   }
+  return picture;
 }
