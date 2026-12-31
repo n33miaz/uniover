@@ -12,6 +12,7 @@ import pytest
 from uniover_agent.adapters.fakes import FakeClock, FakeTvAdb, FakeTvRemote
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition import tv_livre
 from uniover_agent.composition.tv import TvSetup
 from uniover_agent.config import Settings, tv_cert_dir
 from uniover_agent.core import Command, ResultStatus, TvCleanupScheduler
@@ -35,7 +36,7 @@ FACTORY_STATE = {"factory": FACTORY, "candidates": [FACTORY], "disabled": [FACTO
 def fake_tv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pair_fake_tv(monkeypatch, FakeTvRemote())
     enable_adb(monkeypatch, tmp_path, FakeTvAdb())
-    monkeypatch.setattr(tv_module, "ReleaseApkSource", lambda *_a, **_k: FakeApkSource(tmp_path))
+    monkeypatch.setattr(tv_livre, "ReleaseApkSource", lambda *_a, **_k: FakeApkSource(tmp_path))
 
 
 def start(**settings: Any) -> TvSetup:
