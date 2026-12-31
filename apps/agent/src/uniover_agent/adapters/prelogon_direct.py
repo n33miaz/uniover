@@ -138,6 +138,7 @@ class PrelogonPeer:
         self._commands: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(MAX_WAITING)
         self._frames: asyncio.Queue[FrameRequest] = asyncio.Queue(1)
         self._drained = asyncio.Event()
+        self._screen_ready = asyncio.Event()  # o canal da tela apresentou o token
         self._leaving = asyncio.Lock()  # uma saída da tela por vez, da confirmação ao envio
         self._tasks: list[asyncio.Task[None]] = []
         self._monitors: list[Monitor] = []
@@ -212,6 +213,8 @@ class PrelogonPeer:
         if not self._phone.authenticate(first.get("token", first.get("tok"))):
             return
         self._known.add(label)
+        if label == SCREEN:
+            self._screen_ready.set()
         if label == INPUT:
             life = self._phone.remaining
             ready = {"k": "ready", "life": life, "caps": sorted(COMMANDS), "sc": ["prelogon"]}
@@ -302,7 +305,10 @@ class PrelogonPeer:
             self._answer(command_id, codes[outcome])
 
     async def _announce(self, *, force: bool = False) -> None:
-        """Relê os monitores e os anuncia se mudaram (ou se o app se enganou deles)."""
+        """Relê os monitores e os anuncia se mudaram (ou se o app se enganou deles). Só contam como
+        anunciados os que saíram, por um canal da tela que já apresentou o token."""
+        if not self._screen_ready.is_set():
+            return
         current = cap_monitors([Monitor(*row) for row in await self._phone.monitors()])
         if not current or (current == self._monitors and not force):
             return
@@ -324,12 +330,13 @@ class PrelogonPeer:
             await self._room(MAX_BUFFERED - len(message))
             if not await self._phone.confirm():
                 return False
-            self._send(SCREEN, message)  # sem espera desde a resposta: o fim não cabe entre as duas
-            return True
+            # Sem espera desde a resposta: o fim não cabe entre as duas.
+            return self._send(SCREEN, message)
 
     async def _show(self) -> None:
         """Nenhum monitor nem quadro antes de a prova ser aceita; depois, um quadro por pedido."""
         await self._phone.accepted.wait()
+        await self._screen_ready.wait()
         while not self._monitors:
             if self._phone.may_act():
                 await self._announce()

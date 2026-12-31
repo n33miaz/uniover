@@ -106,21 +106,28 @@ class CountingGate(EnvelopeGate):
 class Phone:
     """The app: the two channels it opens."""
 
-    def __init__(self, aiortc: Any) -> None:
+    def __init__(self, aiortc: Any, *, screen_later: bool = False) -> None:
         self.aiortc = aiortc
         self.connection = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self.input = self.connection.createDataChannel("input", ordered=True)
-        self.screen = self.connection.createDataChannel("screen", ordered=True)
+        self.screen: Any = None
         self.heard: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.seen: asyncio.Queue[Any] = asyncio.Queue()
         self.input.on("message", lambda text: self.heard.put_nowait(json.loads(text)))
-        self.screen.on("message", self.seen.put_nowait)
         self.opened = asyncio.Event()
-        for each in (self.input, self.screen):
-            each.on("open", self._check)
+        self.input.on("open", self._check)
+        if not screen_later:
+            self.open_screen()
+
+    def open_screen(self) -> None:
+        self.opened.clear()
+        self.screen = self.connection.createDataChannel("screen", ordered=True)
+        self.screen.on("message", self.seen.put_nowait)
+        self.screen.on("open", self._check)
 
     def _check(self) -> None:
-        if {self.input.readyState, self.screen.readyState} == {"open"}:
+        channels = [each for each in (self.input, self.screen) if each is not None]
+        if all(each.readyState == "open" for each in channels):
             self.opened.set()
 
     async def open(self, peer: PrelogonPeer) -> None:
@@ -200,6 +207,24 @@ async def test_the_phone_sees_and_types_only_after_the_proof(bench: Bench) -> No
     assert await phone.hear() == {"k": "ack", "i": "c2", "ok": True}
     # What was asked before the proof was never kept for later.
     assert bench.link.typed == to_events(edit_inputs(0, "ok", "ENTER"))
+
+
+@pytest.mark.parametrize("screen_later", [False, True])
+async def test_the_monitors_wait_for_the_screen_channel_to_be_approved(
+    bench: Bench, *, screen_later: bool
+) -> None:
+    phone = bench.phone = Phone(bench.phone.aiortc, screen_later=screen_later)
+    await phone.open(bench.peer)
+    phone.input.send(json.dumps({"k": "auth", "tok": TOKEN}))
+    assert (await phone.hear())["k"] == "ready"
+    assert await bench.session.present(PROOF)
+    await asyncio.sleep(0.5)  # longer than one retry of the announcement
+    assert phone.seen.empty()
+    if screen_later:
+        phone.open_screen()
+        await asyncio.wait_for(phone.opened.wait(), 10)
+    phone.screen.send(json.dumps({"k": "auth", "token": TOKEN}))
+    assert json.loads(await phone.see())["k"] == "s.mon"
 
 
 @pytest.mark.parametrize("fragments", [0, 1])
@@ -295,6 +320,7 @@ async def approved_peer(link: Link) -> tuple[PhoneSession, PrelogonPeer, ScreenC
     assert await session.present(PROOF)
     peer, screen = PrelogonPeer(session, EnvelopeGate(AGENT), AGENT), ScreenChannel()
     peer._channels["screen"] = screen
+    peer._screen_ready.set()
     return session, peer, screen
 
 
