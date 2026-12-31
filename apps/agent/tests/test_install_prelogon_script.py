@@ -858,6 +858,15 @@ def test_a_rule_that_stays_does_not_hold_the_rest_and_is_told(on: Pc) -> None:
     assert on.state["rule"] is None
 
 
+def test_the_removal_names_what_it_leaves(on: Pc) -> None:
+    kept = on.data / "logs" / "notes.txt"
+    kept.write_text("x")
+    said = on.run("uninstall", fail="!rule remove")
+    assert str(kept) in said
+    assert "a regra UniOver-Prelogon-UDP-In" in said
+    assert on.log.exists()
+
+
 # --- The credential and the names ---
 
 
