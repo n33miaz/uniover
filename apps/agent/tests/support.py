@@ -1,12 +1,17 @@
 """Apoio dos testes: envelopes válidos e um servidor WebSocket falso local (sem rede externa)."""
 
 import asyncio
+import ctypes
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from ctypes import wintypes
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from types import TracebackType
@@ -250,6 +255,90 @@ def read_pid(path: Path, seconds: float = 60.0) -> int | None:
         if time.monotonic() >= end:
             return None
         time.sleep(0.1)
+
+
+def created_at(pid: int) -> int | None:
+    """Quando o processo VIVO que tem este número nasceu (FILETIME em UTC), ou `None` se não há."""
+    if sys.platform != "win32":
+        return None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    handle = kernel.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        # 87: ninguém tem o número. 5: é de outro usuário, logo não é um processo do teste.
+        error = ctypes.get_last_error()
+        if error in (5, 87):
+            return None
+        raise ctypes.WinError(error)
+    try:
+        # Um processo encerrado ainda abre enquanto alguém o segura: 0 é "já terminou".
+        if kernel.WaitForSingleObject(handle, 0) == 0:
+            return None
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(item) for item in times]):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
+
+
+@dataclass(frozen=True)
+class StartedProcess:
+    """Um processo que o teste abriu: o número sozinho não o identifica, o Windows o reaproveita."""
+
+    pid: int
+    created: int
+
+    def alive(self) -> bool:
+        return created_at(self.pid) == self.created
+
+    def wait_end(self, seconds: float) -> bool:
+        end = time.monotonic() + seconds
+        while self.alive():
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.1)
+        return True
+
+    def end(self) -> None:
+        if self.alive():
+            os.kill(self.pid, signal.SIGTERM)
+
+
+def record_started(variable: str, path: Path) -> str:
+    """Linha de PowerShell que grava o número e o nascimento do processo de `$variable`."""
+    return (
+        f"Set-Content -LiteralPath '{path}' "
+        f"-Value ([string]${variable}.Id+' '+${variable}.StartTime.ToFileTimeUtc())\n"
+    )
+
+
+def read_started(path: Path, seconds: float = 60.0) -> StartedProcess | None:
+    """O processo gravado por `record_started`, ou `None`; espera a gravação como `read_pid`."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            text = path.read_text(encoding="ascii")
+        except OSError:
+            text = ""
+        fields = text.split()
+        if text.endswith("\n") and len(fields) == 2:
+            return StartedProcess(int(fields[0]), int(fields[1]))
+        if time.monotonic() >= end:
+            return None
+        time.sleep(0.1)
+
+
+def end_started(*paths: Path) -> None:
+    """Encerra só o que o teste abriu e ainda vive, conferindo o nascimento."""
+    for path in paths:
+        leftover = read_started(path, 5) if path.exists() else None
+        if leftover is not None:
+            leftover.end()
 
 
 def kill_tree(process: subprocess.Popen[Any]) -> None:

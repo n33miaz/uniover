@@ -32,7 +32,7 @@ from uniover_agent.core.diagnostics import DiagnosticsRecorder
 from uniover_agent.core.self_care import Check, CheckResult, SelfCare
 from uniover_agent.ports import TransportError
 
-from .support import AGENT_ID, beat_now, read_pid
+from .support import AGENT_ID, beat_now, end_started, read_started, record_started
 
 NEW = "b" * 40
 OLD = "a" * 40
@@ -652,7 +652,7 @@ def spawn_fake_supervisor(runner: Path, marker: Path) -> Any:
     runner.write_text(
         "$child = Start-Process -PassThru -WindowStyle Hidden ping "
         "-ArgumentList '-n','120','127.0.0.1'\n"
-        f"Set-Content -LiteralPath '{marker}' -Value $child.Id\n"
+        f"{record_started('child', marker)}"
         "Start-Sleep -Seconds 120\n",
         encoding="ascii",
     )
@@ -669,24 +669,6 @@ def spawn_fake_supervisor(runner: Path, marker: Path) -> Any:
     )
 
 
-def alive_pid(pid: int) -> bool:
-    import subprocess  # noqa: PLC0415
-
-    done = subprocess.run(  # noqa: S603 - tasklist do sistema
-        [
-            os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tasklist.exe"),
-            "/FI",
-            f"PID eq {pid}",
-            "/NH",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        creationflags=0x08000000,
-    )
-    return str(pid) in done.stdout
-
-
 @pytest.mark.skipif(os.name != "nt", reason="mata processos do Windows")
 def test_the_real_kill_takes_the_supervisor_and_its_children_and_leaves_the_others(
     tmp_path: Path,
@@ -699,39 +681,19 @@ def test_the_real_kill_takes_the_supervisor_and_its_children_and_leaves_the_othe
     decoy = spawn_fake_supervisor(decoy_runner, decoy_marker)
     try:
         # O filho grava o PID enquanto o teste espera: lê só quando o arquivo abre e está completo.
-        child = read_pid(marker)
-        decoy_child = read_pid(decoy_marker)
+        child = read_started(marker)
+        decoy_child = read_started(decoy_marker)
         assert child is not None and decoy_child is not None, "os falsos supervisores não subiram"
         assert kill_wedged_supervisor(runner) is True
         assert target.wait(timeout=20) is not None
-        end = time.monotonic() + 20
-        while alive_pid(child) and time.monotonic() < end:
-            time.sleep(0.3)
-        assert not alive_pid(child), "o filho do supervisor sobrou órfão"
+        assert child.wait_end(20), "o filho do supervisor sobrou órfão"
         # Outro supervisor (de outra pasta) e o filho dele seguem vivos.
-        assert decoy.poll() is None and alive_pid(decoy_child)
+        assert decoy.poll() is None and decoy_child.alive()
     finally:
         for proc in (target, decoy):
             if proc.poll() is None:
                 proc.kill()
-        for marker_file in (marker, decoy_marker):
-            leftover = read_pid(marker_file, 5) if marker_file.exists() else None
-            if leftover is not None:
-                import subprocess  # noqa: PLC0415
-
-                subprocess.run(  # noqa: S603 - taskkill do sistema; só o que o teste abriu
-                    [
-                        os.path.join(
-                            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
-                        ),
-                        "/PID",
-                        str(leftover),
-                        "/F",
-                    ],
-                    capture_output=True,
-                    check=False,
-                    creationflags=0x08000000,
-                )
+        end_started(marker, decoy_marker)
 
 
 def test_the_stalled_connection_is_only_logged_from_the_second_unhealthy_beat(
@@ -840,12 +802,12 @@ def test_only_the_supervisors_seen_silent_are_killed_not_a_newer_one(tmp_path: P
     old = spawn_fake_supervisor(runner, old_marker)
     newer = None
     try:
-        assert read_pid(old_marker) is not None, "o falso supervisor não subiu"
+        assert read_started(old_marker) is not None, "o falso supervisor não subiu"
         seen = supervisor_pids(runner)
         assert old.pid in seen
         # O lançador, pedido logo depois, sobe um supervisor novo antes de a morte chegar.
         newer = spawn_fake_supervisor(runner, new_marker)
-        assert read_pid(new_marker) is not None, "o supervisor novo não subiu"
+        assert read_started(new_marker) is not None, "o supervisor novo não subiu"
         assert kill_wedged_supervisor(runner, only=seen) is True
         assert old.wait(timeout=20) is not None
         assert newer.poll() is None, "o supervisor novo morreu junto"
@@ -853,24 +815,7 @@ def test_only_the_supervisors_seen_silent_are_killed_not_a_newer_one(tmp_path: P
         for proc in (old, newer):
             if proc is not None and proc.poll() is None:
                 proc.kill()
-        for marker_file in (old_marker, new_marker):
-            leftover = read_pid(marker_file, 5) if marker_file.exists() else None
-            if leftover is not None:
-                import subprocess  # noqa: PLC0415
-
-                subprocess.run(  # noqa: S603 - taskkill do sistema; só o que o teste abriu
-                    [
-                        os.path.join(
-                            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
-                        ),
-                        "/PID",
-                        str(leftover),
-                        "/F",
-                    ],
-                    capture_output=True,
-                    check=False,
-                    creationflags=0x08000000,
-                )
+        end_started(old_marker, new_marker)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="mata processos do Windows")
@@ -899,7 +844,7 @@ def test_an_ancestor_supervisor_takes_its_other_children_with_it(tmp_path: Path)
     runner.write_text(
         "$other = Start-Process -PassThru -WindowStyle Hidden ping "
         "-ArgumentList '-n','120','127.0.0.1'\n"
-        f"Set-Content -LiteralPath '{sibling}' -Value $other.Id\n"
+        f"{record_started('other', sibling)}"
         f"& '{sys.executable}' '{script}'\n"
         "Start-Sleep -Seconds 120\n",
         encoding="ascii",
@@ -922,31 +867,13 @@ def test_an_ancestor_supervisor_takes_its_other_children_with_it(tmp_path: Path)
         assert result.exists() and result.read_text() == "True", "o reparo não terminou"
         assert survived.exists(), "quem mata morreu junto"
         assert supervisor.wait(timeout=30) is not None
-        sibling_pid = read_pid(sibling, 10)
-        assert sibling_pid is not None, "o supervisor não gravou o PID do outro filho"
-        pid = sibling_pid
-        end = time.monotonic() + 20
-        while alive_pid(pid) and time.monotonic() < end:
-            time.sleep(0.3)
-        assert not alive_pid(pid), "o filho do supervisor (fora da cadeia) ficou órfão"
+        other = read_started(sibling, 10)
+        assert other is not None, "o supervisor não gravou o PID do outro filho"
+        assert other.wait_end(20), "o filho do supervisor (fora da cadeia) ficou órfão"
     finally:
         if supervisor.poll() is None:
             supervisor.kill()
-        leftover = read_pid(sibling, 5) if sibling.exists() else None
-        if leftover is not None:
-            subprocess.run(  # noqa: S603 - taskkill do sistema; só o que o teste abriu
-                [
-                    os.path.join(
-                        os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
-                    ),
-                    "/PID",
-                    str(leftover),
-                    "/F",
-                ],
-                capture_output=True,
-                check=False,
-                creationflags=0x08000000,
-            )
+        end_started(sibling)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="mata processos do Windows")
@@ -955,31 +882,14 @@ def test_an_empty_only_list_is_refused_in_python_and_kills_nobody(tmp_path: Path
     marker = tmp_path / "child.pid"
     supervisor = spawn_fake_supervisor(runner, marker)
     try:
-        assert read_pid(marker) is not None, "o falso supervisor não subiu"
+        assert read_started(marker) is not None, "o falso supervisor não subiu"
         # Lista vazia é "ninguém", não "todos" (uma variável de ambiente vazia some no Windows).
         assert kill_wedged_supervisor(runner, only=[]) is False
         assert supervisor.poll() is None
     finally:
         if supervisor.poll() is None:
             supervisor.kill()
-        # O filho pode ainda estar gravando o arquivo do PID: `read_pid` espera abrir e completar.
-        leftover = read_pid(marker, 5) if marker.exists() else None
-        if leftover is not None:
-            import subprocess  # noqa: PLC0415
-
-            subprocess.run(  # noqa: S603 - taskkill do sistema; só o que o teste abriu
-                [
-                    os.path.join(
-                        os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
-                    ),
-                    "/PID",
-                    str(leftover),
-                    "/F",
-                ],
-                capture_output=True,
-                check=False,
-                creationflags=0x08000000,
-            )
+        end_started(marker)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="mata processos do Windows")
@@ -1013,7 +923,7 @@ def test_an_ancestor_supervisor_named_in_only_dies_with_its_other_children_and_t
         f"Set-Content -LiteralPath '{pid_file}' -Value $PID\n"
         "$other = Start-Process -PassThru -WindowStyle Hidden ping "
         "-ArgumentList '-n','120','127.0.0.1'\n"
-        f"Set-Content -LiteralPath '{sibling}' -Value $other.Id\n"
+        f"{record_started('other', sibling)}"
         f"& '{sys.executable}' '{script}'\n"
         "Start-Sleep -Seconds 120\n",
         encoding="ascii",
@@ -1036,31 +946,13 @@ def test_an_ancestor_supervisor_named_in_only_dies_with_its_other_children_and_t
         assert result.exists() and result.read_text() == "True", "o reparo não terminou"
         assert survived.exists(), "quem mata morreu junto"
         assert supervisor.wait(timeout=30) is not None
-        sibling_pid = read_pid(sibling, 10)
-        assert sibling_pid is not None, "o supervisor não gravou o PID do outro filho"
-        pid = sibling_pid
-        end = time.monotonic() + 20
-        while alive_pid(pid) and time.monotonic() < end:
-            time.sleep(0.3)
-        assert not alive_pid(pid), "o filho do supervisor (fora da cadeia) ficou órfão"
+        other = read_started(sibling, 10)
+        assert other is not None, "o supervisor não gravou o PID do outro filho"
+        assert other.wait_end(20), "o filho do supervisor (fora da cadeia) ficou órfão"
     finally:
         if supervisor.poll() is None:
             supervisor.kill()
-        leftover = read_pid(sibling, 5) if sibling.exists() else None
-        if leftover is not None:
-            subprocess.run(  # noqa: S603 - taskkill do sistema; só o que o teste abriu
-                [
-                    os.path.join(
-                        os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
-                    ),
-                    "/PID",
-                    str(leftover),
-                    "/F",
-                ],
-                capture_output=True,
-                check=False,
-                creationflags=0x08000000,
-            )
+        end_started(sibling)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="roda o PowerShell do Windows")
