@@ -122,3 +122,18 @@ def test_each_step_of_a_request_is_one_line_with_the_make_and_the_time(
     assert expected in answer
     assert "12 s" in answer
     assert " s)" not in later
+
+
+def test_a_new_reason_while_pending_keeps_the_time_of_the_first_prompt(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    now = [100.0]
+    tracker = AdbPermissionTracker(monotonic=lambda: now[0])
+    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
+        tracker.report("pending", "prompt_on_tv")
+        now[0] += 5
+        tracker.report("pending", "asked_again")
+        now[0] += 7
+        tracker.report("granted", "accepted")
+
+    assert "(12 s)" in caplog.records[-1].getMessage()
