@@ -2,6 +2,7 @@
 
 import ipaddress
 import sys
+from functools import partial
 
 import pytest
 
@@ -75,8 +76,10 @@ def test_the_ice_servers_reach_the_peer_factory_only_when_configured() -> None:
 
     assert without is not None and without.direct is not None
     assert with_servers is not None and with_servers.direct is not None
-    assert without.direct._factory.keywords["ice_servers"] == ()
-    assert with_servers.direct._factory.keywords["ice_servers"] == (entry,)
+    default, configured = without.direct._factory, with_servers.direct._factory
+    assert isinstance(default, partial) and isinstance(configured, partial)
+    assert default.keywords["ice_servers"] == ()
+    assert configured.keywords["ice_servers"] == (entry,)
 
 
 def test_with_the_library_it_declares_the_capability_and_handles_the_signaling() -> None:
