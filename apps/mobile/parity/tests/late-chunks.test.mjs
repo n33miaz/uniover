@@ -6,7 +6,7 @@ import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { compareRecords } from '../lib/compare.mjs';
-import { recordPage } from '../lib/page-record.mjs';
+import { pairSides, recordPage } from '../lib/page-record.mjs';
 
 const SETTLE_MS = 100;
 /** Several readings: long enough for two of them to be equal before the file arrives. */
@@ -14,7 +14,11 @@ const LATE_MS = 10 * SETTLE_MS;
 const NEVER = null;
 
 // As the site does: in idle time, once an answer of the API is here, one chunk after the other.
+// \`answersAfter\` stands for an answer that is no request and takes no idle time, such as one of the app itself.
 const MAIN = `
+  if (window.answersAfter !== undefined) {
+    setTimeout(() => import('/notice.js'), window.answersAfter);
+  }
   const idle = () => new Promise((resolve) => requestIdleCallback(resolve));
   await fetch('/api/answer');
   await idle();
@@ -49,10 +53,13 @@ after(async () => {
 });
 
 /** The record of one side. `late` has the delay of each file, in ms, and `tag` is markup that only this side has. */
-async function side({ late = {}, tag = '', ...options } = {}) {
+async function side({ late = {}, tag = '', answersAfter, ...options } = {}) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
+    if (answersAfter !== undefined) {
+      await page.addInitScript((delay) => (window.answersAfter = delay), answersAfter);
+    }
     for (const [path, delay] of Object.entries(late)) {
       await page.route(`**${path}`, async (route) => {
         if (delay === NEVER) return;
@@ -88,6 +95,29 @@ for (const [name, tag, path] of [
     assert.deepEqual(compareRecords(web, app), [{ field: 'assets', lines: [`+ ${path}`] }]);
   });
 }
+
+/** Both sides of one page, as the run reads them: each one knows which files the other has. */
+function both(web, app) {
+  const [webPartner, appPartner] = pairSides();
+  return Promise.all([
+    side({ ...web, partner: webPartner }),
+    side({ ...app, partner: appPartner }),
+  ]);
+}
+
+for (const late of ['app', 'web']) {
+  test(`a file asked for after the page is still is no difference: the ${late} is late`, async () => {
+    const delays = { web: 0, app: 0, [late]: LATE_MS };
+    const [web, app] = await both({ answersAfter: delays.web }, { answersAfter: delays.app });
+    assert.ok(web.assets.includes('/notice.js'));
+    assert.deepEqual(compareRecords(web, app), []);
+  });
+}
+
+test('a file that one side never asks for still fails', async () => {
+  const [web, app] = await both({ answersAfter: 0, loadsMs: 500 }, { loadsMs: 500 });
+  assert.deepEqual(compareRecords(web, app), [{ field: 'assets', lines: ['- /notice.js'] }]);
+});
 
 test('above the limit of time the reading fails and names what was still loading', async () => {
   await assert.rejects(side({ late: { '/chunk-B.js': NEVER }, loadsMs: 500 }), (error) => {
