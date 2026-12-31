@@ -49,6 +49,9 @@ def test_a_return_is_the_gap_without_the_negotiation() -> None:
     assert measured.away == pytest.approx([2.0, 40.0])
     assert measured.covered(15) == 1
     assert measured.covered(60) == 2
+    report = tool.report(measured, 15)
+    assert "close to ready again, when hidden: n 2, p50 2400 ms, p95 40400 ms" in report
+    assert "returns: 2, covered by 15 s: 1" in report
 
 
 def test_other_closes_and_long_absences_are_not_returns() -> None:

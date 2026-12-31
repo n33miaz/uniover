@@ -93,7 +93,7 @@ def report(measured: Measured, grace: float) -> list[str]:
         row("tv session", measured.tv_session),
         row("tv keys, p50 of each minute", measured.keys_p50),
         row("tv keys, p95 of each minute", measured.keys_p95),
-        row("close to ready again, when hidden", measured.reopened),
+        row("close to ready again, when hidden", [gap * 1000 for gap in measured.reopened]),
         f"returns: {len(measured.away)}, covered by {grace:g} s: {measured.covered(grace)}",
     ]
 
