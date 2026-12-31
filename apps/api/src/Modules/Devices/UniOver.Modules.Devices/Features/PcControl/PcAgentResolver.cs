@@ -223,7 +223,8 @@ internal sealed class PcAgentResolver(
                 x.Info.Connected && x.Agent.Id == channelPc,
                 x.Agent.Shared,
                 x.Agent.OwnerName,
-                x.Agent.Family))];
+                x.Agent.Family,
+                x.Info.Host?.StartupProtector ?? AgentHostInfo.UnknownProtector))];
     }
 
     /// <summary>
@@ -338,5 +339,5 @@ internal sealed class PcAgentResolver(
     }
 
     private static PcTarget TargetOf(PcCandidate pc) =>
-        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared, pc.Family);
+        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared, pc.Family, pc.StartupProtector);
 }

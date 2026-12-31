@@ -114,6 +114,21 @@ public class AgentEnvelopeValidatorTests
         Validator.Validate(json).IsSuccess.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("pin", true)]
+    [InlineData("password", true)]
+    [InlineData("usb", true)]
+    [InlineData("unknown", true)]
+    [InlineData("111111-222222-333333", false)]
+    [InlineData("", false)]
+    public void HelloStartupProtector_IsOneOfTheListedValues(string value, bool valid)
+    {
+        var json = Mutate("agent.hello.v1", n => n["body"]!["startupProtector"] = value);
+
+        Validator.Validate(json).IsSuccess.Should().Be(valid);
+    }
+
     [Fact]
     public void Rejects_UnknownType_WithItsOwnCode()
     {

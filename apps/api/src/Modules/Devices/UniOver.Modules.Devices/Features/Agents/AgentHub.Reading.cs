@@ -44,7 +44,9 @@ internal sealed partial class AgentHub
             bootedAt = whole.AddSeconds(-seconds);
         }
 
-        return os is null && kind is null && mouse is null && bootedAt is null ? null : new AgentHostInfo(os, kind, host, mouse, bootedAt);
+        var protector = body.TryGetProperty("startupProtector", out var method) ? method.GetString() : null;
+        return os is null && kind is null && mouse is null && bootedAt is null && protector is null
+            ? null : new AgentHostInfo(os, kind, host, mouse, bootedAt, protector ?? AgentHostInfo.UnknownProtector);
     }
 
     /// <summary>O estado da auto-atualização (<c>update</c> do <c>hello</c> ou corpo de <c>agent.update.status.v1</c>); já passou pelo contrato.</summary>

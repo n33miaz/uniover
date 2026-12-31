@@ -211,13 +211,14 @@ internal sealed partial class PcControlHandler(
                 PcMemberScopeNames.ToWire(c.Shared ?? PcMemberScopes.All),
                 c.Until))];
 
-        // A energia (o desfecho e o agendamento) só é contada a quem pode mexer nela.
+        // A energia (o desfecho, o agendamento e o que o BitLocker pede ao ligar) só é contada a quem pode mexer nela.
         var power = target?.Allows(PcMemberScopes.Power) == true;
         return TypedResults.Ok(target is null
             ? new PcStatusResponse(false, false, [], [], Pcs: pcs, Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
                 target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, power ? powerNotices.Get(target.Slug) : null,
-                target.Name, pcs, AgentId: target.AgentId, Schedule: power ? countdowns.ScheduleOf(target.Slug) : null));
+                target.Name, pcs, AgentId: target.AgentId, Schedule: power ? countdowns.ScheduleOf(target.Slug) : null,
+                StartupProtector: power ? target.StartupProtector : null));
     }
 
     /// <summary>
