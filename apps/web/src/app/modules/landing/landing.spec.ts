@@ -96,9 +96,14 @@ describe('landing page', () => {
       (li) => li.textContent!,
     );
     expect(ready).toMatch(/X25519MLKEM768\) quando o navegador oferece as duas/);
-    expect(classic).toMatch(/certificado do site, as passkeys e o canal direto do PC/);
+    expect(ready).toMatch(/A conexão com o site e o canal direto do PC combinam/);
+    expect(classic).toMatch(
+      /certificado do site, as passkeys e, no canal direto do PC, os certificados/,
+    );
+    expect(classic).toMatch(/a prova do aparelho usam chave pública clássica/);
     expect(classic).toMatch(/assinatura das atualizações, ainda não ativada, também é clássica/);
     expect(plan).toMatch(/Ainda não está feito/);
+    expect(plan).not.toMatch(/canal direto|troca de chaves/);
     expect(text).not.toMatch(/(tudo|totalmente|100%|todo o sistema)[^.]*quântic/i);
     expect(text).toMatch(/termina na borda da hospedagem/);
     expect(text).not.toMatch(/borda de proteção/);
