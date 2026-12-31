@@ -196,6 +196,26 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task MoreMessagesThanTheLimitOfTheChannel_CloseIt()
+    {
+        await using var app = await StartAsync(postgres, NewSeed(), more: ("MessagesPerMinute", "3"));
+        await using var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app));
+
+        foreach (var state in new[] { "ready", "connected", "ready" })
+        {
+            await service.SendStateAsync(state);
+        }
+
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "within the limit the channel stays open");
+        await service.SendStateAsync("ready");
+
+        (await service.WaitForCloseAsync()).Should().Be(PolicyViolation);
+
+        // The count is of each channel: the next one starts with its own.
+        await using var next = await ReadyAsync(app);
+    }
+
+    [Fact]
     public async Task RevokingThePc_ClosesTheOpenChannel_AndInvalidatesTheCredential()
     {
         await using var app = await StartAsync(postgres, NewSeed());
