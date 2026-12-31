@@ -78,12 +78,8 @@
   max-width: none;
   height: auto;
   min-height: calc(var(--tap) + var(--space-1));
-  margin: 2px 0;
+  margin: var(--space-2) 0 2px;
   box-shadow: none;
-}
-/* The bar of the Teclado, in the place of the header, is a little taller than it. */
-:host(.in-page.below-bar) .tv-notice:not(.over) {
-  margin-top: var(--space-2);
 }
 .tv-notice.shown {
   visibility: visible;
