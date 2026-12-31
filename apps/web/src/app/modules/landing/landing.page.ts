@@ -101,7 +101,7 @@ export class LandingPage {
       state: 'classic',
       label: $localize`:@@landing.quantum.classic-label:Ainda é clássica`,
       title: $localize`:@@landing.quantum.classic:Assinaturas e Canal do PC`,
-      text: $localize`:@@landing.quantum.classic-text:O certificado do site, as passkeys e o canal direto do PC usam chave pública clássica, a que os EUA mandam trocar até 2035. A assinatura das atualizações, ainda não ativada, também é clássica. Hoje ninguém quebra essas chaves; a troca é preventiva.`,
+      text: $localize`:@@landing.quantum.classic-text:O certificado do site, as passkeys e o canal direto do PC usam chave pública clássica, que planos nacionais, como o dos EUA, preveem trocar até 2035. A assinatura das atualizações, ainda não ativada, também é clássica. A troca é preventiva.`,
     },
     {
       state: 'plan',
