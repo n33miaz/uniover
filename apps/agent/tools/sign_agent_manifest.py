@@ -1,21 +1,32 @@
-"""Gera a chave Ed25519 e assina o manifesto de atualização do agente.
+"""Gera as chaves e assina o manifesto de atualização do agente (Ed25519 e ML-DSA-65).
 
-A chave privada nunca é escrita em arquivo por esta ferramenta. Quem a gerar deve guardar o valor
-`AGENT_SIGNING_KEY` somente como segredo do ambiente protegido de publicação.
+A chave privada nunca é impressa nem escrita em arquivo por esta ferramenta: `generate-key` a
+entrega direto ao segredo do ambiente protegido de publicação, pela entrada padrão do `gh`.
 """
 
 import argparse
 import base64
 import json
 import os
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 SECONDS_PER_DAY = 86_400
 DEFAULT_EXPIRES_DAYS = 90
+SECRET = "AGENT_SIGNING_KEY"  # noqa: S105 - name of the secret, not its value
+SECRET_PQ = "AGENT_SIGNING_KEY_PQ"  # noqa: S105 - name of the secret, not its value
+PQ_SUFFIX = ".mldsa65"
+DEFAULT_REPOSITORY = "n33miaz/uniover"
+DEFAULT_ENVIRONMENT = "production"
+
+type PrivateKey = Ed25519PrivateKey | MLDSA65PrivateKey
 
 
 def manifest_message(fields: dict[str, str | int]) -> bytes:
@@ -36,6 +47,27 @@ def encoded_private_key(value: str) -> Ed25519PrivateKey:
         ) from exc
 
 
+def encoded_private_key_pq(value: str) -> MLDSA65PrivateKey:
+    """Reads the 32-byte ML-DSA-65 seed, in Base64."""
+    try:
+        return MLDSA65PrivateKey.from_seed_bytes(base64.b64decode(value, validate=True))
+    except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+        raise ValueError(
+            f"{SECRET_PQ} deve ser uma semente ML-DSA-65 de 32 bytes em Base64"
+        ) from exc
+
+
+def public_text(private_key: PrivateKey) -> str:
+    """The public key in the format of the lists embedded in the agent."""
+    return base64.b64encode(private_key.public_key().public_bytes_raw()).decode("ascii")
+
+
+def public_of_secret_pq() -> str | None:
+    """The public key of `AGENT_SIGNING_KEY_PQ`, or `None` when the secret does not exist."""
+    secret = os.environ.get(SECRET_PQ, "")
+    return public_text(encoded_private_key_pq(secret)) if secret else None
+
+
 def positive_days(value: str) -> int:
     """A validade em dias inteiros, a partir de um."""
     days = int(value)
@@ -44,20 +76,48 @@ def positive_days(value: str) -> int:
     return days
 
 
-def generate_key() -> int:
-    """Imprime o par para o dono cadastrar a privada como segredo e embutir a pública."""
-    private_key = Ed25519PrivateKey.generate()
-    private = private_key.private_bytes(
-        serialization.Encoding.Raw,
-        serialization.PrivateFormat.Raw,
-        serialization.NoEncryption(),
-    )
-    public = private_key.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw
-    )
-    print("Guarde a primeira linha somente no segredo protegido AGENT_SIGNING_KEY.")
-    print(f"AGENT_SIGNING_KEY={base64.b64encode(private).decode('ascii')}")
-    print(f"AGENT_SIGNING_PUBLIC_KEY={base64.b64encode(public).decode('ascii')}")
+def generate_key(
+    args: argparse.Namespace,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> int:
+    """Creates a pair, stores the private key as a new secret and prints only the public key.
+
+    An existing secret is never replaced: the installed agents may depend on its key, and a secret
+    cannot be read back.
+    """
+    pq = args.algorithm == "ml-dsa-65"
+    name = args.secret_name or (SECRET_PQ if pq else SECRET)
+    place = ["--env", args.environment, "--repo", args.repo]
+    try:
+        listed = run(
+            ["gh", "secret", "list", *place, "--json", "name", "--jq", ".[].name"],
+            stdout=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if listed.returncode != 0:
+            print("erro: não consegui listar os segredos; nada foi criado.", file=sys.stderr)
+            return 2
+        if name in listed.stdout.split():
+            print(f"erro: o segredo {name} já existe e não é substituído.", file=sys.stderr)
+            return 1
+        private_key: PrivateKey = (
+            MLDSA65PrivateKey.generate() if pq else Ed25519PrivateKey.generate()
+        )
+        stored = run(
+            ["gh", "secret", "set", name, *place],
+            input=base64.b64encode(private_key.private_bytes_raw()).decode("ascii"),
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        print(f"erro: não consegui executar o gh ({type(exc).__name__}).", file=sys.stderr)
+        return 2
+    if stored.returncode != 0:
+        print(f"erro: o gh não gravou o segredo {name}.", file=sys.stderr)
+        return 2
+    print(f"Segredo {name} criado no ambiente {args.environment} de {args.repo}.")
+    print(f"{name.replace('_KEY', '_PUBLIC_KEY', 1)}={public_text(private_key)}")
     return 0
 
 
@@ -103,7 +163,17 @@ def sign(args: argparse.Namespace) -> int:
         "sequence": args.sequence,
         "expires": args.sequence + args.expires_days * SECONDS_PER_DAY,
     }
-    signature = private_key.sign(manifest_message(fields))
+    message = manifest_message(fields)
+    secret_pq = os.environ.get(SECRET_PQ, "")
+    if secret_pq:
+        # A separate file: released agents refuse a manifest with a field they do not know.
+        try:
+            signature_pq = encoded_private_key_pq(secret_pq).sign(message)
+        except ValueError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 2
+        Path(args.output).with_suffix(PQ_SUFFIX).write_bytes(base64.b64encode(signature_pq) + b"\n")
+    signature = private_key.sign(message)
     manifest = fields | {"signature": base64.b64encode(signature).decode("ascii")}
     Path(args.output).write_text(
         json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n",
@@ -117,6 +187,39 @@ def embedded_keys() -> tuple[str, ...]:
     from uniover_agent.adapters.self_update import MANIFEST_PUBLIC_KEYS  # noqa: PLC0415
 
     return tuple(MANIFEST_PUBLIC_KEYS)
+
+
+def embedded_keys_pq() -> tuple[str, ...]:
+    """The ML-DSA-65 public keys embedded in the agent of this checkout."""
+    from uniover_agent.adapters.self_update import MANIFEST_PUBLIC_KEYS_PQ  # noqa: PLC0415
+
+    return tuple(MANIFEST_PUBLIC_KEYS_PQ)
+
+
+def decide_activation_pq(
+    embedded: tuple[str, ...],
+    embedded_pq: tuple[str, ...],
+    secret_public: str | None,
+    secret_public_pq: str | None,
+) -> tuple[str, str]:
+    """What the second signature changes in the publication: `("ok" | "fail", message)`.
+
+    A version with an ML-DSA-65 key embedded never goes out without both signatures: the agents that
+    install it would be left without a way to update.
+    """
+    problem = notice = ""
+    if embedded_pq and not embedded:
+        problem = "há chave ML-DSA-65 embutida sem chave Ed25519: o agente exige as duas."
+    elif embedded_pq and secret_public_pq is None:
+        problem = f"o agente embute chave ML-DSA-65, mas {SECRET_PQ} não está cadastrado."
+    elif embedded_pq and secret_public_pq not in embedded_pq:
+        problem = f"a chave pública de {SECRET_PQ} não está embutida em MANIFEST_PUBLIC_KEYS_PQ."
+    elif secret_public_pq is not None and secret_public is None:
+        notice = f"{SECRET_PQ} sozinho não assina: a segunda assinatura acompanha a Ed25519."
+    elif secret_public_pq is not None and not embedded_pq:
+        # The key to embed later is the one that signed a public Release, so the log keeps it.
+        notice = f"a segunda assinatura será anexada; pública ML-DSA-65: {secret_public_pq}"
+    return ("fail", problem) if problem else ("ok", notice)
 
 
 def decide_activation(embedded: tuple[str, ...], secret_public: str | None) -> tuple[str, str]:
@@ -168,6 +271,19 @@ def activation() -> int:
             print(f"::error::{exc}", file=sys.stderr)
             return 2
         secret_public = base64.b64encode(raw).decode("ascii")
+    try:
+        secret_public_pq = public_of_secret_pq()
+    except ValueError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        return 2
+    action_pq, message_pq = decide_activation_pq(
+        embedded_keys(), embedded_keys_pq(), secret_public, secret_public_pq
+    )
+    if action_pq == "fail":
+        print(f"::error::{message_pq}", file=sys.stderr)
+        return 1
+    if message_pq:
+        print(f"::notice::{message_pq}", file=sys.stderr)
     action, message = decide_activation(embedded_keys(), secret_public)
     if action == "fail":
         print(f"::error::{message}", file=sys.stderr)
@@ -186,7 +302,7 @@ def verify(args: argparse.Namespace) -> int:
     """
     from uniover_agent.adapters.self_update import UpdateRejected, read_manifest  # noqa: PLC0415
 
-    keyed = bool(embedded_keys())
+    keyed = bool(embedded_keys() or embedded_keys_pq())
     path = Path(args.manifest)
     if not path.is_file():
         if keyed:
@@ -200,7 +316,9 @@ def verify(args: argparse.Namespace) -> int:
         return 0
     try:
         if keyed:
-            read_manifest(path.read_bytes(), args.commit)
+            second = path.with_suffix(PQ_SUFFIX)
+            signature_pq = second.read_bytes() if second.is_file() else None
+            read_manifest(path.read_bytes(), args.commit, signature_pq)
         else:
             document = json.loads(path.read_bytes())
             if not isinstance(document, dict) or document.get("commit") != args.commit:
@@ -216,7 +334,13 @@ def parser() -> argparse.ArgumentParser:
     """Declara os comandos locais, mantendo o segredo fora da linha de comando."""
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="command", required=True)
-    commands.add_parser("generate-key", help="gera um par Ed25519 para o segredo e a lista pública")
+    key_parser = commands.add_parser(
+        "generate-key", help="gera um par, guarda a privada como segredo e mostra só a pública"
+    )
+    key_parser.add_argument("--algorithm", choices=("ed25519", "ml-dsa-65"), default="ed25519")
+    key_parser.add_argument("--secret-name", help="outro nome de segredo, para uma rotação")
+    key_parser.add_argument("--environment", default=DEFAULT_ENVIRONMENT)
+    key_parser.add_argument("--repo", default=DEFAULT_REPOSITORY)
     commands.add_parser("public-key", help="mostra a pública correspondente ao segredo")
     commands.add_parser(
         "activation", help="decide se a publicação assina, pula ou falha (sign/skip)"
@@ -244,7 +368,7 @@ def main() -> int:
     """Executa o comando solicitado."""
     args = parser().parse_args()
     if args.command == "generate-key":
-        return generate_key()
+        return generate_key(args)
     if args.command == "public-key":
         return public_key()
     if args.command == "activation":

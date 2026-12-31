@@ -16,6 +16,7 @@ MESSAGES: dict[str, list[tuple[tuple[str, ...], FailureKind]]] = {
     "o manifesto assinado não é um objeto": [((), "unknown")],
     "o manifesto assinado tem campos inesperados": [((), "unknown")],
     "a assinatura do manifesto não confere": [((), "unknown")],
+    "a assinatura pós-quântica do manifesto falta ou não confere": [((), "unknown")],
     "o manifesto assinado tem formato inválido": [((), "unknown")],
     "o manifesto assinado não é do commit esperado": [((), "unknown")],
     "o manifesto assinado não tem hash válido": [((), "unknown")],
@@ -24,6 +25,10 @@ MESSAGES: dict[str, list[tuple[tuple[str, ...], FailureKind]]] = {
         ((), "unknown")
     ],
     "não consegui obter o manifesto assinado ({})": [
+        (("ConnectError",), "no_internet"),
+        (("HTTPStatusError",), "server_busy"),
+    ],
+    "não consegui obter a assinatura pós-quântica do manifesto ({})": [
         (("ConnectError",), "no_internet"),
         (("HTTPStatusError",), "server_busy"),
     ],

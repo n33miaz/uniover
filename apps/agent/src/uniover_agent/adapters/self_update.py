@@ -35,8 +35,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 
 from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.current_pointer import base_of
@@ -111,6 +112,15 @@ MANIFEST_URL = f"https://github.com/{REPOSITORY}/releases/latest/download/{MANIF
 # manifesto, com a árvore do commit conferida; a partir da versão que embutir uma chave real, o
 # manifesto válido é obrigatório e a falta dele recusa a instalação. Ver `adr/0018`.
 MANIFEST_PUBLIC_KEYS: tuple[str, ...] = ()
+# Second signature (ML-DSA-65, post-quantum) over the same bytes, in a separate file of the Release
+# because released agents refuse a manifest with an extra field. With a key in this list BOTH
+# signatures are required; while it is empty the file is not even fetched. A key enters only after a
+# public Release carried both signatures, and never without an Ed25519 key above. See `adr/0018`.
+MANIFEST_SIGNATURE_PQ_NAME = "uniover-agent-manifest.mldsa65"
+MANIFEST_SIGNATURE_PQ_URL = (
+    f"https://github.com/{REPOSITORY}/releases/latest/download/{MANIFEST_SIGNATURE_PQ_NAME}"
+)
+MANIFEST_PUBLIC_KEYS_PQ: tuple[str, ...] = ()
 # Ensaio de atualização: ver `DRILL_ENV` em `update_basics`.
 DRILL_SOURCE_ENV = "UNIOVER_UPDATE_SOURCE_URL"
 _DRILL_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -252,7 +262,7 @@ _inactive_logged = False
 
 def signature_required() -> bool:
     """O agente exige manifesto assinado quando há alguma chave pública embutida."""
-    return bool(MANIFEST_PUBLIC_KEYS)
+    return bool(MANIFEST_PUBLIC_KEYS or MANIFEST_PUBLIC_KEYS_PQ)
 
 
 def _note_signature_inactive() -> None:
@@ -267,6 +277,12 @@ def manifest_url() -> str:
     """URL do manifesto do último Release, ou a origem local do ensaio."""
     origin = drill_origin()
     return MANIFEST_URL if origin is None else f"{origin}/manifest"
+
+
+def manifest_signature_pq_url() -> str:
+    """URL of the ML-DSA-65 signature of the latest Release, or the local origin of the drill."""
+    origin = drill_origin()
+    return MANIFEST_SIGNATURE_PQ_URL if origin is None else f"{origin}/manifest-pq"
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,13 +350,32 @@ def _signed_by_known_key(signature: object, message: bytes) -> bool:
     return False
 
 
-def read_manifest(data: bytes, expected_sha: str | None = None) -> SignedManifest:
+def _signed_by_known_key_pq(signature: bytes | None, message: bytes) -> bool:
+    """Did one of the embedded ML-DSA-65 keys sign exactly this message?"""
+    if signature is None:
+        return False
+    for encoded_key in MANIFEST_PUBLIC_KEYS_PQ:
+        try:
+            public_key = MLDSA65PublicKey.from_public_bytes(
+                base64.b64decode(encoded_key, validate=True)
+            )
+            public_key.verify(base64.b64decode(signature.strip(), validate=True), message)
+        except ValueError, InvalidSignature, UnsupportedAlgorithm:
+            continue
+        return True
+    return False
+
+
+def read_manifest(
+    data: bytes, expected_sha: str | None = None, signature_pq: bytes | None = None
+) -> SignedManifest:
     """Lê e autentica o manifesto antes de baixar ou preparar uma candidata.
 
     A chave vem somente do programa instalado. O manifesto não pode acrescentar uma chave própria,
     pois isso trocaria a raiz de confiança junto com o conteúdo que ela deveria proteger. A
     assinatura é conferida antes de qualquer campo ser usado. Com `expected_sha`, o manifesto
-    precisa ser daquele commit; sem ele, o commit é o que o manifesto indica.
+    precisa ser daquele commit; sem ele, o commit é o que o manifesto indica. With an ML-DSA-65 key
+    embedded, `signature_pq` (the second file of the Release) must also match.
     """
     try:
         document = json.loads(data.decode("utf-8"))
@@ -351,8 +386,11 @@ def read_manifest(data: bytes, expected_sha: str | None = None) -> SignedManifes
     if set(document) != _MANIFEST_FIELDS:
         raise UpdateRejected("o manifesto assinado tem campos inesperados")
     signature = document.pop("signature")
-    if not _signed_by_known_key(signature, _manifest_message(document)):
+    message = _manifest_message(document)
+    if not _signed_by_known_key(signature, message):
         raise UpdateRejected("a assinatura do manifesto não confere")
+    if MANIFEST_PUBLIC_KEYS_PQ and not _signed_by_known_key_pq(signature_pq, message):
+        raise UpdateRejected("a assinatura pós-quântica do manifesto falta ou não confere")
     version = document["version"]
     commit = document["commit"]
     archive_hash = document["archiveSha256"]
@@ -441,20 +479,34 @@ def record_manifest_sequence(source: Path, manifest: SignedManifest) -> None:
     path.write_text(f"{manifest.sequence}|{manifest.commit}", encoding="ascii")
 
 
+def _release_file(url: str) -> bytes:
+    response = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "uniover-agent"},
+        timeout=_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.content
+
+
 def fetch_manifest() -> bytes:
     """Baixa o manifesto publicado; a assinatura é conferida antes de qualquer preparo."""
     try:
-        response = httpx.get(
-            manifest_url(),
-            headers={"Accept": "application/json", "User-Agent": "uniover-agent"},
-            timeout=_TIMEOUT,
-        )
-        response.raise_for_status()
+        return _release_file(manifest_url())
     except httpx.HTTPError as exc:
         raise SelfUpdateError(
             f"não consegui obter o manifesto assinado ({type(exc).__name__})"
         ) from None
-    return response.content
+
+
+def fetch_manifest_signature_pq() -> bytes:
+    """Downloads the ML-DSA-65 signature; only called with a key embedded."""
+    try:
+        return _release_file(manifest_signature_pq_url())
+    except httpx.HTTPError as exc:
+        raise SelfUpdateError(
+            f"não consegui obter a assinatura pós-quântica do manifesto ({type(exc).__name__})"
+        ) from None
 
 
 def latest_commit(channel: str = DEFAULT_CHANNEL) -> str:
@@ -1252,6 +1304,7 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
     run_sync: Callable[[Path], None] = run_uv_sync,
     run_check: Callable[[Path], None] = run_uv_check,
     fetch_signed_manifest: Callable[[], bytes] = fetch_manifest,
+    fetch_signature_pq: Callable[[], bytes] = fetch_manifest_signature_pq,
     parse_manifest: Callable[..., SignedManifest] = read_manifest,
     verify: Callable[[Path, str], None] = verify_archive,
     verify_files: Callable[[Path, str], bool] = verify_tree,
@@ -1342,7 +1395,10 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
             )
         if signature_required():
             # Com chave embutida o manifesto é obrigatório: sem ele, ou inválido, nada é baixado.
-            manifest = parse_manifest(fetch_signed_manifest(), None)
+            # Same rule for the second signature, once an ML-DSA-65 key is embedded.
+            document = fetch_signed_manifest()
+            second = (fetch_signature_pq(),) if MANIFEST_PUBLIC_KEYS_PQ else ()
+            manifest = parse_manifest(document, None, *second)
             check_manifest_sequence(source, manifest)
             sha = manifest.commit
             if wall() > manifest.expires:
