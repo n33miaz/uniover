@@ -26,6 +26,29 @@ $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('Progra
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Assert-ScriptsProtected([string]$Folder, [string[]]$Trusted) {
+    # O mesmo que Test-OpenToOthers, sem usar nada dos vizinhos: eles so sao carregados depois disto. Passam a copia que o
+    # pedido de elevacao faz (BOOTSTRAP em elevated_inputs.py) e a que a instalacao deixa em ...\app\tools.
+    $names = @('install-prelogon.ps1', 'install-desktop.ps1', 'install-presence.ps1')
+    foreach ($path in (@($Folder) + @($names | ForEach-Object { Join-Path $Folder $_ }))) {
+        $item = Get-Item -LiteralPath $path -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "'$path' e um link" }
+        $acl = $item.GetAccessControl('Access, Owner')
+        $open = $Trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+        foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
+            # Os direitos de $WriteRights.
+            if ($Trusted -notcontains $rule.IdentityReference.Value -and ([int]$rule.FileSystemRights -band 0x500D0056)) { $open = $true }
+        }
+        if ($open) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
+    }
+}
+
+# Administradores, SYSTEM e TrustedInstaller. Carregado com `.` (os testes), quem carrega ja escolheu a pasta.
+if ($MyInvocation.InvocationName -ne '.') {
+    Assert-ScriptsProtected $PSScriptRoot @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+}
+
 # Os scripts carregados tem parametros com estes nomes e os trocariam pelos padroes deles.
 $PrelogonAction = $Action
 $PrelogonGiven = @{ Handoff = $Handoff; ApiUrl = $ApiUrl; AgentId = $AgentId }
@@ -74,15 +97,43 @@ function Assert-PrelogonPaths {
     Assert-ProgramPaths
 }
 
+function Assert-TreeProtected([string]$Root) {
+    # Tudo o que o Python pode carregar dali. Um descritor igual a outro ja conferido nao e conferido de novo.
+    $seen = @{}
+    $folders = New-Object System.Collections.Generic.Stack[System.IO.DirectoryInfo]
+    $folders.Push($Root)
+    while ($folders.Count) {
+        foreach ($entry in $folders.Pop().EnumerateFileSystemInfos()) {
+            $path = $entry.FullName
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "'$path' e um link" }
+            if ($entry -is [System.IO.DirectoryInfo]) { $folders.Push($entry) }
+            $descriptor = $entry.GetAccessControl('Access, Owner').GetSecurityDescriptorSddlForm('Access, Owner')
+            if ($seen.ContainsKey($descriptor)) { continue }
+            if (Test-OpenToOthers $path $WriteRights $TrustedOwners -Capabilities) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
+            $seen[$descriptor] = $true
+        }
+    }
+}
+
 function Get-SharedPython {
     # O Python do UniOverDesktop, so se nenhuma outra conta puder mudar o que o servico vai rodar.
     $ServiceName = $DesktopService
     $python = Get-ServicePython
+    $folder = Split-Path -Parent $python
+    if (Test-ReparsePoint $folder) {
+        # O uv registra a versao curta, um link para a pasta da versao completa ao lado. O Firewall so reconhece o caminho final.
+        $target = [string]@((Get-Item -LiteralPath $folder -Force).Target)[0]
+        if ((Split-Path -Parent $target) -ne (Split-Path -Parent $folder)) { throw "'$folder' e um link" }
+        $python = Join-Path $target (Split-Path -Leaf $python)
+    }
+    $app = Join-Path $ProgramRoot 'app'
     $folders = @(Get-InputAncestors $python | Where-Object { ($_ + '\').StartsWith($ProgramParent + '\', [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($path in (@($python, (Join-Path $ProgramRoot 'app')) + $folders)) {
+    foreach ($path in (@($python, $app) + $folders)) {
         if (Test-ReparsePoint $path) { throw "'$path' e um link" }
         if (Test-OpenToOthers $path $WriteRights $TrustedOwners -Capabilities) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
     }
+    Assert-TreeProtected $app
+    Assert-TreeProtected (Split-Path -Parent $python)
     return $python
 }
 
