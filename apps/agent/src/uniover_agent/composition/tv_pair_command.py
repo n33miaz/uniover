@@ -9,6 +9,7 @@ from uniover_agent.adapters.tv_pairing import TvPairingError, is_paired, pair_tv
 from uniover_agent.adapters.tv_roku import ROKU_BLOCKED_MESSAGE, fetch_roku_info, roku_blocked
 from uniover_agent.composition.samsung_access import (
     resolve_samsung_client_name,
+    reuse_samsung_permission,
     samsung_permission_key,
     samsung_token_usable,
 )
@@ -70,6 +71,7 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
         resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
         identity = samsung_identity(settings) if configured else ()
         if configured:
+            reuse_samsung_permission(settings, secrets)
             _, mine = select_samsung_token(secrets, tv_name, identity)
             # Without the record the first start is still to come, and it names this very TV.
             starting = secrets.get(SAMSUNG_FIRST_START_KEY) is None

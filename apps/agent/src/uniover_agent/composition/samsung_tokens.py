@@ -11,6 +11,7 @@ the token is sent only to a TV that shows that one. Both are always written toge
 """
 
 import json
+from collections.abc import Iterable
 from typing import NamedTuple
 
 from uniover_agent.config import Settings
@@ -119,6 +120,35 @@ def _kept_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -
     for name in (*identity, *older):
         if saved := _read(secrets, samsung_kept_key(tv_name, name)):
             return saved
+    return None
+
+
+def adopt_samsung_token(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], others: Iterable[str]
+) -> str | None:
+    """The token of this very TV, kept under another name of this PC, is kept under `tv_name` too.
+
+    Earlier versions drove every TV under one name, so a TV that got its own later would ask for an
+    accept it already gave. Returns the name it was under; `None` when `tv_name` has a token of
+    this TV (or one whose TV is unknown) or no other name does. The other name loses nothing.
+    """
+    owner = next(iter(samsung_identity_of(secrets.get(samsung_owner_key(tv_name)))), None)
+    active = secrets.get(samsung_token_name(tv_name)) is not None
+    if not identity or (active and (owner is None or owner in identity)):
+        return None
+    if _kept_token(secrets, tv_name, identity) is not None:
+        return None
+    for other in dict.fromkeys(others):
+        saved = _kept_token(secrets, other, identity) if other != tv_name else None
+        if saved is None:
+            continue
+        for key in identity:
+            _write(secrets, samsung_kept_key(tv_name, key), saved)
+        for mark, theirs in zip(_mark_slots(tv_name), _mark_slots(other), strict=True):
+            marked = any(secrets.get(_kept_mark_key(theirs, key)) is not None for key in identity)
+            for key in identity:
+                _set_mark(secrets, _kept_mark_key(mark, key), marked)
+        return other
     return None
 
 

@@ -51,6 +51,7 @@ from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.composition import tv_pair_command
 from uniover_agent.composition.samsung_access import (
     resolve_samsung_client_name,
+    reuse_samsung_permission,
     samsung_cert_check,
     samsung_client_name_key,
     samsung_permission_key,
@@ -405,6 +406,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     if secrets is None:
         _log.warning("TV Samsung configurada, mas o cofre não foi aberto para ler o pareamento.")
         return None
+    reuse_samsung_permission(settings, secrets)
     # The client name first: it still reads a token saved before names were recorded.
     client_name = resolve_samsung_client_name(secrets, settings.tv_name, settings.tv_client_name)
     identity = samsung_identity(settings)
