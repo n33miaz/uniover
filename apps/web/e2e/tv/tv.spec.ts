@@ -1858,8 +1858,8 @@ test.describe('barra do Teclado', () => {
     await page.keyboard.press('Enter');
     await page.clock.runFor(2_000);
     expect(tv.keysSent()).toEqual([]);
-    // Fechar devolve o foco ao botão do Teclado: Enter e setas ali não chegam ao direcional nem aos atalhos.
-    await button(keyboardDialog(page), 'Fechar').click();
+    // Pronto devolve o foco ao botão do Teclado: Enter e setas ali não chegam ao direcional nem aos atalhos.
+    await button(keyboardDialog(page), 'Pronto, fechar').click();
     await expect(keyboardDialog(page)).toHaveCount(0);
     for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown']) {
       await page.keyboard.press(key);
@@ -1993,7 +1993,7 @@ test.describe('barra do Teclado', () => {
     expect(texts()).toEqual(['a', 'abcdef']);
   });
 
-  test('Limpar esvazia o campo do celular e o da TV, e Fechar fecha o painel, enviando o que faltava', async ({
+  test('Limpar esvazia o campo do celular e o da TV, e Pronto fecha o painel, enviando o que faltava', async ({
     page,
   }) => {
     await openTv(page);
@@ -2015,7 +2015,7 @@ test.describe('barra do Teclado', () => {
         element.dispatchEvent(new Event('input', { bubbles: true }));
       }
     });
-    await button(keyboardDialog(page), 'Fechar').click();
+    await button(keyboardDialog(page), 'Pronto, fechar').click();
     await expect(keyboardDialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(button(page, 'Teclado')).toBeFocused();
