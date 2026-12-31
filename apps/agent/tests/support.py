@@ -186,6 +186,17 @@ class FakeApi:
         return f"http://127.0.0.1:{self.port}"
 
 
+async def read_until(
+    connection: ServerConnection,
+    api: FakeApi,
+    arrived: Callable[[list[dict[str, Any]]], bool],
+) -> None:
+    """Read into `api.received` until `arrived` holds; the deadline only stops a hang."""
+    async with asyncio.timeout(20):
+        while not arrived(api.received):
+            api.received.append(json.loads(await connection.recv()))
+
+
 def powershell_write_atomic(path_expr: str, value_expr: str) -> str:
     """Trecho de PowerShell que grava `value_expr` em `path_expr` de uma vez só.
 
