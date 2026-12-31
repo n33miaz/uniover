@@ -127,6 +127,7 @@ button:is(:disabled, .off) {
   grid-template-columns: var(--tv-pill) minmax(0, 1fr) var(--tv-pill);
   gap: 6px;
   align-items: stretch;
+  margin-inline: var(--tv-edge, 0px);
 }
 /* A fileira do mudo, das Entradas e do Teclado: as mesmas colunas de baixo, cada botão centrado sobre a sua peça. */
 .aux-row {

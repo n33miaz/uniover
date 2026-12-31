@@ -11,9 +11,11 @@
   height: clamp(190px, 36dvh, 330px);
   border: 2px solid transparent;
   border-radius: 24px;
-  background:
-    linear-gradient(var(--a-surface) 0 0) padding-box,
-    var(--a-rim) border-box;
+  /* The frame may start before the touch surface; the hint stays centred in the frame. */
+  box-sizing: border-box;
+  padding-left: 0;
+  padding-right: var(--pad-lead, 0px);
+  isolation: isolate;
   color: var(--a-ink2);
   /* Sem isto o navegador rola ou dá zoom em vez de entregar o deslize. */
   touch-action: none;
@@ -30,7 +32,29 @@
   }
 }
 
-.pad.active {
+/* The drawn frame: it takes no touches, so those outside the surface reach the pager. */
+.pad::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -2px -2px -2px calc(-2px - var(--pad-lead, 0px));
+  border: 2px solid transparent;
+  border-radius: 24px;
+  background:
+    linear-gradient(var(--a-surface) 0 0) padding-box,
+    var(--a-rim) border-box;
+  pointer-events: none;
+}
+
+.pad:focus-visible {
+  outline: none;
+}
+.pad:focus-visible::before {
+  outline: 3px solid var(--a-accent);
+  outline-offset: -3px;
+}
+
+.pad.active::before {
   background:
     linear-gradient(var(--a-accent-soft) 0 0) padding-box,
     var(--a-rim) border-box;

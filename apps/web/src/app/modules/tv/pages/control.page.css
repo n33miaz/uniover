@@ -18,6 +18,8 @@
    * 74 px por coluna; o círculo fica com o menor entre a coluna e `--tv-round` (72 px no 390x844).
    */
   --key-scale: 1;
+  /* One side distance for the shortcut row, the stage pages and the bottom keys, inside the page gutter. */
+  --tv-edge: 2px;
   --tv-round: calc(var(--key-scale) * clamp(64px, 8.6dvh, 84px));
   --tv-pill: calc(var(--key-scale) * 60px);
   /* Lado do azulejo dos atalhos (a fileira de cima): 60 px, o mesmo do ícone grande do painel Apps. */
@@ -76,19 +78,23 @@
    * Folga de 2 px nas bordas: com a largura da janela fracionária (celular deitado), o navegador desenha até 1 px da
    * página vizinha no canto da janela; sem a folga, a borda de um botão encostado na margem aparecia como um fio.
    */
-  padding-inline: 2px;
+  padding-inline: var(--tv-edge);
   /* Anel: o maior quadrado que cabe na janela (sem esticar em telas largas). */
   --tv-ring: clamp(150px, 38dvh, 300px);
 }
-/* O touchpad (última página) deixa uma margem nas laterais: o deslize dentro dele manda setas, então para voltar por
-   gesto o dedo começa na margem esquerda; pelo teclado a volta é sempre possível. */
+/*
+ * The last page. The swipe inside the touch surface sends arrows, so the surface keeps a left margin where a swipe
+ * goes back a page. The frame still reaches the shared edge: it is drawn over that margin and lets touches through.
+ */
 .panel.touch {
+  --pad-lead: 26px;
   position: relative;
-  padding-inline: 28px;
+  padding-left: calc(var(--tv-edge) + var(--pad-lead));
 }
-/* Marca na margem esquerda do touchpad: ali o deslize volta à página anterior (o resto da superfície manda setas). */
+/* Mark in that left margin. */
 .edge {
   position: absolute;
+  z-index: 1;
   top: 50%;
   left: 12px;
   width: 4px;
