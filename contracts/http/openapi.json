@@ -9120,6 +9120,13 @@
               "null",
               "string"
             ]
+          },
+          "target": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
