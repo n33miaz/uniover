@@ -180,6 +180,16 @@ def test_unsafe_member_names_are_refused(tmp_path: Path, name: str) -> None:
     assert list(target.iterdir()) == []
 
 
+def test_an_unsafe_member_outside_the_filter_rejects_the_package(tmp_path: Path) -> None:
+    archive = tmp_path / "pacote.zip"
+    archive.write_bytes(zip_bytes({"aapt2.exe": b"x", "../fora.exe": b"x"}))
+    target = tmp_path / "destino"
+    target.mkdir()
+    with pytest.raises(ProvisionError, match="nome de arquivo inválido"):
+        extract_zip(archive, target, keep=lambda member: member.name == "aapt2.exe")
+    assert list(target.iterdir()) == []
+
+
 def test_symlinks_and_oversized_packages_are_refused(tmp_path: Path) -> None:
     target = tmp_path / "destino"
     target.mkdir()
