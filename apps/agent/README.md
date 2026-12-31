@@ -1012,7 +1012,8 @@ elevado. Parâmetros: `-Action` (`install` ou `uninstall`, obrigatório), `-Sour
 `-Uv`, `-PythonVersion` (`3.14`), `-ServiceWaitSeconds` (`30`) e `-AllowInsecure` (só para API local de desenvolvimento).
 
 Os demais arquivos de `tools/`: `launcher.ps1` e `launcher.vbs` (lançador estável da tarefa), `run-agent.ps1`
-(supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `conectar-uniover.cmd` (instalação em um clique),
+(supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `uniover.exe` (o que os atalhos abrem, para o
+Windows mostrar o nome `uniover`; refeito por `apps/windows-installer/build-tray.ps1`), `conectar-uniover.cmd` (instalação em um clique),
 `windows-startup.json` (nomes da tarefa e da entrada de inicialização), `windows-permissions.json` (permissões que o
 instalador pede ao Windows), `update-channel.json` (`production_ref`),
 `build_tray_icons.mjs`, `check_memory_protection.py`, `measure_tv_session.py`, `sign_agent_manifest.py` e os do ensaio

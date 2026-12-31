@@ -47,11 +47,14 @@ function Move-StartupApproval { param([string]$OldFile, [string]$NewFile)
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
     $env:UNIOVER_TEST_RUNNER, [ref]$tokens, [ref]$errors)
-$found = $ast.Find({ param($node)
-    ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
-    ($node.Name -eq 'Ensure-TrayShortcut') }, $true)
-if ($null -eq $found) { throw 'Ensure-TrayShortcut ausente' }
-Invoke-Expression $found.Extent.Text
+foreach ($wanted in 'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Start-Hidden',
+    'Test-TrayProgram', 'Ensure-TrayShortcut') {
+    $found = $ast.Find({ param($node)
+        ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and
+        ($node.Name -eq $wanted) }, $true)
+    if ($null -eq $found) { throw "$wanted ausente" }
+    Invoke-Expression $found.Extent.Text
+}
 
 $shell = New-Object -ComObject WScript.Shell
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'

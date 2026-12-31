@@ -111,6 +111,9 @@ foreach ($pc in $pcs.Keys) {
     $seen = Get-ShownNames (Join-Path $person ('AppData\' + $pc)) $pcs[$pc]
     $shortcuts = (@($seen.Programs) + @($seen.Startup) | Select-Object -Unique) -join ', '
     $entries = @($seen.entries) -join ', '
+    foreach ($folder in 'Programs', 'Startup') {
+        if (($seen.($folder + 'Identity') -join '/') -cne 'uniover/uniover') { throw "wrong target identity in $folder on the $pc" }
+    }
     if ($shortcuts -cne 'uniover.lnk' -or $entries -cne 'UniOver=uniover') { throw "names on the ${pc}: shortcuts $shortcuts; installed programs $entries" }
     Write-Host "One name on the ${pc}: uniover."
 }

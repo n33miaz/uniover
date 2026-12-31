@@ -41,6 +41,7 @@ FUNCTIONS = (
     "Test-FolderLink",
     "Get-FullPath",
     "Test-InsideRoot",
+    "Get-TrayShortcutFile",
     "Test-SyncedFolder",
     "Remove-FolderShortcuts",
     "Write-SyncedFolder",

@@ -42,6 +42,10 @@ foreach ($folder in $programs, "$programs\Startup") {
         $link = $shell.CreateShortcut("$folder\$($item[0]).lnk")
         $link.TargetPath = "$env:SystemRoot\System32\wscript.exe"
         $link.Arguments = '"' + $item[1] + '"'
+        if ($folder -like '*\Startup') {
+            $link.TargetPath = $item[1].Replace('tray-open.vbs', 'uniover.exe')
+            $link.Arguments = '--tray'
+        }
         $link.Save()
     }
 }

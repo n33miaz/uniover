@@ -73,6 +73,15 @@ function Test-InsideRoot([string]$Path, [string]$Root) {
     } catch { return $false }
 }
 
+function Get-TrayShortcutFile($Link) {
+    # The file of ours that a tray shortcut opens: tools\uniover.exe --tray, or tray-open.vbs through wscript.exe. Else, empty.
+    $target = [string]$Link.TargetPath
+    $arguments = ([string]$Link.Arguments).Trim()
+    if ($target -like '*\tools\uniover.exe' -and $arguments -ceq '--tray') { return $target }
+    if ([System.IO.Path]::GetFileName($target) -ieq 'wscript.exe' -and $arguments -match '^"([^"]+\\tray-open\.vbs)"$') { return $Matches[1] }
+    return ''
+}
+
 function Resolve-InsideRoot([string]$Relative, [string]$Root) {
     # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
     try {
@@ -618,7 +627,7 @@ function Remove-UninstallEntry([string]$KeyName) {
 }
 
 function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
-    # So um atalho para wscript.exe com o argumento "<pasta>\...\tray-open.vbs" de uma pasta nossa e removido.
+    # So um atalho que abre a bandeja (Get-TrayShortcutFile) de uma pasta nossa e removido.
     $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     $startup = Join-Path $programs 'Startup'
     $shell = New-Object -ComObject WScript.Shell
@@ -628,15 +637,9 @@ function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
             $path = Join-Path $folder ($label + '.lnk')
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
             $link = $shell.CreateShortcut($path)
-            $argument = ([string]$link.Arguments).Trim()
+            $opens = Get-TrayShortcutFile $link
             $ours = $false
-            if ((Split-Path -Leaf ([string]$link.TargetPath)) -ieq 'wscript.exe' -and $argument.Length -gt 2 -and
-                $argument.StartsWith('"') -and $argument.EndsWith('"')) {
-                $script = $argument.Substring(1, $argument.Length - 2)
-                if ((Split-Path -Leaf $script) -ieq 'tray-open.vbs') {
-                    foreach ($b in $Bases) { if ($b -and (Test-InsideRoot $script $b)) { $ours = $true } }
-                }
-            }
+            foreach ($b in $Bases) { if ($opens -and $b -and (Test-InsideRoot $opens $b)) { $ours = $true } }
             if ($ours) {
                 Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
                 if ($folder -eq $startup) { Remove-StartupApproval ($label + '.lnk') }
