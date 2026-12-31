@@ -249,3 +249,80 @@ async def test_power_ids_do_not_push_the_other_ids_out() -> None:
     await feed(process, dump(home))
 
     assert handler.calls.count(home["id"]) == 1
+
+
+# --- ids distintos intercalados -----------------------------------------------------------------
+
+
+async def test_interleaved_ids_run_once_each_and_keep_their_own_answer() -> None:
+    handler = Counting()
+    process, transport, _ = build({"tv.key.v1": handler})
+    first, second = tv_key("HOME"), tv_key("BACK")
+
+    for command in (first, second, first, second):
+        await feed(process, dump(command))
+
+    assert handler.calls == [first["id"], second["id"]]
+    assert [m["correlationId"] for m in transport.sent] == [first["id"], second["id"]] * 2
+    answers = bodies(transport)
+    assert answers[0] == {"ok": True}
+    assert answers[1]["error"]["code"] == "second_run"
+    assert answers[2:] == answers[:2]
+
+
+async def test_repeats_are_answered_in_the_order_they_are_delivered_again() -> None:
+    handler = Counting()
+    process, transport, _ = build({"tv.key.v1": handler})
+    first, second, third = tv_key("HOME"), tv_key("BACK"), tv_key("VOLUME_UP")
+    for command in (first, second, third):
+        await feed(process, dump(command))
+    transport.sent.clear()
+
+    # Sem esperar entre uma entrega e outra: a ordem das respostas é a das reentregas.
+    redelivered = (third, first, second, first)
+    for command in redelivered:
+        await process(dump(command))
+    await drain_all(process)
+
+    assert [m["correlationId"] for m in transport.sent] == [c["id"] for c in redelivered]
+    assert handler.calls == [first["id"], second["id"], third["id"]]
+
+
+async def test_a_finished_id_is_answered_again_while_another_id_still_runs() -> None:
+    keys = Counting()
+    wake = Gated()
+    process, transport, _ = build({"tv.key.v1": keys, "tv.wake.v1": wake})
+    done = tv_key("HOME")
+    running = envelope("tv.wake.v1", {})
+    await feed(process, dump(done))
+
+    await process(dump(running))
+    await asyncio.wait_for(wake.started.wait(), timeout=1)
+    await process(dump(running))
+    await process(dump(done))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert [m["correlationId"] for m in transport.sent] == [done["id"], done["id"]]
+
+    wake.release.set()
+    await drain_all(process)
+
+    assert [m["correlationId"] for m in transport.sent] == [done["id"], done["id"], running["id"]]
+    assert keys.calls == [done["id"]]
+    assert wake.calls == 1
+
+
+async def test_interleaved_ids_expire_each_from_its_own_first_delivery() -> None:
+    handler = Counting()
+    process, _, clock = build({"tv.key.v1": handler})
+    older, newer = tv_key("HOME"), tv_key("BACK")
+    await feed(process, dump(older))
+    clock.advance(RECENT_COMMAND_SECONDS / 2)
+    await feed(process, dump(newer))
+    await feed(process, dump(older))  # a reentrega não renova o prazo
+
+    clock.advance(RECENT_COMMAND_SECONDS / 2 + 1)
+    await feed(process, dump(newer))
+    await feed(process, dump(older))
+
+    assert handler.calls == [older["id"], newer["id"], older["id"]]
