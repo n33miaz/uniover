@@ -39,6 +39,10 @@ DEFAULT_POWER_OFF_READ_TIMEOUT_SECONDS: Final = 2.0
 DEFAULT_POWER_OFF_CONFIRMATION_TIMEOUT_SECONDS: Final = 5.0
 # De quanto em quanto tempo se olha o estado enquanto se espera (relógio injetado, então testável).
 POWER_OFF_POLL_SECONDS: Final = 0.25
+# A TV que volta à rede pelo Wake-on-LAN pode se dizer desligada enquanto sobe: a tecla só sai se
+# ela seguir desligada por este tempo, com uma leitura nova a cada intervalo.
+DEFAULT_POWER_ON_SETTLE_SECONDS: Final = 5.0
+POWER_ON_SETTLE_POLL_SECONDS: Final = 1.0
 # Quando a leitura é uma consulta de rede (Samsung), olha mais devagar para não martelar a TV.
 POWER_OFF_READER_POLL_SECONDS: Final = 1.0
 # A sessão caiu logo depois da tecla: a TV só conta como desligada se a rede também não a atende.

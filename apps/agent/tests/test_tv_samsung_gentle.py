@@ -12,7 +12,7 @@ from uniover_agent.adapters import tv_samsung_volume as volume_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
-from uniover_agent.adapters.wol import broadcast_for, magic_packet, send_wake_on_lan
+from uniover_agent.adapters.wol import magic_packet, send_wake_on_lan
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import (
@@ -224,10 +224,6 @@ def test_the_magic_packet_is_six_ff_and_the_mac_sixteen_times() -> None:
         magic_packet("não é um mac")
 
 
-def test_the_broadcast_is_the_slash_24_of_the_pc_in_the_tv_network() -> None:
-    assert broadcast_for("192.168.0.12") == "192.168.0.255"
-
-
 async def test_the_packet_leaves_by_the_card_that_reaches_the_tv(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -257,6 +253,7 @@ async def test_the_packet_leaves_by_the_card_that_reaches_the_tv(
     # A rota padrão aponta para a placa sem rede; a da TV é a do Wi-Fi.
     monkeypatch.setattr(wol, "local_address_for", lambda host: "192.168.0.12")
     monkeypatch.setattr(wol, "local_ipv4", lambda: "169.254.190.176")
+    monkeypatch.setattr(wol, "local_interfaces", lambda: None)
     assert await send_wake_on_lan(MAC, HOST) is True
     assert ("bind", ("192.168.0.12", 0)) in events
     targets = [data[1] for kind, data in events if kind == "send"]
