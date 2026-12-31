@@ -1,8 +1,9 @@
 """As threads do desktop de entrada no ajudante (ADR 0036): a entrada e a captura."""
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
+from contextlib import contextmanager, nullcontext
 from functools import partial
 from queue import Queue
 from typing import Any
@@ -11,6 +12,7 @@ from uniover_agent.core.pc.secure_desktop import (
     SECURE_DESKTOPS,
     CaptureRequest,
     DesktopTracker,
+    Hold,
     InputEvent,
     Ready,
     UnlockRequiredError,
@@ -60,12 +62,13 @@ class DesktopWorker:
     `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera a cópia da
     tela (dezenas de ms numa tela cheia), que roda sem o GIL. A conversão para RGB ainda o segura
     por alguns ms. `secure_desktops` é a mesma lista que o `BrokerSession` confere.
-    `recheck` (tela de entrada): tudo é conferido de novo com o lote pronto, antes do envio."""
+    `recheck` (tela de entrada): tudo é conferido de novo com o lote pronto, e o envio corre dentro
+    de `hold`."""
 
     def __init__(  # noqa: PLR0913 - as threads, o que cada uma faz e onde
         self,
         tracker: DesktopTracker,
-        send: Callable[..., int],  # os eventos e, com `recheck`, o que conferir antes de sair
+        send: Callable[..., int],  # os eventos e, com `recheck`, o que vai em volta do envio
         grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
         capture_tracker: DesktopTracker | None = None,
         secure_desktops: frozenset[str] = SECURE_DESKTOPS,
@@ -86,14 +89,20 @@ class DesktopWorker:
     def current(self) -> str | None:
         return self._input.call(self._input.tracker.follow)  # type: ignore[no-any-return]
 
-    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None, hold: Hold = None) -> int:
         def work() -> int:
             self._input.follow_secure(ready)
             if self._recheck:
-                return self._send(events, partial(self._input.follow_secure, ready))
+                return self._send(events, partial(self._last_look, ready, hold))
             return self._send(events)
 
         return self._input.call(work)  # type: ignore[no-any-return]
+
+    @contextmanager
+    def _last_look(self, ready: Ready, hold: Hold) -> Iterator[None]:
+        self._input.follow_secure(ready)
+        with hold() if hold is not None else nullcontext():
+            yield
 
     def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         def work() -> tuple[int, int, bytes]:

@@ -21,9 +21,10 @@ import math
 import re
 import struct
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal, Protocol, get_args
+from typing import Any, Final, Literal, Protocol, cast, get_args
 
 from uniover_agent.core.pc.prelogon import SignInScreen
 from uniover_agent.core.pc.unlock_gate import PROOF, UnlockGate
@@ -80,6 +81,8 @@ class UnlockRequiredError(Exception):
 
 # Conferida na thread do desktop logo antes de agir; `None` (sem trava) não confere.
 Ready = Callable[[], bool] | None
+# A autorização presa durante o envio: levanta `UnlockRequiredError` se ela já não vale.
+Hold = Callable[[], AbstractContextManager[None]] | None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -420,6 +423,14 @@ class DesktopPort(Protocol):
         ...
 
 
+class SignInDesktopPort(DesktopPort, Protocol):
+    """O da tela de entrada: `hold` fica em volta só da chamada que envia."""
+
+    def send(
+        self, events: Sequence[InputEvent], *, ready: Ready = None, hold: Hold = None
+    ) -> int: ...
+
+
 @dataclass
 class BrokerSession:
     """Uma conexão já aceita pelo ajudante (ACL do pipe e dono do processo conferidos antes).
@@ -534,6 +545,18 @@ class BrokerSession:
         with self.lock:
             return self.gate is not None and self.gate.open(self.connection)
 
+    @contextmanager
+    def _acting(self) -> Iterator[None]:
+        """Na tela de entrada, em volta do envio: uma revogação que terminou nunca é seguida de um
+        lote, e uma que chega durante o envio espera por ele. Só a trava é consultada aqui: ler as
+        sessões do Windows pode demorar, e já foi feito logo antes."""
+        if self.gate is None:
+            raise UnlockRequiredError
+        with self.gate.held(self.connection) as allowed:
+            if not allowed:
+                raise UnlockRequiredError
+            yield
+
     def _signed_in(self) -> tuple[dict[str, Any], bytes, bool]:
         if self.gate is not None:
             self.gate.revoke()
@@ -591,11 +614,13 @@ class BrokerSession:
         if not self._take(self.events, len(request.events)):
             return self._refuse(ERROR_RATE)
         try:
-            sent = (
-                self.desktop.send(request.events)
-                if not self._gated()
-                else self.desktop.send(request.events, ready=self._gate_open)
-            )
+            if self.sign_in is not None:
+                desktop = cast(SignInDesktopPort, self.desktop)
+                sent = desktop.send(request.events, ready=self._gate_open, hold=self._acting)
+            elif self.gate is not None:
+                sent = self.desktop.send(request.events, ready=self._gate_open)
+            else:
+                sent = self.desktop.send(request.events)
         except UserDesktopError, OtherDesktopError, UnlockRequiredError:
             raise
         except Exception:

@@ -115,9 +115,10 @@ class Windows:
     def current(self) -> str:
         return "Winlogon"
 
-    def send(self, events: Sequence[InputEvent], *, ready: Any = None) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Any = None, hold: Any = None) -> int:
         assert ready is not None and ready()
-        self.typed += events
+        with hold():
+            self.typed += events
         return len(events)
 
     def grab(self, _request: CaptureRequest, *, ready: Any = None) -> tuple[int, int, bytes]:
@@ -626,7 +627,7 @@ async def test_typed_text_is_in_no_log_error_or_api_message(
     assert await phone.session.send(typed(MARKED)) == "ok"
     assert lab.windows.typed == typed(MARKED)
 
-    def broken(events: Sequence[InputEvent], *, ready: Any = None) -> int:
+    def broken(events: Sequence[InputEvent], **_: Any) -> int:
         raise OSError(5, f"could not type {events}")
 
     lab.windows.send = broken  # type: ignore[method-assign]

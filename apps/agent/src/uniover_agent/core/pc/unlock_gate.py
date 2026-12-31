@@ -43,7 +43,8 @@ import math
 import secrets
 import struct
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
@@ -254,14 +255,26 @@ class UnlockGate:
     def open(self, holder: object) -> bool:
         """`holder` tem autorização válida neste instante? Erro ao consultar: fechada."""
         with self._lock:
-            held = self._holders.get(id(holder))
-            if held is None:
-                return False
-            try:
-                now = self.monotonic()
-            except Exception:  # falha fecha a trava
-                return False
-            return math.isfinite(now) and now < held[1]
+            return self._open(holder)
+
+    @contextmanager
+    def held(self, holder: object) -> Iterator[bool]:
+        """Como `open`, com a tranca presa até o fim do bloco: `revoke()` e `release()` esperam o
+        que ele faz, e nada começa depois deles. O bloco é curto e não toca a trava nem a tranca de
+        fora."""
+        with self._lock:
+            yield self._open(holder)
+
+    def _open(self, holder: object) -> bool:
+        """Sob a tranca."""
+        held = self._holders.get(id(holder))
+        if held is None:
+            return False
+        try:
+            now = self.monotonic()
+        except Exception:  # falha fecha a trava
+            return False
+        return math.isfinite(now) and now < held[1]
 
     def release(self, holder: object) -> None:
         """A conexão fechou: só a autorização dela deixa de valer."""

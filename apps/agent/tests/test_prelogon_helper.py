@@ -126,10 +126,14 @@ class Bench:
             sign_in=SignInScreen(lambda: self.alone, lambda: [(1, 0, 0, 2, 1, True)]),
         )
 
-    def _send(self, events: Sequence[InputEvent], before: Callable[[], None] = lambda: None) -> int:
+    def _send(
+        self,
+        events: Sequence[InputEvent],
+        hold: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext,
+    ) -> int:
         self.meanwhile()
-        before()
-        self.typed += events
+        with hold():
+            self.typed += events
         return len(events)
 
     def _grab(self, _request: CaptureRequest) -> tuple[int, int, bytes]:
@@ -319,6 +323,35 @@ def test_the_native_batch_is_dropped_when_someone_signs_in_while_it_is_built(
     bench.meanwhile = lambda: _sign_in(bench)
     assert bench.ask(TYPING)[0]["ok"] is False
     assert sent == [2]
+
+
+@windows_only
+@pytest.mark.parametrize("ending", ["revoke", "close"])
+def test_an_ending_waits_for_the_batch_that_is_leaving(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+
+    ended = threading.Event()
+    over_while_sending: list[bool] = []
+
+    def end() -> None:
+        bench.gate.revoke() if ending == "revoke" else bench.broker.close()
+        ended.set()
+
+    def send_input(count: int, *_: Any) -> int:
+        threading.Thread(target=end, daemon=True).start()
+        over_while_sending.append(ended.wait(0.2))
+        return count
+
+    monkeypatch.setattr(pc_windows, "_user32", SimpleNamespace(SendInput=send_input))
+    monkeypatch.setattr(bench.worker, "_send", win.send_events)
+    bench.greet()
+    bench.prove()
+    assert bench.ask(TYPING)[0]["ok"] is True
+    assert ended.wait(5)
+    assert bench.ask(TYPING)[0] == {"ok": False, "error": "unlock_required"}
+    assert over_while_sending == [False]
 
 
 @ENDINGS
@@ -539,7 +572,7 @@ class FakeWin:
     DesktopWorker = staticmethod(DesktopWorker)
 
     def send_events(
-        self, events: Sequence[InputEvent], _before: Callable[[], None] | None = None
+        self, events: Sequence[InputEvent], _hold: Callable[[], Any] | None = None
     ) -> int:
         self.calls.append("typed")
         return len(events)

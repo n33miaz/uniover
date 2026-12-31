@@ -1,5 +1,6 @@
 """Trava de confirmação do desktop seguro: as regras da trava e o broker que a consulta."""
 
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -132,6 +133,24 @@ def test_revoke_closes_early() -> None:
     gate.authorize(PROOF, HOLDER)
     gate.revoke()
     assert not gate.open(HOLDER)
+
+
+def test_a_revocation_waits_for_what_is_running_under_the_gate() -> None:
+    gate = _gate(Clock())
+    assert gate.authorize(PROOF, HOLDER)
+    revoked = threading.Event()
+
+    def revoke() -> None:
+        gate.revoke()
+        revoked.set()
+
+    with gate.held(HOLDER) as allowed:
+        assert allowed
+        threading.Thread(target=revoke, daemon=True).start()
+        assert not revoked.wait(0.1)
+    assert revoked.wait(5)
+    with gate.held(HOLDER) as allowed:
+        assert not allowed
 
 
 # --- o broker ------------------------------------------------------------------------------------
