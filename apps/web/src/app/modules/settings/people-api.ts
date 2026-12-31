@@ -4,8 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { IDEMPOTENCY_HEADER } from '../../core/api/idempotency';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
+import { FOLLOWS_JOINED } from '../../core/api/tv-join';
 import { APP_CONFIG } from '../../core/config/app-config';
-import { FOLLOWS_JOINED } from './system-tv';
 
 type Schemas = components['schemas'];
 

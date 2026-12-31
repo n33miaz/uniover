@@ -9,6 +9,7 @@ import { mockTrainingApi } from '../training/support/training-server';
 import { seedTraining } from '../training/support/training-seed';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { expectNoA11yViolations, settle } from './screen-helpers';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -28,7 +29,7 @@ test.beforeEach(async ({ context, page }) => {
  * Segura as respostas da fonte de dados até o teste soltar. A rota da página vence a do contexto (o simulador), e
  * `fallback` devolve o pedido a ele depois da espera: o dado que chega é o mesmo de sempre, só atrasado.
  */
-async function hold(page: Page, pattern: string) {
+async function hold(page: Page, pattern: string | RegExp) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   await page.route(pattern, async (route) => {
@@ -141,7 +142,7 @@ interface Screen {
   /** O endereço aberto. */
   readonly path: string;
   /** Só as respostas deste endereço são seguradas. */
-  readonly hold: string;
+  readonly hold: string | RegExp;
   /** O que a tela mostra quando o dado chega (sem o dado, é o estado vazio dela). */
   readonly done: (page: Page) => ReturnType<Page['locator']>;
   /** Prepara os simuladores que a tela usa além da identidade. */
@@ -327,7 +328,7 @@ test.describe('esqueleto de espera: Início', () => {
     await watchScreen(page);
     // O guarda de entrada espera a sessão: a abertura demora mais que o limite em que o esqueleto cobre a tela.
     const openSession = await hold(page, '**/api/v1/identity/auth/refresh');
-    const release = await hold(page, '**/api/v1/tv/tvs');
+    const release = await hold(page, TV_LIST_URL);
     try {
       await page.goto('/');
       // São dois desenhos iguais: o estático do `index.html` e o do Angular, que entra por cima e o esconde. Passado o

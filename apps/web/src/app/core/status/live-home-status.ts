@@ -13,6 +13,7 @@ import {
 import { Subscription, finalize } from 'rxjs';
 import type { TvWatchdogV1Body } from '../api/generated/agent';
 import type { components } from '../api/generated/schema';
+import { FOLLOWS_JOINED } from '../api/tv-join';
 import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
 import { ConnectivityService } from '../connectivity/connectivity.service';
@@ -303,7 +304,7 @@ export class LiveHomeStatus extends HomeStatusPort {
       work.add(request);
       request.add(
         this.http
-          .get<unknown>(TVS_PATH)
+          .get<unknown>(TVS_PATH, { params: FOLLOWS_JOINED })
           .pipe(
             finalize(() => {
               if (read === mine) read = null;

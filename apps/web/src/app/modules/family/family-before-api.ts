@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
+import { FOLLOWS_JOINED, joinedInto } from '../../core/api/tv-join';
 import { problemOf } from '../../core/auth/api-problem';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { PcHttp, pcUrl } from '../../core/direct/pc-http';
@@ -108,14 +109,18 @@ export class FamilyBeforeApi {
 
   /** Not being there any more is the same result. */
   async cancel({ id, links }: OldLink): Promise<void> {
-    await this.unlessGone(async () => {
-      const link = encodeURIComponent(id);
+    const link = encodeURIComponent(id);
+    const revoke = async (at: string | null) => {
       await firstValueFrom(
-        links
-          ? this.http.delete(`${links}/${link}`)
-          : this.http.post(`${INVITES}/${link}/revoke`, {}),
+        at ? this.http.delete(`${at}/${link}`) : this.http.post(`${INVITES}/${link}/revoke`, {}),
       );
-    });
+    };
+    await this.unlessGone(() =>
+      this.followingJoined(
+        () => revoke(links),
+        (into) => revoke(tvLinks(into)),
+      ),
+    );
   }
 
   /** Takes one option away from a PC share. What it allows is read again: sending an old one would give it back. */
@@ -132,7 +137,26 @@ export class FamilyBeforeApi {
 
   /** Not being there any more is the same result. */
   async remove(userId: string, use: OldUse): Promise<void> {
-    await this.unlessGone(() => this.take(userId, use));
+    await this.unlessGone(() =>
+      this.followingJoined(
+        () => this.take(userId, use),
+        (into) => this.take(userId, { ...use, id: into }),
+      ),
+    );
+  }
+
+  /** A TV joined to another one is a 404 that is not gone: the same is asked of the TV it became. */
+  private async followingJoined(
+    work: () => Promise<void>,
+    again: (into: string) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      const into = joinedInto(error);
+      if (into === null) throw error;
+      await again(into);
+    }
   }
 
   private async unlessGone(work: () => Promise<void>): Promise<void> {
@@ -176,7 +200,9 @@ export class FamilyBeforeApi {
   }
 
   private async ownTvs() {
-    const { items } = await this.get<Schemas['TvListResponse']>(`${API}/tv/tvs`);
+    const { items } = await firstValueFrom(
+      this.http.get<Schemas['TvListResponse']>(`${API}/tv/tvs`, { params: FOLLOWS_JOINED }),
+    );
     return items.filter(({ isOwner }) => isOwner);
   }
 

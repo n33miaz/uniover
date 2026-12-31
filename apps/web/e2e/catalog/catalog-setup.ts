@@ -132,7 +132,7 @@ export { HOT_STATE };
  * Segura as respostas de uma rota até `release()`: a tela fica na espera para o catálogo ver o esqueleto. A rota da página
  * vence a do contexto (o simulador); `fallback` devolve o pedido a ele depois, com o dado de sempre.
  */
-export async function hold(page: Page, pattern: string): Promise<() => void> {
+export async function hold(page: Page, pattern: string | RegExp): Promise<() => void> {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   await page.route(pattern, async (route) => {

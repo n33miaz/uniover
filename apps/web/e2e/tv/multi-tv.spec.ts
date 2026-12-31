@@ -17,6 +17,7 @@ import {
   openStreams,
   sseUrls,
 } from './tv-mock';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -353,7 +354,7 @@ test.describe('duas TVs', () => {
     async function holdRefresh(page: Page, after: readonly MockTv[]) {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
-      await page.route('**/api/v1/tv/tvs', async (route) => {
+      await page.route(TV_LIST_URL, async (route) => {
         await gate;
         serve(after);
         await route.fallback();
@@ -387,7 +388,7 @@ test.describe('duas TVs', () => {
       await dialog.getByRole('button', { name: /Casa/ }).focus();
       const close = dialog.locator('button.x');
       await close.focus();
-      const refreshed = page.waitForResponse('**/api/v1/tv/tvs');
+      const refreshed = page.waitForResponse(TV_LIST_URL);
       release();
       await refreshed;
       // Two frames: the response has been handled and the list re-rendered.

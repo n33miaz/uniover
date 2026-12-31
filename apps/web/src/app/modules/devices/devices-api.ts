@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
+import { FOLLOWS_JOINED } from '../../core/api/tv-join';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { PcHttp } from '../../core/direct/pc-http';
 import { AgentBeacon, readAgentBeacons } from './agent-beacon';
@@ -184,7 +185,9 @@ export class DevicesApi {
 
   /** As TVs com o computador de cada uma; leitura do módulo da TV, só o administrador. */
   async tvs(): Promise<readonly DeviceTv[]> {
-    const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${TV_BASE}/tvs`));
+    const dto = await firstValueFrom(
+      this.http.get<{ items?: unknown }>(`${TV_BASE}/tvs`, { params: FOLLOWS_JOINED }),
+    );
     if (!Array.isArray(dto?.items)) return [];
     return dto.items.flatMap((item: unknown): DeviceTv[] => {
       if (!item || typeof item !== 'object') return [];

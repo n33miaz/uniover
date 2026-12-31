@@ -1,10 +1,8 @@
 import type { HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { type Observable, firstValueFrom, tap } from 'rxjs';
+import { TV_JOINED_PROBLEM } from '../../../core/api/tv-join';
 import { problemOf } from '../../../core/auth/api-problem';
-
-/** `type` (suffix) of the 404 for a record that is now another TV, whose id comes in `tvId`. */
-export const TV_JOINED_PROBLEM = 'tv-joined';
 
 /**
  * A request for a record that was joined to another TV: the list says where everything of it goes, so it is read again, once for
