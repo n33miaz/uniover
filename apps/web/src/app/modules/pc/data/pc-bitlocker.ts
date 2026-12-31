@@ -7,7 +7,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { PcAvailability, type PcStartupProtector } from '../../../core/modules/pc-availability';
+import {
+  PcAvailability,
+  type PcStartupProtector,
+  type PcStatus,
+} from '../../../core/modules/pc-availability';
 import { AccountScope } from '../../../core/session/account-scope';
 
 /** How long a PC that was asked to start may stay away before the app says what it may be waiting for. */
@@ -55,13 +59,14 @@ export class PcStartupWait {
     });
     effect(() => {
       const status = this.availability.status();
-      const pc = this.availability.inUse();
-      if (!status || pc === null) return;
+      const selected = this.availability.inUse();
+      if (!status) return;
       untracked(() => {
-        const start = this.starts().get(pc);
-        if (start === undefined) return;
-        if (!status.online) this.away.add(pc);
-        else if (start.late || this.away.has(pc)) this.forget(pc);
+        for (const [pc, start] of this.starts()) {
+          const online = this.onlineNow(pc, status, selected);
+          if (online === false) this.away.add(pc);
+          else if (online && (start.late || this.away.has(pc))) this.forget(pc);
+        }
       });
     });
   }
@@ -97,9 +102,16 @@ export class PcStartupWait {
   private async expire(pc: string, start: Start): Promise<void> {
     const answered = await this.availability.refresh();
     if (this.starts().get(pc) !== start) return;
-    const online = this.availability.inUse() === pc && this.availability.status()?.online === true;
+    const status = this.availability.status();
+    const online =
+      status !== null && this.onlineNow(pc, status, this.availability.inUse()) === true;
     if (answered && online && !this.away.has(pc)) this.forget(pc);
     else this.put(pc, { ...start, late: true });
+  }
+
+  /** Whether that PC is connected, selected or not; `undefined` when this reading does not say. */
+  private onlineNow(pc: string, status: PcStatus, selected: string | null): boolean | undefined {
+    return pc === selected ? status.online : status.pcs?.find(({ id }) => id === pc)?.online;
   }
 
   private put(pc: string, start: Start): void {
