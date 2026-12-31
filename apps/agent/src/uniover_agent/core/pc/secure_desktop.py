@@ -441,6 +441,8 @@ class BrokerSession:
     gate: UnlockGate | None = None
     # Só no ajudante da tela de entrada (ADR 0046); com ele, a trava é sempre obrigatória.
     sign_in: SignInScreen | None = None
+    # Se o outro lado ainda está no pipe; só vale na tela de entrada, onde desligar é revogar.
+    connected: Callable[[], bool] = lambda: True
     # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
     connection: object = field(init=False, default_factory=object, repr=False)
     # O último código que esta conexão pediu, o único que vale; só a thread dela o toca.
@@ -465,7 +467,10 @@ class BrokerSession:
             return self._signed_in()
         # `challenge` e `unlock` dividem o limite de `state`: o do ajudante, não o da conexão.
         light = StateRequest | ChallengeRequest | UnlockRequest
-        if isinstance(request, light) and not self._take(self.states):
+        # Na tela de entrada, uma conexão liberada consulta o estado antes de cada saída: conta
+        # como um evento dela, sem gastar o limite de quem ainda não provou nada.
+        asks = isinstance(request, StateRequest) and self.sign_in is not None and self._gate_open()
+        if isinstance(request, light) and not self._take(self.events if asks else self.states):
             return self._refuse(ERROR_RATE)
         try:
             name = self.desktop.current()
@@ -480,7 +485,10 @@ class BrokerSession:
             if self.gate is not None and desktop == USER_DESKTOP:
                 self.gate.revoke()  # desbloqueado: o próximo bloqueio pede nova confirmação
         if isinstance(request, StateRequest):
-            return {"ok": True, "desktop": desktop, **self._monitors()}, b"", True
+            state: dict[str, Any] = {"ok": True, "desktop": desktop, **self._monitors()}
+            if self.sign_in is not None and desktop in self.secure_desktops and self._gate_open():
+                state["authorized"] = True
+            return state, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
             if isinstance(request, ChallengeRequest | UnlockRequest):
@@ -506,6 +514,11 @@ class BrokerSession:
         if self.gate is not None:
             self.gate.release(self.connection)
 
+    def may_deliver(self) -> bool:
+        """Logo antes de a resposta sair: na tela de entrada, a imagem de uma conexão que perdeu a
+        liberação não sai."""
+        return self.sign_in is None or self._gate_open()
+
     def _take(self, limiter: RateLimiter, amount: float = 1.0) -> bool:
         with self.lock:
             return limiter.take(amount)
@@ -516,7 +529,7 @@ class BrokerSession:
     def _gate_open(self) -> bool:
         """Também na thread do desktop, logo antes de agir: na tela de entrada, um pedido que já
         estava na fila quando alguém entrou não é atendido."""
-        if self.sign_in is not None and not self.sign_in.alone():
+        if self.sign_in is not None and not (self.connected() and self.sign_in.alone()):
             return False
         with self.lock:
             return self.gate is not None and self.gate.open(self.connection)
@@ -610,6 +623,8 @@ class BrokerSession:
             return self._refuse(ERROR_FAILED)
         if self.sign_in is not None and not self.sign_in.alone():
             return self._signed_in()  # entrou durante a cópia: a imagem não sai
+        if not self.may_deliver():
+            return self._refuse(ERROR_UNLOCK_REQUIRED)  # nem a de uma liberação revogada
         with self.lock:
             self.audit.captures += 1
         return {"ok": True, "w": width, "h": height}, pixels, True

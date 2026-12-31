@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import io
 import json
+import random
 import struct
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -43,12 +44,19 @@ class Link:
         self.typed: list[InputEvent] = []
         self.grabs = 0
         self.color = 40
+        self.noise = b""
+        self.checks: int | None = None  # how many more checks find it authorized; `None`: all
 
     def challenge(self) -> str | None:
         return None
 
     def present(self, _proof: str) -> bool:
         return True
+
+    def authorized(self) -> bool | None:
+        if self.checks is not None:
+            self.checks -= 1
+        return self.checks is None or self.checks >= 0
 
     def monitors(self) -> list[MonitorRow]:
         return [(1, 0, 0, WIDTH, HEIGHT, True)]
@@ -60,7 +68,7 @@ class Link:
     def capture(self, area: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
         assert area == SCREEN.area
         self.grabs += 1
-        return WIDTH, HEIGHT, bytes([self.color]) * (WIDTH * HEIGHT * 3)
+        return WIDTH, HEIGHT, self.noise or bytes([self.color]) * (WIDTH * HEIGHT * 3)
 
     def close(self) -> None: ...
 
@@ -162,6 +170,37 @@ async def test_the_phone_sees_and_types_only_after_the_proof(bench: Bench) -> No
     assert await phone.hear() == {"k": "ack", "i": "c2", "ok": True}
     # What was asked before the proof was never kept for later.
     assert bench.link.typed == to_events(edit_inputs(0, "ok", "ENTER"))
+
+
+@pytest.mark.parametrize("fragments", [0, 1])
+async def test_the_remaining_fragments_are_dropped_when_the_access_is_revoked(
+    bench: Bench, fragments: int
+) -> None:
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    await bench.phone.see()  # the monitors
+    bench.link.noise = random.Random(1).randbytes(WIDTH * HEIGHT * 3)  # noqa: S311 - an image
+    bench.link.checks = fragments
+    bench.phone.screen.send(json.dumps({"k": "s.get", "fps": 10}))
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(bench.session.ended.wait(), 3)
+    await asyncio.sleep(0.2)
+    assert bench.phone.seen.qsize() == fragments
+    assert bench.session.end_reason == "helper"
+
+
+async def test_an_unchanged_screen_is_not_told_after_a_revocation(bench: Bench) -> None:
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    await bench.phone.see()  # the monitors
+    bench.phone.screen.send(json.dumps({"k": "s.get", "fps": 10}))
+    (await bench.phone.frame()).close()
+    bench.link.checks = 0
+    bench.phone.screen.send(json.dumps({"k": "s.get", "fps": 10}))
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(bench.session.ended.wait(), 3)
+    await asyncio.sleep(0.2)
+    assert bench.phone.seen.empty()
 
 
 async def test_a_wrong_first_message_ends_everything(bench: Bench) -> None:

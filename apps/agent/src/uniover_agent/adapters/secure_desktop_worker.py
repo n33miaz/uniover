@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
+from functools import partial
 from queue import Queue
 from typing import Any
 
@@ -58,17 +59,21 @@ class DesktopWorker:
     """O que toca o desktop roda em threads sem janelas, presas ao desktop de entrada. Com
     `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera a cópia da
     tela (dezenas de ms numa tela cheia), que roda sem o GIL. A conversão para RGB ainda o segura
-    por alguns ms. `secure_desktops` é a mesma lista que o `BrokerSession` confere."""
+    por alguns ms. `secure_desktops` é a mesma lista que o `BrokerSession` confere.
+    `recheck` (tela de entrada): tudo é conferido de novo com o lote pronto, antes do envio."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - as threads, o que cada uma faz e onde
         self,
         tracker: DesktopTracker,
-        send: Callable[[Sequence[InputEvent]], int],
+        send: Callable[..., int],  # os eventos e, com `recheck`, o que conferir antes de sair
         grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
         capture_tracker: DesktopTracker | None = None,
         secure_desktops: frozenset[str] = SECURE_DESKTOPS,
+        *,
+        recheck: bool = False,
     ) -> None:
         self._send = send
+        self._recheck = recheck
         self._grab = grab
         self.secure_desktops = secure_desktops
         self._input = _Lane(tracker, "desktop-input", secure_desktops)
@@ -84,6 +89,8 @@ class DesktopWorker:
     def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         def work() -> int:
             self._input.follow_secure(ready)
+            if self._recheck:
+                return self._send(events, partial(self._input.follow_secure, ready))
             return self._send(events)
 
         return self._input.call(work)  # type: ignore[no-any-return]

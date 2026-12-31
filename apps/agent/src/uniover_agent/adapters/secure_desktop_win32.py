@@ -128,6 +128,7 @@ if sys.platform == "win32":
         (_kernel32.ConnectNamedPipe, (HANDLE, ctypes.c_void_p), BOOL),
         (_kernel32.GetNamedPipeClientProcessId, (HANDLE, ctypes.POINTER(DWORD)), BOOL),
         (_kernel32.GetNamedPipeClientSessionId, (HANDLE, ctypes.POINTER(DWORD)), BOOL),
+        (_kernel32.PeekNamedPipe, (HANDLE, _V, DWORD, _V, _V, _V), BOOL),
         (_kernel32.ReadFile, _RW, BOOL),
         (_kernel32.WriteFile, _RW, BOOL),
         (_advapi32.OpenProcessToken, (HANDLE, DWORD, ctypes.POINTER(HANDLE)), BOOL),

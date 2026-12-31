@@ -26,7 +26,7 @@ from uniover_agent.core.envelope_gate import EnvelopeGate, Rejected
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.core.pc.prelogon import MonitorRow, StartLog
-from uniover_agent.core.pc.secure_desktop import InputEvent
+from uniover_agent.core.pc.secure_desktop import MAX_EVENTS, InputEvent
 from uniover_agent.core.pc.unlock_gate import MAX_PROOF_SECONDS, PROOF
 from uniover_agent.ports.transport import (
     ConnectionReplaced,
@@ -45,6 +45,9 @@ ClosedReason = Literal["off", "lock_invalid", "signed_in", "unknown", "unavailab
 Refusal = Literal["not_ready", "busy", "proof", "failed"]
 # O que o ajudante respondeu a uma entrada: `ok`, `rate` (tente de novo) ou uma recusa.
 SendOutcome = Literal["ok", "rate", "refused"]
+
+# Depois de uma recusa passageira do ajudante, quanto esperar para perguntar de novo.
+CONFIRM_RETRY_SECONDS: Final = 0.02
 
 # Por que uma conexão terminou; vai ao registro e, na despedida, ao celular.
 END_SIGNED_IN: Final = "signed_in"
@@ -90,6 +93,11 @@ class HelperLink(Protocol):
 
     def challenge(self) -> str | None: ...
     def present(self, proof: str) -> bool: ...
+
+    def authorized(self) -> bool | None:
+        """Se esta conexão ainda pode agir, pelo ajudante; `None`: recusa passageira."""
+        ...
+
     def monitors(self) -> list[MonitorRow]: ...
     def send(self, events: Sequence[InputEvent]) -> SendOutcome: ...
 
@@ -269,10 +277,16 @@ class PhoneSession:
         link = self._link
         if link is None or not self.may_act():
             return "refused"
-        outcome: SendOutcome | None = await self._ask(link.send, events)
-        if outcome == "refused":
-            self.end(END_HELPER)
-        return outcome or "refused"
+        for start in range(0, len(events), MAX_EVENTS):
+            if not self.may_act():
+                return "refused"  # acabou entre dois lotes: o resto não é digitado
+            batch = events[start : start + MAX_EVENTS]
+            outcome: SendOutcome | None = await self._ask(link.send, batch)
+            if outcome != "ok":
+                if outcome == "refused":
+                    self.end(END_HELPER)
+                return outcome or "refused"
+        return "ok"
 
     async def capture(self, area: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
         link = self._link
@@ -280,6 +294,20 @@ class PhoneSession:
             return None
         shot: tuple[int, int, bytes] | None = await self._ask(link.capture, area)
         return shot if self.may_act() else None  # acabou durante a cópia: a imagem não sai
+
+    async def confirm(self) -> bool:
+        """Logo antes de cada saída para o celular: a liberação desta conexão ainda vale no
+        ajudante? Se não vale, a conexão acaba e o que faltava sair é descartado."""
+        link = self._link
+        while link is not None and self.may_act():
+            answer: bool | None = await self._ask(link.authorized)
+            if answer:
+                return self.may_act()
+            if answer is False:
+                self.end(END_HELPER)
+            elif not self.ended.is_set():
+                await asyncio.sleep(CONFIRM_RETRY_SECONDS)
+        return False
 
     async def _ask(self, call: Callable[..., Any], *args: Any) -> Any:
         try:
