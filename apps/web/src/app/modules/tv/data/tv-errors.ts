@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TV_JOINED_PROBLEM } from '../../../core/api/tv-join';
 import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
 import type { FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
-import { TV_JOINED_PROBLEM } from './tv-joined';
 
 export type TvFailureKind =
   | 'network'

@@ -13,6 +13,7 @@ import {
 } from '../tv/tv-mock';
 import { type HomePc, mockHomeDevices } from '../home/home-devices';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -125,7 +126,7 @@ test.describe('Início: estado real da casa', () => {
   }
 
   test('sem resposta, a bolinha avisa sem texto visível', async ({ context, page }) => {
-    await context.route('**/api/v1/tv/tvs', (route) => route.abort('connectionrefused'));
+    await context.route(TV_LIST_URL, (route) => route.abort('connectionrefused'));
     await openHome(page, 'light');
     await expect(indicator(page)).toHaveAttribute('aria-label', 'Serviço sem resposta');
     await expect(indicator(page)).toHaveAttribute('title', 'Serviço sem resposta');
@@ -138,7 +139,7 @@ test.describe('Início: estado real da casa', () => {
     context,
     page,
   }) => {
-    await context.route('**/api/v1/tv/tvs', (route) => route.abort('connectionrefused'));
+    await context.route(TV_LIST_URL, (route) => route.abort('connectionrefused'));
     await openHome(page, 'light');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(indicator(page)).toHaveAttribute('data-state', 'reconnecting');
@@ -224,9 +225,7 @@ test.describe('Início: estado real da casa', () => {
   }) => {
     test.skip(test.info().project.name !== 's23-fe', 'the app is an Android WebView');
     const listed = { id: 't1', name: 'Quarto', isDefault: true, online: false, appOnly: true };
-    await context.route('**/api/v1/tv/tvs', (route) =>
-      route.fulfill({ json: { items: [listed] } }),
-    );
+    await context.route(TV_LIST_URL, (route) => route.fulfill({ json: { items: [listed] } }));
     await context.addInitScript(
       ({ key, tvId }) => {
         localStorage.setItem(key, JSON.stringify({ n1: tvId }));

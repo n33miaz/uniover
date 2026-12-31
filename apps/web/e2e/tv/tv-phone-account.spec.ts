@@ -3,6 +3,7 @@ import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { expectNoA11yViolations } from '../screens/screen-helpers';
 import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -94,7 +95,7 @@ test.beforeEach(async ({ context, page }) => {
   tv.tvs = [CASA];
   registered = [];
   listed = [CASA];
-  await context.route('**/api/v1/tv/tvs', async (route) => {
+  await context.route(TV_LIST_URL, async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { items: listed } });
     const body = route.request().postDataJSON() as { separate?: boolean };
     registered.push(body);

@@ -12,6 +12,7 @@ import { HOME_STATUS_CONFIG, HomeStatusConfig, LiveHomeStatus } from './live-hom
 import { QUIET_DROP_MS } from './quiet-drop';
 
 const TVS = '/api/v1/tv/tvs';
+const TVS_READ = `${TVS}?followsJoined=true`;
 
 /** The list with one TV, whose PC is on or off; without a value the TV does not say. */
 const tvs = (online?: boolean) => ({ items: [{ id: 'tv-1', name: 'Sala', online }] });
@@ -57,7 +58,7 @@ describe('LiveHomeStatus', () => {
     TestBed.tick();
     return stop;
   };
-  const answer = (body: object = tvs(true)) => http.expectOne(TVS).flush(body);
+  const answer = (body: object = tvs(true)) => http.expectOne(TVS_READ).flush(body);
   const emit = (type: string, data: unknown) =>
     events.next({
       type,
@@ -110,7 +111,7 @@ describe('LiveHomeStatus', () => {
     it('makes no call and opens no stream without a session', () => {
       watch();
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
       expect(live.status().agent).toBe('unknown');
     });
@@ -120,7 +121,7 @@ describe('LiveHomeStatus', () => {
       session.clear('unknown');
       session.setPending();
       watch();
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
     });
 
@@ -155,7 +156,7 @@ describe('LiveHomeStatus', () => {
       signIn('guest', { permissions: ['module:training'] });
       watch();
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
     });
 
@@ -163,20 +164,20 @@ describe('LiveHomeStatus', () => {
       signIn('guest');
       watch();
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
     });
 
     it('never calls while the role is unknown', () => {
       session.setToken('token-de-teste', 600);
       watch();
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
     });
 
     it('starts as soon as the session turns into the owner one', () => {
       watch();
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       signIn();
       TestBed.tick();
       answer(tvs(false));
@@ -186,13 +187,20 @@ describe('LiveHomeStatus', () => {
     it('does not call before anyone is watching', () => {
       signIn();
       TestBed.tick();
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(open).not.toHaveBeenCalled();
     });
   });
 
   describe('agent', () => {
     beforeEach(() => signIn());
+
+    it('says that this app follows a joined TV, so its read does not restart the wait', () => {
+      watch();
+      const request = http.expectOne((r) => r.url === TVS);
+      expect(request.request.params.get('followsJoined')).toBe('true');
+      request.flush(tvs(true));
+    });
 
     it('reads the state on entering and says the agent is on', () => {
       watch();
@@ -271,12 +279,12 @@ describe('LiveHomeStatus', () => {
       watch();
       answer(tvs(true));
       emit('tv.state', { agentOnline: true });
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       emit('tv.state', { agentOnline: false, connection: 'disconnected' });
       answer(tvs(false));
       expect(live.status().agent).toBe('offline');
       emit('tv.state', { agentOnline: false, volume: 3 });
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       emit('tv.state', { agentOnline: true, connection: 'hot' });
       answer(tvs(true));
       expect(live.status().agent).toBe('online');
@@ -358,10 +366,10 @@ describe('LiveHomeStatus', () => {
       config.watchdogTtlMs = 60_000;
       watchdog('repair_failed', 'error');
       advance(30_000);
-      http.match(TVS).forEach((request) => request.flush(tvs(true)));
+      http.match(TVS_READ).forEach((request) => request.flush(tvs(true)));
       expect(live.status().watcher).toBe('alert');
       advance(70_000);
-      http.match(TVS).forEach((request) => request.flush(tvs(true)));
+      http.match(TVS_READ).forEach((request) => request.flush(tvs(true)));
       expect(live.status().watcher).toBe('unknown');
     });
   });
@@ -374,9 +382,9 @@ describe('LiveHomeStatus', () => {
     });
 
     it('asks again every 30 seconds while the tab is visible', () => {
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       advance(29_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       advance(1_000);
       answer(tvs(false));
       expect(live.status().agent).toBe('offline');
@@ -387,17 +395,17 @@ describe('LiveHomeStatus', () => {
 
     it('does not pile a request on top of one that has not answered', () => {
       advance(30_000);
-      const slow = http.expectOne(TVS);
+      const slow = http.expectOne(TVS_READ);
       advance(90_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       slow.flush(tvs(true));
       advance(30_000);
-      http.expectOne(TVS).flush(tvs(true));
+      http.expectOne(TVS_READ).flush(tvs(true));
     });
 
     it('gives up on a read that never answers, so the state is never stuck behind it', () => {
       advance(30_000);
-      const stuck = http.expectOne(TVS);
+      const stuck = http.expectOne(TVS_READ);
       advance(120_000);
       expect(stuck.cancelled).toBe(true);
       answer(tvs(false));
@@ -408,7 +416,7 @@ describe('LiveHomeStatus', () => {
       setVisibility('hidden');
       expect(events.observed).toBe(false);
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       setVisibility('visible');
       answer(tvs(false));
       expect(events.observed).toBe(true);
@@ -427,7 +435,7 @@ describe('LiveHomeStatus', () => {
       online.set(false);
       TestBed.tick();
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
       expect(events.observed).toBe(false);
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
@@ -444,7 +452,7 @@ describe('LiveHomeStatus', () => {
 
     it('does not blame the service for a call that failed because the device lost the network', () => {
       advance(30_000);
-      const request = http.expectOne(TVS);
+      const request = http.expectOne(TVS_READ);
       online.set(false);
       request.error(new ProgressEvent('error'), { status: 0 });
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
@@ -454,7 +462,7 @@ describe('LiveHomeStatus', () => {
   describe('while the server is replaced', () => {
     const fail = () =>
       http
-        .match(TVS)
+        .match(TVS_READ)
         .forEach((request) => request.flush('<html>', { status: 503, statusText: 'x' }));
 
     beforeEach(() => {
@@ -469,7 +477,7 @@ describe('LiveHomeStatus', () => {
       for (const pause of [1_000, 2_000, 4_000, 8_000]) {
         expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
         advance(pause - 1);
-        http.expectNone(TVS);
+        http.expectNone(TVS_READ);
         advance(1);
         fail();
       }
@@ -500,7 +508,7 @@ describe('LiveHomeStatus', () => {
       emit('tv.state', { agentOnline: false });
       for (let passed = 0; passed < QUIET_DROP_MS * 2; passed += 1_000) {
         advance(1_000);
-        http.match(TVS).forEach((request) => request.flush(tvs(false)));
+        http.match(TVS_READ).forEach((request) => request.flush(tvs(false)));
       }
       // Each answer of the server that is back restarts nothing: the time is counted from the cut.
       expect(live.status().agent).toBe('offline');
@@ -525,7 +533,7 @@ describe('LiveHomeStatus', () => {
     };
     const cut = () =>
       http
-        .match(TVS)
+        .match(TVS_READ)
         .forEach((request) => request.error(new ProgressEvent('error'), { status: 0 }));
 
     beforeEach(() => {
@@ -548,7 +556,7 @@ describe('LiveHomeStatus', () => {
       advance(29_000);
       TestBed.inject(ResumeGrace).begin();
       advance(1_000);
-      http.expectOne(TVS).error(new ProgressEvent('error'), { status: 0 });
+      http.expectOne(TVS_READ).error(new ProgressEvent('error'), { status: 0 });
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
 
@@ -563,21 +571,23 @@ describe('LiveHomeStatus', () => {
     it.each([502, 503, 504])('is reported for the %i of the proxy', (status) => {
       advance(30_000);
       outage(() =>
-        http.match(TVS).forEach((request) => request.flush('', { status, statusText: 'Gateway' })),
+        http
+          .match(TVS_READ)
+          .forEach((request) => request.flush('', { status, statusText: 'Gateway' })),
       );
       expect(live.status().serviceDown).toBe(true);
     });
 
     it.each([429, 500])('is not reported for a %i, and the last state stays', (status) => {
       advance(30_000);
-      http.expectOne(TVS).flush('', { status, statusText: 'Resposta' });
+      http.expectOne(TVS_READ).flush('', { status, statusText: 'Resposta' });
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
 
     it('drops the agent state and its remembered value on a 401', () => {
       expect(localStorage.getItem('uniover.home.agent.v2.1')).toBe('online');
       advance(30_000);
-      http.expectOne(TVS).flush('', { status: 401, statusText: 'Resposta' });
+      http.expectOne(TVS_READ).flush('', { status: 401, statusText: 'Resposta' });
       expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: false });
       expect(localStorage.getItem('uniover.home.agent.v2.1')).toBeNull();
     });
@@ -586,7 +596,7 @@ describe('LiveHomeStatus', () => {
       'is not reported for a %i: the account sees no TV, so it has no agent and no dot',
       (status) => {
         advance(30_000);
-        http.expectOne(TVS).flush('', { status, statusText: 'Resposta' });
+        http.expectOne(TVS_READ).flush('', { status, statusText: 'Resposta' });
         expect(live.status()).toMatchObject({
           agent: 'unknown',
           agentLinked: false,
@@ -600,12 +610,12 @@ describe('LiveHomeStatus', () => {
       advance(30_000);
       outage(cut);
       expect(live.status().serviceDown).toBe(true);
-      http.match(TVS);
+      http.match(TVS_READ);
       TestBed.tick();
       emit('tv.state', { agentOnline: true });
       expect(live.status().serviceDown).toBe(false);
       advance(8_000);
-      http.match(TVS).forEach((request) => !request.cancelled && request.flush(tvs(true)));
+      http.match(TVS_READ).forEach((request) => !request.cancelled && request.flush(tvs(true)));
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
   });
@@ -615,14 +625,14 @@ describe('LiveHomeStatus', () => {
 
     it('cancels the request in flight, the timer and the stream when the screen goes away', () => {
       const stop = watch();
-      const slow = http.expectOne(TVS);
+      const slow = http.expectOne(TVS_READ);
       expect(events.observed).toBe(true);
       stop();
       TestBed.tick();
       expect(slow.cancelled).toBe(true);
       expect(events.observed).toBe(false);
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
     });
 
     it('keeps going while someone is still watching', () => {
@@ -634,7 +644,7 @@ describe('LiveHomeStatus', () => {
       TestBed.tick();
       expect(events.observed).toBe(true);
       advance(30_000);
-      http.expectOne(TVS).flush(tvs(true));
+      http.expectOne(TVS_READ).flush(tvs(true));
       second();
       TestBed.tick();
       expect(events.observed).toBe(false);
@@ -656,7 +666,7 @@ describe('LiveHomeStatus', () => {
       answer(tvs(true));
       watchdog('repair_failed', 'error');
       advance(30_000);
-      const pending = http.expectOne(TVS);
+      const pending = http.expectOne(TVS_READ);
       session.clear('anonymous');
       TestBed.tick();
       expect(pending.cancelled).toBe(true);
@@ -669,7 +679,7 @@ describe('LiveHomeStatus', () => {
         agentLinked: null,
       });
       advance(120_000);
-      http.expectNone(TVS);
+      http.expectNone(TVS_READ);
     });
   });
   describe('a guest with the TV', () => {
@@ -707,7 +717,7 @@ describe('LiveHomeStatus', () => {
     it('stops reading as soon as the TV permission is taken away', () => {
       signIn('guest', { id: 'g1', permissions: TV });
       watch();
-      const pending = http.expectOne(TVS);
+      const pending = http.expectOne(TVS_READ);
       signIn('guest', { id: 'g1', permissions: ['module:training'] });
       TestBed.tick();
       expect(pending.cancelled).toBe(true);

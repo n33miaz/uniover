@@ -203,9 +203,17 @@ describe('DevicesApi', () => {
     await done;
   });
 
+  it('says that this app follows a joined TV when it lists the TVs', async () => {
+    const read = api.tvs();
+    const request = http.expectOne((r) => r.url === '/api/v1/tv/tvs');
+    expect(request.request.params.get('followsJoined')).toBe('true');
+    request.flush({ items: [] });
+    await read;
+  });
+
   it('keeps only the TVs in shape, and takes a TV as offline unless told otherwise', async () => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush({
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush({
       items: [
         { id: 't1', name: 'TV da sala', agentSlug: 'agent:pc', online: true },
         { id: 't2', name: 'TV do quarto', agentSlug: 7, online: 'yes' },
@@ -223,7 +231,7 @@ describe('DevicesApi', () => {
 
   it.each([[null], [{}], [{ items: 'x' }]])('reads no TV from %j', async (answer) => {
     const read = api.tvs();
-    http.expectOne('/api/v1/tv/tvs').flush(answer);
+    http.expectOne('/api/v1/tv/tvs?followsJoined=true').flush(answer);
     expect(await read).toEqual([]);
   });
 

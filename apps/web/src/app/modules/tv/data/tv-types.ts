@@ -222,9 +222,6 @@ export function parseTv(value: unknown): TvSummary | null {
   };
 }
 
-/** Sent when a TV is registered or listed: this app moves what it keeps of a joined record instead of forgetting the TV. */
-export const FOLLOWS_JOINED = { followsJoined: 'true' } as const;
-
 /**
  * Lê `{ items }` da lista de TVs, descartando o que não tem o mínimo; `null` quando o corpo não tem a forma esperada. Each
  * record of `joined` goes to the TV it became; one that became a TV out of the list says nothing.

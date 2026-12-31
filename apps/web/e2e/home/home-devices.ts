@@ -1,6 +1,7 @@
 import type { BrowserContext } from '@playwright/test';
 import type { IdentityMock } from '../auth/identity-mock';
 import type { TvMock } from '../tv/tv-mock';
+import { TV_LIST_URL } from '../tv-list-url';
 
 /** The only TV of the list. */
 export const HOME_TV_ID = 'sala';
@@ -20,7 +21,7 @@ export async function mockHomeDevices(
   tv: TvMock,
   pc: HomePc = { available: false, online: false },
 ): Promise<HomePc> {
-  await context.route('**/api/v1/tv/tvs', async (route) => {
+  await context.route(TV_LIST_URL, async (route) => {
     if (route.request().method() !== 'GET' || identity.offline) return route.fallback();
     tv.requests.push({ method: 'GET', path: '/tvs', body: null, tvId: null });
     if (tv.stateGate) await tv.stateGate;

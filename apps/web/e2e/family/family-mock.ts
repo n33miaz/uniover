@@ -1,6 +1,7 @@
 import type { BrowserContext } from '@playwright/test';
 import { GUEST, type IdentityMock, OWNER_ID } from '../auth/identity-mock';
 import { json, problem } from '../auth/identity-replies';
+import { TV_LIST_URL } from '../tv-list-url';
 
 const ID = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
 export const DAUGHTER = ID(1);
@@ -171,7 +172,7 @@ async function mockOldRoutes(context: BrowserContext, mock: FamilyMock, me: () =
     Object.entries(people).map(([userId, displayName]) => ({ userId, displayName }));
   const members = `**/api/v1/tv/tvs/${ROOM_TV}/members`;
 
-  await context.route('**/api/v1/tv/tvs', (route) =>
+  await context.route(TV_LIST_URL, (route) =>
     json(route, 200, { items: [{ id: ROOM_TV, name: 'TV da Sala', isOwner: true }] }),
   );
   await context.route(members, (route) => {

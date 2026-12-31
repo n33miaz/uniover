@@ -5,6 +5,7 @@ import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-
 import { mockPeopleApi } from '../settings/people-mock';
 import { mockSystemApi } from '../system/system-mock';
 import { MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
+import { TV_LIST_URL } from '../tv-list-url';
 
 const SALA: MockTv = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -67,7 +68,7 @@ test.beforeEach(async ({ context, page }) => {
     })),
   );
   // A lista como a API a manda hoje: ela diz de quem é cada TV.
-  await context.route('**/api/v1/tv/tvs', async (route) => {
+  await context.route(TV_LIST_URL, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const items = (tv.tvs ?? []).map((item) => ({ ...item, isOwner: true }));
     return route.fulfill({ json: { items } });

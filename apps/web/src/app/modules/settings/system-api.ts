@@ -3,16 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
+import { FOLLOWS_JOINED } from '../../core/api/tv-join';
 import { AgentDiagnostics, readAgentDiagnostics } from './agent-diagnostics';
 import { AgentParity, ParityReport, readParityReport } from './system-api-parity';
-import {
-  FOLLOWS_JOINED,
-  SystemTvKind,
-  TvItem,
-  readTv,
-  readTvKind,
-  readTvOrThrow,
-} from './system-tv';
+import { SystemTvKind, TvItem, readTv, readTvKind, readTvOrThrow } from './system-tv';
 
 export type { AgentParity, ParityReport, SystemTvKind, TvItem };
 

@@ -2,6 +2,7 @@ import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // The API sends the link as an object with its version.
 const wire = (tv: unknown) => {
@@ -45,7 +46,7 @@ for (const [width, height] of [
     const tv = await mockTvApi(context, identity);
     tv.tvs = items;
     // The list of the mock has no `link`: the state of each TV comes from here.
-    await context.route('**/api/v1/tv/tvs', (route) =>
+    await context.route(TV_LIST_URL, (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({ json: { items: items.map(wire) } })
         : route.fallback(),

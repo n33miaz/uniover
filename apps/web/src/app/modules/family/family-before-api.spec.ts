@@ -33,12 +33,19 @@ const INVITES = 'shopping/group/invites';
 class Server {
   readonly answers = new Map<string, unknown>();
   readonly failures = new Map<string, number>();
+  /** Calls whose TV was joined to another one, by the id of the latter. */
+  readonly joined = new Map<string, string>();
   readonly requests: { readonly call: string; readonly request: HttpRequest<unknown> }[] = [];
 
   readonly interceptor: HttpInterceptorFn = (request) => {
     const path = request.urlWithParams.slice(API.length);
     const call = `${request.method} ${path}`;
     this.requests.push({ call, request });
+    const tvId = this.joined.get(call);
+    if (tvId) {
+      const error = { type: 'https://uniover/problems/tv-joined', tvId };
+      return throwError(() => new HttpErrorResponse({ status: 404, error }));
+    }
     const status = this.failures.get(call) ?? (this.answers.has(call) ? null : 404);
     return status === null
       ? of(new HttpResponse({ status: 200, body: this.answers.get(call) }))
@@ -92,7 +99,7 @@ describe('FamilyBeforeApi', () => {
   });
 
   const things = () => {
-    server.answers.set('GET tv/tvs', {
+    server.answers.set('GET tv/tvs?followsJoined=true', {
       items: [
         { id: 'tv-1', name: 'Room TV', isOwner: true },
         { id: 'tv-2', name: 'Visit TV', isOwner: false },
@@ -105,6 +112,39 @@ describe('FamilyBeforeApi', () => {
       ],
     });
   };
+
+  it.each(['people', 'links'] as const)(
+    'says that this app follows a joined TV when it reads the %s',
+    async (read) => {
+      await api[read]();
+      expect(server.calls()).toContain('GET tv/tvs?followsJoined=true');
+      expect(server.calls()).not.toContain('GET tv/tvs');
+    },
+  );
+
+  describe('a TV joined to another one while the screen was open', () => {
+    const INTO_PEOPLE = 'tv/tvs/tv-9/members';
+    const joined = (call: string) => server.joined.set(call, 'tv-9');
+
+    it('takes the person out of the TV it became', async () => {
+      joined(`GET ${TV_PEOPLE}`);
+      server.answers.set(`GET ${INTO_PEOPLE}`, { userIds: [BIA, CAIO], members: [] });
+      server.answers.set(`PUT ${INTO_PEOPLE}`, null);
+      await api.remove(BIA, { kind: 'tv', id: 'tv-1', name: 'Room TV' });
+      expect(server.writes()).toEqual([[`PUT ${INTO_PEOPLE}`, { userIds: [CAIO] }]]);
+    });
+
+    it('cancels the link of the TV it became', async () => {
+      joined('DELETE tv/tvs/tv-1/share-links/link-1');
+      server.answers.set('DELETE tv/tvs/tv-9/share-links/link-1', null);
+      const links = `${API}tv/tvs/tv-1/share-links`;
+      await api.cancel({ id: 'link-1', links, name: 'Room TV', expiresAt: LATER });
+      expect(server.writes().map(([call]) => call)).toEqual([
+        'DELETE tv/tvs/tv-1/share-links/link-1',
+        'DELETE tv/tvs/tv-9/share-links/link-1',
+      ]);
+    });
+  });
 
   describe('people', () => {
     const TV_USE = { kind: 'tv', id: 'tv-1', name: 'Room TV' };
@@ -154,7 +194,7 @@ describe('FamilyBeforeApi', () => {
     });
 
     it.each([
-      ['the TVs', 'GET tv/tvs', ['pc', 'list']],
+      ['the TVs', 'GET tv/tvs?followsJoined=true', ['pc', 'list']],
       ['one TV', `GET ${TV_PEOPLE}`, ['pc', 'list']],
       ['the PC status', 'GET pc/status', ['tv', 'list']],
       ['one PC', `GET ${PC_PEOPLE}`, ['tv', 'list']],
@@ -172,7 +212,7 @@ describe('FamilyBeforeApi', () => {
     });
 
     it('is empty without things, a PC status or people in the list', async () => {
-      server.answers.set('GET tv/tvs', { items: [] });
+      server.answers.set('GET tv/tvs?followsJoined=true', { items: [] });
       server.answers.set('GET pc/status', null);
       server.answers.set(`GET ${OWN_LIST}`, []);
       server.answers.set(`GET ${GROUP}`, []);
@@ -252,7 +292,7 @@ describe('FamilyBeforeApi', () => {
 
     it.each([
       [`GET ${INVITES}`, ['tv-link', 'pc-link']],
-      ['GET tv/tvs', ['invite-1', 'pc-link']],
+      ['GET tv/tvs?followsJoined=true', ['invite-1', 'pc-link']],
       [`GET ${TV_LINKS}`, ['invite-1', 'pc-link']],
       ['GET pc/status', ['invite-1', 'tv-link']],
       [`GET ${PC_LINKS}`, ['invite-1', 'tv-link']],
@@ -264,7 +304,7 @@ describe('FamilyBeforeApi', () => {
 
     it('is empty when nothing waits', async () => {
       server.answers.set(`GET ${INVITES}`, []);
-      server.answers.set('GET tv/tvs', { items: [] });
+      server.answers.set('GET tv/tvs?followsJoined=true', { items: [] });
       server.answers.set('GET pc/status', { pcs: [] });
       expect(await api.links()).toEqual([]);
     });

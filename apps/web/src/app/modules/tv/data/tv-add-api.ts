@@ -1,13 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom, timeout } from 'rxjs';
+import { FOLLOWS_JOINED } from '../../../core/api/tv-join';
 import { problemOf } from '../../../core/auth/api-problem';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { SessionState } from '../../../core/session/session-state';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvs, familyKind } from './transport/phone-tvs';
-import { FOLLOWS_JOINED, type TvKind, type TvSummary, parseState, parseTv } from './tv-types';
+import { type TvKind, type TvSummary, parseState, parseTv } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 

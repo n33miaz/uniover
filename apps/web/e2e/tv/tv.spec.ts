@@ -20,6 +20,7 @@ import {
 } from './tv-mock';
 import { scrollFrames } from './scroll-frames';
 import { BROKEN_PNG, ICONS, TINY_WEBP, noisyIcon, toDataUri } from './synthetic-icons';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -1079,8 +1080,11 @@ test.describe('estado ao vivo', () => {
       },
     ];
     // A lista de TVs só responde depois do primeiro fluxo: se chegasse antes, o app já abriria direto com o id.
-    await page.route('**/api/v1/tv/tvs', async (route) => {
-      await expect.poll(() => sseUrls(page)).toContain(tvStreamUrl());
+    await page.route(TV_LIST_URL, async (route) => {
+      // Home lists the TVs too, during the sign-in: holding that read would ask a page that is leaving about its streams.
+      if (new URL(page.url()).pathname.startsWith('/tv')) {
+        await expect.poll(() => sseUrls(page)).toContain(tvStreamUrl());
+      }
       await route.fallback();
     });
     await openTv(page);

@@ -16,6 +16,7 @@ import {
   still,
   waitSkeleton,
 } from './catalog-setup';
+import { TV_LIST_URL } from '../tv-list-url';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
@@ -44,7 +45,7 @@ test('Início', async ({ page }) => {
   const home = { module: M, route: '/', url: '/' };
   let release: (() => void) | undefined;
   await snap(page, { ...home, state: 'esperando a TV responder', kind: 'carregando' }, async () => {
-    release = await hold(page, '**/api/v1/tv/tvs');
+    release = await hold(page, TV_LIST_URL);
     await page.goto('/');
     await waitSkeleton(page);
   });

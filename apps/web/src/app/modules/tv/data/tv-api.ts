@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
+import { FOLLOWS_JOINED } from '../../../core/api/tv-join';
 import type { components } from '../../../core/api/generated/schema';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { TvJoined } from './tv-joined';
@@ -9,7 +10,6 @@ import { phoneCommandFailure, phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isDeviceTv, isPhoneTv } from './transport/phone-tvs';
 import { TvTransport } from './transport/tv-transport';
 import {
-  FOLLOWS_JOINED,
   TvCleanupResult,
   TvKey,
   TvPowerOffOutcome,
