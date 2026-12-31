@@ -29,7 +29,9 @@ MAIN = "(script)"
 JUDGES = ("install-windows.ps1", "install-presence.ps1")
 
 PROCESS_RULE = re.compile(r"\b(?:Test-OwnProcess|Test-RunsFrom)\b")
-PATH_RULE = re.compile(r"\b(?:Test-InsideRoot|Resolve-InsideRoot|Assert-InsideRoot)\b")
+PATH_RULE = re.compile(
+    r"\b(?:Test-InsideRoot|Resolve-InsideRoot|Assert-InsideRoot|Test-OwnShortcut)\b"
+)
 
 # (script, function): why the place needs no rule. A place that is gone has to leave the list.
 PROCESS_EXCEPTIONS = {
@@ -262,6 +264,12 @@ def function_text(name: str, function: str) -> str:
     text = (TOOLS / name).read_text(encoding="ascii")
     start = text.index(f"\nfunction {function}(") + 1
     return text[start : text.index("\n}\n", start)]
+
+
+def test_creation_and_removal_own_a_shortcut_by_the_same_text() -> None:
+    assert function_text("run-agent.ps1", "Test-OwnShortcut") == function_text(
+        "uninstall-windows.ps1", "Test-OwnShortcut"
+    )
 
 
 @pytest.mark.parametrize(

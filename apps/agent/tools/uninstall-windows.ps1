@@ -626,8 +626,15 @@ function Remove-UninstallEntry([string]$KeyName) {
     } catch { }
 }
 
+function Test-OwnShortcut($Link, [string[]]$Roots) {
+    # Ours: it opens the tray from inside one of these folders of the installation. Its name and description prove nothing.
+    $file = Get-TrayShortcutFile $Link
+    foreach ($root in $Roots) { if (Test-InsideRoot $file $root) { return $true } }
+    return $false
+}
+
 function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
-    # So um atalho que abre a bandeja (Get-TrayShortcutFile) de uma pasta nossa e removido.
+    # So um atalho NOSSO (Test-OwnShortcut) e removido.
     $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     $startup = Join-Path $programs 'Startup'
     $shell = New-Object -ComObject WScript.Shell
@@ -637,10 +644,7 @@ function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
             $path = Join-Path $folder ($label + '.lnk')
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
             $link = $shell.CreateShortcut($path)
-            $opens = Get-TrayShortcutFile $link
-            $ours = $false
-            foreach ($b in $Bases) { if ($opens -and $b -and (Test-InsideRoot $opens $b)) { $ours = $true } }
-            if ($ours) {
+            if (Test-OwnShortcut $link $Bases) {
                 Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
                 if ($folder -eq $startup) { Remove-StartupApproval ($label + '.lnk') }
             } else {

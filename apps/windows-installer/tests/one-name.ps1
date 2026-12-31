@@ -15,7 +15,7 @@ if (-not $env:UNIOVER_TEST_TASK_NAME) { function Get-ScheduledTask { return $tru
 $scratch = 'Software\UniOverNameTest-' + [Guid]::NewGuid().ToString('N')
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:UNIOVER_TEST_RUNNER, [ref]$null, [ref]$null)
 foreach ($wanted in @('Get-WindowsStartupNames', 'Get-DisplayVersion', 'Ensure-UninstallEntry', 'Move-StartupApproval',
-        'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Start-Hidden', 'Test-TrayProgram', 'Ensure-TrayShortcut')) {
+        'Get-FullPath', 'Test-InsideRoot', 'Get-TrayShortcutFile', 'Test-OwnShortcut', 'Start-Hidden', 'Test-TrayProgram', 'Ensure-TrayShortcut')) {
     $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and $node.Name -eq $wanted }, $true)
     if (-not $found) { continue } # an earlier version has fewer functions
     # The real registry keys never enter the test.

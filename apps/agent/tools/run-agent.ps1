@@ -1503,6 +1503,13 @@ function Wait-Lap([double]$Seconds, [string]$Uv) {
     }
 }
 
+function Test-OwnShortcut($Link, [string[]]$Roots) {
+    # Ours: it opens the tray from inside one of these folders of the installation. Its name and description prove nothing.
+    $file = Get-TrayShortcutFile $Link
+    foreach ($root in $Roots) { if (Test-InsideRoot $file $root) { return $true } }
+    return $false
+}
+
 function Move-StartupApproval([string]$OldFile, [string]$NewFile) {
     # O Windows guarda a escolha de desabilitar a inicializacao pelo nome do .lnk. Renomear
     # sem levar esse valor junto religaria o icone contra a escolha da pessoa.
@@ -1577,11 +1584,10 @@ function Ensure-TrayShortcut {
             $working = if ($folder -eq $startup) { $runtime } else { $base }
             if ($present) {
                 $existing = $shell.CreateShortcut($path)
-                $file = Get-TrayShortcutFile $existing
                 # O instalador deixa no menu Iniciar um atalho para o site; o alvo dele e um endereco, que volta vazio na leitura.
-                $webLink = $folder -eq $programs -and $existing.Description -ceq 'Abrir o UniOver'
-                # Um atalho nosso de uma instalacao que mudou de pasta ainda abre a bandeja: tambem e refeito.
-                if (-not $file -and -not $webLink) {
+                $webLink = $folder -eq $programs -and -not $existing.TargetPath -and $existing.Description -ceq 'Abrir o UniOver'
+                # A pasta fixa continua nossa quando a instalacao mudou para outra: um atalho para la tambem e refeito.
+                if (-not (Test-OwnShortcut $existing @($base, $anchor)) -and -not $webLink) {
                     Add-Diagnostic 'tray.shortcut_conflict' 'warn' 'outro programa usa o nome do atalho da bandeja'
                     continue
                 }
@@ -1620,7 +1626,7 @@ function Ensure-TrayShortcut {
         try { $oldName = [System.IO.File]::ReadAllText($marker, [System.Text.Encoding]::UTF8).Trim() } catch { }
         if (-not $oldName) { $oldName = 'UniOver Agente' }
         # Limpa todos os nomes anteriores conhecidos, inclusive uma primeira atualizacao sem marcador.
-        # So um atalho para o NOSSO tray-open.vbs pode ser removido. No Startup, a preferencia
+        # So um atalho NOSSO (Test-OwnShortcut) pode ser removido. No Startup, a preferencia
         # habilitado/desabilitado acompanha o nome novo antes de apagar o antigo.
         $oldNames = @($oldName, 'UniOver Agente', 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique
         foreach ($old in $oldNames) {
@@ -1633,8 +1639,7 @@ function Ensure-TrayShortcut {
                     continue
                 }
                 $oldLink = $shell.CreateShortcut($oldPath)
-                $file = Get-TrayShortcutFile $oldLink
-                if ((Test-InsideRoot $file $base) -or (Test-InsideRoot $file $anchor)) {
+                if (Test-OwnShortcut $oldLink @($base, $anchor)) {
                     if ($folder -eq $startup -and -not (Move-StartupApproval ($old + '.lnk') ($name + '.lnk'))) { continue }
                     Remove-Item -LiteralPath $oldPath -Force
                 }
