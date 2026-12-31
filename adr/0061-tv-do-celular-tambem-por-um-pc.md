@@ -1,6 +1,6 @@
 # 0061. A TV pareada pelo celular também funciona por um PC ligado
 
-- **Status:** Proposto
+- **Status:** Proposto (decisão 1 substituída por [0062](0062-tv-permission-from-the-phone.md))
 - **Data:** 31/12/2026
 
 ## Contexto

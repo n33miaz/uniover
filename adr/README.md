@@ -76,4 +76,5 @@ que o código é como é, sem precisar adivinhar.
 | [0058](0058-familia-e-convidados.md) | Família e convidados: um acesso só, com fim, no lugar dos links de cada módulo | Proposto |
 | [0059](0059-aspirador-pelo-agente.md) | Aspirador pelo agente, com a chave selada até o PC | Proposto |
 | [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed (API implemented, off by default; agent and client pending) |
-| [0061](0061-tv-do-celular-tambem-por-um-pc.md) | A TV pareada pelo celular também funciona por um PC ligado | Proposto |
+| [0061](0061-tv-do-celular-tambem-por-um-pc.md) | A TV pareada pelo celular também funciona por um PC ligado | Proposto (decisão 1 substituída por 0062) |
+| [0062](0062-tv-permission-from-the-phone.md) | The PC uses the TV permission given to the phone | Proposed |
