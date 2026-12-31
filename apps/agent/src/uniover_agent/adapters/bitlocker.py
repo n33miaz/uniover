@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from typing import Final, Literal, cast, get_args
 
+from uniover_agent.adapters.process import run_hidden
+
 type StartupProtector = Literal["none", "pin", "password", "usb", "unknown"]
 
 _log = logging.getLogger("uniover_agent")
@@ -64,14 +66,12 @@ def detect() -> StartupProtector:
         return "unknown"
     root = Path(os.environ["SystemRoot"])
     try:
-        result = subprocess.run(  # noqa: S603 - fixed system executable, status only
-            [root / "System32" / "manage-bde.exe", "-status", root.drive],
+        result = run_hidden(
+            [str(root / "System32" / "manage-bde.exe"), "-status", root.drive],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
             timeout=10,
-            check=False,
         )
     except OSError, subprocess.TimeoutExpired:
         return "unknown"
