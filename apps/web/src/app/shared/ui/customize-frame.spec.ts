@@ -71,6 +71,27 @@ describe('CustomizeFrame', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('closes when a primary pointer press starts and ends outside the sheet', async () => {
+    const { fixture, host, el } = await render();
+    const dialog = el.querySelector('dialog')!;
+    dialog.getBoundingClientRect = () =>
+      ({ left: 10, right: 110, top: 10, bottom: 110 }) as DOMRect;
+
+    const press = new MouseEvent('pointerdown', {
+      bubbles: true,
+      button: 0,
+      clientX: 0,
+      clientY: 0,
+    });
+    Object.defineProperty(press, 'isPrimary', { value: true });
+    dialog.dispatchEvent(press);
+    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 0, clientY: 0 }));
+    await fixture.whenStable();
+
+    expect(host.closed).toBe(1);
+    expect(el.querySelector('dialog')).toBeNull();
+  });
+
   it('restores once, then turns the button off and keeps the focus in the sheet', async () => {
     const { fixture, host, button } = await render();
     button('restore').click();
