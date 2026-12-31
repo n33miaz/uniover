@@ -161,7 +161,6 @@ class AdbTv(
     AdbReadings,
     AdbFiles,
     AdbRegistration,
-    AdbAcceptanceWatch,
 ):
     """Implementa `TvAdb` com o `adb` do PC."""
 
@@ -218,8 +217,6 @@ class AdbTv(
         # permissão a esta chave e só enquanto alguém usa a TV pelo app (ver `_may_connect`).
         self._authorization = authorization
         self._user_active = user_active
-        self._pairing_watch_seconds = pairing_watch_seconds
-        self._pairing_poll_seconds = pairing_poll_seconds
         self._sleep = sleep
         # MAC da TV pela tabela ARP (sem ADB): sem ele a identidade da TV não se confirma.
         self._mac_resolver = mac_resolver
@@ -235,7 +232,14 @@ class AdbTv(
         # desligada): `_UNREAD` fora de uma operação.
         self._mac_memo: object = _UNREAD
         self._in_operation = False
-        self._pairing_task: asyncio.Task[None] | None = None
+        # A espera do aceite do aviso na TV, sobre a trava e a conexão deste adaptador.
+        self._acceptance = AdbAcceptanceWatch(
+            self,
+            watch_seconds=pairing_watch_seconds,
+            poll_seconds=pairing_poll_seconds,
+            monotonic=monotonic,
+            sleep=sleep,
+        )
         # O pedido da pessoa que já passou pelo portão nesta conexão (`_ensure_connected_locked`).
         self._gated_request: UserRequest | None = None
         # A última recusa de `_may_connect` foi só falta de uso (e não falta de permissão)?
@@ -298,8 +302,8 @@ class AdbTv(
 
     async def aclose(self) -> None:
         """Encerramento do agente: cancela o `disconnect` adiado e a espera do aceite."""
-        pending = [self._disconnect_task, self._pairing_task]
-        self._disconnect_task = self._pairing_task = None
+        pending = [self._disconnect_task, self._acceptance.detach()]
+        self._disconnect_task = None
         for task in pending:
             if task is not None and not task.done():
                 task.cancel()
@@ -343,8 +347,7 @@ class AdbTv(
 
     async def _end_user_request(self) -> None:
         """Ao fim do pedido da pessoa que usou o ADB: o que não terminou provado é desconectado."""
-        task = self._pairing_task
-        if task is not None and not task.done():
+        if self._acceptance.watching():
             return  # a espera do aceite segue com a conexão e a desfaz ao terminar
         async with self._lock:
             await self._disconnect_unless_verified_locked()
@@ -484,7 +487,7 @@ class AdbTv(
         """
         if self._permission is None:
             return
-        if state == "missing" and not final and self._watching_for_acceptance():
+        if state == "missing" and not final and self._acceptance.watching():
             return
         key = f"{state}:{reason}"
         if key == self._permission_state:
@@ -513,7 +516,7 @@ class AdbTv(
     def _report_refusal(self) -> None:
         """A TV recusou a chave num `adb connect`: aviso na tela (espera do aceite) ou perda."""
         lost, self._lost_from = self._lost_from, None
-        if self._watching_for_acceptance():
+        if self._acceptance.watching():
             self._report_permission(
                 "pending", "prompt_on_tv", "aviso do ADB pedido pelo app, esperando o aceite"
             )
@@ -526,6 +529,14 @@ class AdbTv(
             )
         else:
             self._report_permission("missing", GATE_TV_REFUSED, "a TV recusou a chave do PC")
+
+    async def _adopt_accepted_locked(self) -> None:
+        """A espera viu o `device` e gravou o `granted`: o canal está de pé."""
+        self._failures.error = None
+        self._authorization_pending = False
+        self._connected = True
+        self._report_permission("granted", "accepted", final=True)
+        await self._finish_pairing_locked()
 
     async def _finish_pairing_locked(self) -> None:
         """Com a permissão dada e a TV atendendo: desliga o vencimento (uma vez) e anota o serial.
@@ -720,7 +731,7 @@ class AdbTv(
         except AdbError as exc:
             self._remember_failure(exc)
             if isinstance(exc, AdbUnauthorized):
-                self._watch_for_acceptance(snapshot)
+                self._acceptance.start(snapshot)
                 self._report_refusal()
                 await self._drop_after_refusal()
             raise
@@ -744,7 +755,7 @@ class AdbTv(
         )
         self._remember_failure(failure)
         if state in (DeviceState.UNAUTHORIZED, DeviceState.OFFLINE):
-            self._watch_for_acceptance(snapshot)
+            self._acceptance.start(snapshot)
             if isinstance(failure, AdbUnauthorized):
                 self._report_refusal()
             await self._drop_after_refusal()
@@ -795,7 +806,7 @@ class AdbTv(
     async def _undo_transport_locked(self) -> None:
         """Desfaz o transporte no servidor do `adb`, salvo durante a espera do aceite (ela precisa
         dele para ver o `device` e o desfaz sozinha ao terminar)."""
-        if self._watching_for_acceptance():
+        if self._acceptance.watching():
             return
         await self._disconnect_locked()
 
@@ -869,7 +880,7 @@ class AdbTv(
             if not (
                 isinstance(cached, AdbUnauthorized)
                 and self._may_prompt()
-                and not self._watching_for_acceptance()
+                and not self._acceptance.watching()
             ):
                 raise type(cached)(cached.message)
             # Pedido da pessoa: a recusa guardada (de um caminho automático) não vale. Ela pediu
