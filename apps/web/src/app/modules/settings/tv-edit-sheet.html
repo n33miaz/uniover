@@ -536,6 +536,7 @@
     <app-tv-permission-sheet
       [tvId]="current()!.id"
       [tvName]="current()!.name"
+      [askNow]="true"
       [stillNeeded]="permissionProbe"
       (closed)="permissionClosed($event)"
     />

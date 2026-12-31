@@ -1,0 +1,375 @@
+/*
+ * The big TV of the sheets. Its screen is dark in both themes and what it shows keeps the colours of the TV (`--tv-*`). The
+ * height is one for every scene, and a change of scene only moves (transform) and fades (opacity) what is already there.
+ */
+:host {
+  --tv-screen: #17231c;
+  --tv-ink: #eaf3ec;
+  --tv-edge: rgb(234 243 236 / 0.24);
+  --tv-paper: #fff;
+  --tv-paper-ink: #17201a;
+  --tv-key: #e5ebe4;
+  --tv-yes: #3b6b4b;
+  --tv-bad: #f0736b;
+
+  position: relative;
+  display: block;
+  height: calc(290px * var(--tv-scene-scale, 1));
+  /* The party goes past the column: the drawing takes the whole sheet and cuts what is left on the sides. */
+  margin-inline: calc(-1 * var(--gutter));
+  overflow: clip;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host-context(:root:not([data-theme='light'])) {
+    --tv-screen: #0a0f0c;
+  }
+}
+
+:host-context(:root[data-theme='dark']) {
+  --tv-screen: #0a0f0c;
+}
+
+/* A line of no width in the middle: every part is placed from it, and it all shrinks together. */
+.stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 290px;
+  transform: scale(var(--tv-scene-scale, 1));
+  transform-origin: 0 0;
+}
+
+.hold {
+  position: absolute;
+  inset: 0;
+  transform: translateY(46px);
+  transform-origin: 0 16px;
+}
+
+:host([data-pose='top']) .hold {
+  transform: none;
+}
+
+:host([data-pose='small']) .hold {
+  transform: scale(0.42);
+}
+
+.big {
+  position: absolute;
+  top: 16px;
+  left: -131px;
+  display: grid;
+  width: 262px;
+  height: 154px;
+  place-items: center;
+  border-width: 4px;
+  border-radius: 14px;
+  /* The frame and the screen are almost one colour in the light theme: this line keeps the TV a TV with an empty screen. */
+  box-shadow: inset 0 0 0 1.5px var(--tv-edge);
+  color: var(--tv-ink);
+}
+
+.big::after {
+  top: calc(100% + 10px);
+  height: 5px;
+}
+
+.big > * {
+  position: relative;
+  grid-area: 1 / 1;
+}
+
+/* What only some scenes show. */
+.lit,
+.ask,
+.mark,
+.light,
+.time,
+.remote,
+.bit {
+  opacity: 0;
+}
+
+/* The green of the end covers the screen, so only its opacity changes. */
+.big .lit {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--tv-yes);
+}
+
+:host([data-scene='done']) .lit,
+:host([data-scene='off']) .light,
+:host([data-scene='allow']) :is(.ask, .time, .remote),
+.mark.on {
+  opacity: 1;
+  transform: none;
+}
+
+.ask {
+  box-sizing: border-box;
+  width: 206px;
+  padding: 11px;
+  border-radius: 11px;
+  background: var(--tv-paper);
+  color: var(--tv-paper-ink);
+  font-size: 13px;
+  text-align: center;
+  transform: translateY(var(--shift-2));
+}
+
+:host([data-scene='preview']) .ask {
+  opacity: 0.6;
+  transform: none;
+}
+
+.ask div {
+  display: flex;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.ask span {
+  position: relative;
+  flex: 1;
+  padding: 7px 0;
+  border-radius: 8px;
+  background: var(--tv-key);
+  font-weight: 600;
+}
+
+.ask .yes {
+  background: var(--tv-yes);
+  color: var(--tv-paper);
+}
+
+.ask .yes::after {
+  position: absolute;
+  inset: -5px;
+  border: 5px solid var(--tv-yes);
+  border-radius: 13px;
+  content: '';
+  opacity: 0;
+}
+
+.mark {
+  width: 72px;
+  height: 72px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  transform: scale(0.6);
+}
+
+/* A TV that is off keeps only its little red light. */
+.big .light {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tv-bad);
+}
+
+.time {
+  position: absolute;
+  top: 7px;
+  left: -140px;
+  width: 280px;
+  height: 172px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--a-accent);
+  stroke-width: 4;
+}
+
+.track {
+  opacity: 0.16;
+}
+
+.piece.gone {
+  opacity: 0;
+}
+
+/* The room of the remote ends before the drawing does, so its end fades away from the words under it. */
+.below {
+  position: absolute;
+  top: 0;
+  left: -60px;
+  width: 120px;
+  height: 276px;
+  overflow: clip;
+  mask-image: linear-gradient(#000 252px, transparent);
+}
+
+.remote {
+  position: absolute;
+  top: 194px;
+  left: 23px;
+  display: flex;
+  box-sizing: border-box;
+  width: 74px;
+  height: 124px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-top: 9px;
+  border: 2px solid var(--a-ink);
+  border-radius: 26px;
+  background: var(--a-elev);
+  transform: translateY(90px);
+}
+
+.remote b {
+  position: relative;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  place-items: center;
+  margin-bottom: 5px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+  font-size: 14px;
+}
+
+.remote b::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--a-accent);
+  border-radius: 50%;
+  content: '';
+  opacity: 0;
+}
+
+.remote i {
+  width: 26px;
+  height: 5px;
+  flex: none;
+  border-radius: 5px;
+  background: var(--a-ink3);
+  opacity: 0.5;
+}
+
+.bit {
+  position: absolute;
+  top: 135px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--a-accent);
+}
+
+.bit:nth-of-type(3n) {
+  background: var(--a-ok);
+}
+
+.bit:nth-of-type(3n + 1) {
+  background: var(--a-warn);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hold,
+  .ask,
+  .mark,
+  .remote {
+    transition:
+      transform var(--dur-slow) var(--ease-out),
+      opacity var(--dur-base) var(--ease-out);
+  }
+
+  .lit,
+  .light,
+  .time,
+  .piece {
+    transition: opacity var(--dur-slow) var(--ease-out);
+  }
+
+  .big {
+    animation: tv-scene-grow var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  :host([data-scene='off']) .light {
+    animation: tv-scene-blink 1.8s ease-in-out infinite;
+  }
+
+  :host([data-scene='allow']) .yes::after {
+    animation: tv-scene-glow 1.9s 1s ease-in-out infinite;
+  }
+
+  :host([data-scene='allow']) .remote b {
+    animation: tv-scene-press 1.9s 1s ease-in-out infinite;
+  }
+
+  :host([data-scene='allow']) .remote b::after {
+    animation: tv-scene-ripple 1.9s 1s ease-out infinite;
+  }
+
+  .bit {
+    animation: tv-scene-bit 1s var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes tv-scene-grow {
+  from {
+    transform: scale(0.8);
+  }
+}
+
+@keyframes tv-scene-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes tv-scene-glow {
+  50% {
+    opacity: 0.32;
+  }
+}
+
+@keyframes tv-scene-press {
+  45% {
+    transform: scale(0.84);
+  }
+
+  30%,
+  60% {
+    transform: none;
+  }
+}
+
+@keyframes tv-scene-ripple {
+  45% {
+    opacity: 0.8;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@keyframes tv-scene-bit {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--x, 0), var(--y, 0)) rotate(200deg);
+  }
+}
