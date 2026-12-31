@@ -447,40 +447,39 @@ def _pinned_gate(
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
     desligado). Link (nele ou numa pasta acima, mesmo sem destino), ilegível, fora do formato ou que
     outra conta possa alterar (`guard`): trava que recusa toda prova, nunca ponte sem trava."""
-    return _build_gate(folder, session, monotonic, max_holders, guard, PROOF_DOMAIN)
+    challenges = Challenges(monotonic)
+    try:
+        pinned = _load_pinned(folder, session, challenges, guard, _log.error)
+    except Exception:  # fora do formato: fechada
+        _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
+        return UnlockGate(_refuse_proof, monotonic, max_holders=max_holders, challenges=challenges)
+    return None if pinned is None else _build_gate(pinned[0], monotonic, max_holders, challenges)
 
 
 def _prelogon_gate(
     folder: Path, session: int, *, max_holders: int = MAX_HOLDERS, guard: FileGuard | None = None
 ) -> UnlockGate | None:
     """A trava da tela de entrada; `None` se o `unlock.json` não liga o modo ou não é confiável.
-    Aqui ela nunca é opcional."""
-    if _prelogon_lock(folder, guard) != (LockFile.VALID, True):
+    Aqui ela nunca é opcional. O modo e as chaves saem da mesma leitura: um arquivo trocado no meio
+    não liga o modo de um com as chaves do outro."""
+    challenges = Challenges(time.monotonic)
+    try:
+        pinned = _load_pinned(folder, session, challenges, guard, _log.error, PRELOGON_DOMAIN)
+    except Exception:
+        _log.error("%s fora do formato; a tela de entrada fica fechada", UNLOCK_FILE)
         return None
-    gate = _build_gate(folder, session, time.monotonic, max_holders, guard, PRELOGON_DOMAIN)
-    return gate if gate is not None and gate.key_ids else None
+    if pinned is None or pinned[1].get(PRELOGON_FIELD) is not True:
+        return None
+    return _build_gate(pinned[0], time.monotonic, max_holders, challenges)
 
 
-def _build_gate(  # noqa: PLR0913, PLR0917 - as partes da trava, dadas por quem a monta
-    folder: Path,
-    session: int,
+def _build_gate(
+    verify: SignedProofs,
     monotonic: Callable[[], float],
     max_holders: int,
-    guard: FileGuard | None,
-    domain: bytes,
-) -> UnlockGate | None:
-    challenges = Challenges(monotonic)
-    key_ids: tuple[str, ...] = ()
-    verify: Callable[[bytes], float | None] = _refuse_proof
-    try:
-        pinned = _load_pinned(folder, session, challenges, guard, _log.error, domain)
-    except Exception:  # fora do formato: fechada
-        _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
-    else:
-        if pinned is None:
-            return None
-        verify = pinned[0]
-        key_ids = tuple(dict.fromkeys(key_id(key) for key in pinned[0].keys))
+    challenges: Challenges,
+) -> UnlockGate:
+    key_ids = tuple(dict.fromkeys(key_id(key) for key in verify.keys))
     return UnlockGate(
         verify, monotonic, max_holders=max_holders, challenges=challenges, key_ids=key_ids
     )

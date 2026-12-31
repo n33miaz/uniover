@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.test_prelogon_rules import FakeGuard
 from uniover_agent.adapters import secure_desktop_windows as win
+from uniover_agent.adapters.prelogon_channel import SETTINGS_FILE, _read_trusted
 from uniover_agent.adapters.secure_desktop_worker import DesktopWorker
 from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE
@@ -61,6 +62,7 @@ from uniover_agent.core.pc.unlock_gate import (
     SignedProofs,
     UnlockGate,
     encode_proof,
+    key_id,
     proof_message,
 )
 
@@ -863,6 +865,65 @@ def test_without_a_valid_lock_that_turns_the_mode_on_the_helper_does_not_start(
         monkeypatch.setattr(secure_desktop, "_default_file_guard", lambda: refusing)
     assert secure_desktop.run_helper(SESSION, PRELOGON_SID) == EXIT_FAILURE
     assert [call for call in fake.calls if call != "drop"] == []
+
+
+def test_the_mode_and_the_keys_come_from_the_same_reading_of_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+    _lock(tmp_path)
+    read = secure_desktop._read_pinned
+
+    def replaced_after_it(*parts: Any) -> bytes:
+        content = read(*parts)
+        _lock(tmp_path, keys=[base64.b64encode(other).decode()], prelogon=False)
+        return content
+
+    monkeypatch.setattr(secure_desktop, "_read_pinned", replaced_after_it)
+    gate = secure_desktop._prelogon_gate(tmp_path, SESSION, guard=FakeGuard())
+    assert gate is not None
+    assert gate.key_ids == (key_id(KEY.public_key()),)
+    assert secure_desktop._prelogon_gate(tmp_path, SESSION, guard=FakeGuard()) is None
+
+
+@windows_only
+@pytest.mark.parametrize("name", [secure_desktop.UNLOCK_FILE, SETTINGS_FILE])
+def test_the_file_being_checked_cannot_be_swapped_while_it_is_open(
+    tmp_path: Path, name: str
+) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    path, other = folder / name, tmp_path / "other"
+    path.write_bytes(b"checked")
+    other.write_bytes(b"swapped")
+    refused: list[str] = []
+
+    class Swapping:
+        """Tries the swap at the check made with the file open, the second one."""
+
+        checks = 0
+
+        def refusal(self, _path: Path) -> str | None:
+            self.checks += 1
+            if self.checks == 2:
+                for swap in (
+                    lambda: os.replace(other, path),
+                    lambda: path.rename(folder / "moved"),
+                    lambda: folder.rename(tmp_path / "moved"),
+                ):
+                    try:
+                        swap()
+                    except PermissionError as exc:
+                        refused.append(type(exc).__name__)
+            return None
+
+    guard = Swapping()
+    content = (
+        secure_desktop._read_pinned(path, guard, lambda *_: None)
+        if name == secure_desktop.UNLOCK_FILE
+        else _read_trusted(path, guard)
+    )
+    assert (content, len(refused), guard.checks) == (b"checked", 3, 2)
 
 
 @pytest.mark.parametrize("sessions", [[SOMEONE], None, [SIGN_IN_SCREEN, SOMEONE]])
