@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol, get_args
 
+from uniover_agent.core.pc.prelogon import SignInScreen
 from uniover_agent.core.pc.unlock_gate import PROOF, UnlockGate
 
 PROTOCOL_VERSION: Final = 1
@@ -56,6 +57,9 @@ ERROR_RATE: Final = "rate"
 ERROR_FAILED: Final = "failed"
 ERROR_UNLOCK_REQUIRED: Final = "unlock_required"
 ERROR_UNLOCK_OFF: Final = "unlock_off"  # ajudante sem trava: `challenge` e `unlock` não se aplicam
+
+
+ERROR_SIGNED_IN: Final = "signed_in"  # ajudante da tela de entrada: alguém entrou, ou há dúvida
 
 
 class ProtocolError(Exception):
@@ -435,6 +439,8 @@ class BrokerSession:
     secure_desktops: frozenset[str] = SECURE_DESKTOPS
     # Trava de confirmação opcional (`unlock_gate`); `None` mantém o comportamento de antes.
     gate: UnlockGate | None = None
+    # Só no ajudante da tela de entrada (ADR 0046); com ele, a trava é sempre obrigatória.
+    sign_in: SignInScreen | None = None
     # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
     connection: object = field(init=False, default_factory=object, repr=False)
     # O último código que esta conexão pediu, o único que vale; só a thread dela o toca.
@@ -455,6 +461,8 @@ class BrokerSession:
             return self._hello(request)
         if isinstance(request, Hello):
             return self._refuse(ERROR_PROTOCOL, keep=False)
+        if self.sign_in is not None and not self.sign_in.alone():
+            return self._signed_in()
         # `challenge` e `unlock` dividem o limite de `state`: o do ajudante, não o da conexão.
         light = StateRequest | ChallengeRequest | UnlockRequest
         if isinstance(request, light) and not self._take(self.states):
@@ -472,12 +480,12 @@ class BrokerSession:
             if self.gate is not None and desktop == USER_DESKTOP:
                 self.gate.revoke()  # desbloqueado: o próximo bloqueio pede nova confirmação
         if isinstance(request, StateRequest):
-            return {"ok": True, "desktop": desktop}, b"", True
+            return {"ok": True, "desktop": desktop, **self._monitors()}, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
             if isinstance(request, ChallengeRequest | UnlockRequest):
                 return self._unlock(request)  # só no desktop seguro: nada de autorizar antes
-            if self.gate is not None and not self._gate_open():
+            if self._gated() and not self._gate_open():
                 return self._refuse(ERROR_UNLOCK_REQUIRED)
             if isinstance(request, InputRequest):
                 return self._input(request)
@@ -502,9 +510,29 @@ class BrokerSession:
         with self.lock:
             return limiter.take(amount)
 
+    def _gated(self) -> bool:
+        return self.gate is not None or self.sign_in is not None
+
     def _gate_open(self) -> bool:
+        """Também na thread do desktop, logo antes de agir: na tela de entrada, um pedido que já
+        estava na fila quando alguém entrou não é atendido."""
+        if self.sign_in is not None and not self.sign_in.alone():
+            return False
         with self.lock:
             return self.gate is not None and self.gate.open(self.connection)
+
+    def _signed_in(self) -> tuple[dict[str, Any], bytes, bool]:
+        if self.gate is not None:
+            self.gate.revoke()
+        return self._refuse(ERROR_SIGNED_IN, keep=False)
+
+    def _monitors(self) -> dict[str, Any]:
+        if self.sign_in is None:
+            return {}
+        try:
+            return {"monitors": [list(row) for row in self.sign_in.monitors()]}
+        except Exception:  # sem a lista não há o que capturar, e o estado ainda responde
+            return {"monitors": []}
 
     def _refuse(self, error: str, *, keep: bool = True) -> tuple[dict[str, Any], bytes, bool]:
         with self.lock:
@@ -552,7 +580,7 @@ class BrokerSession:
         try:
             sent = (
                 self.desktop.send(request.events)
-                if self.gate is None
+                if not self._gated()
                 else self.desktop.send(request.events, ready=self._gate_open)
             )
         except UserDesktopError, OtherDesktopError, UnlockRequiredError:
@@ -570,7 +598,7 @@ class BrokerSession:
         try:
             width, height, pixels = (
                 self.desktop.grab(request)
-                if self.gate is None
+                if not self._gated()
                 else self.desktop.grab(request, ready=self._gate_open)
             )
         except UserDesktopError, OtherDesktopError, UnlockRequiredError:
@@ -580,6 +608,8 @@ class BrokerSession:
         sides_ok = 0 < width <= MAX_CAPTURE_SIDE and 0 < height <= MAX_CAPTURE_SIDE
         if not sides_ok or len(pixels) != width * height * 3 or len(pixels) > MAX_BODY_BYTES:
             return self._refuse(ERROR_FAILED)
+        if self.sign_in is not None and not self.sign_in.alone():
+            return self._signed_in()  # entrou durante a cópia: a imagem não sai
         with self.lock:
             self.audit.captures += 1
         return {"ok": True, "w": width, "h": height}, pixels, True
@@ -727,6 +757,10 @@ class HelperSupervisor:
 
 
 INTEGRITY_MEDIUM: Final = 0x2000
+INTEGRITY_HIGH: Final = 0x3000
+# A conta da peça de rede e a sessão em que o Windows roda todos os serviços.
+LOCAL_SERVICE_SID: Final = "S-1-5-19"
+SERVICES_SESSION: Final = 0
 
 
 def peer_refusal(
@@ -762,6 +796,22 @@ class PeerFacts:
     session: int
     user_sid: str | None
     integrity: int | None
+    # O token traz a identidade do serviço esperado (só lida no ajudante da tela de entrada).
+    service: bool = False
+
+
+def service_refusal(facts: PeerFacts) -> str | None:
+    """Por que o ajudante da tela de entrada recusa um cliente do pipe (`None`: aceita). Só a peça
+    de rede: `LocalService` sozinho não basta, porque outros serviços usam a mesma conta."""
+    if facts.session != SERVICES_SESSION:
+        return "outra sessão"
+    if facts.user_sid != LOCAL_SERVICE_SID:
+        return "outra conta"
+    if not facts.service:
+        return "outro serviço"
+    if facts.integrity is None or facts.integrity < INTEGRITY_HIGH:
+        return "integridade baixa"
+    return None
 
 
 class Closable(Protocol):
@@ -777,15 +827,21 @@ def admit_peer(  # noqa: PLR0913 - quem conectou, o que o ajudante espera e o qu
     slots: threading.BoundedSemaphore,
     audit: AuditCounters,
     shared: threading.Lock,
+    refusal: Callable[[PeerFacts], str | None] | None = None,
 ) -> str | None:
     """Confere o processo cliente antes de ler qualquer quadro. Recusado: o canal é fechado sem
-    leitura e a vaga fica livre. Aceito: a vaga é tomada (quem serve a conexão a devolve)."""
-    reason = peer_refusal(
-        client_session=facts.session,
-        client_sid=facts.user_sid,
-        client_integrity=facts.integrity,
-        session=session,
-        user_sid=user_sid,
+    leitura e a vaga fica livre. Aceito: a vaga é tomada (quem serve a conexão a devolve).
+    `refusal`: outra regra no lugar da do usuário da sessão (`service_refusal`)."""
+    reason = (
+        refusal(facts)
+        if refusal is not None
+        else peer_refusal(
+            client_session=facts.session,
+            client_sid=facts.user_sid,
+            client_integrity=facts.integrity,
+            session=session,
+            user_sid=user_sid,
+        )
     )
     if reason is None and not slots.acquire(blocking=False):
         reason = REFUSED_BUSY

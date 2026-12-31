@@ -32,7 +32,7 @@ SIGN_IN_SCREEN = SessionReading(SessionState.CONNECTED, False)
 SOMEONE = SessionReading(SessionState.ACTIVE, True)
 SWITCHED_OUT = SessionReading(SessionState.DISCONNECTED, True)
 UNREADABLE = SessionReading(SessionState.CONNECTED, None)
-OPEN = "abriria"
+OPEN = "aberto"
 
 
 class FakeGuard:
@@ -217,12 +217,12 @@ def test_a_failure_while_looking_closes_the_mode_and_spares_the_service(
     assert OPEN not in _lines(caplog)[0]
 
 
-def test_the_service_looks_at_every_turn_and_starts_nothing(
+def test_with_the_mode_off_the_service_looks_at_every_turn_and_starts_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
 
-    _write(tmp_path, LOCK)
+    _write(tmp_path, LOCK | {"prelogon": False})
     stop = threading.Event()
     turns: list[int] = []
 
@@ -251,4 +251,4 @@ def test_the_service_looks_at_every_turn_and_starts_nothing(
         secure_desktop.supervise(stop, SupervisorTimings(poll_seconds=0.001))
     assert len(turns) == 3
     assert len(_lines(caplog)) == 1
-    assert OPEN in _lines(caplog)[0]
+    assert OPEN not in _lines(caplog)[0]

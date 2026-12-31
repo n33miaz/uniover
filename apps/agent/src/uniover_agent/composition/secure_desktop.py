@@ -1,10 +1,13 @@
 r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o instalam e tiram.
 
 - `desktop-service`: o serviço `UniOverDesktop` (LocalSystem). Só mantém um ajudante vivo na sessão
-  do console; não abre rede, não lê a pasta do usuário, não recebe comandos. Também registra no log
-  se o acesso antes do logon (ADR 0046) abriria, ou por que não (`PrelogonWatch`), e nada mais.
+  do console; não abre rede, não lê a pasta do usuário, não recebe comandos. Com o acesso antes do
+  logon ligado (ADR 0046) e a certeza de que ninguém entrou (`PrelogonWatch`), o ajudante é o da
+  tela de entrada.
 - `desktop-helper`: o ajudante, lançado pelo serviço na sessão do console, no desktop seguro. Atende
-  o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
+  o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele. Com o
+  `--user-sid` da peça de rede (`PRELOGON_SID`), atende só ela, sempre com a trava, e sai assim que
+  alguém entra no Windows.
 - `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
   uma vez. Recusado o UAC, nada muda. Tirar usa a cópia protegida do script.
 - `python -m uniover_agent.composition.secure_desktop` (`plan`): só o instalador automático usa.
@@ -56,7 +59,16 @@ from uniover_agent.composition.secure_desktop_lock_state import (
 from uniover_agent.composition.secure_desktop_lock_state import check_lock as check_lock  # noqa: PLC0414 - reexport
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
-from uniover_agent.core.pc.prelogon import Blocker, LockFile, blockers, describe, signed_in
+from uniover_agent.core.pc.prelogon import (
+    PRELOGON_SID,
+    Blocker,
+    LockFile,
+    SignInScreen,
+    StartLog,
+    blockers,
+    describe,
+    signed_in,
+)
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     AuditCounters,
@@ -72,9 +84,12 @@ from uniover_agent.core.pc.secure_desktop import (
     admit_peer,
     encode_message,
     read_message,
+    service_refusal,
 )
 from uniover_agent.core.pc.unlock_gate import (
     MAX_HOLDERS,
+    PRELOGON_DOMAIN,
+    PROOF_DOMAIN,
     Challenges,
     DesktopWatch,
     SessionNotices,
@@ -108,11 +123,13 @@ HELLO_SECONDS: Final = 5.0
 IDLE_SECONDS: Final = 300.0
 # De quanto em quanto tempo os dois limites acima são conferidos.
 WATCH_SECONDS: Final = 0.5
+# De quanto em quanto tempo o ajudante da tela de entrada olha se alguém entrou, com ou sem pedido.
+SIGN_IN_SECONDS: Final = 0.25
 # Os erros do `CreateNamedPipeW` quando o nome já existe e não é deste processo.
 PIPE_NAME_TAKEN: Final = frozenset({5, 231})  # ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY
 # Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
 UNLOCK_FILE: Final = "unlock.json"
-# O campo dele que liga o acesso antes do logon (ADR 0046). Nada o escreve ainda: chega desligado.
+# O campo dele que liga o acesso antes do logon (ADR 0046). Sem ele, o modo fica desligado.
 PRELOGON_FIELD: Final = "prelogon"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
@@ -179,22 +196,33 @@ def supervise(stop: threading.Event, timings: SupervisorTimings) -> None:
     supervisor = HelperSupervisor(timings)
     helper: win.HelperProcess | None = None
     prelogon = PrelogonWatch(win)
+    start = StartLog(win.uptime_seconds)
     python = win.helper_python()
     try:
         while not stop.is_set():
             now = time.monotonic()
             session = win.active_console_session()
             user = win.session_user_sid(session) if session != NO_SESSION else None
+            if prelogon.poll() and user is None:
+                user = PRELOGON_SID  # o ajudante da tela de entrada, só para a peça de rede
             alive = helper.alive() if helper is not None else False
             action = supervisor.decide(session, user, alive, now)
             if isinstance(action, Stop) and helper is not None:
                 _log.info("ajudante pid %s sai: %s", helper.pid, action.reason)
                 helper.stop()
                 helper = None
-                supervisor.stopped(now, crashed=not alive)
+                running = supervisor.running
+                sign_in = running is not None and running.user_sid == PRELOGON_SID
+                # O da tela de entrada sai sozinho quando alguém entra: não é queda, e o da tela de
+                # bloqueio entra já, sem esperar outra volta.
+                left = sign_in and user != PRELOGON_SID
+                supervisor.stopped(now, crashed=not alive and not left)
+                if left:
+                    continue
             elif isinstance(action, Launch):
                 helper = _launch(win, supervisor, action, python, now)
-            prelogon.poll()
+                if helper is not None and action.user_sid == PRELOGON_SID:
+                    start.step("ajudante da tela de entrada lançado")
             stop.wait(timings.poll_seconds)
     finally:
         if helper is not None:
@@ -203,19 +231,21 @@ def supervise(stop: threading.Event, timings: SupervisorTimings) -> None:
 
 
 class PrelogonWatch:
-    """Consulta a regra do acesso antes do logon a cada volta e registra só quando a resposta muda.
-    Não lança, não cria e não abre nada."""
+    """Consulta a regra do acesso antes do logon a cada volta e registra só quando a resposta
+    muda."""
 
     def __init__(self, win: Any, guard: FileGuard | None = None) -> None:
         self._win = win
         self._guard = guard
         self._last: tuple[Blocker, ...] | None = None
 
-    def poll(self) -> None:
+    def poll(self) -> bool:
+        """O modo está aberto agora?"""
         answer = self._answer()
         if answer != self._last:
             self._last = answer
             _log.info("%s", describe(answer))
+        return not answer
 
     def _answer(self) -> tuple[Blocker, ...]:
         file, enabled = LockFile.INVALID, False
@@ -276,7 +306,13 @@ def run_helper(
     except OSError as exc:
         _log.error("privilégios ainda no token do ajudante (%s); saindo", exc)
         return EXIT_FAILURE
-    if gate is None:
+    sign_in: SignInScreen | None = None
+    if user_sid == PRELOGON_SID:
+        sign_in = SignInScreen(_alone(win), win.monitor_rows)
+        gate = _sign_in_gate(win, session, sign_in)
+        if gate is None:
+            return EXIT_FAILURE
+    elif gate is None:
         gate = _pinned_gate(win.data_dir(), session, max_holders=win.PIPE_INSTANCES)
     try:
         secret = win.write_secret(session, user_sid)
@@ -291,12 +327,10 @@ def run_helper(
     )
     if gate is not None:
         _watch_unlock(worker, gate, _session_notices)
-    chosen = limits or BrokerLimits()
+        _watch_sign_in(sign_in, gate, _leave_now)
     audit = AuditCounters()
     shared = threading.Lock()
-    events = RateLimiter(chosen.events_per_second, chosen.events_burst, time.monotonic)
-    captures = RateLimiter(chosen.captures_per_second, chosen.captures_burst, time.monotonic)
-    states = RateLimiter(chosen.states_per_second, chosen.states_burst, time.monotonic)
+    events, captures, states = _limiters(limits or BrokerLimits())
     threading.Thread(target=_audit_loop, args=(audit, shared), daemon=True).start()
     slots = threading.BoundedSemaphore(win.PIPE_INSTANCES)
     try:
@@ -310,6 +344,7 @@ def run_helper(
         return EXIT_FAILURE
     # O `install-desktop.ps1` espera esta linha: só com o pipe criado há quem atenda.
     _log.info("ajudante no ar na sessão %s", session)
+    _note_ready(win, sign_in)
     while True:
         try:
             win.accept(listening)
@@ -332,7 +367,70 @@ def run_helper(
             slots,
             (secret, worker, events, captures, states),
             gate=gate,
+            sign_in=sign_in,
         )
+
+
+def _limiters(limits: BrokerLimits) -> tuple[RateLimiter, RateLimiter, RateLimiter]:
+    return (
+        RateLimiter(limits.events_per_second, limits.events_burst, time.monotonic),
+        RateLimiter(limits.captures_per_second, limits.captures_burst, time.monotonic),
+        RateLimiter(limits.states_per_second, limits.states_burst, time.monotonic),
+    )
+
+
+def _note_ready(win: Any, sign_in: SignInScreen | None) -> None:
+    if sign_in is not None:
+        StartLog(win.uptime_seconds).step("ajudante da tela de entrada pronto")
+
+
+def _sign_in_gate(win: Any, session: int, sign_in: SignInScreen) -> UnlockGate | None:
+    gate = _prelogon_gate(win.data_dir(), session, max_holders=win.PIPE_INSTANCES)
+    if gate is None or not sign_in.alone():
+        _log.error("a tela de entrada não pode ser atendida agora; saindo")
+        return None
+    return gate
+
+
+def _alone(win: Any) -> Callable[[], bool]:
+    """É certo que ninguém entrou no Windows, lido na hora; dúvida ou falha: não."""
+
+    def alone() -> bool:
+        try:
+            return signed_in(win.read_sessions()) is False
+        except Exception:
+            return False
+
+    return alone
+
+
+def _watch_sign_in(
+    sign_in: SignInScreen | None,
+    gate: UnlockGate,
+    leave: Callable[[], None],
+    *,
+    pause: float = SIGN_IN_SECONDS,
+) -> None:
+    """Quando alguém entra (ou não dá mais para ter certeza), fecha a trava e o ajudante sai: todas
+    as conexões caem, com pedido em curso ou não. Na tela de bloqueio (`None`) não há o que
+    vigiar."""
+    if sign_in is None:
+        return
+
+    def keep() -> None:
+        while sign_in.alone():
+            time.sleep(pause)
+        gate.revoke()
+        _log.info("alguém entrou no Windows, ou não deu para saber; o ajudante sai")
+        leave()
+
+    threading.Thread(target=keep, name="sign-in-watch", daemon=True).start()
+
+
+def _leave_now() -> None:
+    """Termina o processo: a thread principal fica presa à espera do pipe. A trava já fechou."""
+    logging.shutdown()
+    os._exit(EXIT_OK)
 
 
 def _pinned_gate(
@@ -347,11 +445,33 @@ def _pinned_gate(
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
     desligado). Link (nele ou numa pasta acima, mesmo sem destino), ilegível, fora do formato ou que
     outra conta possa alterar (`guard`): trava que recusa toda prova, nunca ponte sem trava."""
+    return _build_gate(folder, session, monotonic, max_holders, guard, PROOF_DOMAIN)
+
+
+def _prelogon_gate(
+    folder: Path, session: int, *, max_holders: int = MAX_HOLDERS, guard: FileGuard | None = None
+) -> UnlockGate | None:
+    """A trava da tela de entrada; `None` se o `unlock.json` não liga o modo ou não é confiável.
+    Aqui ela nunca é opcional."""
+    if _prelogon_lock(folder, guard) != (LockFile.VALID, True):
+        return None
+    gate = _build_gate(folder, session, time.monotonic, max_holders, guard, PRELOGON_DOMAIN)
+    return gate if gate is not None and gate.key_ids else None
+
+
+def _build_gate(  # noqa: PLR0913, PLR0917 - as partes da trava, dadas por quem a monta
+    folder: Path,
+    session: int,
+    monotonic: Callable[[], float],
+    max_holders: int,
+    guard: FileGuard | None,
+    domain: bytes,
+) -> UnlockGate | None:
     challenges = Challenges(monotonic)
     key_ids: tuple[str, ...] = ()
     verify: Callable[[bytes], float | None] = _refuse_proof
     try:
-        pinned = _load_pinned(folder, session, challenges, guard, _log.error)
+        pinned = _load_pinned(folder, session, challenges, guard, _log.error, domain)
     except Exception:  # fora do formato: fechada
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
     else:
@@ -377,12 +497,13 @@ def _prelogon_lock(folder: Path, guard: FileGuard | None) -> tuple[LockFile, boo
     return LockFile.VALID, pinned[1].get(PRELOGON_FIELD) is True
 
 
-def _load_pinned(
+def _load_pinned(  # noqa: PLR0913, PLR0917 - o arquivo, a conexão e quem confere
     folder: Path,
     session: int,
     challenges: Challenges,
     guard: FileGuard | None,
     report: Callable[..., None],
+    domain: bytes = PROOF_DOMAIN,
 ) -> tuple[SignedProofs, dict[str, Any]] | None:
     """O conferente das provas e o documento de `unlock.json`; `None` sem o arquivo. Levanta erro se
     ele não é confiável ou está fora do formato; `report` recebe o motivo da recusa."""
@@ -402,7 +523,7 @@ def _load_pinned(
     if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
         raise ValueError("chaves fora do formato")
     keys = [Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded]
-    return SignedProofs(keys, data["device"], session, challenges), data
+    return SignedProofs(keys, data["device"], session, challenges, domain=domain), data
 
 
 def _read_pinned(path: Path, guard: FileGuard | None, report: Callable[..., None]) -> bytes:
@@ -478,11 +599,19 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
     parts: tuple[bytes, Any, RateLimiter, RateLimiter, RateLimiter],
     *,
     gate: UnlockGate | None = None,
+    sign_in: SignInScreen | None = None,
 ) -> None:
     channel = win.PipeChannel(handle)
-    facts = win.client_facts(handle)
+    facts = win.client_facts(handle) if sign_in is None else win.client_facts(handle, PRELOGON_SID)
     reason = admit_peer(
-        channel, facts, session=session, user_sid=user_sid, slots=slots, audit=audit, shared=shared
+        channel,
+        facts,
+        session=session,
+        user_sid=user_sid,
+        slots=slots,
+        audit=audit,
+        shared=shared,
+        refusal=None if sign_in is None else service_refusal,
     )
     if reason is not None:
         _log.warning("cliente pid %s recusado: %s", facts.pid, reason)
@@ -499,6 +628,7 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         states,
         secure_desktops=worker.secure_desktops,
         gate=gate,
+        sign_in=sign_in,
         lock=shared,
     )
     serving = (channel, broker, shared, slots)

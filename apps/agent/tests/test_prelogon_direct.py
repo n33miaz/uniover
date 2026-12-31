@@ -1,0 +1,243 @@
+"""The direct channel of the sign-in screen, with the real `aiortc` at both ends (loopback only)."""
+
+import asyncio
+import contextlib
+import io
+import json
+import struct
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from tests.test_pc_direct_aiortc import loopback_only as loopback_only  # noqa: PLC0414 - fixture
+from uniover_agent.adapters import pc_direct_aiortc, prelogon_direct
+from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
+from uniover_agent.adapters.pc_inputs import UnknownKey, edit_inputs
+from uniover_agent.adapters.pc_screen_monitors import Monitor
+from uniover_agent.adapters.prelogon_direct import PrelogonPeer, command_inputs, to_events
+from uniover_agent.core.envelope_gate import EnvelopeGate
+from uniover_agent.core.pc.absolute import LayoutChanged, layout_print
+from uniover_agent.core.pc.prelogon import MonitorRow
+from uniover_agent.core.pc.secure_desktop import InputEvent
+from uniover_agent.core.pc.unlock_gate import encode_proof
+from uniover_agent.core.prelogon_service import PhoneSession, SendOutcome
+
+pytestmark = pytest.mark.skipif(not aiortc_installed(), reason="aiortc is not installed")
+
+TOKEN = "t" * 43
+AGENT = "pc-sala"
+PROOF = encode_proof(bytes(32), 60, bytes(64)).hex()
+WIDTH, HEIGHT = 320, 200
+SCREEN = Monitor(1, 0, 0, WIDTH, HEIGHT, True)
+
+
+class Link:
+    """The helper, as the session sees it."""
+
+    session = 1
+    key_ids: tuple[str, ...] = ("0" * 16,)
+
+    def __init__(self) -> None:
+        self.typed: list[InputEvent] = []
+        self.grabs = 0
+        self.color = 40
+
+    def challenge(self) -> str | None:
+        return None
+
+    def present(self, _proof: str) -> bool:
+        return True
+
+    def monitors(self) -> list[MonitorRow]:
+        return [(1, 0, 0, WIDTH, HEIGHT, True)]
+
+    def send(self, events: Sequence[InputEvent]) -> SendOutcome:
+        self.typed += events
+        return "ok"
+
+    def capture(self, area: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
+        assert area == SCREEN.area
+        self.grabs += 1
+        return WIDTH, HEIGHT, bytes([self.color]) * (WIDTH * HEIGHT * 3)
+
+    def close(self) -> None: ...
+
+
+class Phone:
+    """The app: the two channels it opens."""
+
+    def __init__(self, aiortc: Any) -> None:
+        self.aiortc = aiortc
+        self.connection = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
+        self.input = self.connection.createDataChannel("input", ordered=True)
+        self.screen = self.connection.createDataChannel("screen", ordered=True)
+        self.heard: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.seen: asyncio.Queue[Any] = asyncio.Queue()
+        self.input.on("message", lambda text: self.heard.put_nowait(json.loads(text)))
+        self.screen.on("message", self.seen.put_nowait)
+        self.opened = asyncio.Event()
+        for each in (self.input, self.screen):
+            each.on("open", self._check)
+
+    def _check(self) -> None:
+        if {self.input.readyState, self.screen.readyState} == {"open"}:
+            self.opened.set()
+
+    async def open(self, peer: PrelogonPeer) -> None:
+        await self.connection.setLocalDescription(await self.connection.createOffer())
+        answer = await peer.accept_offer(self.connection.localDescription.sdp)
+        description = self.aiortc.RTCSessionDescription(sdp=answer, type="answer")
+        await self.connection.setRemoteDescription(description)
+        async with asyncio.timeout(20):
+            await self.opened.wait()
+
+    def command(self, kind: str, body: dict[str, Any], command_id: str = "c1") -> None:
+        self.input.send(json.dumps({"k": "cmd", "i": command_id, "t": kind, "b": body}))
+
+    async def hear(self) -> dict[str, Any]:
+        return await asyncio.wait_for(self.heard.get(), 10)
+
+    async def see(self) -> Any:
+        return await asyncio.wait_for(self.seen.get(), 10)
+
+    async def frame(self) -> Image.Image:
+        first = await self.see()
+        magic, version, _, width, height, _, size = struct.unpack(">4sBBHHHI", first[:16])
+        assert (magic, version, width, height) == (b"UOSF", 1, WIDTH, HEIGHT)
+        data = first[16:]
+        while len(data) < size:
+            data += await self.see()
+        return Image.open(io.BytesIO(data))
+
+
+class Bench:
+    def __init__(self, aiortc: Any) -> None:
+        self.now = 0.0
+        self.link = Link()
+        self.session = PhoneSession("id", TOKEN, 60, 300, lambda: self.now)
+        self.session.attach(self.link)
+        self.peer = PrelogonPeer(self.session, EnvelopeGate(AGENT), AGENT)
+        self.phone = Phone(aiortc)
+
+    async def greet(self) -> None:
+        await self.phone.open(self.peer)
+        self.phone.input.send(json.dumps({"k": "auth", "tok": TOKEN}))
+        ready = await self.phone.hear()
+        assert ready["k"] == "ready"
+        assert ready["caps"] == ["pc.key.v2", "pc.tap.v1", "pc.text.v2", "pc.text.v3"]
+        self.phone.screen.send(json.dumps({"k": "auth", "token": TOKEN}))
+
+
+@pytest.fixture
+async def bench(loopback_only: None) -> AsyncIterator[Bench]:
+    made = Bench(await pc_direct_aiortc.load_aiortc())
+    yield made
+    await made.peer.close("shutdown")
+    with contextlib.suppress(Exception):
+        await asyncio.wait_for(made.phone.connection.close(), 3)
+
+
+async def test_the_phone_sees_and_types_only_after_the_proof(bench: Bench) -> None:
+    await bench.greet()
+    phone = bench.phone
+    phone.command("pc.text.v2", {"text": "cedo"})
+    refused = await phone.hear()
+    assert refused == {"k": "ack", "i": "c1", "ok": False, "c": "unlock_required"}
+    await asyncio.sleep(0.1)
+    assert (bench.link.typed, bench.link.grabs, phone.seen.qsize()) == ([], 0, 0)
+
+    assert await bench.session.present(PROOF)
+    monitors = json.loads(await phone.see())
+    assert monitors["k"] == "s.mon"
+    assert monitors["layout"] == layout_print([SCREEN])
+    phone.screen.send(json.dumps({"k": "s.get", "fps": 10}))
+    with await phone.frame() as image:
+        assert abs(image.getpixel((5, 5))[0] - 40) < 4  # type: ignore[index]
+    phone.screen.send(json.dumps({"k": "s.get", "fps": 10}))
+    assert json.loads(await phone.see())["k"] == "s.same"
+
+    phone.command("pc.text.v2", {"text": "ok", "key": "ENTER"}, "c2")
+    assert await phone.hear() == {"k": "ack", "i": "c2", "ok": True}
+    # What was asked before the proof was never kept for later.
+    assert bench.link.typed == to_events(edit_inputs(0, "ok", "ENTER"))
+
+
+async def test_a_wrong_first_message_ends_everything(bench: Bench) -> None:
+    await bench.phone.open(bench.peer)
+    bench.phone.input.send(json.dumps({"k": "cmd", "i": "c1", "t": "pc.text.v2", "b": {}}))
+    await asyncio.wait_for(bench.session.ended.wait(), 10)
+    assert bench.session.end_reason == "auth"
+    assert not bench.session.authenticate(TOKEN)
+
+
+async def test_only_typing_and_touch_are_taken(bench: Bench) -> None:
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    phone = bench.phone
+    await phone.see()  # the monitors
+    for kind, body, code in (
+        ("pc.app.launch.v1", {"appId": "x"}, "unsupported"),
+        ("pc.clipboard.set.v1", {"text": "x"}, "unsupported"),
+        ("pc.power.v1", {"action": "SHUTDOWN"}, "unsupported"),
+        ("pc.key.v2", {"key": "CTRL", "action": "DOWN"}, "unsupported"),
+        ("pc.text.v2", {"text": "x", "extra": 1}, "invalid_message"),
+    ):
+        phone.command(kind, body)
+        assert await phone.hear() == {"k": "ack", "i": "c1", "ok": False, "c": code}
+    assert bench.link.typed == []
+    tap = {"m": 1, "l": 0, "u": 1, "v": 1, "w": WIDTH, "h": HEIGHT}
+    phone.command("pc.tap.v1", tap | {"button": "LEFT", "action": "CLICK"})
+    assert (await phone.hear())["c"] == "stale_layout"
+    tap["l"] = json.loads(await phone.see())["layout"]
+    phone.command("pc.tap.v1", tap | {"button": "LEFT", "action": "CLICK"})
+    assert (await phone.hear())["ok"] is True
+    assert [event.kind for event in bench.link.typed] == ["mouse"] * 3
+
+
+async def test_the_end_says_goodbye_and_closes(bench: Bench) -> None:
+    await bench.greet()
+    assert await bench.session.present(PROOF)
+    bench.session.end("signed_in")
+    bench.phone.command("pc.text.v2", {"text": "tarde"})
+    await bench.peer.close(bench.session.end_reason)
+    assert await bench.phone.hear() == {"k": "bye", "r": "signed_in"}
+    assert bench.link.typed == []
+
+
+async def test_the_phone_leaving_ends_the_session(bench: Bench) -> None:
+    await bench.greet()
+    bench.phone.input.send(json.dumps({"k": "bye", "r": "user"}))
+    await asyncio.wait_for(bench.session.ended.wait(), 10)
+    assert bench.session.end_reason == "peer"
+
+
+async def test_a_phone_outside_the_local_network_is_dropped(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prelogon_direct, "remote_is_lan", lambda *_: False)
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(bench.phone.open(bench.peer), 10)
+    await asyncio.wait_for(bench.session.ended.wait(), 10)
+    assert bench.session.end_reason == "peer"
+
+
+@pytest.mark.parametrize("offer", ["v=0\r\n", "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"])
+async def test_an_offer_that_is_not_only_data_is_refused(offer: str) -> None:
+    session = PhoneSession("id", TOKEN, 60, 300, lambda: 0.0)
+    with pytest.raises(ValueError, match="oferta"):
+        await PrelogonPeer(session, EnvelopeGate(AGENT), AGENT).accept_offer(offer)
+
+
+def test_a_command_never_leaves_a_key_or_button_held() -> None:
+    held = {"m": 1, "l": layout_print([SCREEN]), "u": 0, "v": 0, "w": WIDTH, "h": HEIGHT}
+    for action in ("DOWN", "UP"):
+        with pytest.raises(prelogon_direct._NotAllowed):
+            command_inputs("pc.key.v2", {"key": "SHIFT", "action": action}, [])
+        with pytest.raises(prelogon_direct._NotAllowed):
+            command_inputs("pc.tap.v1", held | {"button": "LEFT", "action": action}, [SCREEN])
+    with pytest.raises(LayoutChanged):
+        command_inputs("pc.tap.v1", held | {"button": "LEFT", "action": "CLICK"}, [])
+    with pytest.raises(UnknownKey):
+        command_inputs("pc.key.v2", {"key": "nope"}, [])

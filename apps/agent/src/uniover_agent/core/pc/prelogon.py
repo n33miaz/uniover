@@ -4,13 +4,56 @@ Só abre com as três condições juntas: o modo ligado neste PC, a trava (`unlo
 certeza de que ninguém entrou no Windows. Dúvida fecha: uma sessão que não deu para ler nunca conta
 como "ninguém", e uma sessão desconectada (troca de usuário) conta como alguém logado.
 
-Por enquanto o serviço só registra a resposta: nada aqui lança ajudante, cria pipe ou abre rede.
+Com ela aberta, o serviço lança o ajudante da tela de entrada, que só atende a peça de rede: o
+serviço do Windows `UniOverPrelogon`, reconhecido pela identidade própria (`PRELOGON_SID`).
 """
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+import hashlib
+import logging
+import struct
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import Final
+
+_log = logging.getLogger(__name__)
+
+PRELOGON_SERVICE: Final = "UniOverPrelogon"
+
+
+def service_sid(name: str) -> str:
+    """A identidade que o Windows dá ao serviço `name` (`NT SERVICE\\<name>`): o SHA-1 do nome em
+    maiúsculas. É a conta feita pelo próprio Windows, não uma proteção daqui."""
+    digest = hashlib.sha1(name.upper().encode("utf-16-le"), usedforsecurity=False).digest()
+    return "S-1-5-80-" + "-".join(str(part) for part in struct.unpack("<5I", digest))
+
+
+PRELOGON_SID: Final = service_sid(PRELOGON_SERVICE)
+
+# Número, esquerda, topo, largura, altura e se é o principal, em pixels físicos.
+MonitorRow = tuple[int, int, int, int, int, bool]
+
+
+@dataclass(frozen=True)
+class SignInScreen:
+    """O que o ajudante da tela de entrada tem a mais. `alone`: é certo que ninguém entrou, lido na
+    hora. `monitors`: a peça de rede roda em outra sessão e não os enxerga."""
+
+    alone: Callable[[], bool]
+    monitors: Callable[[], Sequence[MonitorRow]]
+
+
+@dataclass
+class StartLog:
+    """Os passos da partida no registro, cada um uma vez, com o tempo desde que o PC ligou."""
+
+    uptime: Callable[[], float]
+    _seen: set[str] = field(init=False, default_factory=set, repr=False)
+
+    def step(self, name: str) -> None:
+        if name not in self._seen:
+            self._seen.add(name)
+            _log.info("partida: %s, %.1f s desde que o PC ligou", name, self.uptime())
 
 
 class SessionState(IntEnum):
@@ -82,5 +125,5 @@ def blockers(*, enabled: bool, lock: LockFile, signed_in: bool | None) -> tuple[
 
 def describe(closed_by: tuple[Blocker, ...]) -> str:
     if not closed_by:
-        return "acesso antes do logon: abriria agora"
+        return "acesso antes do logon: aberto"
     return f"acesso antes do logon: fechado ({'; '.join(closed_by)})"
