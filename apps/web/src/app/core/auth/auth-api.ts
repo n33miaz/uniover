@@ -391,8 +391,9 @@ export class AuthApi {
     return (await readJson(response)) as DeploymentVersion;
   }
 
-  stepUpOptions(token: string, action: string): Promise<WebAuthnChallenge> {
-    const body: Schemas['RequestStepUpRequest'] = { action };
+  /** `target`: what the confirmation is for, in the actions that the API confirms one target at a time. */
+  stepUpOptions(token: string, action: string, target?: string): Promise<WebAuthnChallenge> {
+    const body: Schemas['RequestStepUpRequest'] = target ? { action, target } : { action };
     return this.send('POST', '/step-up/options', { token, body });
   }
 

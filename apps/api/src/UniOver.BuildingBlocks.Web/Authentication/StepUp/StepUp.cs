@@ -71,6 +71,12 @@ public sealed class StepUpRequirement(string action) : IAuthorizationRequirement
 }
 
 /// <summary>
+/// What a confirmation is for, when the action asks for one per target: the module that checks it passes this as the resource of the
+/// authorization, and only the confirmation asked for the same target is worth.
+/// </summary>
+public sealed record StepUpTarget(Guid Id);
+
+/// <summary>
 /// Ações que uma conta de CONVIDADO confirma com a senha de novo. A lista é fechada de propósito: a senha nunca vira um
 /// atalho para as ações que pedem passkey (as do próprio convidado estão em <see cref="GuestPasskeyActions"/>). Cada ação
 /// aqui só vale na rota que a exige, e a rota limita o que o convidado alcança (a própria TV e a própria família, nada além).

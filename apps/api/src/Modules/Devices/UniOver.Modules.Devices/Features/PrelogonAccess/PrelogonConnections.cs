@@ -25,11 +25,14 @@ internal sealed record PrelogonOutcome(bool Accepted, string? Reason = null)
 }
 
 /// <summary>One connection being set up: from the offer of the app to the result of the proof. Only in memory, never logged.</summary>
-internal sealed class PrelogonSetup(Guid id, Guid userId, IAgentSession session, DateTimeOffset expiresAt)
+internal sealed class PrelogonSetup(Guid id, Guid userId, Guid signInId, IAgentSession session, DateTimeOffset expiresAt)
 {
     public Guid Id { get; } = id;
 
     public Guid UserId { get; } = userId;
+
+    /// <summary>The sign-in to the app that asked for it: another one of the same account does not approve it.</summary>
+    public Guid SignInId { get; } = signInId;
 
     /// <summary>The channel that received the offer: only it receives the proof.</summary>
     public IAgentSession Session { get; } = session;
@@ -139,7 +142,7 @@ internal sealed class PrelogonConnections(TimeProvider time)
     /// Starts a connection, already claimed. A connection nobody is using gives its place: the person opened the page again. Null
     /// with the reason: <c>gone</c> without a channel, <c>busy</c> or <c>not_ready</c>.
     /// </summary>
-    public (PrelogonSetup? Setup, string? Reason) Begin(string slug, Guid userId)
+    public (PrelogonSetup? Setup, string? Reason) Begin(string slug, Guid userId, Guid signInId)
     {
         lock (_gate)
         {
@@ -158,18 +161,19 @@ internal sealed class PrelogonConnections(TimeProvider time)
                 return (null, PrelogonOutcome.NotReady);
             }
 
-            live.Setup = new PrelogonSetup(IdGenerator.NewId(), userId, live.Session, time.GetUtcNow() + SetupLifetime);
+            live.Setup = new PrelogonSetup(IdGenerator.NewId(), userId, signInId, live.Session, time.GetUtcNow() + SetupLifetime);
             return (live.Setup, null);
         }
     }
 
     /// <summary>The connection that waits for its approval, now claimed by the caller; null if it ended, expired or is in use.</summary>
-    public PrelogonSetup? Claim(string slug, Guid setupId, Guid userId)
+    public PrelogonSetup? Claim(string slug, Guid setupId, Guid userId, Guid signInId)
     {
         lock (_gate)
         {
             if (_live.GetValueOrDefault(slug)?.Setup is not { Claimed: false } setup
-                || setup.Id != setupId || setup.UserId != userId || setup.ExpiresAt <= time.GetUtcNow())
+                || setup.Id != setupId || setup.UserId != userId || setup.SignInId != signInId
+                || setup.ExpiresAt <= time.GetUtcNow())
             {
                 return null;
             }

@@ -39,6 +39,7 @@ export type StepUpError = 'cancelled' | 'refused' | 'network' | 'failed';
 
 interface Pending {
   readonly action: string;
+  readonly target: string | undefined;
   readonly promise: Promise<boolean>;
   readonly settle: (confirmed: boolean) => void;
   readonly dialog: ReturnType<typeof createComponent<StepUpDialog>>;
@@ -80,7 +81,8 @@ export class StepUpService {
     this.unsaved.register(() => this.pending !== null, 'secret');
   }
 
-  confirm(action: string): Promise<boolean> {
+  /** `target`: the one thing the confirmation is worth for, in the actions that the API ties to one. */
+  confirm(action: string, target?: string): Promise<boolean> {
     // Fora da lista fechada a API recusa o convidado: sem diálogo, quem pediu mostra a própria recusa.
     const allowed =
       !this.session.isGuest() ||
@@ -91,10 +93,10 @@ export class StepUpService {
     }
     if (this.pending) {
       // Já há um diálogo aberto: o pedido seguinte espera a vez em vez de empilhar diálogos.
-      return this.pending.promise.then(() => this.confirm(action));
+      return this.pending.promise.then(() => this.confirm(action, target));
     }
-    if (this.leaving) return this.leaving.then(() => this.confirm(action));
-    return this.open(action);
+    if (this.leaving) return this.leaving.then(() => this.confirm(action, target));
+    return this.open(action, target);
   }
 
   /** Botão "Confirmar" do diálogo. */
@@ -204,12 +206,13 @@ export class StepUpService {
     return this.leaving ?? Promise.resolve();
   }
 
-  private open(action: string): Promise<boolean> {
+  private open(action: string, target: string | undefined): Promise<boolean> {
     let settle!: (confirmed: boolean) => void;
     const promise = new Promise<boolean>((resolve) => (settle = resolve));
     const dialog = createComponent(StepUpDialog, { environmentInjector: this.environment });
     const pending: Pending = {
       action,
+      target,
       promise,
       settle,
       dialog,
@@ -236,7 +239,10 @@ export class StepUpService {
     if (this.phase() !== 'ready') this.phase.set('preparing');
     try {
       pending.challenge = await this.auth.authorized(
-        (token) => this.api.stepUpOptions(token, pending.action),
+        (token) =>
+          pending.target
+            ? this.api.stepUpOptions(token, pending.action, pending.target)
+            : this.api.stepUpOptions(token, pending.action),
         { stepUp: false },
       );
       if (this.pending === pending) this.phase.set('ready');

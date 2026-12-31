@@ -32,13 +32,16 @@ public sealed class WebAuthnChallenge
     /// <summary>Ação a confirmar (só em <c>step_up</c>); é daqui, e não do corpo da resposta, que a ação confirmada sai.</summary>
     public string? Action { get; private set; }
 
+    /// <summary>The target to confirm, for the actions that have one; like the action, the confirmation takes it from here.</summary>
+    public Guid? Target { get; private set; }
+
     /// <summary>Opções emitidas, para a verificação comparar exatamente com o que foi pedido ao autenticador.</summary>
     public string OptionsJson { get; private set; } = string.Empty;
 
     public DateTimeOffset ExpiresAt { get; private set; }
 
     public static WebAuthnChallenge Create(
-        Guid userId, string purpose, string? action, string optionsJson, DateTimeOffset now)
+        Guid userId, string purpose, string? action, string optionsJson, DateTimeOffset now, Guid? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
         ArgumentException.ThrowIfNullOrEmpty(optionsJson);
@@ -49,6 +52,7 @@ public sealed class WebAuthnChallenge
             UserId = userId,
             Purpose = purpose,
             Action = action,
+            Target = target,
             OptionsJson = optionsJson,
             ExpiresAt = now + Lifetime,
         };

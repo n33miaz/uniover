@@ -20,8 +20,8 @@ using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 
-/// <summary>Who asks, and for which PC.</summary>
-internal sealed record PrelogonCaller(Guid UserId, ClaimsPrincipal User, Guid AgentId, ClientInfo Client);
+/// <summary>Who asks, from which sign-in to the app, and for which PC.</summary>
+internal sealed record PrelogonCaller(Guid UserId, Guid SignInId, ClaimsPrincipal User, Guid AgentId, ClientInfo Client);
 
 /// <summary>The attempts of this mode, with the windows of the approval of the lock screen but counted apart from it.</summary>
 internal sealed class PrelogonAttempts(TimeProvider time)
@@ -78,7 +78,7 @@ internal sealed class PrelogonHandler(
             return RemoteCareProblems.Unauthenticated();
         }
 
-        var (setup, reason) = connections.Begin(slug, caller.UserId);
+        var (setup, reason) = connections.Begin(slug, caller.UserId, caller.SignInId);
         if (setup is null)
         {
             return await RefuseSetupAsync(caller, reason);
@@ -128,7 +128,7 @@ internal sealed class PrelogonHandler(
         }
 
         // Before the passkey: a connection that ended does not spend the touch.
-        if (connections.Claim(slug, sessionId, caller.UserId) is not { } setup)
+        if (connections.Claim(slug, sessionId, caller.UserId, caller.SignInId) is not { } setup)
         {
             return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, PrelogonProblems.SessionGone());
         }
@@ -136,11 +136,12 @@ internal sealed class PrelogonHandler(
         var confirmed = false;
         try
         {
-            // Checking spends the confirmation (single use). Only here: a policy on the route would spend it too.
-            confirmed = (await authorization.AuthorizeAsync(caller.User, null, StepUp.Policy(StepUpAction))).Succeeded;
+            // Only the confirmation of this connection. Checking spends it (single use). Only here: a policy on the route would spend it too.
+            confirmed = (await authorization.AuthorizeAsync(
+                caller.User, new StepUpTarget(setup.Id), StepUp.Policy(StepUpAction))).Succeeded;
             if (!confirmed)
             {
-                return await RefuseAsync(caller, PairingEvents.PcPrelogonRefusedPasskey, PrelogonProblems.StepUpRequired());
+                return await RefuseAsync(caller, PairingEvents.PcPrelogonRefusedPasskey, PrelogonProblems.StepUpRequired(setup.Id));
             }
 
             // From here on the touch is spent: an app that leaves does not interrupt, so the line of the outcome is always there.
@@ -273,7 +274,7 @@ internal static class PrelogonProblems
     public static IResult SetupFailed() =>
         Problem(StatusCodes.Status502BadGateway, "prelogon-setup-failed", "O computador não conseguiu montar a conexão.");
 
-    public static IResult StepUpRequired() => Results.Problem(
+    public static IResult StepUpRequired(Guid target) => Results.Problem(
         statusCode: StatusCodes.Status403Forbidden,
         title: "Esta ação precisa da confirmação com a passkey.",
         type: ProblemDetailsExtensions.TypeBase + StepUp.RequiredProblemType,
@@ -281,6 +282,7 @@ internal static class PrelogonProblems
         {
             ["code"] = StepUp.RequiredCode,
             ["action"] = PrelogonHandler.StepUpAction,
+            ["target"] = target,
         });
 
     private static IResult Problem(int status, string type, string title) =>

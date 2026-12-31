@@ -21,12 +21,15 @@ public sealed class StepUpConfirmation
 
     public string Action { get; private set; } = string.Empty;
 
+    /// <summary>The only target it is worth for; null in the actions that have none (<see cref="StepUpActions.NeedsTarget"/>).</summary>
+    public Guid? Target { get; private set; }
+
     public DateTimeOffset ConfirmedAt { get; private set; }
 
     public DateTimeOffset ExpiresAt { get; private set; }
 
     public static StepUpConfirmation Create(
-        Guid userId, Guid sessionFamilyId, string action, DateTimeOffset now, TimeSpan validFor)
+        Guid userId, Guid sessionFamilyId, string action, DateTimeOffset now, TimeSpan validFor, Guid? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(action);
         if (validFor <= TimeSpan.Zero)
@@ -40,6 +43,7 @@ public sealed class StepUpConfirmation
             UserId = userId,
             SessionFamilyId = sessionFamilyId,
             Action = action,
+            Target = target,
             ConfirmedAt = now,
             ExpiresAt = now + validFor,
         };

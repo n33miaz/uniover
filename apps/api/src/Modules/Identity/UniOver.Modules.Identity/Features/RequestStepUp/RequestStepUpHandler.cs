@@ -7,7 +7,7 @@ using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Features.RequestStepUp;
 
-internal sealed record RequestStepUpRequest(string? Action);
+internal sealed record RequestStepUpRequest(string? Action, Guid? Target = null);
 
 internal sealed record RequestStepUpResponse(Guid ChallengeId, JsonElement Options);
 
@@ -25,7 +25,8 @@ internal sealed record RequestStepUpResult(RequestStepUpStatus Status, RequestSt
 
 internal sealed class RequestStepUpHandler(IdentityDbContext db, WebAuthn webAuthn, ChallengeStore challenges)
 {
-    public async Task<RequestStepUpResult> HandleAsync(Guid userId, string action, CancellationToken cancellationToken = default)
+    public async Task<RequestStepUpResult> HandleAsync(
+        Guid userId, string action, Guid? target = null, CancellationToken cancellationToken = default)
     {
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null || user.IsBlocked)
@@ -47,7 +48,7 @@ internal sealed class RequestStepUpHandler(IdentityDbContext db, WebAuthn webAut
         var options = webAuthn.CreateAssertionOptions(passkeys);
 
         // O desafio nasce preso à ação: a confirmação gravada depois sai daqui, não do que o cliente disser.
-        var challenge = await challenges.IssueAsync(userId, ChallengePurposes.StepUp, action, options.ToJson(), cancellationToken);
+        var challenge = await challenges.IssueAsync(userId, ChallengePurposes.StepUp, action, options.ToJson(), cancellationToken, target);
         return new RequestStepUpResult(
             RequestStepUpStatus.Issued,
             new RequestStepUpResponse(challenge.Id, OptionsJson.Parse(challenge.OptionsJson)));

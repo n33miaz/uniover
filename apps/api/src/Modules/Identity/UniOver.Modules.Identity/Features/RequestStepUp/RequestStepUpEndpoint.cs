@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Features.RequestStepUp;
@@ -37,7 +38,15 @@ internal static class RequestStepUpEndpoint
             });
         }
 
-        var result = await handler.HandleAsync(userId, request!.Action!, cancellationToken);
+        if (StepUpActions.NeedsTarget(request!.Action!) != request.Target.HasValue)
+        {
+            return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["target"] = ["Informe o alvo só nas ações confirmadas para um alvo."],
+            });
+        }
+
+        var result = await handler.HandleAsync(userId, request.Action!, request.Target, cancellationToken);
         return result.Status switch
         {
             RequestStepUpStatus.Issued => TypedResults.Ok(result.Response),

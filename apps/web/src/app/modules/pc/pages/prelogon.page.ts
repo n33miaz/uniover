@@ -36,7 +36,8 @@ const FIELD_KEYS: Readonly<Record<string, PcKeyV1>> = {
 
 /**
  * The Windows sign-in screen of a PC where nobody signed in yet (ADR 0046). One action, one passkey confirmation, and the
- * screen and the typing open. Nothing connects before the confirmation. When somebody signs in the connection ends, and
+ * screen and the typing open. The connection is set up first, because the confirmation is worth only for that one, and it shows
+ * and types nothing before the PC accepts the approval. When somebody signs in the connection ends, and
  * the remote of the PC opens by itself once its program connects.
  *
  * What is typed goes to the PC at once by the direct channel: the field is emptied at each key and nothing is kept here.
@@ -104,13 +105,15 @@ export class PrelogonPage {
   private link: PrelogonLink | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private reading = false;
+  /** The passkey dialog of this page is open. */
+  private confirming = false;
 
   constructor() {
     // An update of the app does not reload the page over an open connection.
     registerUnsavedWork(() => this.phase() !== 'idle', 'live');
     this.life.onDestroy(() => {
       clearTimeout(this.timer);
-      if (this.phase() === 'opening' && !this.link) this.stepUp.cancel();
+      this.dismiss();
       this.link?.close();
     });
     void this.look();
@@ -149,9 +152,6 @@ export class PrelogonPage {
     this.phase.set('opening');
     let link: PrelogonLink | null = null;
     try {
-      const confirmed = await this.stepUp.confirm(ACTION);
-      if (this.life.destroyed) return;
-      if (!confirmed) return this.stop(null);
       link = new PrelogonLink({
         factory: this.factory,
         iceServers: this.iceServers(),
@@ -165,9 +165,16 @@ export class PrelogonPage {
       const session = await this.api.open(this.pcId, sdp);
       if (this.link !== link) return;
       await link.accept(session);
+      if (this.link !== link) return;
+      this.confirming = true;
+      const confirmed = await this.stepUp.confirm(ACTION, session.sessionId);
+      if (this.link !== link) return;
+      this.confirming = false;
+      if (!confirmed) return this.stop(null);
       const result = await this.api.approve(this.pcId, session.sessionId);
-      if (this.link !== link || result?.accepted !== false) return;
-      this.stop(prelogonRefusalText(result.reason));
+      if (this.link !== link) return;
+      if (result?.accepted === false) return this.stop(prelogonRefusalText(result.reason));
+      link.approved();
     } catch (error) {
       // A connection that ended meanwhile already told the page.
       if (!this.life.destroyed && this.link === link) this.stop(prelogonErrorText(error));
@@ -212,11 +219,19 @@ export class PrelogonPage {
     this.stop(failed ? prelogonFailedText() : null);
   }
 
+  /** A connection that ended does not leave its passkey dialog open. */
+  private dismiss(): void {
+    if (!this.confirming) return;
+    this.confirming = false;
+    this.stepUp.cancel();
+  }
+
   /** No connection any more: what the PC is now has to be read again. */
   private stop(message: string | null): void {
     const { link } = this;
     this.link = null;
     link?.close();
+    this.dismiss();
     if (link) this.ready.set(null);
     this.message.set(message);
     this.phase.set('idle');
