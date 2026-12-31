@@ -1,3 +1,4 @@
+import { reachOf } from '../../core/status/device-reach';
 import type { HomeStatus } from '../../core/status/home-status.port';
 import { devicesLabel } from './home-devices-label';
 
@@ -31,6 +32,13 @@ describe('devicesLabel', () => {
       text,
     ),
   );
+
+  it('does not say that nothing is connected while a TV cannot be told', () => {
+    const reach = reachOf({ pcs: [false], tvs: [{ id: 'a', answers: null }], phone: [] });
+    expect(devicesLabel({ ...BASE, ...reach })).toBe(
+      'Estado dos computadores e TVs ainda não conhecido',
+    );
+  });
 
   it('tells a remembered state, a state not known and a service that does not answer', () => {
     expect(devicesLabel(BASE)).toBe('Conectado na última leitura');

@@ -27,13 +27,26 @@ export interface DeviceReadings {
 
 export type DeviceReach = Pick<HomeStatus, 'agent' | 'agentLinked' | 'pcs' | 'tvs'>;
 
-/** The links of a TV that its PC cannot use now. A TV that is off or asleep still answers to its PC. */
-const SILENT_LINKS: readonly unknown[] = ['pc_offline', 'tv_unresponsive'];
+/** The only version of `link.state` understood here. */
+const LINK_VERSION = 1;
+
+/** What each link says by itself. A TV that is off or asleep still answers to its PC. */
+const LINK_ANSWERS: ReadonlyMap<unknown, boolean> = new Map([
+  ['ready', true],
+  ['tv_off', true],
+  ['tv_standby', true],
+  ['tv_sleep', true],
+  ['tv_unresponsive', false],
+  ['pc_offline', false],
+]);
 
 function answerOf(tv: Partial<ListedTvDto>): Answer {
   // With no PC behind it, the server never knows: only a phone does.
-  if (tv.appOnly === true || typeof tv.online !== 'boolean') return null;
-  return tv.online && !SILENT_LINKS.includes(tv.link?.state);
+  if (tv.appOnly === true) return null;
+  // The link is worth more than `online`, which may be a step behind it.
+  const told =
+    Number(tv.link?.version) === LINK_VERSION ? LINK_ANSWERS.get(tv.link?.state) : undefined;
+  return told ?? (typeof tv.online === 'boolean' ? tv.online : null);
 }
 
 /** The TVs of `GET /v1/tv/tvs`; `null` for a body that is not a list. */
@@ -79,5 +92,6 @@ export function reachOf(readings: DeviceReadings): DeviceReach {
   if (readings.pcs === null || readings.tvs === null)
     return { agent: 'unknown', agentLinked: null };
   if (all.length === 0) return { agent: 'unknown', agentLinked: false };
-  return { agent: all.includes(false) ? 'offline' : 'unknown', agentLinked: true, ...counts };
+  // "Off" is said only when each device was told to be off.
+  return { agent: all.includes(null) ? 'unknown' : 'offline', agentLinked: true, ...counts };
 }
