@@ -217,7 +217,7 @@ async def test_supervisor_signal_at_silence_threshold_does_not_trigger_recheck_o
 async def test_connection_probe_starts_at_grace_boundary(tmp_path: Path, offset: int) -> None:
     clock = Mock(side_effect=[0.0, checks.CONNECTION_GRACE_SECONDS + offset])
     watch = checks.ConnectionWatch(clock)
-    watch.disconnected_now()
+    watch.disconnected()
     reachable = AsyncMock(return_value=False)
     check = checks.connection_check(
         watch, reachable, request_restart=Mock(), restarts_marker=tmp_path / "restart"
@@ -241,7 +241,7 @@ async def test_connection_restart_becomes_available_at_spacing_boundary(
 ) -> None:
     clock = Mock(side_effect=[0.0, checks.CONNECTION_GRACE_SECONDS + 1])
     watch = checks.ConnectionWatch(clock)
-    watch.disconnected_now()
+    watch.disconnected()
     marker = tmp_path / "restart"
     marker.touch()
     now = marker.stat().st_mtime + checks.RESTART_SPACING_SECONDS + offset

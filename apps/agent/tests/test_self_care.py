@@ -370,9 +370,9 @@ def connection(
 
 async def test_connected_or_briefly_disconnected_is_fine(tmp_path: Path) -> None:
     check, watch, moment = connection(tmp_path, answer=False)
-    watch.connected_now()
+    watch.connected()
     assert (await check.run()).detail == "conectado"
-    watch.disconnected_now()
+    watch.disconnected()
     moment[0] = CONNECTION_GRACE_SECONDS - 1
     result = await check.run()
     assert result.ok and result.detail == "reconectando"
@@ -380,7 +380,7 @@ async def test_connected_or_briefly_disconnected_is_fine(tmp_path: Path) -> None
 
 async def test_a_long_outage_with_the_api_down_is_a_warning_without_repair(tmp_path: Path) -> None:
     check, watch, moment = connection(tmp_path, answer=False, restarts=[])
-    watch.disconnected_now()
+    watch.disconnected()
     moment[0] = CONNECTION_GRACE_SECONDS + 1
     result = await check.run()
     assert (result.ok, result.severity, result.fixable) == (False, "warn", False)
@@ -392,7 +392,7 @@ async def test_a_long_outage_with_the_api_up_asks_the_supervisor_to_restart_but_
 ) -> None:
     restarts: list[str] = []
     check, watch, moment = connection(tmp_path, answer=True, restarts=restarts)
-    watch.disconnected_now()
+    watch.disconnected()
     moment[0] = CONNECTION_GRACE_SECONDS + 1
     result = await check.run()
     assert not result.ok and result.fixable and "a API responde" in result.detail
@@ -421,7 +421,7 @@ async def test_a_long_outage_with_the_api_up_asks_the_supervisor_to_restart_but_
 
 async def test_without_a_supervisor_there_is_nothing_to_ask_for_a_restart(tmp_path: Path) -> None:
     check, watch, moment = connection(tmp_path, answer=True, restarts=None)
-    watch.disconnected_now()
+    watch.disconnected()
     moment[0] = CONNECTION_GRACE_SECONDS + 1
     assert not (await check.run()).fixable
     assert check.repair is not None
@@ -434,12 +434,12 @@ def test_the_connection_watch_counts_from_the_first_drop() -> None:
     assert watch.seconds_down() == 0.0  # ainda não houve queda registrada: conta desde agora
     moment[0] = 160.0
     assert watch.seconds_down() == 60.0
-    watch.connected_now()
+    watch.connected()
     assert watch.seconds_down() == 0.0
     moment[0] = 200.0
-    watch.disconnected_now()
+    watch.disconnected()
     moment[0] = 230.0
-    watch.disconnected_now()  # outra notificação de queda não reinicia a conta
+    watch.disconnected()  # outra notificação de queda não reinicia a conta
     assert watch.seconds_down() == 30.0
 
 

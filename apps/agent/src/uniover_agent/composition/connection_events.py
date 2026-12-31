@@ -2,21 +2,27 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Protocol
 
-from uniover_agent.adapters.absence_diary import AbsenceDiary
 from uniover_agent.adapters.connection_marker import ConnectionMarker
 from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
-from uniover_agent.adapters.self_care_checks import ConnectionWatch
 from uniover_agent.adapters.startup_trace import mark_session_started
 from uniover_agent.adapters.transport_ws import POLICY_VIOLATION_CODE, WebSocketTransport
-from uniover_agent.adapters.tray_status import TrayStatus
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pc import PcSetup
 from uniover_agent.core import RECONCILE_CAPABILITY, ProcessMessage
 from uniover_agent.core.api_features import ApiFeatures, LoopLagGate
 
 _log = logging.getLogger("uniover_agent")
+
+
+class ConnectionListener(Protocol):
+    """Quem só precisa saber que a conexão abriu ou caiu."""
+
+    def connected(self) -> None: ...
+
+    def disconnected(self) -> None: ...
 
 
 class ConnectionEvents:
@@ -33,9 +39,7 @@ class ConnectionEvents:
         transport: WebSocketTransport,
         process: ProcessMessage,
         pc: PcSetup | None,
-        tray: TrayStatus,
-        diary: AbsenceDiary,
-        watch: ConnectionWatch,
+        listeners: Sequence[ConnectionListener],
         delivery: DiagnosticsDelivery,
         connection_mark: ConnectionMarker,
         owner: asyncio.Event,
@@ -51,9 +55,7 @@ class ConnectionEvents:
         self._transport = transport
         self._process = process
         self._pc = pc
-        self._tray = tray
-        self._diary = diary
-        self._watch = watch
+        self._listeners = listeners
         self._delivery = delivery
         self._connection_mark = connection_mark
         self._owner = owner
@@ -75,9 +77,8 @@ class ConnectionEvents:
         if pc is not None and pc.direct is not None:
             # O canal direto segue uns segundos sem a API (queda curta) e fecha se ela não volta.
             pc.on_lane(pc.direct.api_disconnected)
-        self._tray.disconnected()
-        self._diary.disconnected()
-        self._watch.disconnected_now()
+        for listener in self._listeners:
+            listener.disconnected()
         # O anúncio que esperava a posse é desta sessão: a próxima conexão faz o dela.
         while self._deferred_announce:
             self._deferred_announce.pop().cancel()
@@ -110,9 +111,8 @@ class ConnectionEvents:
             direct = pc.direct
             reconcile = self._features.supports(RECONCILE_CAPABILITY)
             pc.on_lane(lambda: direct.api_reconnected(reconcile=reconcile))
-        self._tray.connected()
-        self._diary.connected()
-        self._watch.connected_now()
+        for listener in self._listeners:
+            listener.connected()
         # A cada conexão, consulta já o que a API aceita, com prazo curto: na partida sem rede, para
         # não esperar o recuo de até 5 min (sem a capacidade, todo aparelho fica barrado); e porque
         # a API do outro lado pode ter mudado (deploy ou volta de versão): o atraso do laço só vai

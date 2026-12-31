@@ -389,20 +389,24 @@ class ConnectionWatch:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._since: float | None = None
-        self.connected = False
+        self._connected = False
 
-    def connected_now(self) -> None:
-        self.connected = True
+    def connected(self) -> None:
+        self._connected = True
         self._since = None
 
-    def disconnected_now(self) -> None:
-        if self.connected or self._since is None:
+    def disconnected(self) -> None:
+        if self._connected or self._since is None:
             self._since = self._clock()
-        self.connected = False
+        self._connected = False
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
 
     def seconds_down(self) -> float:
         """Há quanto tempo está fora; zero se conectado."""
-        if self.connected:
+        if self._connected:
             return 0.0
         if self._since is None:
             self._since = self._clock()
@@ -422,7 +426,7 @@ def connection_check(
     async def run() -> CheckResult:
         down = watch.seconds_down()
         if down < CONNECTION_GRACE_SECONDS:
-            return CheckResult(True, "conectado" if watch.connected else "reconectando")
+            return CheckResult(True, "conectado" if watch.is_connected else "reconectando")
         minutes = down / 60
         if not await api_reachable():
             return CheckResult(
