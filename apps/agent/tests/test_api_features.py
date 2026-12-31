@@ -549,6 +549,17 @@ def test_a_policy_close_without_the_loop_lag_sent_blocks_nothing() -> None:
     assert gate.allows()
 
 
+def test_a_loop_lag_sent_on_an_earlier_connection_is_not_blamed_for_a_later_policy_close() -> None:
+    gate = LoopLagGate()
+    gate.checking()()
+    gate.sent()
+    gate.connection_lost(refused=False)  # an ordinary drop, unrelated to the field
+    gate.checking()()
+    gate.connection_lost(refused=True)  # nothing carried the field on this connection
+    gate.checking()()
+    assert gate.allows()
+
+
 async def test_an_api_that_closes_for_refusals_gets_the_next_connection_without_the_loop_lag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
