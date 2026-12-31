@@ -18,11 +18,14 @@ import { APP_CONFIG } from '../config/app-config';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import { ResumeGrace } from '../connectivity/resume-grace';
 import { canUseModule } from '../auth/guest-home';
+import { PcAvailability } from '../modules/pc-availability';
 import { SessionState } from '../session/session-state';
 import { StreamEvent, StreamService } from '../sse/stream.service';
 import { ClockService } from '../time/clock.service';
+import { type DeviceReach, type TvAnswer, pcAnswers, reachOf, tvAnswers } from './device-reach';
 import { CachedAgent, HomeAgentCache } from './home-agent-cache';
-import { AgentState, HomeStatus, HomeStatusPort, WatcherState } from './home-status.port';
+import { HomeStatus, HomeStatusPort, WatcherState } from './home-status.port';
+import { PhoneTvReach } from './phone-tv-reach';
 import { DropWatch, GrowingRetry } from './quiet-drop';
 
 export interface HomeStatusConfig {
@@ -41,7 +44,8 @@ export const HOME_STATUS_CONFIG = new InjectionToken<HomeStatusConfig>('HOME_STA
   factory: () => ({ pollMs: 30_000, watchdogTtlMs: 30 * 60_000 }),
 });
 
-const STATE_PATH = `${APP_CONFIG.apiBase}/v1/tv/state`;
+/** Every TV the account sees, each with its own state. */
+const TVS_PATH = `${APP_CONFIG.apiBase}/v1/tv/tvs`;
 /** Fluxo de eventos da TV; o cookie de bilhete do `StreamService` é a credencial, nunca um token na URL. */
 const EVENTS_PATH = `${APP_CONFIG.apiBase}/v1/tv/events`;
 const STATE_EVENT = 'tv.state';
@@ -62,17 +66,13 @@ interface Verdict {
   readonly receivedAt: number;
 }
 
-/** Só `agentOnline` interessa à Início; qualquer corpo sem esse campo booleano vale como "sem dados". */
-function agentOf(body: unknown): AgentState {
-  if (!body || typeof body !== 'object') return 'unknown';
-  const online = (body as Partial<TvStateDto>).agentOnline;
-  if (typeof online !== 'boolean') return 'unknown';
-  return online ? 'online' : 'offline';
-}
+const NOT_KNOWN: DeviceReach = { agent: 'unknown', agentLinked: null };
 
-/** A TV da conta tem um computador vinculado? Só `false` explícito diz que não: uma resposta sem o campo vale como "sim". */
-function linkedOf(body: unknown): boolean {
-  return !(body && typeof body === 'object' && (body as Partial<TvStateDto>).agentLinked === false);
+/** What an event of the default TV says about its connection; `null` when it does not say. */
+function connectionOf(body: unknown): string | null {
+  const { agentOnline, agentLinked, link } = (body ?? {}) as Partial<TvStateDto>;
+  if (typeof agentOnline !== 'boolean') return null;
+  return JSON.stringify([agentOnline, agentLinked !== false, link?.state ?? null]);
 }
 
 /**
@@ -97,19 +97,17 @@ function parseJson(data: string): unknown {
 }
 
 /**
- * Estado real da casa para a Início: o agente (ligado ou desligado) vem de `GET /api/v1/tv/state`, que já cruza a
- * última leitura com a presença do agente no servidor, e o vigia vem do fluxo `tv.watchdog`, a única porta pela qual
- * ele aparece (nenhuma rota lê os eventos dele e o instantâneo do fluxo só traz o estado e os atalhos).
+ * Estado real da casa para a Início: se algum PC ou TV que a conta pode usar responde. As TVs vêm da lista delas, os PCs do
+ * `PcAvailability`, e as TVs que este celular alcança sozinho, do app. O fluxo diz quando reler a lista antes da hora e traz
+ * o vigia, `tv.watchdog`, que não aparece por outra porta.
  *
  * Nada roda em segundo plano: a Início chama `watch()` ao aparecer e solta ao sair. Enquanto houver quem acompanhe,
- * a aba estiver visível, houver rede e a sessão for a do dono ou a de um convidado com a TV (`module:tv`, lista de
+ * a aba estiver visível, houver rede e a sessão for a do dono ou a de um convidado com a TV ou o PC (lista de
  * permissões conhecida), lê o estado na hora, de novo a cada `pollMs` e mantém o fluxo aberto; qualquer condição que
  * falte cancela a leitura em voo, o intervalo e o fluxo. O Render dorme sem tráfego, então uma conexão aberta fora da
  * tela seria a única coisa a mantê-lo acordado.
  *
- * O servidor responde com o agente da TV que a conta enxerga, então cada um vê o agente DELE (o dono o do dono, o convidado
- * o do convidado), e diz também se a conta tem algum agente vinculado: sem ele a Início não mostra ponto algum. O aviso de
- * queda de outros computadores não é lido aqui. Ao trocar de conta, tudo o que se sabia (estado, vínculo, lembrança) é
+ * O servidor só lista o que a conta pode usar. Ao trocar de conta, tudo o que se sabia (estado, vínculo, lembrança) é
  * descartado antes da primeira leitura da nova.
  */
 @Injectable({ providedIn: 'root' })
@@ -122,6 +120,8 @@ export class LiveHomeStatus extends HomeStatusPort {
   private readonly clock = inject(ClockService);
   private readonly config = inject(HOME_STATUS_CONFIG);
   private readonly doc = inject(DOCUMENT);
+  private readonly pcs = inject(PcAvailability);
+  private readonly phone = inject(PhoneTvReach);
   private readonly agentCache = new HomeAgentCache(this.doc);
   /** A conta a quem pertence o que está em memória; `undefined` até a primeira adoção. */
   private account: string | null | undefined = undefined;
@@ -135,33 +135,52 @@ export class LiveHomeStatus extends HomeStatusPort {
 
   private readonly watchers = signal(0);
   private readonly visible = signal(this.doc.visibilityState !== 'hidden');
-  private readonly agent = signal<AgentState>('unknown');
+  /** What the home shows: the last readings that count, or what was remembered of the account before them. */
+  private readonly shown = signal<DeviceReach>(NOT_KNOWN);
+  private readonly tvList = signal<readonly TvAnswer[] | null>(null);
+  /** PC states of reads up to this one are from before the service went down. */
+  private readonly oldPcReads = signal(0);
+  /** A read of the PCs ended for this account, with an answer or not. */
+  private pcsTried = false;
+  private pcRead: { account?: string | null; at: number } | null = null;
+  /** The home has just opened: it reads the PCs itself, for their card. */
+  private opening = false;
+  /** The last connection the stream told of the default TV. */
+  private connection: string | null = null;
   readonly loading = signal(false);
   private readonly serviceDown = signal(false);
   private readonly verdict = signal<Verdict | null>(null);
-  /** A TV desta conta tem um agente vinculado? `null` enquanto não se sabe. */
-  private readonly linked = signal<boolean | null>(null);
 
-  /**
-   * Quem pode consultar: o dono confirmado, ou o convidado cuja lista de permissões (conhecida) traz a TV. Sem sessão,
-   * com a sessão ainda a confirmar, papel desconhecido, convidado sem a TV ou sem lista conhecida não há chamada nenhuma.
-   */
-  private readonly allowed = computed(() => {
+  /** What the account may use is known: before that nothing is asked and nothing is said. */
+  private readonly identified = computed(() => {
     if (!this.session.isAuthenticated()) return false;
     const role = this.session.role();
-    if (role === 'owner') return true;
-    const permissions = this.session.knownPermissions();
-    return role === 'guest' && permissions !== null && canUseModule('guest', permissions, 'tv');
+    return role === 'owner' || (role === 'guest' && this.session.knownPermissions() !== null);
   });
+  private readonly usesTvs = computed(() => this.mayUse('tv'));
+  private readonly usesPcs = computed(() => this.mayUse('pc'));
 
+  private readonly inView = computed(() => this.watchers() > 0 && this.visible());
   private readonly active = computed(
-    () => this.watchers() > 0 && this.visible() && this.connectivity.online() && this.allowed(),
+    () => this.inView() && this.connectivity.online() && (this.usesTvs() || this.usesPcs()),
   );
+
+  /** The readings of now, before the patience with a short drop. */
+  private readonly readings = computed(() => {
+    const known = this.identified();
+    const down = this.serviceDown();
+    const status = this.pcs.lastRead() > this.oldPcReads() ? this.pcs.status() : null;
+    return {
+      pcs: !known || (down && this.usesPcs()) ? null : this.usesPcs() ? pcAnswers(status) : [],
+      tvs: !known || (down && this.usesTvs()) ? null : this.usesTvs() ? this.tvList() : [],
+      phone: this.usesTvs() ? this.phone.tvs() : [],
+    };
+  });
 
   /** O vigia roda dentro do agente: sem agente ligado não há o que dizer, e a evidência velha deixa de valer. */
   private readonly watcher = computed<WatcherState>(() => {
     const verdict = this.verdict();
-    if (!verdict || this.agent() !== 'online') return 'unknown';
+    if (!verdict || this.shown().agent !== 'online') return 'unknown';
     // Ler o relógio (que avança a cada 30 s) faz o prazo vencer sozinho, sem um temporizador próprio.
     const age = this.clock.now().getTime() - verdict.receivedAt;
     return age <= this.config.watchdogTtlMs ? verdict.state : 'unknown';
@@ -179,10 +198,10 @@ export class LiveHomeStatus extends HomeStatusPort {
 
   readonly status = computed<HomeStatus>(() => ({
     userName: this.session.displayName(),
-    agent: this.agent(),
     watcher: this.watcher(),
     serviceDown: this.serviceDown(),
-    agentLinked: this.knownUnlinked() ? false : this.linked(),
+    ...this.shown(),
+    ...(this.knownUnlinked() ? { agentLinked: false } : {}),
   }));
 
   constructor() {
@@ -204,7 +223,26 @@ export class LiveHomeStatus extends HomeStatusPort {
       const account = this.session.sessionAccountId();
       untracked(() => this.adopt(account));
       if (!this.active()) return;
-      onCleanup(untracked(() => this.run()));
+      const tvs = this.usesTvs();
+      const pcs = this.usesPcs();
+      onCleanup(untracked(() => this.run(tvs, pcs)));
+    });
+
+    // The app tells its TVs with or without the server.
+    effect(() => {
+      this.session.sessionAccountId();
+      if (this.inView() && this.usesTvs()) untracked(() => void this.phone.read());
+    });
+
+    effect(() => {
+      this.readings();
+      untracked(() => this.settle());
+    });
+
+    // Without the TVs nothing here fails when the service does not answer: the connection of the app tells it.
+    effect(() => {
+      if (!this.active() || this.usesTvs()) return;
+      if (this.connectivity.serverState() === 'waking') untracked(() => this.unanswered());
     });
 
     // Sessão encerrada (sair da conta, refresh recusado): esquece o que sabia da casa.
@@ -215,6 +253,7 @@ export class LiveHomeStatus extends HomeStatusPort {
 
   watch(): () => void {
     this.visible.set(this.doc.visibilityState !== 'hidden');
+    this.opening = this.watchers() === 0;
     this.watchers.update((count) => count + 1);
     let released = false;
     return () => {
@@ -224,16 +263,21 @@ export class LiveHomeStatus extends HomeStatusPort {
     };
   }
 
+  private mayUse(id: 'tv' | 'pc'): boolean {
+    const { session } = this;
+    return this.identified() && canUseModule(session.role(), session.knownPermissions(), id);
+  }
+
   /** Começa a consultar e a ouvir; devolve o que cancela tudo (a leitura em voo, o intervalo e o fluxo). */
-  private run(): () => void {
+  private run(tvs: boolean, pcs: boolean): () => void {
     const work = new Subscription();
     let read: { readonly request: Subscription; readonly at: number } | null = null;
-    let answered = false;
+    let answered = !tvs;
     let giveUp: number | undefined;
     const slowResponse = window.setTimeout(() => {
       // Sem estado lembrado, sem estado em mãos e sem saber que a conta não tem agente: só então vale mostrar a espera.
-      if (answered || this.cachedAgent !== null || this.agent() !== 'unknown') return;
-      if (this.linked() === false) return;
+      if (answered || this.cachedAgent !== null) return;
+      if (this.shown().agent !== 'unknown' || this.shown().agentLinked === false) return;
       this.loading.set(true);
       giveUp = window.setTimeout(() => this.loading.set(false), MAX_LOADING_MS - SLOW_RESPONSE_MS);
     }, SLOW_RESPONSE_MS);
@@ -247,7 +291,7 @@ export class LiveHomeStatus extends HomeStatusPort {
       stopWaiting();
     };
 
-    const refresh = () => {
+    const readTvs = () => {
       // A leitura anterior ainda não voltou (servidor acordando): não empilha outra por cima, e nem espera por ela para sempre.
       if (read !== null) {
         if (Date.now() - read.at < READ_LIMIT_MS) return;
@@ -259,7 +303,7 @@ export class LiveHomeStatus extends HomeStatusPort {
       work.add(request);
       request.add(
         this.http
-          .get<TvStateDto>(STATE_PATH)
+          .get<unknown>(TVS_PATH)
           .pipe(
             finalize(() => {
               if (read === mine) read = null;
@@ -268,7 +312,7 @@ export class LiveHomeStatus extends HomeStatusPort {
           )
           .subscribe({
             next: (body) => {
-              this.onState(body);
+              this.onTvs(body);
               settleInitial();
             },
             error: (error: unknown) => {
@@ -279,15 +323,19 @@ export class LiveHomeStatus extends HomeStatusPort {
       );
     };
 
+    const refresh = () => {
+      if (tvs) readTvs();
+      if (pcs) void this.readPcs(tvs);
+    };
+    this.connection = null;
     this.reread = refresh;
-    refresh();
+    if (tvs) readTvs();
+    if (pcs && !this.opening) void this.readPcs(tvs);
+    this.opening = false;
     const timer = setInterval(refresh, this.config.pollMs);
     work.add(() => clearInterval(timer));
-    work.add(
-      this.stream.open(EVENTS_PATH, [STATE_EVENT, WATCHDOG_EVENT, CUT_EVENT]).subscribe((event) => {
-        this.onEvent(event);
-      }),
-    );
+    const events = [STATE_EVENT, WATCHDOG_EVENT, CUT_EVENT];
+    if (tvs) work.add(this.stream.open(EVENTS_PATH, events).subscribe((e) => this.onEvent(e)));
     return () => {
       stopWaiting();
       this.reread = null;
@@ -296,45 +344,74 @@ export class LiveHomeStatus extends HomeStatusPort {
     };
   }
 
-  private onState(body: unknown): void {
-    // A API respondeu, seja qual for o conteúdo.
+  private onTvs(body: unknown): void {
+    this.tvList.update((known) => tvAnswers(body) ?? known);
+    this.answered();
+  }
+
+  /** The PCs are read with the TVs; an account without TVs learns from them that the service is back. */
+  private async readPcs(tvs: boolean): Promise<void> {
+    const account = this.account;
+    const last = this.pcRead;
+    if (last && last.account === account && Date.now() - last.at < READ_LIMIT_MS) return;
+    const mine = { account, at: Date.now() };
+    this.pcRead = mine;
+    const answered = await this.pcs.refresh();
+    if (this.pcRead !== mine) return;
+    this.pcRead = null;
+    if (this.account !== account) return;
+    this.pcsTried = true;
+    if (!tvs && answered) this.answered();
+    else if (!tvs && this.connectivity.serverState() === 'waking') this.unanswered();
+    else this.settle();
+  }
+
+  /** The API answered, whatever it said. */
+  private answered(): void {
     this.serviceDown.set(false);
     this.drop.back();
-    this.takeAgent(agentOf(body), linkedOf(body));
+    if (!this.settle()) return;
+    this.drop.settled();
+    this.rereads.stop();
   }
 
   /**
    * A server that has just started says that the PC is off until it reaches it: right after a drop, a PC that was connected
-   * stays so and the state is asked again soon.
+   * stays so and the state is asked again soon. Then it returns `false`.
    */
-  private takeAgent(agent: AgentState, linked: boolean): void {
-    if (agent === 'offline' && linked && this.agent() === 'online' && this.drop.returning) {
+  private settle(): boolean {
+    const readings = untracked(this.readings);
+    const next = reachOf(readings);
+    const before = untracked(this.shown);
+    // Half of an answer does not replace what was known, and an account with nothing linked waits for no service.
+    const half = readings.tvs === null || (readings.pcs === null && !this.pcsTried);
+    const keeps = untracked(this.serviceDown) ? before.agentLinked === false : half;
+    if (next.agent !== 'online' && keeps) return true;
+    if (next.agent === 'offline' && before.agent === 'online' && this.drop.returning) {
       this.rereads.plan();
-      return;
+      return false;
     }
-    this.drop.settled();
-    this.rereads.stop();
-    this.applyAgent(agent, linked);
+    this.shown.set(next);
+    this.agentCache.write(this.account, next.agentLinked === false ? 'none' : next.agent);
+    return true;
   }
 
-  /** Aplica o que a API disse do agente da TV desta conta; sem agente vinculado não há estado a mostrar. */
-  private applyAgent(agent: AgentState, linked: boolean): void {
-    if (!linked) {
-      this.linked.set(false);
-      this.agent.set('unknown');
-      this.agentCache.write(this.account, 'none');
-      return;
-    }
-    if (agent !== 'unknown') this.linked.set(true);
-    this.agent.set(agent);
-    this.agentCache.write(this.account, agent);
+  /** No answer from the service: what was known goes on through a short drop, and then nothing can be said. */
+  private unanswered(): void {
+    this.drop.trouble();
+    this.rereads.plan();
+    if (untracked(this.shown).agent !== 'unknown' && this.drop.silent) return;
+    this.tvList.set(null);
+    this.oldPcReads.set(this.pcs.readsStarted());
+    this.serviceDown.set(true);
+    this.settle();
   }
 
   /**
    * Só vira "serviço fora do ar" quando a API não respondeu: sem resposta com a rede do aparelho de pé, ou o 502/503/504
    * do proxy do servidor dormindo ou caído. Sem internet no aparelho, o erro não diz nada sobre a API e fica de fora. Qualquer
    * outra resposta (401, 404, 429...) prova que a API está de pé: não há queda. Com 403 ou 404 a conta não enxerga TV nenhuma
-   * (sem agente dela, logo sem ponto); com 401 o estado lembrado é descartado; nos demais, o último estado continua valendo.
+   * (só um PC mantém o ponto); com 401 o estado lembrado é descartado; nos demais, o último estado continua valendo.
    */
   private onFailure(error: unknown): void {
     const problem = problemOf(error);
@@ -346,22 +423,17 @@ export class LiveHomeStatus extends HomeStatusPort {
       ? this.connectivity.online()
       : problem.status >= 502 && problem.status <= 504;
     if (unanswered) {
-      this.drop.trouble();
-      this.rereads.plan();
-      // What was known goes on through a short drop.
-      if (this.agent() !== 'unknown' && this.drop.silent) return;
-      this.serviceDown.set(true);
-      // Sem falar com a API não dá para afirmar nada sobre o agente.
-      this.agent.set('unknown');
+      this.unanswered();
     } else if (!problem.isNetwork) {
       this.serviceDown.set(false);
       // A API respondeu que esta conta não tem (ou deixou de ter) a TV: o que se lembrava do agente já não vale, e
       // continuar a mostrá-lo afirmaria algo sobre uma TV que a conta não enxerga.
       if (problem.status === 403 || problem.status === 404) {
-        this.applyAgent('unknown', false);
+        this.tvList.set([]);
+        this.settle();
       } else if (problem.status === 401) {
-        this.agent.set('unknown');
-        this.linked.set(null);
+        this.tvList.set(null);
+        this.shown.set(NOT_KNOWN);
         this.cachedAgent = null;
         this.agentCache.forget(this.account);
       }
@@ -374,13 +446,18 @@ export class LiveHomeStatus extends HomeStatusPort {
       return;
     }
     // Um evento chegando prova que a API está de pé.
+    const wasDown = this.serviceDown();
     this.serviceDown.set(false);
     this.drop.back();
     const body = parseJson(event.data);
     switch (event.type) {
       case STATE_EVENT: {
-        const agent = agentOf(body);
-        if (agent !== 'unknown') this.takeAgent(agent, linkedOf(body));
+        const connection = connectionOf(body);
+        if (connection === null) return;
+        const changed = this.connection !== null && this.connection !== connection;
+        this.connection = connection;
+        // The event does not name its TV: the list says the state of each one.
+        if (changed || wasDown) this.reread?.();
         return;
       }
       case WATCHDOG_EVENT: {
@@ -396,10 +473,13 @@ export class LiveHomeStatus extends HomeStatusPort {
     if (this.account === account) return;
     this.account = account;
     this.cachedAgent = this.agentCache.read(account);
-    this.agent.set(
-      this.cachedAgent === null || this.cachedAgent === 'none' ? 'unknown' : this.cachedAgent,
-    );
-    this.linked.set(this.cachedAgent === 'none' ? false : null);
+    this.tvList.set(null);
+    this.pcsTried = false;
+    // Red is only for a reading that ended: a remembered "off" waits for it.
+    this.shown.set({
+      agent: this.cachedAgent === 'online' ? 'online' : 'unknown',
+      agentLinked: this.cachedAgent === 'none' ? false : null,
+    });
     this.serviceDown.set(false);
     this.verdict.set(null);
     this.loading.set(false);
@@ -408,8 +488,9 @@ export class LiveHomeStatus extends HomeStatusPort {
   private forget(): void {
     this.account = null;
     this.cachedAgent = null;
-    this.agent.set('unknown');
-    this.linked.set(null);
+    this.tvList.set(null);
+    this.pcsTried = false;
+    this.shown.set(NOT_KNOWN);
     this.serviceDown.set(false);
     this.verdict.set(null);
     this.loading.set(false);

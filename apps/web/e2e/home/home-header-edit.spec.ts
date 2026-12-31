@@ -3,6 +3,7 @@ import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { mockHomeDevices } from './home-devices';
 
 // The routes of Playwright mock the API and do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -18,7 +19,7 @@ let identity: IdentityMock;
 test.beforeEach(async ({ context, page }) => {
   identity = await mockIdentityApi(context);
   identity.loggedIn = true;
-  await mockTvApi(context, identity);
+  await mockHomeDevices(context, identity, await mockTvApi(context, identity));
   await installFakeEventSource(page);
 });
 
@@ -30,7 +31,7 @@ const band = (page: Page) => page.locator('app-session-notice .notice');
 async function openHome(page: Page) {
   await page.goto('/');
   await expect(greeting(page)).toContainText(firstName);
-  await expect(mark(page)).toHaveAttribute('aria-label', 'Computador ligado');
+  await expect(mark(page)).toHaveAttribute('aria-label', '1 TV conectada');
   await settle(page);
 }
 
@@ -44,7 +45,10 @@ test('with no answer from the server the home keeps the name and the mark, and t
   await page.clock.install();
   await page.reload();
   await expect(greeting(page)).toContainText(firstName);
-  await expect(mark(page)).toHaveAttribute('aria-label', 'Conectando ao computador');
+  await expect(mark(page)).toHaveAttribute(
+    'aria-label',
+    'Estado dos computadores e TVs ainda não conhecido',
+  );
   await expect(async () => {
     await page.clock.fastForward(10_000);
     await expect(band(page)).toHaveText('Sem resposta do servidor. O app tenta de novo sozinho.', {
@@ -58,7 +62,7 @@ test('with no answer from the server the home keeps the name and the mark, and t
   identity.offline = false;
   await page.clock.runFor(15_000);
   await expect(band(page)).toHaveCount(0);
-  await expect(mark(page)).toHaveAttribute('aria-label', 'Computador ligado');
+  await expect(mark(page)).toHaveAttribute('aria-label', '1 TV conectada');
   await expect(greeting(page)).toContainText(firstName);
   expect(await mark(page).boundingBox()).toEqual(place);
 });

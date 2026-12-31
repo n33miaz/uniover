@@ -22,6 +22,7 @@ import { BrandGear } from '../../shared/ui/brand-gear';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
 import { HomeEditSheet } from './home-edit-sheet';
+import { devicesLabel } from './home-devices-label';
 import { HomeGlyph } from './home-glyph';
 import { HomeHero } from './home-hero';
 import { HomePcCard } from './home-pc-card';
@@ -204,32 +205,15 @@ export class HomePage {
   );
 
   /**
-   * Estado curto do agente DESTA conta: sem agente vinculado não há ponto (nem reserva de espaço que sugira um computador
+   * Estado curto dos PCs e TVs DESTA conta: sem nenhum não há ponto (nem reserva de espaço que sugira um computador
    * pareado). Enquanto não se sabe (leitura em andamento, sessão a confirmar) ele fica no lugar, com a cara de "conectando".
    */
   protected readonly agentIndicator = computed<InfoChip | null>(() => {
     const status = this.status();
     if (status.agentLinked === false) return null;
-    if (status.agent === 'unknown' && (this.loading() || !status.serviceDown)) {
-      return {
-        id: 'agent',
-        label: $localize`:@@home.agent-connecting:Conectando ao computador`,
-        tone: 'connecting',
-      };
-    }
-    if (status.agent === 'online')
-      return { id: 'agent', label: $localize`:@@home.chip.agent-on:Computador ligado`, tone: 'ok' };
-    if (status.serviceDown)
-      return {
-        id: 'agent',
-        label: $localize`:@@home.agent-unresponsive:Computador sem resposta`,
-        tone: 'warn',
-      };
-    return {
-      id: 'agent',
-      label: $localize`:@@home.chip.agent-off:Computador desligado`,
-      tone: 'warn',
-    };
+    const waiting = status.agent === 'unknown' && (this.loading() || !status.serviceDown);
+    const tone = status.agent === 'online' ? 'ok' : waiting ? 'connecting' : 'warn';
+    return { id: 'agent', label: devicesLabel(status), tone };
   });
 
   /** Sem resposta do serviço, o app segue tentando sozinho: setas vermelhas girando, e não o selo vermelho parado. */
@@ -240,11 +224,10 @@ export class HomePage {
       : brandStateOfTone(this.agentIndicator()?.tone);
   });
 
-  /**
-   * A bolinha do agente aparece para quem usa a TV, dono ou convidado: o estado lido é o do agente da TV da própria conta,
-   * nunca o de outra pessoa (a Início não mostra avisos sobre computadores alheios).
-   */
-  protected readonly canSeeAgent = computed(() => this.canSeeModule('tv'));
+  /** The icon is for who uses the TVs or a PC, owner or guest: it only tells about what that account can use. */
+  protected readonly canSeeAgent = computed(
+    () => this.canSeeModule('tv') || this.canSeeModule('pc'),
+  );
 
   /** Nome do link do cartão: o nome visível primeiro e a ação depois, para o leitor de tela dizer o que acontece. */
   protected linkLabel(module: ModuleDefinition): string {

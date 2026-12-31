@@ -44,7 +44,7 @@ test('Início', async ({ page }) => {
   const home = { module: M, route: '/', url: '/' };
   let release: (() => void) | undefined;
   await snap(page, { ...home, state: 'esperando a TV responder', kind: 'carregando' }, async () => {
-    release = await hold(page, '**/api/v1/tv/state');
+    release = await hold(page, '**/api/v1/tv/tvs');
     await page.goto('/');
     await waitSkeleton(page);
   });

@@ -3,18 +3,25 @@ import { Signal } from '@angular/core';
 export type AgentState = 'unknown' | 'online' | 'offline';
 export type WatcherState = 'unknown' | 'ok' | 'alert';
 
+/** How many devices of one kind the account can use, and how many of them answer. */
+export interface DeviceCount {
+  readonly online: number;
+  readonly total: number;
+}
+
 /** O que a faixa de informações da Início precisa saber. */
 export interface HomeStatus {
   /** Nome para a saudação; `null` até haver sessão. */
   readonly userName: string | null;
+  /** Whether some PC or TV the account can use answers now, whichever it is. */
   readonly agent: AgentState;
   readonly watcher: WatcherState;
   readonly serviceDown: boolean;
-  /**
-   * A TV desta conta tem um agente vinculado? `false`: nenhum ponto (não há agente dela); `null`: ainda não se sabe.
-   * O agente é sempre o da própria conta (o do dono para o dono, o do convidado para ele), nunca o de outra pessoa.
-   */
+  /** The account has some PC or TV, its own or shared with it? `false`: no icon; `null`: not known yet. */
   readonly agentLinked: boolean | null;
+  /** The counts behind `agent`; absent while it is only remembered or not known. */
+  readonly pcs?: DeviceCount;
+  readonly tvs?: DeviceCount;
 }
 
 /**
