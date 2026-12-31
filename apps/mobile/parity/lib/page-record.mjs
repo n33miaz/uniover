@@ -186,6 +186,36 @@ export async function readSettledPage(
   throw new Error(`${page.url()} did not settle in ${timeoutMs} ms`);
 }
 
+/** For the two sides of one page: each one says which files it has and hears which ones the other has. */
+export function pairSides() {
+  const side = () => {
+    let tell;
+    const told = new Promise((resolve) => (tell = resolve));
+    return { tell, told };
+  };
+  const [first, second] = [side(), side()];
+  return [
+    { tell: first.tell, other: second.told },
+    { tell: second.tell, other: first.told },
+  ];
+}
+
+/**
+ * A page can be still and idle and yet about to ask for a file, after an answer that is no request. The files of the
+ * other side say what to wait for: reads again until this side has them too. One that it never asks for is still missing
+ * after `loadsMs`, and the comparison reports it.
+ */
+async function awaitFilesOf(partner, content, page, options, loading) {
+  partner.tell(content.assets);
+  const others = await partner.other;
+  const deadline = Date.now() + (options.loadsMs ?? DEFAULT_LOADS_MS);
+  let current = content;
+  while (Date.now() < deadline && others.some((file) => !current.assets.includes(file))) {
+    current = await readSettledPage(page, options, loading);
+  }
+  return current;
+}
+
 /**
  * Opens a page of a setup in `page` and returns its page record. A deploy may arrive meanwhile: `commitBefore` is the
  * version from before the page opened, and `commit` the one from after it was read.
@@ -202,7 +232,12 @@ export async function recordPage(page, base, { name, path, shows, open, gone }, 
       await page.locator(gone).first().waitFor({ state: 'hidden', timeout: options.timeoutMs });
     }
     content = await readSettledPage(page, options, loading);
+    if (options.partner) {
+      content = await awaitFilesOf(options.partner, content, page, options, loading);
+    }
   } finally {
+    // After a failure the other side must not wait for an answer.
+    options.partner?.tell([]);
     stop();
   }
   const commit = await page.evaluate(async () => {

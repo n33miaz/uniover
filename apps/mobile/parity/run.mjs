@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { digest, formatReport } from './lib/compare.mjs';
-import { DEFAULT_LOADS_MS, readEnvironment, recordPage } from './lib/page-record.mjs';
+import { DEFAULT_LOADS_MS, pairSides, readEnvironment, recordPage } from './lib/page-record.mjs';
 import {
   DEFAULT_MAX_REDEPLOYS,
   SiteKeptChanging,
@@ -81,12 +81,13 @@ async function waitForStableSite(origin) {
   }
 }
 
-async function recordSide(side, page, pages, out) {
+async function recordSide(side, page, pages, partners, out) {
   const samples = setup.signedIn ? await prepareSignedIn(page) : null;
   const records = [];
   for (const [index, screen] of pages.entries()) {
     try {
-      const record = await recordPage(page, base, screen, { ...timing, samples });
+      const options = { ...timing, samples, partner: partners[index] };
+      const record = await recordPage(page, base, screen, options);
       await samples?.assertAnswered(page);
       let screenshot = null;
       try {
@@ -123,9 +124,12 @@ async function readPairs(pages, out) {
 
     // The sabotage run proves that the check can fail: the browser opens the next page of the list instead.
     const webPages = values.sabotage ? [...pages.slice(1), pages[0]] : pages;
+    const partners = pages.map(() => pairSides());
+    const webPartners = partners.map(([web]) => web);
+    const appPartners = partners.map(([, inApp]) => inApp);
     const [web, inApp] = await Promise.all([
-      recordSide('web', browser.page, webPages, out),
-      recordSide('app', app.page, pages, out),
+      recordSide('web', browser.page, webPages, webPartners, out),
+      recordSide('app', app.page, pages, appPartners, out),
     ]);
     if (JSON.stringify(await readEnvironment(app.page)) !== JSON.stringify(environment)) {
       throw new Error('the window of the app changed during the comparison');

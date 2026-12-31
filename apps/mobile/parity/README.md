@@ -27,6 +27,10 @@ It must also have ended its loading on demand. After the first screen has its an
 other areas in idle time, one area at a time. So a reading counts only when no script, stylesheet or unanswered call is on
 its way and the page has had idle time, on both sides. Above `--loads-ms` the run fails and names what was still loading.
 
+A still and idle page may yet ask for a file: the site loads its notices after an answer of the app, which is no request.
+So each side of a page tells the other which scripts and stylesheets it has, and a side that lacks one keeps reading until
+it has it too. A file that a side does not get within `--loads-ms` is reported as a difference.
+
 The run fails too when the app opens anything other than the site (its offline page, for example).
 
 ## A deploy in the middle
