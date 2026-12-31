@@ -19,6 +19,14 @@ The API issues short-lived TURN credentials only after the existing account, PC 
 
 For that reason `Enabled` alone issues nothing. `AcceptEstimatedCeiling` (default `false`) records that the owner accepts this risk; without it every request ends as switched off and the API writes a warning when it starts.
 
+### Implementation status
+
+- **API: implemented.** `POST /api/v1/pc/rtc/ice` issues the relay credential with the checks, estimated ceiling, limits, channel binding, revocation and audit above. The switch is off by default.
+- **Agent acceptance: pending.** The agent still drops every candidate and peer outside the LAN and the extra ranges, so a relayed peer cannot connect. Until relayed peers can be authorised, it refuses to start with a non-empty `pc_direct_ice_servers`. That authorisation is not designed here.
+- **Client: pending.** No client asks the API for a credential or sends a grant id; the web app's ICE server list is empty.
+
+**Do not enable the API switch yet** (`Modules__Devices__RemoteIce__Enabled` with `AcceptEstimatedCeiling`): issued credentials would spend quota and could not connect anyone.
+
 ## Options
 
 | Option | Mobile data | UDP-blocking networks | Delay | Server load | Free allowance and end behavior | Privacy |

@@ -75,6 +75,41 @@ def test_invalid_ice_server_fails_closed_without_values(
         assert private not in message
 
 
+def test_a_configured_ice_server_stops_the_startup_without_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from uniover_agent.composition import connection  # noqa: PLC0415
+    from uniover_agent.composition.system import EXIT_FAILURE  # noqa: PLC0415
+    from uniover_agent.main import main  # noqa: PLC0415
+
+    started: list[str] = []
+
+    async def fake_run(*_args: object, **_kwargs: object) -> int:
+        started.append("run")
+        return 0
+
+    url, username, credential = "turn:relay.example:3478", str(uuid4()), str(uuid4())
+    entry = {"urls": url, "username": username, "credential": credential}
+    monkeypatch.setattr(connection, "run", fake_run)
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_ICE_SERVERS", json.dumps([entry]))
+
+    with pytest.raises(InvalidSettingsError) as refused:
+        _load_settings()
+    assert refused.value.fields == ("pc_direct_ice_servers",)
+    assert main(["run"]) == EXIT_FAILURE
+    assert started == []
+    message = capsys.readouterr().err
+    assert "UNIOVER_PC_DIRECT_ICE_SERVERS" in message
+    assert "deixe vazio" in message
+    for private in (url, username, credential):
+        assert private not in message + str(refused.value)
+
+
+def test_an_empty_ice_server_list_still_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_ICE_SERVERS", "[]")
+    assert _load_settings().pc_direct_ice_servers == []
+
+
 def test_without_the_setting_nothing_changes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV, raising=False)
     settings = Settings()

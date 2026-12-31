@@ -33,6 +33,7 @@ from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.cli import _parser
 from uniover_agent.composition import system
 from uniover_agent.config import ConfigError, Settings, config_path
+from uniover_agent.config_checks import ICE_SERVERS_REFUSED
 from uniover_agent.ports import SecretStore
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ def _load_settings(overrides: dict[str, Any] | None = None) -> Settings:
     campos seguem adiante.
     """
     try:
-        return Settings(**(overrides or {}))
+        settings = Settings(**(overrides or {}))
     except ValidationError as exc:
         fields = ", ".join(sorted({".".join(str(part) for part in e["loc"]) for e in exc.errors()}))
         raise InvalidSettingsError(
@@ -106,6 +107,9 @@ def _load_settings(overrides: dict[str, Any] | None = None) -> Settings:
     except tomllib.TOMLDecodeError, UnicodeDecodeError:
         # O erro de sintaxe cita trecho do arquivo, que pode ter segredo: nada dele segue adiante.
         raise ConfigError("agent.toml ilegível (sintaxe ou codificação inválida)") from None
+    if settings.pc_direct_ice_servers:
+        raise InvalidSettingsError(ICE_SERVERS_REFUSED, ["pc_direct_ice_servers"])
+    return settings
 
 
 def _run_tray() -> int:
