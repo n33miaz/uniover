@@ -1,5 +1,5 @@
 import { REMOTES, remoteById, type RemoteId } from '../data/pc-remotes';
-import { remoteButtonLabel } from './remote-labels';
+import { remoteButtonLabel, remoteName } from './remote-labels';
 
 const labelsOf = (id: RemoteId): string[] => {
   const { transport, buttons } = remoteById(id)!;
@@ -36,5 +36,10 @@ describe('remoteButtonLabel', () => {
   it('names the two command keys of the number pad', () => {
     expect(remoteButtonLabel('backspace')).toBe('Apagar');
     expect(remoteButtonLabel('enter')).toBe('Enter');
+  });
+
+  it('keeps an unknown button id as its label and names a configured remote', () => {
+    expect(remoteButtonLabel('unknown-button')).toBe('unknown-button');
+    expect(remoteName('youtube')).toBe('YouTube');
   });
 });
