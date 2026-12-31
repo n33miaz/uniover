@@ -106,6 +106,8 @@ Com `agent.hello.uptime` em `features`, o `agent.hello.v1` leva `uptimeSeconds`:
 
 Com `agent.hello.wake_mac` em `features`, o `agent.hello.v1` leva `wakeMac`: o MAC que outro PC da mesma rede mira para acordar este (ADR 0027). A API o guarda para quando o PC estiver desligado, só o manda a outro PC da mesma conta (`net.wake.v1`) e nunca o devolve numa rota nem o escreve no registro. Um `hello` sem o campo não apaga o guardado.
 
+Com `agent.hello.startup_protector` em `features`, o `agent.hello.v1` leva `startupProtector`: o que o BitLocker pede no disco do Windows antes de ele abrir (`none`, `pin`, `password`, `usb` ou `unknown`). `none` vale também para o disco sem BitLocker, com a proteção suspensa ou só com o TPM, que abrem sozinhos. Quem lê é o serviço da tela de bloqueio, pelo resumo de `manage-bde -status`: chave, senha e ID de protetor nunca são lidos nem enviados. A API o guarda só em memória e `GET /api/v1/pc/status` o devolve em `startupProtector` a quem pode usar a energia do PC. Sem o campo (agente anterior, PC sem o serviço) vale `unknown`, e o app não mostra nada.
+
 | `type` | Direção | Corpo |
 |---|---|---|
 | `pc.pointer.v1` | API para agente | `dx`, `dy` (pixels relativos, -2000 a 2000) e `scrollX`/`scrollY` opcionais (unidades de roda: 120 é um clique da roda, -1200 a 1200; sinal do Windows, positivo é direita e cima). O app soma os toques do dedo antes de mandar e o agente limita cada valor. |

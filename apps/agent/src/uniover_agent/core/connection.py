@@ -116,6 +116,7 @@ class ConnectionSupervisor:
         pc_mouse: Callable[[], dict[str, Any] | None] | None = None,
         uptime_seconds: Callable[[], int | None] | None = None,
         wake_mac: Callable[[], str | None] | None = None,
+        startup_protector: Callable[[], str | None] | None = None,
         update_status: Callable[[], dict[str, Any] | None] | None = None,
         on_startup_failure: Callable[[BaseException, bool, int], Awaitable[None]] | None = None,
         handover: bool = False,
@@ -174,6 +175,7 @@ class ConnectionSupervisor:
             pc_mouse=pc_mouse,
             uptime_seconds=uptime_seconds,
             wake_mac=wake_mac,
+            startup_protector=startup_protector,
             update_status=update_status,
         )
         # Falhas de conexão antes do primeiro `hello` deste processo: a API ainda não ouviu o agente

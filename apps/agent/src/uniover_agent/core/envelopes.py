@@ -65,6 +65,7 @@ class EnvelopeFactory:
         pc_mouse: dict[str, Any] | None = None,
         uptime_seconds: int | None = None,
         wake_mac: str | None = None,
+        startup_protector: str | None = None,
     ) -> dict[str, Any]:
         """`agent.hello.v1`. `os_description`, `tv` (tipo, endereço), `update` (estado da
         auto-atualização), `pc_mouse` (ajustes do mouse do Windows), `uptime_seconds` (segundos
@@ -86,6 +87,8 @@ class EnvelopeFactory:
             body["pcMouse"] = pc_mouse
         if uptime_seconds is not None:
             body["uptimeSeconds"] = uptime_seconds
+        if startup_protector is not None:
+            body["startupProtector"] = startup_protector
         if wake_mac is not None:
             body["wakeMac"] = wake_mac
         return self._build("agent.hello.v1", body, None)

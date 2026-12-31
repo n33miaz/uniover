@@ -7,11 +7,13 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters import bitlocker
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.local_networks import WakeTarget
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.api_features import (
+    HELLO_STARTUP_PROTECTOR_FEATURE,
     HELLO_UPTIME_FEATURE,
     HELLO_WAKE_MAC_FEATURE,
     ApiFeatures,
@@ -328,3 +330,32 @@ async def test_a_held_back_wake_address_alone_greets_again() -> None:
     await settle()
 
     assert session.wake_macs == [None, "aa:bb:cc:00:00:01"]
+
+
+async def test_the_startup_protector_waits_for_an_api_that_accepts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bitlocker, "reported", lambda: "pin")
+    session = Session([UPTIME, UPTIME | {HELLO_STARTUP_PROTECTOR_FEATURE}])
+    assert session.greeting.startup_protector() is None
+    await session.features.refresh()
+    assert session.greeting.startup_protector() is None
+
+    session.features.connection_lost()
+    await session.features.refresh()
+    assert session.greeting.startup_protector() == "pin"
+
+
+@pytest.mark.parametrize("value", ["none", "pin", "password", "usb", "unknown"])
+def test_the_hello_carries_the_startup_protector_the_contract_lists(value: str) -> None:
+    factory = EnvelopeFactory("pc-casa", EnvelopeGate("pc-casa"), FakeClock())
+    hello = factory.hello("1.0.0", [], startup_protector=value)
+    assert hello["body"]["startupProtector"] == value
+    assert "startupProtector" not in factory.hello("1.0.0", [])["body"]
+
+
+def test_the_hello_refuses_anything_else_as_the_startup_protector() -> None:
+    with pytest.raises(ValueError, match="startupProtector"):
+        EnvelopeFactory("pc-casa", EnvelopeGate("pc-casa"), FakeClock()).hello(
+            "1.0.0", [], startup_protector="111111-222222"
+        )
