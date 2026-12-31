@@ -19,6 +19,13 @@ EXTRA_RANGE_REFUSED = (
     "(IPv6); uma das faixas não é"
 )
 
+# The agent drops every peer outside the LAN and the extra ranges: a relay only spends quota.
+ICE_SERVERS_REFUSED = (
+    "UNIOVER_PC_DIRECT_ICE_SERVERS (pc_direct_ice_servers) ainda não é aceito: o agente recusa "
+    "pares de fora da rede local e das faixas extras, então um servidor TURN só gastaria cota; "
+    "deixe vazio (ADR 0060)"
+)
+
 # The logger keeps the name of the public `config` module, so log records do not change.
 _log = logging.getLogger("uniover_agent.config")
 
