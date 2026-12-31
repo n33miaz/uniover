@@ -199,6 +199,11 @@ export class StepUpService {
     this.finish(false);
   }
 
+  /** Resolves once a dialog that is leaving is gone: until then the page under it takes no focus. */
+  gone(): Promise<void> {
+    return this.leaving ?? Promise.resolve();
+  }
+
   private open(action: string): Promise<boolean> {
     let settle!: (confirmed: boolean) => void;
     const promise = new Promise<boolean>((resolve) => (settle = resolve));

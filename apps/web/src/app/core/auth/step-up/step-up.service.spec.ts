@@ -412,6 +412,12 @@ describe('StepUpService', () => {
     await expect(first).resolves.toBe(false); // quem pediu já tem a resposta
     expect(sheet.classList.contains('closing')).toBe(true);
     expect(dialog()).not.toBeNull(); // ainda descendo
+    let gone = false;
+    const left = service()
+      .gone()
+      .then(() => (gone = dialog() === null));
+    await Promise.resolve();
+    expect(gone).toBe(false);
     expect(service().action()).toBe('identity.passkey-remove'); // o texto não muda no meio da saída
 
     const second = service().confirm('devices.pair-approve');
@@ -419,6 +425,8 @@ describe('StepUpService', () => {
     expect(document.querySelectorAll('app-step-up-dialog')).toHaveLength(1); // não empilha
 
     end();
+    await left;
+    expect(gone).toBe(true);
     await vi.waitFor(() => expect(service().action()).toBe('devices.pair-approve'));
     expect(document.querySelectorAll('app-step-up-dialog')).toHaveLength(1);
     expect(document.activeElement).toBe(opener); // o segundo diálogo guarda o foco certo

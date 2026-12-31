@@ -158,6 +158,24 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.presence-token-issued:Serviço de presença do PC ativado`;
     case 'presence_token_revoked':
       return $localize`:@@settings.audit.action.presence-token-revoked:Serviço de presença do PC desativado`;
+    case 'pc_prelogon_approved':
+      return $localize`:@@settings.audit.action.prelogon-approved:Tela de entrada do PC liberada`;
+    case 'pc_prelogon_refused_owner':
+      return $localize`:@@settings.audit.action.prelogon-refused-owner:Tela de entrada do PC não liberada: outra conta conectou o PC`;
+    case 'pc_prelogon_refused_limit':
+      return $localize`:@@settings.audit.action.prelogon-refused-limit:Tela de entrada do PC não liberada: muitas tentativas`;
+    case 'pc_prelogon_refused_passkey':
+      return $localize`:@@settings.audit.action.prelogon-refused-passkey:Tela de entrada do PC não liberada: faltou a passkey`;
+    case 'pc_prelogon_refused_offline':
+      return $localize`:@@settings.audit.action.prelogon-refused-offline:Tela de entrada do PC não liberada: PC sem sinal`;
+    case 'pc_prelogon_refused_busy':
+      return $localize`:@@settings.audit.action.prelogon-refused-busy:Tela de entrada do PC não liberada: já havia uma conexão`;
+    case 'pc_prelogon_failed':
+      return $localize`:@@settings.audit.action.prelogon-failed:O PC não abriu a tela de entrada`;
+    case 'prelogon_token_issued':
+      return $localize`:@@settings.audit.action.prelogon-token-issued:Acesso à tela de entrada do PC preparado`;
+    case 'prelogon_token_revoked':
+      return $localize`:@@settings.audit.action.prelogon-token-revoked:Acesso à tela de entrada do PC removido`;
     // TV
     case 'tv.add':
       return $localize`:@@settings.audit.action.tv-add:TV criada`;

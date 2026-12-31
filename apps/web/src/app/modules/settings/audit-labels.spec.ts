@@ -166,6 +166,20 @@ describe('action labels', () => {
     );
   });
 
+  it.each([
+    ['pc_prelogon_approved', 'Tela de entrada do PC liberada'],
+    ['pc_prelogon_refused_owner', 'Tela de entrada do PC não liberada: outra conta conectou o PC'],
+    ['pc_prelogon_refused_limit', 'Tela de entrada do PC não liberada: muitas tentativas'],
+    ['pc_prelogon_refused_passkey', 'Tela de entrada do PC não liberada: faltou a passkey'],
+    ['pc_prelogon_refused_offline', 'Tela de entrada do PC não liberada: PC sem sinal'],
+    ['pc_prelogon_refused_busy', 'Tela de entrada do PC não liberada: já havia uma conexão'],
+    ['pc_prelogon_failed', 'O PC não abriu a tela de entrada'],
+    ['prelogon_token_issued', 'Acesso à tela de entrada do PC preparado'],
+    ['prelogon_token_revoked', 'Acesso à tela de entrada do PC removido'],
+  ])('names %s of the access before the first sign-in', (code, label) => {
+    expect(knownActionLabel(code)).toBe(label);
+  });
+
   it('names an old wake entry as a prepared connection', () => {
     expect(knownActionLabel('tv.wake')).toBe('Conexão Preparada');
   });
