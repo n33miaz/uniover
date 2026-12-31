@@ -19,6 +19,18 @@ class AgentHelloV1BodyCapabilitiesItem(
     ]
 
 
+class AgentHelloV1BodyStartupProtector(
+    RootModel[Literal['none', 'pin', 'password', 'usb', 'unknown']]
+):
+    root: Annotated[
+        Literal['none', 'pin', 'password', 'usb', 'unknown'],
+        Field(
+            description='What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not read). Never a key, a password or a protector ID. Only for an API that lists `agent.hello.startup_protector` in `features`.',
+            title='AgentHelloV1BodyStartupProtector',
+        ),
+    ]
+
+
 class AgentHelloV1BodyPcMouse(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -103,6 +115,13 @@ class AgentHelloV1Body(BaseModel):
         Field(
             description='O MAC que outro aparelho da mesma rede mira para acordar este PC (Wake-on-LAN): seis pares hexadecimais separados por dois-pontos, da placa de rede real em uso (o cabo tem preferência). Sem placa que sirva, o campo não vai. Só vai à API que lista `agent.hello.wake_mac` em `features`.',
             pattern='^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$',
+        ),
+    ] = None
+    startupProtector: Annotated[
+        AgentHelloV1BodyStartupProtector | None,
+        Field(
+            description='What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not read). Never a key, a password or a protector ID. Only for an API that lists `agent.hello.startup_protector` in `features`.',
+            title='AgentHelloV1BodyStartupProtector',
         ),
     ] = None
     pcMouse: Annotated[

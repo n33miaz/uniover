@@ -7560,6 +7560,12 @@
               }
             ]
           },
+          "startupProtector": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "system": {
             "type": [
               "null",

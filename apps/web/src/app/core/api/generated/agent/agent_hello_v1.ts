@@ -84,6 +84,10 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'pc.files.v1'
   | 'net.wake.v1'
   | 'vacuum.v1';
+/**
+ * What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also with only the TPM or without BitLocker), `pin`, `password`, `usb` or `unknown` (not read). Never a key, a password or a protector ID. Only for an API that lists `agent.hello.startup_protector` in `features`.
+ */
+export type AgentHelloV1BodyStartupProtector = 'none' | 'pin' | 'password' | 'usb' | 'unknown';
 export type AgentHelloV1BodyTvKind = 'android' | 'samsung' | 'roku';
 export type AgentHelloV1BodyUpdateOutcome =
   'not_checked' | 'updating' | 'updated' | 'up_to_date' | 'failed' | 'blocked' | 'rolled_back';
@@ -122,6 +126,7 @@ export interface AgentHelloV1Body {
    * O MAC que outro aparelho da mesma rede mira para acordar este PC (Wake-on-LAN): seis pares hexadecimais separados por dois-pontos, da placa de rede real em uso (o cabo tem preferência). Sem placa que sirva, o campo não vai. Só vai à API que lista `agent.hello.wake_mac` em `features`.
    */
   wakeMac?: string;
+  startupProtector?: AgentHelloV1BodyStartupProtector;
   pcMouse?: AgentHelloV1BodyPcMouse;
   tv?: AgentHelloV1BodyTv;
   update?: AgentHelloV1BodyUpdate;

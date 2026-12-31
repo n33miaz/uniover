@@ -23536,6 +23536,7 @@ export interface components {
       pcs?: null | components['schemas']['PcSummary'][];
       power?: null | components['schemas']['PcPowerNotice'];
       schedule?: null | components['schemas']['PcPowerSchedule'];
+      startupProtector?: null | string;
       system?: null | string;
       volume?: null | components['schemas']['PcVolumeState'];
     };
