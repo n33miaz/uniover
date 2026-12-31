@@ -1780,8 +1780,8 @@ poderia simplesmente omitir o manifesto.
    publicação segue; com o segredo, ele assina e anexa `uniover-agent-manifest.json` ao Release ainda em rascunho, que
    o job `publish` só torna público depois disso. Se o commit publicado já embute chave e o segredo falta, o job
    **falha** e o Release fica em rascunho: versão com chave não sai sem manifesto. Numa reexecução sobre um Release já
-   público nada é substituído: o manifesto publicado é só conferido. Para chegar ao passo 2: o dono gera o par,
-   cadastra a privada como segredo e a pública entra no código, numa versão publicada.
+   público nada é substituído: o manifesto publicado é só conferido. Para chegar ao passo 2: o dono gera o par com
+   `generate-key` (abaixo), que já grava a privada como segredo, e a pública entra no código, numa versão publicada.
 2. **Com chave embutida (a partir dessa versão).** Manifesto válido para o commit é obrigatório: sem ele, com assinatura
    que nenhuma chave da lista confere, ou com hash do zip diferente, nada é baixado nem instalado e a instalação em uso
    fica como está. O `deploy.yml` passa a falhar se a chave do segredo não estiver na lista.
@@ -1792,10 +1792,18 @@ Para gerar o par, em uma máquina confiável:
 uv run --project apps/agent python apps/agent/tools/sign_agent_manifest.py generate-key
 ```
 
-Guarde `AGENT_SIGNING_KEY` somente como segredo desse nome no ambiente protegido `production` do GitHub. Copie a linha
-`AGENT_SIGNING_PUBLIC_KEY` para a lista `MANIFEST_PUBLIC_KEYS` (não existe chave provisória: a lista vazia é o estado
-sem assinatura). Para rotacionar, publique primeiro uma versão que contenha as duas públicas, passe a assinar com a
-nova privada e só remova a antiga depois que todos os PCs tiverem atualizado.
+O comando exige o `gh` autenticado com permissão sobre os segredos do repositório. Ele grava a privada direto no
+segredo `AGENT_SIGNING_KEY` do ambiente protegido `production` de `n33miaz/uniover` (`--environment` e `--repo` trocam
+o destino), pela entrada padrão do `gh`, sem mostrá-la nem escrevê-la em arquivo: não há cadastro manual. Um segredo
+que já existe não é substituído. A saída traz só o aviso de criação e a linha `AGENT_SIGNING_PUBLIC_KEY=...`; copie a
+chave para a lista `MANIFEST_PUBLIC_KEYS` (não existe chave provisória: a lista vazia é o estado sem assinatura). A
+segunda assinatura (ML-DSA-65) usa `--algorithm ml-dsa-65`, o segredo `AGENT_SIGNING_KEY_PQ` e a lista
+`MANIFEST_PUBLIC_KEYS_PQ`; a ordem de ativação, que precisa ser seguida, está em
+`adr/0018-manifesto-assinado-do-agente.md`.
+
+Para rotacionar, crie o par novo sob outro nome (`--name AGENT_SIGNING_KEY_2`), publique uma versão que contenha as
+duas públicas, ainda assinada com a antiga, faça o `deploy.yml` ler o segredo novo só depois que todos os PCs tiverem
+essa versão e remova a pública antiga numa versão posterior.
 
 ## Conexão
 

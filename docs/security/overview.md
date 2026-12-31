@@ -46,7 +46,7 @@ statement by the file and the named symbol or setting rather than by the number.
 | Secrets at rest in the database      | Refresh, pairing and device secrets are stored only as SHA-256 hashes; passwords as PBKDF2 hashes.                                       | sections 1 and 2                                                                                            |
 | Agent secrets on the PC              | Device token in the Windows Credential Manager (`keyring`); presence token encrypted with machine-scope DPAPI plus fixed entropy.        | `apps/agent/src/uniover_agent/adapters/secret_store_keyring.py:1`; `adapters/presence_files.py:1-8`, `:177` |
 | Database encryption at rest, backups | **Not verified.** The database is a managed service (`SECURITY.md` scope section); its disk encryption is not visible in the repository. |                                                                                                             |
-| Agent updates                        | A release manifest signed with **Ed25519** (classical public-key) that lists the SHA-256 of the package is implemented but **not active**: the list of trusted keys in the agent is empty. Until it has a key, the agent checks the package against the tree of the commit that GitHub reports over HTTPS. | `apps/agent/src/uniover_agent/adapters/self_update.py` (`MANIFEST_PUBLIC_KEYS`); `adr/0018-manifesto-assinado-do-agente.md:69-83` |
+| Agent updates                        | A release manifest signed with **Ed25519** (classical public-key) that lists the SHA-256 of the package, with an optional second **ML-DSA-65** (post-quantum) signature, is implemented but **not active**: the lists of trusted keys in the agent are empty. Until it has a key, the agent checks the package against the tree of the commit that GitHub reports over HTTPS. | `apps/agent/src/uniover_agent/adapters/self_update.py` (`MANIFEST_PUBLIC_KEYS`); `adr/0018-manifesto-assinado-do-agente.md:69-83` |
 
 ## 5. Post-quantum position
 
@@ -79,7 +79,7 @@ Not everything is post-quantum. The inventory below separates each part; "verifi
 | Android app TLS | The app opens the site over HTTPS in the system WebView, which chooses the groups; cleartext traffic is off | HTTPS only: **verified** (`apps/mobile/capacitor.config.js`, `AndroidManifest.xml`). Key exchange group: **not verified** |
 | Server keys: form | Token and ticket keys are symmetric with at least 256 bits; TOTP and climate secrets are encrypted with AES-GCM and 256-bit keys. No ASP.NET Data Protection key ring is configured or used by the code | **Verified**: `JwtKeySet.cs`, `TotpKeyProvider.cs`, `ClimateModuleOptions.cs` (`TryTokenKey`) |
 | Server keys: storage | The keys come from environment variables; how the host protects them at rest is not visible here | **Not verified** |
-| Update manifest | Classical Ed25519, implemented and not active | **Verified**: `self_update.py` (`MANIFEST_PUBLIC_KEYS` is empty) |
+| Update manifest | Ed25519 plus a second ML-DSA-65 (post-quantum) signature over the same bytes: implemented, **not active** (no public key of either kind is embedded) | **Verified**: `self_update.py` (`MANIFEST_PUBLIC_KEYS` and `MANIFEST_PUBLIC_KEYS_PQ` are empty) |
 | Unlock and pre-logon proofs | Classical Ed25519; the option is off by default | **Verified**: `UnlockSigningKeys.cs`, `apps/agent/src/uniover_agent/core/pc/unlock_gate.py`, `appsettings.json` (`UnlockApproval`) |
 | Device key proofs (session recovery, direct channel) | Classical ECDSA P-256 | **Verified**: `apps/web/src/app/core/auth/device-keys.ts`, `DeviceProof.cs`, `core/pc/peer_proof.py` |
 | Passkeys | Classical ES256 or RS256 | **Verified**: `WebAuthn.cs` (`PubKeyCredParams`) |
@@ -92,6 +92,12 @@ belongs to the client that measured it, so no general AES-256 claim is made.
 `scripts/probe-tls.mjs` repeats the edge measurement. It needs OpenSSL 3.5 or later and stops with a clear message when the
 program is missing or does not know the hybrid group.
 
-Plan (not yet scheduled): move update signing to a post-quantum or hybrid scheme when the tooling is stable; replace
+Update signing is ready for a hybrid scheme but protects nothing yet. With both lists empty the agent does not read
+the manifest; it checks the downloaded files against the commit tree instead. Once an ML-DSA-65 key is embedded, the
+agent requires both signatures, the second one in the separate Release file `uniover-agent-manifest.mldsa65`. The
+activation order is in `adr/0018-manifesto-assinado-do-agente.md`. Whether the signing secrets exist is not visible in
+the repository.
+
+Plan (not yet scheduled): activate update signing by embedding the public keys, in that order; replace
 the site certificate when certificate authorities and browsers support post-quantum signatures; read the TLS mode of the
 database connection and the group used by the Android app. Tokens and stored secrets need no change.
