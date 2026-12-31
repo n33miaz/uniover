@@ -472,6 +472,23 @@ async def test_a_revocation_or_a_lost_channel_closes_the_connection(
     assert lab.windows.typed == []
 
 
+@pytest.mark.parametrize("taken", [0, 1])
+async def test_a_batch_taken_in_part_stops_the_rest_and_is_not_a_success(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, taken: int
+) -> None:
+    phone = await lab.approved()
+    batches: list[int] = []
+
+    def send(events: Sequence[InputEvent], **_: Any) -> int:
+        batches.append(len(events))
+        return taken
+
+    monkeypatch.setattr(lab.windows, "send", send)
+    assert await phone.session.send(typed("a" * (3 * MAX_EVENTS))) == "failed"
+    assert batches == [MAX_EVENTS]
+    assert not phone.session.ended.is_set()
+
+
 async def test_the_network_side_confirms_with_the_helper_before_each_output() -> None:
     windows = Windows()
     link = channel.PipeLink(windows.open)
