@@ -82,6 +82,33 @@ describe('validateRoutine', () => {
       ).toEqual(['item-note-length']);
     });
 
+    it('accepts the values on the edge of the item note and superset limits', () => {
+      const note = `  ${'x'.repeat(300)}  `;
+
+      expect(validateRoutine(routine({ items: [item('a', 0, { note })] }))).toEqual([]);
+      expect(validateRoutine(routine({ items: items([100, 100]) }))).toEqual([]);
+    });
+
+    it('refuses an item position out of 0 to 1000', () => {
+      const at = (position: number) => validateRoutine(routine({ items: [item('a', position)] }));
+      const refused = [{ path: 'items[0].position', code: 'item-position-range' }];
+
+      expect(at(1000)).toEqual([]);
+      expect(at(-1)).toEqual(refused);
+      expect(at(1001)).toEqual(refused);
+    });
+
+    it('refuses item numbers that are not whole', () => {
+      const withValues = (values: Parameters<typeof item>[2]) =>
+        codes(validateRoutine(routine({ items: [item('a', 0, values)] })));
+
+      expect(withValues({ targetSets: 2.5 })).toEqual(['item-sets-range']);
+      expect(withValues({ repMin: 8.5 })).toEqual(['item-reps-range']);
+      expect(withValues({ repMax: 11.5 })).toEqual(['item-reps-range']);
+      expect(withValues({ restSeconds: 90.5 })).toEqual(['item-rest-range']);
+      expect(withValues({ supersetGroup: 1.5 })).toEqual(['item-superset-range']);
+    });
+
     it('refuses a missing or repeated id and a missing exercise', () => {
       expect(codes(validateRoutine(routine({ items: [item('', 0)] })))).toEqual([
         'item-id-missing',
