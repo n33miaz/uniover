@@ -140,8 +140,20 @@ public static class PairingEvents
             PcFilesReceivedFailed, PcFilesReceivedRefused, PcFilesChangedFailed, PcFilesChangedRefused,
         ];
 
+    // Relay keys to reach the PC from another network (ADR 0060). `issued` is also what the limits count. Never the key nor the provider.
+    public const string PcRemoteIceIssued = "pc_remote_ice_issued";
+    public const string PcRemoteIceRevoked = "pc_remote_ice_revoked";
+    public const string PcRemoteIceRefused = "pc_remote_ice_refused";
+    public const string PcRemoteIceQuotaStopped = "pc_remote_ice_quota_stopped";
+    public const string PcRemoteIceSwitchedOff = "pc_remote_ice_switched_off";
+    public const string PcRemoteIceFailed = "pc_remote_ice_failed";
+
     /// <summary>Tudo que a trilha unificada mostra como falha entre as ações do PC.</summary>
-    public static readonly string[] AllPcFailures = [.. PcFailures, .. PcUnlockFailures, .. PcFilesFailures];
+    public static readonly string[] AllPcFailures =
+        [
+            .. PcFailures, .. PcUnlockFailures, .. PcFilesFailures,
+            PcRemoteIceRefused, PcRemoteIceQuotaStopped, PcRemoteIceSwitchedOff, PcRemoteIceFailed,
+        ];
 
     /// <summary>A linha de tentativa que corresponde a uma ação do PC auditada no sucesso; nulo para o que não é dessas.</summary>
     public static string? PcFailureOf(string succeededEvent) => succeededEvent switch

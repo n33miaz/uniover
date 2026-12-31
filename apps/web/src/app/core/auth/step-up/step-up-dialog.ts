@@ -19,6 +19,8 @@ export function actionLabel(action: string | null): string {
       return $localize`:@@auth.step-up.action.pc-power:desligar ou reiniciar o PC, ou encerrar a sessão do Windows`;
     case 'devices.pc-files':
       return $localize`:@@auth.step-up.action.pc-files:ver e trocar arquivos com o PC`;
+    case 'devices.pc-remote':
+      return $localize`:@@auth.step-up.action.pc-remote:acessar o PC por outra rede`;
     case 'devices.pair-approve':
       return $localize`:@@auth.step-up.action.pair-approve:aprovar o pareamento de um aparelho`;
     case 'identity.passkey-remove':

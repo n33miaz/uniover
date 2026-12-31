@@ -100,6 +100,18 @@ export function pcActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-files-changed-failed:Alteração de arquivos do PC falhou`;
     case 'pc_files_changed_refused':
       return $localize`:@@settings.audit.action.pc-files-changed-refused:Alteração de arquivos do PC recusada`;
+    case 'pc_remote_ice_issued':
+      return $localize`:@@settings.audit.action.pc-remote-ice-issued:Acesso ao PC por outra rede liberado`;
+    case 'pc_remote_ice_revoked':
+      return $localize`:@@settings.audit.action.pc-remote-ice-revoked:Acesso ao PC por outra rede encerrado`;
+    case 'pc_remote_ice_refused':
+      return $localize`:@@settings.audit.action.pc-remote-ice-refused:Acesso ao PC por outra rede recusado`;
+    case 'pc_remote_ice_quota_stopped':
+      return $localize`:@@settings.audit.action.pc-remote-ice-quota-stopped:Acesso ao PC por outra rede parado pelo limite de uso`;
+    case 'pc_remote_ice_switched_off':
+      return $localize`:@@settings.audit.action.pc-remote-ice-switched-off:Acesso ao PC por outra rede desligado`;
+    case 'pc_remote_ice_failed':
+      return $localize`:@@settings.audit.action.pc-remote-ice-failed:Acesso ao PC por outra rede falhou`;
     case 'pc_unlock_approved':
       return $localize`:@@settings.audit.action.pc-unlock-approved:Liberação da tela de bloqueio aprovada`;
     case 'pc_unlock_refused_role':

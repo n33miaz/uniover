@@ -90,6 +90,12 @@ internal static class DevicesAuditActions
         (PairingEvents.PcFilesSentRefused, "pc_files_sent_refused"),
         (PairingEvents.PcFilesReceivedRefused, "pc_files_received_refused"),
         (PairingEvents.PcFilesChangedRefused, "pc_files_changed_refused"),
+        (PairingEvents.PcRemoteIceIssued, "pc_remote_ice_issued"),
+        (PairingEvents.PcRemoteIceRevoked, "pc_remote_ice_revoked"),
+        (PairingEvents.PcRemoteIceRefused, "pc_remote_ice_refused"),
+        (PairingEvents.PcRemoteIceQuotaStopped, "pc_remote_ice_quota_stopped"),
+        (PairingEvents.PcRemoteIceSwitchedOff, "pc_remote_ice_switched_off"),
+        (PairingEvents.PcRemoteIceFailed, "pc_remote_ice_failed"),
     ];
 
     public static IReadOnlyList<string> All { get; } = [.. Map.Select(m => m.Action)];
