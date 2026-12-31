@@ -350,6 +350,35 @@ async def test_without_a_startup_failure_the_first_connection_does_not_wait_for_
     assert DIAGNOSTICS_CAPABILITY not in flow.transport.sent[0]["body"]["capabilities"]
 
 
+async def test_a_queue_that_cannot_be_read_after_shipping_is_checked_again_on_the_next_hello(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    record_startup_failure("cofre", "x", base=tmp_path)
+    flow = Delivery(
+        tmp_path / "runtime",
+        self_care=False,
+        api_features=frozenset({DIAGNOSTICS_CAPABILITY}),
+    )
+    await flow.delivery.prepare()
+
+    def unreadable(*args: object) -> bool:
+        raise OSError("locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(flow.store, "has_kind", unreadable)
+        await flow.delivery.after_hello()
+
+    # O envio já saiu; sem conseguir conferir a fila, a pendência continua valendo.
+    assert types(flow.transport) == ["agent.diagnostics.v1"]
+    assert flow.delivery.capabilities() == (DIAGNOSTICS_CAPABILITY,)
+    assert "não consegui olhar a fila do diagnóstico" in caplog.messages
+
+    await flow.delivery.after_hello()
+
+    assert types(flow.transport) == ["agent.diagnostics.v1"]
+    assert flow.delivery.capabilities() == ()
+
+
 async def test_an_api_that_does_not_list_diagnostics_keeps_the_failure_queued(
     tmp_path: Path,
 ) -> None:
