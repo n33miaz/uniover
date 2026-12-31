@@ -71,19 +71,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(
-      45deg,
-      transparent calc(50% - 1px),
-      var(--a-line) calc(50% - 1px) calc(50% + 1px),
-      transparent calc(50% + 1px)
-    ),
-    linear-gradient(
-      -45deg,
-      transparent calc(50% - 1px),
-      var(--a-line) calc(50% - 1px) calc(50% + 1px),
-      transparent calc(50% + 1px)
-    );
+  background: var(--a-ring-cross);
   pointer-events: none;
 }
 

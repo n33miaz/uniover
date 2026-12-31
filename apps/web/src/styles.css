@@ -189,6 +189,20 @@
     var(--a-accent),
     color-mix(in srgb, var(--a-accent) 26%, var(--a-accent-soft)) 50%
   );
+  /* The two hairline diagonals between the four keys of a round pad. */
+  --a-ring-cross:
+    linear-gradient(
+      45deg var(--in-space,),
+      transparent calc(50% - 1px),
+      var(--a-line) calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    linear-gradient(
+      -45deg var(--in-space,),
+      transparent calc(50% - 1px),
+      var(--a-line) calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
   /* Borda das áreas de toque da TV e do PC: acento cheio, clareia e volta no fim. */
   --a-rim: linear-gradient(
     135deg var(--in-space,),
