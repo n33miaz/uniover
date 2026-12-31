@@ -140,3 +140,39 @@ export function stopCreated(): void {
     direct.stop('tv');
   }
 }
+
+export const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Só o relógio de parede é de mentira: o resto (promessas, `waitFor`) segue real. */
+export function freezeClock(at = 10_000): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(at);
+}
+
+export const FAKE_TIMERS: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+};
+
+/** Abre o canal com timers falsos: oferta, canais, `ready` (com a vida) e o relógio firmado pelo agente de mentira. */
+export async function openWithFakeTimers(
+  direct: PcDirect,
+  connections: FakeConnection[],
+  index = 0,
+  life = 600,
+) {
+  direct.start();
+  await vi.advanceTimersByTimeAsync(10);
+  const connection = connections[index]!;
+  connection.channel('pointer').open();
+  connection.channel('input').open();
+  await vi.advanceTimersByTimeAsync(10);
+  connection.channel('input').receive({ k: 'ready', life });
+  await vi.advanceTimersByTimeAsync(10);
+  return connection;
+}
+
+export function stopAndRestoreClock(): void {
+  // Antes de voltar ao relógio real: o que parar agendar com o relógio falso some junto com ele.
+  stopCreated();
+  vi.useRealTimers();
+}
