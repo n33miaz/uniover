@@ -103,7 +103,10 @@ def test_begin_opens_the_crash_trace_before_announcing_and_returns_the_previous_
 
 
 async def test_start_tidies_the_folder_after_the_announcement(startup: Startup) -> None:
-    await startup.opener().start()
+    opener = startup.opener()
+    opener.trace_crashes()
+    await opener.start()
+    await opener.announce_once()
 
     assert startup.calls == [
         ("crash_trace", startup.base / "logs"),

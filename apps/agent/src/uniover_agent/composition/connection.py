@@ -1,6 +1,7 @@
 """Conexão com a API: handler, cuidados remotos, vigia do endereço e laço `run`."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import random
@@ -12,6 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from uniover_agent import start_steps
 from uniover_agent.adapters.absence_diary import AbsenceDiary, windows_uptime_seconds
 from uniover_agent.adapters.agent_log_file import FileLogSource
 from uniover_agent.adapters.cloud_link_thread import CloudLinkThread
@@ -196,6 +198,10 @@ _log = logging.getLogger("uniover_agent")
 ARP_LEARN_SECONDS = 600.0
 # Prazo da arrumação da pasta na partida: sem ele, um disco travado impediria o agente de subir.
 TIDY_TIMEOUT_SECONDS = 60.0
+# O que não é da conexão espera por ela até aqui (sem rede, segue assim mesmo).
+AFTER_CONNECT_WAIT_SECONDS = 20.0
+# A consulta por uma falha de partida na fila: passado isto, a conexão segue sem a resposta.
+DIAGNOSTICS_PREPARE_SECONDS = 1.0
 # Comando que chega antes de esta execução ser a dona (a TV e o PC ainda são da antiga): é recusado
 # com este código, para quem o mandou saber já.
 AGENT_STARTING = "agent_starting"
@@ -619,7 +625,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
 
     kit = kit or build_diagnostics(clock)
     run_state = RunState(installation_base() / "runtime")
-    connection_mark = ConnectionMarker(installation_base() / "runtime")
+    connection_mark = ConnectionMarker(installation_base() / "runtime", steps=start_steps.steps)
     # Aberto quando esta execução é a dona da instalação: sempre, salvo na passagem sem queda.
     owner = asyncio.Event()
     if not handover:
@@ -651,7 +657,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     if not handover:
         # Um pedido de saída que sobrou de uma passagem que não terminou não vale para esta.
         exit_signal.clear()
-        await shared_state.start()
+        shared_state.trace_crashes()
     gate = EnvelopeGate(agent_id)
     envelopes = EnvelopeFactory(agent_id, gate, clock)
     transport = WebSocketTransport(
@@ -686,7 +692,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     tv_commands = tv if tv is not None else build_search(None, TvKnown(), transport, envelopes)
     lanes.append(tv_hop)
     tv_hop.start()
-    if not handover or tv is None:
+    if tv is None or (not handover and not tv.prepare):
         tv_ready.set()
     pc = build_pc(
         settings,
@@ -767,9 +773,6 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
                     kind, severity, detail, component="tv_samsung"
                 )
             )
-        if not handover:
-            for step in tv.prepare:
-                await tv_hop.call(step)
     # O agendador da limpeza conta os comandos: ele é da TV, então anota no laço dela.
     note_tv_message = (
         tv_hop.to_tv(tv.cleanup_scheduler.note_message)
@@ -926,7 +929,9 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     )
     # A falha de partida na fila sai no primeiro `hello`, com ou sem auto-verificação.
     delivery = DiagnosticsDelivery(kit.store, features, shipper, self_care=settings.self_care)
-    await delivery.prepare()
+    preparing_delivery = asyncio.create_task(delivery.prepare(), name="diagnostics-prepare")
+    await asyncio.wait({preparing_delivery}, timeout=DIAGNOSTICS_PREPARE_SECONDS)
+    first_connection = asyncio.Event()
 
     def on_disconnected() -> None:
         features.connection_lost()
@@ -975,6 +980,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
 
     async def on_connected() -> None:
         nonlocal webrtc_warmup
+        first_connection.set()
         mark_session_started()  # daqui em diante, o que cair não é falha de partida
         if not handover:
             connection_mark.connected()
@@ -982,7 +988,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         if webrtc_warmup is None and pc is not None and pc.direct is not None:
             webrtc_warmup = asyncio.create_task(warm_up_aiortc())
             background.append(webrtc_warmup)
-        if owner.is_set():
+        if owner.is_set() and tv_ready.is_set():
             await announce_connected()
             return
         # Na passagem sem queda, anunciar a TV e enviar a fila de diagnóstico esperam esta execução
@@ -1033,7 +1039,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     greeting = HelloAnnouncer(features, windows_uptime_seconds, local_wake_target, resend_hello)
     supervisor = ConnectionSupervisor(
         transport,
-        process_when_owner if handover else process,
+        process_when_owner,
         envelopes,
         clock,
         random.SystemRandom().random,
@@ -1124,7 +1130,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     # Já com a conexão a caminho: a primeira tecla encontra o modelo dela carregado.
     models_warmup = asyncio.create_task(asyncio.to_thread(warm_up_models))
     # Cada tarefa de fundo é supervisionada: erro vira registro e ocorrência, e ela recomeça.
-    background: list[asyncio.Task[None]] = [models_warmup]
+    background: list[asyncio.Task[None]] = [models_warmup, preparing_delivery]
 
     def start_background() -> None:
         background.extend(
@@ -1173,6 +1179,34 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
 
     handover_tasks: list[asyncio.Task[None]] = []
 
+    async def prepare_tv_within() -> None:
+        assert tv is not None  # noqa: S101 - só é chamada com TV
+        preparing = asyncio.create_task(prepare_tv(), name="tv-prepare")
+        handover_tasks.append(preparing)
+        done, _ = await asyncio.wait({preparing}, timeout=HANDOVER_TV_PREPARE_SECONDS)
+        if not done:
+            _log.warning(
+                "o preparo da TV passou de %.0f s; sigo sem esperar por ele",
+                HANDOVER_TV_PREPARE_SECONDS,
+            )
+        tv_ready.set()  # o preparo que passou do prazo ainda não a liberou
+
+    async def after_connect() -> None:
+        """O rastro da execução anterior e a arrumação da pasta: nunca antes da conexão."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(AFTER_CONNECT_WAIT_SECONDS):
+                await first_connection.wait()
+        await shared_state.start(send_start)
+
+    async def send_start() -> None:
+        # O envio do `hello` já passou: a ocorrência da partida sai agora, e não na próxima volta.
+        if not first_connection.is_set():
+            return
+        try:
+            await delivery.after_hello()
+        except Exception:
+            _log.warning("não consegui enviar a ocorrência da partida agora", exc_info=True)
+
     async def take_over() -> None:
         """Passagem sem queda: espera a execução antiga largar a trava e só então abre o dela."""
         await wait_for_lock(
@@ -1209,19 +1243,15 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         _log.info("passagem concluída: esta execução é a dona do PC")
         handover_tasks.append(asyncio.create_task(shared_state.tidy_folder(), name="tidy"))
         if tv is not None:
-            preparing = asyncio.create_task(prepare_tv(), name="tv-prepare")
-            handover_tasks.append(preparing)
-            done, _ = await asyncio.wait({preparing}, timeout=HANDOVER_TV_PREPARE_SECONDS)
-            if not done:
-                _log.warning(
-                    "o preparo da TV passou de %.0f s; sigo sem esperar por ele",
-                    HANDOVER_TV_PREPARE_SECONDS,
-                )
-        tv_ready.set()  # o preparo que passou do prazo ainda não a liberou
+            await prepare_tv_within()
         start_background()
 
     if not handover:
         start_background()
+        handover_tasks.append(asyncio.create_task(after_connect(), name="after-connect"))
+        if not tv_ready.is_set():
+            handover_tasks.append(asyncio.create_task(prepare_tv_within(), name="tv-ready"))
+    start_steps.note("ask")
     takeover = asyncio.create_task(take_over(), name="takeover") if handover else None
     relocator = (
         build_relocator(
@@ -1278,6 +1308,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         stopped_because = "cancelado"
         raise
     finally:
+        if not handover:
+            await _close_within("o rastro da partida", shared_state.announce_once())
         await _shutdown(
             exit_watch,
             takeover,

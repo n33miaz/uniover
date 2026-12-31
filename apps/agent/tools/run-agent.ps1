@@ -1305,6 +1305,7 @@ function Test-TrayRequested {
     return $true
 }
 
+$script:sessionWaits = $false
 $script:trayStarted = $null
 $script:trayWatch = $null
 $script:restartOnly = $false
@@ -1314,6 +1315,7 @@ $script:trayRetryAt = [DateTime]::MinValue
 function Update-Tray([string]$Uv) {
     # Mantem o icone de pe, menos quando a pessoa o fechou pelo "Sair". Um icone que cai logo ao abrir nao entra em laco:
     # a espera dobra (de 15 s ate 30 min) e a queda vira diagnostico para o dono.
+    if ($script:sessionWaits) { return }
     $current = $script:tray
     if ($null -ne $current -and -not $current.HasExited) { return }
     $now = Get-Date
@@ -1370,6 +1372,22 @@ function Get-ConnectedTime {
     return $null
 }
 
+function Get-StartSteps {
+    # Os passos de dentro do agente (connected.json, segundos Unix) e a hora do lancador; o que faltar fica nulo.
+    $steps = @{}
+    try { if ($env:UNIOVER_LAUNCHER_PROCESS -match '^\d+:(\d+)$') { $steps['launcher'] = [DateTime]::FromFileTimeUtc([long]$Matches[1]) } } catch { }
+    try {
+        $text = [System.IO.File]::ReadAllText((Join-Path $runtime 'connected.json'))
+        foreach ($name in @('python', 'code', 'imports', 'ask')) {
+            if ($text -match ('"' + $name + '"\s*:\s*(\d+)(?:\.(\d{1,3}))?')) {
+                $ms = [long]$Matches[1] * 1000 + [long]([string]$Matches[2]).PadRight(3, '0')
+                $steps[$name] = [DateTimeOffset]::FromUnixTimeMilliseconds($ms).UtcDateTime
+            }
+        }
+    } catch { }
+    return $steps
+}
+
 function Complete-Start {
     # Fecha a partida uma vez, quando o agente conecta (ou depois de $startLimitSeconds): devolve as prioridades ao normal e
     # grava a linha com os segundos desde a entrada no Windows, o numero que acompanha a partida.
@@ -1394,8 +1412,11 @@ function Complete-Start {
         $trigger = $script:startTrigger
         # A repeticao da tarefa (10 min) so sobe alguem longe da entrada no Windows; perto dela, e o gatilho de entrada.
         if ($trigger -eq 'task') { $trigger = $(if (($own.StartTime - $logon).TotalSeconds -le 300) { 'task_sign_in' } else { 'task_repeat' }) }
+        $inner = ''
+        $steps = $(if ($null -ne $connected) { Get-StartSteps } else { @{} })
+        foreach ($name in @('launcher', 'python', 'code', 'imports', 'ask')) { $inner += ' ' + $name + '_s=' + (& $since $steps[$name]) }
         $mode = $(if ($script:fastStart) { 'agent_first' } else { 'sync_first' })
-        Write-SupLog 'INFO' ('partida: trigger=' + $trigger + ' mode=' + $mode + ' supervisor_s=' + (& $since $own.StartTime) + ' agent_s=' + (& $since $script:started) + ' connected_s=' + (& $since $connected))
+        Write-SupLog 'INFO' ('partida: trigger=' + $trigger + ' mode=' + $mode + ' supervisor_s=' + (& $since $own.StartTime) + ' agent_s=' + (& $since $script:started) + ' connected_s=' + (& $since $connected) + $inner)
     } catch { }
 }
 
@@ -1452,6 +1473,14 @@ function Initialize-Session {
     Touch-Alive
 }
 
+function Complete-Session {
+    # O icone (outro Python inteiro) e os atalhos disputavam disco e processador com o agente: esperam ele conectar, ou o prazo.
+    if (-not $script:sessionWaits) { return }
+    if ($null -eq (Get-ConnectedTime) -and ((Get-Date) - $script:started).TotalSeconds -lt $sessionWaitSeconds) { return }
+    $script:sessionWaits = $false
+    Initialize-Session
+}
+
 function Wait-Lap([double]$Seconds, [string]$Uv) {
     # A espera de uma volta, em fatias curtas: quem pede o icone de volta pelo atalho do menu Iniciar (que apaga o
     # tray-closed) nao espera os 15 s da volta.
@@ -1460,6 +1489,7 @@ function Wait-Lap([double]$Seconds, [string]$Uv) {
         $left = ($end - (Get-Date)).TotalMilliseconds
         Start-Sleep -Milliseconds ([int][Math]::Min(1000, [Math]::Max(50, $left)))
         Complete-Start
+        Complete-Session
         if ($null -eq $script:tray -or $script:tray.HasExited) { Update-Tray $Uv }
     }
 }
@@ -2361,6 +2391,8 @@ $stableSeconds = Get-Setting 'UNIOVER_SUPERVISOR_STABLE_SECONDS' 60
 $lateUpdateSeconds = Get-Setting 'UNIOVER_SUPERVISOR_LATE_UPDATE_SECONDS' 60
 # Sem conexao ate aqui, a partida e fechada (prioridade normal) e a linha sai sem o tempo de conexao.
 $startLimitSeconds = Get-Setting 'UNIOVER_SUPERVISOR_START_LIMIT_SECONDS' 300
+# Partida com o ambiente pronto: sem conexao ate aqui, o icone e os atalhos sobem assim mesmo.
+$sessionWaitSeconds = Get-Setting 'UNIOVER_SUPERVISOR_SESSION_WAIT_SECONDS' 30
 $uvCheckAfterSeconds = Get-Setting 'UNIOVER_SUPERVISOR_UV_CHECK_SECONDS' 60
 
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
@@ -2534,7 +2566,7 @@ while ($true) {
     $process = Start-Hidden $uv $arguments ([bool]$script:noSyncLaunch)
     $started = Get-Date
     Write-SupLog 'INFO' ('agente iniciado (pid ' + $process.Id + ')')
-    if ($fastPass) { Initialize-Session; Update-Tray $uv }
+    if ($fastPass) { $script:sessionWaits = $true }
     $fastPass = $false
     # Num laco de quedas rapidas o "abriu" de cada volta apagaria no servidor a falha da volta anterior: so o primeiro conta.
     # Uma partida normal respeita a janela de 10 minutos; so a que vem depois de uma falha avisada fura a janela, para apagar a falha.

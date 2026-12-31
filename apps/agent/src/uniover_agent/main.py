@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
+from uniover_agent import start_steps
 from uniover_agent.adapters.installation import (
     installation_base,
     legacy_wrapper_start,
@@ -319,6 +320,9 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             return system.EXIT_OK
         from uniover_agent.composition import connection, secure_desktop  # noqa: PLC0415
 
+        start_steps.note("imports")
+        with contextlib.suppress(Exception):
+            start_steps.note_process()
         # Uma vez por processo (o laço abaixo recomeça quando a TV muda de endereço).
         _keep_responsive()
         relocate = True

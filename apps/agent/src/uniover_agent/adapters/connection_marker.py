@@ -38,7 +38,9 @@ class ConnectionMarker:
         *,
         pid: int | None = None,
         now: Callable[[], datetime] = _now,
+        steps: Callable[[], dict[str, float]] | None = None,
     ) -> None:
+        self._steps = steps
         self._path = runtime / MARKER_FILE
         self._pid = pid if pid is not None else os.getpid()
         self._now = now
@@ -60,6 +62,8 @@ class ConnectionMarker:
         if not refresh and "connectedAt" in self._data:
             return
         self._data["connectedAt"] = _stamp(self._now())
+        if self._steps is not None:
+            self._data["steps"] = self._steps()
         self._write()
 
     def ready(self) -> None:

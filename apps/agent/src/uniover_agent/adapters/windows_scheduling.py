@@ -164,6 +164,7 @@ _TH32CS_SNAPPROCESS: Final = 0x2
 # Quem vigia o agente: o lançador e o supervisor são scripts do Windows PowerShell.
 SUPERVISOR_IMAGES: Final = frozenset({"powershell.exe", "pwsh.exe"})
 _MAX_ANCESTORS: Final = 8
+_FILETIME_TO_UNIX_SECONDS: Final = 11_644_473_600
 # O lançador e o supervisor declaram no ambiente do filho "<pid>:<hora de criação em FILETIME>". Só
 # um ancestral declarado, com a MESMA hora de criação, é tocado: um PowerShell interativo da pessoa
 # nunca se declara, e um pid reaproveitado por outro processo tem outra hora de criação.
@@ -303,6 +304,15 @@ def _creation_time(api: tuple[Any, Any, Any, Any], handle: Any) -> int | None:
     ):
         return None
     return int(created.value)
+
+
+def process_started_at() -> float | None:
+    """Quando este processo nasceu (segundos Unix); `None` fora do Windows ou sem leitura."""
+    if sys.platform != "win32":
+        return None
+    api = _api()
+    created = _creation_time(api, api[2].GetCurrentProcess())
+    return None if created is None else created / 1e7 - _FILETIME_TO_UNIX_SECONDS
 
 
 def _turn_off_eco_qos(api: tuple[Any, Any, Any, Any], handle: Any) -> bool:
