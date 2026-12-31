@@ -53,6 +53,9 @@ public class PowerOnTest {
         adbd = new FakeAdbd();
         // The packet has tests of its own; none leaves this computer.
         limits.wakePorts = new int[0];
+        // The fake TV answers at once, so one that stays off is known soon.
+        limits.powerOnConfirmMs = 500;
+        limits.powerOnPollMs = 20;
         MemoryVault vault = new MemoryVault();
         PairedTvs tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
         LocalNetwork home = new LocalNetwork(InetAddress.getLoopbackAddress(), 24, List.of());
