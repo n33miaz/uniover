@@ -49,8 +49,12 @@ cools and has no swing, one that also heats, and one with four ways. Production 
 
 ## Open points
 
-- **The terms of the token were not read.** The page that creates it, `connect-pat.lgthinq.com`, needs an account and was not
-  opened. Until someone reads whether a server may keep and use the token of a person, the module stays off by default.
+- **The token is for personal and non-commercial use.** The [public page of the ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect),
+  section "PAT (Personal Access Token)", read on 2026-12-31, asks for the written consent of LG Electronics for additional
+  services that it does not sanction. Without that consent the module stays off by default, and `module:climate` goes only to people of the
+  owner's home, each with their own token.
+- **Storing the token on a server.** No rule about it was found. The terms were searched only by keyword, so this is not a
+  permission.
 - **The limit of calls is not published** in the sources above. The 5 and 60 seconds are choices, both in the configuration.
 
 ## Not proven with a real unit
@@ -68,8 +72,7 @@ cools and has no swing, one that also heats, and one with four ways. Production 
 
 ## Next steps
 
-1. Read the terms of the token and write the answer here.
-2. Connect one real account in a test environment, and go through the list above with one unit.
-3. The screen, on the simulated units first.
-4. Move `module:climate` to the shared list of permissions and give it a name in the People screen.
-5. Erase the token when an account is revoked. Today it stays encrypted until the person disconnects.
+1. Connect one real account in a test environment, and go through the list above with one unit.
+2. The screen, on the simulated units first.
+3. Move `module:climate` to the shared list of permissions and give it a name in the People screen.
+4. Erase the token when an account is revoked. Today it stays encrypted until the person disconnects.

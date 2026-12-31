@@ -1,7 +1,7 @@
 # 0057. Ar-condicionado pela nuvem oficial do fabricante
 
 - **Status:** Proposto (API implementada junto com este ADR, desligada por padrão)
-- **Data:** 27/12/2026
+- **Data:** 27/12/2026 (ajustado em 31/12/2026)
 
 ## Contexto
 
@@ -25,7 +25,11 @@ A comparação dos caminhos sem custo está em [`docs/plans/air-conditioner.md`]
    depois de "chamadas demais" o módulo espera e responde com o último estado conhecido.
 7. **Acesso por `module:climate`.** Cada conta só alcança os próprios aparelhos, inclusive a do administrador; o de outra conta
    responde como um que não existe.
-8. **Desligado por padrão**, com toda rota em 404, porque os termos do token ainda não foram lidos.
+8. **Desligado por padrão**, com toda rota em 404. A [página pública da ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect),
+   na seção "PAT (Personal Access Token)", só permite o token para uso pessoal e não comercial; um serviço adicional, não sancionado
+   pela LG Electronics, pede conversa com ela e consentimento por escrito.
+9. **Sem o consentimento escrito do fabricante, `module:climate` é dado só a pessoas da casa do dono**, cada uma com o próprio
+   token, para uso pessoal e não comercial. Oferecer o módulo a outras pessoas espera esse consentimento.
 
 ## Consequências
 
@@ -35,6 +39,8 @@ A comparação dos caminhos sem custo está em [`docs/plans/air-conditioner.md`]
 - A espera e a leitura recente ficam na memória do processo e pressupõem uma instância da API, como outros serviços dela.
 - A permissão mora no Identity, somada ao catálogo compartilhado, até entrar nele.
 - Nada foi provado com um aparelho real; o que falta conferir está no plano.
+- **Em aberto:** não foi encontrada regra sobre guardar o token num servidor. Os termos foram pesquisados só por palavras-chave:
+  isso é "não encontrado", não "permitido".
 
 ## Alternativas consideradas
 
