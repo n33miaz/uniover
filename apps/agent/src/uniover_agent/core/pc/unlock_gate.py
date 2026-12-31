@@ -57,6 +57,8 @@ MAX_DEVICE_BYTES: Final = 255
 # Versão, código, janela em segundos e assinatura Ed25519: 99 bytes, sempre.
 PROOF: Final = struct.Struct(f"<B{NONCE_BYTES}sH{SIGNATURE_BYTES}s")
 PROOF_DOMAIN: Final = b"uniover-unlock-proof-v1\x00"
+# A prova da tela de entrada (ADR 0046): mesmos campos, outro domínio, então uma não serve de outra.
+PRELOGON_DOMAIN: Final = b"uniover-prelogon-proof-v1\x00"
 # Janela mais longa que uma prova pode assinar: quem confirma (a API) assina no máximo isto, e uma
 # prova com janela maior é recusada, não encurtada. Também limita quanto tempo `UnlockGate` guarda
 # uma prova usada.
@@ -80,7 +82,9 @@ SMALL_ORDER_Y: Final = frozenset(
 MAX_HOLDERS: Final = 4
 
 
-def proof_message(device: str, session: int, nonce: bytes, seconds: int) -> bytes:
+def proof_message(
+    device: str, session: int, nonce: bytes, seconds: int, *, domain: bytes = PROOF_DOMAIN
+) -> bytes:
     """O que quem confirma assina: domínio, PC, sessão, código e janela (tamanhos fixos ou com
     prefixo, para dois pedidos diferentes nunca darem os mesmos bytes)."""
     name = device.encode()
@@ -89,7 +93,7 @@ def proof_message(device: str, session: int, nonce: bytes, seconds: int) -> byte
     if len(nonce) != NONCE_BYTES:
         raise ValueError("código fora do formato")
     where = struct.pack(f"<B{len(name)}sI", len(name), name, session)
-    return PROOF_DOMAIN + where + nonce + struct.pack("<H", seconds)
+    return domain + where + nonce + struct.pack("<H", seconds)
 
 
 def key_id(key: Ed25519PublicKey) -> str:
@@ -161,6 +165,7 @@ class SignedProofs:
     session: int
     challenges: Challenges
     max_seconds: int = MAX_PROOF_SECONDS
+    domain: bytes = PROOF_DOMAIN
 
     def __post_init__(self) -> None:
         proof_message(self.device, self.session, bytes(NONCE_BYTES), 0)  # falha cedo se fora
@@ -173,7 +178,7 @@ class SignedProofs:
         version, nonce, seconds, signature = PROOF.unpack(proof)
         if version != PROOF_VERSION or not 0 < seconds <= self.max_seconds:
             return None
-        message = proof_message(self.device, self.session, nonce, seconds)
+        message = proof_message(self.device, self.session, nonce, seconds, domain=self.domain)
         if not any(_signed(key, signature, message) for key in self.keys):
             return None
         spent = self.challenges.spend(nonce)

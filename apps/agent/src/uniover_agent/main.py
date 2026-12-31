@@ -54,6 +54,7 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.maintenance",
     "uniover_agent.composition.pairing",
     "uniover_agent.composition.pc",
+    "uniover_agent.composition.prelogon",
     "uniover_agent.composition.presence",
     "uniover_agent.composition.secure_desktop",
     "uniover_agent.composition.tv",
@@ -61,6 +62,8 @@ LAZY_MODULES: Final = (
 # As bibliotecas que o `run` só carrega no uso (foto da TV Livre, QR do pareamento, procura por
 # mDNS): o auto-diagnóstico também as importa, pelo mesmo motivo.
 LAZY_LIBRARIES: Final = ("PIL.Image", "segno", "zeroconf.asyncio")
+# O serviço do acesso antes do logon (ADR 0046): só o Windows o inicia.
+PRELOGON_COMMAND: Final = "prelogon-service"
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
 # Nível de registro da bandeja quando a configuração foi recusada: o mesmo padrão de `log_level`,
 # porque o arquivo que daria o nível é justamente o que não passou na validação.
@@ -158,7 +161,13 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
     argv: Sequence[str] | None = None, *, secrets: SecretStore | None = None
 ) -> int:
     start_steps.note("main")
-    args = _parser().parse_args(argv)
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words[:1] == [PRELOGON_COMMAND]:
+        # A peça de rede da tela de entrada roda como LocalService: nada da pasta do usuário.
+        from uniover_agent.composition import prelogon  # noqa: PLC0415
+
+        return prelogon.main(words[1:])
+    args = _parser().parse_args(words)
     command = args.command or "run"
     if command == "run":
         _hurry_start()

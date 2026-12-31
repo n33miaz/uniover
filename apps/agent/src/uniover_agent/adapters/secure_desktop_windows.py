@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from uniover_agent.adapters.secure_desktop_worker import DesktopWorker as DesktopWorker  # noqa: PLC0414
-from uniover_agent.core.pc.prelogon import SessionReading
+from uniover_agent.core.pc.prelogon import PRELOGON_SID, MonitorRow, SessionReading
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     SECRET_BYTES,
@@ -53,6 +54,8 @@ PIPE_CLIENT_ACCESS: Final = 0x80000000 | 0x2
 # o cliente, nunca age como ele (um impostor que criou o nome antes não ganha o token do usuário).
 PIPE_CLIENT_FLAGS: Final = 0x00100000 | 0x00010000
 PIPE_PREFIX: Final = r"\\.\pipe\UniOverDesktop-"
+# O do ajudante da tela de entrada: o agente do usuário nunca o confunde com o dele.
+PRELOGON_PIPE_PREFIX: Final = r"\\.\pipe\UniOverDesktopPrelogon-"
 # Direitos do usuário no pipe: ler, escrever dados, ler atributos e a ACL, esperar. Sem
 # `FILE_APPEND_DATA` (= criar outra instância do pipe) nem trocar atributos, dono ou ACL.
 PIPE_CLIENT_RIGHTS: Final = 0x0012008B
@@ -71,6 +74,15 @@ _SID: Final = re.compile(r"S-1-[0-9]{1,13}(?:-[0-9]{1,10}){1,15}")
 def data_dir() -> Path:
     root = os.environ.get("ProgramData") or r"C:\ProgramData"
     return Path(root) / "UniOver" / "desktop"
+
+
+def uptime_seconds() -> float:
+    """Há quanto tempo o PC ligou, para o registro da partida."""
+    if sys.platform != "win32":
+        return time.monotonic()
+    ticks = ctypes.WinDLL("kernel32").GetTickCount64
+    ticks.restype = ctypes.c_ulonglong
+    return int(ticks()) / 1000
 
 
 def secret_path(session: int, folder: Path | None = None) -> Path:
@@ -99,6 +111,10 @@ def secret_sddl(user_sid: str) -> str:
 
 def pipe_name(session: int) -> str:
     return f"{PIPE_PREFIX}{int(session)}"
+
+
+def prelogon_pipe_name(session: int) -> str:
+    return f"{PRELOGON_PIPE_PREFIX}{int(session)}"
 
 
 def pipe_sddl(user_sid: str) -> str:
@@ -216,6 +232,9 @@ if sys.platform == "win32":
     _SERVICES_SESSION: Final = 0
     _TOKEN_QUERY: Final = 0x0008
     _TOKEN_USER: Final = 1
+    _TOKEN_GROUPS: Final = 2
+    _GROUP_ENABLED: Final = 0x4
+    _GROUP_DENY_ONLY: Final = 0x10
     _TOKEN_INTEGRITY: Final = 25
     _PROCESS_QUERY_LIMITED: Final = 0x1000
     _ERROR_PIPE_CONNECTED: Final = 535
@@ -259,6 +278,25 @@ if sys.platform == "win32":
     def _open_screen() -> int | None:
         """O contexto da tela do desktop da thread."""
         return _gdi32.CreateDCW("DISPLAY", None, None, None)  # type: ignore[no-any-return]
+
+    def monitor_rows() -> list[MonitorRow]:
+        """Os monitores em pixels físicos, na ordem do Windows. O principal é o da origem (0, 0)."""
+        found: list[MonitorRow] = []
+
+        def visit(_monitor: int, _dc: int, area: Any, _data: int) -> bool:
+            box = area.contents
+            size = box.right - box.left, box.bottom - box.top
+            found.append((len(found) + 1, box.left, box.top, *size, (box.left, box.top) == (0, 0)))
+            return True
+
+        callback = ctypes.WINFUNCTYPE(
+            BOOL, HANDLE, HANDLE, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
+        )
+        enumerate_monitors = _user32.EnumDisplayMonitors
+        enumerate_monitors.argtypes = (HANDLE, ctypes.c_void_p, callback, wintypes.LPARAM)
+        enumerate_monitors.restype = BOOL
+        _check(enumerate_monitors(None, None, callback(visit), 0), "EnumDisplayMonitors")
+        return found
 
     def _screen_bounds() -> tuple[int, int, int, int]:
         """A tela virtual (todos os monitores): esquerda, topo, direita e base."""
@@ -343,6 +381,19 @@ if sys.platform == "win32":
         sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
         return int(_sid_text(sid).rsplit("-", 1)[-1])
 
+    class _SidAttributes(ctypes.Structure):
+        _fields_ = (("Sid", ctypes.c_void_p), ("Attributes", DWORD))
+
+    def token_has_group(token: Any, sid: str) -> bool:
+        """`sid` está entre os grupos ligados do token? A identidade de um serviço é um deles."""
+        buffer = _token_info(token, _TOKEN_GROUPS)
+        count = DWORD.from_buffer(buffer).value
+        # `TOKEN_GROUPS`: a contagem e, no alinhamento de um ponteiro, as entradas.
+        groups = (_SidAttributes * count).from_buffer(buffer, ctypes.sizeof(ctypes.c_void_p))
+        enabled = _GROUP_ENABLED
+        mask = _GROUP_ENABLED | _GROUP_DENY_ONLY
+        return any(g.Attributes & mask == enabled and _sid_text(g.Sid) == sid for g in groups)
+
     @contextlib.contextmanager
     def _security_attributes(sddl: str) -> Any:
         descriptor = ctypes.c_void_p()
@@ -394,9 +445,10 @@ if sys.platform == "win32":
 
     def create_pipe(session: int, user_sid: str, *, first: bool) -> int:
         open_mode, pipe_mode = pipe_modes(first=first)
+        name = prelogon_pipe_name if user_sid == PRELOGON_SID else pipe_name
         with _security_attributes(pipe_sddl(user_sid)) as attributes:
             handle = _kernel32.CreateNamedPipeW(
-                pipe_name(session),
+                name(session),
                 open_mode,
                 pipe_mode,
                 PIPE_UNLIMITED,
@@ -414,9 +466,10 @@ if sys.platform == "win32":
             if ctypes.get_last_error() != _ERROR_PIPE_CONNECTED:
                 _check(False, "ConnectNamedPipe")
 
-    def client_facts(handle: int) -> PeerFacts:
+    def client_facts(handle: int, service_sid: str | None = None) -> PeerFacts:
         """Quem conectou, pelo Windows e não pelo cliente; o que não deu para ler vira `None` ou
-        `NO_SESSION` (e `admit_peer` recusa), com o código do erro no log."""
+        `NO_SESSION` (e `admit_peer` recusa), com o código do erro no log. `service_sid`: também se
+        o processo é o deste serviço."""
         pid = DWORD(0)
         session = DWORD(NO_SESSION)
         if not _kernel32.GetNamedPipeClientProcessId(handle, ctypes.byref(pid)):
@@ -425,7 +478,7 @@ if sys.platform == "win32":
         if not _kernel32.GetNamedPipeClientSessionId(handle, ctypes.byref(session)):
             _log.warning("sessão do cliente ilegível (erro %s)", ctypes.get_last_error())
             return PeerFacts(int(pid.value), NO_SESSION, None, None)
-        user, integrity = None, None
+        user, integrity, service = None, None, False
         process = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED, False, pid.value)
         if not process:
             _log.warning("processo do cliente inacessível (erro %s)", ctypes.get_last_error())
@@ -437,13 +490,14 @@ if sys.platform == "win32":
             else:
                 try:
                     user, integrity = token_user_sid(token), token_integrity(token)
+                    service = service_sid is not None and token_has_group(token, service_sid)
                 except OSError as exc:
                     _log.warning("token do cliente ilegível (erro %s)", exc.errno)
                 finally:
                     _kernel32.CloseHandle(token)
         finally:
             _kernel32.CloseHandle(process)
-        return PeerFacts(int(pid.value), int(session.value), user, integrity)
+        return PeerFacts(int(pid.value), int(session.value), user, integrity, service)
 
     # --- serviço: sessão, usuário e lançamento do ajudante ------------------------------------
 
@@ -762,10 +816,11 @@ if sys.platform == "win32":
             name, PIPE_CLIENT_ACCESS, 0, None, _OPEN_EXISTING, PIPE_CLIENT_FLAGS, None
         )
 
-    def open_client(session: int, timeout_ms: int) -> PipeChannel:
+    def open_client(session: int, timeout_ms: int, name: str | None = None) -> PipeChannel:
         """Abre o pipe do ajudante e confere que é do SYSTEM e da mesma sessão (anti-impostor)
-        antes de escrever qualquer byte; a conferência usa o próprio handle aberto."""
-        name = pipe_name(session)
+        antes de escrever qualquer byte; a conferência usa o próprio handle aberto. `name`: o pipe
+        do ajudante da tela de entrada."""
+        name = name or pipe_name(session)
         handle = _open_pipe(name)
         if handle == INVALID_HANDLE and ctypes.get_last_error() == _ERROR_PIPE_BUSY:
             _kernel32.WaitNamedPipeW(name, timeout_ms)
