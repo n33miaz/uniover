@@ -104,12 +104,22 @@
   right: -3px;
   width: 18px;
   height: 18px;
-  border: 1px solid var(--a-accent);
   color: var(--a-accent);
 }
-.scheduled app-tv-icon {
-  width: 12px;
-  height: 12px;
+.scheduled app-schedule-clock {
+  width: 18px;
+  height: 18px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scheduled {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      transform var(--dur-base) var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
 }
 /* O alvo de 44 px do ponto já deixa 14 px de ar à direita do disco; o que faltar para `--head-gap` vira vão. */
 .actions {

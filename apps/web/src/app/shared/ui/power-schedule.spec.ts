@@ -65,6 +65,30 @@ describe('PowerSchedule', () => {
     expect(root.querySelector('.opt-inner')!.lastElementChild!.className).toBe('note');
   });
 
+  it('moves the clock with the row and with the schedule, and brings it back', () => {
+    const clock = root.querySelector<HTMLElement>('app-schedule-clock')!;
+    const state = () => [
+      clock.classList.contains('active'),
+      clock.style.getPropertyValue('--half-hours'),
+    ];
+    const toggle = root.querySelector<HTMLButtonElement>('.schedule-toggle')!;
+    const setActive = (active: PendingPowerOff | null) => {
+      host.active.set(active);
+      fixture.detectChanges();
+    };
+    expect(state()).toEqual([false, '0']);
+    toggle.click();
+    fixture.detectChanges();
+    expect(state()).toEqual([false, '1']);
+    setActive({ at: new Date(2026, 10, 7, 22, 0, 0).toISOString(), cancellable: true });
+    expect(state()).toEqual([true, '2']);
+    setActive(null);
+    expect(state()).toEqual([false, '1']);
+    toggle.click();
+    fixture.detectChanges();
+    expect(state()).toEqual([false, '0']);
+  });
+
   it('proposes a ready time and asks for it only on the confirm button', () => {
     tap('1 h');
     expect(button('1 h')!.getAttribute('aria-pressed')).toBe('true');

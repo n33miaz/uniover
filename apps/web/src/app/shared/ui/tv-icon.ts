@@ -41,7 +41,6 @@ export type TvIconName =
   | 'clean'
   | 'check'
   | 'clock'
-  | 'clock-animated'
   | 'tune'
   | 'wifi'
   | 'info'
@@ -115,8 +114,6 @@ const SOLID: ReadonlySet<TvIconName> = new Set<TvIconName>(['sleep']);
 
 /** O traço de cada ícone (vazio quando o desenho é só miolo). */
 const PATHS: Record<TvIconName, string> = {
-  'clock-animated':
-    'M12 3.5v4.5 M12 7.5l2.5 2 M12 7.5l-1 3.5 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z',
   // A volta da TV: a seta que faz a curva (a seta reta, `arrow-back`, é a do cabeçalho, de volta ao Início).
   back: 'M9 14L4.5 9.5 9 5 M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3',
   'arrow-back': 'M19 12H5 M11 6l-6 6 6 6',
@@ -259,15 +256,7 @@ const INNERS: Partial<Record<TvIconName, string>> = {
       aria-hidden="true"
       focusable="false"
     >
-      @if (isAnimatedClock()) {
-        <g class="clock-face">
-          <circle cx="12" cy="12" r="8.5" />
-        </g>
-        <g class="clock-hands">
-          <line class="hour-hand" x1="12" y1="12" x2="12" y2="6" />
-          <line class="minute-hand" x1="12" y1="12" x2="12" y2="4.5" />
-        </g>
-      } @else if (solid()) {
+      @if (solid()) {
         <path class="fill" fill="currentColor" [attr.d]="path()" />
       } @else {
         @if (inner(); as inner) {
@@ -332,48 +321,6 @@ const INNERS: Partial<Record<TvIconName, string>> = {
         transform: rotate(-5deg);
       }
     }
-    .clock-face circle {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 2;
-    }
-    .clock-hands line {
-      stroke: currentColor;
-      stroke-width: 2.5;
-      stroke-linecap: round;
-      transform-origin: 12px 12px;
-      transform-box: fill-box;
-    }
-    .clock-hands .hour-hand {
-      stroke-width: 3;
-    }
-    .clock-hands .minute-hand {
-      stroke-width: 2;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      :host(.fx) .hour-hand {
-        animation: fx-clock-hour 520ms var(--ease-out);
-      }
-      :host(.fx) .minute-hand {
-        animation: fx-clock-minute 520ms var(--ease-out);
-      }
-    }
-    @keyframes fx-clock-hour {
-      from {
-        transform: rotate(0deg);
-      }
-      to {
-        transform: rotate(30deg);
-      }
-    }
-    @keyframes fx-clock-minute {
-      from {
-        transform: rotate(0deg);
-      }
-      to {
-        transform: rotate(360deg);
-      }
-    }
   `,
 })
 export class TvIcon {
@@ -396,9 +343,5 @@ export class TvIcon {
 
   protected solid(): boolean {
     return SOLID.has(this.name());
-  }
-
-  protected isAnimatedClock(): boolean {
-    return this.name() === 'clock-animated';
   }
 }

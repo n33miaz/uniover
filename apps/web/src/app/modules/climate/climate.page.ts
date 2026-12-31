@@ -17,6 +17,7 @@ import { ReceivedFrom } from '../../shared/ui/received-from';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { StatusDot } from '../../shared/ui/status-dot';
+import { ScheduleClock } from '../../shared/ui/schedule-clock';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { ClimateConnect } from './climate-connect';
 import { ClimateControls } from './climate-controls';
@@ -86,6 +87,7 @@ interface Blank {
     RouterLink,
     Skeleton,
     StatusDot,
+    ScheduleClock,
     TvIcon,
   ],
   providers: [ClimateStore],

@@ -220,6 +220,8 @@ Keyframes e tempos (`apps/web/src/styles.css`):
 
 Pressionar: `.ui-btn:active` escala 0.98; `.ui-tap:active` 0.94; `.ui-press:active` 0.985; todo botão, link, `role=button`, `role=tab` ativo ganha `filter: brightness(0.96)` e `scale(0.98)` (`styles.css:507-509`, `899-901`, `864-866`, `1106-1109`). O controle de TV (`app-tv-control`) fica de fora e define os próprios estados (`styles.css:1073-1077`).
 
+Relógio do agendamento (`app-schedule-clock`, `apps/web/src/app/shared/ui/schedule-clock.ts`), na linha "Agendar Desligamento" e no canto do botão de energia: parado marca 3:00; abrir a linha e ter um agendamento valendo adiantam meia hora cada um, em `--dur-slow` com `--ease-out`, e fechar ou cancelar volta o mesmo tanto. Valendo, o mostrador fica pintado. Só a mudança de estado o move: sem laço, sem movimento ao aparecer.
+
 **Movimento reduzido** (`@media (prefers-reduced-motion: reduce)`, `styles.css:756-782`, `834-843`, `877-885`, `989-1009`, `1122-1149`): `ui-rise` e `ui-spinner` sem animação; o brilho vira pulsação de opacidade (`ui-pulse`); transições de botão, linha, interruptor, cartão e diálogo desligadas; escalas de pressionar viram `none`; só o `filter` de pressionar permanece. Toda animação nova precisa de saída equivalente neste bloco.
 
 Diálogo e folha (`.ui-dialog`): entrada por `@starting-style` (opacidade 0 e `translate` de `--dialog-shift`, padrão `--shift-3`), saída pela classe `closing` com `--dur-exit`; o tempo-limite da saída é 300ms (`styles.css:942-987`; `apps/web/src/app/shared/ui/dialog-motion.ts:2`).

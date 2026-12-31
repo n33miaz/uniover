@@ -116,6 +116,8 @@ test.describe('folha de desligar', () => {
     await expect(sheet.locator('.schedule-active .left')).toHaveText('em 30 min');
     // O botão de energia ganha o relógio miúdo; a hora e o tempo que falta ficam só dentro da folha.
     await expect(powerButton(page).locator('.scheduled')).toHaveCount(1);
+    await expect(powerButton(page).locator('.scheduled app-schedule-clock.active')).toHaveCount(1);
+    await expect(sheet.locator('.schedule-toggle app-schedule-clock.active')).toHaveCount(1);
     await sheet.getByRole('button', { name: '1 h' }).click();
     await sheet.getByRole('button', { name: /^Agendar para \d{2}:\d{2}$/ }).click();
     await expect

@@ -121,7 +121,8 @@ app-power-window .opt-icon {
   border-radius: var(--radius-sm);
   background: var(--a-elev);
   color: var(--a-ink);
-  font-size: 1.2rem;
+  /* 1.2em disto são 24px: o desenho cai em pixels inteiros. */
+  font-size: 1.25rem;
 }
 app-power-window .opt-icon > * {
   width: 1.2em;

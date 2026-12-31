@@ -2,6 +2,9 @@
 :host {
   display: contents;
 }
+app-schedule-clock.active {
+  color: var(--a-accent-ink);
+}
 
 /* Os quatro tempos prontos em duas fileiras de três; "Escolher horário" ocupa as duas últimas colunas. */
 .chips {

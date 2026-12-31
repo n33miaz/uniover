@@ -5,7 +5,8 @@ describe('TvIcon', () => {
   function render(name: TvIconName, inputs: { fillWhenLit?: boolean; filled?: boolean } = {}) {
     const fixture = TestBed.createComponent(TvIcon);
     fixture.componentRef.setInput('name', name);
-    if (inputs.fillWhenLit !== undefined) fixture.componentRef.setInput('fillWhenLit', inputs.fillWhenLit);
+    if (inputs.fillWhenLit !== undefined)
+      fixture.componentRef.setInput('fillWhenLit', inputs.fillWhenLit);
     if (inputs.filled !== undefined) fixture.componentRef.setInput('filled', inputs.filled);
     fixture.detectChanges();
     return fixture;
@@ -18,16 +19,6 @@ describe('TvIcon', () => {
     expect(svg.getAttribute('aria-hidden')).toBe('true');
     expect(svg.getAttribute('focusable')).toBe('false');
     expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
-  });
-
-  it('renders the animated clock face and hands without paths', () => {
-    const fixture = render('clock-animated');
-    const svg: SVGSVGElement = fixture.nativeElement.querySelector('svg');
-
-    expect(svg.querySelector('.clock-face circle')).not.toBeNull();
-    expect(svg.querySelector('.clock-hands .hour-hand')).not.toBeNull();
-    expect(svg.querySelector('.clock-hands .minute-hand')).not.toBeNull();
-    expect(svg.querySelector('path')).toBeNull();
   });
 
   it('renders a solid icon as one filled path without stroke or inner paths', () => {
@@ -72,21 +63,14 @@ describe('TvIcon', () => {
     expect(svg.querySelectorAll('path')).toHaveLength(2);
   });
 
-  it('reacts when the name switches between stroke, solid, and animated icons', () => {
+  it('reacts when the name switches between stroke and solid icons', () => {
     const fixture = render('home');
     const svg: SVGSVGElement = fixture.nativeElement.querySelector('svg');
     expect(svg.querySelector('path:not(.fill)')).not.toBeNull();
-    expect(svg.querySelector('.clock-face')).toBeNull();
 
     fixture.componentRef.setInput('name', 'sleep');
     fixture.detectChanges();
     expect(svg.querySelector('path.fill')).not.toBeNull();
     expect(svg.querySelector('path:not(.fill)')).toBeNull();
-
-    fixture.componentRef.setInput('name', 'clock-animated');
-    fixture.detectChanges();
-    expect(svg.querySelector('.clock-face circle')).not.toBeNull();
-    expect(svg.querySelector('.clock-hands')).not.toBeNull();
-    expect(svg.querySelector('path')).toBeNull();
   });
 });
