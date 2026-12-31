@@ -29,11 +29,13 @@ describe('problemFrom', () => {
         type: 'https://uniover.app/problems/step-up-required',
         code: 'step_up_required',
         action: 'identity.passkey-remove',
+        target: 's1',
       },
       null,
     );
     expect(problem.code).toBe('step_up_required');
     expect(problem.action).toBe('identity.passkey-remove');
+    expect(problem.target).toBe('s1');
     expect(isStepUpRequired(problem)).toBe(true);
   });
 
@@ -62,13 +64,14 @@ describe('problemFrom', () => {
     for (const value of [7, true, null, {}, ['x']]) {
       const problem = problemFrom(
         500,
-        { type: value, title: value, code: value, action: value },
+        { type: value, title: value, code: value, action: value, target: value },
         null,
       );
       expect(problem.kind).toBe('');
       expect(problem.message).toBe('HTTP 500');
       expect(problem.code).toBeNull();
       expect(problem.action).toBeNull();
+      expect(problem.target).toBeNull();
     }
   });
 

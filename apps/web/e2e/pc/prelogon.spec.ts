@@ -93,9 +93,10 @@ const passkeys = (page: Page) =>
 async function confirmAndShow(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Confirmar com passkey' });
   await expect(dialog).toContainText('abrir a tela de entrada do Windows de um computador');
-  // Nothing connected yet.
-  expect(calls).toEqual([]);
-  expect((await rtcLog(page))?.connections).toBe(0);
+  // The connection the passkey is for is set up; nothing is approved nor shown yet.
+  expect(calls.map(({ path }) => path)).toEqual(['/sessions']);
+  expect((await rtcLog(page))?.connections).toBe(1);
+  await expect(field(page)).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await injectRtcScreenMonitors(page, [{ id: 1, primary: true, width: 640, height: 360 }]);
   await injectRtcScreenFrame(page);

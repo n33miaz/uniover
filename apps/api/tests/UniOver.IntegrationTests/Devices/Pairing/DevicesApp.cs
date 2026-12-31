@@ -409,10 +409,11 @@ internal sealed class DevicesApp : IAsyncDisposable
         ConfirmStepUpAsync(login, authenticator, ApproveAction);
 
     /// <summary>Confirma uma ação perigosa qualquer com a passkey virtual (vale alguns minutos nesta sessão).</summary>
-    public async Task ConfirmStepUpAsync(LoggedIn login, VirtualAuthenticator authenticator, string action)
+    /// <param name="target">What the confirmation is for, in the actions confirmed one target at a time.</param>
+    public async Task ConfirmStepUpAsync(LoggedIn login, VirtualAuthenticator authenticator, string action, Guid? target = null)
     {
         using var begin = await SendAsync(
-            HttpMethod.Post, "/api/v1/identity/step-up/options", new { action }, login.AccessToken);
+            HttpMethod.Post, "/api/v1/identity/step-up/options", target is null ? new { action } : new { action, target }, login.AccessToken);
         begin.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
         var opened = await JsonAsync(begin);
 

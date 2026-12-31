@@ -228,6 +228,11 @@ describe('AuthApi', () => {
     expect(JSON.parse(lastCall().init.body as string)).toEqual({
       action: 'identity.passkey-remove',
     });
+    await api().stepUpOptions('t', 'devices.pc-prelogon', 's1');
+    expect(JSON.parse(lastCall().init.body as string)).toEqual({
+      action: 'devices.pc-prelogon',
+      target: 's1',
+    });
     await api().stepUpComplete('t', 'c', { id: 'x' });
     expect(lastCall().url).toBe('/api/v1/identity/step-up/complete');
     fetchFn.mockResolvedValue(reply(201, { id: 'p' }));

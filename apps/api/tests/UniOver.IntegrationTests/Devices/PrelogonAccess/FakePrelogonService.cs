@@ -194,26 +194,26 @@ internal static class PrelogonApp
         return TransportApp.StartAsync(postgres, (options ?? new DevicesAppOptions()) with { ExtraSettings = settings });
     }
 
-    public static async Task<string> CredentialAsync(TransportApp app)
+    public static async Task<string> CredentialAsync(TransportApp app, PairedAgent? agent = null)
     {
-        using var response = await app.App.SendAsync(HttpMethod.Post, CredentialRoute, bearer: app.Agent.Token);
+        using var response = await app.App.SendAsync(HttpMethod.Post, CredentialRoute, bearer: (agent ?? app.Agent).Token);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (response.Headers.CacheControl?.NoStore).Should().BeTrue("the secret of the answer cannot stay in a cache");
         return (await DevicesApp.JsonAsync(response)).GetProperty("credential").GetString()!;
     }
 
     /// <summary>The network component connected and ready to receive a connection.</summary>
-    public static async Task<FakePrelogonService> ReadyAsync(TransportApp app, string? bearer = null)
+    public static async Task<FakePrelogonService> ReadyAsync(TransportApp app, string? bearer = null, PairedAgent? agent = null)
     {
-        var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app));
+        var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app, agent), agent?.Slug);
         await service.SendStateAsync("ready");
-        await TransportApp.WaitUntilAsync(() => AvailableAsync(app, bearer), "the PC is available");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app, bearer, agent), "the PC is available");
         return service;
     }
 
-    public static async Task<bool> AvailableAsync(TransportApp app, string? bearer = null)
+    public static async Task<bool> AvailableAsync(TransportApp app, string? bearer = null, PairedAgent? agent = null)
     {
-        using var response = await app.App.SendAsync(HttpMethod.Get, Url(app.Agent.Id), bearer: bearer ?? app.Login.AccessToken);
+        using var response = await app.App.SendAsync(HttpMethod.Get, Url((agent ?? app.Agent).Id), bearer: bearer ?? app.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await DevicesApp.JsonAsync(response)).GetProperty("available").GetBoolean();
     }

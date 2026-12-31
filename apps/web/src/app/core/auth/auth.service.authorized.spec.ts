@@ -143,6 +143,14 @@ describe('AuthService', () => {
       expect(call).toHaveBeenCalledTimes(2);
     });
 
+    it('asks for the passkey for the target that the refusal names', async () => {
+      stepUp.confirm.mockResolvedValue(true);
+      const refusal = new ApiProblem(403, 'step-up-required', 'x', null, 'a.b', null, {}, 't1');
+      const call = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValueOnce('ok');
+      expect(await service().authorized(call)).toBe('ok');
+      expect(stepUp.confirm).toHaveBeenCalledExactlyOnceWith('a.b', 't1');
+    });
+
     it('does not repeat when the step-up is declined', async () => {
       stepUp.confirm.mockResolvedValue(false);
       const call = vi.fn().mockRejectedValue(stepUpProblem());

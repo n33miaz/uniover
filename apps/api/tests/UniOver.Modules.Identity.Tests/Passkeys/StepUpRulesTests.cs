@@ -150,6 +150,15 @@ public sealed class StepUpRulesTests
         StepUpActions.IsSingleUse(action).Should().Be(singleUse);
 
     [Theory]
+    [InlineData("devices.pc-prelogon", true)]
+    [InlineData("devices.pc-unlock", false)]
+    [InlineData("devices.pc-files", false)]
+    [InlineData("identity.passkey-remove", false)]
+    [InlineData("acao.nova", false)]
+    public void OnlyTheAccessBeforeTheSignIn_IsConfirmedForOneTarget(string action, bool needsTarget) =>
+        StepUpActions.NeedsTarget(action).Should().Be(needsTarget);
+
+    [Theory]
     [InlineData("identity.household-invite")]
     [InlineData("identity.household-manage")]
     public async Task TheActionsOfAFamily_AreConfirmedByAnyHolder_AGuestAccountOnlyWithThePassword(string action)
