@@ -27,23 +27,15 @@ internal static class PrelogonEndpoints
     private const string Sessions = "/agents/{id:guid}/prelogon/sessions";
     private const string Approval = Sessions + "/{sessionId:guid}/approval";
 
-    /// <summary>The routes of the mode. While it is off each one answers 404 to whoever could use it.</summary>
+    /// <summary>The routes of the mode. While it is off each one answers 404 to anyone.</summary>
     public static void MapPrelogonAccess(this RouteGroupBuilder group, IEndpointRouteBuilder endpoints, PrelogonSigner signer)
     {
         if (!signer.Available)
         {
             // The two that read are simply not mapped. For a write, the page of the app would answer 405 in the place of the 404.
-            foreach (var (route, policy) in new[]
+            foreach (var route in new[] { PrelogonCredentialEndpoint.Route, Sessions, Approval })
             {
-                (PrelogonCredentialEndpoint.Route, PrelogonCredentialEndpoint.Policy),
-                (Sessions, UnlockApprovalEndpoint.Policy),
-                (Approval, UnlockApprovalEndpoint.Policy),
-            })
-            {
-                group.MapPost(route, () => Results.NotFound())
-                    .RequireAuthorization(policy)
-                    .RequireRateLimiting(RateLimitPolicies.Maintenance)
-                    .ExcludeFromDescription();
+                group.MapPost(route, () => Results.NotFound()).AllowAnonymous().ExcludeFromDescription();
             }
 
             return;

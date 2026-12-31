@@ -87,6 +87,11 @@ internal static class PublicRoutes
         new("*", "/api/{**path}", "404 limpo para rota de API inexistente"),
         new("*", "/health/{**path}", "404 limpo para rota de saúde inexistente"),
         new("*", "/openapi/{**path}", "404 limpo para rota de OpenAPI inexistente"),
+
+        // Só enquanto o acesso antes da entrada está desligado, como aqui; ligado, estas rotas exigem credencial.
+        new("POST", "/api/v1/devices/agents/prelogon-credential", "404 fixo do modo desligado"),
+        new("POST", "/api/v1/devices/agents/{id:guid}/prelogon/sessions", "404 fixo do modo desligado"),
+        new("POST", "/api/v1/devices/agents/{id:guid}/prelogon/sessions/{sessionId:guid}/approval", "404 fixo do modo desligado"),
     ];
 
     /// <summary>
