@@ -1,8 +1,9 @@
-"""Canal direto (WebRTC) com o `aiortc`: dois canais de dados, sem mídia e sem terceiros.
+"""Canal direto (WebRTC) com o `aiortc`: dois canais de dados, sem mídia.
 
 Carregado em segundo plano na partida ou, se preciso, na primeira oferta.
-`iceServers=[]`: nenhum STUN do Google. O canal usa endereços da rede local e das faixas extras
-configuradas (ver `pc_direct_network`). Na resposta, o agente oferece IPv4 privados, IPv6 ULA e
+Sem servidores ICE configurados (o padrão), nenhum STUN ou TURN é usado. Com ou sem eles, o
+canal só aceita endereços da rede local e das faixas extras configuradas (ver
+`pc_direct_network`). Na resposta, o agente oferece IPv4 privados, IPv6 ULA e
 endereços locais nas faixas extras, inclusive de VPN. Os candidatos `.local` da oferta são
 tirados antes de aplicá-la: o `aioice` não os resolve no Windows (espera 1 s e desiste), e a
 conexão fecha mesmo assim, pelo endereço de onde o app manda os testes de conectividade, que é
@@ -21,6 +22,7 @@ from threading import Lock
 from typing import Any, Final
 
 from uniover_agent.adapters import pc_direct_network, pc_direct_stub_av
+from uniover_agent.config_checks import IceServer
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
@@ -162,9 +164,15 @@ async def create_local_answer(peer: Any, extra_ranges: ExtraRanges) -> str:
 class AiortcPeer:
     """Um par WebRTC que atende a oferta do app (o agente nunca oferece)."""
 
-    def __init__(self, callbacks: PeerCallbacks, extra_ranges: ExtraRanges = ()) -> None:
+    def __init__(
+        self,
+        callbacks: PeerCallbacks,
+        extra_ranges: ExtraRanges = (),
+        ice_servers: tuple[IceServer, ...] = (),
+    ) -> None:
         self._callbacks = callbacks
         self._extra_ranges = extra_ranges
+        self._ice_servers = ice_servers
         self._pc: Any = None
         self._channels: dict[str, Any] = {}
         self._opened: set[str] = set()
@@ -174,7 +182,19 @@ class AiortcPeer:
     async def accept_offer(self, sdp: str) -> str:
         aiortc = await load_aiortc()
         offer = prepare_offer(sdp, self._extra_ranges)
-        pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
+        servers = [
+            aiortc.RTCIceServer(
+                urls=list(server.urls),
+                username=server.username.get_secret_value()
+                if server.username is not None
+                else None,
+                credential=server.credential.get_secret_value()
+                if server.credential is not None
+                else None,
+            )
+            for server in self._ice_servers
+        ]
+        pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=servers))
         self._pc = pc
 
         async def on_state() -> None:
@@ -276,6 +296,11 @@ class AiortcPeer:
                 await pc.close()
 
 
-def build_peer(callbacks: PeerCallbacks, extra_ranges: ExtraRanges = ()) -> DirectPeer:
+def build_peer(
+    callbacks: PeerCallbacks,
+    extra_ranges: ExtraRanges = (),
+    *,
+    ice_servers: tuple[IceServer, ...] = (),
+) -> DirectPeer:
     """A fábrica que a montagem entrega ao serviço."""
-    return AiortcPeer(callbacks, extra_ranges)
+    return AiortcPeer(callbacks, extra_ranges, ice_servers)

@@ -6,6 +6,8 @@ import re
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+
 from uniover_agent.adapters.tv_adb_parsing import is_valid_package
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 
@@ -26,6 +28,61 @@ class ConfigError(Exception):
 
 
 _HOSTNAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+# No IPv6 literals: aiortc cannot parse them, so they are refused at startup.
+_ICE_URI = re.compile(
+    r"(stun|stuns|turn|turns):([a-zA-Z0-9.-]+)"
+    r"(?::([0-9]{1,5}))?(\?transport=(?:tcp|udp))?"
+)
+_DNS_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+_MAX_DNS_NAME = 253
+_MAX_PORT = 65535
+_INVALID_ICE = "invalid_pc_direct_ice_servers"
+
+
+def _valid_ice_url(value: object) -> bool:
+    match = _ICE_URI.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        return False
+    scheme, host, port, transport = match.groups()
+    if (transport and scheme.startswith("stun")) or (port and not 0 < int(port) <= _MAX_PORT):
+        return False
+    name = host.removesuffix(".")
+    if re.fullmatch(r"[0-9.]+", name):
+        try:
+            ipaddress.IPv4Address(name)
+        except ValueError:
+            return False
+        return True
+    return len(name) <= _MAX_DNS_NAME and all(_DNS_LABEL.fullmatch(p) for p in name.split("."))
+
+
+class IceServer(BaseModel):
+    """Validated runtime configuration for one ICE server."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+    urls: tuple[str, ...] = Field(repr=False)
+    username: SecretStr | None = Field(default=None, repr=False)
+    credential: SecretStr | None = Field(default=None, repr=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_fields(cls, value: object) -> object:
+        if not isinstance(value, dict) or value.keys() - {"urls", "username", "credential"}:
+            raise ValueError(_INVALID_ICE)
+        if any(
+            key in value and not isinstance(value[key], str) for key in ("username", "credential")
+        ):
+            raise ValueError(_INVALID_ICE)
+        return value
+
+    @field_validator("urls", mode="before")
+    @classmethod
+    def _check_urls(cls, value: object) -> tuple[str, ...]:
+        urls = [value] if isinstance(value, str) else value
+        if not isinstance(urls, (list, tuple)) or not urls or not all(map(_valid_ice_url, urls)):
+            raise ValueError(_INVALID_ICE)
+        return tuple(urls)
 
 
 def require_tv_host(host: str | None) -> str:
