@@ -57,6 +57,8 @@ export interface Way {
   readonly wait?: { readonly ms: number; readonly then: FlowState | 'closed' };
   /** The button that takes the person ahead, when it is not the one of the row. */
   readonly tap?: string;
+  /** What the person reads, when it is not what the row says. */
+  readonly shows?: string;
 }
 
 export interface Row {
@@ -442,7 +444,7 @@ export function describeFlow<S extends FlowState>(
       const tv = await open(way);
       const row = table[state];
       expect(tv.state()).toBe(state);
-      expect(tv.text()).toContain(row.shows);
+      expect(tv.text()).toContain(way.shows ?? row.shows);
 
       if (way.wait) {
         let passed = 0;

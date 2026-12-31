@@ -316,6 +316,7 @@ export class TvStore {
   });
 
   readonly agentOffText = this.screen.agentOffText;
+  readonly unanswered = this.screen.unanswered;
 
   readonly link = computed<TvLink>(() => {
     if (!this.connectivity.online() || this.connectivity.serverState() === 'offline')

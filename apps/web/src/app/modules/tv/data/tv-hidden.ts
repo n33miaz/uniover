@@ -55,10 +55,22 @@ export function pickerState(tv: TvSummary): string {
 type PhoneReading = Pick<UniOverTvStatus, 'needsPairing' | 'needsPermission' | 'power' | 'mode'>;
 
 /**
- * A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it.
- * A failed contact says nothing of the power: "off" needs a reading of the link, or the standby the TV reported to the
- * phone. An "off" the phone only inferred from silence may be the TV without its Wi-Fi.
+ * Off takes a reading: what the link says, or the standby the TV reported to the phone. A failed contact says nothing of
+ * the power: an "off" the phone only inferred from silence may be the TV without its Wi-Fi.
  */
+export function readAsOff(
+  tvLink: TvSummary['link'],
+  phone?: Pick<UniOverTvStatus, 'mode'>,
+): boolean {
+  return tvLink === 'tv_off' || tvLink === 'tv_standby' || phone?.mode === 'standby';
+}
+
+/** What to do about a TV that does not answer the phone. */
+export function silentTvFix(): string {
+  return $localize`:@@tv.switcher.hidden.phone-silent-fix:Ligue a TV e use o mesmo Wi-Fi.`;
+}
+
+/** A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it. */
 function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvHiddenInfo {
   const reason = 'tv-unreachable';
   if (pairs && (!tv.link || phone?.needsPairing)) {
@@ -82,11 +94,12 @@ function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvH
       fix: $localize`:@@tv.switcher.hidden.phone-permission-fix:Permita que o app acesse a rede local nas configurações do Android.`,
     };
   }
-  const off = tv.link === 'tv_off' || tv.link === 'tv_standby' || phone?.mode === 'standby';
   return {
     reason,
-    title: off ? offText() : $localize`:@@tv.switcher.hidden.phone-silent:Sem resposta`,
-    fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Ligue a TV e use o mesmo Wi-Fi.`,
+    title: readAsOff(tv.link, phone)
+      ? offText()
+      : $localize`:@@tv.switcher.hidden.phone-silent:Sem resposta`,
+    fix: silentTvFix(),
   };
 }
 

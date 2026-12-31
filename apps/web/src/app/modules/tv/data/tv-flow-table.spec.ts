@@ -156,6 +156,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ways: [
       {
         how: 'the TV does not answer the phone that controls it, and its PC is off',
+        shows: 'TV sem Resposta',
         given: (world) => {
           world.routes['GET /state'] = { ...AWAY, agentOnline: false };
           world.phone({ velha: 'casa' }).wake.mockRejectedValue(nativeError('unreachable'));

@@ -27,6 +27,14 @@ import { makeShortcut } from './tv-test-kit';
 const HOT = { power: 'on', volume: 22, connection: 'hot', agentOnline: true };
 const TV_AWAY = { ...HOT, power: 'unknown', volume: null, connection: 'disconnected' };
 const PC_OFF = { ...TV_AWAY, agentOnline: false, offlineSince: '2026-10-19T14:02:00Z' };
+const SILENT = {
+  reachable: false,
+  needsPairing: false,
+  needsPermission: false,
+  power: 'unknown',
+  app: null,
+  volume: null,
+};
 const NO_PC_NOW = new HttpErrorResponse({
   status: 503,
   error: { type: 'https://uniover.app/problems/agent-offline', status: 503 },
@@ -138,7 +146,7 @@ describe('TvPage: who controls the TV', () => {
     sessionStorage.clear();
   });
 
-  describe('the phone, with the TV off', () => {
+  describe('the phone, with a TV that does not answer it', () => {
     const WAYS: readonly (readonly [string, () => void])[] = [
       ['the PC off since a known time', () => phone()],
       [
@@ -176,22 +184,32 @@ describe('TvPage: who controls the TV', () => {
         },
       ],
       [
-        'a TV that says it is off',
+        'silence the app takes for off',
         () => {
-          phone().wake.mockResolvedValue({
-            reachable: true,
-            needsPairing: false,
-            needsPermission: false,
-            power: 'off',
-            app: null,
-            volume: null,
-          });
+          phone().wake.mockResolvedValue({ ...SILENT, power: 'off', mode: 'off' });
         },
       ],
     ];
+    const READ: readonly (readonly [string, object])[] = [
+      ['off, by the TV itself', { ...SILENT, reachable: true, power: 'off' }],
+      ['in standby', { ...SILENT, power: 'off', mode: 'standby' }],
+    ];
 
-    it.each(WAYS)('says that the TV is off and never names the computer (%s)', async (_, given) => {
+    it.each(WAYS)('says only that the TV does not answer (%s)', async (_, given) => {
       given();
+      await open();
+      expect(label()).toBe('TV sem Resposta');
+      expect(find('.tv-notice.shown')?.textContent).toContain('Ligue a TV e use o mesmo Wi-Fi.');
+      expect(find('app-status-indicator .trigger')?.getAttribute('aria-label')).toBe(
+        'Estado do controle: Sem Resposta',
+      );
+      const said = await everything();
+      expect(said).not.toMatch(/desligada/i);
+      expect(said).not.toMatch(ANY_PC);
+    });
+
+    it.each(READ)('says that the TV is off when its power was read as %s', async (_, status) => {
+      phone().wake.mockResolvedValue(status);
       await open();
       expect(label()).toBe('TV desligada');
       expect(find('app-status-indicator .trigger')?.getAttribute('aria-label')).toBe(
@@ -282,12 +300,12 @@ describe('TvPage: who controls the TV', () => {
     expect(find('app-tv-switcher [aria-current="true"]')?.textContent).toContain('Pronta');
   });
 
-  it('without the network of the server, a TV that is off is still only a TV that is off', async () => {
+  it('without the network of the server, a silent TV is still only a silent TV', async () => {
     phone(null);
     online.set(false);
     serverState.set('offline');
     await open();
-    expect(label()).toBe('TV desligada');
+    expect(label()).toBe('TV sem Resposta');
     expect(await everything()).not.toMatch(ANY_PC);
   });
 

@@ -121,7 +121,7 @@ export class TvPageClaims {
     const turnsOn = this.access.control() && this.store.canTurnOn();
     return {
       level: 'info',
-      label: linkLabel('tv_off'),
+      label: this.store.unanswered() ? noticeLabel('silent') : linkLabel('tv_off'),
       detail,
       busy: this.tries.retrying(),
       button: {

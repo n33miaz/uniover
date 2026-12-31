@@ -1,5 +1,6 @@
 import { computed, inject } from '@angular/core';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { readAsOff, silentTvFix } from './tv-hidden';
 import { TvSelection } from './tv-selection';
 import type { TvStorePhone } from './tv-store-phone';
 import type { TvLink } from './tv-store';
@@ -13,8 +14,8 @@ import { type TvState, dayClockText } from './tv-types';
  * `permission-needed` é o PC no ar e a TV achada, sem o "Permitir" de ninguém na tela dela.
  * `app-unpaired` e `app-only` são de uma TV da conta sem PC, que só o app alcança: este celular ainda pode parear com ela, ou
  * a página não está num app que a controle.
- * `tv-off` é a TV desligada: ela mesma diz isso ou não responde ao celular que a controla. `tv-unreachable` é o PC no ar sem a
- * TV, onde só ele a controla.
+ * `tv-off` é a TV desligada: ela mesma diz isso ou não responde ao celular que a controla (aí `unanswered` separa o que se diz
+ * dela). `tv-unreachable` é o PC no ar sem a TV, onde só ele a controla.
  * `tv-waking` é a TV ligando: o agente abre a sessão e ela ainda não respondeu (não é erro: o comando espera).
  */
 export type TvStatus =
@@ -166,6 +167,17 @@ export class TvStoreStatus {
       (this.host.phone.carries() || (this.saysOff() && !this.pcWithoutTv())),
   );
 
+  /** `tv-off` only because the TV does not answer the phone: its power was not read, so no text calls it off. */
+  readonly unanswered = computed(() => {
+    const phone = this.host.phone;
+    return (
+      this.status() === 'tv-off' &&
+      !phone.carries() &&
+      !this.saysOff() &&
+      !readAsOff(this.selection.selected()?.link, phone.tv()?.status)
+    );
+  });
+
   /** O PC do agente está confirmado desligado: a API deu o agente como fora da graça e disse desde quando. */
   private readonly pcOffConfirmed = computed(() => {
     const state = this.host.state();
@@ -207,7 +219,7 @@ export class TvStoreStatus {
    */
   readonly disabledReason = computed<string | null>(() => {
     const status = this.status();
-    if (status === 'tv-off') return tvOffText();
+    if (status === 'tv-off') return this.unanswered() ? silentTvFix() : tvOffText();
     if (this.host.phone.turningOn()) {
       return $localize`:@@tv.reason.phone-waking:Ligando a TV. Aguarde a resposta dela.`;
     }
