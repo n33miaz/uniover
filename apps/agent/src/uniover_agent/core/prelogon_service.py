@@ -43,8 +43,8 @@ PROOF_TYPE: Final = "prelogon.proof.v1"
 
 ClosedReason = Literal["off", "lock_invalid", "signed_in", "unknown", "unavailable"]
 Refusal = Literal["not_ready", "busy", "proof", "failed"]
-# O que o ajudante respondeu a uma entrada: `ok`, `rate` (tente de novo), `failed` (o Windows não
-# aceitou tudo: repetir duplicaria o que entrou) ou uma recusa.
+# O que o ajudante respondeu a uma entrada: `ok`, `rate` (nada entrou, tente de novo), `failed` (o
+# Windows não aceitou tudo: repetir duplicaria o que entrou) ou uma recusa.
 SendOutcome = Literal["ok", "rate", "failed", "refused"]
 
 # Depois de uma recusa passageira do ajudante, quanto esperar para perguntar de novo.
@@ -290,6 +290,8 @@ class PhoneSession:
             if outcome != "ok":
                 if outcome == "refused":
                     self.end(END_HELPER)
+                if outcome == "rate" and start:
+                    return "failed"  # os lotes anteriores já entraram
                 return outcome or "refused"
         return "ok"
 

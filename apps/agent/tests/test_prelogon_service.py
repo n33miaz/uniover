@@ -525,6 +525,27 @@ async def test_a_flood_from_the_api_is_dropped_before_it_is_validated(
     await lab.api.expect("challenge", sessionId=session)
 
 
+async def test_a_busy_helper_after_the_first_batch_is_not_reported_as_retryable() -> None:
+    outcomes = ["ok", "rate", "ok"]
+
+    class Link:
+        session, key_ids = 1, ("0" * 16,)
+
+        def present(self, _proof: str) -> bool:
+            return True
+
+        def send(self, _events: Sequence[InputEvent]) -> str:
+            return outcomes.pop(0)
+
+    session = PhoneSession("id", TOKEN, 60, 300, time.monotonic)
+    session.attach(Link())  # type: ignore[arg-type]
+    assert session.authenticate(TOKEN)
+    assert await session.present(encode_proof(bytes(32), 30, bytes(64)).hex())
+    assert await session.send([InputEvent("keyboard", vk=0x41)] * (3 * MAX_EVENTS)) == "failed"
+    assert outcomes == ["ok"]  # the batch after it was not sent
+    assert not session.ended.is_set()
+
+
 async def test_after_a_sign_in_every_request_of_the_link_tells_the_same_reason() -> None:
     windows = Windows()
     link = channel.PipeLink(windows.open)
