@@ -3,7 +3,6 @@ import { DestroyRef, Injectable, computed, effect, inject, untracked } from '@an
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcReturn } from '../../../core/direct/pc-return';
-import { SessionState } from '../../../core/session/session-state';
 import { GrowingRetry } from '../../../core/status/quiet-drop';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
@@ -11,9 +10,10 @@ import { CANCELLED, PcFailure } from './pc-failure';
 import type { PcPowerSchedule } from './pc-power-schedule';
 import { PcStoreCapabilities } from './pc-store-capabilities';
 import { PcStoreDrag, UP_DRAIN_MS } from './pc-store-drag';
-import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
+import { AccountChanged, PcStoreHeldKeys } from './pc-store-held-keys';
 import { PcStoreHeartbeat } from './pc-store-heartbeat';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
+import { PcStoreLeftRelease } from './pc-store-left-release';
 import { PcStoreNotices } from './pc-store-notices';
 import { PcStorePointer } from './pc-store-pointer';
 import { PcStoreVolume } from './pc-store-volume';
@@ -73,7 +73,6 @@ export type PcRead<T> =
 export class PcStore extends PcStoreCapabilities {
   private readonly api = inject(PcApi);
   private readonly direct = inject(PcDirect);
-  private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
   private readonly resumeGrace = inject(ResumeGrace);
   private readonly comeback = inject(PcReturn);
@@ -113,11 +112,20 @@ export class PcStore extends PcStoreCapabilities {
     account: () => this.account,
     syncAccount: () => this.syncAccount(),
     assertAccount: (owner) => this.assertAccount(owner),
-    lateRelease: (up) => this.lateRelease(up),
+    lateRelease: (up) => this.leftPc.lateRelease(up),
     changed: () => this.heartbeat.sync(),
     pointer: this.pointer,
     input: this.input,
     notices: this.notices,
+  });
+
+  /** What is released on a PC the person left. */
+  private readonly leftPc: PcStoreLeftRelease = new PcStoreLeftRelease({
+    account: () => this.account,
+    inUse: () => this.availability.inUse(),
+    heldKeys: () => this.heldKeys(),
+    inputTail: () => this.input.tail,
+    drag: () => this.drag,
   });
 
   /** When the zero movement that keeps what is held on the PC goes out. */
@@ -141,7 +149,7 @@ export class PcStore extends PcStoreCapabilities {
     run: (call) => this.notices.run(call),
     queueInput: (call) => this.input.queue(call),
     drainInput: () => raceTimeout(this.input.tail.then(ignore, ignore), UP_DRAIN_MS),
-    lateRelease: (up) => this.lateRelease(up),
+    lateRelease: (up) => this.leftPc.lateRelease(up),
     changed: () => this.heartbeat.sync(),
   });
   /**
@@ -175,7 +183,7 @@ export class PcStore extends PcStoreCapabilities {
 
   constructor() {
     super();
-    this.choice.onLeave(() => this.releaseLeftPc());
+    this.choice.onLeave(() => this.leftPc.releaseHeld());
     // Trocar de conta (sair e entrar como outra pessoa, sem recarregar) ou de PC descarta o que era da anterior, mesmo sem uso.
     effect(() => {
       this.choice.scope();
@@ -534,7 +542,7 @@ export class PcStore extends PcStoreCapabilities {
    * (um pedido sairia com a sessão nova, para o PC errado): nada é enviado, o estado é zerado para o próximo toque apertar,
    * não soltar, e o agente solta sozinho o botão que ficar sem comandos. Todo `UP` em fila, repetido ou atrasado confere a
    * conta e desiste se ela mudou. Não esvazia a fila: o que esperava nunca deve sair. Na troca de PC, quem solta o que o
-   * anterior segurava é o `releaseLeftPc`, antes daqui.
+   * anterior segurava é o `PcStoreLeftRelease.releaseHeld`, antes daqui.
    */
   private syncAccount(): void {
     const current = this.choice.scope();
@@ -546,52 +554,6 @@ export class PcStore extends PcStoreCapabilities {
     this.drag.discard();
     this.keys.discard();
     this.notices.discard();
-  }
-
-  /**
-   * The person is moving to another PC: what this one holds is released on it, by name, after what already left for it. Runs
-   * before the choice moves; the promise lets the change wait a moment for the releases.
-   */
-  private releaseLeftPc(): Promise<unknown> | undefined {
-    const pc = this.availability.inUse();
-    if (pc === null || this.account !== this.choice.scope()) return undefined;
-    const options = { keepalive: true, pc };
-    const releases = this.heldKeys().map((key) =>
-      this.input.tail.then(() => this.releaseLeft(() => this.api.keyRelease(key, options))),
-    );
-    if (this.drag.mayBeHeld) {
-      releases.push(
-        this.drag.tail.then(() => this.releaseLeft(() => this.api.click('LEFT', 'UP', options))),
-      );
-    }
-    return releases.length > 0 ? Promise.all(releases) : undefined;
-  }
-
-  /** Repeats a release for the PC that was left, with no notice, while the person is the same. Never throws. */
-  private async releaseLeft(up: () => Promise<void>): Promise<void> {
-    const person = this.session.accountId();
-    for (const wait of [0, ...UP_RETRY_BACKOFF_MS]) {
-      if (wait > 0) await pause(wait);
-      if (this.session.accountId() !== person) return;
-      try {
-        await up();
-        return;
-      } catch {
-        // The PC being left may be off; its agent lets go by itself.
-      }
-    }
-  }
-
-  /** For a press that may land after its PC was left: the returned function releases it there, and only in that case. */
-  private lateRelease(up: (pc: string) => Promise<void>): () => void {
-    const pc = this.availability.inUse();
-    const scope = this.choice.scope();
-    const person = this.session.accountId();
-    return () => {
-      if (pc === null || this.choice.scope() === scope || this.session.accountId() !== person)
-        return;
-      void this.releaseLeft(() => up(pc));
-    };
   }
 
   /** O botão do mouse apertado ou um modificador segurado: o que o sinal de vida mantém. */
