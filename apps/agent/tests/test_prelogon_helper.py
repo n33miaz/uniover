@@ -6,6 +6,7 @@ calls are stand-ins."""
 import base64
 import contextlib
 import ctypes
+import hmac
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ from uniover_agent.adapters.prelogon_channel import SETTINGS_FILE, _read_trusted
 from uniover_agent.adapters.secure_desktop_worker import DesktopWorker
 from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE
+from uniover_agent.core.pc import secure_desktop as core
 from uniover_agent.core.pc.prelogon import (
     PRELOGON_SID,
     MonitorRow,
@@ -213,6 +215,23 @@ def test_with_the_proof_screen_and_typing_work(bench: Bench) -> None:
     assert bench.ask(SCREEN)[0]["ok"]
     assert bench.ask(TYPING)[0] == {"ok": True, "sent": 2}
     assert (bench.grabs, bench.typed) == (1, KEYS)
+
+
+def test_the_code_of_the_proof_is_compared_in_constant_time(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compared: list[bytes] = []
+
+    def compare(given: bytes, expected: bytes) -> bool:
+        compared.append(given)
+        return hmac.compare_digest(given, expected)
+
+    monkeypatch.setattr(core, "hmac", SimpleNamespace(compare_digest=compare))
+    bench.greet()
+    early = unlock_message(encode_proof(bytes(32), 60, bytes(64)))
+    assert bench.ask(early)[0] == {"ok": False, "error": "unlock_required"}  # no code yet
+    assert bench.prove() == {"ok": True}
+    assert len(compared) == 2  # the secret of the pipe and the code
 
 
 def test_the_proof_of_the_lock_screen_opens_nothing_here(bench: Bench) -> None:
