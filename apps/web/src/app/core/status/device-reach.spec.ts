@@ -1,3 +1,5 @@
+import { controllableTv } from '../../modules/tv/data/tv-hidden';
+import type { TvSummary } from '../../modules/tv/data/tv-types';
 import type { PcStatus } from '../modules/pc-availability';
 import { type DeviceReadings, pcAnswers, reachOf, tvAnswers } from './device-reach';
 
@@ -17,6 +19,37 @@ describe('tvAnswers', () => {
       { id: 'a', answers },
     ]),
   );
+
+  it.each(['ready', 'tv_off', 'tv_standby', 'tv_sleep'])(
+    'the link %s is worth more than an online flag that lags',
+    (state) =>
+      expect(
+        tvAnswers({ items: [{ id: 'a', online: false, link: { version: 1, state } }] }),
+      ).toEqual([{ id: 'a', answers: true }]),
+  );
+
+  it.each(['ready', 'tv_off', 'tv_standby', 'tv_sleep', 'tv_unresponsive', 'pc_offline'] as const)(
+    'agrees with the TV picker on the link %s, whatever the online flag says',
+    (state) => {
+      for (const online of [true, false])
+        expect(tvAnswers({ items: [{ id: 'a', online, link: { version: 1, state } }] })).toEqual([
+          { id: 'a', answers: controllableTv({ online, link: state } as TvSummary) },
+        ]);
+    },
+  );
+
+  it.each([
+    { version: 1, state: 'unknown' },
+    { version: 1, state: 'new_state' },
+    { version: 2, state: 'ready' },
+    { version: 2, state: 'pc_offline' },
+    null,
+  ])('leaves it to the online flag when the link %j gives no verdict', (link) => {
+    for (const online of [true, false])
+      expect(tvAnswers({ items: [{ id: 'a', online, link }] })).toEqual([
+        { id: 'a', answers: online },
+      ]);
+  });
 
   it('says nothing about a TV that only a phone reaches, or that does not say', () =>
     expect(
@@ -65,6 +98,18 @@ describe('reachOf', () => {
     expect(reach({ pcs: [false], tvs: null }).agent).toBe('unknown');
     expect(reach({ pcs: null, tvs: [{ id: 'a', answers: false }] }).agent).toBe('unknown');
     expect(reach({ pcs: [false], tvs: [{ id: 'a', answers: false }] }).agent).toBe('offline');
+  });
+
+  it('is not known while some device cannot be told and none answers', () => {
+    const unseen = { id: 'a', answers: null };
+    expect(reach({ pcs: [false], tvs: [unseen] })).toEqual({
+      agent: 'unknown',
+      agentLinked: true,
+      pcs: { online: 0, total: 1 },
+      tvs: { online: 0, total: 1 },
+    });
+    expect(reach({ tvs: [unseen, { id: 'b', answers: false }] }).agent).toBe('unknown');
+    expect(reach({ pcs: [false], phone: [{ tvId: null, answers: null }] }).agent).toBe('unknown');
   });
 
   it('is not known when nobody can tell of any device', () =>
