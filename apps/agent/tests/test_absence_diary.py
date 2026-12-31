@@ -68,6 +68,17 @@ def test_the_diary_reports_a_reconnect_after_a_long_outage(tmp_path: Path) -> No
     assert "rede ou servidor" in diary.reasons[0]
 
 
+def test_a_reconnect_after_a_reboot_blames_the_network_not_the_restart(tmp_path: Path) -> None:
+    clock = FakeClock()
+    diary = AbsenceDiary(tmp_path / "last-alive", clock, uptime=lambda: 60.0)
+    diary.disconnected()
+    clock.advance(LONG_ABSENCE_SECONDS + 1)
+    diary.connected()
+    assert len(diary.reasons) == 1
+    assert "rede ou servidor" in diary.reasons[0]
+    assert "reiniciado" not in diary.reasons[0]
+
+
 def test_with_a_full_disk_only_the_file_date_moves_and_that_is_no_absence(
     tmp_path: Path,
 ) -> None:
