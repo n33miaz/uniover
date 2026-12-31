@@ -34,7 +34,6 @@ from uniover_agent.adapters.network_change import network_change_watcher
 from uniover_agent.adapters.pairing_http import fetch_api_features
 from uniover_agent.adapters.pc_approval_prompt import WindowsApprovalPrompt
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
-from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
 from uniover_agent.adapters.pc_input_thread import MainLoopCaller
 from uniover_agent.adapters.power_countdown_file import PowerCountdownFile
 from uniover_agent.adapters.power_id_file import PowerIdFile
@@ -44,10 +43,8 @@ from uniover_agent.adapters.single_instance import (
     acquire,
     acquire_slug,
 )
-from uniover_agent.adapters.startup_trace import mark_session_started
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.transport_ws import (
-    POLICY_VIOLATION_CODE,
     WebSocketTransport,
     build_ws_url,
 )
@@ -72,6 +69,7 @@ from uniover_agent.care_setup import (
     roll_back_if_in_trial,
 )
 from uniover_agent.composition.connection_capabilities import hello_capabilities
+from uniover_agent.composition.connection_events import ConnectionEvents
 from uniover_agent.composition.connection_features import bind_api_features
 from uniover_agent.composition.connection_handlers import (
     _power_outcome_notices,
@@ -123,7 +121,6 @@ from uniover_agent.config import (
 from uniover_agent.core import (
     LOGS_REQUEST_TYPE,
     MAINTENANCE_TYPE,
-    RECONCILE_CAPABILITY,
     TV_RTC_CAPABILITY,
     ConnectionSupervisor,
     EnvelopeFactory,
@@ -931,70 +928,25 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     delivery = DiagnosticsDelivery(kit.store, features, shipper, self_care=settings.self_care)
     preparing_delivery = asyncio.create_task(delivery.prepare(), name="diagnostics-prepare")
     await asyncio.wait({preparing_delivery}, timeout=DIAGNOSTICS_PREPARE_SECONDS)
-    first_connection = asyncio.Event()
-
-    def on_disconnected() -> None:
-        features.connection_lost()
-        loop_lag_gate.connection_lost(refused=transport.last_close_code == POLICY_VIOLATION_CODE)
-        process.connection_lost()
-        if pc is not None and pc.direct is not None:
-            # O canal direto segue uns segundos sem a API (queda curta) e fecha se ela não volta.
-            pc.on_lane(pc.direct.api_disconnected)
-        tray.disconnected()
-        diary.disconnected()
-        watch.disconnected_now()
-        # O anúncio que esperava a posse é desta sessão: a próxima conexão faz o dela.
-        while deferred_announce:
-            deferred_announce.pop().cancel()
-
-    async def announce_connected() -> None:
-        if pc is not None and pc.direct is not None:
-            # Só quem é a dona do PC cuida do canal direto: ele volta a valer com a API.
-            # Reconcilia o canal que ficou aberto só se a API a listou (e o `hello` a declara).
-            direct = pc.direct
-            reconcile = features.supports(RECONCILE_CAPABILITY)
-            pc.on_lane(lambda: direct.api_reconnected(reconcile=reconcile))
-        tray.connected()
-        diary.connected()
-        watch.connected_now()
-        # A cada conexão, consulta já o que a API aceita, com prazo curto: na partida sem rede, para
-        # não esperar o recuo de até 5 min (sem a capacidade, todo aparelho fica barrado); e porque
-        # a API do outro lado pode ter mudado (deploy ou volta de versão): o atraso do laço só vai
-        # no batimento depois de esta conexão confirmar que ela ainda o aceita (recusas seguidas do
-        # batimento fechariam a conexão).
-        start_refresh(then=loop_lag_gate.checking())
-        for step in after_hello:
-            await step()
-        await delivery.after_hello()
-
-    deferred_announce: list[asyncio.Task[None]] = []
-    webrtc_warmup: asyncio.Task[None] | None = None
-
-    async def announce_when_owner() -> None:
-        await owner.wait()
-        await tv_ready.wait()
-        try:
-            await announce_connected()
-        except Exception:
-            _log.exception("falha ao anunciar a conexão depois de virar a dona")
-
-    async def on_connected() -> None:
-        nonlocal webrtc_warmup
-        first_connection.set()
-        mark_session_started()  # daqui em diante, o que cair não é falha de partida
-        if not handover:
-            connection_mark.connected()
-        # O primeiro hello já saiu. A oferta pode reutilizar a importação sem esperar neste laço.
-        if webrtc_warmup is None and pc is not None and pc.direct is not None:
-            webrtc_warmup = asyncio.create_task(warm_up_aiortc())
-            background.append(webrtc_warmup)
-        if owner.is_set() and tv_ready.is_set():
-            await announce_connected()
-            return
-        # Na passagem sem queda, anunciar a TV e enviar a fila de diagnóstico esperam esta execução
-        # ser a dona (a antiga ainda os tem). A conexão não espera junto: a leitura precisa
-        # rodar para receber a confirmação da API (ela marca "conectou") e o fechamento.
-        deferred_announce.append(asyncio.create_task(announce_when_owner(), name="announce"))
+    background: list[asyncio.Task[None]] = []
+    events = ConnectionEvents(
+        features=features,
+        loop_lag_gate=loop_lag_gate,
+        transport=transport,
+        process=process,
+        pc=pc,
+        tray=tray,
+        diary=diary,
+        watch=watch,
+        delivery=delivery,
+        connection_mark=connection_mark,
+        owner=owner,
+        tv_ready=tv_ready,
+        after_hello=after_hello,
+        background=background,
+        start_refresh=start_refresh,
+        handover=handover,
+    )
 
     update_source = FileUpdateStatus(default_status_path(), agent_source_dir())
 
@@ -1047,8 +999,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         capabilities=lambda: hello_capabilities(
             settings, features, delivery, tv=tv_commands, pc=pc, tv_direct=tv_direct_capabilities
         ),
-        on_connected=on_connected,
-        on_disconnected=on_disconnected,
+        on_connected=events.on_connected,
+        on_disconnected=events.on_disconnected,
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,
         uptime_seconds=greeting.hello_uptime_seconds,
@@ -1131,7 +1083,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     # Já com a conexão a caminho: a primeira tecla encontra o modelo dela carregado.
     models_warmup = asyncio.create_task(asyncio.to_thread(warm_up_models))
     # Cada tarefa de fundo é supervisionada: erro vira registro e ocorrência, e ela recomeça.
-    background: list[asyncio.Task[None]] = [models_warmup, preparing_delivery]
+    background.extend((models_warmup, preparing_delivery))
 
     def start_background() -> None:
         background.extend(
@@ -1196,12 +1148,12 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         """O rastro da execução anterior e a arrumação da pasta: nunca antes da conexão."""
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(AFTER_CONNECT_WAIT_SECONDS):
-                await first_connection.wait()
+                await events.first_connection.wait()
         await shared_state.start(send_start)
 
     async def send_start() -> None:
         # O envio do `hello` já passou: a ocorrência da partida sai agora, e não na próxima volta.
-        if not first_connection.is_set():
+        if not events.first_connection.is_set():
             return
         try:
             await delivery.after_hello()
