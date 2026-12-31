@@ -287,3 +287,31 @@ async def test_initial_push_does_not_disable_fallback_after_later_silent_keys() 
     assert manager.snapshot().volume == 70
     assert runner.shell_commands() == ["cmd media_session volume --stream 3 --get"] * 2
     await manager.aclose()
+
+
+@pytest.mark.parametrize(
+    "failure", [TimeoutError(), OSError("adb unavailable")], ids=["timeout", "os-error"]
+)
+async def test_a_failed_read_keeps_the_last_level_and_the_next_key_reads_again(
+    failure: Exception,
+) -> None:
+    tv, runner = tv_with({MEDIA_SESSION: ok("volume is 3 in range [0..15]")})
+    remote = FakeTvRemote()
+    manager = TvSessionManager(FakeClock(), remote)
+    manager.set_volume_reader(volume_reader_when_push_is_silent(manager, tv))
+    await manager.wake()
+    await manager.settle()
+    assert manager.snapshot().volume == 20
+
+    runner.script[MEDIA_SESSION] = failure
+    runner.calls.clear()
+    await manager.send_key("VOLUME_UP")
+    await manager.settle()
+    assert runner.shell_commands() == ["cmd media_session volume --stream 3 --get"]
+    assert manager.snapshot().volume == 20
+
+    runner.script[MEDIA_SESSION] = ok("volume is 9 in range [0..15]")
+    await manager.send_key("VOLUME_UP")
+    await manager.settle()
+    assert manager.snapshot().volume == 60
+    await manager.aclose()
