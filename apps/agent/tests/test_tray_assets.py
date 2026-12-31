@@ -322,6 +322,24 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
     assert frame(folder / "error.ico", 1000).size == (256, 256)
 
 
+@pytest.mark.parametrize(
+    ("wanted", "chosen"), [(0, 24), (27, 24), (28, 24), (29, 32), (40, 32), (41, 48)]
+)
+def test_a_size_halfway_between_two_frames_takes_the_smaller_one(
+    wanted: int, chosen: int, tmp_path: Path
+) -> None:
+    """At 175% scale the tray asks for 28 px, as far from the 24 px frame as from the 32 px one."""
+    colors = {24: (255, 0, 0, 255), 32: (0, 255, 0, 255), 48: (0, 0, 255, 255)}
+    drawn = {side: Image.new("RGBA", (side, side), color) for side, color in colors.items()}
+    path = tmp_path / "synthetic.ico"
+    drawn[48].save(path, sizes=[(side, side) for side in drawn], append_images=[*drawn.values()])
+
+    image = frame(path, wanted)
+
+    assert image.size == (chosen, chosen)
+    assert image.getpixel((0, 0)) == colors[chosen]
+
+
 GENERATOR = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
 
 
