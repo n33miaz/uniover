@@ -25,6 +25,7 @@ HELPER_CODE: Final = (
     "uniover_agent/adapters/pc_window_probes.py",
     "uniover_agent/adapters/pc_windows.py",
     "uniover_agent/adapters/presence_elevation.py",
+    "uniover_agent/adapters/process.py",
     "uniover_agent/adapters/secure_desktop_win32.py",
     "uniover_agent/adapters/secure_desktop_windows.py",
     "uniover_agent/adapters/secure_desktop_worker.py",
