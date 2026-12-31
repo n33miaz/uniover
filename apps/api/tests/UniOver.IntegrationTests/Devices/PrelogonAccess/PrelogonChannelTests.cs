@@ -40,6 +40,15 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
             (HttpMethod.Get, $"/api/v1/devices/agents/{agent.Slug}/prelogon", agent.Token),
         ];
 
+        foreach (var (_, path, _) in routes.Where(r => r.Method == HttpMethod.Post))
+        {
+            foreach (var bearer in new[] { null, "not-a-token", app.Login.AccessToken, agent.Token })
+            {
+                using var anyone = await app.App.SendAsync(HttpMethod.Post, path, bearer: bearer);
+                anyone.StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            }
+        }
+
         foreach (var (method, path, bearer) in routes)
         {
             using var response = await app.App.SendAsync(method, path, bearer: bearer);

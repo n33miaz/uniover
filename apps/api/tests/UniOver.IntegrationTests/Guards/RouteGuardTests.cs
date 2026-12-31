@@ -190,6 +190,9 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
     private static readonly (string Method, string Pattern, string Reason)[] UnlimitedWrites =
     [
         ("POST", "/api/v1/identity/auth/logout", "sair precisa sempre encerrar a sessão de quem pede; um 429 a deixaria aberta"),
+        ("POST", "/api/v1/devices/agents/prelogon-credential", "modo desligado: 404 fixo, que não lê nem escreve nada"),
+        ("POST", "/api/v1/devices/agents/{id:guid}/prelogon/sessions", "modo desligado: 404 fixo, que não lê nem escreve nada"),
+        ("POST", "/api/v1/devices/agents/{id:guid}/prelogon/sessions/{sessionId:guid}/approval", "modo desligado: 404 fixo, que não lê nem escreve nada"),
     ];
 
     /// <summary>Production é o que vai para o ar; Development acrescenta o OpenAPI e também não pode vazar rota.</summary>
