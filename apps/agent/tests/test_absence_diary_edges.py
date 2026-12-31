@@ -1,3 +1,4 @@
+import asyncio
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -151,3 +152,16 @@ def test_nonfinite_mark_uses_the_file_date(tmp_path: Path, clock: FakeClock, con
     diary.start()
 
     assert len(diary.reasons) == 1
+
+
+def test_a_healthy_reading_restarts_the_unhealthy_beat_count(
+    tmp_path: Path, clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    diary = AbsenceDiary(tmp_path / "last-alive", clock, uptime=lambda: None)
+    healthy = Mock(side_effect=[False, True, False, asyncio.CancelledError])
+    diary.require_healthy(healthy)
+
+    with caplog.at_level("ERROR"), pytest.raises(asyncio.CancelledError):
+        asyncio.run(diary.run())
+
+    assert [record for record in caplog.records if record.name == absence_diary.__name__] == []
