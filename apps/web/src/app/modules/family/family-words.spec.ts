@@ -1,4 +1,14 @@
 import { untilText } from '../../shared/ui/received-from';
+import { moduleName } from './family-words';
+
+describe('the name of a module', () => {
+  it.each([
+    ['module:tv', 'TVs'],
+    ['module:videos', ''],
+  ])('names %s as "%s"', (module, name) => {
+    expect(moduleName(module)).toBe(name);
+  });
+});
 
 describe('the words of an access', () => {
   // A Monday.
