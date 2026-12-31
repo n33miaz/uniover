@@ -85,6 +85,8 @@ export class TvPermissionService {
   private readonly dismissed = signal<readonly string[]>(readDismissed());
   /** A TV cuja folha a pessoa pediu: passa à frente das outras pendentes. */
   private readonly wanted = signal<string | null>(null);
+  /** The TV whose sheet opened by a tap that was already the request: that sheet asks by itself, once. */
+  readonly tapped = signal<string | null>(null);
   /** Quantas folhas esperam o aceite agora: a lista não muda debaixo delas. */
   private waiting = 0;
 
@@ -130,14 +132,20 @@ export class TvPermissionService {
     const next = this.dismissed().includes(tvId) ? this.dismissed() : [...this.dismissed(), tvId];
     this.dismissed.set(next);
     writeDismissed(next);
+    this.tapped.set(null);
   }
 
-  /** A pessoa quer a folha desta TV agora, mesmo que a tenha adiado nesta visita. */
-  reopen(tvId: string): void {
+  /**
+   * A pessoa quer a folha desta TV agora, mesmo que a tenha adiado nesta visita. `byTap` says that what was tapped was the
+   * request itself ("Pedir"), and not a key that failed: only then does the sheet ask by itself. A tap that opens no sheet
+   * now is worth nothing later.
+   */
+  reopen(tvId: string, byTap = false): void {
     const next = this.dismissed().filter((id) => id !== tvId);
     this.wanted.set(tvId);
     this.dismissed.set(next);
     writeDismissed(next);
+    this.tapped.set(byTap && this.current()?.tvId === tvId ? tvId : null);
   }
 
   /** Dispara o aviso "Permitir" na TV pelo computador dela. */

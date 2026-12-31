@@ -57,6 +57,14 @@ describe('TvPermissionService', () => {
     expect(service.pending()).toEqual([]);
   });
 
+  it('a tap that opens no sheet now asks for nothing later', () => {
+    const service = TestBed.inject(TvPermissionService);
+    service.reopen('tv-2', true);
+    service.pending.set([{ tvId: 'tv-2', name: 'Raphael' }]);
+    expect(service.current()?.tvId).toBe('tv-2');
+    expect(service.tapped()).toBeNull();
+  });
+
   it('reopen brings back the sheet of that TV, ahead of the others, after Depois', async () => {
     create();
     const read = service.refresh();

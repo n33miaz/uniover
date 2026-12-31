@@ -2,156 +2,113 @@
   #dialog
   class="sheet ui-dialog"
   aria-labelledby="tv-permission-title"
-  aria-describedby="tv-permission-text"
+  aria-describedby="tv-permission-name tv-permission-text"
   (cancel)="postpone($event)"
 >
   <span class="grabber" aria-hidden="true"></span>
 
   <div class="content">
-    <span class="glyph" aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        width="26"
-        height="26"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        @for (d of tvIcon; track d) {
-          <path [attr.d]="d" />
-        }
-      </svg>
-    </span>
+    <app-tv-scene [scene]="view().scene" [pose]="pose()" [left]="left()" />
+    <p id="tv-permission-name" class="tv-name">{{ tvName() }}</p>
 
-    @switch (phase()) {
-      @case ('granted') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.granted.title">Pronto</h2>
-        <p id="tv-permission-text" class="text" i18n="@@tv.permission.granted.text">
-          A TV já reconhece o UniOver.
-        </p>
+    <ng-template #words>
+      @for (now of [view()]; track now) {
+        <div class="ui-rise">
+          <h2 id="tv-permission-title" class="title">{{ now.title }}</h2>
+          <p id="tv-permission-text" class="text">{{ now.text }}</p>
+        </div>
       }
-      @case ('noanswer') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.noanswer.title">Pedido sem Resposta</h2>
-        <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.noanswer.text">
-          O pedido ficou sem resposta. Tente de novo.
-        </p>
-      }
-      @case ('unreachable') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.unreachable.title">
-          A TV Não Respondeu
-        </h2>
-        <p
-          id="tv-permission-text"
-          class="text"
-          role="alert"
-          i18n="@@tv.permission.unreachable.text"
-        >
-          Ela está desligada ou em outra rede. Ligue a TV e tente de novo.
-        </p>
-      }
-      @case ('unsupported') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.unsupported.title">
-          Pedido Indisponível
-        </h2>
-        <p
-          id="tv-permission-text"
-          class="text"
-          role="alert"
-          i18n="@@tv.permission.unsupported.text"
-        >
-          Esta versão ainda não permite pedir a autorização.
-        </p>
-      }
-      @case ('timeout') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.timeout.title">Sem Resposta</h2>
-        <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.timeout.text">
-          Ninguém aceitou na TV. Se nada apareceu ou ela recusou, abra no menu dela o Gerenciador de
-          Conexão de Dispositivos, permita o UniOver na Lista de Dispositivos e tente de novo.
-        </p>
-      }
-      @case ('failed') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.failed.title">Não Deu Certo</h2>
-        <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.failed.text">
-          Não foi possível pedir agora. Tente de novo em instantes.
-        </p>
-      }
-      @case ('waiting') {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.waiting.title">Aceite na TV</h2>
-        <p id="tv-permission-text" class="text" role="status">
-          <span class="ui-spinner" aria-hidden="true"></span>
-          <span i18n="@@tv.permission.waiting.text"
-            >A TV vai mostrar um pedido do UniOver. Escolha Permitir nela.</span
-          >
-        </p>
-      }
-      @default {
-        <h2 id="tv-permission-title" i18n="@@tv.permission.intro.title">Permissão da TV</h2>
-        @if (showName()) {
-          <p class="tv-name">{{ tvName() }}</p>
+    </ng-template>
+    <div class="words">
+      <div role="status">
+        @if (!view().problem) {
+          <ng-container [ngTemplateOutlet]="words" />
         }
-        <p id="tv-permission-text" class="text" i18n="@@tv.permission.intro.text">
-          A TV vai mostrar um pedido do UniOver quando você tocar em Pedir Agora. Escolha Permitir
-          nela. É uma vez só.
-        </p>
+      </div>
+      <div role="alert">
+        @if (view().problem) {
+          <ng-container [ngTemplateOutlet]="words" />
+        }
+      </div>
+      <!-- The words of every phase hold the room, unseen, so the height is the same in all of them at any letter size. -->
+      @for (other of allViews; track $index) {
+        <div class="ghost" aria-hidden="true">
+          <b class="title" [attr.data-text]="other.title"></b>
+          <span class="text" [attr.data-text]="other.text"></span>
+        </div>
       }
+    </div>
+
+    <div id="tv-permission-steps" class="steps" [class.on]="helping()">
+      <p i18n="@@tv.permission.steps.when">Se nada apareceu ou a TV recusou:</p>
+      <ol>
+        <li i18n="@@tv.permission.steps.menu">
+          No menu da TV, abra o Gerenciador de Conexão de Dispositivos.
+        </li>
+        <li i18n="@@tv.permission.steps.allow">Na Lista de Dispositivos, permita o UniOver.</li>
+        <li i18n="@@tv.permission.steps.back">Volte aqui e tente de novo.</li>
+      </ol>
+    </div>
+    @if (phase() === 'timeout') {
+      <button
+        type="button"
+        class="help secondary ui-btn"
+        aria-controls="tv-permission-steps"
+        [attr.aria-expanded]="helping()"
+        [disabled]="leaving()"
+        (click)="helping.set(!helping())"
+      >
+        <span i18n="@@tv.permission.steps.open">Como liberar na TV</span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="arrow" /></svg>
+      </button>
     }
   </div>
 
   <div class="footer sheet-bar sheet-buttons">
-    @switch (phase()) {
-      @case ('granted') {
+    @if (view().main !== 'close') {
+      <button
+        type="button"
+        class="secondary ui-btn"
+        [disabled]="leaving()"
+        (click)="postpone()"
+        i18n="@@tv.permission.later"
+      >
+        Depois
+      </button>
+    }
+    @switch (view().main) {
+      @case ('ask') {
         <button
           type="button"
           class="primary ui-btn"
-          (click)="postpone()"
-          i18n="@@tv.permission.close"
+          [disabled]="leaving()"
+          (click)="ask()"
+          i18n="@@tv.permission.ask"
         >
-          Fechar
+          Pedir Agora
         </button>
       }
-      @case ('unsupported') {
+      @case ('retry') {
         <button
           type="button"
           class="primary ui-btn"
-          (click)="postpone()"
-          i18n="@@tv.permission.close"
+          [disabled]="leaving()"
+          (click)="ask()"
+          i18n="@@tv.permission.retry"
         >
-          Fechar
+          Tentar de Novo
         </button>
       }
-      @default {
+      @case ('close') {
         <button
           type="button"
-          class="secondary ui-btn"
+          class="primary ui-btn"
           [disabled]="leaving()"
           (click)="postpone()"
-          i18n="@@tv.permission.later"
+          i18n="@@tv.permission.close"
         >
-          Depois
+          Fechar
         </button>
-        @if (canRetry()) {
-          <button
-            type="button"
-            class="primary ui-btn"
-            [disabled]="leaving()"
-            (click)="ask()"
-            i18n="@@tv.permission.retry"
-          >
-            Tentar de Novo
-          </button>
-        } @else {
-          <button
-            type="button"
-            class="primary ui-btn"
-            [disabled]="busy() || leaving()"
-            (click)="ask()"
-            i18n="@@tv.permission.ask"
-          >
-            Pedir Agora
-          </button>
-        }
       }
     }
   </div>

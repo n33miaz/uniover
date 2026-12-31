@@ -1,8 +1,11 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
   ElementRef,
+  OnInit,
   afterNextRender,
+  afterRenderEffect,
   computed,
   inject,
   input,
@@ -15,8 +18,9 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../shared/ui/dialog-motion';
+import { TvScene, TvSceneName, TvScenePose } from '../../shared/ui/tv-scene';
 import { WAIT_FOR_PAINT } from './after-paint';
-import { PermissionAsk, TvPermissionService } from './tv-permission.service';
+import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from './tv-prompt-lease';
 
 /** Em que ponto a folha está: explicando, esperando o aceite na TV, concluída ou com um problema a contar. */
@@ -42,19 +46,85 @@ export const BUSY_TRIES = 5;
 /** Respostas em que nada foi pedido à TV, e que passam sozinhas em segundos. */
 const HELD_BACK: ReadonlySet<PermissionAsk> = new Set(['busy', 'noscreen']);
 
-/** O ícone da TV (grade de 24), no mesmo estilo dos outros ícones do app: só caminhos. */
-const TV_ICON = [
-  'M4.5 6.5h15a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16V8a1.5 1.5 0 0 1 1.5-1.5z',
-  'M9 20.5h6',
-] as const;
+/** How long the accept stays on screen before the sheet closes by itself. */
+export const GRANTED_CLOSE_MS = 2200;
+/** How often the time left around the TV is measured. */
+const TICK_MS = 1000;
+
+/** What a phase shows: the drawing, the words and the one main action (none while the TV waits for the accept). */
+interface PhaseView {
+  readonly scene: TvSceneName;
+  readonly title: string;
+  readonly text: string;
+  readonly main: 'ask' | 'retry' | 'close' | null;
+  readonly problem?: true;
+}
+
+function phaseViews(): Record<PermissionPhase, PhaseView> {
+  return {
+    intro: {
+      scene: 'preview',
+      title: $localize`:@@tv.permission.intro.title:Permissão da TV`,
+      text: $localize`:@@tv.permission.intro.text:A TV vai mostrar um pedido para você aceitar com OK no controle dela.`,
+      main: 'ask',
+    },
+    waiting: {
+      scene: 'allow',
+      title: $localize`:@@tv.permission.waiting.title:Aceite na TV`,
+      text: $localize`:@@tv.permission.waiting.text:Quando o pedido aparecer, aperte OK no controle dela.`,
+      main: null,
+    },
+    granted: {
+      scene: 'done',
+      title: $localize`:@@tv.permission.granted.title:Pronto`,
+      text: $localize`:@@tv.permission.granted.text:A TV já reconhece o UniOver.`,
+      main: 'close',
+    },
+    noanswer: {
+      scene: 'silent',
+      title: $localize`:@@tv.permission.noanswer.title:Pedido sem Resposta`,
+      text: $localize`:@@tv.permission.noanswer.text:Espere um instante e tente de novo.`,
+      main: 'retry',
+      problem: true,
+    },
+    unreachable: {
+      scene: 'off',
+      title: $localize`:@@tv.permission.unreachable.title:A TV Não Respondeu`,
+      text: $localize`:@@tv.permission.unreachable.text:Ligue a TV na mesma rede do computador e tente de novo.`,
+      main: 'retry',
+      problem: true,
+    },
+    unsupported: {
+      scene: 'update',
+      title: $localize`:@@tv.permission.unsupported.title:Pedido Indisponível`,
+      text: $localize`:@@tv.permission.unsupported.text:Atualize o UniOver no computador da TV e peça de novo.`,
+      main: 'close',
+      problem: true,
+    },
+    timeout: {
+      scene: 'expired',
+      title: $localize`:@@tv.permission.timeout.title:Ninguém Aceitou na TV`,
+      text: $localize`:@@tv.permission.timeout.text:Tente de novo e aperte OK no controle dela.`,
+      main: 'retry',
+      problem: true,
+    },
+    failed: {
+      scene: 'failed',
+      title: $localize`:@@tv.permission.failed.title:Não Deu Certo`,
+      text: $localize`:@@tv.permission.failed.text:Espere um instante e tente de novo.`,
+      main: 'retry',
+      problem: true,
+    },
+  };
+}
 
 /**
  * Folha curta "Permissão da TV": a TV Samsung esqueceu o UniOver e vai mostrar o aviso "Permitir" na tela dela. Explica em
- * uma frase e oferece "Pedir Agora" (o agente faz a TV mostrar o aviso uma vez) ou "Depois". Ao tocar, o texto que diz o que
- * vai aparecer na TV vem primeiro; só então o aval do celular abre e o pedido sai. Depois espera o aceite na TV, conferindo
+ * uma frase e oferece "Pedir Agora" (o agente faz a TV mostrar o aviso uma vez) ou "Depois". Aberta por um toque que já era
+ * o pedido (`askNow`), ela pede sozinha. O texto que diz o que vai aparecer na TV vem sempre primeiro; só então o aval do celular abre e o pedido sai. Depois espera o aceite na TV, conferindo
  * a API de tempos em tempos e mantendo o aval; ir para o fundo acaba com ele e com a espera (a folha oferece tentar de novo).
  * Todo pedido termina, com o texto de quem não respondeu: a parte até o aviso tem um prazo só (`ASK_LIMIT_MS`), e o aceite
- * tem o dele. É reaproveitável: a mesma folha abre das Configurações da TV.
+ * tem o dele, desenhado em volta da TV. É reaproveitável: a mesma folha abre das Configurações da TV.
  *
  * `later` avisa que a pessoa adiou (o hospedeiro esconde a TV até a próxima visita); `closed` avisa que a folha saiu
  * (`true` quando a TV passou a reconhecer o UniOver). `stillNeeded` diz de onde ler se a TV ainda precisa do aceite
@@ -62,10 +132,11 @@ const TV_ICON = [
  */
 @Component({
   selector: 'app-tv-permission-sheet',
+  imports: [NgTemplateOutlet, TvScene],
   templateUrl: './tv-permission-sheet.html',
   styleUrl: './tv-permission-sheet.css',
 })
-export class TvPermissionSheet {
+export class TvPermissionSheet implements OnInit {
   private readonly permission = inject(TvPermissionService);
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
@@ -75,28 +146,43 @@ export class TvPermissionSheet {
   private lease: PromptLeaseHandle | null = null;
   private run = 0;
   private limit: ReturnType<typeof setTimeout> | undefined;
+  private ticker: ReturnType<typeof setInterval> | undefined;
+  private closing: ReturnType<typeof setTimeout> | undefined;
 
   readonly tvId = input.required<string>();
   readonly tvName = input.required<string>();
-  /** Mais de uma TV na fila: o nome ajuda a saber de qual é o aviso. */
-  readonly showName = input(false);
+  /** The tap that opened the sheet was the request of the person: it asks by itself. Read once, on opening. */
+  readonly askNow = input(false);
+  readonly closeAfterMs = input(GRANTED_CLOSE_MS);
   readonly stillNeeded = input<(() => Promise<boolean>) | null>(null);
+  /** A request starts now: the tap that opened the sheet is spent. */
+  readonly asking = output<void>();
   readonly later = output<void>();
   readonly closed = output<boolean>();
 
   protected readonly phase = signal<PermissionPhase>('intro');
   protected readonly leaving = signal(false);
-  protected readonly tvIcon = TV_ICON;
+  /** How much of the time to accept is left, from 1 to 0. */
+  protected readonly left = signal(1);
+  /** The steps of the menu of the TV are open. */
+  protected readonly helping = signal(false);
+  /** The arrow of the button that opens the steps. */
+  protected readonly arrow = 'M6 9l6 6 6-6';
+  private readonly views = phaseViews();
+  protected readonly allViews = Object.values(this.views);
+  protected readonly view = computed(() => this.views[this.phase()]);
   protected readonly busy = computed(() => this.phase() === 'waiting');
-  protected readonly canRetry = computed(() =>
-    ['noanswer', 'unreachable', 'timeout', 'failed'].includes(this.phase()),
-  );
+  protected readonly pose = computed<TvScenePose>(() => {
+    if (this.helping()) return 'small';
+    return this.busy() || this.phase() === 'timeout' ? 'top' : 'middle';
+  });
 
   constructor() {
     // Folha tirada da tela por fora: a vez acaba como em uma saída, com o aval.
     inject(DestroyRef).onDestroy(() => {
       this.run++;
       clearTimeout(this.limit);
+      this.stopClocks();
       this.lease?.release();
     });
     afterNextRender(() => {
@@ -106,7 +192,17 @@ export class TvPermissionSheet {
       dialog.showModal();
       onDialogBackdropClick(dialog, () => this.postpone());
       dialog.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+      if (this.askNow()) void this.send();
     });
+    afterRenderEffect(() => {
+      this.phase();
+      this.keepFocus();
+    });
+  }
+
+  /** Asking by itself, the sheet is born waiting: the first screen never flashes before the drawing of the request. */
+  ngOnInit(): void {
+    if (this.askNow()) this.phase.set('waiting');
   }
 
   /**
@@ -116,8 +212,13 @@ export class TvPermissionSheet {
    */
   protected async ask(): Promise<void> {
     if (this.busy() || this.leaving()) return;
+    await this.send();
+  }
+
+  private async send(): Promise<void> {
     const run = ++this.run;
-    this.phase.set('waiting');
+    this.asking.emit();
+    this.show('waiting');
     clearTimeout(this.limit);
     this.limit = setTimeout(() => this.unanswered(run), ASK_LIMIT_MS);
     await this.paint();
@@ -127,7 +228,7 @@ export class TvPermissionSheet {
       if (run !== this.run || this.leaving()) return;
       this.lease = lease;
       if (lease.lost()) {
-        this.phase.set('timeout');
+        this.show('timeout');
         return;
       }
       const stopped = () => run !== this.run || this.leaving() || lease.lost();
@@ -139,21 +240,58 @@ export class TvPermissionSheet {
       if (stopped()) return;
       const failure = this.failureOf(outcome);
       if (failure) {
-        this.phase.set(failure);
+        this.show(failure);
         return;
       }
       clearTimeout(this.limit);
       const check = this.stillNeeded() ?? (() => this.permission.stillPending(this.tvId()));
+      this.countDown(GRANT_TIMEOUT_MS);
       const granted = await this.permission.waitForGrant(check, {
+        timeoutMs: GRANT_TIMEOUT_MS,
         stop: stopped,
       });
       if (run !== this.run || this.leaving()) return;
-      this.phase.set(granted ? 'granted' : 'timeout');
+      if (granted) this.show('granted');
+      // A lost lease already showed it, and the person may be reading the steps.
+      else if (this.busy()) this.show('timeout');
     } finally {
       if (run === this.run) clearTimeout(this.limit);
       lease.release();
       if (this.lease === lease) this.lease = null;
     }
+  }
+
+  /** Every change of phase goes through here: no clock of the phase before stays. */
+  private show(phase: PermissionPhase): void {
+    this.stopClocks();
+    this.helping.set(false);
+    this.left.set(1);
+    this.phase.set(phase);
+    if (phase === 'granted') {
+      this.closing = setTimeout(() => this.leave(true), this.closeAfterMs());
+    }
+  }
+
+  /** The line around the TV follows the deadline of the accept. */
+  private countDown(limitMs: number): void {
+    const end = Date.now() + limitMs;
+    this.ticker = setInterval(
+      () => this.left.set(Math.max(0, (end - Date.now()) / limitMs)),
+      TICK_MS,
+    );
+  }
+
+  private stopClocks(): void {
+    clearInterval(this.ticker);
+    clearTimeout(this.closing);
+  }
+
+  /** The button that had the focus left with its phase: the main one of the new phase takes it. */
+  private keepFocus(): void {
+    const dialog = this.dialog().nativeElement;
+    const at = document.activeElement;
+    if (!dialog.open || this.leaving() || (at !== dialog && dialog.contains(at))) return;
+    dialog.querySelector<HTMLElement>('.footer .primary, .footer button')?.focus();
   }
 
   /** O prazo até o aviso acabou com um passo parado: a vez termina aqui, e o que ele responder depois não vale. */
@@ -162,13 +300,13 @@ export class TvPermissionSheet {
     this.run++;
     this.lease?.release();
     this.lease = null;
-    this.phase.set('noanswer');
+    this.show('noanswer');
   }
 
   /** A tela foi para o fundo (ou a página fechou): o aval acabou, a espera para e a pessoa vê "Tentar de Novo" ao voltar. */
   private lostLease(run: number): void {
     if (run !== this.run || this.leaving()) return;
-    this.phase.set('timeout');
+    this.show('timeout');
   }
 
   /** "Depois" e Esc: adia só nesta visita (o hospedeiro lembra). */
@@ -201,6 +339,7 @@ export class TvPermissionSheet {
   private leave(granted: boolean): void {
     if (this.leaving()) return;
     this.leaving.set(true);
+    this.stopClocks();
     this.lease?.release();
     const dialog = this.dialog().nativeElement;
     leaveDialog(dialog, () => {

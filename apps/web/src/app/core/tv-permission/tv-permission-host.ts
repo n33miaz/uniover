@@ -24,7 +24,8 @@ const TV_MODULE_PERMISSION = 'module:tv';
         <app-tv-permission-sheet
           [tvId]="item.tvId"
           [tvName]="item.name"
-          [showName]="permission.pending().length > 1"
+          [askNow]="permission.tapped() === item.tvId"
+          (asking)="permission.tapped.set(null)"
           (later)="permission.dismiss(item.tvId)"
           (closed)="closed($event)"
         />

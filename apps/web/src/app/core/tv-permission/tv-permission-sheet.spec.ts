@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvPermissionSheet } from './tv-permission-sheet';
-import { PermissionAsk, TvPermissionService } from './tv-permission.service';
+import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { TvPromptLease } from './tv-prompt-lease';
 
 describe('TvPermissionSheet', () => {
@@ -12,6 +12,7 @@ describe('TvPermissionSheet', () => {
   let lost: ReturnType<typeof signal<boolean>>;
   let onLost: (() => void) | undefined;
   let release: ReturnType<typeof vi.fn>;
+  const WAITING = 'Quando o pedido aparecer, aperte OK no controle dela.';
 
   const providers = () => [
     { provide: TvPermissionService, useValue: service },
@@ -37,11 +38,13 @@ describe('TvPermissionSheet', () => {
     TestBed.configureTestingModule({ providers: providers() });
   });
 
-  async function render(options: { showName?: boolean } = {}) {
+  async function render(options: { askNow?: boolean; closeAfterMs?: number } = {}) {
     const fixture = TestBed.createComponent(TvPermissionSheet);
     fixture.componentRef.setInput('tvId', 'tv-2');
     fixture.componentRef.setInput('tvName', 'Raphael');
-    fixture.componentRef.setInput('showName', options.showName ?? false);
+    for (const [name, value] of Object.entries(options)) fixture.componentRef.setInput(name, value);
+    const asking: number[] = [];
+    fixture.componentInstance.asking.subscribe(() => asking.push(1));
     const later: number[] = [];
     const closed: boolean[] = [];
     fixture.componentInstance.later.subscribe(() => later.push(1));
@@ -59,7 +62,7 @@ describe('TvPermissionSheet', () => {
       Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
         (b) => b.textContent?.trim() === text,
       )!;
-    return { fixture, el, button, settle, later, closed };
+    return { fixture, el, button, settle, asking, later, closed };
   }
 
   it('opens as a modal sheet with one short sentence and two buttons', async () => {
@@ -68,7 +71,7 @@ describe('TvPermissionSheet', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Permissão da TV');
     expect(el.querySelector('#tv-permission-text')?.textContent?.trim()).toBe(
-      'A TV vai mostrar um pedido do UniOver quando você tocar em Pedir Agora. Escolha Permitir nela. É uma vez só.',
+      'A TV vai mostrar um pedido para você aceitar com OK no controle dela.',
     );
     expect(button('Pedir Agora')).toBeDefined();
     expect(button('Depois')).toBeDefined();
@@ -76,12 +79,102 @@ describe('TvPermissionSheet', () => {
     expect(service.ask).not.toHaveBeenCalled();
   });
 
-  it('shows the TV name only when there are several in the queue', async () => {
-    expect((await render()).el.querySelector('.tv-name')).toBeNull();
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: providers() });
-    const { el } = await render({ showName: true });
+  it('always says which TV it is about', async () => {
+    const { el, button, settle } = await render();
     expect(el.querySelector('.tv-name')?.textContent?.trim()).toBe('Raphael');
+    service.ask.mockResolvedValue('unreachable');
+    button('Pedir Agora').click();
+    await settle();
+    expect(el.querySelector('.tv-name')?.textContent?.trim()).toBe('Raphael');
+  });
+
+  describe('opened by the tap that was the request', () => {
+    it('sends exactly one request by itself, after the text is on screen', async () => {
+      const { el, settle, asking } = await render({ askNow: true });
+      await settle();
+      expect(order.slice(0, 2)).toEqual([`lease:${WAITING}`, 'request']);
+      expect(leases.hold).toHaveBeenCalledOnce();
+      expect(service.ask).toHaveBeenCalledOnce();
+      expect(asking).toEqual([1]);
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pronto');
+    });
+
+    it('is born waiting, with no first screen in between', () => {
+      const fixture = TestBed.createComponent(TvPermissionSheet);
+      fixture.componentRef.setInput('tvId', 'tv-2');
+      fixture.componentRef.setInput('tvName', 'Raphael');
+      fixture.componentRef.setInput('askNow', true);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Aceite na TV');
+      expect(el.querySelector('app-tv-scene')?.getAttribute('data-scene')).toBe('allow');
+    });
+
+    it('closing during the request releases the lease and follows nothing', async () => {
+      let answer!: (outcome: PermissionAsk) => void;
+      service.ask.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { button, settle, closed } = await render({ askNow: true });
+      await settle();
+      expect(service.ask).toHaveBeenCalledOnce();
+      button('Depois').click();
+      await settle();
+      expect(release).toHaveBeenCalled();
+      expect(closed).toEqual([false]);
+      answer('asked');
+      await settle();
+      expect(service.waitForGrant).not.toHaveBeenCalled();
+    });
+  });
+
+  it('closes by itself a short moment after the accept', async () => {
+    const { settle, closed, later } = await render({ askNow: true, closeAfterMs: 30 });
+    await settle();
+    expect(closed).toEqual([]);
+    await vi.waitFor(() => expect(closed).toEqual([true]));
+    expect(later).toEqual([]);
+  });
+
+  it('keeps one TV from the first screen to the end, and draws each phase', async () => {
+    service.waitForGrant.mockResolvedValueOnce(false);
+    const { el, button, settle } = await render();
+    const drawing = el.querySelector('app-tv-scene')!;
+    const tv = el.querySelector('app-tv-scene .big')!;
+    const seen = [drawing.getAttribute('data-scene')];
+    button('Pedir Agora').click();
+    await settle();
+    seen.push(drawing.getAttribute('data-scene'));
+    button('Tentar de Novo').click();
+    await settle();
+    seen.push(drawing.getAttribute('data-scene'));
+    expect(seen).toEqual(['preview', 'expired', 'done']);
+    expect(el.querySelector('app-tv-scene .big')).toBe(tv);
+  });
+
+  it('draws the time left from the deadline of the accept', async () => {
+    const view = await render();
+    pendingWaits();
+    vi.useFakeTimers();
+    try {
+      view.button('Pedir Agora').click();
+      await vi.advanceTimersByTimeAsync(300);
+      view.fixture.detectChanges();
+      expect(view.el.querySelectorAll('.piece.gone')).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(GRANT_TIMEOUT_MS / 2);
+      view.fixture.detectChanges();
+      expect(view.el.querySelectorAll('.piece.gone')).toHaveLength(18);
+      expect(service.waitForGrant.mock.calls[0][1]).toMatchObject({ timeoutMs: GRANT_TIMEOUT_MS });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the focus inside when the button that had it leaves', async () => {
+    pendingWaits();
+    const { button, settle } = await render();
+    button('Pedir Agora').focus();
+    button('Pedir Agora').click();
+    await settle();
+    expect(document.activeElement).toBe(button('Depois'));
   });
 
   it('Pedir Agora asks once, waits for the accept and ends with Pronto', async () => {
@@ -103,9 +196,8 @@ describe('TvPermissionSheet', () => {
     button('Pedir Agora').click();
     await settle();
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Aceite na TV');
-    expect(button('Pedir Agora').disabled).toBe(true);
-    button('Pedir Agora').click();
-    await settle();
+    expect(button('Pedir Agora')).toBeUndefined();
+    expect(button('Tentar de Novo')).toBeUndefined();
     expect(service.ask).toHaveBeenCalledOnce();
     finish(true);
     await settle();
@@ -188,27 +280,17 @@ describe('TvPermissionSheet', () => {
     [
       'unreachable',
       'A TV Não Respondeu',
-      'Ela está desligada ou em outra rede. Ligue a TV e tente de novo.',
+      'Ligue a TV na mesma rede do computador e tente de novo.',
       'Tentar de Novo',
     ],
-    [
-      'noanswer',
-      'Pedido sem Resposta',
-      'O pedido ficou sem resposta. Tente de novo.',
-      'Tentar de Novo',
-    ],
+    ['noanswer', 'Pedido sem Resposta', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
     [
       'unsupported',
       'Pedido Indisponível',
-      'Esta versão ainda não permite pedir a autorização.',
+      'Atualize o UniOver no computador da TV e peça de novo.',
       null,
     ],
-    [
-      'failed',
-      'Não Deu Certo',
-      'Não foi possível pedir agora. Tente de novo em instantes.',
-      'Tentar de Novo',
-    ],
+    ['failed', 'Não Deu Certo', 'Espere um instante e tente de novo.', 'Tentar de Novo'],
   ] satisfies [PermissionAsk, string, string, string | null][])(
     'explains %s and does not wait for an accept',
     async (outcome, title, text, retry) => {
@@ -228,7 +310,7 @@ describe('TvPermissionSheet', () => {
     const { el, button, settle } = await render();
     button('Pedir Agora').click();
     await settle();
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Ninguém Aceitou na TV');
     button('Tentar de Novo').click();
     await settle();
     expect(service.ask).toHaveBeenCalledTimes(2);
@@ -250,8 +332,6 @@ describe('TvPermissionSheet', () => {
     expect(later).toEqual([1]);
     expect(closed).toEqual([false]);
   });
-
-  const WAITING = 'A TV vai mostrar um pedido do UniOver. Escolha Permitir nela.';
 
   it('puts the waiting text on screen first, then opens the lease, then asks the TV', async () => {
     const { button, settle } = await render();
@@ -284,7 +364,7 @@ describe('TvPermissionSheet', () => {
     button('Tentar de Novo').click();
     await settle();
     expect(release).toHaveBeenCalledTimes(2);
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Ninguém Aceitou na TV');
   });
 
   it('releases the lease when the person leaves while waiting', async () => {
@@ -371,8 +451,23 @@ describe('TvPermissionSheet', () => {
     onLost?.();
     await settle();
     expect(stop()).toBe(true);
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Ninguém Aceitou na TV');
     expect(button('Tentar de Novo')).toBeDefined();
+  });
+
+  it('the wait that ends after a lost lease does not close the open steps', async () => {
+    let end!: (granted: boolean) => void;
+    service.waitForGrant.mockReturnValue(new Promise<boolean>((resolve) => (end = resolve)));
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    lost.set(true);
+    onLost?.();
+    await settle();
+    button('Como liberar na TV').click();
+    end(false);
+    await settle();
+    expect(button('Como liberar na TV').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('asks nothing when the lease is already lost', async () => {
@@ -382,7 +477,7 @@ describe('TvPermissionSheet', () => {
     await settle();
     expect(service.ask).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledOnce();
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Ninguém Aceitou na TV');
     expect(button('Tentar de Novo')).toBeDefined();
   });
 
@@ -397,7 +492,19 @@ describe('TvPermissionSheet', () => {
     const { el, button, settle } = await render();
     button('Pedir Agora').click();
     await settle();
-    expect(el.querySelector('#tv-permission-text')?.textContent).toContain('Lista de Dispositivos');
+    const steps = el.querySelector('.steps')!;
+    expect(steps.classList).not.toContain('on');
+    button('Como liberar na TV').click();
+    await settle();
+    expect(steps.classList).toContain('on');
+    expect(button('Como liberar na TV').getAttribute('aria-expanded')).toBe('true');
+    for (const part of [
+      'nada apareceu ou a TV recusou',
+      'Gerenciador de Conexão de Dispositivos',
+      'Lista de Dispositivos',
+    ]) {
+      expect(steps.textContent).toContain(part);
+    }
   });
 
   describe('a step that never answers', () => {

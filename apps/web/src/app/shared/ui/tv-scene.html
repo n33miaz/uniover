@@ -1,0 +1,45 @@
+<div class="stage">
+  <div class="hold">
+    <div class="tv big">
+      <span class="lit"></span>
+      <div class="ask">
+        <ng-container i18n="@@tv.add.allow.drawn">UniOver quer se conectar</ng-container>
+        <div>
+          <span class="yes" i18n="@@tv.add.allow.drawn-yes">Permitir</span
+          ><span i18n="@@tv.add.allow.drawn-no">Negar</span>
+        </div>
+      </div>
+      @for (mark of marks; track mark.scene) {
+        <svg class="mark" [class.on]="scene() === mark.scene" viewBox="0 0 24 24">
+          <path [attr.d]="mark.path" />
+        </svg>
+      }
+      <i class="light"></i>
+    </div>
+    <svg class="time" viewBox="0 0 280 172">
+      <rect class="track" x="2" y="2" width="276" height="168" rx="22" />
+      @for (piece of pieces(); track $index) {
+        <rect
+          class="piece"
+          [class.gone]="piece.gone"
+          x="2"
+          y="2"
+          width="276"
+          height="168"
+          rx="22"
+          [attr.pathLength]="100"
+          [attr.stroke-dasharray]="dash"
+          [attr.stroke-dashoffset]="piece.offset"
+        />
+      }
+    </svg>
+  </div>
+  <div class="below">
+    <div class="remote"><b i18n="@@tv.add.allow.drawn-ok">OK</b><i></i><i></i></div>
+  </div>
+  @if (scene() === 'done') {
+    @for (bit of bits; track $index) {
+      <i class="bit" [style.--x]="bit.x" [style.--y]="bit.y"></i>
+    }
+  }
+</div>

@@ -80,7 +80,7 @@ test.describe('a folha de permissão ao entrar', () => {
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Permissão da TV');
     await expect(sheet(page)).toContainText(
-      'A TV vai mostrar um pedido do UniOver quando você tocar em Pedir Agora. Escolha Permitir nela. É uma vez só.',
+      'A TV vai mostrar um pedido para você aceitar com OK no controle dela.',
     );
     // Modal: o resto do app fica inerte até a resposta.
     await expect(page.getByRole('link', { name: /TV/ }).first()).not.toBeFocused();
@@ -106,7 +106,7 @@ test.describe('a folha de permissão ao entrar', () => {
       order.map((r) => (r.path === '/permission/lease' ? r.body?.['active'] : 'pedido')),
       'o aval do celular abre antes do pedido e acaba depois do aceite',
     ).toEqual([true, 'pedido', false]);
-    await sheet(page).getByRole('button', { name: 'Fechar' }).click();
+    // Com o aceite dado a folha sai sozinha.
     await expect(sheet(page)).toBeHidden();
   });
 
@@ -170,7 +170,9 @@ test.describe('a folha de permissão ao entrar', () => {
     await page.goto('/');
     await sheet(page).getByRole('button', { name: 'Pedir Agora' }).click();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('A TV Não Respondeu');
-    await expect(sheet(page)).toContainText('Ligue a TV e tente de novo.');
+    await expect(sheet(page)).toContainText(
+      'Ligue a TV na mesma rede do computador e tente de novo.',
+    );
     tv.permissionAnswer = 'asked';
     await sheet(page).getByRole('button', { name: 'Tentar de Novo' }).click();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Pronto', {
@@ -184,7 +186,9 @@ test.describe('a folha de permissão ao entrar', () => {
     await reduced(page);
     await page.goto('/');
     await sheet(page).getByRole('button', { name: 'Pedir Agora' }).click();
-    await expect(sheet(page)).toContainText('Esta versão ainda não permite pedir a autorização.');
+    await expect(sheet(page)).toContainText(
+      'Atualize o UniOver no computador da TV e peça de novo.',
+    );
   });
 
   test('falha ao ler a lista nunca prende ninguém', async ({ page }) => {
@@ -249,12 +253,11 @@ test.describe('Configurações da TV (administrador)', () => {
     const edit = page.getByRole('dialog', { name: 'Editar TV' });
     await expect(edit).toContainText('A TV pediu a permissão do UniOver de novo.');
     await edit.getByRole('button', { name: 'Pedir Agora' }).click();
-    await expect(sheet(page)).toBeVisible();
-    await sheet(page).getByRole('button', { name: 'Pedir Agora' }).click();
+    // O toque nas Configurações já é o pedido: a folha abre esperando o aceite.
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Pronto', {
       timeout: 15_000,
     });
-    await sheet(page).getByRole('button', { name: 'Fechar' }).click();
+    await expect(sheet(page)).toBeHidden();
     await expect(edit).toContainText('A TV reconhece o UniOver.');
     expect(tv.count('/permission/request')).toBe(1);
   });

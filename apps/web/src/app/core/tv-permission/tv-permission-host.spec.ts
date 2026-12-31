@@ -60,6 +60,51 @@ describe('TvPermissionHost', () => {
     expect(el.querySelector('dialog')).toBeNull();
   });
 
+  /** The whole way of the API for one request, with the accept already given when the sheet reads it. */
+  async function openAgain(byTap: boolean) {
+    const view = mount(RAPHAEL);
+    const permission = TestBed.inject(TvPermissionService);
+    http.expectOne('/api/v1/tv/permission').flush({ items: [{ tvId: 'tv-2', name: 'Raphael' }] });
+    await view.settle();
+    permission.dismiss('tv-2');
+    await view.settle();
+    permission.reopen('tv-2', byTap);
+    await view.settle();
+    return { ...view, permission };
+  }
+  const lease = () => http.match((r) => r.url === '/api/v1/tv/permission/lease');
+  const request = () => http.match((r) => r.url === '/api/v1/tv/permission/request');
+
+  it('the tap on the notice sends one request, with no second tap', async () => {
+    const { el, settle, permission } = await openAgain(true);
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Aceite na TV');
+    const [opened, ...others] = lease();
+    expect(others).toEqual([]);
+    expect(request()).toEqual([]);
+    opened.flush({ supported: false, seconds: 0 });
+    const sent: unknown[] = [];
+    await vi.waitFor(() => {
+      sent.push(...request());
+      expect(sent).toHaveLength(1);
+    });
+    await settle();
+    expect(request()).toEqual([]);
+    expect(permission.tapped()).toBeNull();
+    el.querySelector<HTMLButtonElement>('.footer button')!.click();
+    await settle();
+    permission.reopen('tv-2');
+    await settle();
+    expect(lease()).toEqual([]);
+    expect(request()).toEqual([]);
+  });
+
+  it('a sheet that opens for another reason waits for Pedir Agora', async () => {
+    const { el } = await openAgain(false);
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Permissão da TV');
+    expect(lease()).toEqual([]);
+    expect(request()).toEqual([]);
+  });
+
   it('does not even ask for an account without the TV module', async () => {
     const { el, settle } = mount({ ...RAPHAEL, permissions: ['module:training'] });
     await settle();

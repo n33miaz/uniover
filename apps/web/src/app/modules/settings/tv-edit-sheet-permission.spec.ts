@@ -23,16 +23,14 @@ describe('TvEditSheet', () => {
       expect(el.textContent).not.toContain('Permissão da TV');
     });
 
-    it('asking again opens the short sheet and, once granted, the list is read again', async () => {
+    it('asking again takes one tap and, once granted, the list is read again', async () => {
       const { el, button, settle, closed, fixture } = await render(NEEDED, [OWN]);
       button('Pedir Agora').click();
       await settle();
       const sheet = el.querySelector('app-tv-permission-sheet')!;
       expect(sheet).not.toBeNull();
-      expect(sheet.textContent).toContain('A TV vai mostrar um pedido do UniOver');
-      sheet.querySelectorAll<HTMLButtonElement>('button')[1].click();
       await settle();
-      expect(permission.ask).toHaveBeenCalledWith('tv-2');
+      await vi.waitFor(() => expect(permission.ask).toHaveBeenCalledExactlyOnceWith('tv-2'));
       await settle();
       expect(sheet.textContent).toContain('A TV já reconhece o UniOver.');
       sheet.querySelectorAll<HTMLButtonElement>('button')[0].click();
