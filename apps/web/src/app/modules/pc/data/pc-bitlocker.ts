@@ -8,6 +8,7 @@ import {
   untracked,
 } from '@angular/core';
 import { PcAvailability, type PcStartupProtector } from '../../../core/modules/pc-availability';
+import { AccountScope } from '../../../core/session/account-scope';
 
 /** How long a PC that was asked to start may stay away before the app says what it may be waiting for. */
 export const PC_STARTUP_WAIT_MS = new InjectionToken<number>('PC_STARTUP_WAIT_MS', {
@@ -22,7 +23,8 @@ interface Start {
 
 /**
  * The PCs this app asked to turn on or restart and that ask for a BitLocker secret before Windows. Nothing on the PC can
- * tell that it is stopped there: the app only knows that it did not come back. Kept in memory, one entry for each PC.
+ * tell that it is stopped there: the app only knows that it did not come back. Kept in memory, one entry for each PC, and
+ * only for the account that asked.
  */
 @Injectable({ providedIn: 'root' })
 export class PcStartupWait {
@@ -41,6 +43,16 @@ export class PcStartupWait {
   });
 
   constructor() {
+    const account = inject(AccountScope).id;
+    let owner = untracked(account);
+    effect(() => {
+      const next = account();
+      if (next === owner) return;
+      owner = next;
+      untracked(() => {
+        for (const pc of [...this.starts().keys()]) this.forget(pc);
+      });
+    });
     effect(() => {
       const status = this.availability.status();
       const pc = this.availability.inUse();
@@ -60,10 +72,11 @@ export class PcStartupWait {
     this.forget(pc);
     if (protector === undefined) return;
     if (this.availability.status()?.online === false) this.away.add(pc);
-    this.put(pc, { protector, late: false });
+    const start: Start = { protector, late: false };
+    this.put(pc, start);
     this.timers.set(
       pc,
-      setTimeout(() => this.put(pc, { protector, late: true }), this.waitMs),
+      setTimeout(() => void this.expire(pc, start), this.waitMs),
     );
   }
 
@@ -75,6 +88,18 @@ export class PcStartupWait {
     this.away.delete(pc);
     if (!this.starts().has(pc)) return;
     this.starts.update((starts) => new Map([...starts].filter(([id]) => id !== pc)));
+  }
+
+  /**
+   * The wait is over. A PC that is still online and was never seen off did not restart: a later shutdown is not this one.
+   * The state is read again first, because the one held may be older than the request (an app left in the background).
+   */
+  private async expire(pc: string, start: Start): Promise<void> {
+    const answered = await this.availability.refresh();
+    if (this.starts().get(pc) !== start) return;
+    const online = this.availability.inUse() === pc && this.availability.status()?.online === true;
+    if (answered && online && !this.away.has(pc)) this.forget(pc);
+    else this.put(pc, { ...start, late: true });
   }
 
   private put(pc: string, start: Start): void {
