@@ -1,5 +1,304 @@
 # Changelog
 
+## [0.91.0](https://github.com/n33miaz/uniover/compare/v0.90.0...v0.91.0) (2026-12-31)
+
+
+### Features
+
+* **app:** tell when the tv is off
+* **app:** turn a roku tv on from the phone
+* **app:** reopen where the person was
+* **app:** control gree units on the network
+* **mobile:** control a tuya robot vacuum
+* **mobile:** fetch the key of a tuya robot
+
+
+### Bug Fixes
+
+* **app:** read the tv keys where they are now
+* **app:** let the app join the unit network
+* **mobile:** add the robot vacuum to app parity
+* **mobile:** try a samsung token again later
+* **mobile:** keep a refused samsung tv refused
+* **app:** keep samsung pairing rest reliable
+* **app:** turn tvs on from the phone
+* **mobile:** keep wake packets on private networks
+* **mobile:** end a tv turn-on within 90 seconds
+* **mobile:** wait for files the other side loads
+* **mobile:** avoid calls missing on old androids
+* **mobile:** keep broadcasts on approved network
+
+
+### Performance Improvements
+
+* **api:** publish with ready to run
+
+
+### Identity 0.51.0
+
+#### Features
+
+* **climate:** add the air conditioner api
+* **api:** give a family an end date
+* **api:** share with a family by route
+* **web:** add the family row to settings
+* **api:** keep the robots of an account
+
+#### Bug Fixes
+
+* **api:** refuse share links of paused accounts
+* **api:** count new accounts with a real clock
+* **api:** check invite expiry under the lock
+* **api:** check guest invite expiry under lock
+* **api:** reject invites whose access has ended
+* **api:** tighten household invite checks
+
+
+### Devices 0.80.0
+
+#### Features
+
+* **pc:** ask for images faster after a touch
+* **pc:** check the link on a network change
+* **tv:** turn a tv on through the computer
+* **pc:** send only the blocks that changed
+* **api:** give a family an end date
+* **pc:** give pcs to the family
+* **web:** add the family row to settings
+* **web:** share pcs through the family screens
+* **contracts:** add the robot vacuum messages
+* **api:** issue short-lived remote ice keys
+* **agent:** report the bitlocker startup method
+* **api:** keep the bitlocker startup method
+* **web:** warn about the bitlocker pin
+
+#### Bug Fixes
+
+* **web:** forget the screen when its viewer closes
+* **pc:** keep the picture whole after a loss
+* **web:** restore controls for old shares
+* **api:** keep accepted devices at capacity
+* **api:** bind remote ice keys to one offer
+* **api:** keep a bad relay token out of the logs
+* **web:** drop bitlocker wait if pc stayed up
+* **web:** tie bitlocker wait to its account
+* **web:** track restart wait of unselected pc
+* **api:** refuse relay token of blanks and padding
+
+
+### TV 0.66.0
+
+#### Features
+
+* **app:** keep the pairing after a typo
+* **tv:** turn a tv on through the computer
+* **app:** show each tv as soon as it is found
+* **tv:** turn the tv on from the site
+* **tv:** give tvs to the family
+* **web:** add the family row to settings
+* **web:** share tvs through the family screens
+* **web:** make the tv typing bar clearer
+* **web:** simplify the tv picker
+* **web:** refine the power schedule icon
+
+#### Bug Fixes
+
+* **tv:** show the tv as off, not the pc
+* **tv:** open known apps by their own link
+* **web:** add space above the tv notice
+* **mobile:** show when a tv asks to accept
+* **web:** tell how turning a tv on ended
+* **app:** keep tv typing reason on one line
+* **app:** do not call a silent phone tv off
+* **web:** keep the pc out while a phone wakes a tv
+* **web:** keep tv wake ownership until answered
+* **web:** word hidden tv reasons accurately
+
+
+### Training 0.49.0
+
+#### Features
+
+* **training:** use the shared header
+* **training:** use the shared cards and sheets
+* **training:** clear the live workout
+* **training:** use shared cards on the body page
+* **training:** use shared rows on assessments
+* **training:** clear the food diary
+* **training:** use shared rows on the catalog
+* **training:** clear the routine editor
+* **training:** use shared cards on progress
+
+#### Bug Fixes
+
+* **web:** keep a record that failed to load
+* **web:** show failed reads in training editors
+* **training:** keep the week on top of today
+* **training:** keep both fields in view on rest
+* **web:** release the slide switch outside
+
+
+### Shopping 0.5.0
+
+#### Features
+
+* **shopping:** show the last price offline
+* **shopping:** put a past purchase on the list
+* **web:** show where the last price was paid
+* **shopping:** give the list to the family
+* **web:** share lists and units with the family
+
+#### Bug Fixes
+
+* **shopping:** keep queued writes for own list
+* **shopping:** keep the own list reachable
+* **shopping:** take no space with one list
+* **web:** restore controls for old shares
+
+
+### Web 0.87.0
+
+#### Features
+
+* **app:** go back inside the android app
+* **shopping:** put a past purchase on the list
+* **pc:** check the link on a network change
+* **tv:** turn a tv on through the computer
+* **tv:** turn the tv on from the site
+* **climate:** add the air conditioner screen
+* **climate:** add the air conditioner api
+* **climate:** describe a unit by its controls
+* **climate:** match the look of the remotes
+* **climate:** keep the energy of each unit
+* **training:** use the shared header
+* **training:** use the shared cards and sheets
+* **training:** clear the live workout
+* **climate:** draw every control and turn all off
+* **training:** use shared cards on the body page
+* **training:** use shared rows on assessments
+* **training:** clear the food diary
+* **training:** use shared rows on the catalog
+* **training:** clear the routine editor
+* **training:** use shared cards on progress
+* **web:** control a robot vacuum by the phone
+* **api:** share with a family by route
+* **web:** draw the robot vacuum on its card
+* **web:** add the family screens
+* **climate:** give units to the family
+* **web:** show who came before the family
+* **shopping:** give the list to the family
+* **web:** accept a family invite
+* **pc:** give pcs to the family
+* **tv:** give tvs to the family
+* **web:** add the family row to settings
+* **web:** share lists and units with the family
+* **web:** share pcs through the family screens
+* **web:** leave an old shopping list in family
+* **web:** share tvs through the family screens
+* **api:** keep the robots of an account
+* **contracts:** add the robot vacuum messages
+* **web:** make the tv typing bar clearer
+* **web:** simplify the tv picker
+* **pc:** configure ice servers for direct channel
+* **web:** refine the power schedule icon
+* **api:** issue short-lived remote ice keys
+* **web:** warn about the bitlocker pin
+* **contracts:** generate the startup protector
+* **web:** show measured post-quantum position
+
+#### Bug Fixes
+
+* **web:** share the app address rule
+* **web:** forget the screen when its viewer closes
+* **web:** update the old install in place
+* **web:** list the tv power on route
+* **web:** apply a published update sooner
+* **climate:** follow the limits of each mode
+* **pc:** keep the picture whole after a loss
+* **training:** keep the week on top of today
+* **training:** keep both fields in view on rest
+* **web:** release the slide switch outside
+* **web:** review the family length fields
+* **web:** keep test helpers out of the build
+* **web:** import test globals in the pwa kit
+* **web:** keep split specs in their test pool
+* **web:** keep the vacuum card still on notices
+* **shopping:** keep the own list reachable
+* **family:** warn that a pc added tv stays
+* **web:** restore controls for old shares
+* **web:** cancel old tv share links
+* **web:** remove explicit any in tour spec
+* **web:** add space above the tv notice
+* **mobile:** show when a tv asks to accept
+* **web:** tell how turning a tv on ended
+* **app:** keep tv typing reason on one line
+* **api:** bind remote ice keys to one offer
+* **web:** wait for full ice gathering with stun
+* **web:** show any reachable pc or tv on home
+* **web:** keep unseen devices unknown at home
+* **web:** word hidden tv reasons accurately
+* **web:** expire shared phone tv while home open
+
+#### Performance Improvements
+
+* **web:** update only the files that changed
+
+
+### Agent 0.74.0
+
+#### Features
+
+* **agent:** say why an update failed
+* **agent:** give the tray the update reason
+* **agent:** install presence in one consent
+* **agent:** limit automatic updates to one a day
+* **tv:** turn a tv on through the computer
+* **climate:** add an lg setup probe
+* **tv:** repeat the wake packet while waiting
+* **pc:** send only the blocks that changed
+* **agent:** name tuya devices on the network
+* **agent:** name ewelink relays in the probe
+* **contracts:** add the robot vacuum messages
+* **agent:** speak to the robot vacuum
+* **pc:** configure ice servers for direct channel
+* **agent:** report the bitlocker startup method
+* **contracts:** generate the startup protector
+* **web:** show measured post-quantum position
+
+#### Bug Fixes
+
+* **agent:** keep tv calls and matching strict
+* **agent:** enforce direct session deadlines
+* **agent:** restore power settings on uninstall
+* **agent:** check links above install folder
+* **agent:** check the folder before the start
+* **agent:** accept cloud folders in link check
+* **agent:** drop list values from power record
+* **agent:** keep tv relocation on local networks
+* **agent:** tie kept pc screen to its signed key
+* **agent:** hold folders open while removing them
+* **agent:** retry the update status file swap
+* **agent:** hand presence token over by pipe
+* **climate:** count only completed probe visits
+* **agent:** restore lid action on uninstall
+* **agent:** refuse to run from synced folders
+* **agent:** always close the presence pipe
+* **agent:** steady screen renewal stop tests
+* **agent:** bound presence pipe discard
+* **agent:** open presence pipe on PowerShell 7.2
+* **agent:** wake tvs when the app asks
+* **agent:** show one uniover startup entry
+* **agent:** sync zoom drop test on command ack
+* **agent:** keep shortcuts of other installs
+* **agent:** restore pc input after drill tests
+* **agent:** leave no orphan of the supervisor
+* **agent:** keep start deadlines across retries
+
+#### Performance Improvements
+
+* **agent:** shrink the update download
+* **agent:** connect sooner after sign-in
+
 ## [0.90.0](https://github.com/n33miaz/uniover/compare/v0.89.3...v0.90.0) (2026-12-27)
 
 
