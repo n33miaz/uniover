@@ -17,7 +17,7 @@ from uniover_agent.ports import TransportError
 
 from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
 from .test_connection import Harness
-from .test_supervisor_guardrails import CURRENT, Pc, wait_for
+from .test_supervisor_guardrails import CURRENT, Pc, heartbeat, wait_for
 
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="needs Windows")
 TOOLS = Path(__file__).parents[1] / "tools"
@@ -188,6 +188,54 @@ def test_an_environment_that_drifted_or_fails_goes_back_to_the_full_sync(tmp_pat
     order = _order(failing, tmp_path / "b", agent=["exit /b 1"])
     with failing.running(UNIOVER_START_TRIGGER="task"):
         assert _steps(order, 2) == ["agent", "sync"]
+
+
+def _priority_class(pid: int) -> int:
+    kernel32 = windows_scheduling._api()[2]
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    try:
+        return int(kernel32.GetPriorityClass(handle))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+@windows_only
+@pytest.mark.parametrize("code", [1, 5], ids=["crash", "owned_elsewhere"])
+def test_an_agent_that_keeps_exiting_does_not_hold_the_session_or_the_boost(
+    tmp_path: Path, code: int
+) -> None:
+    # Each attempt and, with code 5, each wait is far shorter than the deadline: only a deadline
+    # counted from the first launch ever ends. With code 1 it ends in a wait between attempts.
+    pc = Pc(tmp_path)
+    _ready(pc)
+    _order(pc, tmp_path, agent=[f"exit /b {code}"])
+    fresh = pc.base / "app" / "tools" / "launcher.ps1"
+    fresh.parent.mkdir()
+    fresh.write_text("new", encoding="ascii")
+    launcher = pc.base / "launcher.ps1"
+    launcher.write_text("old", encoding="ascii")
+    limits = {
+        "UNIOVER_SUPERVISOR_SESSION_WAIT_SECONDS": "8",
+        "UNIOVER_SUPERVISOR_START_LIMIT_SECONDS": "8",
+        "UNIOVER_SUPERVISOR_OWNED_WAIT_SECONDS": "1",
+    }
+    with heartbeat(pc.alive), pc.running(UNIOVER_START_TRIGGER="task", **limits) as supervisor:
+        assert wait_for(lambda: _priority_class(supervisor.pid) == 0x80, 30)
+        assert wait_for(lambda: pc.starts() >= 1, 60), pc.supervisor_log()
+        assert pc.tray_starts() == 0
+        assert launcher.read_text(encoding="ascii") == "old"
+        assert wait_for(lambda: pc.tray_starts() >= 1, 45), pc.supervisor_log()
+        if code == 1:
+            assert pc.starts() <= 2  # during the second wait (10 s), not on the third attempt
+        assert _priority_class(supervisor.pid) == 0x20
+        assert launcher.read_text(encoding="ascii") == "new"
+        # The session is prepared once: later attempts leave the launcher alone.
+        launcher.write_text("old", encoding="ascii")
+        later = max(3, pc.starts() + 1)
+        assert wait_for(lambda: pc.starts() >= later, 90), pc.supervisor_log()
+        assert launcher.read_text(encoding="ascii") == "old"
+        assert pc.supervisor_log().count("partida: ") == 1
+        assert "mode=agent_first" in pc.supervisor_log()
 
 
 @windows_only
