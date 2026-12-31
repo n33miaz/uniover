@@ -259,10 +259,26 @@ async def test_the_agent_waits_for_queued_diagnostics_before_it_exits(
     calls: list[str] = []
     shutting_down = False
     post_hello_flush = asyncio.Event()
+    revoked = asyncio.Event()
+    late_send_done = asyncio.Event()
+    after_hello = DiagnosticsDelivery.after_hello
+    shutdown = connection_module._shutdown
 
-    def begin_shutdown() -> None:
+    async def after_connect_send_runs_late(self: DiagnosticsDelivery) -> None:
+        """The first `hello` sends the queue from two tasks; this one lands after the revocation."""
+        task = asyncio.current_task()
+        if task is None or task.get_name() != "after-connect":
+            await after_hello(self)
+            return
+        await revoked.wait()
+        await after_hello(self)
+        late_send_done.set()
+
+    async def shutdown_after_late_send(*args: Any, **kwargs: Any) -> None:
         nonlocal shutting_down
+        await asyncio.wait_for(late_send_done.wait(), timeout=5)
         shutting_down = True
+        await shutdown(*args, **kwargs)
 
     async def flush_appends() -> None:
         if shutting_down:
@@ -278,12 +294,14 @@ async def test_the_agent_waits_for_queued_diagnostics_before_it_exits(
 
     monkeypatch.setattr(kit.recorder, "flush_pending", flush_pending)
     monkeypatch.setattr(kit.store, "flush_appends", flush_appends)
+    monkeypatch.setattr(DiagnosticsDelivery, "after_hello", after_connect_send_runs_late)
+    monkeypatch.setattr(connection_module, "_shutdown", shutdown_after_late_send)
 
     await run_until_revoked(
         monkeypatch,
         tmp_path,
         kit,
-        on_revoke=begin_shutdown,
+        on_revoke=revoked.set,
         before_revoke=wait_for_post_hello_flush,
     )
 
