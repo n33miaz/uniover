@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -570,3 +571,29 @@ def test_with_the_new_defaults_the_pc_is_in_use_only_for_the_last_minute(
         tv_max_defer_seconds=module.TV_MAX_DEFER_SECONDS,
     )
     assert late.outcome != "deferred_busy"
+
+
+@pytest.mark.parametrize("mark", [mark_use, mark_pc_use])
+@pytest.mark.parametrize(("idle_for", "starts"), [(WINDOW - 1, False), (WINDOW, True)])
+def test_installation_starts_when_the_idle_time_equals_the_window(
+    installed: Installation,
+    mark: Callable[[Installation, float], Path],
+    idle_for: float,
+    starts: bool,
+) -> None:
+    clock = FakeClock()
+    mark(installed, 0)
+    clock.advance(idle_for)
+
+    result = installed.update(
+        NEW,
+        wall=lambda: NOW + clock.monotonic(),
+        free_bytes=lambda _folder: 50 * GIB,
+        tv_idle_seconds=WINDOW,
+        tv_max_defer_seconds=CEILING,
+    )
+
+    assert result.updated is starts
+    assert result.outcome == ("updated" if starts else "deferred_busy")
+    calls = [len(installed.downloads), len(installed.synced), len(installed.checked)]
+    assert calls == [int(starts)] * 3
