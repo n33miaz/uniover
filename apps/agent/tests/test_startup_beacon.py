@@ -383,6 +383,37 @@ def test_the_beacon_function_says_whether_it_launched_the_post(tmp_path: Path) -
     assert again.stdout.strip() == "False"
 
 
+def test_an_unwritable_state_folder_still_sends_once_per_process(
+    tmp_path: Path, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("UNIOVER_BEACON_DISABLED", raising=False)
+    monkeypatch.delenv("UNIOVER_BEACON_MIN_INTERVAL_SECONDS", raising=False)
+    configure(tmp_path, api.url)
+    # Um arquivo no lugar da pasta: nenhum estado de baliza pode ser lido nem gravado.
+    runtime = tmp_path / "runtime"
+    runtime.write_text("x", encoding="ascii")
+    block = tmp_path / "block.ps1"
+    block.write_text(beacon_block(RUNNER), encoding="ascii")
+    script = (
+        f"$base = '{tmp_path}'; . '{block}'; "
+        "'sent=' + (Send-Beacon 'bootstrap' 'ok'); "
+        "'repeat=' + (Send-Beacon 'bootstrap' 'ok')"
+    )
+    result = subprocess.run(  # noqa: S603 - Windows PowerShell do sistema; trecho do repositório
+        [str(POWERSHELL), "-NoProfile", "-Command", script],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+        creationflags=0x08000000,
+    )
+    # Sem o arquivo, a memória do processo segura a repetição.
+    assert result.stdout.split() == ["sent=True", "repeat=False"], result.stderr
+    assert wait_for(lambda: api.count("bootstrap.ok") >= 1, 40)
+    assert api.codes() == ["bootstrap.ok"]
+    assert runtime.read_text(encoding="ascii") == "x"
+
+
 def test_the_url_and_body_travel_by_environment_not_inside_the_child_code(
     pc: Pc, api: FakeApi
 ) -> None:
