@@ -1,0 +1,70 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Security;
+
+namespace UniOver.Modules.Devices.Features.PrelogonAccess;
+
+/// <summary>The credential in clear text: it leaves once, in this answer, and the database keeps only the hash.</summary>
+internal sealed record PrelogonCredentialResponse(string Credential);
+
+/// <summary>
+/// Creates or replaces the credential of the network component (ADR 0046). The agent of that PC asks for it with its own token. The
+/// previous one gives its place on the first use of the new one, so a refused administrator request changes nothing on the PC.
+/// </summary>
+internal static class PrelogonCredentialEndpoint
+{
+    public const string Route = "/agents/prelogon-credential";
+    public const string Policy = "devices:prelogon-credential";
+
+    /// <summary>Only the token of an agent: the route names no PC, which is always the one of the token.</summary>
+    public static void ConfigurePolicy(AuthorizationPolicyBuilder policy) =>
+        policy.AddAuthenticationSchemes(DeviceAuth.Scheme).RequireAuthenticatedUser();
+
+    public static void MapPrelogonCredential(this IEndpointRouteBuilder group) =>
+        group.MapPost(Route, IssueAsync)
+            .RequireAuthorization(Policy)
+            .RequireRateLimiting(RateLimitPolicies.Pairing)
+            .Produces<PrelogonCredentialResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+    private static async Task<IResult> IssueAsync(
+        HttpContext http, DevicesDbContext db, PairingAuditWriter audit, CancellationToken cancellationToken)
+    {
+        var agent = Guid.TryParse(http.User.FindFirstValue(DeviceAuth.KeyClaim), out var key)
+            ? await db.Agents.SingleOrDefaultAsync(a => a.Id == key, cancellationToken)
+            : null;
+        if (agent is null || agent.IsRevoked)
+        {
+            return Refused();
+        }
+
+        var (credential, hash) = DeviceSecrets.NewPrelogonCredential();
+        agent.IssuePrelogonCredential(hash);
+        audit.Add(PairingEvents.PrelogonTokenIssued, ClientInfo.From(http), agentId: agent.Id);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The revocation of the agent won.
+            return Refused();
+        }
+
+        http.Response.Headers.CacheControl = "no-store";
+        return TypedResults.Ok(new PrelogonCredentialResponse(credential));
+    }
+
+    private static IResult Refused() => Results.Problem(
+        statusCode: StatusCodes.Status403Forbidden, title: "Este agente não pode receber a credencial da tela de entrada.");
+}

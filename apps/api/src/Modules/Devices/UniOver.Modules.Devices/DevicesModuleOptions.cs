@@ -97,6 +97,29 @@ public sealed class UnlockApprovalOptions
         && o.AttemptsPerMinutePerPc >= 1;
 }
 
+/// <summary>
+/// Access before the first sign-in (<c>Modules:Devices:PrelogonAccess</c>, ADR 0046). Off by default. It signs with the keys of
+/// <see cref="UnlockApprovalOptions"/>, so without that option and a valid key turning it on has no effect. Read when the API starts.
+/// </summary>
+public sealed class PrelogonAccessOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The window each proof signs, in seconds (from 1 to 120, the most the helper of the PC accepts).</summary>
+    public int ProofSeconds { get; set; } = 120;
+
+    /// <summary>Attempts per minute of each person. A connection takes up to three: the setup, and the approval before and after the passkey.</summary>
+    public int AttemptsPerMinutePerPerson { get; set; } = 10;
+
+    /// <summary>Attempts per minute for each PC.</summary>
+    public int AttemptsPerMinutePerPc { get; set; } = 6;
+
+    internal static bool IsValid(PrelogonAccessOptions o) =>
+        o.ProofSeconds is >= 1 and <= Features.UnlockApproval.UnlockProof.MaxSeconds
+        && o.AttemptsPerMinutePerPerson >= 1
+        && o.AttemptsPerMinutePerPc >= 1;
+}
+
 /// <summary>Tudo que é ajustável do módulo, em <c>Modules:Devices</c>.</summary>
 public sealed class DevicesModuleOptions
 {
@@ -105,6 +128,8 @@ public sealed class DevicesModuleOptions
     public PairingOptions Pairing { get; set; } = new();
 
     public UnlockApprovalOptions UnlockApproval { get; set; } = new();
+
+    public PrelogonAccessOptions PrelogonAccess { get; set; } = new();
 
     public PcSharingOptions PcSharing { get; set; } = new();
 
@@ -165,6 +190,7 @@ public sealed class DevicesModuleOptions
     /// <summary>Valores que quebrariam a regra (zero ou negativo); o módulo prefere cair na partida a se comportar mal.</summary>
     internal static bool IsValid(DevicesModuleOptions o) =>
         UnlockApprovalOptions.IsValid(o.UnlockApproval)
+        && PrelogonAccessOptions.IsValid(o.PrelogonAccess)
         && PcSharingOptions.IsValid(o.PcSharing)
         && PcUsageTimeOptions.IsValid(o.PcUsageTime)
         && RemoteIceOptions.IsValid(o.RemoteIce)

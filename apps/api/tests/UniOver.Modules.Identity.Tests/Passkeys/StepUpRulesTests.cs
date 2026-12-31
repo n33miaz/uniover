@@ -83,10 +83,10 @@ public sealed class StepUpRulesTests
     }
 
     [Fact]
-    public void GuestPasskeyActions_AreExactlyTheFourOfTheRecord_AndNeverThePasswordOnes()
+    public void GuestPasskeyActions_AreExactlyTheFiveOfTheRecords_AndNeverThePasswordOnes()
     {
         GuestPasskeyActions.All.Should().BeEquivalentTo(
-            ["devices.pc-unlock", "devices.pc-files", "identity.passkey-remove", "identity.qr-login-approve"]);
+            ["devices.pc-unlock", "devices.pc-prelogon", "devices.pc-files", "identity.passkey-remove", "identity.qr-login-approve"]);
         GuestPasskeyActions.All.Should().NotIntersectWith(GuestStepUpActions.All);
         GuestPasskeyActions.IsAllowed(null).Should().BeFalse();
         GuestPasskeyActions.IsAllowed("Devices.pc-unlock").Should().BeFalse();
@@ -112,6 +112,7 @@ public sealed class StepUpRulesTests
 
     [Theory]
     [InlineData("devices.pc-unlock", true)]
+    [InlineData("devices.pc-prelogon", true)]
     [InlineData("devices.pc-files", true)]
     [InlineData("identity.passkey-remove", true)]
     [InlineData("identity.qr-login-approve", true)]
@@ -140,6 +141,13 @@ public sealed class StepUpRulesTests
         policy.Requirements.OfType<ActiveAccountRequirement>().Should().HaveCount(guestAllowed ? 1 : 0);
         policy.Requirements.OfType<StepUpRequirement>().Should().ContainSingle().Which.Action.Should().Be(action);
     }
+
+    [Theory]
+    [InlineData("devices.pc-unlock", true)]
+    [InlineData("devices.pc-prelogon", true)]
+    [InlineData("devices.pc-files", false)]
+    public void OnlyTheActionsOnTheWindowsScreens_AreSingleUse(string action, bool singleUse) =>
+        StepUpActions.IsSingleUse(action).Should().Be(singleUse);
 
     [Theory]
     [InlineData("identity.household-invite")]

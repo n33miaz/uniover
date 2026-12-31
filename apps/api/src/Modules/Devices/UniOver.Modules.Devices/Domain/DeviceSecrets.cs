@@ -16,6 +16,9 @@ public static class DeviceSecrets
     /// <summary>Prefixo do token de presença (serviço de presença do PC): escopo só de presença, nunca abre o canal do agente.</summary>
     public const string PresenceTokenPrefix = "uo_prs_";
 
+    /// <summary>Prefix of the credential of the network component of the sign-in screen (ADR 0046): it opens only its channel.</summary>
+    public const string PrelogonCredentialPrefix = "uo_pre_";
+
     private const int SecretBytes = 32;
 
     /// <summary>Segredo do pareamento e o hash dele (SHA-256 dos 32 bytes).</summary>
@@ -69,6 +72,16 @@ public static class DeviceSecrets
 
     /// <summary>Hash do token de presença apresentado; nulo se não tem o formato dele (um token de dispositivo também dá nulo).</summary>
     public static byte[]? HashPresentedPresenceToken(string? token) => HashPresented(token, PresenceTokenPrefix);
+
+    /// <summary>A new credential for the network component of the sign-in screen, and its hash.</summary>
+    public static (string Credential, byte[] Hash) NewPrelogonCredential()
+    {
+        var credential = PrelogonCredentialPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(SecretBytes));
+        return (credential, HashToken(credential));
+    }
+
+    /// <summary>The hash of the presented credential; null when it does not have the format of one.</summary>
+    public static byte[]? HashPresentedPrelogonCredential(string? credential) => HashPresented(credential, PrelogonCredentialPrefix);
 
     private static byte[]? HashPresented(string? token, string prefix)
     {

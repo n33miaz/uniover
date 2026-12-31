@@ -118,6 +118,25 @@ public static class PairingEvents
             PcUnlockRefusedBusy, PcUnlockRefusedPasskey, PcUnlockRefusedCodes, PcUnlockRefusedKey, PcUnlockFailed,
         ];
 
+    // Access before the first sign-in (ADR 0046): the credential of the network component, then one line for each approval and each
+    // refusal of a connection. `refused_owner` is an account that did not pair the PC or has no PC access. `failed` is a connection the
+    // PC did not open, or that ended before the approval; it also comes after `approved`, when the PC did not accept the proof.
+    public const string PrelogonTokenIssued = "prelogon_token_issued";
+    public const string PcPrelogonApproved = "pc_prelogon_approved";
+    public const string PcPrelogonRefusedOwner = "pc_prelogon_refused_owner";
+    public const string PcPrelogonRefusedLimit = "pc_prelogon_refused_limit";
+    public const string PcPrelogonRefusedPasskey = "pc_prelogon_refused_passkey";
+    public const string PcPrelogonRefusedOffline = "pc_prelogon_refused_offline";
+    public const string PcPrelogonRefusedBusy = "pc_prelogon_refused_busy";
+    public const string PcPrelogonFailed = "pc_prelogon_failed";
+
+    /// <summary>The refusals and failures of the access before the first sign-in.</summary>
+    public static readonly string[] PcPrelogonFailures =
+        [
+            PcPrelogonRefusedOwner, PcPrelogonRefusedLimit, PcPrelogonRefusedPasskey, PcPrelogonRefusedOffline, PcPrelogonRefusedBusy,
+            PcPrelogonFailed,
+        ];
+
     // Arquivos do PC: a sessão aberta com a passkey, o envio e a busca que o PC aceitou começar, e a mudança feita. `failed` é sem resposta ou
     // com erro no PC; `refused`, a recusa do PC (a regra dele ou o aparelho que o dono não permitiu). Nunca leva nome, caminho nem conteúdo.
     public const string PcFilesSessionOpened = "pc_files_session_opened";
@@ -151,7 +170,7 @@ public static class PairingEvents
     /// <summary>Tudo que a trilha unificada mostra como falha entre as ações do PC.</summary>
     public static readonly string[] AllPcFailures =
         [
-            .. PcFailures, .. PcUnlockFailures, .. PcFilesFailures,
+            .. PcFailures, .. PcUnlockFailures, .. PcPrelogonFailures, .. PcFilesFailures,
             PcRemoteIceRefused, PcRemoteIceQuotaStopped, PcRemoteIceSwitchedOff, PcRemoteIceFailed,
         ];
 

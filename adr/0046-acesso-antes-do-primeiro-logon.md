@@ -125,8 +125,9 @@ A B entrega o que falta depois de uma queda, que é digitar a senha, sem guardá
 proteger a conta. A C só acrescenta TV e arquivos antes do logon, e cobra por isso o poder total sobre o PC.
 
 A B se apoia em peças ainda não confirmadas. O lançamento do ajudante não foi conferido numa tela de bloqueio real
-(`apps/agent/README.md`), e a rota de aprovação do ADR 0041 vem desligada. **Nenhuma parte da B que aceite conexão
-começa antes de as duas funcionarem num PC real.**
+(`apps/agent/README.md`), e a rota de aprovação do ADR 0041 vem desligada. **Por decisão do dono em 31/12/2026, as partes
+são construídas antes dessa conferência, mas o modo não é oferecido a mais ninguém antes de as duas funcionarem num PC
+real.** Até lá ele continua desligado por padrão.
 
 ### Testes que precisam existir antes de qualquer opção além da A
 

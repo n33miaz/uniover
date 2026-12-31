@@ -31,6 +31,12 @@ public static class DeviceAuth
     /// </summary>
     public const string PresencePolicy = "devices:presence";
 
+    /// <summary>The scheme of the credential of the network component of the sign-in screen (ADR 0046).</summary>
+    public const string PrelogonScheme = "UniOver.Prelogon";
+
+    /// <summary>The policy of the channel of that component: only its credential, and only for the PC of the route.</summary>
+    public const string PrelogonPolicy = "devices:prelogon";
+
     /// <summary>Slug do agente (o <c>agentId</c> do envelope), vindo do token validado.</summary>
     public const string SlugClaim = "agent_slug";
 
@@ -38,7 +44,7 @@ public static class DeviceAuth
     public const string KeyClaim = "agent_key";
 
     /// <summary>
-    /// Na rota de presença: o item do pedido com a <see cref="Ports.PresenceAdmission"/> começada antes de validar o token.
+    /// Na rota de presença e na da tela de entrada: o item do pedido com a <see cref="Ports.PresenceAdmission"/> começada antes de validar o token.
     /// Uma revogação depois dela recusa o registro da conexão.
     /// </summary>
     public const string PresenceAdmissionItem = "uniover.presence.admission";

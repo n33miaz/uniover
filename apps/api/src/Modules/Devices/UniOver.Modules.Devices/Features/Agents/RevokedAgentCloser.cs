@@ -1,13 +1,14 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using UniOver.Modules.Devices.Features.PrelogonAccess;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.Modules.Devices.Features.Agents;
 
 /// <summary>
-/// Derruba as duas conexões vivas de um agente que acabou de perder o lugar (revogado ou substituído): o canal principal e o
-/// do serviço de presença. Só é chamado depois do commit, e por isso não recebe o token do pedido: quem chamou pode desistir,
+/// Derruba as conexões vivas de um agente que acabou de perder o lugar (revogado ou substituído): o canal principal, o do
+/// serviço de presença e o da tela de entrada. Só é chamado depois do commit, e por isso não recebe o token do pedido: quem chamou pode desistir,
 /// a revogação já vale. Cada fechamento tem o próprio prazo (<see cref="DevicesTransportOptions.RevokedCloseWaitSeconds"/>), e
 /// a falha de um não impede o outro nem chega a quem chamou.
 /// </summary>
@@ -20,7 +21,8 @@ internal sealed partial class RevokedAgentCloser(
     PresenceServiceStates presence,
     TimeProvider time,
     IOptions<DevicesTransportOptions> options,
-    ILogger<RevokedAgentCloser> logger)
+    ILogger<RevokedAgentCloser> logger,
+    PrelogonConnections? prelogon = null)
 {
     private readonly TimeSpan _wait = options.Value.RevokedCloseWait;
 
@@ -29,7 +31,8 @@ internal sealed partial class RevokedAgentCloser(
         ArgumentException.ThrowIfNullOrWhiteSpace(slug);
         return Task.WhenAll(
             TryCloseAsync(slug, "main", token => sessions.CloseAsync(slug, AgentCloseReason.Revoked, token)),
-            TryCloseAsync(slug, "presence", token => presence.CloseAsync(slug, AgentCloseReason.Revoked, token)));
+            TryCloseAsync(slug, "presence", token => presence.CloseAsync(slug, AgentCloseReason.Revoked, token)),
+            TryCloseAsync(slug, "prelogon", token => prelogon?.CloseRevokedAsync(slug, token) ?? Task.CompletedTask));
     }
 
     private async Task TryCloseAsync(string slug, string channel, Func<CancellationToken, Task> close)
