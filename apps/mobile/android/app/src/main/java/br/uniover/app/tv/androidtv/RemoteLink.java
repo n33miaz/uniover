@@ -311,7 +311,7 @@ final class RemoteLink implements TvLink {
             return true;
         }
         try {
-            return writing.tryLock(left.ms(), TimeUnit.MILLISECONDS);
+            return left.take(writing, left.ms());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;

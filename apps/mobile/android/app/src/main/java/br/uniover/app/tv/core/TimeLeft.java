@@ -3,6 +3,8 @@ package br.uniover.app.tv.core;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
 import java.util.function.LongSupplier;
 
 /**
@@ -92,6 +94,26 @@ public final class TimeLeft {
         while (System.nanoTime() < until && !ended()) {
             Thread.sleep(Math.min(REST_POLL_MS, ms));
         }
+    }
+
+    /** Waits for {@code lock} up to {@code ms}, or less when the request ends. {@code false}: it was not taken. */
+    public boolean take(Lock lock, long ms) throws InterruptedException {
+        if (this == NO_LIMIT) {
+            lock.lockInterruptibly();
+            return true;
+        }
+        long started = System.nanoTime();
+        long most = TimeUnit.MILLISECONDS.toNanos(ms);
+        while (!ended()) {
+            long rest = most - (System.nanoTime() - started);
+            if (lock.tryLock(Math.min(rest, TimeUnit.MILLISECONDS.toNanos(REST_POLL_MS)), TimeUnit.NANOSECONDS)) {
+                return true;
+            }
+            if (rest <= 0) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /** For a wait that takes 0 as no wait at all. */

@@ -9,6 +9,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.adb.FakeAdbd;
+import br.uniover.app.tv.core.CancelledWake;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
@@ -760,15 +761,9 @@ public class AndroidTvFamilyTest {
         }
     }
 
-    /** A key that the connection holds: the button that waits behind it must not leave after its time. */
-    @Test(timeout = 30_000)
-    public void theButtonBehindAnotherWriteIsNotPressedAfterTheTime() throws Exception {
-        tv.on = false;
-        TvLink link = open();
-        RemoteLink remote = (RemoteLink) link;
+    /** Each write tells {@code writing} and waits for {@code release}. */
+    private static void holdWrites(RemoteLink remote, CountDownLatch writing, CountDownLatch release) {
         OutputStream real = remote.out;
-        CountDownLatch writing = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
         remote.out = new OutputStream() {
             @Override
             public void write(int part) throws IOException {
@@ -786,6 +781,16 @@ public class AndroidTvFamilyTest {
                 real.write(bytes, from, count);
             }
         };
+    }
+
+    /** A key that the connection holds: the button that waits behind it must not leave after its time. */
+    @Test(timeout = 30_000)
+    public void theButtonBehindAnotherWriteIsNotPressedAfterTheTime() throws Exception {
+        tv.on = false;
+        TvLink link = open();
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        holdWrites((RemoteLink) link, writing, release);
         CompletableFuture<String> held = aside(() -> link.key("OK", TvLink.Direction.SHORT));
         assertTrue(writing.await(5, TimeUnit.SECONDS));
         CompletableFuture<String> button = aside(() -> link.powerOn(real(300)));
@@ -832,5 +837,31 @@ public class AndroidTvFamilyTest {
         };
         assertEquals(TvError.UNCERTAIN, code(() -> link.powerOn(real(300))));
         assertFalse(link.isOpen());
+    }
+
+    /** There is plenty of time: only the cancellation ends the wait for the connection. */
+    @Test(timeout = 30_000)
+    public void aCancelledButtonBehindAnotherWriteEndsAtOnceAndIsNotPressed() throws Exception {
+        tv.on = false;
+        TvLink link = open();
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        holdWrites((RemoteLink) link, writing, release);
+        CompletableFuture<String> held = aside(() -> link.key("OK", TvLink.Direction.SHORT));
+        assertTrue(writing.await(5, TimeUnit.SECONDS));
+        TimeLeft left = real(20_000);
+        CompletableFuture<String> button = aside(() -> link.powerOn(left));
+        Thread.sleep(300);
+        assertFalse("it waits", button.isDone());
+        CancelledWake.cancel(left);
+        try {
+            assertEquals(TvError.UNCERTAIN, button.get(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
+        assertEquals("ok", held.get(5, TimeUnit.SECONDS));
+        assertEquals("no late button", 0, presses());
+        assertTrue("the connection still serves", link.isOpen());
+        link.close();
     }
 }

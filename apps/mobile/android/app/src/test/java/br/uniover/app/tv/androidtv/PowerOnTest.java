@@ -26,6 +26,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -263,6 +264,22 @@ public class PowerOnTest {
             () -> sessions.wake(TV, true).get(10, TimeUnit.SECONDS)
         );
         assertTrue(asked.get());
+        assertEquals(TvError.UNCERTAIN, ((TvError) end.getCause()).code);
+    }
+
+    /** The TV does not answer the start of its service, and the person leaves the app meanwhile. */
+    @Test(timeout = 30_000)
+    public void hidingTheAppDuringTheRestartEndsTheWakeAtOnce() throws Exception {
+        wake(false);
+        sessions.allowAdb(TV).get(5, TimeUnit.SECONDS);
+        tv.stopService();
+        until(() -> !reachable());
+        limits.adbCommandMs = 15_000;
+        adbd.mute = START_SERVICE;
+        CompletableFuture<TvStatus> waking = sessions.wake(TV, true);
+        until(() -> adbd.commands.contains(START_SERVICE));
+        sessions.setVisible(false);
+        ExecutionException end = assertThrows(ExecutionException.class, () -> waking.get(2, TimeUnit.SECONDS));
         assertEquals(TvError.UNCERTAIN, ((TvError) end.getCause()).code);
     }
 }
