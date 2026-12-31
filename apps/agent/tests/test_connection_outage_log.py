@@ -175,3 +175,36 @@ async def test_a_drop_of_an_open_connection_is_not_counted_as_an_attempt(
         await _run_until(supervisor, lambda: len(transport.sent) >= 2)
 
     assert "(tentativas sem sucesso: 0; último status: caiu)" in caplog.text
+
+
+class HelloFails(Outage):
+    """A primeira conexão não abre; a segunda abre, mas o `hello` não sai."""
+
+    def __init__(self) -> None:
+        super().__init__(1)
+        self.sends = 0
+
+    async def send(self, message: dict[str, object]) -> None:
+        self.sends += 1
+        if self.sends == 1:
+            raise TransportError("hello não saiu")
+        await super().send(message)
+
+
+async def test_an_open_channel_without_a_sent_hello_does_not_end_the_outage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    transport = HelloFails()
+    clock = FakeClock()
+    lines, events = await _recover(transport, clock, caplog)
+
+    assert (transport.connects, transport.sends) == (3, 2)
+    assert clock.sleeps == [1, 2]
+    # Uma queda só: uma linha de perda, e a volta conta as duas tentativas desde o começo.
+    assert lines == [
+        "conexão perdida após 0.0 s: sem rede",
+        "reconectando em 1.0 s",
+        "conexão restabelecida após 3 s de queda "
+        "(tentativas sem sucesso: 2; último status: hello não saiu)",
+    ]
+    assert events == []
