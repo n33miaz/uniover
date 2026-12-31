@@ -37,7 +37,14 @@ function makeUnit(overrides: Partial<ClimateUnit> = {}): ClimateUnit {
 }
 
 function makeControl(overrides: Partial<ClimateControl> = {}): ClimateControl {
-  return { id: 'temperature', kind: 'range', place: 'air', label: 'Temperatura', value: 20, ...overrides };
+  return {
+    id: 'temperature',
+    kind: 'range',
+    place: 'air',
+    label: 'Temperatura',
+    value: 20,
+    ...overrides,
+  };
 }
 
 describe('climate labels', () => {
@@ -60,10 +67,29 @@ describe('climate labels', () => {
 
   it('formats timer values with and without a future target', () => {
     const unit = makeUnit();
-    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 90 }), unit, NOW)).toBe('1 h 30 min');
-    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 2 }), unit, NOW)).toBe('2 min');
-    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 0 }), unit, NOW)).toBe(NO_TIME);
-    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: null }), unit, NOW)).toBe(NO_TIME);
+    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 90 }), unit, NOW)).toBe(
+      '1 h 30 min',
+    );
+    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 2 }), unit, NOW)).toBe(
+      '2 min',
+    );
+    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: 0 }), unit, NOW)).toBe(
+      NO_TIME,
+    );
+    expect(valueText(makeControl({ id: 'offTimer', kind: 'timer', value: null }), unit, NOW)).toBe(
+      NO_TIME,
+    );
+  });
+
+  it.each([
+    [30_000, '3 min'],
+    [30_001, '2 min'],
+    [179_999, '1 min'],
+    [180_000, NO_TIME],
+    [180_001, NO_TIME],
+  ])('labels a 3 minute timer %i ms after the reading as %s', (elapsed, text) => {
+    const timer = makeControl({ id: 'offTimer', kind: 'timer', value: 3 });
+    expect(valueText(timer, makeUnit(), NOW + elapsed)).toBe(text);
   });
 
   it('formats null, choices, numbers, strings, and booleans', () => {
@@ -98,13 +124,28 @@ describe('climate labels', () => {
 
   it.each([
     [new ApiProblem(0, 'network', 'offline'), 'Sem resposta do servidor. Confira a internet.'],
-    [new ApiProblem(429, 'rate-limited', 'busy'), 'Muitos pedidos seguidos. Espere um pouco e tente de novo.'],
-    [new ApiProblem(429, 'rate-limited', 'busy', null, null, 40), 'Muitos pedidos seguidos. Tente de novo em 40 segundos.'],
+    [
+      new ApiProblem(429, 'rate-limited', 'busy'),
+      'Muitos pedidos seguidos. Espere um pouco e tente de novo.',
+    ],
+    [
+      new ApiProblem(429, 'rate-limited', 'busy', null, null, 40),
+      'Muitos pedidos seguidos. Tente de novo em 40 segundos.',
+    ],
     [new ApiProblem(403, 'forbidden', 'denied'), 'Sua conta não pode fazer isso.'],
     [new ApiProblem(409, 'climate-unit-offline', 'offline'), 'Este ar está sem conexão.'],
-    [new ApiProblem(422, 'climate-not-supported', 'unsupported'), 'Este ar não aceita esse ajuste.'],
-    [new ApiProblem(502, 'climate-maker-failed', 'maker'), 'A marca do ar não respondeu. Tente de novo.'],
-    [new ApiProblem(401, 'climate-token-refused', 'token'), 'A marca recusou este token. Confira se copiou tudo ou crie outro.'],
+    [
+      new ApiProblem(422, 'climate-not-supported', 'unsupported'),
+      'Este ar não aceita esse ajuste.',
+    ],
+    [
+      new ApiProblem(502, 'climate-maker-failed', 'maker'),
+      'A marca do ar não respondeu. Tente de novo.',
+    ],
+    [
+      new ApiProblem(401, 'climate-token-refused', 'token'),
+      'A marca recusou este token. Confira se copiou tudo ou crie outro.',
+    ],
     [new ApiProblem(500, 'other', 'other'), 'Não deu certo. Tente de novo.'],
     [new Error('unknown'), 'Não deu certo. Tente de novo.'],
   ])('explains failure %s', (error, text) => {
@@ -115,7 +156,9 @@ describe('climate labels', () => {
     expect(degrees(21.5)).toBe('21,5');
     expect(stateLabel(makeUnit())).toBe('Frio');
     expect(stateLabel(makeUnit({ online: false }))).toBe('Sem conexão');
-    expect(stateLabel(makeUnit({ state: { ...makeUnit().state, power: false } }))).toBe('Desligado');
+    expect(stateLabel(makeUnit({ state: { ...makeUnit().state, power: false } }))).toBe(
+      'Desligado',
+    );
     expect(stateLabel(makeUnit({ state: { ...makeUnit().state, mode: null } }))).toBe('');
     expect(phaseOf(makeUnit())).toBe('connected');
     expect(phaseOf(makeUnit({ online: false }))).toBe('offline');
@@ -124,7 +167,11 @@ describe('climate labels', () => {
     expect(controlLabel(makeControl({ id: 'custom', label: 'Custom' }))).toBe('Custom');
     const fan = makeControl({
       id: 'fan',
-      options: [{ id: 'auto', label: 'Automatic' }, { id: 'low', label: 'Low' }, { id: 'breeze', label: 'Breeze' }],
+      options: [
+        { id: 'auto', label: 'Automatic' },
+        { id: 'low', label: 'Low' },
+        { id: 'breeze', label: 'Breeze' },
+      ],
     });
     expect(optionsOf(fan)).toEqual([
       { id: 'auto', label: 'Auto' },
