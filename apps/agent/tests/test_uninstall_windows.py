@@ -701,7 +701,8 @@ def test_the_supervisor_registers_a_dynamic_entry_without_fixed_values() -> None
     text = SUPERVISOR.read_text(encoding="ascii")
     assert "function Ensure-UninstallEntry" in text
     assert re.search(r"(?m)^\s*Ensure-UninstallEntry\s*$", text)
-    assert re.search(r"(?m)^if \(-not \$script:fastStart\) \{ Initialize-Session \}$", text)
+    # Uma partida comum prepara a sessao antes do laco; a rapida deixa marcada para depois.
+    assert re.search(r"(?m)^if \(\$script:fastStart\) .+ else \{ Initialize-Session \}$", text)
     assert "[string]$AboutUrl = 'https://" in text
     assert "DisplayVersion = '" not in text
     assert "Get-DisplayVersion" in text
