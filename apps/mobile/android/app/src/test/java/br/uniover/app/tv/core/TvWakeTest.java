@@ -228,8 +228,15 @@ public class TvWakeTest {
         return wake;
     }
 
+    /** For a test of exactly one packet: the time stands still, however long the opening takes. */
+    private void slowOpeningWithTheTimeStopped() {
+        step = 0;
+        family.whileOpening = () -> Thread.sleep(100);
+    }
+
     @Test
     public void thePacketGoesToTheNetworkToTheLimitedBroadcastAndToTheLastAddress() throws Exception {
+        slowOpeningWithTheTimeStopped();
         assertEquals("ok", code(sessions.wake(TV, true)));
         assertEquals(
             List.of(
@@ -246,6 +253,7 @@ public class TvWakeTest {
 
     @Test
     public void aTargetThatFailsDoesNotHideTheOther() throws Exception {
+        slowOpeningWithTheTimeStopped();
         sessions.wakeSockets = () -> capture("192.168.40.255");
         assertEquals("ok", code(sessions.wake(TV, true)));
         assertEquals(
@@ -517,7 +525,8 @@ public class TvWakeTest {
 
     @Test
     public void forgettingTheTvEndsTheWait() throws Exception {
-        endsTheWait(() -> sessions.forget(TV));
+        // Forgetting runs on another thread; the time may only move again once it is done.
+        endsTheWait(() -> sessions.forget(TV).join());
     }
 
     @Test
