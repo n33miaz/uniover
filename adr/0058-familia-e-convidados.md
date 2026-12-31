@@ -1,6 +1,6 @@
 # 0058. Família e convidados
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 27/12/2026
 
 ## Contexto
