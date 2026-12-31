@@ -1,8 +1,12 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { signal } from '@angular/core';
 import { TvAccess } from './data/tv-access';
 import { TvPrefs } from './data/tv-prefs';
 import { TvStore } from './data/tv-store';
 import { TvPageHeader } from './tv-page-header';
+import { FakeTvStore, HOT, createFakeTvStore } from './tv-test-kit';
 
 function createHeader() {
   const powerSchedule = signal<{ status: string } | null>(null);
@@ -14,8 +18,9 @@ function createHeader() {
   const power = signal(true);
   const hasMenu = signal(false);
   const noPcEver = signal(false);
+  const store = createFakeTvStore();
   const header = new TvPageHeader({
-    store: { powerSchedule, selectedTv, multiple } as unknown as TvStore,
+    store: { ...store, powerSchedule, selectedTv, multiple } as unknown as TvStore,
     prefs: { title } as unknown as TvPrefs,
     access: { view, control, power } as unknown as TvAccess,
     hasMenu,
@@ -23,6 +28,7 @@ function createHeader() {
   });
   return {
     header,
+    store,
     powerSchedule,
     selectedTv,
     multiple,
@@ -90,6 +96,88 @@ describe('TvPageHeader', () => {
       selectedTv.set({ kind: 'androidtv' });
 
       expect(header.sleepOnly()).toBe(false);
+    });
+  });
+
+  describe('the power key and turning the TV on', () => {
+    let fixture: ReturnType<typeof createHeader>;
+    let header: TvPageHeader;
+    let store: FakeTvStore;
+
+    beforeEach(() => {
+      fixture = createHeader();
+      ({ header, store } = fixture);
+    });
+
+    const key = () => ({
+      turnsOn: header.turnsOn(),
+      name: header.powerLabel(),
+      enabled: header.powerEnabled(),
+    });
+
+    it.each([
+      ['tv-off', 'tv_off', true],
+      ['tv-off', null, false],
+      ['tv-unreachable', 'tv_unresponsive', true],
+      ['unresponsive', null, true],
+      ['hot', 'tv_standby', true],
+    ] as const)('turns the TV on (%s, %s, canSend %s)', (status, link, canSend) => {
+      store.status.set(status);
+      store.linkState.set(link);
+      store.state.set({ ...HOT, power: 'off' });
+      store.canSend.set(canSend);
+      expect(key()).toEqual({ turnsOn: true, name: 'Ligar a TV', enabled: true });
+    });
+
+    it.each([
+      ['hot', 'ready', true],
+      ['hot', 'tv_sleep', true],
+      ['tv-waking', null, true],
+      ['tv-waking', null, false],
+      ['loading', null, true],
+      ['pc-off', 'pc_offline', false],
+      ['agent-off', 'pc_offline', false],
+      ['offline', null, false],
+    ] as const)('stays the key that turns it off (%s, %s, canSend %s)', (status, link, canSend) => {
+      store.status.set(status);
+      store.linkState.set(link);
+      store.state.set({ ...HOT, power: link === 'ready' ? 'on' : 'off' });
+      store.canSend.set(canSend);
+      expect(key()).toEqual({ turnsOn: false, name: 'Desligar a TV', enabled: canSend });
+    });
+
+    it.each([true, false])('stays as it was with no way to turn it on (canSend %s)', (canSend) => {
+      store.status.set('tv-off');
+      store.canTurnOn.set(false);
+      store.canSend.set(canSend);
+      expect(key()).toEqual({ turnsOn: false, name: 'Desligar a TV', enabled: canSend });
+    });
+
+    it('stays as it was for who cannot control the TV', () => {
+      fixture.control.set(false);
+      store.status.set('tv-off');
+      expect(key()).toEqual({ turnsOn: false, name: 'Desligar a TV', enabled: true });
+    });
+
+    it('turns the TV on for who controls it without the power permission', () => {
+      fixture.power.set(false);
+      store.status.set('tv-off');
+      expect(key()).toEqual({ turnsOn: true, name: 'Ligar a TV', enabled: true });
+    });
+
+    it('is drawn in the green of the app, and in red otherwise', () => {
+      const css = readFileSync(
+        resolve(process.cwd(), 'src/app/shared/ui/remote-header.css'),
+        'utf8',
+      );
+      expect(css).toMatch(/\.power \{\s*color: var\(--a-bad\);/);
+      expect(css).toMatch(/\.power\.turn-on \{\s*color: var\(--a-accent\);/);
+    });
+
+    it('still mentions the scheduled power-off', () => {
+      store.status.set('tv-off');
+      fixture.powerSchedule.set({ status: 'pending' });
+      expect(header.powerLabel()).toBe('Ligar a TV, há desligamento agendado');
     });
   });
 

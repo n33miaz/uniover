@@ -101,9 +101,10 @@
         <button
           type="button"
           class="circle power"
+          [class.turn-on]="turnsOn()"
           appPressFx="power"
           [attr.aria-label]="powerLabel()"
-          [disabled]="!store.canSend()"
+          [disabled]="!powerEnabled()"
           (click)="powerOpen.set(true)"
         >
           <app-tv-icon name="power" />

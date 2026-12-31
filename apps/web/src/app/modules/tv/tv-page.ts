@@ -282,6 +282,8 @@ export class TvPage {
   });
   protected readonly scheduled = this.header.scheduled;
   protected readonly sleepOnly = this.header.sleepOnly;
+  protected readonly turnsOn = this.header.turnsOn;
+  protected readonly powerEnabled = this.header.powerEnabled;
   protected readonly powerLabel = this.header.powerLabel;
   protected readonly sideCount = this.header.sideCount;
   protected readonly titleSize = this.header.titleSize;

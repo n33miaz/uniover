@@ -17,8 +17,9 @@ import {
 } from './data/tv-notice-texts';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import { linkLabel, turnOnText, wantsTurnOn } from './data/tv-status';
+import { linkLabel, turnOnText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
+import { offersTurnOn } from './ui/power-sheet';
 
 /** What the notices need to know about the page. */
 export interface TvPageView {
@@ -79,12 +80,7 @@ export class TvPageClaims {
   });
 
   /** This account may turn the TV on, the TV needs it and the request has a way out. */
-  private readonly turnsOn = computed(
-    () =>
-      wantsTurnOn(this.store.status(), this.store.linkState(), this.store.state()?.power) &&
-      this.store.canTurnOn() &&
-      this.access.control(),
-  );
+  private readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
 
   /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
   private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {

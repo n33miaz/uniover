@@ -97,6 +97,10 @@
 .power {
   color: var(--a-bad);
 }
+/* The TV is off: the key leads to turning it on, in the green of the notice. */
+.power.turn-on {
+  color: var(--a-accent);
+}
 /* O relógio miúdo do desligamento agendado: um selo no canto do botão de energia, sem tirar o botão do lugar. */
 .scheduled {
   position: absolute;
