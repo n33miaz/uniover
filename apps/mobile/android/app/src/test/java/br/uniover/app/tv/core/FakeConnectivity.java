@@ -46,6 +46,17 @@ public class FakeConnectivity extends ShadowConnectivityManager {
         for (int transport : transports) {
             shadowOf(kind).addTransportType(transport);
         }
+        Network network = ShadowNetwork.newInstance(ids++);
+        networks.put(network, new State(kind, linkOf(own)));
+        return network;
+    }
+
+    /** The same network with another address, as after a new answer of its router. */
+    static void readdress(Network network, String own) {
+        networks.put(network, new State(networks.get(network).kind(), linkOf(own)));
+    }
+
+    private static LinkProperties linkOf(String own) {
         LinkProperties link = new LinkProperties();
         if (own != null) {
             // Android has no public constructor for it.
@@ -56,9 +67,7 @@ public class FakeConnectivity extends ShadowConnectivityManager {
             );
             link.setLinkAddresses(List.of(address));
         }
-        Network network = ShadowNetwork.newInstance(ids++);
-        networks.put(network, new State(kind, link));
-        return network;
+        return link;
     }
 
     static void disconnect(Network network) {

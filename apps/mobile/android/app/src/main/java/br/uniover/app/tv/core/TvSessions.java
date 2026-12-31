@@ -407,22 +407,23 @@ public final class TvSessions implements AutoCloseable {
     }
 
     private boolean sendWakePacket(String id) throws TvError {
-        InetAddress all = AddressRules.broadcast(network.current());
+        NetworkAccess home = network.snapshot();
+        InetAddress all = home == null ? null : AddressRules.broadcast(home.current());
         if (all == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
         PairedTv tv = tvs.get(id);
         return (
             tv != null &&
-            WakePacket.sendWide(tv.mac(), all, lastAddress(tv), limits.wakePorts, network::bind, wakeSockets)
+            WakePacket.sendWide(tv.mac(), all, lastAddress(tv, home.current()), limits.wakePorts, home::bind, wakeSockets)
         );
     }
 
-    /** {@code null} when it is not one the app may talk to on the network of now. */
-    private InetAddress lastAddress(PairedTv tv) {
+    /** {@code null} when it is not one the app may talk to on {@code home}. */
+    private static InetAddress lastAddress(PairedTv tv, LocalNetwork home) {
         try {
             InetAddress last = InetAddress.getByName(tv.address());
-            return rule.allows(last) ? last : null;
+            return AddressRules.allows(last, home) ? last : null;
         } catch (UnknownHostException e) {
             return null;
         }

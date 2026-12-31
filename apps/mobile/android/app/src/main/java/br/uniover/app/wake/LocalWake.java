@@ -60,18 +60,24 @@ public final class LocalWake {
         if (!isDevice(mac)) {
             throw new TvError(TvError.INVALID);
         }
-        InetAddress target = target();
+        NetworkAccess home = network.snapshot();
+        InetAddress target = target(home);
         if (target == null) {
             throw new TvError(TvError.NO_NETWORK);
         }
         if (!bursts.tryUse()) {
             throw new TvError(TvError.RATE_LIMITED);
         }
-        WakePacket.send(mac, target, ports, network::bind);
+        if (!WakePacket.send(mac, target, ports, home::bind)) {
+            throw new TvError(TvError.NO_NETWORK);
+        }
     }
 
     InetAddress target() {
-        LocalNetwork now = network.current();
-        return now == null ? null : broadcast.apply(now);
+        return target(network.snapshot());
+    }
+
+    private InetAddress target(NetworkAccess home) {
+        return home == null ? null : broadcast.apply(home.current());
     }
 }

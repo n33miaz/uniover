@@ -40,14 +40,16 @@ public final class AddressRules {
 
     /**
      * Where a packet to every device of the network goes; {@code null} when none may be sent: without a network, on one that
-     * is not private, or with a prefix that leaves no broadcast address in it.
+     * is not private from its first address to its last, or with a prefix that leaves no broadcast address in it.
      */
     public static InetAddress broadcast(LocalNetwork network) {
         if (network == null || !(network.address() instanceof Inet4Address) || network.prefix() > LAST_WITH_BROADCAST) {
             return null;
         }
         InetAddress all = network.broadcast();
-        return isPrivate(LocalNetwork.toInt(network.address())) && isPrivate(LocalNetwork.toInt(all)) ? all : null;
+        int last = LocalNetwork.toInt(all);
+        // No subnet starts in one private range and ends in another, so both ends in one mean all of it.
+        return isPrivate(last & network.mask()) && isPrivate(last) ? all : null;
     }
 
     static List<InetAddress> searchable(LocalNetwork network) {

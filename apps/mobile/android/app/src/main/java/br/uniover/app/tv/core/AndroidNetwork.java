@@ -30,7 +30,32 @@ public final class AndroidNetwork implements NetworkAccess {
     private final boolean underVpn;
 
     /** The network of Android and what the app needs to know about it, read together. */
-    private record Home(Network network, LocalNetwork local) {}
+    private record Home(ConnectivityManager manager, Network network, LocalNetwork current) implements NetworkAccess {
+        @Override
+        public NetworkAccess snapshot() {
+            return this;
+        }
+
+        @Override
+        public void bind(Socket socket) throws IOException {
+            network.bindSocket(socket);
+            refuseChanged();
+        }
+
+        @Override
+        public void bind(DatagramSocket socket) throws IOException {
+            network.bindSocket(socket);
+            refuseChanged();
+        }
+
+        /** Android may give other addresses to the same network. */
+        private void refuseChanged() throws IOException {
+            LinkProperties link = manager.getLinkProperties(network);
+            if (link == null || !current.equals(localOf(link))) {
+                throw new IOException("network changed");
+            }
+        }
+    }
 
     public AndroidNetwork(Context context) {
         this(context, UNDER_VPN);
@@ -46,9 +71,14 @@ public final class AndroidNetwork implements NetworkAccess {
         return local(null);
     }
 
+    @Override
+    public NetworkAccess snapshot() {
+        return home(null);
+    }
+
     private LocalNetwork local(Network gone) {
         Home home = home(gone);
-        return home == null ? null : home.local();
+        return home == null ? null : home.current();
     }
 
     /** {@code gone}: a network Android may still list although it already said that it ended. */
@@ -88,7 +118,7 @@ public final class AndroidNetwork implements NetworkAccess {
             return null;
         }
         LocalNetwork local = localOf(link);
-        return local == null ? null : new Home(network, local);
+        return local == null ? null : new Home(manager, network, local);
     }
 
     /** {@code null} without an IPv4 address. */
