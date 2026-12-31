@@ -70,6 +70,7 @@ from uniover_agent.core.pc.prelogon import (
     signed_in,
 )
 from uniover_agent.core.pc.secure_desktop import (
+    ERROR_UNLOCK_REQUIRED,
     NO_SESSION,
     AuditCounters,
     BrokerLimits,
@@ -324,6 +325,7 @@ def run_helper(
         win.send_events,
         win.grab_rgb,
         capture_tracker=DesktopTracker(win.Win32DesktopApi()),
+        recheck=sign_in is not None,
     )
     if gate is not None:
         _watch_unlock(worker, gate, _session_notices)
@@ -631,6 +633,8 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         sign_in=sign_in,
         lock=shared,
     )
+    if sign_in is not None:
+        broker.connected = channel.connected
     serving = (channel, broker, shared, slots)
     try:
         threading.Thread(target=_serve, args=serving, daemon=True).start()
@@ -696,7 +700,10 @@ def _serve(
                 if reply.get("keyIds") and isinstance(verify, SignedProofs):
                     reply["device"] = verify.device  # o `hello` com a trava ligada
                 patience.give(IDLE_SECONDS)
-                channel.write(encode_message(reply, body))
+                message = encode_message(reply, body)
+                if body and not broker.may_deliver():
+                    message = encode_message({"ok": False, "error": ERROR_UNLOCK_REQUIRED})
+                channel.write(message)
                 if not keep:
                     return
     except EOFError, OSError:

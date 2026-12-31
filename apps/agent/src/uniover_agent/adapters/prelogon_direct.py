@@ -281,6 +281,8 @@ class PrelogonPeer:
         current = cap_monitors([Monitor(*row) for row in await self._phone.monitors()])
         if not current or (current == self._monitors and not force):
             return
+        if not await self._phone.confirm():
+            return
         self._monitors = current
         rows = [
             {"id": m.id, "primary": m.primary, "width": m.width, "height": m.height}
@@ -309,13 +311,15 @@ class PrelogonPeer:
                 return
             crc = None if request.marker else frame.crc
             if frame.jpeg is None:
+                if not await self._phone.confirm():
+                    return
                 self._send(SCREEN, {"k": "s.same", "crc": frame.crc})
                 continue
             sequence += 1
             payload = frame_header(frame, sequence) + frame.jpeg
             for offset in range(0, len(payload), CHUNK_BYTES):
                 await self._room(4 * CHUNK_BYTES - 1)
-                if not self._phone.may_act():
+                if not await self._phone.confirm():
                     return
                 self._send(SCREEN, payload[offset : offset + CHUNK_BYTES])
 

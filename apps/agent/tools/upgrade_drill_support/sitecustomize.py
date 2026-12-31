@@ -86,7 +86,7 @@ class DrillPcInput:
         pass
 
 
-def _drill_send_input(_inputs: object) -> None:
+def _drill_send_input(_inputs: object, _before: object = None) -> None:
     """O destino final de todo evento de entrada no ensaio: nenhum."""
 
 

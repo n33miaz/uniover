@@ -292,6 +292,12 @@ class PipeLink:
     def state(self) -> dict[str, Any]:
         return self._ask({"op": "state"})[0]
 
+    def authorized(self) -> bool | None:
+        reply = self.state()
+        if reply.get("error") in _PASSING:
+            return None
+        return reply.get("authorized") is True
+
     def monitors(self) -> list[MonitorRow]:
         rows = self.state().get("monitors")
         if not isinstance(rows, list):

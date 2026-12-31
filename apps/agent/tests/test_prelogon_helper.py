@@ -8,6 +8,7 @@ import contextlib
 import ctypes
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -101,8 +102,11 @@ class Bench:
         self.typed: list[InputEvent] = []
         self.grabs = 0
         self.held: threading.Event | None = None
+        self.meanwhile: Callable[[], object] = lambda: None  # while keys or a copy are prepared
         self.started = threading.Event()
-        self.worker = DesktopWorker(DesktopTracker(Desktops(self.desktop)), self._send, self._grab)
+        self.worker = DesktopWorker(
+            DesktopTracker(Desktops(self.desktop)), self._send, self._grab, recheck=True
+        )
         self.challenges = Challenges(time.monotonic)
         verify = SignedProofs(
             (KEY.public_key(),), DEVICE, SESSION, self.challenges, domain=PRELOGON_DOMAIN
@@ -122,7 +126,9 @@ class Bench:
             sign_in=SignInScreen(lambda: self.alone, lambda: [(1, 0, 0, 2, 1, True)]),
         )
 
-    def _send(self, events: Sequence[InputEvent]) -> int:
+    def _send(self, events: Sequence[InputEvent], before: Callable[[], None] = lambda: None) -> int:
+        self.meanwhile()
+        before()
         self.typed += events
         return len(events)
 
@@ -131,6 +137,7 @@ class Bench:
         self.started.set()
         if self.held is not None:
             assert self.held.wait(5)
+        self.meanwhile()
         return 2, 1, bytes(6)
 
     def ask(self, message: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -240,6 +247,139 @@ def test_a_request_already_queued_when_someone_signs_in_is_not_served(bench: Ben
     assert bench.typed == []
     assert len(replies) == 2
     assert all(reply["ok"] is False for reply in replies)  # nor the image taken meanwhile
+
+
+def _sign_in(bench: Bench) -> None:
+    bench.alone = False
+
+
+def _revoke(bench: Bench) -> None:
+    bench.gate.revoke()
+
+
+def _hang_up(bench: Bench) -> None:
+    bench.broker.connected = lambda: False
+
+
+ENDINGS = pytest.mark.parametrize("ending", [_sign_in, _revoke, _hang_up])
+
+
+@ENDINGS
+def test_keys_being_prepared_when_the_access_ends_are_not_typed(
+    bench: Bench, ending: Callable[[Bench], None]
+) -> None:
+    bench.greet()
+    bench.prove()
+    bench.meanwhile = lambda: ending(bench)
+    assert bench.ask(TYPING)[0] == {"ok": False, "error": "unlock_required"}
+    assert bench.typed == []
+
+
+@pytest.mark.parametrize(("sid", "again"), [(PRELOGON_SID, True), (USER_SID, False)])
+def test_only_the_sign_in_helper_checks_again_before_the_keys_leave(
+    helper: Callable[..., FakeWin], tmp_path: Path, sid: str, *, again: bool
+) -> None:
+    made: list[bool] = []
+
+    def worker(*parts: Any, recheck: bool, **options: Any) -> DesktopWorker:
+        made.append(recheck)
+        return DesktopWorker(*parts, recheck=recheck, **options)
+
+    fake = helper()
+    fake.DesktopWorker = worker  # type: ignore[assignment]
+    _lock(tmp_path)
+    with contextlib.suppress(_HaltError):
+        secure_desktop.run_helper(SESSION, sid)
+    assert made == [again]
+
+
+@windows_only
+def test_the_native_batch_is_dropped_when_someone_signs_in_while_it_is_built(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+
+    sent: list[int] = []
+    convert = pc_windows.to_native
+
+    def slow(raw: Any) -> Any:
+        bench.meanwhile()
+        return convert(raw)
+
+    def send_input(count: int, *_: Any) -> int:
+        sent.append(count)
+        return count
+
+    monkeypatch.setattr(pc_windows, "to_native", slow)
+    monkeypatch.setattr(pc_windows, "_user32", SimpleNamespace(SendInput=send_input))
+    monkeypatch.setattr(bench.worker, "_send", win.send_events)
+    bench.greet()
+    bench.prove()
+    assert bench.ask(TYPING)[0] == {"ok": True, "sent": 2}
+    bench.meanwhile = lambda: _sign_in(bench)
+    assert bench.ask(TYPING)[0]["ok"] is False
+    assert sent == [2]
+
+
+@ENDINGS
+def test_an_image_being_copied_when_the_access_ends_does_not_leave(
+    bench: Bench, ending: Callable[[Bench], None]
+) -> None:
+    bench.greet()
+    bench.prove()
+    bench.meanwhile = lambda: ending(bench)
+    reply, body, _keep = bench.broker.handle(SCREEN)
+    assert bench.grabs == 1
+    assert (reply["ok"], body) == (False, b"")
+
+
+def test_an_image_ready_to_leave_is_dropped_when_the_access_is_revoked(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bench.greet()
+    bench.prove()
+    channel = FakeWin(tmp_path)
+    channel.requests = [encode_message(SCREEN)]
+
+    def encode(reply: dict[str, Any], body: bytes = b"") -> bytes:
+        if body:
+            bench.gate.revoke()
+        return encode_message(reply, body)
+
+    monkeypatch.setattr(secure_desktop, "encode_message", encode)
+    slots = threading.BoundedSemaphore(1)
+    assert slots.acquire()
+    secure_desktop._serve(channel, bench.broker, threading.Lock(), slots)
+    assert bench.grabs == 1
+    assert channel.replies == [{"ok": False, "error": "unlock_required"}]
+
+
+def test_the_state_tells_a_connection_whether_it_is_still_authorized(bench: Bench) -> None:
+    bench.greet()
+    assert "authorized" not in bench.ask({"op": "state"})[0]
+    bench.prove()
+    bench.broker.states = RateLimiter(0, 0, time.monotonic)
+    for _ in range(50):  # asked before each fragment: not held by the limit of the others
+        assert bench.ask({"op": "state"})[0]["authorized"] is True
+    bench.desktop[0] = "Screen-saver"
+    assert "authorized" not in bench.ask({"op": "state"})[0]
+    bench.desktop[0] = "Winlogon"
+    bench.gate.revoke()
+    assert bench.ask({"op": "state"})[0] == {"ok": False, "error": "rate"}
+
+
+@windows_only
+def test_the_channel_knows_when_the_other_side_hung_up() -> None:
+    import msvcrt  # noqa: PLC0415
+
+    reader, writer = os.pipe()
+    try:
+        channel = win.PipeChannel(msvcrt.get_osfhandle(reader))
+        assert channel.connected()
+        os.close(writer)
+        assert not channel.connected()
+    finally:
+        os.close(reader)
 
 
 def test_the_helper_leaves_when_someone_signs_in_or_the_reading_fails() -> None:
@@ -398,7 +538,9 @@ class FakeWin:
 
     DesktopWorker = staticmethod(DesktopWorker)
 
-    def send_events(self, events: Sequence[InputEvent]) -> int:
+    def send_events(
+        self, events: Sequence[InputEvent], _before: Callable[[], None] | None = None
+    ) -> int:
         self.calls.append("typed")
         return len(events)
 
@@ -438,6 +580,9 @@ class FakeWin:
             return piece
 
         self.replies.append(read_message(read, max_body=100)[0])
+
+    def connected(self) -> bool:
+        return True
 
     def cancel(self) -> None: ...
 

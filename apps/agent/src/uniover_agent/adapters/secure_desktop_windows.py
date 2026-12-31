@@ -22,7 +22,7 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -184,11 +184,11 @@ def to_raw(event: InputEvent) -> Any:
     return RawInput(event.kind, event.flags, event.dx, event.dy, event.data, event.vk, event.scan)
 
 
-def send_events(events: Sequence[InputEvent]) -> int:
+def send_events(events: Sequence[InputEvent], before: Callable[[], None] | None = None) -> int:
     from uniover_agent.adapters.pc_windows import PartialSendError, _send_input  # noqa: PLC0415
 
     try:
-        _send_input([to_raw(event) for event in events])
+        _send_input([to_raw(event) for event in events], before)
     except PartialSendError as exc:
         return exc.sent
     return len(events)
@@ -435,6 +435,10 @@ if sys.platform == "win32":
                 ):
                     raise EOFError
                 view = view[done.value :]
+
+        def connected(self) -> bool:
+            """O outro lado ainda não fechou? Não lê nem espera."""
+            return bool(_kernel32.PeekNamedPipe(self.handle, None, 0, None, None, None))
 
         def cancel(self) -> None:
             """De outra thread: a leitura ou a escrita em curso termina com `EOFError`."""

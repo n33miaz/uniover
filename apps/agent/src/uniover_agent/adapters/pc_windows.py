@@ -168,10 +168,12 @@ if sys.platform == "win32":
         )
         return cause, detail
 
-    def _send_input(inputs: Sequence[RawInput]) -> None:
+    def _send_input(inputs: Sequence[RawInput], before: Callable[[], None] | None = None) -> None:
         if not inputs:
             return
         array = (_Input * len(inputs))(*(to_native(raw) for raw in inputs))
+        if before is not None:
+            before()  # o lote já está pronto: a última conferência antes de ele sair
         sent = _user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
         if sent != len(inputs):
             # O Windows recusa na tela de bloqueio (desktop seguro) e quando outra janela com mais
@@ -233,7 +235,7 @@ else:
     def _foreground_image() -> str | None:
         return None
 
-    def _send_input(inputs: Sequence[RawInput]) -> None:
+    def _send_input(inputs: Sequence[RawInput], before: Callable[[], None] | None = None) -> None:
         raise PcUnsupported(_UNSUPPORTED)
 
     def _key_is_down(vk: int) -> bool:
