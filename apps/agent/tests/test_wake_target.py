@@ -31,9 +31,13 @@ def test_wired_card_wins_even_without_the_default_route() -> None:
     assert wake_target([WIFI, WIRED], "192.168.1.3") == WakeTarget("AA:BB:CC:00:00:01", wired=True)
 
 
-def test_default_route_breaks_a_tie_between_wired_cards() -> None:
-    other = AdapterRow("10.0.0.2", 24, "Intel I219", "Ethernet 2", 6, True, "AA:BB:CC:00:00:04")
-    assert wake_target([WIRED, other], "10.0.0.2") == WakeTarget("AA:BB:CC:00:00:04", wired=True)
+@pytest.mark.parametrize("reverse", [False, True], ids=["listed", "reversed"])
+@pytest.mark.parametrize("default", [0, 1], ids=["first-card", "second-card"])
+def test_default_route_tie_breaker_ignores_input_order(default: int, reverse: bool) -> None:
+    cards = [WIRED, replace(WIRED, address="10.0.0.2", mac="AA:BB:CC:00:00:04")]
+    rows = cards[::-1] if reverse else cards
+    expected = WakeTarget(cards[default].mac, wired=True)
+    assert wake_target(rows, cards[default].address) == expected
 
 
 def test_wifi_only_is_reported_as_not_wired() -> None:
