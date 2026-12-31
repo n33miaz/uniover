@@ -391,15 +391,29 @@ function Test-DesktopService {
     }
 }
 
+function Get-Leftovers([bool]$Shared) {
+    # O Windows pode levar um instante para tirar da lista um servico apagado.
+    for ($try = 1; $try -lt 5 -and (Get-PrelogonService); $try++) { Start-Sleep -Milliseconds 200 }
+    if (Get-PrelogonService) { "o servico $ServiceName" }
+    foreach ($name in @($RuleName, $RuleAside)) { if (Get-PrelogonRule $name) { "a regra $name" } }
+    if (-not $Shared -and (Test-Path -LiteralPath $ProgramRoot)) { $ProgramRoot }
+    if (Test-Path -LiteralPath $DataRoot) {
+        $DataRoot
+        if (Test-TrustedFolder $DataRoot) { Get-ChildItem -LiteralPath $DataRoot, $DataLogs -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } }
+    }
+}
+
 function Uninstall-Prelogon {
-    $problem = $null
-    foreach ($name in @($RuleName, $RuleAside)) { try { Remove-PrelogonRule $name } catch { $problem = $_ } }
+    $problems = @()
+    foreach ($name in @($RuleName, $RuleAside)) { try { Remove-PrelogonRule $name } catch { $problems += $_.Exception.Message } }
     # A pasta do programa e do UniOverDesktop: so sai daqui se ele comprovadamente ja nao existe.
     $shared = $true
-    try { $shared = Test-DesktopService } catch { $problem = "nao deu para consultar $DesktopService, e a pasta do programa ficou: " + $_.Exception.Message }
+    try { $shared = Test-DesktopService } catch { $problems += "nao deu para consultar $DesktopService, e a pasta do programa ficou: " + $_.Exception.Message }
     if ($shared) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
-    Uninstall-Presence
-    if ($problem) { throw $problem }
+    try { Uninstall-Presence } catch { $problems += $_.Exception.Message }
+    try { $left = @(Get-Leftovers $shared) } catch { $left = @('nao deu para conferir tudo: ' + $_.Exception.Message) }
+    if ($left) { $problems += 'ainda neste PC: ' + ($left -join ', ') }
+    if ($problems) { throw ($problems -join '; ') }
 }
 
 function Remove-InstallLog {
