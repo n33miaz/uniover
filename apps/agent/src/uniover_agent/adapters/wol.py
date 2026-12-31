@@ -1,8 +1,8 @@
 """Wake-on-LAN: o "pacote mágico" que acorda uma TV em standby (se ela aceita "ligar com celular").
 
-Seis bytes `FF` e o MAC dezesseis vezes, em UDP para a difusão da rede da TV. O socket sai pela
-placa que alcança a TV (e não pela rota padrão, que com várias placas pode ser outra).
-`send_wake_to_local_networks` acorda um vizinho (outro PC da casa) pela difusão de cada rede local.
+Seis bytes `FF` e o MAC dezesseis vezes, em UDP para a difusão real (a da máscara) da rede de cada
+placa ligada deste PC, e para a difusão limitada. Para a TV vale também a placa da rota até ela.
+`send_wake_to_local_networks` acorda um vizinho (outro PC da casa) do mesmo jeito.
 """
 
 import asyncio
@@ -29,27 +29,24 @@ def magic_packet(mac: str) -> bytes:
     return b"\xff" * 6 + raw * 16
 
 
-def broadcast_for(address: str) -> str:
-    """Difusão do /24 de `address`."""
-    return str(ipaddress.ip_network(f"{address}/24", strict=False).broadcast_address)
-
-
 def _new_socket() -> socket.socket:
     return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 
 def _send(mac: str, tv_host: str) -> None:
+    interfaces = list(local_interfaces() or [])
+    source = local_address_for(tv_host) or (None if interfaces else local_ipv4())
+    if source and all(item.address != source for item in interfaces):
+        # A placa que leva à TV e que a lista não traz (filtro ou leitura falha): sem máscara, /24.
+        interfaces.append(LocalInterface(source))
+    if interfaces:
+        _send_to_networks(mac, interfaces)
+        return
     payload = magic_packet(mac)
-    source = local_address_for(tv_host) or local_ipv4()
-    targets = [broadcast_for(source)] if source else []
-    targets.append("255.255.255.255")
     with _new_socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        if source:
-            sock.bind((source, 0))
-        for target in dict.fromkeys(targets):
-            for port in WOL_PORTS:
-                sock.sendto(payload, (target, port))
+        for port in WOL_PORTS:
+            sock.sendto(payload, ("255.255.255.255", port))
 
 
 async def send_wake_on_lan(mac: str, tv_host: str) -> bool:

@@ -23,7 +23,7 @@ WAKE_ON_LAN_LIVENESS_PAUSE_SECONDS: Final = 1.0
 
 
 class NetworkWake:
-    """Liga a TV pela rede. Não conhece a sessão: `open_session` a abre quando a TV atende."""
+    """Liga a TV pela rede. Não conhece a sessão: `answered` cuida dela quando a TV atende."""
 
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
@@ -37,6 +37,10 @@ class NetworkWake:
     def guarding(self, now: float) -> bool:
         """O pacote saiu há pouco: a TV está ligando e uma tecla de energia a desligaria."""
         return self._guard_until is not None and now < self._guard_until
+
+    def finished(self) -> None:
+        """A TV já subiu e o pedido teve desfecho: a janela de guarda não vale mais."""
+        self._guard_until = None
 
     async def off_the_network(self, liveness: Callable[[], Awaitable[bool]]) -> bool:
         """A TV não atende, depois de repetir o teste de vida (rede lenta não é "fora da rede")."""
@@ -58,12 +62,14 @@ class NetworkWake:
         self,
         packet: Callable[[], Awaitable[bool]],
         liveness: Callable[[], Awaitable[bool]],
-        open_session: Callable[[], Awaitable[None]],
+        answered: Callable[[bool], Awaitable[bool]],
     ) -> None:
-        """Repete o pacote até a TV atender; então abre a sessão (sem tecla nenhuma).
+        """Repete o pacote até a TV atender e `answered` dar o pedido por encerrado.
 
-        Um pacote que não sai não encerra a espera: o seguinte pode sair.
+        `answered` recebe se é a primeira resposta da TV; com `False` (o controle ainda não abriu)
+        o pacote segue até o prazo. Um pacote que não sai não encerra a espera: o próximo pode sair.
         """
+        on_network = False
         sent_at = self._clock.monotonic()
         until = sent_at + WAKE_ON_LAN_WAIT_SECONDS
         checking = 0.0
@@ -72,12 +78,9 @@ class NetworkWake:
             await self._clock.sleep(max(WAKE_ON_LAN_REPEAT_SECONDS - checking, 0.0))
             started = self._clock.monotonic()
             if await liveness():
-                try:
-                    await open_session()
-                except TvSessionError:
-                    # A TV ligou; abrir a sessão fica para o próximo comando.
-                    _log.debug("a TV ligou, mas a sessão ainda não abriu")
-                return
+                first, on_network = not on_network, True
+                if await answered(first):
+                    return
             now = self._clock.monotonic()
             checking = now - started
             # Um teste mais rápido que o anterior não adianta o pacote: no máximo um por intervalo.
@@ -85,6 +88,9 @@ class NetworkWake:
             sent_at = self._clock.monotonic()
             if sent_at < until:
                 await packet()
+        if on_network:
+            _log.warning("a TV voltou à rede, mas não abriu o controle; não sei se ela ligou")
+            return
         _log.warning(
             "enviei o Wake-on-LAN, mas a TV não respondeu; "
             "confira se ela aceita ligar pela rede (ligar com celular)"

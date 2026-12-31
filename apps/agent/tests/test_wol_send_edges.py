@@ -45,11 +45,13 @@ def use_network(
     *,
     toward_tv: str | None,
     default: str | None,
+    cards: list[LocalInterface] | None = None,
 ) -> None:
     monkeypatch.setattr(wol, "_send", REAL_WOL_SEND)
     monkeypatch.setattr(wol, "_new_socket", lambda: sock)
     monkeypatch.setattr(wol, "local_address_for", lambda _host: toward_tv)
     monkeypatch.setattr(wol, "local_ipv4", lambda: default)
+    monkeypatch.setattr(wol, "local_interfaces", lambda: cards)
 
 
 @pytest.mark.parametrize("bad", ["", "aa:bb:cc:dd:ee", "aabbccddeeff", "gg:bb:cc:dd:ee:ff"])
@@ -78,13 +80,46 @@ async def test_wake_leaves_from_the_interface_that_reaches_the_tv(
 
     assert await wol.send_wake_on_lan(MAC, "192.168.5.50") is True
 
-    directed = wol.broadcast_for(source)
+    directed = f"{source.rpartition('.')[0]}.255"
     assert sock.sent == [
         (source, directed, 9),
         (source, directed, 7),
         (source, "255.255.255.255", 9),
         (source, "255.255.255.255", 7),
     ]
+
+
+async def test_wake_goes_to_the_real_broadcast_of_every_active_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sock = Socket(frozenset({"172.16.0.9"}))
+    cards = [
+        LocalInterface("172.16.0.9", 24),
+        LocalInterface("10.0.4.20", 22),
+        LocalInterface("192.168.0.12", 24),
+    ]
+    use_network(monkeypatch, sock, toward_tv="10.0.4.20", default="10.0.4.20", cards=cards)
+
+    assert await wol.send_wake_on_lan(MAC, "10.0.6.50") is True
+
+    assert sock.sent == [
+        (source, target, port)
+        for source, directed in (("10.0.4.20", "10.0.7.255"), ("192.168.0.12", "192.168.0.255"))
+        for target in (directed, "255.255.255.255")
+        for port in (9, 7)
+    ]
+
+
+async def test_wake_also_leaves_by_a_route_the_card_filter_does_not_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sock = Socket()
+    cards = [LocalInterface("192.168.0.12", 24)]
+    use_network(monkeypatch, sock, toward_tv="10.9.0.2", default="192.168.0.12", cards=cards)
+
+    assert await wol.send_wake_on_lan(MAC, "10.9.0.50") is True
+
+    assert {source for source, _target, _port in sock.sent} == {"192.168.0.12", "10.9.0.2"}
 
 
 async def test_wake_without_a_local_address_uses_only_the_global_broadcast(

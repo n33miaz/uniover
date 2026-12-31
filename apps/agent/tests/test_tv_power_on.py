@@ -38,7 +38,6 @@ from uniover_agent.core.tv.session import (
     POWER_REPEAT_SECONDS,
 )
 from uniover_agent.core.tv.session_types import TV_NOT_PAIRED, TV_UNREACHABLE
-from uniover_agent.core.tv.session_wake import WAKE_ON_LAN_GUARD_SECONDS
 from uniover_agent.ports import TvNotPaired, TvUnreachable
 
 from .support import AGENT_ID
@@ -236,14 +235,11 @@ async def test_a_second_request_while_the_tv_wakes_sends_neither_wake_nor_key() 
     rig = Rig(network=False)
     assert await rig.outcome() == "waking"
     assert await rig.outcome() == "waking"
-    # A TV voltou à rede, mas ainda se diz desligada: a tecla poderia desligar a que está subindo.
+    assert rig.sent == (1, [])
+    # A TV voltou à rede desligada: a tecla sai uma vez, e o pedido seguinte já a encontra ligada.
     rig.network = True
     await rig.manager.settle()
-    assert rig.manager.snapshot().power == "off"
-    assert await rig.outcome() == "waking"
-    assert rig.sent == (1, [])
-    rig.clock.advance(WAKE_ON_LAN_GUARD_SECONDS)
-    assert await rig.outcome() == "on"
+    assert await rig.outcome() == "already_on"
     assert rig.sent == (1, ["POWER"])
 
 
@@ -272,6 +268,97 @@ async def test_turning_off_and_on_again_within_the_guard_sends_no_second_key() -
     assert (await rig.send("tv.power.off.v1")).status is ResultStatus.OK
     assert await rig.outcome() == "uncertain"
     assert rig.sent == (0, ["POWER"])
+
+
+# --- depois do sinal pela rede: a tela também liga ------------------------------------------------
+
+
+async def test_a_tv_that_brings_up_only_its_network_gets_one_key_and_confirms() -> None:
+    rig = Rig(network=False)
+    assert await rig.outcome() == "waking"
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.sent == (1, ["POWER"])
+    assert rig.manager.snapshot().power == "on"
+
+
+async def test_a_tv_that_says_on_while_it_starts_gets_no_key() -> None:
+    remote = FakeTvRemote()
+    readings = [False, False, True]
+
+    async def read() -> bool | None:
+        return readings.pop(0) if len(readings) > 1 else readings[0]
+
+    # Ao subir, a TV ainda se diz desligada por instantes: a tecla a desligaria.
+    rig = Rig(remote, on=None, network=False, power_reader=read)
+    assert await rig.outcome() == "waking"
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.sent == (1, [])
+    assert rig.manager.snapshot().power == "on"
+
+
+async def test_a_tv_back_on_the_network_that_tells_no_power_gets_no_key() -> None:
+    rig = Rig(on=None, network=False)
+    assert await rig.outcome() == "waking"
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.sent == (1, [])
+
+
+async def test_a_key_after_the_wake_without_confirmation_is_not_repeated_nor_called_on() -> None:
+    rig = Rig(FakeTvRemote(), network=False)
+    assert await rig.outcome() == "waking"
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.sent == (1, ["POWER"])
+    assert rig.manager.snapshot().power != "on"
+    # A espera acabou sem a TV confirmar: um pedido novo não ouve que ela está ligando.
+    assert await rig.outcome() == "uncertain"
+    assert rig.sent == (1, ["POWER"])
+
+
+async def test_a_session_that_opens_late_after_the_wake_still_turns_the_tv_on() -> None:
+    rig = Rig(network=False)
+    assert await rig.outcome() == "waking"
+    rig.remote.connect_errors = [TvUnreachable("subindo") for _ in range(4)]
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.remote.keys == ["POWER"]
+    assert rig.packets > 1
+    assert rig.manager.snapshot().power == "on"
+
+
+async def test_a_tv_in_standby_that_refuses_the_session_is_woken_by_the_network() -> None:
+    remote = FakeTvRemote()
+    remote.connect_errors = [TvUnreachable("recusada") for _ in range(4)]
+
+    async def read() -> bool | None:
+        return bool(remote.keys)
+
+    rig = Rig(remote, on=None, power_reader=read)
+    assert await rig.outcome() == "waking"
+    await rig.manager.settle()
+    assert rig.packets >= 1
+    assert remote.keys == ["POWER"]
+
+
+async def test_a_session_refused_by_a_tv_that_is_not_read_as_off_is_still_a_failure() -> None:
+    async def read() -> bool | None:
+        return None
+
+    rig = Rig(on=None, power_reader=read)
+    rig.remote.connect_errors = [TvUnreachable("recusada") for _ in range(4)]
+    assert await rig.outcome() == TV_UNREACHABLE
+    assert rig.sent == (0, [])
+
+
+async def test_the_power_key_that_became_a_wake_is_not_followed_by_another() -> None:
+    rig = Rig(network=False)
+    await rig.handler(Command("2", "tv.key.v2", {"key": "POWER"}))
+    rig.network = True
+    await rig.manager.settle()
+    assert rig.sent == (1, [])
 
 
 # --- falhas ---------------------------------------------------------------------------------------
