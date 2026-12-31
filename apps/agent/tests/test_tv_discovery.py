@@ -214,6 +214,10 @@ def test_subnet_hosts_is_the_slash_24_without_the_pc_itself() -> None:
     assert hosts[-1] == "192.168.7.254"
 
 
+def test_subnet_hosts_treats_a_slash_32_as_a_slash_30_without_the_pc() -> None:
+    assert subnet_hosts("192.168.7.33", prefix=32) == ["192.168.7.34"]
+
+
 def test_local_ipv4_is_an_address_or_nothing() -> None:
     address = local_ipv4()
     assert address is None or address.count(".") == 3
