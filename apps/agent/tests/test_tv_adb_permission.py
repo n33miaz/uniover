@@ -173,7 +173,7 @@ async def instant(seconds: float) -> None:
 
 
 async def watched(adb: AdbTv) -> None:
-    task = adb._pairing_task
+    task = adb._acceptance.task
     assert task is not None
     await asyncio.wait_for(task, 5)
 
@@ -265,12 +265,12 @@ async def test_the_accept_watch_lives_only_in_memory(home: Home) -> None:
     adb = home.adb(runner, sleep=never, **PAIRING)
     with user_initiated_adb(), pytest.raises(AdbUnauthorized):
         await adb.connect()
-    task = adb._pairing_task
+    task = adb._acceptance.task
     assert task is not None and not task.done()
     await adb.aclose()  # o encerramento do agente cancela a espera
     assert task.cancelled()
     restarted = home.adb(runner_with(), **PAIRING)  # o reinício não a retoma
-    assert restarted._pairing_task is None
+    assert restarted._acceptance.task is None
 
 
 # --- a permissão nova zera o ajuste; tentativas só pela resposta da TV; ARP; prova no toque ------

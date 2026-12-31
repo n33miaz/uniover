@@ -208,7 +208,7 @@ async def test_a_running_accept_wait_ends_when_the_registration_changes(
     with user_initiated_adb(), pytest.raises(AdbUnauthorized):
         await adb.connect()
     assert sink.events[-1] == ("pending", "prompt_on_tv")
-    task = adb._pairing_task
+    task = adb._acceptance.task
     assert task is not None and not task.done()
 
     if action == "rebind":
@@ -220,7 +220,7 @@ async def test_a_running_accept_wait_ends_when_the_registration_changes(
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert task.cancelled() or task.done()
-    assert adb._pairing_task is None
+    assert adb._acceptance.task is None
     await adb.aclose()
 
 

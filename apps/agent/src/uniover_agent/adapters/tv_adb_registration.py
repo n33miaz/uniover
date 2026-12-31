@@ -3,7 +3,6 @@
 A trava, a identidade da TV e a conexão são de quem herda (`AdbTv`).
 """
 
-import asyncio
 import logging
 from abc import ABC, abstractmethod
 from typing import Final
@@ -15,6 +14,7 @@ from uniover_agent.adapters.adb_authorization import (
     VERIFIED,
     AdbAuthorization,
 )
+from uniover_agent.adapters.tv_adb_acceptance import AdbAcceptanceWatch
 from uniover_agent.core.priority_lock import PriorityLock
 from uniover_agent.core.tv.adb_permission import AdbFailures
 from uniover_agent.ports import (
@@ -33,7 +33,7 @@ class AdbRegistration(ABC):
 
     _lock: PriorityLock
     _authorization: AdbAuthorization
-    _pairing_task: asyncio.Task[None] | None
+    _acceptance: AdbAcceptanceWatch
     _failures: AdbFailures
     _authorization_pending: bool
     _gate_reason: str
@@ -62,10 +62,9 @@ class AdbRegistration(ABC):
         nunca fica preso em `pending`. Quem cancela não espera a tarefa: ela termina quando a
         trava (que quem chamou segura) for solta.
         """
-        task = self._pairing_task
+        task = self._acceptance.detach()
         if task is not None and not task.done():
             task.cancel()
-        self._pairing_task = None
         self._failures.error = None
         self._authorization_pending = False
         self._gate_reason = GATE_OTHER
