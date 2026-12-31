@@ -416,8 +416,12 @@ export class TvPage {
     this.panel.set(panel);
   }
 
-  /** Desenha a barra e põe o foco no campo dentro do próprio toque: fora dele o iOS não abre o teclado do aparelho. */
-  protected openKeyboard(opener: HTMLElement): void {
+  /**
+   * A tecla Teclado alterna. Com a barra aberta, fecha. Fechada, desenha a barra e põe o foco no campo dentro do próprio
+   * toque: fora dele o iOS não abre o teclado do aparelho.
+   */
+  protected toggleKeyboard(opener: HTMLElement): void {
+    if (this.typing()) return this.closeKeyboard();
     this.open('keyboard', opener);
     this.changes.detectChanges();
     this.keyboard()?.focus();
@@ -432,8 +436,12 @@ export class TvPage {
     key?.focus({ preventScroll: true });
   }
 
-  /** Tocar numa tecla do controle não tira o foco do campo, então o teclado do aparelho não fecha. */
+  /**
+   * Tocar numa tecla do controle não tira o foco do campo, então o teclado do aparelho não fecha. A tecla Teclado é a
+   * exceção: ela fecha a barra, e segurar o foco no campo até o clique deixaria nela o anel de foco de quem usa o teclado.
+   */
   protected keepTyping(event: Event): void {
+    if ((event.target as Element).closest('app-tv-bottom-keys .keyboard')) return;
     if (this.keyboard()?.focused()) event.preventDefault();
   }
 

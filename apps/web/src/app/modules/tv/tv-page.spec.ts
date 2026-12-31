@@ -1110,16 +1110,29 @@ describe('TvPage', () => {
         },
       );
 
-      it('another tap on the key brings the focus back to the field, with the text there', async () => {
+      it('another tap on the key closes it, with the field out of focus', async () => {
         const key = byLabel('Teclado');
         key.click();
         await render();
         const before = field();
-        before.value = 'bat';
-        before.blur();
+        expect(press(key)).toBe(false);
         key.click();
-        expect(document.activeElement).toBe(before);
-        expect(before.value).toBe('bat');
+        expect(document.activeElement).not.toBe(before);
+        await render();
+        expect(bar()).toBeNull();
+        expect(document.activeElement).toBe(key);
+        expect(key.getAttribute('aria-expanded')).toBe('false');
+      });
+
+      it('a third tap opens it again, with the field focused inside the tap', async () => {
+        const key = byLabel('Teclado');
+        key.click();
+        key.click();
+        key.click();
+        expect(document.activeElement).toBe(field());
+        await render();
+        expect(root.querySelectorAll('app-tv-keyboard')).toHaveLength(1);
+        expect(key.getAttribute('aria-expanded')).toBe('true');
       });
 
       it('a text that fails raises no notice, and a key that fails still does', async () => {

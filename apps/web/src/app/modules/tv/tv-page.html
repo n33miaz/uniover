@@ -214,7 +214,7 @@
       <app-tv-control
         appPcOffPress
         [keyboardOpen]="typing()"
-        (openKeyboard)="openKeyboard($event)"
+        (openKeyboard)="toggleKeyboard($event)"
         (suggest)="openSuggestion($event)"
         (pick)="openPicker($event)"
       />
