@@ -56,6 +56,22 @@ describe('LastSetLabels', () => {
     ]);
   });
 
+  it('reads an id repeated in one request twice and keeps the later answer', async () => {
+    const { store, lookups, asked } = setup();
+
+    store.request([exercise('ex-a'), exercise('ex-a')]);
+    await settle();
+    lookups[0].resolve(performance(8));
+    await settle();
+    lookups[1].resolve(performance(9));
+    await settle();
+    store.request([exercise('ex-a')]);
+    await settle();
+
+    expect(asked()).toEqual(['ex-a', 'ex-a']);
+    expect([...store.labels()]).toEqual([['ex-a', '× 9']]);
+  });
+
   it('stores null for an exercise without a previous performance', async () => {
     const { store, lookups } = setup();
 
