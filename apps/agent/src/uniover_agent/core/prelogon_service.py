@@ -271,7 +271,8 @@ class PhoneSession:
         link = self._link
         if link is None or not self.may_act():
             return []
-        return await self._ask(link.monitors) or []
+        rows: list[MonitorRow] | None = await self._ask(link.monitors)
+        return rows if rows and self.may_act() else []  # acabou durante a leitura: não sai
 
     async def send(self, events: Sequence[InputEvent]) -> SendOutcome:
         link = self._link
@@ -297,7 +298,9 @@ class PhoneSession:
 
     async def confirm(self) -> bool:
         """Logo antes de cada saída para o celular: a liberação desta conexão ainda vale no
-        ajudante? Se não vale, a conexão acaba e o que faltava sair é descartado."""
+        ajudante? Se não vale, a conexão acaba e o que faltava sair é descartado. A resposta que
+        chega depois do fim também é descartada; sem espera depois dela, só a saída já confirmada
+        pode cruzar com uma revogação."""
         link = self._link
         while link is not None and self.may_act():
             answer: bool | None = await self._ask(link.authorized)

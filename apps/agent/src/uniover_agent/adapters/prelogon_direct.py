@@ -123,6 +123,7 @@ class PrelogonPeer:
         self._commands: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(MAX_WAITING)
         self._frames: asyncio.Queue[FrameRequest] = asyncio.Queue(1)
         self._drained = asyncio.Event()
+        self._leaving = asyncio.Lock()  # uma saída da tela por vez, da confirmação ao envio
         self._tasks: list[asyncio.Task[None]] = []
         self._monitors: list[Monitor] = []
 
@@ -281,15 +282,24 @@ class PrelogonPeer:
         current = cap_monitors([Monitor(*row) for row in await self._phone.monitors()])
         if not current or (current == self._monitors and not force):
             return
-        if not await self._phone.confirm():
-            return
-        self._monitors = current
         rows = [
             {"id": m.id, "primary": m.primary, "width": m.width, "height": m.height}
             | {"x": m.left, "y": m.top}
             for m in current
         ]
-        self._send(SCREEN, {"k": "s.mon", "monitors": rows, "layout": layout_print(current)})
+        news = {"k": "s.mon", "monitors": rows, "layout": layout_print(current)}
+        if await self._deliver(news):
+            self._monitors = current
+
+    async def _deliver(self, data: dict[str, Any] | bytes) -> bool:
+        """A única saída do canal da tela. Cada mensagem tem a própria confirmação, e a seguinte só
+        a pede depois de esta sair: uma revogação cruza com no máximo uma mensagem, de até
+        `CHUNK_BYTES` se é parte de um quadro."""
+        async with self._leaving:
+            if not await self._phone.confirm():
+                return False
+            self._send(SCREEN, data)  # sem espera desde a resposta: o fim não cabe entre as duas
+            return True
 
     async def _show(self) -> None:
         """Nenhum monitor nem quadro antes de a prova ser aceita; depois, um quadro por pedido."""
@@ -311,17 +321,15 @@ class PrelogonPeer:
                 return
             crc = None if request.marker else frame.crc
             if frame.jpeg is None:
-                if not await self._phone.confirm():
+                if not await self._deliver({"k": "s.same", "crc": frame.crc}):
                     return
-                self._send(SCREEN, {"k": "s.same", "crc": frame.crc})
                 continue
             sequence += 1
             payload = frame_header(frame, sequence) + frame.jpeg
             for offset in range(0, len(payload), CHUNK_BYTES):
                 await self._room(4 * CHUNK_BYTES - 1)
-                if not await self._phone.confirm():
+                if not await self._deliver(payload[offset : offset + CHUNK_BYTES]):
                     return
-                self._send(SCREEN, payload[offset : offset + CHUNK_BYTES])
 
     async def _capture(self, request: FrameRequest, *, recheck: bool) -> tuple[int, int, bytes]:
         """O monitor pedido (ou o principal). Uma recusa passageira é tentada de novo até o fim da
