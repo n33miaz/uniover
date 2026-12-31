@@ -14,6 +14,8 @@ using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.RemoteIce;
+using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Identity.Security;
 
 namespace UniOver.IntegrationTests.Devices.RemoteIce;
 
@@ -56,6 +58,9 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
         public bool Broken { get; set; }
 
+        /// <summary>While set, a new key is only answered when it completes.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
         public IEnumerable<(string Path, string? Authorization, string Body)> Issues => Requests.Where(r => r.Path.EndsWith("/generate-ice-servers", StringComparison.Ordinal));
 
         public IEnumerable<string> Revoked => Requests.Where(r => r.Path.EndsWith("/revoke", StringComparison.Ordinal)).Select(r => r.Path.Split('/')[^2]);
@@ -75,6 +80,11 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
             }
 
             var number = Interlocked.Increment(ref _issued);
+            if (Gate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
             return new HttpResponseMessage(HttpStatusCode.Created)
             {
                 Content = new StringContent(
@@ -449,38 +459,30 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         var tv = await OpenChannelAsync(app, agent, replacing: true, scopes: TvOnly);
         await CloseAsync(app, agent, tv);
 
-        // Another key, used and closed: were the first one lost to the TV, it would be the first cancelled.
-        var second = await OpenChannelAsync(app, agent, grant: await GrantAsync(app));
-        await CloseAsync(app, agent, second);
-        await WaitForRevokedAsync(app, 1);
-        provider.Revoked.Should().Equal("user-zeta-2");
-
+        // Were the key lost to the TV, this offer would be refused.
         await CloseAsync(app, agent, await OpenChannelAsync(app, agent, grant: first));
-        await WaitForRevokedAsync(app, 2);
-        provider.Revoked.Should().Equal("user-zeta-2", "user-zeta-1");
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-1");
     }
 
     [Fact]
-    public async Task OffersOutOfOrder_EndTheKeyEachOneNamed()
+    public async Task AnOfferWithoutTheId_TakesNoKey_AndEachChannelEndsTheOneItNamed()
     {
         using var provider = new FakeProvider();
         await using var app = await StartAsync(provider);
         await using var agent = await ConnectAsync(app);
         await PrepareAsync(app, agent);
-        var (first, second) = (await GrantAsync(app), await GrantAsync(app));
+        var first = await GrantAsync(app);
 
-        // An offer without the id, of the same login and PC, takes none of the two.
-        var direct = await OpenChannelAsync(app, agent, replacing: true);
-        await CloseAsync(app, agent, direct);
-
-        var later = await OpenChannelAsync(app, agent, grant: second);
-        await OpenChannelAsync(app, agent, replacing: true, grant: first);
+        // An offer without the id, of the same login and PC, takes no key.
+        await CloseAsync(app, agent, await OpenChannelAsync(app, agent, replacing: true));
+        await OpenChannelAsync(app, agent, grant: first);
+        await OpenChannelAsync(app, agent, replacing: true, grant: await GrantAsync(app));
         await WaitForRevokedAsync(app, 1);
 
-        provider.Revoked.Should().Equal("user-zeta-2");
+        provider.Revoked.Should().Equal("user-zeta-1");
         var trail = await TrailAsync(app);
-        trail.Single(r => r.Event == PairingEvents.PcRemoteIceRevoked).PairingId.Should().Be(second);
-        later.Should().NotBe(direct);
+        trail.Single(r => r.Event == PairingEvents.PcRemoteIceRevoked).PairingId.Should().Be(first);
     }
 
     [Fact]
@@ -491,8 +493,9 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         await using var agent = await ConnectAsync(app);
         await PrepareAsync(app, agent);
         var another = await app.App.LoginAsync();
-        var (used, waiting) = (await GrantAsync(app), await GrantAsync(app));
+        var used = await GrantAsync(app);
         var channel = await OpenChannelAsync(app, agent, replacing: true, grant: used);
+        var waiting = await GrantAsync(app);
 
         var answers = new List<string>();
         foreach (var (token, grant) in new[] { (null, used), (null, Guid.NewGuid()), (another.AccessToken, waiting) })
@@ -565,6 +568,103 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         await ShouldRefuseAsync(again, HttpStatusCode.TooManyRequests, "remote-ice-quota");
         (await TrailAsync(app)).Select(r => r.Event).Should().Equal(
             "pc_remote_ice_issued", "pc_remote_ice_failed", "pc_remote_ice_quota_stopped");
+    }
+
+    // ---- keys no offer claimed ----
+
+    [Fact]
+    public async Task AskingAgain_CancelsTheKeyNoOfferClaimed_AndFreesItsPlace()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider, ("Concurrent", "1"));
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        var first = await GrantAsync(app);
+
+        var second = await GrantAsync(app);
+
+        provider.Revoked.Should().Equal("user-zeta-1");
+        (await TrailAsync(app)).Where(r => r.Event == PairingEvents.PcRemoteIceRevoked).Should().ContainSingle()
+            .Which.PairingId.Should().Be(first);
+        using var cancelled = await OfferAsync(app, grant: first);
+        await ShouldRefuseAsync(cancelled, HttpStatusCode.Conflict, "remote-ice-grant");
+        await OpenChannelAsync(app, agent, replacing: true, grant: second);
+    }
+
+    [Theory]
+    [InlineData(UserAccessChangeKind.SessionEnded, null)]
+    [InlineData(UserAccessChangeKind.SessionsEnded, null)]
+    [InlineData(UserAccessChangeKind.AccountDisabled, null)]
+    [InlineData(UserAccessChangeKind.ModuleRemoved, "module:pc")]
+    public async Task WhenTheSessionOrThePermissionEnds_TheKeyNoOfferClaimedIsCancelled(UserAccessChangeKind kind, string? module)
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        await GrantAsync(app);
+
+        await ChangeAccessAsync(app, kind, module);
+
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-1");
+    }
+
+    [Fact]
+    public async Task ARequestAbandonedWhileTheProviderAnswers_StillKeepsTheKey_ToCancelIt()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        var gate = provider.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var abandon = new CancellationTokenSource();
+        var asking = app.App.SendAsync(HttpMethod.Post, "/api/v1/pc/rtc/ice", bearer: app.Login.AccessToken, abandon: abandon.Token);
+        await TransportApp.WaitUntilAsync(() => provider.Issues.Any(), "the provider is asked");
+
+        await abandon.CancelAsync();
+        provider.Gate = null;
+        gate.SetResult();
+        await FluentActions.Awaiting(() => asking).Should().ThrowAsync<OperationCanceledException>();
+
+        // The key is held only after the provider answers: ask until the new request finds it.
+        await TransportApp.WaitUntilAsync(
+            async () =>
+            {
+                await GrantAsync(app);
+                return provider.Revoked.Contains("user-zeta-1");
+            },
+            "the abandoned key is cancelled");
+    }
+
+    [Fact]
+    public async Task ASessionThatEndsWhileTheProviderAnswers_GetsNoKey_AndItIsCancelled()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        var gate = provider.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asking = AskAsync(app);
+        await TransportApp.WaitUntilAsync(() => provider.Issues.Any(), "the provider is asked");
+
+        await ChangeAccessAsync(app, UserAccessChangeKind.SessionEnded);
+        gate.SetResult();
+
+        using var response = await asking;
+        await ShouldRefuseAsync(response, HttpStatusCode.Conflict, "remote-ice-grant");
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-1");
+    }
+
+    /// <summary>Tells the listeners, as Identity does, that the access of the account that asked changed.</summary>
+    private static async Task ChangeAccessAsync(TransportApp app, UserAccessChangeKind kind, string? module = null)
+    {
+        var claims = new JsonWebTokenHandler().ReadJsonWebToken(app.Login.AccessToken);
+        var session = kind == UserAccessChangeKind.SessionEnded ? Guid.Parse(claims.GetClaim("sid").Value) : (Guid?)null;
+        using var scope = app.App.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<UserAccessNotifier>()
+            .NotifyAsync(new UserAccessChange(Guid.Parse(claims.Subject), kind, session, module));
     }
 
     // ---- limits ----
