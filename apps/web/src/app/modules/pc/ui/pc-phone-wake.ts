@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import type { UniOverWakeInfo } from '../../../core/native/native-plugins';
+import { PcStartupWait } from '../data/pc-bitlocker';
 import { PhoneWake } from '../data/phone-wake';
 
 /** How often to look for the PC after the request, and for how long. */
@@ -72,6 +73,7 @@ type Step = 'idle' | 'sending' | 'waiting' | 'missing';
 export class PcPhoneWake {
   private readonly phone = inject(PhoneWake);
   private readonly availability = inject(PcAvailability);
+  private readonly startup = inject(PcStartupWait);
   private readonly config = inject(PC_PHONE_WAKE);
   private readonly life = inject(DestroyRef);
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -125,7 +127,9 @@ export class PcPhoneWake {
     this.stopWaiting();
     this.step.set('sending');
     this.refusal.set(null);
+    const protector = this.availability.status()?.startupProtector;
     const code = await this.phone.wake(id);
+    if (code === null) this.startup.begin(id, protector);
     if (this.life.destroyed || this.target() !== id) return;
     if (code === null) {
       this.waitForPc();

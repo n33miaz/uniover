@@ -12,6 +12,9 @@ export interface PcFavorite {
 
 export type PcSystem = 'windows' | 'macos' | 'linux';
 
+/** What BitLocker asks for on the PC itself, before Windows and any connection. */
+export type PcStartupProtector = 'pin' | 'password' | 'usb';
+
 /** O que a API sabe do controle do PC desta conta. */
 export interface PcStatus {
   /** Existe um computador com o controle do PC ligado (mesmo que esteja desconectado agora). */
@@ -54,6 +57,8 @@ export interface PcStatus {
    * para a tela dizer de quem é o PC e o que fazer, em vez de só oferecer o guia de instalação. Uma API anterior não o manda.
    */
   readonly nearby?: readonly string[];
+  /** Only when the PC asks for something: absent when it asks for nothing or did not say. */
+  readonly startupProtector?: PcStartupProtector;
 }
 
 /** Um PC da pessoa: o nome, se está conectado agora e se é o que o controle usa. */
@@ -155,6 +160,7 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
   const name = parseName(body['name']);
   const pcs = parsePcs(body['pcs']);
   const nearby = parseNearby(body['nearby']);
+  const protector = body['startupProtector'];
   return {
     available: body['available'],
     online: body['online'],
@@ -176,6 +182,9 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
     ...(name ? { name } : {}),
     ...(pcs.length > 0 ? { pcs } : {}),
     ...(nearby.length > 0 ? { nearby } : {}),
+    ...(protector === 'pin' || protector === 'password' || protector === 'usb'
+      ? { startupProtector: protector }
+      : {}),
   };
 }
 

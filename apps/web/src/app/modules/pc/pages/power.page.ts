@@ -18,6 +18,7 @@ import { PowerFold, PowerRow, PowerWindow } from '../../../shared/ui/power-windo
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { PcStore } from '../data/pc-store';
 import { AccountScope } from '../../../core/session/account-scope';
+import { PcStartupWait, restartText, startupText } from '../data/pc-bitlocker';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
 import type { PcFailure } from '../data/pc-failure';
 import { PcPowerSchedules } from '../data/pc-power-schedule';
@@ -121,6 +122,9 @@ const SCHEDULE_POLL_MS = 15_000;
               </svg>
             </app-power-row>
           }
+          @if (protector(); as asked) {
+            <p class="ui-notice">{{ startupText(asked) }}</p>
+          }
           @if (store.supportsLid()) {
             <app-pc-lid-line />
           }
@@ -214,6 +218,11 @@ export class PcPowerWindow {
 
   private readonly forcedTexts = forcedSheetTexts();
 
+  /** What this PC asks for on its own screen each time it starts. */
+  protected readonly protector = computed(() => this.availability.status()?.startupProtector);
+  protected readonly startupText = startupText;
+  private readonly startup = inject(PcStartupWait);
+
   protected readonly scheduleConfirm = $localize`:@@pc.power.schedule-confirm:Agendar`;
 
   private pcName(): string | undefined {
@@ -239,10 +248,11 @@ export class PcPowerWindow {
 
   /** O texto da folha: o de desligar e reiniciar ressalva o fechamento forçado quando o agente não prova que pede sem forçar. */
   protected sheetText(action: Confirmed): string {
-    if ((action === 'SHUTDOWN' || action === 'RESTART') && !this.store.supportsPowerCancel()) {
-      return this.forcedTexts[action];
-    }
-    return this.sheets[action].text;
+    const forced =
+      (action === 'SHUTDOWN' || action === 'RESTART') && !this.store.supportsPowerCancel();
+    const text = forced ? this.forcedTexts[action] : this.sheets[action].text;
+    const protector = this.protector();
+    return action === 'RESTART' && protector ? `${text} ${restartText(protector)}` : text;
   }
 
   private readonly sheet = viewChild(PcConfirmSheet);
@@ -315,6 +325,7 @@ export class PcPowerWindow {
 
   private countdownEnded(running: PcCountdown, outcome: PcPowerOutcome): void {
     this.held.end(running);
+    this.startup.forget(running.pc);
     this.message.set(outcomeText(outcome));
   }
 
@@ -354,6 +365,7 @@ export class PcPowerWindow {
   private async count(action: Countdown): Promise<boolean> {
     const account = this.account();
     const pc = this.availability.inUse();
+    const protector = this.protector();
     let countdownId: string | null = null;
     const started = await this.send(async () => {
       const result = await this.store.startCountdown(action);
@@ -362,6 +374,8 @@ export class PcPowerWindow {
     });
     if (!started) return false;
     this.showCancel(account, pc, action, countdownId);
+    if (action === 'RESTART') this.startup.begin(pc, protector);
+    else this.startup.forget(pc);
     // No PC, desligar ou reiniciar já tomou o lugar do agendamento que esperava.
     const replaced = this.schedules.active();
     if (replaced && pc === this.availability.inUse()) this.schedules.ended(replaced.countdownId);
@@ -442,6 +456,7 @@ export class PcPowerWindow {
     // A contagem desta tela já acabou: não há mais o que cancelar (a mensagem diz que nada foi cancelado).
     // Só ela: uma resposta atrasada não apaga a contagem que começou depois (nesta conta ou em outra).
     if ((cancelled || gone) && running !== null) this.held.end(running);
+    if (cancelled && running !== null) this.startup.forget(running.pc);
   }
 
   private run(action: PcPowerAction, confirmed = false): Promise<boolean> {

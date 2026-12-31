@@ -6,6 +6,20 @@ import { SessionState } from '../session/session-state';
 import { PC_STATUS_PATH, PcAvailability, parsePcStatus } from './pc-availability';
 
 describe('parsePcStatus', () => {
+  it.each(['pin', 'password', 'usb'])('reads that the PC asks for a %s to start', (protector) => {
+    const body = { available: true, online: false, startupProtector: protector };
+    expect(parsePcStatus(body)?.startupProtector).toBe(protector);
+  });
+
+  it.each(['none', 'unknown', null, 7, undefined])(
+    'has nothing to say about the start for %s',
+    (startupProtector) => {
+      const read = parsePcStatus({ available: true, online: true, startupProtector });
+      expect(read).not.toBeNull();
+      expect(read).not.toHaveProperty('startupProtector');
+    },
+  );
+
   it('reads the name of the PC and the list of PCs, and drops what is not one', () => {
     const base = { available: true, online: true, apps: [] };
     const read = parsePcStatus({
