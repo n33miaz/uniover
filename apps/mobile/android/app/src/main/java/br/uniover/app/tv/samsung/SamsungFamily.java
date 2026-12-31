@@ -444,6 +444,9 @@ public final class SamsungFamily implements TvFamily {
                     volume(address).slept();
                     throw new TvError(TvError.UNREACHABLE);
                 }
+            } else {
+                // The token may only be slow: no question is announced within the connection allowance.
+                answer = channel.answer(left.atMost(limits.connectMs - quick));
             }
             // Some models answer without telling the power.
             on = info != null;
@@ -452,7 +455,7 @@ public final class SamsungFamily implements TvFamily {
         if (answer != RemoteChannel.Answer.ACCEPTED) {
             var ended = options.notice.begin(id);
             try {
-                answer = channel.answer(left.atMost(limits.connectMs - quick + options.acceptMs));
+                answer = channel.answer(left.atMost(options.acceptMs));
             } finally {
                 ended.accept(switch (answer) {
                     case ACCEPTED -> AcceptNotice.Result.ACCEPTED;

@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -438,6 +439,31 @@ public class SamsungFamilyTest {
         assertTrue(open(paired).isOpen());
         later.get(5, TimeUnit.SECONDS);
         assertEquals(1, tv.openings.size());
+    }
+
+    @Test
+    public void aKnownTokenAcceptedWithinTheConnectionAllowanceIsNotAnnounced() throws Exception {
+        PairedTv paired = pair();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        limits.connectMs = 5_000;
+        List<String> announced = new CopyOnWriteArrayList<>();
+        options.notice = id -> {
+            announced.add(id);
+            return result -> {};
+        };
+        CompletableFuture<Void> later = CompletableFuture.runAsync(() -> {
+            try {
+                next(tv.openings);
+                Thread.sleep(options.noticeDelayMs * 3);
+                tv.accept();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertTrue(open(paired).isOpen());
+        later.get(5, TimeUnit.SECONDS);
+        assertEquals(List.of(), announced);
     }
 
     @Test
