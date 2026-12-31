@@ -19,6 +19,7 @@ import {
 import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
 import {
   DIRECT_HIDDEN_GRACE_MS,
+  DIRECT_TV_HIDDEN_GRACE_MS,
   DIRECT_TV_MAX_RTT_MS,
   RENEW_MARGIN_MS,
   RENEW_RETRY_MS,
@@ -105,7 +106,7 @@ const DROP_REASONS: ReadonlySet<string> = new Set(['closed', 'stalled', 'failed'
  * que a tela perceba além do ponto de estado.
  *
  * - **Quando tenta:** com a tela do PC aberta e visível, o PC conectado e declarando `pc.rtc.v1`, e o navegador tendo
- *   WebRTC. Falhou, tenta de novo com recuo (5, 15, 60 s). Escondeu a página, fecha (o agente solta o que o PC segurava).
+ *   WebRTC. Falhou, tenta de novo com recuo (5, 15, 60 s). Escondeu a página, fecha depois de uma folga curta (`hiddenGrace`).
  * - **Quando usa:** só com o canal aberto E nenhum pedido da nuvem ainda em voo (ver {@link trackCloud}): o que já saiu
  *   pela nuvem termina antes de o seguinte sair pelo canal, então nada passa na frente de nada na troca. Na volta (o
  *   canal caiu) a nuvem assume na hora; o que estava no canal sem resposta fica como resultado incerto, nunca reenviado.
@@ -170,8 +171,9 @@ export class DirectChannel {
   /** The channel in use ended while its replacement opens (the PC ends it when the new offer arrives). */
   private linkEnded = false;
   private swapTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Closes the channel when the page stays hidden longer than {@link DIRECT_HIDDEN_GRACE_MS}. */
+  /** Closes the channel when the page stays hidden longer than {@link hiddenGrace}. */
   private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  private hiddenAt = 0;
   /** The last offer got no answer from the server: the first state read after it opens the channel without the wait. */
   private serverAway = false;
   private lastRead = 0;
@@ -409,14 +411,19 @@ export class DirectChannel {
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        // A short trip away keeps the PC channel, and the screen on it; with something held on the PC it closes now, to let go.
-        if (this.owners.has('pc') && this.open() && this.busyProbe?.() !== true) {
+        // A short trip away keeps the channel, and the screen on it; with something held on the PC it closes now, to let go.
+        if (this.open() && this.busyProbe?.() !== true) {
           this.clearHiddenTimer();
-          this.hiddenTimer = setTimeout(onPageHide, DIRECT_HIDDEN_GRACE_MS);
+          this.hiddenAt = Date.now();
+          this.hiddenTimer = setTimeout(onPageHide, this.hiddenGrace());
         } else {
           onPageHide();
         }
       } else {
+        // A frozen page runs no timer: the agent may have ended a TV channel past its time, so another one opens now.
+        if (this.keptForTv() && Date.now() - this.hiddenAt > DIRECT_TV_HIDDEN_GRACE_MS) {
+          onPageHide();
+        }
         this.clearHiddenTimer();
         if (this.hidden) {
           this.hidden = false;
@@ -435,6 +442,15 @@ export class DirectChannel {
       window.removeEventListener('pagehide', onPageHide);
     };
     this.evaluate();
+  }
+
+  private hiddenGrace(): number {
+    return this.owners.has('pc') ? DIRECT_HIDDEN_GRACE_MS : DIRECT_TV_HIDDEN_GRACE_MS;
+  }
+
+  /** The page is hidden for a moment and only the TV page wants the channel it keeps. */
+  private keptForTv(): boolean {
+    return this.hiddenTimer !== null && !this.owners.has('pc');
   }
 
   private clearHiddenTimer(): void {
@@ -946,7 +962,8 @@ export class DirectChannel {
   private onBye(reason: string): void {
     // `peer`: o agente é quem fechou e já sabe o motivo; devolver o `bye` não diria nada.
     if (reason === 'replaced') {
-      this.suspended = true;
+      // Taken while the TV page was hidden: coming back to it is the person asking for the channel again.
+      this.suspended = !this.keptForTv();
       this.teardown(reason, { unexpected: true, peer: true });
     } else if (reason === 'revoked') {
       this.markRevoked();
