@@ -310,11 +310,21 @@ function Disable-Prelogon {
     if ($failed) { throw ($failed -join '; ') }
 }
 
+function Test-DesktopService {
+    # So "nao existe" vale como ausente; uma consulta que falhou e erro.
+    try { return $null -ne (Get-Service -Name $DesktopService -ErrorAction Stop) } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+        return $false
+    }
+}
+
 function Uninstall-Prelogon {
     $problem = $null
     foreach ($name in @($RuleName, $RuleAside)) { try { Remove-PrelogonRule $name } catch { $problem = $_ } }
-    # A pasta do programa e do UniOverDesktop: so sai daqui se ele ja nao existe.
-    if ($null -ne (Get-Service -Name $DesktopService -ErrorAction SilentlyContinue)) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
+    # A pasta do programa e do UniOverDesktop: so sai daqui se ele comprovadamente ja nao existe.
+    $shared = $true
+    try { $shared = Test-DesktopService } catch { $problem = "nao deu para consultar $DesktopService, e a pasta do programa ficou: " + $_.Exception.Message }
+    if ($shared) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
     Uninstall-Presence
     if ($problem) { throw $problem }
 }

@@ -703,6 +703,13 @@ def test_a_failed_install_returns_the_whole_earlier_rule(on: Pc) -> None:
     assert on.state["aside"] is None
 
 
+def test_the_shared_program_stays_when_its_service_cannot_be_looked_up(on: Pc) -> None:
+    assert "UniOverDesktop" in on.run("uninstall", fail="desktop query")
+    assert on.python.exists()
+    assert on.state["service"] is None
+    assert not on.data.exists()
+
+
 # --- Disable and removal ---
 
 
