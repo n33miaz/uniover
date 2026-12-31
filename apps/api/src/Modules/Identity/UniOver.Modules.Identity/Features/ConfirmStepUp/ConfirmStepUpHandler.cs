@@ -99,15 +99,16 @@ internal sealed class ConfirmStepUpHandler(
                 return null;
             }
 
-            // Uma confirmação por (sessão, ação): confirmar de novo renova a validade em vez de empilhar linhas.
+            // Uma confirmação por (sessão, ação, alvo): confirmar de novo renova a validade em vez de empilhar linhas.
             var sessionId = command.SessionId;
+            var target = challenge.Target;
             await db.StepUpConfirmations
-                .Where(c => c.SessionFamilyId == sessionId && c.Action == action)
+                .Where(c => c.SessionFamilyId == sessionId && c.Action == action && c.Target == target)
                 .ExecuteDeleteAsync(cancellationToken);
             await challenges.PurgeExpiredAsync(now, cancellationToken);
 
             var confirmation = StepUpConfirmation.Create(
-                command.UserId, command.SessionId, action, now, options.Value.Validity);
+                command.UserId, command.SessionId, action, now, options.Value.Validity, target);
             db.StepUpConfirmations.Add(confirmation);
             audit.Add(command.UserId, AuditEvents.StepUpSucceeded, command.Client, action);
             await db.SaveChangesAsync(cancellationToken);

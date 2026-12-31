@@ -11,10 +11,10 @@ namespace UniOver.Modules.Identity.Security;
 internal sealed class ChallengeStore(IdentityDbContext db, TimeProvider time)
 {
     public async Task<WebAuthnChallenge> IssueAsync(
-        Guid userId, string purpose, string? action, string optionsJson, CancellationToken cancellationToken)
+        Guid userId, string purpose, string? action, string optionsJson, CancellationToken cancellationToken, Guid? target = null)
     {
         var now = time.GetUtcNow();
-        var challenge = WebAuthnChallenge.Create(userId, purpose, action, optionsJson, now);
+        var challenge = WebAuthnChallenge.Create(userId, purpose, action, optionsJson, now, target);
 
         await PurgeExpiredAsync(now, cancellationToken);
         db.WebAuthnChallenges.Add(challenge);

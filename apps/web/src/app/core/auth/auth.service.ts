@@ -333,7 +333,8 @@ export class AuthService {
       if ((options.stepUp ?? true) && isStepUpRequired(problem) && problem.action) {
         // Sem o diálogo (pedaço que não carregou: sem rede ou cache antigo) a confirmação fica indisponível: sobe o 403 original.
         const stepUp = await this.loadStepUp();
-        if (!stepUp || !(await stepUp.confirm(problem.action))) throw error;
+        const target = problem.target ?? undefined;
+        if (!stepUp || !(await stepUp.confirm(problem.action, target))) throw error;
         return final(call(await this.validToken()));
       }
       this.noteDenied(error, options);

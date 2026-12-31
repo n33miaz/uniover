@@ -65,8 +65,15 @@ internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUse
         var now = time.GetUtcNow();
         var action = requirement.Action;
 
+        // An action with a target is never decided without one, and the confirmation of another target is not worth.
+        var target = (context.Resource as StepUpTarget)?.Id;
+        if (StepUpActions.NeedsTarget(action) != target.HasValue)
+        {
+            return;
+        }
+
         var confirmations = db.StepUpConfirmations.Where(
-            c => c.UserId == userId && c.SessionFamilyId == sessionId && c.Action == action && c.ExpiresAt > now);
+            c => c.UserId == userId && c.SessionFamilyId == sessionId && c.Action == action && c.Target == target && c.ExpiresAt > now);
         if (!await confirmations.AnyAsync())
         {
             return;

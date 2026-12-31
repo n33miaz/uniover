@@ -1073,6 +1073,10 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("session_family_id");
 
+                    b.Property<Guid?>("Target")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
@@ -1366,6 +1370,10 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("purpose");
+
+                    b.Property<Guid?>("Target")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")

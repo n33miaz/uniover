@@ -6,6 +6,7 @@ interface ProblemBody {
   readonly title?: unknown;
   readonly code?: unknown;
   readonly action?: unknown;
+  readonly target?: unknown;
   readonly errors?: unknown;
 }
 
@@ -27,6 +28,8 @@ export class ApiProblem extends Error {
     readonly action: string | null = null,
     readonly retryAfterSeconds: number | null = null,
     readonly fieldErrors: Readonly<Record<string, readonly string[]>> = {},
+    /** What the confirmation asked for is about, when the action has one. */
+    readonly target: string | null = null,
   ) {
     super(title);
     this.name = 'ApiProblem';
@@ -107,6 +110,7 @@ export function problemFrom(
     typeof data.action === 'string' ? data.action : null,
     parseRetryAfter(retryAfterHeader),
     fieldErrorsOf(data.errors),
+    typeof data.target === 'string' ? data.target : null,
   );
 }
 

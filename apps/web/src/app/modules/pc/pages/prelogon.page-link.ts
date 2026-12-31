@@ -98,8 +98,13 @@ export class PrelogonLink {
     if (token !== undefined) {
       channel.addEventListener('open', () => this.send({ k: 'auth', token }), { once: true });
     }
-    this.link.watchdog = setTimeout(() => this.end(), START_TIMEOUT_MS);
     await connection.setRemoteDescription({ type: 'answer', sdp });
+  }
+
+  /** The PC accepted the approval: from here on its screen has to show up. The passkey before it takes the time it takes. */
+  approved(): void {
+    if (this.done || this.state.phase() === 'live') return;
+    this.link.watchdog = setTimeout(() => this.end(), START_TIMEOUT_MS);
   }
 
   type(text: string): void {

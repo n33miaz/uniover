@@ -98,7 +98,7 @@ internal static class PrelogonEndpoints
         Guid id, PrelogonSessionRequest? request, ICurrentUser current, HttpContext http, PrelogonHandler handler,
         CancellationToken cancellationToken)
     {
-        if (current.UserId is not { } userId)
+        if (current.UserId is not { } userId || current.SessionId is not { } signInId)
         {
             return RemoteCareProblems.Unauthenticated();
         }
@@ -110,12 +110,13 @@ internal static class PrelogonEndpoints
         }
 
         http.Response.Headers.CacheControl = "no-store";
-        return await handler.OpenAsync(new PrelogonCaller(userId, http.User, id, ClientInfo.From(http)), request.Sdp, cancellationToken);
+        return await handler.OpenAsync(
+            new PrelogonCaller(userId, signInId, http.User, id, ClientInfo.From(http)), request.Sdp, cancellationToken);
     }
 
     private static async Task<IResult> ApproveAsync(
         Guid id, Guid sessionId, ICurrentUser current, HttpContext http, PrelogonHandler handler, CancellationToken cancellationToken) =>
-        current.UserId is { } userId
-            ? await handler.ApproveAsync(new PrelogonCaller(userId, http.User, id, ClientInfo.From(http)), sessionId, cancellationToken)
+        current.UserId is { } userId && current.SessionId is { } signInId
+            ? await handler.ApproveAsync(new PrelogonCaller(userId, signInId, http.User, id, ClientInfo.From(http)), sessionId, cancellationToken)
             : RemoteCareProblems.Unauthenticated();
 }
