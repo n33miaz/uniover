@@ -234,6 +234,29 @@ public class TvWakeEndTest {
     }
 
     @Test
+    public void aRequestWhoseTurnIsOverPressesNothing() throws Exception {
+        limits.powerOnConfirmMs = 0;
+        CompletableFuture<TvStatus> wake = settling();
+        CountDownLatch answered = new CountDownLatch(1);
+        // Holds who ends it between the two steps: the turn is over, and nobody told the request yet.
+        sessions.whileEnding = () -> {
+            try {
+                answered.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        CompletableFuture<Void> leaving = CompletableFuture.runAsync(sessions::cancelPending, sessions.pool);
+        try {
+            assertEquals(TvError.UNCERTAIN, code(wake));
+        } finally {
+            answered.countDown();
+            leaving.get(5, TimeUnit.SECONDS);
+        }
+        assertEquals(List.of(), family.pressed);
+    }
+
+    @Test
     public void anotherRequestWhileTheTvSettlesTakesItsPlace() throws Exception {
         CompletableFuture<TvStatus> first = settling();
         family.settleMs = 0;

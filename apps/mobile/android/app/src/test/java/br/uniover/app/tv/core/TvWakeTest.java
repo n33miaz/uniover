@@ -23,6 +23,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.After;
 import org.junit.Before;
@@ -539,6 +540,50 @@ public class TvWakeTest {
         CompletableFuture<TvStatus> wake = waiting();
         assertEquals(TvError.UNREACHABLE, code(key(TV)));
         assertEquals(TvError.UNCERTAIN, code(wake));
+    }
+
+    /** What the request answers while {@code ender}, which ends it, is held between its two steps. */
+    private String answerWhileEnding(CompletableFuture<TvStatus> wake, Runnable ender) throws Exception {
+        CountDownLatch answered = new CountDownLatch(1);
+        sessions.whileEnding = () -> {
+            try {
+                answered.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        CompletableFuture<Void> ending = CompletableFuture.runAsync(ender, sessions.pool);
+        try {
+            return code(wake);
+        } finally {
+            answered.countDown();
+            ending.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void aRequestThatSeesItsTurnIsOverKnowsItWasEnded() throws Exception {
+        assertEquals(TvError.UNCERTAIN, answerWhileEnding(waiting(), () -> key(TV)));
+    }
+
+    @Test
+    public void aRequestThatSeesTheAppIsHiddenKnowsItWasEnded() throws Exception {
+        assertEquals(TvError.UNCERTAIN, answerWhileEnding(waiting(), () -> sessions.setVisible(false)));
+    }
+
+    @Test
+    public void aRequestMadeWhileAnotherIsEndedGoesOn() throws Exception {
+        CompletableFuture<TvStatus> old = waiting();
+        AtomicReference<CompletableFuture<TvStatus>> made = new AtomicReference<>();
+        sessions.whileEnding = () -> {
+            sessions.whileEnding = () -> {};
+            made.set(sessions.wake(TV, true));
+            family.startsAt = 0;
+            step = 250;
+        };
+        sessions.cancelPending();
+        assertEquals("ok", code(made.get()));
+        assertNotEquals("the old one ended", "ok", code(old));
     }
 
     @Test
