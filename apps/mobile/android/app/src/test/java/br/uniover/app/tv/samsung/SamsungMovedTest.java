@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.os.SystemClock;
@@ -22,11 +23,16 @@ import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvSearch;
 import br.uniover.app.tv.core.TvSessions;
 import br.uniover.app.tv.core.TvStatus;
+import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.Socket;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,10 +69,16 @@ public class SamsungMovedTest {
         // Without the hardware address there is no wake packet.
         PairedTv paired = bench.tvs.get(TV);
         bench.tvs.put(new PairedTv(TV, paired.family(), paired.name(), OLD, null, paired.data()));
+        LocalNetwork home = new LocalNetwork(InetAddress.getByName("192.168.40.23"), 24, List.of());
         NetworkAccess network = new NetworkAccess() {
             @Override
             public LocalNetwork current() {
-                return new LocalNetwork(HERE, 24, List.of());
+                return home;
+            }
+
+            @Override
+            public NetworkAccess snapshot() {
+                return this;
             }
 
             @Override
@@ -127,13 +139,13 @@ public class SamsungMovedTest {
             }
 
             @Override
-            public boolean mayHaveMoved(PairedTv tv) {
-                return family.mayHaveMoved(tv);
+            public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
+                return family.mayHaveMoved(tv, left);
             }
 
             @Override
-            public boolean proves(PairedTv tv, InetAddress address) {
-                return family.proves(tv, address);
+            public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
+                return family.proves(tv, address, left);
             }
 
             @Override
@@ -245,5 +257,47 @@ public class SamsungMovedTest {
         family.powerPresses.put(HERE, 9L);
         family.moved(bench.tvs.get(TV), HERE);
         assertEquals(Long.valueOf(9), family.powerPresses.get(HERE));
+    }
+
+    /** The device takes the connection that would prove who it is and says nothing. {@code end} ends the request. */
+    private void aStalledProofEndsWith(Runnable end) throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 1, HERE)) {
+            silent.setSoTimeout(10_000);
+            bench.options.remotePort = silent.getLocalPort();
+            CompletableFuture<TvStatus> wake = sessions.wake(TV, true);
+            try (Socket proof = silent.accept()) {
+                end.run();
+                // Less than the handshake may take by itself.
+                proof.setSoTimeout(5_000);
+                assertTrue("the phone left", ended(proof));
+            }
+            ExecutionException error = assertThrows(ExecutionException.class, () -> wake.get(5, TimeUnit.SECONDS));
+            assertEquals(TvError.UNCERTAIN, ((TvError) error.getCause()).code);
+            assertEquals(OLD, bench.tvs.get(TV).address());
+        }
+    }
+
+    private static boolean ended(Socket proof) throws IOException {
+        try {
+            while (proof.getInputStream().read() >= 0) {
+                // The start of the handshake.
+            }
+            return true;
+        } catch (SocketTimeoutException e) {
+            return false;
+        } catch (SocketException e) {
+            return true;
+        }
+    }
+
+    @Test
+    public void aStalledProofEndsWhenTheRequestRunsOutOfTime() throws Exception {
+        bench.limits.turnOnMs = 1_500;
+        aStalledProofEndsWith(() -> {});
+    }
+
+    @Test
+    public void aStalledProofEndsWhenThePersonLeaves() throws Exception {
+        aStalledProofEndsWith(sessions::cancelPending);
     }
 }

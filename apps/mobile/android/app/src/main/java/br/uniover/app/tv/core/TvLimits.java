@@ -64,7 +64,7 @@ public final class TvLimits {
      * After the first wake packet, how long a TV has to answer, and the rest between two tries, which is also the least time
      * between two packets. With the last try to connect, the wait has to fit in the time that the page gives to a wake.
      */
-    public long wakeWaitMs = 30_000;
+    public long wakeWaitMs = 50_000;
     public long wakeRetryMs = 1_000;
     /** After the button, how long a TV has to say that it is on, and the rest between two questions meanwhile. */
     public long powerOnConfirmMs = 10_000;

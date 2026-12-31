@@ -10,6 +10,7 @@ import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.QuietWake;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamilies;
 import br.uniover.app.tv.core.TvLimits;
@@ -19,6 +20,7 @@ import br.uniover.app.tv.core.TvSessions;
 import br.uniover.app.tv.core.TvStatus;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.net.ConnectException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
@@ -42,7 +44,12 @@ public class PowerOnTest {
 
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final TvLimits limits = new TvLimits();
+    /** How much the time moves each time a session looks at it. */
+    private volatile long step;
+    /** Until then the TV refuses every connection. */
+    private volatile long answersAt;
     private volatile String power;
+    private PairedTvs tvs;
     private FakeAndroidTv tv;
     private FakeAdbd adbd;
     private TvSessions sessions;
@@ -57,7 +64,7 @@ public class PowerOnTest {
         limits.powerOnConfirmMs = 500;
         limits.powerOnPollMs = 20;
         MemoryVault vault = new MemoryVault();
-        PairedTvs tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
+        tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
         LocalNetwork home = new LocalNetwork(InetAddress.getByName("192.168.40.23"), 24, List.of());
         NetworkAccess network = new NetworkAccess() {
             @Override
@@ -71,7 +78,11 @@ public class PowerOnTest {
             }
 
             @Override
-            public void bind(Socket socket) {}
+            public void bind(Socket socket) throws ConnectException {
+                if (now.get() < answersAt) {
+                    throw new ConnectException("Connection refused");
+                }
+            }
 
             @Override
             public void bind(DatagramSocket socket) {}
@@ -96,7 +107,7 @@ public class PowerOnTest {
             network,
             InetAddress::isLoopbackAddress,
             limits,
-            now::get,
+            () -> now.addAndGet(step),
             new TvSessions.Events() {
                 @Override
                 public void state(String id, TvStatus status) {
@@ -216,5 +227,16 @@ public class PowerOnTest {
         until(() -> "on".equals(power));
         assertEquals("off", sessions.powerOff(TV).get(5, TimeUnit.SECONDS));
         assertEquals(2, presses());
+    }
+
+    /** With the limits of the app, and without the debugging port. */
+    @Test
+    public void waitsForATvThatOnlyAnswersAfterFortySeconds() throws Exception {
+        tvs.change(TV, known -> known.withMac("02:00:5E:10:20:30"));
+        limits.wakePorts = new TvLimits().wakePorts;
+        QuietWake.on(sessions);
+        step = 100;
+        answersAt = now.get() + 40_000;
+        assertEquals("on", sessions.wake(TV, true).get(20, TimeUnit.SECONDS).turnOn);
     }
 }

@@ -29,7 +29,7 @@ record PinnedChannel(Socket plain, WebSocket socket, String certificate) {
         SamsungOptions options,
         TimeLeft left
     ) throws TvError {
-        Socket plain = dialer.open(address, options.remotePort, left.toConnect(limits.connectMs));
+        Socket plain = dialer.open(address, options.remotePort, limits.connectMs, left);
         PinnedConnection secure = PinnedConnection.over(plain, pin, left.atMost(limits.exchangeMs));
         try (Deadline whole = new Deadline(plain, left.atMost(limits.exchangeMs))) {
             String name = Base64.getEncoder().encodeToString(CLIENT_NAME.getBytes(StandardCharsets.UTF_8));

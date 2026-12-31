@@ -2,6 +2,7 @@ package br.uniover.app.tv.samsung;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -18,6 +19,8 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.After;
@@ -58,7 +61,7 @@ public class SamsungTurnOnTimeTest {
         bench.close();
     }
 
-    private String turnOn() throws Exception {
+    private TvSessions sessions() throws Exception {
         LocalNetwork home = new LocalNetwork(InetAddress.getByName("192.168.40.23"), 24, List.of());
         NetworkAccess network = new NetworkAccess() {
             @Override
@@ -84,18 +87,22 @@ public class SamsungTurnOnTimeTest {
             @Override
             public void pairing(String id, String phase, PairedTv tv, String error) {}
         };
-        try (
-            TvSessions sessions = new TvSessions(
-                new TvFamilies(List.of(bench.family)),
-                bench.tvs,
-                network,
-                InetAddress::isLoopbackAddress,
-                bench.limits,
-                now::get,
-                nobody
-            )
-        ) {
+        return new TvSessions(
+            new TvFamilies(List.of(bench.family)),
+            bench.tvs,
+            network,
+            InetAddress::isLoopbackAddress,
+            bench.limits,
+            now::get,
+            nobody
+        );
+    }
+
+    private String turnOn() throws Exception {
+        try (TvSessions sessions = sessions()) {
             return sessions.wake(SamsungBench.ID, true).get(20, TimeUnit.SECONDS).turnOn;
+        } catch (ExecutionException e) {
+            return ((TvError) e.getCause()).code;
         }
     }
 
@@ -155,5 +162,32 @@ public class SamsungTurnOnTimeTest {
         TimeLeft none = new TimeLeft(now::get, now.get());
         assertThrows(TvError.class, () -> bench.family.open(bench.tvs.get(SamsungBench.ID), SamsungBench.NOBODY, none));
         assertEquals(0, bench.openings());
+    }
+
+    private static boolean reads() {
+        return Thread.getAllStackTraces().keySet().stream().anyMatch(thread -> thread.getName().equals("tv-samsung-read"));
+    }
+
+    /** The TV takes the session, stays in standby and nobody else uses it. */
+    @Test(timeout = 20_000)
+    public void theSessionOfATvThatNeverTurnsOnEndsWithTheTime() throws Exception {
+        for (int i = 0; i < 100 && reads(); i++) {
+            Thread.sleep(10);
+        }
+        bench.limits.turnOnMs = 1_500;
+        bench.options.wakeSettleMs = 8_000;
+        try (TvSessions sessions = sessions()) {
+            CompletableFuture<TvStatus> wake = sessions.wake(SamsungBench.ID, true);
+            assertNotNull(bench.opening());
+            ExecutionException error = assertThrows(ExecutionException.class, () -> wake.get(5, TimeUnit.SECONDS));
+            assertEquals(TvError.UNCERTAIN, ((TvError) error.getCause()).code);
+            assertFalse(sessions.list().get(0).status().reachable);
+            for (int i = 0; i < 100 && (reads() || !bench.tv.left()); i++) {
+                Thread.sleep(10);
+            }
+            assertFalse("the reader ended", reads());
+            assertTrue("the TV saw the end of the connection", bench.tv.left());
+        }
+        assertFalse(pressed());
     }
 }

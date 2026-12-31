@@ -36,6 +36,8 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public final class SamsungFamily implements TvFamily {
 
+    private static final long TURN_POLL_MS = 10;
+
     static final String ID = "samsung";
     /** What the TV gave when it allowed this phone. It goes only to the certificate seen then. */
     static final String TOKEN = "token";
@@ -173,8 +175,13 @@ public final class SamsungFamily implements TvFamily {
             }
 
             @Override
+            public TimeLeft left() {
+                return search.left();
+            }
+
+            @Override
             public void found(String name, InetAddress address) {
-                SamsungInfo info = info(address);
+                SamsungInfo info = info(address, search.left());
                 if (info != null) {
                     search.found(info.name(), address);
                 }
@@ -281,8 +288,10 @@ public final class SamsungFamily implements TvFamily {
         throws TvError {
         ReentrantLock turn = turns.computeIfAbsent(certificate, any -> new ReentrantLock());
         try {
-            if (!turn.tryLock(left.ms(), TimeUnit.MILLISECONDS)) {
-                throw new TvError(TvError.UNREACHABLE);
+            while (!turn.tryLock(left.atMost(TURN_POLL_MS), TimeUnit.MILLISECONDS)) {
+                if (left.ended()) {
+                    throw new TvError(TvError.UNREACHABLE);
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -316,8 +325,13 @@ public final class SamsungFamily implements TvFamily {
 
     @Override
     public boolean mayHaveMoved(PairedTv tv) {
+        return mayHaveMoved(tv, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
         boolean rests = pairAgain.rests(tv.data().get(PairedTv.CERTIFICATE));
-        return !rests && TvFamily.isGone(dialer, tv, options.remotePort, limits);
+        return !rests && TvFamily.isGone(dialer, tv, options.remotePort, limits, left);
     }
 
     /** The channel says nothing when the TV goes to standby. */
@@ -361,15 +375,20 @@ public final class SamsungFamily implements TvFamily {
     /** The id only leaves out the other TVs. The certificate is the proof, and no channel opens, so the TV does not ask. */
     @Override
     public boolean proves(PairedTv tv, InetAddress address) {
+        return proves(tv, address, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
-        SamsungInfo info = certificate == null ? null : info(address);
+        SamsungInfo info = certificate == null ? null : info(address, left);
         String device = identity(tv);
         if (info == null || (device != null && info.device() != null && !device.equals(info.device()))) {
             return false;
         }
         try {
-            Socket plain = dialer.open(address, options.remotePort, limits.connectMs);
-            Dialer.closeQuietly(PinnedConnection.over(plain, certificate, limits.exchangeMs).socket());
+            Socket plain = dialer.open(address, options.remotePort, limits.connectMs, left);
+            Dialer.closeQuietly(PinnedConnection.over(plain, certificate, left.atMost(limits.exchangeMs)).socket());
             return true;
         } catch (TvError e) {
             return false;
@@ -459,7 +478,8 @@ public final class SamsungFamily implements TvFamily {
     }
 
     private static void refuseLate(RemoteChannel.Answer answer, TimeLeft left) throws TvError {
-        if (answer == RemoteChannel.Answer.SILENT && left.ended()) {
+        // A connection that the end of the request closed says nothing of the TV either.
+        if (answer != RemoteChannel.Answer.ACCEPTED && answer != RemoteChannel.Answer.REFUSED && left.ended()) {
             throw new TvError(TvError.UNREACHABLE);
         }
     }

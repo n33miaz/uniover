@@ -340,6 +340,8 @@ public class TvFindAgainTest {
 
     @Test
     public void turningOnFindsATvThatMoved() throws Exception {
+        // This TV never says that it is on, and the clock here runs faster than the wait for it.
+        limits.powerOnConfirmMs = 100;
         family.openMs = 5_000;
         assertEquals("ok", whileTimePasses(sessions.wake(TV, true)));
         assertEquals(NEW, address());
@@ -361,6 +363,8 @@ public class TvFindAgainTest {
     /** The search would only hold the tries of a TV that is starting where it always was. */
     @Test
     public void aTvThatStartsSoonIsNotLookedFor() throws Exception {
+        // This TV never says that it is on, and the clock here runs faster than the wait for it.
+        limits.powerOnConfirmMs = 100;
         // Far from the end of the wait, however slow this computer is.
         limits.wakeWaitMs = 10 * 60_000;
         family.startsAfterOneTry = true;

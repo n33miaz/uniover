@@ -495,6 +495,11 @@ final class FakeSamsungTv implements AutoCloseable {
         });
     }
 
+    /** Every remote that connected is gone. */
+    boolean left() {
+        return sessions.stream().allMatch(Socket::isClosed);
+    }
+
     /** On Linux a closed port may still take a connection until the thread that waits for one leaves it. */
     @Override
     public void close() throws IOException, InterruptedException {

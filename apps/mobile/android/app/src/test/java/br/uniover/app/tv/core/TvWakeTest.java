@@ -396,7 +396,7 @@ public class TvWakeTest {
     @Test
     public void aTvThatOpensNearTheEndOfItsWindowEndsInsideTheTotal() throws Exception {
         long start = startsLate(63_000, 40_000);
-        assertEquals(TvError.UNREACHABLE, code(sessions.wake(TV, true)));
+        assertEquals(TvError.UNCERTAIN, code(sessions.wake(TV, true)));
         long took = now.get() - start;
         // The time moves at each look, so it ends a little after.
         assertTrue(String.valueOf(took), took >= limits.turnOnMs && took < limits.turnOnMs + 5_000);
@@ -490,7 +490,7 @@ public class TvWakeTest {
     public void anotherCommandEndsTheWait() throws Exception {
         CompletableFuture<TvStatus> wake = waiting();
         assertEquals(TvError.UNREACHABLE, code(key(TV)));
-        assertEquals(TvError.UNREACHABLE, code(wake));
+        assertEquals(TvError.UNCERTAIN, code(wake));
     }
 
     @Test

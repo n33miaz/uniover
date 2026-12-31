@@ -37,6 +37,8 @@ import javax.net.ssl.SSLSocket;
 /** Android TV and Google TV by their remote service, version 2: TLS on two ports, with a certificate of this phone. */
 public final class AndroidTvFamily implements TvFamily {
 
+    private static final long RESTART_POLL_MS = 10;
+
     static final String ID = "android";
     /** The name the TV shows and keeps for this phone. */
     static final String CLIENT_NAME = "UniOver Phone";
@@ -160,7 +162,7 @@ public final class AndroidTvFamily implements TvFamily {
     private Socket dial(PairedTv tv, InetAddress address, TimeLeft left) throws TvError {
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.restartMs);
         try {
-            return dialer.open(address, ports.remote(), left.toConnect(limits.connectMs));
+            return dialer.open(address, ports.remote(), limits.connectMs, left);
         } catch (TvError e) {
             if (!e.refused || !restarted(tv, left)) {
                 throw e;
@@ -168,14 +170,14 @@ public final class AndroidTvFamily implements TvFamily {
         }
         while (true) {
             try {
-                return dialer.open(address, ports.remote(), left.toConnect(limits.connectMs));
+                return dialer.open(address, ports.remote(), limits.connectMs, left);
             } catch (TvError e) {
                 if (System.nanoTime() > until || left.ended()) {
                     throw e;
                 }
             }
             try {
-                Thread.sleep(left.atMost(limits.restartProbeMs));
+                left.rest(limits.restartProbeMs);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new TvError(TvError.UNREACHABLE);
@@ -189,19 +191,30 @@ public final class AndroidTvFamily implements TvFamily {
         Thread aside = new Thread(restart, "tv-restart");
         aside.setDaemon(true);
         aside.start();
-        try {
-            return restart.get(left.ms(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        } catch (ExecutionException | TimeoutException e) {
-            return false;
+        while (true) {
+            try {
+                return restart.get(left.atMost(RESTART_POLL_MS), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (ExecutionException e) {
+                return false;
+            } catch (TimeoutException e) {
+                if (left.ended()) {
+                    return false;
+                }
+            }
         }
     }
 
     @Override
     public boolean mayHaveMoved(PairedTv tv) {
-        return TvFamily.isGone(dialer, tv, ports.remote(), limits);
+        return mayHaveMoved(tv, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
+        return TvFamily.isGone(dialer, tv, ports.remote(), limits, left);
     }
 
     /**
@@ -216,7 +229,7 @@ public final class AndroidTvFamily implements TvFamily {
             if (certificate == null) {
                 return TvLook.NOTHING;
             }
-            plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), left.toConnect(limits.lookConnectMs));
+            plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), limits.lookConnectMs, left);
         } catch (TvError e) {
             return e.refused ? TvLook.ANSWERS : TvLook.SILENT;
         } catch (UnknownHostException e) {
@@ -242,13 +255,18 @@ public final class AndroidTvFamily implements TvFamily {
 
     @Override
     public boolean proves(PairedTv tv, InetAddress address) {
+        return proves(tv, address, TimeLeft.NO_LIMIT);
+    }
+
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         if (certificate == null) {
             return false;
         }
         try {
-            Socket plain = dialer.open(address, ports.remote(), limits.connectMs);
-            Dialer.closeQuietly(PinnedTls.over(plain, identity, certificate, limits));
+            Socket plain = dialer.open(address, ports.remote(), limits.connectMs, left);
+            Dialer.closeQuietly(PinnedTls.over(plain, identity, certificate, limits, left));
             return true;
         } catch (TvError e) {
             return false;

@@ -82,6 +82,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     TvTools tools;
     /** The remote asks for the permission once per run of the app; "Add TV" asks each time. */
     private boolean askedOnWake;
+    /** The time of the wake that waits for the permission. */
+    private TimeLeft waitingWake;
 
     private TvSessions create() {
         Context context = getContext();
@@ -248,17 +250,28 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         if (refused(call)) {
             return;
         }
+        TimeLeft left = sessions.wakeTime();
         if (needsPermission()) {
             if (askedOnWake) {
                 reject(call, TvError.PERMISSION);
             } else {
                 askedOnWake = true;
+                waitingWake = left;
                 explainPermission(call);
             }
             return;
         }
+        wake(call, left);
+    }
+
+    /** {@code left}: the time of the request, {@code null} when it was lost while the permission was asked. */
+    private void wake(PluginCall call, TimeLeft left) {
         boolean power = Boolean.TRUE.equals(call.getBoolean("power", false));
-        answer(call, sessions.wake(call.getString("id"), power), status -> shape(status, new JSObject()));
+        if (power && (left == null || left.ended())) {
+            reject(call, TvError.EXPIRED);
+            return;
+        }
+        answer(call, sessions.wake(call.getString("id"), power, left), status -> shape(status, new JSObject()));
     }
 
     /** {@code direction} (default SHORT) and {@code maxAgeMs}, which can only shorten the limit of the app. */
@@ -585,7 +598,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         } else if ("discover".equals(call.getMethodName())) {
             discover(call);
         } else {
-            wake(call);
+            TimeLeft left = waitingWake;
+            waitingWake = null;
+            wake(call, left);
         }
     }
 
