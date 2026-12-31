@@ -29,9 +29,7 @@ describe('hiddenInfo', () => {
   it('does not ask to pair again a TV this phone already paired and that is only silent', () => {
     const tv = makeTv('sala', { appOnly: true, agentSlug: null, online: false });
 
-    expect(hiddenInfo(tv, true).title).toBe('Falta parear');
-    expect(hiddenInfo({ ...tv, link: 'tv_unresponsive' }, true).title).toBe(
-      'A TV não responde ao celular',
-    );
+    expect(hiddenInfo(tv, true).title).toBe('Falta conectar este celular');
+    expect(hiddenInfo({ ...tv, link: 'tv_unresponsive' }, true).title).toBe('Desligada');
   });
 });

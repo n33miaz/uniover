@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   Component,
@@ -12,15 +13,9 @@ import {
   signal,
 } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import { controllableTv, hiddenInfo, TvHiddenInfo } from '../data/tv-hidden';
+import { controllableTv, hiddenInfo, pickerState, TvHiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
-import {
-  deriveIndicator,
-  indicatorPhase,
-  linkLabel,
-  statusLabel,
-  TvPhase,
-} from '../data/tv-status';
+import { deriveIndicator, indicatorPhase, TvPhase } from '../data/tv-status';
 import { PhoneTvAccount } from '../data/transport/phone-tv-account';
 import { PhoneTvs } from '../data/transport/phone-tvs';
 import { TvAccess } from '../data/tv-access';
@@ -46,16 +41,15 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
 
 /**
  * Conteúdo da folha que troca de TV (vai dentro de um `TvPanel`, que cuida do fundo, do Esc, da saída e do foco). Uma
- * linha por TV disponível que a conta vê (a que está em uso fica sempre), com o nome curto em negrito, marca e modelo, o
- * nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e `aria-current`. As indisponíveis
- * não somem: ficam na seção recolhida "Ocultas (N)", cada uma com o motivo e o que fazer, e também podem ser escolhidas
- * (o controle mostra o estado dela). No fim, "Conectar nova TV" abre
- * o passo a passo (`add`). Tocar na TV em uso abre o apelido dela. Ao abrir, a lista é renovada para os pontos
- * refletirem o agora.
+ * linha por TV disponível (a que está em uso fica sempre): o nome e UMA linha curta embaixo, com o problema a resolver;
+ * sem problema, o estado; e, na TV pronta que outra pessoa compartilhou, de quem é e até quando. O visto marca a TV em
+ * uso. Tocar nela abre o resto: o que fazer, de quem é, o modelo, o nome padrão e o apelido. As indisponíveis ficam em
+ * "Ocultas (N)", com o motivo, e também podem ser escolhidas. "Conectar" abre o passo a passo (`add`) e fica sempre à
+ * vista. Ao abrir, a lista é renovada para os pontos refletirem o agora.
  */
 @Component({
   selector: 'app-tv-switcher',
-  imports: [ReceivedFrom, StatusDot, TvIcon],
+  imports: [NgTemplateOutlet, ReceivedFrom, StatusDot, TvIcon],
   host: { '(focusout)': 'onFocusOut($event)' },
   templateUrl: './tv-switcher.html',
   styleUrl: './tv-switcher.css',
@@ -199,7 +193,16 @@ export class TvSwitcher {
   protected label(tv: TvSummary): string {
     // A regra do topo do controle em todas as linhas: o apelido de agora na TV em uso; nas outras, o guardado delas.
     const nickname = tv.id === this.currentId() ? this.prefs.name() : this.prefs.nameOf(tv);
-    return nickname || tvShortName(tv, this.store.tvs() ?? []);
+    const all = this.store.tvs() ?? [];
+    const short = nickname || tvShortName(tv, all);
+    // The short name only tells apart the TVs that can be controlled: two equal ones here use the standard name.
+    const same = all.some(
+      (other) =>
+        other.id !== tv.id && tvShortName(other, all).toLowerCase() === short.toLowerCase(),
+    );
+    return same && !nickname && tv.id !== this.currentId()
+      ? tv.standardName?.trim() || short
+      : short;
   }
 
   /**
@@ -236,14 +239,28 @@ export class TvSwitcher {
     this.renaming.set(opening);
     if (opening)
       afterNextRender(
-        () =>
-          this.elementRef.nativeElement.querySelector<HTMLElement>('#tv-switcher-name')?.focus(),
+        () => {
+          const root = this.elementRef.nativeElement;
+          // The field is still inside a strip that grows: scrolling now would shift what the strip cuts.
+          root.querySelector<HTMLElement>('#tv-switcher-name')?.focus({ preventScroll: true });
+          this.reveal(root.querySelector('.about'));
+        },
         { injector: this.injector },
       );
   }
 
+  /** Scrolls the area that opened into view once it has its full height. */
+  private reveal(area: Element | null): void {
+    const moving = area?.closest('.ui-collapse')?.getAnimations?.() ?? [];
+    void Promise.allSettled(moving.map((animation) => animation.finished)).then(() =>
+      area?.scrollIntoView?.({ block: 'nearest', behavior: moving.length ? 'smooth' : 'auto' }),
+    );
+  }
+
   /** Enter fecha o campo e devolve o foco à linha da TV (o campo some e o foco não pode cair no fundo). */
-  protected closeRename(): void {
+  protected closeRename(event: Event): void {
+    // The same key would press the row that gets the focus, and open the field again.
+    event.preventDefault();
     this.elementRef.nativeElement
       .querySelector<HTMLElement>('button.ui-row[aria-current="true"]')
       ?.focus();
@@ -279,10 +296,16 @@ export class TvSwitcher {
     return indicatorPhase(deriveIndicator(status, null));
   }
 
-  /** O estado em palavras, para o leitor de tela (o ponto é só desenho). */
-  protected stateText(tv: TvSummary): string {
-    if (tv.appOnly) return tv.online ? statusLabel('hot') : this.hiddenInfo(tv).title;
-    if (tv.link) return linkLabel(tv.link);
-    return statusLabel(tv.online ? 'hot' : 'agent-off');
+  /** The state in words: the dot is only a drawing. */
+  protected readonly stateText = pickerState;
+
+  /** Another TV, ready: the line tells who shared it and until when. For the TV in use that is in the area it opens. */
+  protected tellsOwner(tv: TvSummary): boolean {
+    return (
+      !!tv.sharedBy &&
+      tv.id !== this.currentId() &&
+      controllableTv(tv) &&
+      this.phase(tv) === 'connected'
+    );
   }
 }

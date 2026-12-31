@@ -6,11 +6,11 @@ import { TvAddApi } from '../data/tv-add-api';
 import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
-import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { createFakeTvPlugin } from '../data/transport/fake-tv-plugin';
 import { PhoneTvAccount } from '../data/transport/phone-tv-account';
 import { PhoneTvs } from '../data/transport/phone-tvs';
+import { TvSummary } from '../data/tv-types';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvSwitcher } from './tv-switcher';
 
@@ -26,6 +26,13 @@ describe('TvSwitcher', () => {
 
   const rows = () => [...root.querySelectorAll<HTMLButtonElement>('button.ui-row')];
   const titles = () => rows().map((row) => row.querySelector('.ui-row-title')?.textContent?.trim());
+
+  /** The text of the area under the TV in use, opened when it is not. */
+  const about = (index = 0) => {
+    if (rows()[index].getAttribute('aria-expanded') !== 'true') rows()[index].click();
+    fixture.detectChanges();
+    return root.querySelector('.about')?.textContent?.replace(/\s+/g, ' ') ?? '';
+  };
 
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
@@ -66,13 +73,12 @@ describe('TvSwitcher', () => {
     fixture.detectChanges();
     const row = root.querySelector('.hid-list button')!;
     expect(row.textContent).toContain('Só pelo app Android');
-    expect(row.textContent).toContain('mesma rede');
     expect(row.textContent).not.toContain('PC');
     // Paired here and not answering.
     store.tvs.set([CASA, makeTv('sala', { ...lost, link: 'tv_unresponsive' })]);
     store.selectTv('sala');
     fixture.detectChanges();
-    expect(root.querySelector('[aria-current]')?.textContent).toContain('não responde ao celular');
+    expect(root.querySelector('[aria-current]')?.textContent).toContain('Desligada');
     expect(root.querySelector('[aria-current]')?.textContent).not.toContain('PC');
   });
 
@@ -87,7 +93,7 @@ describe('TvSwitcher', () => {
     root.querySelector<HTMLButtonElement>('.hid-toggle')!.click();
     fixture.detectChanges();
     const [sala, roku] = root.querySelectorAll<HTMLButtonElement>('.hid-list button');
-    expect(sala.textContent).toContain('Falta parear');
+    expect(sala.textContent).toContain('Falta conectar este celular');
     expect(sala.textContent).not.toContain('app');
     // This app does not control that kind of TV.
     expect(roku.textContent).toContain('Só pelo app Android');
@@ -114,12 +120,12 @@ describe('TvSwitcher', () => {
   it('says the state in words (the dot is only a drawing) and has a dot for each TV', () => {
     mount();
     const subs = rows().map((row) => row.querySelector('.ui-row-sub')?.textContent?.trim());
-    expect(subs).toEqual(['conectada', 'conectada']);
+    expect(subs).toEqual(['Pronta', 'Pronta']);
     expect(root.querySelectorAll('app-status-dot')).toHaveLength(2);
     expect(root.querySelector('app-status-dot svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('says under the name of a received TV whose it is and until when, also among the hidden ones', () => {
+  it('says under the name of a received TV whose it is and until when, unless it has a problem to solve', () => {
     mount();
     const until = new Date();
     until.setDate(until.getDate() + 1);
@@ -133,12 +139,44 @@ describe('TvSwitcher', () => {
     root.querySelector<HTMLButtonElement>('.hid-toggle')!.click();
     fixture.detectChanges();
     const under = rows().map((row) =>
-      row
-        .querySelector('.ui-row-title + app-received-from')
-        ?.textContent?.replace(/\s+/g, ' ')
-        .trim(),
+      row.querySelector('app-received-from')?.textContent?.replace(/\s+/g, ' ').trim(),
     );
-    expect(under).toEqual([undefined, 'De Bia Até amanhã, 18h', 'De Caio']);
+    expect(under).toEqual([undefined, 'De Bia Até amanhã, 18h', undefined]);
+  });
+
+  it('shows one line by priority: the problem, then the state, then who shared the TV', () => {
+    mount();
+    const shared = { isOwner: false, sharedBy: 'Bia' };
+    const line = (more: Partial<TvSummary>) => {
+      store.tvs.set([CASA, { ...AMIGO, ...shared, ...more }]);
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('.hid-toggle')?.click();
+      fixture.detectChanges();
+      const lines = rows()[1].querySelectorAll('.ui-row-sub');
+      expect(lines).toHaveLength(1);
+      return lines[0].textContent?.trim();
+    };
+    expect(line({ link: 'tv_off' })).toBe('Desligada');
+    expect(line({ link: 'ready' })).toBe('De Bia');
+    // The state is still said to a screen reader.
+    expect(rows()[1].textContent).toContain('Pronta');
+    expect(line({ link: 'ready', sharedBy: undefined })).toBe('Pronta');
+    expect(line({ link: 'tv_unresponsive' })).toBe('A TV não responde');
+  });
+
+  it('keeps the end date and what to do within reach while the row tells a problem', () => {
+    mount();
+    const until = new Date();
+    until.setDate(until.getDate() + 1);
+    until.setHours(18, 0, 0, 0);
+    store.tvs.set([
+      { ...CASA, link: 'pc_offline', sharedBy: 'Bia', until: until.toISOString() },
+      AMIGO,
+    ]);
+    fixture.detectChanges();
+    expect(rows()[0].querySelector('.problem')?.textContent).toBe('PC sem conexão');
+    expect(about()).toContain('Ligue o PC');
+    expect(about()).toMatch(/De Bia\s+Até amanhã, 18h/);
   });
 
   it('asks to switch to the TV that was touched, and opens the nickname for the one in use', () => {
@@ -180,15 +218,15 @@ describe('TvSwitcher', () => {
   });
 
   it.each([
-    ['ready', true, 'connected', 'Tudo pronto'],
-    ['tv_off', true, 'sleeping', 'TV desligada'],
-    ['tv_standby', true, 'sleeping', 'TV em standby'],
-    ['tv_sleep', true, 'sleeping', 'TV no Modo Dormir'],
-    ['tv_unresponsive', true, 'no-reply', 'A TV não responde ao PC'],
-    ['pc_offline', false, 'pc-off', 'PC desligado ou sem conexão'],
-    ['unknown', true, 'connecting', 'Estado da TV sem confirmação'],
-    [null, true, 'connected', 'conectada'],
-    [null, false, 'agent-off', 'computador desligado'],
+    ['ready', true, 'connected', 'Pronta'],
+    ['tv_off', true, 'sleeping', 'Desligada'],
+    ['tv_standby', true, 'sleeping', 'Desligada'],
+    ['tv_sleep', true, 'sleeping', 'Dormindo'],
+    ['tv_unresponsive', true, 'no-reply', 'A TV não responde'],
+    ['pc_offline', false, 'pc-off', 'PC sem conexão'],
+    ['unknown', true, 'connecting', 'Estado desconhecido'],
+    [null, true, 'connected', 'Pronta'],
+    [null, false, 'agent-off', 'PC desligado'],
   ] as const)(
     'matches the icon and text for link %s with agent online: %s',
     (link, online, phase, label) => {
@@ -203,7 +241,7 @@ describe('TvSwitcher', () => {
     },
   );
 
-  it('shows the nickname in bold, then brand and model, the standard name and the connection', () => {
+  it('keeps one line in the row and opens the model and the standard name with the TV in use', () => {
     mount();
     store.tvs.set([
       {
@@ -220,9 +258,11 @@ describe('TvSwitcher', () => {
     expect(titles()).toEqual(['Sala']);
     const row = rows()[0];
     expect(row.querySelector('strong')?.textContent?.trim()).toBe('Sala');
-    for (const detail of ['TCL S65A', 'Nome padrão: TCL 2', 'TV em standby']) {
-      expect(row.textContent).toContain(detail);
-    }
+    expect([...row.querySelectorAll('.ui-row-sub')].map((sub) => sub.textContent)).toEqual([
+      'Desligada',
+    ]);
+    expect(about()).toContain('Modelo: TCL S65A');
+    expect(about()).toContain('Nome padrão: TCL 2');
   });
 
   it('names a TV by its brand and adds the model only while another available TV shares the brand', () => {
@@ -234,8 +274,11 @@ describe('TvSwitcher', () => {
     ]);
     fixture.detectChanges();
     expect(titles()).toEqual(['Samsung · QN55Q60D', 'Samsung · QN43LS03D']);
-    expect(rows()[0].textContent).not.toContain('Nome padrão');
-    expect(rows()[1].textContent).toContain('Nome padrão: Samsung 2');
+    expect(about()).not.toContain('Nome padrão');
+    store.selectTv('amigo');
+    fixture.detectChanges();
+    expect(about(1)).toContain('Nome padrão: Samsung 2');
+    store.selectTv('casa');
     store.tvs.set([{ ...CASA, ...samsung, model: 'QN55Q60D', standardName: 'Samsung' }]);
     fixture.detectChanges();
     expect(titles()).toEqual(['Samsung']);
@@ -246,7 +289,7 @@ describe('TvSwitcher', () => {
     store.tvs.set([{ ...CASA, nickname: 'Sala', standardName: 'TV' }]);
     fixture.detectChanges();
 
-    expect(rows()[0].textContent).toContain('Nome padrão: TV');
+    expect(about()).toContain('Nome padrão: TV');
   });
 
   it('omits the standard name when it differs from the hardware line only in case and spacing', () => {
@@ -256,7 +299,7 @@ describe('TvSwitcher', () => {
     ]);
     fixture.detectChanges();
 
-    expect(rows()[0].textContent).not.toContain('Nome padrão');
+    expect(about()).not.toContain('Nome padrão');
   });
 
   it('omits the standard name when the hardware line already shows it', () => {
@@ -266,8 +309,8 @@ describe('TvSwitcher', () => {
     ]);
     fixture.detectChanges();
 
-    expect(rows()[0].querySelector('.detail')?.textContent).toContain('TCL S65A');
-    expect(rows()[0].textContent).not.toContain('Nome padrão');
+    expect(about()).toContain('Modelo: TCL S65A');
+    expect(about()).not.toContain('Nome padrão');
   });
 
   it('keeps the TV in use in the list even while it cannot be reached', () => {
@@ -275,7 +318,7 @@ describe('TvSwitcher', () => {
     store.selectTv('offline');
     fixture.detectChanges();
     expect(titles()).toEqual(['Casa', 'Quarto', 'Offline']);
-    expect(rows()[2].textContent).toContain('computador desligado');
+    expect(rows()[2].textContent).toContain('PC desligado');
   });
 
   it('reaches an unavailable TV through the collapsed hidden section', () => {
@@ -293,28 +336,24 @@ describe('TvSwitcher', () => {
   });
 
   it.each([
-    [{ online: false }, 'pc-off', 'O PC desta TV está desligado'],
-    [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'PC desligado ou sem conexão'],
-    [
-      { online: true, link: 'tv_unresponsive' as const },
-      'tv-unreachable',
-      'A TV não responde ao PC',
-    ],
+    [{ online: false }, 'pc-off', 'PC desligado'],
+    [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'PC sem conexão'],
+    [{ online: true, link: 'tv_unresponsive' as const }, 'tv-unreachable', 'A TV não responde'],
   ])('says why a hidden TV is unavailable (%o)', (state, reason, text) => {
     mount();
     store.tvs.set([CASA, AMIGO, { ...OFFLINE, ...state }]);
     fixture.detectChanges();
     root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
     fixture.detectChanges();
-    const label = root.querySelector('.hid-list .reason');
+    const label = root.querySelector('.hid-list .problem');
     expect(label?.getAttribute('data-reason')).toBe(reason);
     expect(label?.textContent?.trim()).toBe(text);
   });
 
-  it('reuses the link wording and, for a silent connector, asks to check the PC rather than only turn it on', () => {
+  it('tells a silent PC from one that is off, and what to do in each case', () => {
     const info = hiddenInfo({ ...OFFLINE, online: true, link: 'pc_offline' });
-    expect(info.title).toBe(linkLabel('pc_offline'));
-    expect(info.fix).toContain('Confira');
+    expect(info.title).toBe('PC sem conexão');
+    expect(info.fix).toContain('confira a internet');
     expect(hiddenInfo({ ...OFFLINE, online: false }).fix).toContain('Ligue o PC');
   });
 
@@ -326,24 +365,6 @@ describe('TvSwitcher', () => {
     store.tvs.set([CASA, AMIGO]);
     fixture.detectChanges();
     expect(root.querySelector('button.hid-toggle')).toBeNull();
-  });
-
-  it('shows the standard name in the hidden list when it adds information', () => {
-    mount();
-    store.tvs.set([
-      CASA,
-      { ...AMIGO, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL' },
-      { ...OFFLINE, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL 2' },
-    ]);
-    fixture.detectChanges();
-    root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
-    fixture.detectChanges();
-    const hiddenRows = root.querySelectorAll('.hid-list button.ui-row');
-    expect(hiddenRows.length).toBe(2);
-    // First TV: standardName 'TCL' equals brand, so not shown
-    expect(hiddenRows[0].textContent).not.toContain('Nome padrão');
-    // Second TV: standardName 'TCL 2' differs from brand/hardware, so shown
-    expect(hiddenRows[1].textContent).toContain('Nome padrão: TCL 2');
   });
 
   describe('keyboard focus across list refreshes', () => {
@@ -475,7 +496,7 @@ describe('TvSwitcher', () => {
     expect(toggle().textContent?.trim()).toBe('Ocultas (1)');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(root.querySelector('#tv-switcher-hidden p')).toBeNull();
-    expect(root.querySelectorAll('.hid-list .reason')).toHaveLength(1);
+    expect(root.querySelectorAll('.hid-list .problem')).toHaveLength(1);
   });
 
   it('shows nothing while the list has not arrived', () => {
@@ -512,7 +533,7 @@ describe('TvSwitcher', () => {
     expect(picked).toEqual(['amigo']);
   });
 
-  describe('"Conectar nova TV" by account', () => {
+  describe('"Conectar" by account', () => {
     const mountAs = (role: 'owner' | 'guest' | null, permissions: string[] = []) => {
       store = createFakeTvStore();
       store.tvs.set([CASA, AMIGO, OFFLINE]);
@@ -553,7 +574,7 @@ describe('TvSwitcher', () => {
       let added = 0;
       fixture.componentInstance.add.subscribe(() => added++);
       const button = root.querySelector<HTMLButtonElement>('button.add');
-      expect(button?.textContent?.trim()).toBe('Conectar nova TV');
+      expect(button?.textContent?.trim()).toBe('Conectar');
       expect(button?.getAttribute('aria-haspopup')).toBe('dialog');
       expect(root.querySelector('a.add')).toBeNull();
       button?.click();
@@ -565,7 +586,7 @@ describe('TvSwitcher', () => {
       (role) => {
         mountAs(role);
         expect(root.querySelector('.add')).toBeNull();
-        expect(root.textContent).not.toContain('Conectar nova TV');
+        expect(root.textContent).not.toContain('Conectar');
       },
     );
 
@@ -588,7 +609,7 @@ describe('TvSwitcher', () => {
     it('does not say the PC is off while the link says the PC answers and the TV does not', () => {
       const info = hiddenInfo({ ...OFFLINE, online: false, link: 'tv_unresponsive' });
       expect(info.reason).toBe('tv-unreachable');
-      expect(info.title).toBe(linkLabel('tv_unresponsive'));
+      expect(info.title).toBe('A TV não responde');
     });
 
     it('does not say the PC is off for a TV whose link shows it is on (TV off, standby, ready)', () => {
@@ -604,16 +625,18 @@ describe('TvSwitcher', () => {
         { ...AMIGO, nickname: 'Sala', brand: 'Samsung', model: 'Q60D', link: 'ready' },
       ]);
       fixture.detectChanges();
-      expect(rows()[0].querySelector('.detail')).toBeNull();
+      expect(about()).not.toContain('Modelo');
       expect(rows()[0].textContent?.match(/Samsung/g)).toHaveLength(1);
-      expect(rows()[1].querySelector('.detail')?.textContent?.trim()).toBe('Samsung Q60D');
+      store.selectTv('amigo');
+      fixture.detectChanges();
+      expect(about(1)).toContain('Modelo: Samsung Q60D');
     });
 
     it('shows only the model under a label that already carries the brand', () => {
       mount();
       store.tvs.set([{ ...CASA, brand: 'TCL', model: 'S65A', standardName: 'TCL', link: 'ready' }]);
       fixture.detectChanges();
-      expect(rows()[0].querySelector('.detail')?.textContent?.trim()).toBe('S65A');
+      expect(about()).toContain('Modelo: S65A');
     });
 
     it('has neither "Tentar de novo" nor "Como conectar" next to an unavailable TV', () => {
@@ -636,9 +659,8 @@ describe('TvSwitcher', () => {
       mount();
       store.tvs.set([{ ...CASA, online: true, link: 'tv_unresponsive' }]);
       fixture.detectChanges();
-      const problem = root.querySelector('.problem');
-      expect(rows()[0].textContent).toContain('A TV não responde ao PC');
-      expect(problem?.textContent).toContain('tomada');
+      expect(rows()[0].querySelector('.problem')?.textContent).toBe('A TV não responde');
+      expect(about()).toContain('tomada');
     });
   });
 
@@ -671,6 +693,31 @@ describe('TvSwitcher', () => {
       expect(root.querySelector('#tv-switcher-name')).toBeNull();
       expect(document.activeElement).toBe(rows()[0]);
       root.remove();
+    });
+
+    it('returns the focus to the same row with the hidden list open, which keeps it on its button', async () => {
+      mount();
+      document.body.appendChild(root);
+      try {
+        const toggle = root.querySelector<HTMLButtonElement>('button.hid-toggle')!;
+        toggle.focus();
+        toggle.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(toggle);
+        rows()[0].click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const field = root.querySelector<HTMLInputElement>('#tv-switcher-name')!;
+        expect(document.activeElement).toBe(field);
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(rows()[0]);
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      } finally {
+        root.remove();
+      }
     });
 
     it('shows the new nickname on the row of the TV in use', () => {
@@ -770,7 +817,7 @@ describe('TvSwitcher', () => {
       });
       rows()[0].click();
       fixture.detectChanges();
-      expect(root.querySelector('.rename small')?.textContent).toContain('Todos que usam');
+      expect(root.querySelector('.about small')?.textContent).toContain('Todos veem');
       TestBed.inject(SessionState).setUser({
         id: 'u',
         email: 'u@example.com',
@@ -779,7 +826,7 @@ describe('TvSwitcher', () => {
         permissions: [],
       });
       fixture.detectChanges();
-      expect(root.querySelector('.rename small')?.textContent).toContain('Só você vê');
+      expect(root.querySelector('.about small')?.textContent).toContain('Só você vê');
     });
   });
 });
