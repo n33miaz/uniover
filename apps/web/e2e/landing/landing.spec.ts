@@ -434,7 +434,9 @@ test('the quantum section separates what resists, what is classical and what com
   await expect(cards.nth(0)).toContainText('quando o navegador oferece as duas');
   await expect(cards.nth(1)).toContainText('Ainda é clássica');
   await expect(cards.nth(1)).toContainText('O certificado do site');
-  await expect(cards.nth(1)).toContainText('canal direto do PC');
+  await expect(cards.nth(0)).toContainText('canal direto do PC');
+  await expect(cards.nth(1)).toContainText('a prova do aparelho');
+  await expect(cards.nth(2)).not.toContainText('canal direto');
   await expect(cards.nth(2)).toContainText('Ainda não está feito');
 });
 

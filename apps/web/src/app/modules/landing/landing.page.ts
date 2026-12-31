@@ -94,20 +94,20 @@ export class LandingPage {
     {
       state: 'ready',
       label: $localize`:@@landing.quantum.ready-label:Já resiste`,
-      title: $localize`:@@landing.quantum.ready:Sessões, Segredos e Site`,
-      text: $localize`:@@landing.quantum.ready-text:As sessões e os segredos usam HMAC-SHA-256 e SHA-256, com 256 bits. A conexão com o site combina a troca de chaves clássica com uma pós-quântica (X25519MLKEM768) quando o navegador oferece as duas.`,
+      title: $localize`:@@landing.quantum.ready:Sessões, Segredos e Conexões`,
+      text: $localize`:@@landing.quantum.ready-text:As sessões e os segredos usam HMAC-SHA-256 e SHA-256, com 256 bits. A conexão com o site e o canal direto do PC combinam a troca de chaves clássica com uma pós-quântica (X25519MLKEM768) quando o navegador oferece as duas.`,
     },
     {
       state: 'classic',
       label: $localize`:@@landing.quantum.classic-label:Ainda é clássica`,
-      title: $localize`:@@landing.quantum.classic:Assinaturas e Canal do PC`,
-      text: $localize`:@@landing.quantum.classic-text:O certificado do site, as passkeys e o canal direto do PC usam chave pública clássica, que planos nacionais, como o dos EUA, preveem trocar até 2035. A assinatura das atualizações, ainda não ativada, também é clássica. A troca é preventiva.`,
+      title: $localize`:@@landing.quantum.classic:Assinaturas e Certificados`,
+      text: $localize`:@@landing.quantum.classic-text:O certificado do site, as passkeys e, no canal direto do PC, os certificados e a prova do aparelho usam chave pública clássica, que planos nacionais, como o dos EUA, preveem trocar até 2035. A assinatura das atualizações, ainda não ativada, também é clássica. A troca é preventiva.`,
     },
     {
       state: 'plan',
       label: $localize`:@@landing.quantum.plan-label:Plano`,
       title: $localize`:@@landing.quantum.plan:O Que Vem a Seguir`,
-      text: $localize`:@@landing.quantum.plan-text:Levar a troca de chaves pós-quântica ao canal direto do PC, migrar a assinatura das atualizações e trocar o certificado quando houver emissor e navegador para isso. Ainda não está feito.`,
+      text: $localize`:@@landing.quantum.plan-text:Migrar a assinatura das atualizações e trocar o certificado quando houver emissor e navegador para isso. Ainda não está feito.`,
     },
   ];
   /** A inclinação do palco de abertura, de -1 a 1 em cada eixo, conforme o mouse. */
