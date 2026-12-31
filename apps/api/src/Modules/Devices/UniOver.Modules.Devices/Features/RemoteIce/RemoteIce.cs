@@ -40,6 +40,7 @@ internal sealed class RemoteIceHandler(
     IAuthorizationService authorization,
     IRemoteIceProvider provider,
     RemoteIceLeases leases,
+    RemoteIceRevoker revoker,
     PairingAuditWriter audit,
     DevicesDbContext db,
     IOptionsMonitor<DevicesModuleOptions> options,
@@ -112,6 +113,13 @@ internal sealed class RemoteIceHandler(
             return await Stop(PairingEvents.PcRemoteIceRefused, PcProblems.StepUpRequired(StepUpAction));
         }
 
+        // The keys no offer took would hold their places until they expire. Once taken from memory, the cancellation has to finish even if
+        // the request does not.
+        foreach (var unclaimed in leases.TakeUnclaimed(userId))
+        {
+            await revoker.RevokeAsync(unclaimed, CancellationToken.None);
+        }
+
         var grantId = IdGenerator.NewId();
         if (!await ReserveAsync(settings, grantId, userId, target.AgentId, client, cancellationToken))
         {
@@ -121,14 +129,23 @@ internal sealed class RemoteIceHandler(
         var channelLife = lifetime < PcRtcHandler.MaxLifetime ? lifetime : PcRtcHandler.MaxLifetime;
         var validity = channelLife + PcRtcSessions.TokenLifetime;
         var expiresAt = time.GetUtcNow() + validity;
-        var servers = await provider.IssueAsync(grantId, validity, cancellationToken);
+        var lease = new RemoteIceLease(grantId, userId, family, target.AgentId, string.Empty, expiresAt);
+        leases.Hold(lease);
+
+        // Not the request's: a key the provider issued for a request that was abandoned still has to be known, to be cancelled.
+        var servers = await provider.IssueAsync(grantId, validity, CancellationToken.None);
         if (servers?.FirstOrDefault(s => s.Username is not null) is not { Username: { } username })
         {
+            leases.Discard(grantId);
             // What was reserved stays reserved: the provider may have issued the key and only the answer was lost.
             return await Stop(PairingEvents.PcRemoteIceFailed, RemoteIceProblems.ProviderFailed(), grantId);
         }
 
-        leases.Hold(new RemoteIceLease(grantId, userId, family, target.AgentId, username, expiresAt));
+        if (!leases.Confirm(lease with { Username = username }))
+        {
+            return await Stop(PairingEvents.PcRemoteIceRefused, RemoteIceProblems.GrantRefused(), grantId);
+        }
+
         return TypedResults.Ok(new RemoteIceResponse(servers!, (int)validity.TotalSeconds, grantId));
     }
 
@@ -185,6 +202,8 @@ internal static class RemoteIceRegistration
         services.AddSingleton<RemoteIceLeases>();
         services.AddHostedService<RemoteIceStartupNotice>();
         services.AddHostedService<RemoteIceRevocations>();
+        services.AddScoped<RemoteIceRevoker>();
+        services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, RemoteIceAccessListener>();
         services.AddScoped<RemoteIceHandler>();
         services.AddHttpClient<IRemoteIceProvider, CloudflareIceProvider>(CloudflareIceProvider.Configure)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
