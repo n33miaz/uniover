@@ -17,7 +17,7 @@ internal sealed record PrelogonCredentialResponse(string Credential);
 
 /// <summary>
 /// Creates or replaces the credential of the network component (ADR 0046). The agent of that PC asks for it with its own token. The
-/// previous one gives its place on the first use of the new one, so a refused administrator request changes nothing on the PC.
+/// previous one gives its place when the channel opens with the new one, so a refused administrator request changes nothing on the PC.
 /// </summary>
 internal static class PrelogonCredentialEndpoint
 {

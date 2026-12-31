@@ -69,8 +69,8 @@ internal sealed partial class PrelogonChannel(
     }
 
     /// <summary>
-    /// Takes the place of the PC only with the credential in use now. The database decides it, and no other opening of this channel
-    /// happens in between.
+    /// Takes the place of the PC only with the credential in use now, or with the pending one, which starts being used here. The
+    /// database decides it, and no other opening of this channel happens in between.
     /// </summary>
     private async Task<(bool Attached, IAgentSession? Replaced)> AttachAsync(IAgentSession session, PresenceAdmission admission)
     {
@@ -80,7 +80,7 @@ internal sealed partial class PrelogonChannel(
             await using var scope = scopes.CreateAsyncScope();
             var credentials = scope.ServiceProvider.GetRequiredService<PrelogonCredentialValidator>();
             return admission.CredentialHash is { } hash
-                && await credentials.IsCurrentAsync(session.AgentId, hash, CancellationToken.None)
+                && await credentials.TakeUseAsync(session.AgentId, hash, CancellationToken.None)
                 && connections.TryAttach(session, admission, out var replaced)
                     ? (true, replaced)
                     : (false, null);

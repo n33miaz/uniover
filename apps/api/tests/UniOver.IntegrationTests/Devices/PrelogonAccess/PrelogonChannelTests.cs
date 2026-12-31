@@ -97,16 +97,26 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
     public async Task ANewCredential_TakesThePlaceOfTheOldOne_OnItsFirstUse()
     {
         await using var app = await StartAsync(postgres, NewSeed());
+        var other = await app.PairAnotherAsync("Outro PC");
         var first = await CredentialAsync(app);
-        (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.BadRequest);
+        await using var installed = await FakePrelogonService.ConnectAsync(app, first);
+        await installed.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the first one is in use");
 
         // A refused administrator request leaves the installed component with the first one.
         var second = await CredentialAsync(app);
         second.Should().NotBe(first);
         (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.BadRequest);
 
+        // Nor does an opening that opens nothing: without the upgrade, or on the route of another PC.
         (await HandshakeAsync(app, "prelogon", second)).Should().Be(HttpStatusCode.BadRequest);
+        (await HandshakeAsync(app, "prelogon", second, other.Slug)).Should().Be(HttpStatusCode.Forbidden);
+        (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.BadRequest);
+
+        await using var renewed = await FakePrelogonService.ConnectAsync(app, second);
+        (await installed.WaitForCloseAsync()).Should().Be(Replaced);
         (await HandshakeAsync(app, "prelogon", first)).Should().Be(HttpStatusCode.Unauthorized);
+        (await HandshakeAsync(app, "prelogon", second)).Should().Be(HttpStatusCode.BadRequest);
     }
 
     /// <summary>The older opening stops at one of its two reads of the credential, and the newer one arrives in between.</summary>
@@ -118,11 +128,13 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         var held = new HeldCredentialRead(heldRead);
         await using var app = await StartAsync(postgres, NewSeed(), options: new DevicesAppOptions { CommandInterceptor = held });
         var first = await CredentialAsync(app);
-        await using (await FakePrelogonService.ConnectAsync(app, first))
+        await using (var installed = await FakePrelogonService.ConnectAsync(app, first))
         {
-            // The first one is in use.
+            await installed.SendStateAsync("ready");
+            await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the first one is in use");
         }
 
+        await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "its channel closed");
         var second = await CredentialAsync(app);
         held.Arm();
         var opening = FakePrelogonService.ConnectAsync(app, first);
