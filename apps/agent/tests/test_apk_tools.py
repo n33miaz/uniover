@@ -49,6 +49,14 @@ def test_a_configured_path_that_does_not_exist_does_not_fall_back_to_the_sdk(
     assert locate_aapt2(str(tmp_path / "nao-existe" / EXE)) is None
 
 
+def test_a_configured_path_that_is_a_folder_does_not_fall_back_to_the_sdk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    fake_sdk(tmp_path / "local", "35.0.0")
+    assert locate_aapt2(str(tmp_path)) is None
+
+
 def test_the_newest_build_tools_version_wins_comparing_numbers_not_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
