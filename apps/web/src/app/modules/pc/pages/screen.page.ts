@@ -42,6 +42,7 @@ import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
 import { PcSwitchAway } from '../input/switch-away';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
+import { PcArrowPad } from '../ui/pc-arrow-pad';
 import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
@@ -63,7 +64,7 @@ import { watchScreenTypingSpot } from './screen-page-typing-spot';
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
+  imports: [PcArrowPad, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).

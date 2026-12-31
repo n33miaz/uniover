@@ -7,7 +7,9 @@ import { SCREEN_TIPS_CONFIG } from './data/screen-tips';
 import { PcScreenTipsSeen } from './data/screen-tips-seen';
 import type { ScreenPage } from './pages/screen.page';
 import { PC_TOUR } from './tour/pc-tour';
+import { PcArrowsOpen } from './ui/pc-arrows-open';
 import { PC_ALL_KEYS, PC_BOTTOM_KEYS, PC_KEY_LOOK, type PcBottomKey } from './ui/pc-bottom-keys';
+import type { PcKeysPlace } from './ui/pc-bottom-keys-state';
 import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
@@ -35,12 +37,17 @@ export class PcPageKeys {
   private readonly store = inject(PcStore);
   private readonly router = inject(Router);
 
+  private readonly arrows = inject(PcArrowsOpen);
+  /** The tab on show: each one keeps its own arrows open or closed. */
+  private readonly place = computed<PcKeysPlace>(() => (this.host.onScreen() ? 'screen' : 'mouse'));
+
   constructor(private readonly host: PcPageKeysHost) {}
 
-  /** The bottom keys whose sheet, or the phone keyboard of the screen, is open now: they stay lit. */
+  /** The bottom keys whose sheet or pad, or the phone keyboard of the screen, is open now: they stay lit. */
   readonly openedKeys = computed<readonly PcBottomKey[]>(() => {
     const open: Readonly<Record<PcBottomKey, boolean>> = {
       keyboard: this.host.onScreen() && this.host.screenTyping(),
+      arrows: this.arrows.isOpen(this.place()),
       shortcuts: this.host.shortcutsOpen(),
       media: this.host.mediaOpen(),
       clipboard: this.host.clipboardOpen(),
@@ -62,6 +69,7 @@ export class PcPageKeys {
   readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de Transferência`;
   readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
     keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
+    arrows: { icon: 'arrows', label: PC_KEY_LOOK.arrows.label },
     shortcuts: { icon: 'shortcuts', label: PC_KEY_LOOK.shortcuts.label },
     media: { icon: 'media', label: PC_KEY_LOOK.media.label },
     clipboard: { icon: 'clipboard', label: this.clipboardHeading },
@@ -74,10 +82,13 @@ export class PcPageKeys {
   };
   /** What the bottom keys do not have; full screen only makes sense on the screen. */
   readonly menuItems = computed<readonly PcMenuItem[]>(() => {
-    const items: PcMenuItem[] = PC_ALL_KEYS.filter(
+    const left = PC_ALL_KEYS.filter(
       (item) => !this.bottomKeys().includes(item) && this.offers(item),
     );
+    // The arrows, in a bar without them, come after the lines the menu always had: those keep their places.
+    const items: PcMenuItem[] = left.filter((item) => item !== 'arrows');
     if (this.toursOn && this.store.phase() === 'ready') items.push('tour');
+    if (left.includes('arrows')) items.push('arrows');
     items.push('apps');
     if (this.host.onScreen()) items.push('fullscreen');
     if (this.host.onScreen() && this.host.screenLayer()?.canReconnect()) items.push('reconnect');
@@ -116,6 +127,9 @@ export class PcPageKeys {
       case 'keyboard':
         if (this.host.onScreen()) this.host.screenLayer()?.toggleKeyboard();
         else (this.host.activePage() as { openKeyboard?: () => void } | null)?.openKeyboard?.();
+        return;
+      case 'arrows':
+        this.arrows.set(this.place(), !this.arrows.isOpen(this.place()));
         return;
       case 'shortcuts':
         this.host.shortcutsOpen.set(true);

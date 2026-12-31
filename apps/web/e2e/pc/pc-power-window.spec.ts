@@ -330,7 +330,7 @@ test('the keys of the mouse are open each time the app starts, and the skeleton 
     await route.fallback();
   });
   await page.reload();
-  await expect(page.locator('app-pc-loading .key')).toHaveCount(4);
+  await expect(page.locator('app-pc-loading .key')).toHaveCount(5);
   answer();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 });

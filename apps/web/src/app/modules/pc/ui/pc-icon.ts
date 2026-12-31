@@ -6,6 +6,7 @@ export type PcIconName =
   | 'more'
   | 'power'
   | 'keyboard'
+  | 'arrows'
   | 'shortcuts'
   | 'media'
   | 'clipboard'
@@ -19,6 +20,7 @@ export type PcIconName =
   | 'down'
   | 'left'
   | 'right'
+  | 'enter'
   | 'folder'
   | 'folder-new'
   | 'file'
@@ -40,6 +42,8 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   power: 'M12 3.5V11 M7.2 6.6a7.5 7.5 0 1 0 9.6 0',
   keyboard:
     'M5.5 6h13a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z M6.5 10h.01 M10 10h.01 M14 10h.01 M17.5 10h.01 M8 14h8',
+  arrows:
+    'M12 3v18 M3 12h18 M9.5 5.5 12 3l2.5 2.5 M9.5 18.5 12 21l2.5-2.5 M5.5 9.5 3 12l2.5 2.5 M18.5 9.5 21 12l-2.5 2.5',
   shortcuts: 'M13 2.5 4.5 13.5h6.5l-1 8 8.5-11h-6.5z',
   media: 'M8 5.6v12.8L18.4 12z',
   clipboard:
@@ -55,6 +59,7 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   down: 'M6 9.5l6 6 6-6',
   left: 'M14.5 6l-6 6 6 6',
   right: 'M9.5 6l6 6-6 6',
+  enter: 'M20 6v6a2 2 0 0 1-2 2H5 M9 10l-4 4 4 4',
   folder: 'M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z',
   'folder-new':
     'M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z M12 10.5v5 M9.5 13h5',

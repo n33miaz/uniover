@@ -353,6 +353,10 @@ canvas {
   stroke-width: 2;
   stroke-linecap: round;
 }
+/* Above the mouse key, the monitors and the arrow of the bottom keys, which share the last line of the area. */
+app-pc-arrow-pad {
+  --pc-arrows-bottom: var(--pc-corner-room);
+}
 /* The two small labels over the image: the zoom value and the reconnect. */
 .zoom-badge,
 .reconnecting {

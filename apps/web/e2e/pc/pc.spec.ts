@@ -279,6 +279,7 @@ test.describe('Mouse', () => {
     await expectNoA11yViolations(page);
     await expect(page.locator('app-pc-bottom-keys .key .label')).toHaveText([
       'Teclado',
+      'Setas',
       'Atalhos',
       'Mídia',
       'Transferência',

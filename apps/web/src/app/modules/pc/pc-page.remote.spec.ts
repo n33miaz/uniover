@@ -115,10 +115,10 @@ describe('PcPage remote', () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  it.each(['keyboard', 'shortcuts', 'media', 'clipboard'] as const)(
+  it.each(['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard'] as const)(
     'keeps the %s action reachable in the menu when the bar does not carry it',
     async (removed) => {
-      const keys = (['keyboard', 'shortcuts', 'media', 'clipboard'] as const).filter(
+      const keys = (['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard'] as const).filter(
         (key) => key !== removed,
       );
       const { fixture } = await open('/pc/mouse', [
@@ -131,7 +131,7 @@ describe('PcPage remote', () => {
     },
   );
 
-  it.each(['Teclado', 'Atalhos', 'Mídia', 'Transferência', 'Área de Transferência'])(
+  it.each(['Teclado', 'Setas', 'Atalhos', 'Mídia', 'Transferência', 'Área de Transferência'])(
     'does not list the bar key %s again in the menu',
     async (label) => {
       const { fixture } = await open('/pc/mouse');
@@ -171,13 +171,13 @@ describe('PcPage remote', () => {
 
     it('is in neither the bar nor the menu on a PC without pc.clipboard.v1', async () => {
       const { fixture, root } = await open('/pc/mouse', [withStore(pcStore())]);
-      expect(barKeys(root)).toEqual(['keyboard', 'shortcuts', 'media']);
+      expect(barKeys(root)).toEqual(['keyboard', 'arrows', 'shortcuts', 'media']);
       expect(menuLabels(fixture)).not.toContain('Área de Transferência');
     });
 
     it('is in the bar on a PC with pc.clipboard.v1', async () => {
       const { root } = await open('/pc/mouse', [withStore(pcStore([PC_CLIPBOARD_CAPABILITY]))]);
-      expect(barKeys(root)).toEqual(['keyboard', 'shortcuts', 'media', 'clipboard']);
+      expect(barKeys(root)).toEqual(['keyboard', 'arrows', 'shortcuts', 'media', 'clipboard']);
     });
 
     it('comes back to its place in a custom order when the PC declares it', async () => {
@@ -193,7 +193,7 @@ describe('PcPage remote', () => {
 
     it('keeps its place in the loading shape while the PC is still unknown', async () => {
       const { root } = await open('/pc/mouse', [withStore(pcStore([], 'loading'))]);
-      expect(root.querySelectorAll('app-pc-loading .keys .round')).toHaveLength(4);
+      expect(root.querySelectorAll('app-pc-loading .keys .round')).toHaveLength(5);
       expect(root.querySelector('app-pc-loading .keys')?.textContent?.trim()).toBe('');
     });
   });

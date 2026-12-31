@@ -29,7 +29,7 @@ const TWO_MONITORS = [
 const switcher = (page: Page) => page.getByRole('navigation', { name: 'Mouse ou tela' });
 /** The round keys at the bottom of the remote. */
 const bottomKeys = (page: Page) => page.locator('app-pc-bottom-keys .key .label');
-const BOTTOM_KEYS = ['Teclado', 'Atalhos', 'Mídia', 'Transferência'];
+const BOTTOM_KEYS = ['Teclado', 'Setas', 'Atalhos', 'Mídia', 'Transferência'];
 /** The screen area while it has no image: all of it is the button. */
 const askArea = (page: Page) => page.getByRole('button', { name: 'Tentar abrir a tela do PC' });
 /** The screen session opened (the offer that hangs from the direct channel). */

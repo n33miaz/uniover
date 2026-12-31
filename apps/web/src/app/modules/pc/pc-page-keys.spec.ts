@@ -9,6 +9,7 @@ import { PcScreenTipsSeen } from './data/screen-tips-seen';
 import { PcPageKeys } from './pc-page-keys';
 import type { ScreenPage } from './pages/screen.page';
 import { PC_TOUR } from './tour/pc-tour';
+import { PC_ARROWS_OPEN_KEY, PcArrowsOpen } from './ui/pc-arrows-open';
 import { PC_BOTTOM_KEYS, type PcBottomKey } from './ui/pc-bottom-keys';
 
 interface Options {
@@ -99,6 +100,9 @@ function setup(options: Options = {}) {
 }
 
 describe('PcPageKeys', () => {
+  beforeEach(() => localStorage.removeItem(PC_ARROWS_OPEN_KEY));
+  afterEach(() => localStorage.removeItem(PC_ARROWS_OPEN_KEY));
+
   describe('lit and offered keys', () => {
     it('lights the keys whose sheet is open, in the fixed key order', () => {
       const state = setup();
@@ -119,6 +123,15 @@ describe('PcPageKeys', () => {
 
       state.onScreen.set(true);
       expect(state.keys.openedKeys()).toEqual(['keyboard']);
+    });
+
+    it('lights the arrows on the tab where they are open, and only there', () => {
+      const state = setup();
+      TestBed.inject(PcArrowsOpen).set('screen', true);
+      expect(state.keys.openedKeys()).toEqual([]);
+
+      state.onScreen.set(true);
+      expect(state.keys.openedKeys()).toEqual(['arrows']);
     });
 
     it('keeps the clipboard until a connected PC turns out not to support it', () => {
@@ -143,6 +156,19 @@ describe('PcPageKeys', () => {
       const state = setup();
 
       expect(state.keys.menuItems()).toEqual(['gestures', 'tour', 'apps', 'settings']);
+    });
+
+    it('lists the arrows of a bar without them after the lines it always had', () => {
+      const state = setup({ keys: ['keyboard', 'shortcuts', 'media'] });
+
+      expect(state.keys.menuItems()).toEqual([
+        'clipboard',
+        'gestures',
+        'tour',
+        'arrows',
+        'apps',
+        'settings',
+      ]);
     });
 
     it('offers full screen and reconnect on the screen', () => {
@@ -254,6 +280,21 @@ describe('PcPageKeys', () => {
 
       expect(state.keys.openedKeys()).toEqual([key]);
       expect(state.router.navigateByUrl).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('opens and closes the arrows of the tab (screen: %s)', (onScreen) => {
+      const page = { openKeyboard: vi.fn() };
+      const state = setup({ onScreen, page });
+      const arrows = TestBed.inject(PcArrowsOpen);
+      const open = () => [arrows.isOpen('mouse'), arrows.isOpen('screen')];
+
+      state.keys.choose('arrows');
+      expect(open()).toEqual([!onScreen, onScreen]);
+      expect(page.openKeyboard).not.toHaveBeenCalled();
+      expect(state.layer.toggleKeyboard).not.toHaveBeenCalled();
+
+      state.keys.choose('arrows');
+      expect(open()).toEqual([false, false]);
     });
 
     it('opens the guide of the screen on the screen', () => {
