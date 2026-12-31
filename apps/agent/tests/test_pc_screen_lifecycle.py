@@ -26,7 +26,7 @@ from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports import TransportError
 from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 
-from .test_pc_direct import SESSION, TOKEN, Lab, _Approvals, settle
+from .support_pc_direct import SESSION, TOKEN, Lab, _Approvals, settle
 
 _DEVICE = "iphone-da-casa"
 _SCREEN = "0192f9aa-7b3a-7c2e-9d11-5a4b6c7d8e55"

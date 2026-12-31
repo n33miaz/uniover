@@ -19,7 +19,7 @@ from uniover_agent.core.pc.direct_types import ReconcileClaim
 from uniover_agent.ports import INPUT_CHANNEL
 
 from .support import dump, envelope
-from .test_pc_direct import SESSION, Lab, _Approvals, settle, settle_close
+from .support_pc_direct import SESSION, Lab, _Approvals, settle, settle_close
 
 # O bilhete é opaco para o agente: ele só o guarda e o devolve (o formato é o do contrato).
 TICKET = "eyJ2IjoxLCJzaWQiOiJ4In0." + "q3Vx9Zk2mP7sT1wY4bN8cR5dF6gH0jLaZ9xKpQwErT1"

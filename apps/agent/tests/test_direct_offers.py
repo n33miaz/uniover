@@ -17,7 +17,7 @@ from uniover_agent.core.pc.direct_messages import (
 from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.ports import TransportError
 
-from .test_pc_direct import SDP, SESSION, TOKEN, Lab
+from .support_pc_direct import SDP, SESSION, TOKEN, Lab
 
 OUTRA = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02"
 PAI = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e33"

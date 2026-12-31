@@ -9,7 +9,7 @@ from uniover_agent.core.pc.direct_session import MAX_REMEMBERED_COMMANDS
 from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports import INPUT_CHANNEL
 
-from .test_pc_direct import SESSION, Lab, settle, settle_close
+from .support_pc_direct import SESSION, Lab, settle, settle_close
 from .test_pc_screen_extend import _DEVICE, _SCREEN, Room
 from .test_pc_screen_lifecycle import FakeScreen
 from .test_tv_direct import TvLab

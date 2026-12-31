@@ -10,7 +10,7 @@ from uniover_agent.ports import INPUT_CHANNEL
 from uniover_agent.ports.pc import PcUnsupported
 
 from .support import dump, envelope
-from .test_pc_direct import SESSION, Lab, wait_until
+from .support_pc_direct import SESSION, Lab, wait_until
 from .test_pc_direct_zoom import wait_acks
 
 

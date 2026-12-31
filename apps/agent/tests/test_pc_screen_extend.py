@@ -12,7 +12,7 @@ from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.core.pc.direct_types import DirectSettings
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
-from .test_pc_direct import SESSION, Lab, _Approvals, settle
+from .support_pc_direct import SESSION, Lab, _Approvals, settle
 from .test_pc_screen_lifecycle import FakeScreen
 from .test_pc_screen_renewal_stop import Keeper, viewing_of
 

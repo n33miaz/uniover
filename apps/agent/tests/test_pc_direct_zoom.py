@@ -9,7 +9,7 @@ from uniover_agent.core import DirectSettings
 from uniover_agent.ports import INPUT_CHANNEL
 
 from .support import dump, envelope
-from .test_pc_direct import SESSION, FakePeer, Lab, wait_until
+from .support_pc_direct import SESSION, FakePeer, Lab, wait_until
 
 
 @pytest.fixture

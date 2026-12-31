@@ -17,7 +17,7 @@ from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports.pc_direct import ScreenViewing
 
-from .test_pc_direct import SESSION, Lab, _Approvals, settle
+from .support_pc_direct import SESSION, Lab, _Approvals, settle
 from .test_pc_screen_lifecycle import FakeScreen
 from .test_pc_screen_stop_notice import stopping_viewing
 from .test_pc_screen_worker import session

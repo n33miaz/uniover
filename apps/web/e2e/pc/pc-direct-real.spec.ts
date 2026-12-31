@@ -46,7 +46,7 @@ const AGENT_SCRIPT = `
 import asyncio, json, sys
 from uniover_agent.adapters import pc_direct_aiortc
 from uniover_agent.core.pc import lan
-from tests.test_pc_direct import Lab
+from tests.support_pc_direct import Lab
 
 def say(*parts):
     print(*parts, flush=True)

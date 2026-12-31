@@ -31,7 +31,7 @@ from uniover_agent.core.pc import lan
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import PeerCallbacks
 
-from .test_pc_direct import SESSION, TOKEN, Lab
+from .support_pc_direct import SESSION, TOKEN, Lab
 from .test_pc_direct_network import adapters
 
 pytestmark = pytest.mark.skipif(not aiortc_installed(), reason="aiortc não está instalado")

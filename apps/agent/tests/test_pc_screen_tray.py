@@ -38,7 +38,7 @@ from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.core.tray_model import view_of
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
-from .test_pc_direct import Lab, _Approvals
+from .support_pc_direct import Lab, _Approvals
 from .test_pc_screen_lifecycle import FakeScreen, offer
 from .test_pc_screen_stop import run_session
 from .test_pc_screen_stop_notice import worker_offer

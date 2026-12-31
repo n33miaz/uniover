@@ -14,7 +14,7 @@ from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.ports.pc_direct import INPUT_CHANNEL, POINTER_CHANNEL
 
 from .support import dump, envelope
-from .test_pc_direct import SESSION, FakePeer, Lab, _Approvals, settle
+from .support_pc_direct import SESSION, FakePeer, Lab, _Approvals, settle
 from .test_pc_screen_lifecycle import _DEVICE, _SCREEN, FakeScreen, offer
 
 # O tamanho do monitor e a impressão do arranjo como o app os viu (o dublê do ponteiro não confere).
