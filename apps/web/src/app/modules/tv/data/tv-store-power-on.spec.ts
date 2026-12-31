@@ -228,6 +228,28 @@ describe('TvStore', () => {
       expect(help()).toBeNull();
     });
 
+    it.each([
+      ['is on and does not reach the TV', { connection: 'disconnected' }, true],
+      ['is off', { connection: 'disconnected', agentOnline: false }, false],
+      ['is not paired with the TV', { connection: 'not_paired' }, false],
+    ])('can be tried by a PC that %s: %s', async (_, over, expected) => {
+      api.state.mockResolvedValue(parseState({ ...hot, ...over }));
+      await started();
+      expect(store.canTurnOn()).toBe(expected);
+    });
+
+    it('cannot be tried before the PC was read, nor without the network', async () => {
+      api.state.mockReturnValue(new Promise(() => undefined));
+      await started();
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(store.status()).toBe('unresponsive');
+      expect(store.canTurnOn()).toBe(false);
+      emit('tv.state', { ...hot, connection: 'disconnected' });
+      expect(store.canTurnOn()).toBe(true);
+      online.set(false);
+      expect(store.canTurnOn()).toBe(false);
+    });
+
     it('two touches in a row send one request, and a later one sends another', async () => {
       await startedOff();
       const gate = deferred();

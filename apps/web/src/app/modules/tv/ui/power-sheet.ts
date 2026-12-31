@@ -9,7 +9,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
+import { noticeButton } from '../data/tv-notice-texts';
 import { TvPowerSchedules } from '../data/tv-power-schedule';
+import { TvRetry } from '../data/tv-retry';
+import { turnOnText, wantsTurnOn } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { TvLivreApi } from '../livre/data/livre-api';
 import { describeLivreFailure } from '../livre/data/livre-errors';
@@ -27,6 +30,9 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
  * linha diz quem desliga a TV na hora, o computador ou este celular. "Modo Dormir" segue as regras de sempre (não na
  * Samsung; o convidado precisa do agente atualizado). Se um pedido falhar, o motivo aparece aqui dentro e a janela continua
  * aberta; se der certo, ela fecha e o aviso fica na tela.
+ *
+ * Com a TV desligada ou sem resposta, "Ligar" (verde) entra no lugar de "Desligar": é o mesmo pedido do aviso da tela, que
+ * também conta como ele terminou.
  */
 @Component({
   selector: 'app-power-sheet',
@@ -38,7 +44,18 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
       [busy]="busy()"
       (closed)="closed.emit()"
     >
-      @if (canPower()) {
+      @if (turnsOn()) {
+        <app-power-row
+          class="turn-on"
+          name="on"
+          [fx]="'power'"
+          [heading]="onLabel"
+          [disabled]="busy()"
+          (chosen)="turnOn()"
+        >
+          <app-tv-icon name="power" />
+        </app-power-row>
+      } @else if (canPower()) {
         <app-power-row
           name="now"
           [fx]="'power'"
@@ -49,7 +66,9 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
         >
           <app-tv-icon name="power" />
         </app-power-row>
+      }
 
+      @if (canPower()) {
         @if (schedules.keeper() || schedules.active() || schedules.missing()) {
           <app-power-schedule
             [active]="active()"
@@ -97,28 +116,54 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
       }
     </app-power-window>
   `,
+  // The card and what is inside it swap the accent and its ink, as the red one does with its own colors.
+  styles: `
+    :host {
+      --turn-on: var(--a-accent);
+    }
+    .turn-on {
+      --a-accent: var(--a-on-accent);
+      --a-ink: var(--a-on-accent);
+      --a-elev: color-mix(in srgb, var(--a-on-accent) 20%, transparent);
+      border-color: var(--turn-on);
+      background: var(--turn-on);
+      color: var(--a-on-accent);
+      box-shadow: var(--shadow-1);
+    }
+  `,
 })
 export class PowerSheet {
   protected readonly store = inject(TvStore);
   /** O agendamento da TV, esteja ele no servidor ou neste celular. */
   protected readonly schedules = inject(TvPowerSchedules);
   /** Desligar e agendar são de quem tem a permissão de desligar; quem só controla a TV vê apenas "Apagar a Tela". */
-  protected readonly canPower = inject(TvAccess).power;
+  private readonly access = inject(TvAccess);
+  protected readonly canPower = this.access.power;
+  private readonly tries = inject(TvRetry);
   private readonly livre = inject(TvLivreApi);
   private readonly destroy = inject(DestroyRef);
   private readonly window = viewChild.required(PowerWindow);
 
   readonly closed = output<void>();
 
+  protected readonly onLabel = noticeButton('turn-on');
   protected readonly offLabel = $localize`:@@tv.power.confirm:Desligar`;
   protected readonly sleepLabel = $localize`:@@tv.power.black-out:Modo Dormir`;
   protected readonly busy = signal(false);
-  /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
-  protected readonly dialogLabel = computed(() =>
-    this.canPower()
-      ? $localize`:@@tv.power.title:Desligar a TV`
-      : $localize`:@@tv.power.title-sleep:Apagar a tela`,
+  /** A TV está desligada ou calada, e o pedido de ligar tem por onde sair. */
+  protected readonly turnsOn = computed(
+    () =>
+      wantsTurnOn(this.store.status(), this.store.linkState(), this.store.state()?.power) &&
+      this.store.canTurnOn() &&
+      this.access.control(),
   );
+  /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
+  protected readonly dialogLabel = computed(() => {
+    if (this.turnsOn()) return turnOnText();
+    return this.canPower()
+      ? $localize`:@@tv.power.title:Desligar a TV`
+      : $localize`:@@tv.power.title-sleep:Apagar a tela`;
+  });
   /**
    * O Modo Dormir está sempre na folha de uma TV Android: ele nunca some. Não depende de o TV Livre já estar na TV, porque
    * o computador o instala no próprio pedido quando falta; se algo impedir, o motivo aparece aqui dentro. Só a Samsung,
@@ -159,6 +204,13 @@ export class PowerSheet {
       }, 15_000);
       this.destroy.onDestroy(() => window.clearInterval(poll));
     });
+  }
+
+  /** A janela sai na hora: quem conta como o pedido terminou é o aviso da tela. */
+  protected turnOn(): void {
+    if (this.busy() || this.window().leaving) return;
+    this.tries.press();
+    this.window().leave();
   }
 
   protected async confirm(): Promise<void> {
