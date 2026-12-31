@@ -96,6 +96,8 @@ Hold = Callable[[], AbstractContextManager[None]] | None
 # passam por aqui.
 DEAD_MAN_SECONDS: Final = 30.0
 RELEASE_RETRY_SECONDS: Final = 0.1
+# Na tela de entrada, quantas vezes se tenta soltar o que um lote aceito em parte apertou.
+LET_GO_TRIES: Final = 3
 # `SystemParametersInfoW`: só as ações de leitura dos ajustes do mouse.
 _SPI_GETMOUSE: Final = 0x0003
 _SPI_GETMOUSESPEED: Final = 0x0070
@@ -171,18 +173,33 @@ if sys.platform == "win32":
         )
         return cause, detail
 
+    def _let_go(taken: Sequence[RawInput]) -> None:
+        """Solta o que a parte aceita de um lote deixou apertado."""
+        held = pc_inputs.held_after((), taken)
+        left = [*pc_inputs.dangling_key_ups(taken), *pc_inputs.release_inputs(held)]
+        for _ in range(LET_GO_TRIES):
+            if not left:
+                return
+            array = (_Input * len(left))(*(to_native(raw) for raw in left))
+            left = left[_user32.SendInput(len(left), array, ctypes.sizeof(_Input)) :]
+        if left:
+            _log.warning("%d tecla(s) ou botão(ões) podem ter ficado apertados", len(left))
+
     def _send_input(inputs: Sequence[RawInput], hold: Hold = None) -> None:
         if not inputs:
             return
         array = (_Input * len(inputs))(*(to_native(raw) for raw in inputs))
-        # O lote já está pronto: dentro de `hold` só a última conferência e o envio.
+        # O lote já está pronto: dentro de `hold` só a última conferência, o envio e, se ele entrou
+        # em parte, a soltura, que depois de uma revogação já não poderia sair.
         with hold() if hold is not None else nullcontext():
             sent = _user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
+            last_error = ctypes.get_last_error()  # lido já, na mesma thread: a soltura o trocaria
+            if hold is not None and sent != len(inputs):
+                _let_go(inputs[:sent])
         if sent != len(inputs):
             # O Windows recusa na tela de bloqueio (desktop seguro) e quando outra janela com mais
-            # privilégio (UAC) tem o foco. O erro é lido já, na mesma thread; o resto é medido só
-            # agora (o envio que dá certo não paga).
-            last_error = ctypes.get_last_error()
+            # privilégio (UAC) tem o foco. O resto é medido só agora (o envio que dá certo não
+            # paga).
             try:
                 cause, detail = diagnose_refusal(last_error)
             except Exception as exc:

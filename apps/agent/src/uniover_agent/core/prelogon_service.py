@@ -43,8 +43,9 @@ PROOF_TYPE: Final = "prelogon.proof.v1"
 
 ClosedReason = Literal["off", "lock_invalid", "signed_in", "unknown", "unavailable"]
 Refusal = Literal["not_ready", "busy", "proof", "failed"]
-# O que o ajudante respondeu a uma entrada: `ok`, `rate` (tente de novo) ou uma recusa.
-SendOutcome = Literal["ok", "rate", "refused"]
+# O que o ajudante respondeu a uma entrada: `ok`, `rate` (tente de novo), `failed` (o Windows não
+# aceitou tudo: repetir duplicaria o que entrou) ou uma recusa.
+SendOutcome = Literal["ok", "rate", "failed", "refused"]
 
 # Depois de uma recusa passageira do ajudante, quanto esperar para perguntar de novo.
 CONFIRM_RETRY_SECONDS: Final = 0.02

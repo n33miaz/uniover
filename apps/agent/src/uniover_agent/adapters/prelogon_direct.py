@@ -276,7 +276,7 @@ class PrelogonPeer:
                 self._answer(command_id, "unsupported")
                 continue
             outcome = await self._phone.send(to_events(inputs))
-            codes = {"ok": None, "rate": "rate", "refused": "unlock_required"}
+            codes = {"ok": None, "rate": "rate", "failed": "failed", "refused": "unlock_required"}
             self._answer(command_id, codes[outcome])
 
     async def _announce(self, *, force: bool = False) -> None:

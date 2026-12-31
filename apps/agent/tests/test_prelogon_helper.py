@@ -355,6 +355,59 @@ def test_an_ending_waits_for_the_batch_that_is_leaving(
     assert over_while_sending == [False]
 
 
+@windows_only
+@pytest.mark.parametrize("release_taken", [True, False])
+def test_a_batch_taken_in_part_leaves_no_key_down(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, release_taken: bool
+) -> None:
+    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+
+    calls: list[list[tuple[int, int]]] = []
+    revoked = threading.Event()
+    revoked_before_the_release: list[bool] = []
+
+    def revoke() -> None:
+        bench.gate.revoke()
+        revoked.set()
+
+    def send_input(count: int, array: Any, _size: int) -> int:
+        calls.append([(raw.union.ki.wVk, raw.union.ki.dwFlags) for raw in array])
+        if len(calls) == 1:
+            threading.Thread(target=revoke, daemon=True).start()
+            return 1  # the key went down and its release was not taken
+        revoked_before_the_release.append(revoked.wait(0.1))
+        return count if release_taken else 0
+
+    monkeypatch.setattr(pc_windows, "_user32", SimpleNamespace(SendInput=send_input))
+    monkeypatch.setattr(pc_windows, "diagnose_refusal", lambda _error: ("unknown", ""))
+    monkeypatch.setattr(bench.worker, "_send", win.send_events)
+    bench.greet()
+    bench.prove()
+    assert bench.ask(TYPING)[0] == {"ok": True, "sent": 1}
+    assert calls[0] == [(0x41, 0), (0x41, 2)]
+    assert calls[1:] == [[(0x41, 2)]] * (1 if release_taken else pc_windows.LET_GO_TRIES)
+    assert not any(revoked_before_the_release)
+    assert revoked.wait(5)
+
+
+@windows_only
+def test_without_a_hold_a_batch_taken_in_part_is_only_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+
+    calls: list[int] = []
+
+    def send_input(count: int, *_: Any) -> int:
+        calls.append(count)
+        return 1
+
+    monkeypatch.setattr(pc_windows, "_user32", SimpleNamespace(SendInput=send_input))
+    monkeypatch.setattr(pc_windows, "diagnose_refusal", lambda _error: ("unknown", ""))
+    assert win.send_events(KEYS) == 1  # the lock screen: who asked releases, as before
+    assert calls == [2]
+
+
 @ENDINGS
 def test_an_image_being_copied_when_the_access_ends_does_not_leave(
     bench: Bench, ending: Callable[[Bench], None]

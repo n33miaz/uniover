@@ -318,9 +318,12 @@ class PipeLink:
     def send(self, events: Sequence[InputEvent]) -> SendOutcome:
         # Um número par por lote: apertar e soltar ficam juntos.
         for start in range(0, len(events), MAX_EVENTS):
-            reply = self._ask(input_message(events[start : start + MAX_EVENTS]))[0]
+            batch = events[start : start + MAX_EVENTS]
+            reply = self._ask(input_message(batch))[0]
             if reply.get("ok") is not True:
                 return "rate" if reply.get("error") in _PASSING else "refused"
+            if reply.get("sent") != len(batch):
+                return "failed"  # o ajudante já soltou o que a parte aceita apertou
         return "ok"
 
     def capture(self, area: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
