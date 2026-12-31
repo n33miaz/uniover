@@ -141,6 +141,8 @@ export class PhoneTvs {
   private readonly statuses = signal<Readonly<Record<string, UniOverTvStatus>>>({});
   /** The requests to turn a TV on still open, by native id: the app takes one at a time, whoever asked for it. */
   private readonly turning = signal<ReadonlyMap<string, Promise<PhoneTurnOn>>>(new Map());
+  /** The wakes the app has not answered yet, even after the page stopped waiting: by native id, each with its `power`. */
+  private readonly unanswered = new Map<string, readonly { readonly power: boolean }[]>();
   private readonly acceptances = signal<ReadonlyMap<string, UniOverTvAcceptNotice>>(new Map());
   private readonly links = linkedSignal<string | null, PhoneTvLinks>({
     source: () => this.session.accountId(),
@@ -381,7 +383,12 @@ export class PhoneTvs {
   async open(tvId: string | null): Promise<boolean> {
     const tv = this.find(tvId);
     const plugin = this.plugin();
-    if (tv && plugin) await (this.turning().get(tv.nativeId) ?? this.wake(plugin, tv, false));
+    if (tv && plugin) {
+      const turning = this.turning().get(tv.nativeId);
+      // A probe next to an overdue request to turn the TV on would give up and hand the TV to the PC.
+      if (turning) await turning;
+      else if (!this.powering(tv.nativeId)) await this.wake(plugin, tv, false);
+    }
     return this.reaches(tvId);
   }
 
@@ -393,6 +400,8 @@ export class PhoneTvs {
     const id = tv.nativeId;
     const open = this.turning().get(id);
     if (open) return open;
+    // The app may still press the button for the earlier request.
+    if (this.powering(id)) return { kind: tv.kind, result: 'uncertain' };
     const request = this.wake(plugin, tv, true).finally(() =>
       this.turning.update((all) => new Map([...all].filter(([key]) => key !== id))),
     );
@@ -406,6 +415,39 @@ export class PhoneTvs {
     return id !== undefined && this.turning().has(id);
   }
 
+  /** The app has not answered some wake of the TV, whether or not the page still waits for it. */
+  waking(tvId: string | null): boolean {
+    const id = this.find(tvId)?.nativeId;
+    return id !== undefined && this.unanswered.has(id);
+  }
+
+  /** The same, only for a request to turn the TV on. */
+  overdue(tvId: string | null): boolean {
+    const id = this.find(tvId)?.nativeId;
+    return id !== undefined && this.powering(id);
+  }
+
+  private powering(nativeId: string): boolean {
+    return this.unanswered.get(nativeId)?.some((wake) => wake.power) === true;
+  }
+
+  private ask(
+    plugin: UniOverTvPlugin,
+    id: string,
+    power: boolean,
+  ): Promise<Awaited<ReturnType<UniOverTvPlugin['wake']>>> {
+    const answer = plugin.wake({ id, power });
+    const wake = { power };
+    this.unanswered.set(id, [...(this.unanswered.get(id) ?? []), wake]);
+    const release = () => {
+      const left = this.unanswered.get(id)!.filter((other) => other !== wake);
+      if (left.length > 0) this.unanswered.set(id, left);
+      else this.unanswered.delete(id);
+    };
+    void answer.then(release, release);
+    return answer;
+  }
+
   reaches(tvId: string | null): boolean {
     return this.find(tvId)?.status.reachable === true;
   }
@@ -413,7 +455,7 @@ export class PhoneTvs {
   private async wake(plugin: UniOverTvPlugin, tv: PhoneTv, power: boolean): Promise<PhoneTurnOn> {
     try {
       const status = await withDeadline(
-        plugin.wake({ id: tv.nativeId, power }),
+        this.ask(plugin, tv.nativeId, power),
         power ? this.powerOnMs : this.wakeMs,
       );
       this.put(tv.nativeId, status);

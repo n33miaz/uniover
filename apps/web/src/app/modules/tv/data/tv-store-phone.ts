@@ -1,6 +1,7 @@
+import { DOCUMENT } from '@angular/common';
 import { computed, effect, inject, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import { nothingSent } from './transport/phone-errors';
+import { nothingSent, wakeNeverStarted } from './transport/phone-errors';
 import { PhoneTvAccount } from './transport/phone-tv-account';
 import {
   type PhoneTurnOn,
@@ -39,6 +40,7 @@ export class TvStorePhone {
   private readonly phones = inject(PhoneTvs);
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
+  private readonly doc = inject(DOCUMENT);
 
   /** Puts the TVs only of this phone in the account. */
   private readonly account = inject(PhoneTvAccount);
@@ -132,12 +134,21 @@ export class TvStorePhone {
     if (tvId === null && this.phones.any()) return { handled: true, turnOn: null };
     if (!power) {
       const turning = this.phones.turningOn(tvId);
-      return { handled: turning || (await this.phones.open(tvId)), turnOn: null };
+      const reached = turning || (await this.phones.open(tvId));
+      return { handled: reached || this.phones.overdue(tvId), turnOn: null };
     }
-    const turnOn = await this.phones.turnOn(tvId);
+    // The app drops what waited when the page is hidden: the person left, so no other way takes over.
+    let hidden = false;
+    const watch = () => (hidden ||= this.doc.visibilityState === 'hidden');
+    this.doc.addEventListener('visibilitychange', watch);
+    const turnOn = await this.phones
+      .turnOn(tvId)
+      .finally(() => this.doc.removeEventListener('visibilitychange', watch));
     // A second request to a TV that got the first one could turn it off again.
     const result = turnOn?.result ?? null;
-    const acted = result !== null && !nothingSent(result);
+    const unstarted =
+      result !== null && wakeNeverStarted(result) && !hidden && !this.phones.waking(tvId);
+    const acted = result !== null && !unstarted && !nothingSent(result);
     return { handled: acted || this.phones.reaches(tvId), turnOn };
   }
 

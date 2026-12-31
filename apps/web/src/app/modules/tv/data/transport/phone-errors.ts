@@ -24,6 +24,11 @@ export function nothingSent(code: string): boolean {
   return NOTHING_SENT.has(code);
 }
 
+/** What the app rejects a wake with when it never started it. For a command the same codes may mean something else. */
+export function wakeNeverStarted(code: string): boolean {
+  return code === 'busy' || code === 'expired';
+}
+
 const refused = (agentError: string) =>
   new HttpErrorResponse({ status: 502, error: { agentError } });
 
