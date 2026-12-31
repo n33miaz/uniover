@@ -1,6 +1,7 @@
 package br.uniover.app.tv.roku;
 
 import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -36,11 +37,22 @@ final class RokuHttp {
     private final Dialer dialer;
     private final InetAddress address;
     private final RokuOptions options;
+    private final TimeLeft left;
 
     RokuHttp(Dialer dialer, InetAddress address, RokuOptions options) {
+        this(dialer, address, options, TimeLeft.NO_LIMIT);
+    }
+
+    private RokuHttp(Dialer dialer, InetAddress address, RokuOptions options, TimeLeft left) {
         this.dialer = dialer;
         this.address = address;
         this.options = options;
+        this.left = left;
+    }
+
+    /** The same Roku, for requests that must also fit in {@code left}. */
+    RokuHttp within(TimeLeft left) {
+        return new RokuHttp(dialer, address, options, left);
     }
 
     /** One part of a path, with everything that is not a letter, a digit or {@code -_.~} encoded. */
@@ -68,8 +80,9 @@ final class RokuHttp {
     }
 
     private Answer send(String method, String path, String lost) throws TvError {
-        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(options.totalMs());
-        Socket socket = dialer.open(address, options.port(), Math.min(options.connectMs(), options.totalMs()));
+        int connectMs = left.toConnect(Math.min(options.connectMs(), options.totalMs()));
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(left.atMost(options.totalMs()));
+        Socket socket = dialer.open(address, options.port(), connectMs);
         try {
             String head =
                 method + " " + path + " HTTP/1.1\r\n" +

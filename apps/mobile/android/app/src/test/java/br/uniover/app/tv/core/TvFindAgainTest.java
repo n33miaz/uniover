@@ -107,7 +107,7 @@ public class TvFindAgainTest {
         }
 
         @Override
-        public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
             opened.add(tv.address());
             if (!tv.address().equals(at)) {
                 now.addAndGet(openMs);

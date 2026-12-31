@@ -78,9 +78,16 @@ public interface TvLink extends AutoCloseable {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
-    /** Presses the button once at most, and only when the TV says that it is off. Does not wait for the TV. */
-    default void powerOn() throws TvError {
+    /**
+     * Presses the button once at most, and only when the TV says that it is off. Does not wait for the TV. The button is
+     * never pressed after {@code left}.
+     */
+    default void powerOn(TimeLeft left) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default void powerOn() throws TvError {
+        powerOn(TimeLeft.NO_LIMIT);
     }
 
     /** {@code off}, {@code already_off} or {@code sent} (delivered, not confirmed). Presses the button once at most. */

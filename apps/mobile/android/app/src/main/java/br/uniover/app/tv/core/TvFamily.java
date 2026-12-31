@@ -24,8 +24,13 @@ public interface TvFamily {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
-    default TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+    /** Every wait of the opening fits in {@code left}. With no time left it ends in {@link TvError#UNREACHABLE}. */
+    default TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        return open(tv, listener, TimeLeft.NO_LIMIT);
     }
 
     /**
@@ -66,10 +71,14 @@ public interface TvFamily {
 
     /**
      * Asks the power of this TV beside its session, which may be closed. It never turns the TV on, never shows anything on its
-     * screen and never repairs anything.
+     * screen and never repairs anything. Every wait of it fits in {@code left}.
      */
-    default TvLook look(PairedTv tv) {
+    default TvLook look(PairedTv tv, TimeLeft left) {
         return TvLook.NOTHING;
+    }
+
+    default TvLook look(PairedTv tv) {
+        return look(tv, TimeLeft.NO_LIMIT);
     }
 
     /** How long a TV of this family gets the wake packet and may take to answer it. */
@@ -86,9 +95,9 @@ public interface TvFamily {
     }
 
     /** What the port alone tells: a refusal is an answer too. */
-    static TvLook knock(Dialer dialer, PairedTv tv, int port, TvLimits limits) {
+    static TvLook knock(Dialer dialer, PairedTv tv, int port, TvLimits limits, TimeLeft left) {
         try {
-            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.lookConnectMs));
+            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, left.toConnect(limits.lookConnectMs)));
             return TvLook.ANSWERS;
         } catch (TvError e) {
             return e.refused ? TvLook.ANSWERS : TvLook.SILENT;

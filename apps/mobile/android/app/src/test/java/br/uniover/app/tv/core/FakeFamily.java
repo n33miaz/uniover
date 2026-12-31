@@ -136,7 +136,7 @@ public class FakeFamily implements TvFamily {
     }
 
     @Override
-    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+    public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         openings.incrementAndGet();
         try {
             openGate.await(5, TimeUnit.SECONDS);

@@ -1,6 +1,7 @@
 package br.uniover.app.tv.roku;
 
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
@@ -131,7 +132,7 @@ final class RokuLink implements TvLink {
     }
 
     /** The {@link RokuInfo#mode} now. What it says of the power is told. */
-    private String mode() throws TvError {
+    private String mode(RokuHttp http) throws TvError {
         RokuInfo info = RokuInfo.read(http);
         if (info.blocked()) {
             throw new TvError(TvError.NOT_PAIRED);
@@ -253,11 +254,12 @@ final class RokuLink implements TvLink {
 
     /** The key only turns on, so a Roku that is already turning on is not turned off by it. Waits until the Roku is on. */
     @Override
-    public void powerOn() throws TvError {
+    public void powerOn(TimeLeft left) throws TvError {
         requireOpen();
+        RokuHttp http = this.http.within(left);
         String mode;
         try {
-            mode = mode();
+            mode = mode(http);
         } catch (TvError e) {
             end(e);
             throw e;
@@ -266,18 +268,18 @@ final class RokuLink implements TvLink {
             return;
         }
         // The key may go to the TV by HDMI, so a refusal says nothing: the mode does.
-        post("/keypress/PowerOn");
-        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(options.powerOnMs());
-        while (open.get() && System.nanoTime() < until) {
+        post(http, "/keypress/PowerOn");
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(left.atMost(options.powerOnMs()));
+        while (open.get() && System.nanoTime() < until && !left.ended()) {
             try {
-                if (mode().equals(RokuInfo.POWER_ON)) {
+                if (mode(http).equals(RokuInfo.POWER_ON)) {
                     return;
                 }
             } catch (TvError e) {
                 // The key was sent: an error here would send it again, and the next command tells if the Roku left.
             }
             try {
-                Thread.sleep(options.powerOnGapMs());
+                Thread.sleep(left.atMost(options.powerOnGapMs()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -286,6 +288,10 @@ final class RokuLink implements TvLink {
     }
 
     private int post(String path) throws TvError {
+        return post(http, path);
+    }
+
+    private int post(RokuHttp http, String path) throws TvError {
         requireOpen();
         try {
             int status = http.post(path);

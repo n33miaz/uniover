@@ -54,7 +54,7 @@ public class TvPowerWatchTest {
         }
 
         @Override
-        public TvLook look(PairedTv tv) {
+        public TvLook look(PairedTv tv, TimeLeft left) {
             TvLook now = answer;
             CountDownLatch gate = lookGate;
             whileAsked.run();

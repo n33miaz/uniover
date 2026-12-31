@@ -8,6 +8,7 @@ import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.PortSweep;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -182,7 +184,11 @@ public final class SamsungFamily implements TvFamily {
 
     /** What the TV says now, or {@code null} without an answer. It never puts a question on the screen. */
     SamsungInfo info(InetAddress address) {
-        SamsungInfo info = SamsungInfo.parse(http.get(address, options.restPort, SamsungInfo.PATH));
+        return info(address, TimeLeft.NO_LIMIT);
+    }
+
+    SamsungInfo info(InetAddress address, TimeLeft left) {
+        SamsungInfo info = SamsungInfo.parse(http.within(left).get(address, options.restPort, SamsungInfo.PATH));
         if (info != null && "on".equals(info.power())) {
             powerOnPresses.remove(address);
         }
@@ -217,7 +223,7 @@ public final class SamsungFamily implements TvFamily {
             String certificate = known.data().get(PairedTv.CERTIFICATE);
             String token = known.data().get(TOKEN);
             try {
-                RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
+                RemoteChannel channel = channel(address, certificate, token, TimeLeft.NO_LIMIT);
                 return new AllowPairing(channel, token, () -> asking(address), address, info, pairAgain, limits);
             } catch (TvError e) {
                 // Another certificate, which got no token, or a connection that failed: it is asked as a new TV.
@@ -241,11 +247,15 @@ public final class SamsungFamily implements TvFamily {
     }
 
     private RemoteChannel asking(InetAddress address) throws TvError {
-        return new RemoteChannel(dialer, address, null, null, limits, options);
+        return channel(address, null, null, TimeLeft.NO_LIMIT);
+    }
+
+    private RemoteChannel channel(InetAddress address, String certificate, String token, TimeLeft left) throws TvError {
+        return new RemoteChannel(dialer, address, certificate, token, limits, options, left);
     }
 
     @Override
-    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+    public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         String token = tv.data().get(TOKEN);
         if (certificate == null || token == null) {
@@ -257,20 +267,23 @@ public final class SamsungFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        RemoteChannel channel = accepted(address, certificate, token, tv.id());
+        RemoteChannel channel = accepted(address, certificate, token, tv.id(), left);
         String given = channel.token();
         PairedTv now = given == null || given.equals(token) ? tv : tv.with(TOKEN, given);
-        return new SamsungLink(identified(now, address), address, channel, this, listener);
+        return new SamsungLink(identified(now, address, left), address, channel, this, listener);
     }
 
     /**
      * A connection that the TV accepted. Another opening of the same TV waits for the end of the one before it, and only
      * then looks at the rest that it may have left: two at once would ask twice on the screen.
      */
-    private RemoteChannel accepted(InetAddress address, String certificate, String token, String id) throws TvError {
+    private RemoteChannel accepted(InetAddress address, String certificate, String token, String id, TimeLeft left)
+        throws TvError {
         ReentrantLock turn = turns.computeIfAbsent(certificate, any -> new ReentrantLock());
         try {
-            turn.lockInterruptibly();
+            if (!turn.tryLock(left.ms(), TimeUnit.MILLISECONDS)) {
+                throw new TvError(TvError.UNREACHABLE);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TvError(TvError.UNREACHABLE);
@@ -282,9 +295,9 @@ public final class SamsungFamily implements TvFamily {
             if (pairAgain.rests(certificate)) {
                 throw new TvError(TvError.UNREACHABLE);
             }
-            RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
+            RemoteChannel channel = channel(address, certificate, token, left);
             try {
-                waitAccept(channel, address, id);
+                waitAccept(channel, address, id, left);
             } catch (TvError e) {
                 channel.close();
                 throw e;
@@ -296,8 +309,8 @@ public final class SamsungFamily implements TvFamily {
     }
 
     /** A TV paired before the app kept its id tells it here, once. */
-    private PairedTv identified(PairedTv tv, InetAddress address) {
-        SamsungInfo info = tv.data().containsKey(DEVICE) ? null : info(address);
+    private PairedTv identified(PairedTv tv, InetAddress address, TimeLeft left) {
+        SamsungInfo info = tv.data().containsKey(DEVICE) ? null : info(address, left);
         return info == null || info.device() == null ? tv : tv.with(DEVICE, info.device());
     }
 
@@ -325,15 +338,15 @@ public final class SamsungFamily implements TvFamily {
 
     /** By plain HTTP: opening the channel may turn some models on. */
     @Override
-    public TvLook look(PairedTv tv) {
+    public TvLook look(PairedTv tv, TimeLeft left) {
         SamsungInfo info;
         try {
-            info = info(InetAddress.getByName(tv.address()));
+            info = info(InetAddress.getByName(tv.address()), left);
         } catch (UnknownHostException e) {
             return TvLook.NOTHING;
         }
         if (info == null) {
-            return TvFamily.knock(dialer, tv, options.restPort, limits);
+            return TvFamily.knock(dialer, tv, options.restPort, limits, left);
         }
         if (identity(tv) != null && info.device() != null && !identity(tv).equals(info.device())) {
             return TvLook.NOTHING;
@@ -394,19 +407,20 @@ public final class SamsungFamily implements TvFamily {
      * without having asked anything. Any other that does not accept may have the question on the screen: the same
      * connection waits a little more. After a refusal the TV is not opened again before a new pairing. One that said
      * nothing, or gave up its question, may only be slow: it is opened a few more times, with a rest between them, before
-     * a long rest, see {@link PairAgain}. A new pairing ends any rest.
+     * a long rest, see {@link PairAgain}. A new pairing ends any rest. A TV that {@code left} gave no time to answer is not
+     * one that said nothing.
      */
-    private void waitAccept(RemoteChannel channel, InetAddress address, String id) throws TvError {
+    private void waitAccept(RemoteChannel channel, InetAddress address, String id, TimeLeft left) throws TvError {
         long quick = Math.min(limits.connectMs, options.noticeDelayMs);
-        RemoteChannel.Answer answer = channel.answer(quick);
+        RemoteChannel.Answer answer = channel.answer(left.atMost(quick));
         boolean on = false;
         if (!isVerdict(answer)) {
-            SamsungInfo info = info(address);
+            SamsungInfo info = info(address, left);
             answer = channel.answer(0);
             if (isOff(info)) {
                 // It asks nobody, but it may be waking up.
-                answer = channel.answer(limits.connectMs - quick);
-                info = isVerdict(answer) ? info : info(address);
+                answer = channel.answer(left.atMost(limits.connectMs - quick));
+                info = isVerdict(answer) ? info : info(address, left);
                 if (!isVerdict(answer) && isOff(info)) {
                     volume(address).slept();
                     throw new TvError(TvError.UNREACHABLE);
@@ -415,10 +429,11 @@ public final class SamsungFamily implements TvFamily {
             // Some models answer without telling the power.
             on = info != null;
         }
+        refuseLate(answer, left);
         if (answer != RemoteChannel.Answer.ACCEPTED) {
             var ended = options.notice.begin(id);
             try {
-                answer = channel.answer(limits.connectMs - quick + options.acceptMs);
+                answer = channel.answer(left.atMost(limits.connectMs - quick + options.acceptMs));
             } finally {
                 ended.accept(switch (answer) {
                     case ACCEPTED -> AcceptNotice.Result.ACCEPTED;
@@ -427,6 +442,7 @@ public final class SamsungFamily implements TvFamily {
                 });
             }
         }
+        refuseLate(answer, left);
         switch (answer) {
             case ACCEPTED -> pairAgain.accepted(channel.certificate());
             case REFUSED -> {
@@ -439,6 +455,12 @@ public final class SamsungFamily implements TvFamily {
             case FAILED, CUT, SILENT -> throw new TvError(
                 pairAgain.silent(channel.certificate(), on) ? TvError.NOT_PAIRED : TvError.UNREACHABLE
             );
+        }
+    }
+
+    private static void refuseLate(RemoteChannel.Answer answer, TimeLeft left) throws TvError {
+        if (answer == RemoteChannel.Answer.SILENT && left.ended()) {
+            throw new TvError(TvError.UNREACHABLE);
         }
     }
 

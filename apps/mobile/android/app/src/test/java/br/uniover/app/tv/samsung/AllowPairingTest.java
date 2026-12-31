@@ -10,6 +10,7 @@ import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.File;
@@ -88,7 +89,7 @@ public class AllowPairingTest {
     }
 
     private RemoteChannel channel(String pin, String token) throws TvError {
-        RemoteChannel channel = new RemoteChannel(dialer, HERE, pin, token, limits, options);
+        RemoteChannel channel = new RemoteChannel(dialer, HERE, pin, token, limits, options, TimeLeft.NO_LIMIT);
         channels.add(channel);
         return channel;
     }

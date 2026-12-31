@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.BufferedReader;
@@ -154,7 +155,7 @@ public class PinnedChannelTest {
     }
 
     private PinnedChannel open(String channel, String pin, String token) throws TvError {
-        return PinnedChannel.open(dialer, InetAddress.getLoopbackAddress(), channel, pin, token, limits, options);
+        return PinnedChannel.open(dialer, InetAddress.getLoopbackAddress(), channel, pin, token, limits, options, TimeLeft.NO_LIMIT);
     }
 
     private static String target(String channel) {

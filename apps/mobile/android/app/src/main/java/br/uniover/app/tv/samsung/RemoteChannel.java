@@ -2,6 +2,7 @@ package br.uniover.app.tv.samsung;
 
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.TvApp;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.IOException;
@@ -58,9 +59,10 @@ final class RemoteChannel implements AutoCloseable {
         String pin,
         String token,
         TvLimits limits,
-        SamsungOptions options
+        SamsungOptions options,
+        TimeLeft left
     ) throws TvError {
-        PinnedChannel channel = PinnedChannel.open(dialer, address, CHANNEL, pin, token, limits, options);
+        PinnedChannel channel = PinnedChannel.open(dialer, address, CHANNEL, pin, token, limits, options, left);
         plain = channel.plain();
         socket = channel.socket();
         certificate = channel.certificate();

@@ -45,7 +45,7 @@ public class LinkWatcherTest {
         private TvError failure;
 
         @Override
-        public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        public TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
             FakeLink link = new FakeLink(tv, listener);
             opened.add(link);
             whileOpening.accept(listener);

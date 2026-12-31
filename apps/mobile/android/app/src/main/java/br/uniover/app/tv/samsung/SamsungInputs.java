@@ -2,6 +2,7 @@ package br.uniover.app.tv.samsung;
 
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TimeLeft;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvSessions;
@@ -120,7 +121,7 @@ final class SamsungInputs implements AutoCloseable {
             if (!ended && remote.isOpen()) {
                 String token = remote.token() == null ? tv.data().get(SamsungFamily.TOKEN) : remote.token();
                 channel = PinnedChannel.open(
-                    family.dialer, address, CHANNEL, remote.certificate(), token, family.limits, options
+                    family.dialer, address, CHANNEL, remote.certificate(), token, family.limits, options, TimeLeft.NO_LIMIT
                 );
             }
             // The session may have ended while this one was opening.
