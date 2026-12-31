@@ -1,7 +1,7 @@
 import type { TvPhase } from '../../../shared/ui/status-phase';
 import { silentTvFix } from './tv-hidden';
 import { type TvStatus, tvOffText } from './tv-store-status';
-import type { TvLinkState } from './tv-types';
+import type { TvLinkState, TvState } from './tv-types';
 
 /**
  * Texto curto de cada estado do controle. `hibernating` é "controle dormindo": quem dorme é a sessão com a TV, a TV
@@ -63,6 +63,27 @@ export function stripText(status: TvStatus, seenAt: string | null): string | nul
 /** What the button that turns the TV on does. */
 export function turnOnText(): string {
   return $localize`:@@tv.apps-why.fix-wake:Ligar a TV`;
+}
+
+/**
+ * The TV in use is off, in standby or silent, so the way ahead is to turn it on. The Sleep Mode is a TV that is on. Whether
+ * a request has a way out is for `TvStore.canTurnOn` to say.
+ */
+export function wantsTurnOn(
+  status: TvStatus,
+  link: TvLinkState | null,
+  power: TvState['power'] | undefined,
+): boolean {
+  switch (status) {
+    case 'tv-off':
+    case 'tv-unreachable':
+    case 'unresponsive':
+      return true;
+    case 'hot':
+      return link === 'tv_standby' && power === 'off';
+    default:
+      return false;
+  }
 }
 
 /** A frase do elo entre a tela, o PC e a TV; sem um valor que se conheça, diz que não há confirmação. */

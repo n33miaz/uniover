@@ -11,7 +11,7 @@ import {
   TV_LIVRE_CAPABILITY,
   TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY,
 } from '../livre/data/livre-types';
-import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { FakeTvStore, HOT, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { PowerSheet, showsSleep } from './power-sheet';
 
 function clickBackdrop(dialog: HTMLDialogElement): void {
@@ -459,6 +459,42 @@ describe('PowerSheet', () => {
     const alert = root.querySelector('[role="alert"]');
     expect(alert?.textContent).toBe('A TV não respondeu a tempo.');
     expect(named('Desligar').disabled).toBe(false);
+  });
+
+  describe('with the TV off or not answering', () => {
+    const update = () => fixture.detectChanges();
+
+    it.each([
+      ['tv-off', 'tv_off'],
+      ['tv-unreachable', 'tv_unresponsive'],
+      ['unresponsive', null],
+      ['hot', 'tv_standby'],
+    ] as const)('puts a green Ligar in the place of Desligar (%s, %s)', (status, link) => {
+      store.status.set(status);
+      store.linkState.set(link);
+      store.state.set({ ...HOT, power: 'off' });
+      update();
+      expect(titles()).toEqual(['Ligar', 'Modo Dormir']);
+      expect(root.querySelector('dialog')!.getAttribute('aria-label')).toBe('Ligar a TV');
+      expect(named('Ligar').closest('.opt')!.classList).toContain('turn-on');
+      expect(root.querySelector('.opt.danger')).toBeNull();
+    });
+
+    it('Ligar asks to turn the TV on, never to turn it off, and leaves the sheet', async () => {
+      store.status.set('tv-unreachable');
+      update();
+      named('Ligar').click();
+      await vi.waitFor(() => expect(store.wake).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+      expect(store.powerOff).not.toHaveBeenCalled();
+    });
+
+    it('stays as it was when nothing can turn the TV on', () => {
+      store.status.set('tv-unreachable');
+      store.canTurnOn.set(false);
+      update();
+      expect(titles()).toEqual(['Desligar', 'Modo Dormir']);
+    });
   });
 
   it('blocks both buttons while the request is going', async () => {

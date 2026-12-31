@@ -53,8 +53,15 @@ export interface Way {
   readonly reach: (tv: Screen) => Promise<void>;
   /** What the API, the PC or the phone answers before the screen opens. */
   readonly given?: (world: World) => void;
-  /** Something is awaited: after `ms` with no answer at all, the screen goes by itself to `then`. */
-  readonly wait?: { readonly ms: number; readonly then: FlowState | 'closed' };
+  /**
+   * Something is awaited: after `ms` with no answer at all, the screen goes by itself to `then`, with the button `tap` when it
+   * is not the one of that row.
+   */
+  readonly wait?: {
+    readonly ms: number;
+    readonly then: FlowState | 'closed';
+    readonly tap?: string;
+  };
   /** The button that takes the person ahead, when it is not the one of the row. */
   readonly tap?: string;
   /** What the person reads, when it is not what the row says. */
@@ -281,7 +288,7 @@ class Screen {
 }
 
 export const nothing = async () => undefined;
-export const waits = (ms: number, then: FlowState | 'closed') => ({ ms, then });
+export const waits = (ms: number, then: FlowState | 'closed', tap?: string) => ({ ms, then, tap });
 /** The PC finds this TV. */
 export const finds =
   (tv: object, routes: Record<string, Route> = {}) =>
@@ -458,7 +465,10 @@ export function describeFlow<S extends FlowState>(
         );
         // The limit is the one written here, not a shorter one.
         expect(passed).toBeGreaterThanOrEqual(way.wait.ms - SECOND);
-        if (then !== 'closed') expect(tv.find(rows[then]!.tap!), rows[then]!.tap).not.toBeNull();
+        if (then !== 'closed') {
+          const next = (way.wait.tap ?? rows[then]!.tap)!;
+          expect(tv.find(next), next).not.toBeNull();
+        }
         return;
       }
 

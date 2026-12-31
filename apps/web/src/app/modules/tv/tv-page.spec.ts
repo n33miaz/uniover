@@ -838,6 +838,7 @@ describe('TvPage', () => {
 
     it('a read with no answer offers "Tentar" while the buttons stay on', async () => {
       store.status.set('unresponsive');
+      store.canTurnOn.set(false);
       store.canSend.set(true);
       store.disabledReason.set('O controle não recebeu resposta. Tente de novo.');
       await render();
@@ -1101,7 +1102,8 @@ describe('TvPage', () => {
           await render();
           if (way === 'Esc') {
             field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-          } else bar()!.querySelector<HTMLButtonElement>('button[aria-label="Pronto, fechar"]')!.click();
+          } else
+            bar()!.querySelector<HTMLButtonElement>('button[aria-label="Pronto, fechar"]')!.click();
           await render();
           expect(bar()).toBeNull();
           expect(document.activeElement).toBe(key);

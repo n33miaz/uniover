@@ -17,7 +17,7 @@ import {
 } from './data/tv-notice-texts';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import { linkLabel, turnOnText } from './data/tv-status';
+import { linkLabel, turnOnText, wantsTurnOn } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 
 /** What the notices need to know about the page. */
@@ -78,13 +78,21 @@ export class TvPageClaims {
     return tv && (this.prefs.nameOf(tv) || tvShortName(tv, this.store.tvs() ?? []));
   });
 
+  /** This account may turn the TV on, the TV needs it and the request has a way out. */
+  private readonly turnsOn = computed(
+    () =>
+      wantsTurnOn(this.store.status(), this.store.linkState(), this.store.state()?.power) &&
+      this.store.canTurnOn() &&
+      this.access.control(),
+  );
+
   /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
   private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
     if (!this.access.view() || this.page.noPcEver() || this.page.unconfigured()) {
       // Both need a TV to talk about.
       return null;
     }
-    if (this.page.strip() || this.store.status() === 'tv-off') return 'strip';
+    if (this.page.strip() || this.store.status() === 'tv-off' || this.turnsOn()) return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
       ? 'reason'
@@ -110,18 +118,28 @@ export class TvPageClaims {
         button: { text: noticeButton('retry'), run: () => this.tries.press() },
       };
     }
-    if (this.store.status() === 'tv-off') return this.offContent(detail);
+    if (this.store.status() === 'tv-off' || this.turnsOn()) return this.offContent(detail);
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
   }
 
-  /** Calm: a TV that is off is no failure. */
+  /** What is known of a TV to turn on: only a reading calls it off. */
+  private offLabel(): string {
+    const status = this.store.status();
+    if (status === 'hot') return linkLabel('tv_standby');
+    return status !== 'tv-off' || this.store.unanswered()
+      ? noticeLabel('silent')
+      : linkLabel('tv_off');
+  }
+
+  /** Calm, in the green of the app: a TV that is off is no failure. One that went silent keeps its place among the notices. */
   private offContent(detail: string): NoticeContent {
-    const turnsOn = this.access.control() && this.store.canTurnOn();
+    const turnsOn = this.turnsOn();
+    const status = this.store.status();
     return {
-      level: 'info',
-      label: this.store.unanswered() ? noticeLabel('silent') : linkLabel('tv_off'),
+      level: status === 'tv-off' || status === 'hot' ? 'info' : 'action',
+      label: this.offLabel(),
       detail,
       busy: this.tries.retrying(),
       button: {

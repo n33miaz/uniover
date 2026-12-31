@@ -107,6 +107,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
       },
       {
         how: 'the TV was turning on and never answered',
+        tap: 'Ligar a TV',
         reach: async (tv) => {
           tv.world.routes['GET /state'] = { ...HOT, connection: 'waking' };
           await tv.told({ connection: 'waking' });
@@ -146,7 +147,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
       {
         how: 'the TV is turning on and never answers',
         reach: (tv) => tv.told({ connection: 'waking' }),
-        wait: waits(60 * SECOND, 'status:unresponsive'),
+        wait: waits(60 * SECOND, 'status:unresponsive', 'Ligar a TV'),
       },
     ],
   },
@@ -172,7 +173,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
   },
   'status:tv-unreachable': {
     shows: 'TV sem Resposta',
-    tap: 'Tentar',
+    tap: 'Ligar a TV',
     ways: [
       {
         how: 'the TV is off or moved to another network',

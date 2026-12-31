@@ -88,6 +88,7 @@ describe('TV screen: one notice at a time', () => {
       groups: ['status'],
       raise: () => {
         status('unresponsive');
+        store.canTurnOn.set(false);
         store.disabledReason.set('No answer.');
       },
     },

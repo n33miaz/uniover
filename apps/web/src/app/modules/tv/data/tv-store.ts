@@ -333,8 +333,24 @@ export class TvStore {
   readonly offWithinReach = this.screen.offWithinReach;
   /** The phone controls the TV in use: no text may blame the PC. */
   readonly byPhone = this.phone.controls;
-  /** "Turn on" may turn the TV in use on. */
-  readonly canTurnOn = computed(() => !this.phone.controls() || this.phone.turnsOn());
+  /** The PC of the TV is known to be there to take a request to turn it on. */
+  private readonly pcTurnsOn = computed(() => {
+    const state = this.currentAccount() ? this._state() : null;
+    return (
+      !this.phone.only() &&
+      this.link() === 'ok' &&
+      !this._notConfigured() &&
+      !this._agentUnavailable() &&
+      state?.agentOnline === true &&
+      state.connection !== 'not_paired'
+    );
+  });
+  /** "Turn on" has a way out: the phone that controls the TV in use, or its PC. */
+  readonly canTurnOn = computed(
+    () =>
+      (this.phone.controls() && this.phone.turnsOn() && !this.phone.needsPermission()) ||
+      this.pcTurnsOn(),
+  );
   readonly disabledReason = this.screen.disabledReason;
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
