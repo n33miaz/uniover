@@ -23903,6 +23903,8 @@ export interface components {
     };
     RequestStepUpRequest: {
       action: null | string;
+      /** Format: uuid */
+      target?: null | string;
     };
     RequestStepUpResponse: {
       /** Format: uuid */

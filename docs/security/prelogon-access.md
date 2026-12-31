@@ -37,7 +37,7 @@ The lock screen of a signed-in user is outside this page and keeps the rules of
 
 | Who | May | May not |
 |---|---|---|
-| Account that paired the PC | Ask for a connection and confirm it with the passkey | Skip the confirmation or use it twice |
+| Account that paired the PC | Ask for a connection and confirm it with the passkey | Skip the confirmation, use it twice or use it for another connection |
 | Any other account, including an administrator of the app | Nothing in this mode | Receive a proof |
 | Administrator of the PC | Install, turn on, turn off and remove the mode | - |
 | Standard user of the PC | Sign in as usual, which ends the mode | Turn the mode on or change its files |
@@ -57,7 +57,7 @@ network component  --4: local pipe-->  sign-in helper  <--5: started by--  UniOv
 
 | # | Boundary | What crosses it | Check on the receiving side |
 |---|---|---|---|
-| 1 | Phone to API | Connection request and setup, passkey confirmation | Account that paired the PC, single-use confirmation, limits |
+| 1 | Phone to API | Connection request and setup, passkey confirmation | Account that paired the PC, single-use confirmation of that one connection, limits |
 | 2 | API and network component | State, connection setup, challenge, proof, result | Credential of this component only; closed message formats |
 | 3 | Phone to network component | Screen and input | Nothing passes until the helper accepts the proof |
 | 4 | Network component to helper | State, challenge and proof, screen, input | Service identity of the caller, then the proof against the pinned keys |
@@ -87,6 +87,7 @@ in `test_prelogon_end_to_end.py`.
 | 2 | Proof with a window longer than 120 seconds | Refused, not shortened | Helper (6) | `test_prelogon_proof.py` |
 | 4 | Account that did not pair the PC, including an administrator of the app | No proof is issued | API (5) | `PrelogonApprovalTests` |
 | 4 | Passkey confirmation used a second time | No proof is issued | API (5) | `PrelogonApprovalTests` |
+| 4 | Passkey confirmation of another connection, PC or sign-in session | No proof is issued | API (5) | `PrelogonApprovalTests` |
 | 11 | Repeated attempts | Limited per account and per PC | API (5) | `PrelogonApprovalTests` |
 | 11 | Any approval or refusal | One audit line for each | API (5) | `PrelogonApprovalTests` |
 
