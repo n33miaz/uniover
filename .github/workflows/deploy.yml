@@ -859,6 +859,9 @@ jobs:
   # manifesto publicado é só conferido, e a falta dele com chave embutida falha o job. O ambiente
   # production protege a chave privada e o segredo só entra no passo que a usa (ver o risco aceito no
   # ADR 0018: esse passo roda código do checkout).
+  # Second signature: with the secret AGENT_SIGNING_KEY_PQ the same step also writes uniover-agent-manifest.mldsa65
+  # (ML-DSA-65 over the same bytes), a separate asset because released agents refuse an extra manifest field.
+  # Without the secret the Release goes out as before, unless the agent embeds an ML-DSA-65 key: then the job fails.
   sign_agent_manifest:
     name: sign-agent-manifest
     needs: release
@@ -885,6 +888,7 @@ jobs:
         id: sign
         env:
           AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+          AGENT_SIGNING_KEY_PQ: ${{ secrets.AGENT_SIGNING_KEY_PQ }}
           DRAFT: ${{ steps.release.outputs.draft }}
         run: |
           set -euo pipefail
@@ -922,13 +926,24 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$(tr -d '\r\n' < VERSION)"
-          gh release upload "$tag" agent-manifest/uniover-agent-manifest.json --clobber
-          gh release download "$tag" --pattern uniover-agent-manifest.json --dir release-manifest
-          cmp agent-manifest/uniover-agent-manifest.json release-manifest/uniover-agent-manifest.json
+          for name in uniover-agent-manifest.mldsa65 uniover-agent-manifest.json; do
+            # The second signature only exists with its secret.
+            if [ "$name" = uniover-agent-manifest.mldsa65 ] && [ ! -f "agent-manifest/$name" ]; then continue; fi
+            gh release upload "$tag" "agent-manifest/$name" --clobber
+            gh release download "$tag" --pattern "$name" --dir release-manifest
+            cmp "agent-manifest/$name" "release-manifest/$name"
+          done
           echo "Manifesto assinado anexado ao rascunho $tag."
       - name: Conferir o manifesto do Release já público
         if: steps.release.outputs.draft == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          # Without the second signature, `verify` decides: it fails only when the agent embeds an ML-DSA-65 key.
+          gh release download "v$(tr -d '\r\n' < VERSION)" --pattern uniover-agent-manifest.mldsa65 --dir agent-manifest \
+            || echo "::notice::O Release não tem a segunda assinatura do manifesto."
           uv run --project apps/agent --frozen python apps/agent/tools/sign_agent_manifest.py verify \
             --commit "$GITHUB_SHA" --manifest agent-manifest/uniover-agent-manifest.json
 
