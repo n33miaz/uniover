@@ -128,6 +128,8 @@ An approval ends when it is revoked, when it expires, when its connection closes
 
 - **Typing:** the last check of the approval and the Windows call that types a batch run as one step, and ending the
   approval waits for that step. Once a revocation has finished, no batch follows it.
+- **Screen, inside the PC:** an image goes to the network component in parts of up to 1 MiB, and the approval is checked
+  before each one. If it has ended, the rest is not written and the connection closes.
 - **Sign-in to Windows:** the helper reads the Windows sessions right before each batch. The approval ends when the
   helper sees the sign-in, not at the instant Windows records it; a batch checked between the two is still sent.
 

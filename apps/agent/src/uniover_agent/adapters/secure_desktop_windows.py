@@ -428,9 +428,13 @@ if sys.platform == "win32":
                 out += buffer.raw[: got.value]
             return bytes(out)
 
-        def write(self, data: bytes) -> None:
+        def write(self, data: bytes, allowed: Callable[[], bool] | None = None) -> None:
+            """`allowed`: conferido antes de cada parte; se não vale mais, o resto não sai e quem
+            chama fecha o canal, que ficou no meio de um quadro."""
             view = memoryview(data)
             while view:
+                if allowed is not None and not allowed():
+                    raise EOFError
                 chunk = bytes(view[: 1 << 20])
                 done = DWORD(0)
                 if not _kernel32.WriteFile(
