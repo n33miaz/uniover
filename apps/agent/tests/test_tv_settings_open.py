@@ -64,6 +64,7 @@ async def test_each_screen_of_the_closed_list_is_opened_through_the_adb(screen: 
         {"screen": ""},
         {"screen": 3},
         {"screen": None},
+        {"screen": ["WIFI"]},
         {"action": "android.settings.SETTINGS"},
         {},
     ],
