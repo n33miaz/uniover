@@ -83,6 +83,7 @@ export class StatusIndicator {
       this.access.control(),
       this.store.agentOffText(),
       this.store.canTurnOn(),
+      this.store.unanswered(),
     ),
   );
 

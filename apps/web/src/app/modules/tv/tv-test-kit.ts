@@ -142,6 +142,7 @@ export function createFakeTvStore() {
     byPhone: signal(false),
     canTurnOn: signal(true),
     offWithinReach: signal(false),
+    unanswered: signal(false),
     stateLoading: signal(false),
     shortcutsLoading: signal(false),
     shortcutsFailed: signal(false),

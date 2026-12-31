@@ -1,4 +1,5 @@
 import type { TvPhase } from '../../../shared/ui/status-phase';
+import { silentTvFix } from './tv-hidden';
 import { type TvStatus, tvOffText } from './tv-store-status';
 import type { TvLinkState } from './tv-types';
 
@@ -259,6 +260,7 @@ export function indicatorText(
   canControl = true,
   agentOffText: string | null = null,
   canTurnOn = true,
+  unanswered = false,
 ): TvIndicatorText {
   const retry = $localize`:@@tv.indicator.retry:Tentar de Novo`;
   switch (indicator) {
@@ -312,8 +314,10 @@ export function indicatorText(
       };
     case 'tv-off':
       return {
-        title: linkLabel('tv_off'),
-        meaning: tvOffText(),
+        title: unanswered
+          ? $localize`:@@tv.indicator.unresponsive.title:Sem Resposta`
+          : linkLabel('tv_off'),
+        meaning: unanswered ? silentTvFix() : tvOffText(),
         action: canControl && canTurnOn ? 'wake' : 'retry',
         actionLabel: canControl && canTurnOn ? turnOnText() : retry,
         hints: NO_HINTS,

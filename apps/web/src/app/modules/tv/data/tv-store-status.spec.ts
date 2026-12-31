@@ -45,6 +45,7 @@ describe('TvStoreStatus', () => {
     paired: boolean;
     saysOff: boolean;
     turningOn: boolean;
+    mode: 'standby' | 'off';
     unreached: TvStatus | null;
   };
 
@@ -53,6 +54,7 @@ describe('TvStoreStatus', () => {
   );
 
   const phone = {
+    tv: () => ({ status: { mode: world.mode } }),
     carries: () => world.carries,
     only: () => world.only,
     accepts: () => world.accepts,
@@ -107,6 +109,7 @@ describe('TvStoreStatus', () => {
       paired: false,
       saysOff: false,
       turningOn: false,
+      mode: 'off',
       unreached: null,
     };
     TestBed.configureTestingModule({
@@ -383,13 +386,18 @@ describe('TvStoreStatus', () => {
       expect(store.disabledReason()).toContain(text);
     });
 
-    it('says that the TV is off, and nothing about the PC, when the phone controls it', () => {
+    it('says only what to do about a silent TV, and nothing about the PC, when the phone controls it', () => {
       const store = make({ state: agentOff(SINCE), paired: true, unreached: 'tv-off' });
-      expect(store.disabledReason()).toBe('A TV está desligada ou fora da rede.');
+      expect(store.disabledReason()).toBe('Ligue a TV e use o mesmo Wi-Fi.');
       expect(store.pcOff()).toBe(false);
       expect(store.tapRetries()).toBe(true);
       expect(store.keysLive()).toBe(true);
       expect(make({ unreached: 'loading' }).disabledReason()).toBeNull();
+    });
+
+    it('says that the TV is off when the phone read it in standby', () => {
+      const store = make({ paired: true, unreached: 'tv-off', mode: 'standby' });
+      expect(store.disabledReason()).toBe('A TV está desligada ou fora da rede.');
     });
 
     it('says since when the PC is off', () => {
