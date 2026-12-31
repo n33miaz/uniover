@@ -131,7 +131,7 @@ public class AndroidTvMovedTest {
     public void aTvWithAnotherCertificateIsNotTakenForIt() throws Exception {
         limits.searchMs = 1_000;
         tvs.change(TV, now -> now.with(PairedTv.CERTIFICATE, "00"));
-        assertEquals(TvError.UNREACHABLE, wake());
+        assertEquals(TvError.NO_ADDRESS, wake());
         assertEquals(1, searches.get());
         assertEquals(OLD, tvs.get(TV).address());
         assertTrue("nothing was said to it", tv.received.isEmpty());
