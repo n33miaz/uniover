@@ -594,6 +594,25 @@ async def test_the_reason_of_a_close_never_reaches_the_log(
     assert lost.value.__suppress_context__
 
 
+async def test_a_malformed_address_is_waited_out_until_it_is_fixed(tmp_path: Path) -> None:
+    lab = Lab()
+    _write(tmp_path, GOOD | {"api_url": "https://[::1"})
+
+    async def fix(_stop: asyncio.Event, seconds: float) -> None:
+        lab.pauses.append(seconds)
+        _write(tmp_path, GOOD)
+
+    lab.service.load = lambda: channel.load_settings(tmp_path, FakeGuard(), _unseal)
+    lab.service.pause = fix
+    running = asyncio.create_task(lab.service.run(lab.stop))
+    ready = asyncio.create_task(lab.api.expect("state", state="ready"))
+    await asyncio.wait([running, ready], return_when=asyncio.FIRST_COMPLETED)
+    lab.stop.set()
+    await asyncio.wait_for(running, 5)
+    assert lab.pauses == [lab.service.timings.retry_seconds]
+    assert lab.api.connects == 1
+
+
 async def test_a_busy_helper_after_the_first_batch_is_not_reported_as_retryable() -> None:
     outcomes = ["ok", "rate", "ok"]
 

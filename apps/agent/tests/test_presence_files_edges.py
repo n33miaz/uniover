@@ -81,6 +81,18 @@ def test_config_refuses_an_api_url_without_scheme_or_host(api_url: str) -> None:
         parse_config({"api_url": api_url, "agent_id": AGENT_ID})
 
 
+@pytest.mark.parametrize(
+    "api_url",
+    ["https://[::1", "https://marker:port", "https://marker:99999", "https://marker..b"],
+)
+def test_config_refuses_a_malformed_api_url_without_repeating_it(api_url: str) -> None:
+    with pytest.raises(PresenceConfigError, match="api_url") as refused:
+        parse_config({"api_url": api_url, "agent_id": AGENT_ID})
+    assert "marker" not in str(refused.value)
+    assert refused.value.__cause__ is None
+    assert refused.value.__suppress_context__
+
+
 @pytest.mark.parametrize("value", [1, 0, None, "true", "", []])
 def test_config_allow_insecure_accepts_only_booleans(value: Any) -> None:
     with pytest.raises(PresenceConfigError, match="allow_insecure"):
