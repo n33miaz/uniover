@@ -1,6 +1,7 @@
 """As chamadas do Windows da bandeja: instância única, tamanho do ícone e carga do `.ico`."""
 
 import ctypes
+import gc
 import sys
 import uuid
 from pathlib import Path
@@ -153,3 +154,70 @@ def test_the_icon_id_sent_to_the_shell_is_fixed_and_the_structure_is_complete(
     assert data.hWnd == 4242  # type: ignore[attr-defined]
     assert data.uFlags == win32.NIF_TIP  # type: ignore[attr-defined]
     assert data.szTip == "uniover: conectado"  # type: ignore[attr-defined]
+
+
+@windows_only
+def test_an_icon_that_never_ran_leaves_its_window_class_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O nome da classe leva o `id` do objeto, e o Python reaproveita o endereço de quem saiu."""
+    from pystray import _win32  # type: ignore[import-untyped]  # noqa: PLC0415
+
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
+
+    monkeypatch.setattr(_win32, "id", lambda _icon: 7, raising=False)
+    name = f"teste-{uuid.uuid4().hex}"
+
+    for _ in range(2):
+        icon = SharpIcon(name, Image.new("RGBA", (16, 16)))
+        assert icon._atom
+        del icon
+        gc.collect()
+
+
+@windows_only
+def test_the_window_class_is_released_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Depois do laço, o número da classe pode já ser de outro ícone."""
+    from pystray._util import win32  # noqa: PLC0415
+
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
+
+    released: list[int] = []
+    unregister = win32.UnregisterClass
+
+    def record(atom: int, instance: int) -> object:
+        released.append(atom)
+        return unregister(atom, instance)
+
+    monkeypatch.setattr(win32, "UnregisterClass", record)
+    icon = SharpIcon("teste", Image.new("RGBA", (16, 16)))
+    atom = icon._atom
+    assert atom
+
+    icon._unregister_class(atom)  # O que o laço do pystray faz ao terminar.
+    del icon
+    gc.collect()
+
+    assert released == [atom]
+
+
+@windows_only
+def test_a_refused_window_class_reports_only_the_windows_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pystray._util import win32  # noqa: PLC0415
+
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
+
+    def refuse(_spec: object) -> int:
+        raise OSError("recusado")
+
+    ignored: list[object] = []
+    monkeypatch.setattr(win32, "RegisterClassEx", refuse)
+    monkeypatch.setattr(sys, "unraisablehook", lambda args: ignored.append(args.exc_value))
+
+    with pytest.raises(OSError, match="recusado"):
+        SharpIcon("teste", Image.new("RGBA", (16, 16)))
+    gc.collect()
+
+    assert ignored == []
