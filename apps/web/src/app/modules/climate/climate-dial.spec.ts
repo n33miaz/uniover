@@ -137,7 +137,9 @@ describe('ClimateDial', () => {
 
   const turn = () => el.style.getPropertyValue('--turn');
   it.each([
+    [{ target: 15 }, {}, '0'],
     [{ target: 16 }, {}, '0'],
+    [{ target: 17 }, { min: 16, max: 26 }, '0.1'],
     [{ target: 23 }, {}, '0.5'],
     [{ target: 30 }, {}, '1'],
     [{ target: 40 }, {}, '1'],
