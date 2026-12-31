@@ -131,7 +131,10 @@ for (const path of ['/pc', '/pc/tela'] as const) {
     await page.setViewportSize(SIZES[0]);
     await open(page, path);
     if ((await arrow(page).getAttribute('aria-expanded')) === 'false') await arrow(page).click();
+    // Until the open row is rendered its keys take no focus, and Esc still belongs to the page.
+    await expect(arrow(page)).toHaveAttribute('aria-expanded', 'true');
     await keys(page).nth(1).focus();
+    await expect(keys(page).nth(1)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(arrow(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(arrow(page)).toBeFocused();

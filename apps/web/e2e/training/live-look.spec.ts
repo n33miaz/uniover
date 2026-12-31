@@ -11,7 +11,7 @@ import {
   tap,
 } from './support/today-pages';
 import { seedBenchHistory } from './support/today-seed';
-import { startTraining } from './support/training-pages';
+import { pendingWrites, startTraining } from './support/training-pages';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -150,6 +150,9 @@ for (const [width, height, whole] of [
     // Mais carga que na última vez: a série bate o recorde e o descanso o mostra.
     await tap(page, 'Aumentar a carga');
     await concludeSet(page);
+    // A linha "aguardando envio" sai quando a série chega ao servidor e sobe a tela: as medidas são todas de depois disso.
+    await expect.poll(() => pendingWrites(page)).toBe(0);
+    await expect(page.locator('.sending')).toHaveCount(0);
     const check = async () => {
       await settle(page);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);

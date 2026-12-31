@@ -122,6 +122,8 @@ test('"Compartilhar" opens the invite of the family with only that computer chos
   await expect(page.getByRole('switch', { checked: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Criar Link' }).click();
   await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
+  // Enter submits nothing while the button of the form is still disabled: the password reaches it on the next render.
+  await expect(page.getByRole('button', { name: 'Confirmar', exact: true })).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('img', { name: 'QR do convite para a família' })).toBeVisible();
   expect(family.writes.at(-1)).toEqual({
