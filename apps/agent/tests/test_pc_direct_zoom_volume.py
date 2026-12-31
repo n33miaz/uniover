@@ -9,7 +9,8 @@ from uniover_agent.core import DirectSettings
 from uniover_agent.ports import INPUT_CHANNEL
 
 from .support import dump, envelope
-from .test_pc_direct import SESSION, Lab, settle, settle_close
+from .test_pc_direct import SESSION, Lab, wait_until
+from .test_pc_direct_zoom import wait_acks
 
 
 @pytest.fixture
@@ -26,7 +27,7 @@ async def test_a_zoom_through_the_channel_runs_in_the_lane_and_is_acknowledged(l
     peer = await lab.open_authenticated()
     peer.phone(INPUT_CHANNEL, lab.command("pc.pointer.zoom.v1", {"steps": 3}, "z1"))
     peer.phone(INPUT_CHANNEL, lab.command("pc.pointer.zoom.v1", {"steps": -2}, "z2"))
-    await settle()
+    await wait_acks(peer, 2)
 
     assert lab.pc.calls == [("zoom", 3), ("zoom", -2)]
     assert {a["i"]: a["ok"] for a in peer.acks()} == {"z1": True, "z2": True}
@@ -36,7 +37,7 @@ async def test_a_volume_through_the_channel_runs_in_the_lane_and_is_acknowledged
     peer = await lab.open_authenticated()
     peer.phone(INPUT_CHANNEL, lab.command("pc.volume.v1", {"level": 35}, "v1"))
     peer.phone(INPUT_CHANNEL, lab.command("pc.volume.v1", {"muted": True}, "v2"))
-    await settle()
+    await wait_acks(peer, 2)
 
     assert lab.audio.calls == [("level", 35), ("muted", True)]
     assert {a["i"]: a["ok"] for a in peer.acks()} == {"v1": True, "v2": True}
@@ -58,7 +59,7 @@ async def test_a_zoom_or_volume_body_the_contract_refuses_never_reaches_the_pc(
 ) -> None:
     peer = await lab.open_authenticated()
     peer.phone(INPUT_CHANNEL, lab.command(message_type, body, "bad"))
-    await settle()
+    await wait_acks(peer, 1)
 
     assert lab.pc.calls == [] and lab.audio.calls == []
     assert peer.acks() == [{"k": "ack", "i": "bad", "ok": False, "c": "invalid_message"}]
@@ -73,7 +74,7 @@ async def test_a_stale_zoom_or_volume_through_the_channel_is_refused_as_expired(
         message = lab.command(message_type, body, command_id)
         message["ts"] -= 10_000  # o app o deu há 10 s
         peer.phone(INPUT_CHANNEL, message)
-    await settle()
+    await wait_acks(peer, 2)
 
     assert lab.pc.calls == [] and lab.audio.calls == []
     assert {a["i"]: a["c"] for a in peer.acks()} == {"oz": "expired", "ov": "expired"}
@@ -85,7 +86,7 @@ async def test_flooding_zooms_through_the_channel_is_cut_by_the_rate_limit() -> 
         peer = await lab.open_authenticated()
         for n in range(5):
             peer.phone(INPUT_CHANNEL, lab.command("pc.pointer.zoom.v1", {"steps": 1}, f"z{n}"))
-        await settle()
+        await wait_acks(peer, 5)
 
         assert lab.pc.calls == [("zoom", 1), ("zoom", 1)]
         assert {a["c"] for a in peer.acks() if not a["ok"]} == {"rate_limited"}
@@ -98,7 +99,7 @@ async def test_a_zoom_or_volume_from_the_cloud_closes_the_used_channel_first(lab
     peer.phone(INPUT_CHANNEL, lab.command("pc.media.v1", {"action": "MUTE"}, "d"))
     cloud = dump(envelope("pc.pointer.zoom.v1", {"steps": 1}, ts=lab.service._stamp(0.0)))
     await lab.process(cloud)
-    await settle_close()
+    await wait_until(lambda: peer.closed and ("zoom", 1) in lab.pc.calls)
 
     # O aperto do canal que esperava na faixa saiu; o zoom da nuvem rodou depois da soltura.
     assert lab.pc.calls == [("release_all",), ("zoom", 1)]
@@ -112,7 +113,7 @@ async def test_the_zoom_the_channel_had_waiting_is_dropped_when_it_closes(lab: L
     peer.phone(INPUT_CHANNEL, lab.command("pc.pointer.zoom.v1", {"steps": 2}, "z2"))
     # Sem ceder a vez: a faixa ainda não executou nada quando o canal fecha.
     await lab.service.close(SESSION)
-    await settle()
+    await lab.process.lane.drain(5)  # a faixa quieta: nada mais sai dela
 
     assert ("zoom", 2) not in lab.pc.calls
     assert lab.pc.calls == [("release_all",)]
@@ -126,17 +127,19 @@ def zoom_pc() -> tuple[Any, list[list[Any]]]:
     return WindowsPcInput(lambda inputs: batches.append(list(inputs))), batches
 
 
-async def test_a_zoom_through_the_channel_never_leaves_the_ctrl_down_even_when_the_channel_drops() -> (
-    None
-):
+@pytest.mark.parametrize("zoom_delay", [0.0, 0.05], ids=["prompt-lane", "late-lane"])
+async def test_a_zoom_through_the_channel_never_leaves_the_ctrl_down_even_when_the_channel_drops(
+    zoom_delay: float,
+) -> None:
     pc, batches = zoom_pc()
-    lab = Lab(pc=pc)
+    lab = Lab(pc=pc, zoom_delay=zoom_delay)
     try:
         peer = await lab.open_authenticated()
         peer.phone(INPUT_CHANNEL, lab.command("pc.pointer.zoom.v1", {"steps": 4}, "z"))
-        await settle()
+        await wait_acks(peer, 1)
+        assert peer.acks() == [{"k": "ack", "i": "z", "ok": True}]
         peer.callbacks.on_closed()  # a queda do canal: solta o que o PC segurava
-        await settle()
+        await wait_until(lambda: peer.closed)
     finally:
         await lab.aclose()
 

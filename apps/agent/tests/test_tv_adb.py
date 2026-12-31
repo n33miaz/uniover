@@ -898,6 +898,7 @@ async def test_run_process_ends_in_time_while_another_process_holds_the_pipes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     holder = tmp_path / "holder"
+    started: list[asyncio.subprocess.Process] = []
     script = f"""
 import os, pathlib, subprocess, sys, time
 held = subprocess.Popen(
@@ -911,6 +912,7 @@ time.sleep(30)
     async def start_with_holder(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
         # O tempo só começa a contar com o outro processo já segurando os canos.
         process = await exec_hidden(*args, **kwargs)
+        started.append(process)
         while not (holder.exists() and holder.read_text()):  # noqa: ASYNC110 - outro processo escreve
             await asyncio.sleep(0.01)
         return process
@@ -923,6 +925,9 @@ time.sleep(30)
                 await run_process([sys.executable, "-c", script, str(holder)], seconds)
     finally:
         os.kill(int(holder.read_text()), signal.SIGTERM)
+        # Os canos fecham com o laço ainda vivo; senão o aviso deles cai num teste qualquer.
+        async with asyncio.timeout(15):
+            await started[0].communicate()
 
 
 @pytest.mark.parametrize("descriptor", [1, 2])

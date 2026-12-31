@@ -14,6 +14,9 @@ from uniover_agent.contracts.registry import MESSAGE_MODELS
 from uniover_agent.core import envelope_gate
 from uniover_agent.core.envelope_gate import EnvelopeGate
 
+# A saída do interpretador novo tem de chegar inteira: a thread que a lê não pode cair.
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+
 # O comando `run` de verdade, com a sessão da TV montada, até a hora de conectar à API.
 _RUN = """
 import json, os, sys

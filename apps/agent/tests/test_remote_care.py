@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -406,7 +407,28 @@ async def test_run_announces_the_capabilities_the_system_and_the_tv(
     assert "tv" not in hello["body"]
 
 
-async def test_run_serves_the_log_over_the_real_channel_without_secrets(tmp_path: Path) -> None:
+# Mais que o meio segundo que o servidor falso esperava antes de fechar: uma máquina ocupada.
+LATE_SECONDS = 0.7
+
+
+async def read_until_result(connection: ServerConnection, api: FakeApi) -> None:
+    """Espera a resposta do comando em vez de um tempo fixo; o prazo só existe para não travar."""
+    async with asyncio.timeout(20):
+        while not any(m["type"] == "command.result.v1" for m in api.received):
+            api.received.append(json.loads(await connection.recv()))
+
+
+@pytest.mark.parametrize("late", [0.0, LATE_SECONDS], ids=["prompt", "late"])
+async def test_run_serves_the_log_over_the_real_channel_without_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late: float
+) -> None:
+    tail = FileLogSource.tail
+
+    def late_tail(source: FileLogSource, lines: int) -> list[str]:
+        time.sleep(late)
+        return tail(source, lines)
+
+    monkeypatch.setattr(FileLogSource, "tail", late_tail)
     log = tmp_path / "meu-registro.log"
     log.write_text(
         "2026-10-24 14:00:00 INFO conectado\n"
@@ -422,7 +444,7 @@ async def test_run_serves_the_log_over_the_real_channel_without_secrets(tmp_path
                 )
             )
         )
-        await asyncio.sleep(0.5)
+        await read_until_result(connection, api)
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -446,12 +468,23 @@ async def test_run_serves_the_log_over_the_real_channel_without_secrets(tmp_path
     assert result["correlationId"] == COMMAND_ID
 
 
-async def test_run_turns_a_remote_restart_into_the_supervisor_flag() -> None:
+@pytest.mark.parametrize("late", [0.0, LATE_SECONDS], ids=["prompt", "late"])
+async def test_run_turns_a_remote_restart_into_the_supervisor_flag(
+    monkeypatch: pytest.MonkeyPatch, late: float
+) -> None:
+    request_restart = RuntimeFlagSignals.request_restart
+
+    def late_restart(signals: RuntimeFlagSignals) -> None:
+        time.sleep(late)
+        request_restart(signals)
+
+    monkeypatch.setattr(RuntimeFlagSignals, "request_restart", late_restart)
+
     async def script(connection: ServerConnection) -> None:
         await connection.send(
             dump(envelope("agent.maintenance.v1", {"action": "restart"}, id=COMMAND_ID))
         )
-        await asyncio.sleep(0.5)
+        await read_until_result(connection, api)
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
