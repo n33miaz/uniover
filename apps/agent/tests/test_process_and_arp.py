@@ -245,6 +245,31 @@ async def test_arp_mac_finds_the_address_in_the_table(monkeypatch: pytest.Monkey
     assert await arp_mac("192.168.0.41") is None
 
 
+async def test_arp_program_output_with_tabs_and_empty_lines_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Finished:
+        async def communicate(self) -> tuple[bytes, bytes]:
+            output = (
+                b"\n"
+                b"\t 192.168.0.14 \t\t74-6d-fa-5d-52-08\t dynamic \t\n"
+                b"\n"
+                b" \t \r\n"
+                b"?\t(192.168.0.20) \tat\t \t74:6d:fa:00:00:01\t[ether]  on\ten0\r\n"
+                b"\r\n"
+            )
+            return output, b""
+
+    async def fake_exec(*args: str, **kwargs: Any) -> Finished:
+        return Finished()
+
+    monkeypatch.setattr(arp_module, "exec_hidden", fake_exec)
+    assert await arp_module._read_with_arp_program() == {
+        "74:6D:FA:5D:52:08": ["192.168.0.14"],
+        "74:6D:FA:00:00:01": ["192.168.0.20"],
+    }
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="GetIpNetTable só existe no Windows")
 async def test_the_real_windows_table_is_readable_without_a_process() -> None:
     # Só lê a tabela do próprio Windows (nenhum pacote sai); o conteúdo depende da máquina.
