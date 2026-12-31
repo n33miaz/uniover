@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { makeTv } from '../../tv-test-kit';
+import { hiddenInfo } from '../tv-hidden';
 import { parseTvs } from '../tv-types';
 import { FakeTvPlugin, REACHABLE, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
 import {
@@ -148,6 +149,22 @@ describe('PhoneTvs', () => {
     expect(phones.find('casa')?.status).toMatchObject({ reachable: true, volume: 30 });
     plugin.state('n1', { reachable: false, needsPairing: true });
     expect(phones.find('casa')?.status).toMatchObject({ reachable: false, needsPairing: true });
+  });
+
+  it('tells a TV that only went silent from one that reported standby', async () => {
+    plugin.has('n1');
+    const phones = await create();
+    await phones.keep({ id: 'n1', family: 'android', name: null }, 'casa');
+    const tv = makeTv('casa', { appOnly: true, agentSlug: null, link: 'tv_unresponsive' });
+    const title = () => hiddenInfo(tv, true, phones.find('casa')?.status).title;
+
+    plugin.state('n1');
+    expect(phones.find('casa')?.status.reachable).toBe(true);
+    plugin.state('n1', { reachable: false, power: 'off', mode: 'off' });
+    expect(title()).toBe('Sem resposta');
+
+    plugin.state('n1', { power: 'off', mode: 'standby' });
+    expect(title()).toBe('Desligada');
   });
 
   it('waits for a request to turn the TV on longer than the app takes to give up', async () => {
