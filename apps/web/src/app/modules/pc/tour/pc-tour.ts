@@ -2,7 +2,7 @@ import { Tour } from '../../../shared/ui/tour/tour-step';
 
 /**
  * The tour of the PC control, shown on the mouse: the pad is what it explains first. Each anchor only matches where its
- * sentence is true: the switch needs a screen that takes the touch, the third step names four keys and needs the four, and
+ * sentence is true: the switch needs a screen that takes the touch, the third step names five keys and needs the five, and
  * only some PCs can restart. It waits while the person types or holds a button on the PC.
  */
 export const PC_TOUR: Tour = {
@@ -26,8 +26,8 @@ export const PC_TOUR: Tour = {
     {
       id: 'keys',
       anchor:
-        'app-pc-bottom-keys .keys:has([data-key="keyboard"]):has([data-key="shortcuts"]):has([data-key="media"]):has([data-key="clipboard"])',
-      title: $localize`:@@pc.tour.keys.title:Teclado, atalhos, mídia e transferência`,
+        'app-pc-bottom-keys .keys:has([data-key="keyboard"]):has([data-key="arrows"]):has([data-key="shortcuts"]):has([data-key="media"]):has([data-key="clipboard"])',
+      title: $localize`:@@pc.tour.keys.title:Teclado, setas, atalhos, mídia e transferência`,
       text: $localize`:@@pc.tour.keys.text:Abrem por cima, sem sair daqui.`,
       art: 'tap',
     },

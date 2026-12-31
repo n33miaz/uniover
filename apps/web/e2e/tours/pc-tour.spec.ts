@@ -12,7 +12,7 @@ test.use({ serviceWorkers: 'block', toursSilenced: false, actionTimeout: 20_000 
 
 const PAD = ['A tela é o mouse', 'Arraste para mover. Um toque clica, dois dedos rolam.'];
 const SWITCH = ['Mouse ou Tela', 'Em Tela você vê o PC e toca direto nele.'];
-const KEYS = ['Teclado, atalhos, mídia e transferência', 'Abrem por cima, sem sair daqui.'];
+const KEYS = ['Teclado, setas, atalhos, mídia e transferência', 'Abrem por cima, sem sair daqui.'];
 const POWER = ['Energia do PC', 'Desligue ou reinicie o PC daqui.'];
 const EVERYTHING = [PAD, SWITCH, KEYS, POWER];
 

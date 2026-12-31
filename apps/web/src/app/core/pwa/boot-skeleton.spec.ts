@@ -481,7 +481,7 @@ describe('boot skeleton', () => {
     }
   });
 
-  it('draws the PC with the boxes of the remote: TV header, switch, pad and four keys', () => {
+  it('draws the PC with the boxes of the remote: TV header, switch, pad and five keys', () => {
     const doc = new DOMParser().parseFromString(INDEX, 'text/html');
     const pc = doc.querySelector('#boot-skeleton > .bs-pc')!;
     expect([...pc.children].map((child) => child.className.split(' ').at(-1))).toEqual([
@@ -490,7 +490,7 @@ describe('boot skeleton', () => {
       'bs-pc-pad',
       'bs-pc-keys',
     ]);
-    expect(pc.querySelectorAll('.bs-pc-round')).toHaveLength(4);
+    expect(pc.querySelectorAll('.bs-pc-key > .bs-pc-round')).toHaveLength(5);
     expect(BOOT_CSS).toContain("html[data-pc-switch='off'] .bs-pc-switch");
     expect(BOOT_SELECTOR).toContain("'uniover.pc.switch'");
   });

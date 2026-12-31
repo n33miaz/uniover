@@ -207,7 +207,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     const identity = await mockIdentityApi(context);
     identity.loggedIn = true;
     const pc = await mockPcApi(context, identity);
-    // The fourth bottom key only shows for a PC that declares the clipboard.
+    // The fifth bottom key only shows for a PC that declares the clipboard.
     pc.status = { ...pc.status, capabilities: ['pc.clipboard.v1'] };
     await mockTvApi(context, identity);
     await installFakeEventSource(page);
@@ -232,7 +232,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
       if (path !== '/pc') continue;
       // O toque mais baixo das teclas de baixo fica acima da faixa.
       const keys = page.locator('app-pc-bottom-keys .key');
-      await expect(keys).toHaveCount(4);
+      await expect(keys).toHaveCount(5);
       for (const key of await keys.all()) {
         expect(await bottomOf(key), `${path}: tecla`).toBeLessThanOrEqual(
           page.viewportSize()!.height - inset + 0.5,

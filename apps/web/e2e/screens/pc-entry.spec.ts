@@ -143,11 +143,11 @@ async function openAndRecord(context: BrowserContext, page: Page) {
   });
   await recordDrawings(page);
   await page.goto('/pc');
-  await expect.poll(async () => (await drawingsOf(page)).loading).toHaveLength(5);
+  await expect.poll(async () => (await drawingsOf(page)).loading).toHaveLength(6);
   answer();
   await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
   await expect(page.locator('#boot-skeleton')).toHaveCount(0);
-  await expect.poll(async () => (await drawingsOf(page)).page).toHaveLength(5);
+  await expect.poll(async () => (await drawingsOf(page)).page).toHaveLength(6);
   return drawingsOf(page);
 }
 
@@ -157,7 +157,7 @@ for (const [width, height] of [
   [844, 390],
 ] as const) {
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`the pad and the four keys are drawn where the page has them at ${width}x${height} (${colorScheme})`, async ({
+    test(`the pad and the five keys are drawn where the page has them at ${width}x${height} (${colorScheme})`, async ({
       context,
       page,
     }) => {

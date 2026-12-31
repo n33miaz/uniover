@@ -185,6 +185,9 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                 <span class="bs-pc-key">
                   <span class="bone ui-skeleton bs-pc-round"></span>
                 </span>
+                <span class="bs-pc-key">
+                  <span class="bone ui-skeleton bs-pc-round"></span>
+                </span>
               </div>
             </div>
           }

@@ -1634,7 +1634,7 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
     animation: ui-spin 0.9s linear infinite;
   }
 }
-/* O controle do PC: o cabeçalho da TV, a troca Mouse | Tela, a superfície e as quatro teclas, nas medidas da tela pronta. */
+/* O controle do PC: o cabeçalho da TV, a troca Mouse | Tela, a superfície e as cinco teclas, nas medidas da tela pronta. */
 .bs-pc {
   flex: 1;
   flex-direction: column;
