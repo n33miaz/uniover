@@ -8,28 +8,6 @@
   margin-bottom: 0;
 }
 
-/* The TV leads, then its name, the title and one sentence. Every phase has the same height: only the drawing moves. */
-.content {
-  display: grid;
-  flex: none;
-  grid-template-columns: minmax(0, 1fr);
-  text-align: center;
-}
-
-/* On a low screen the TV gives room to the words. */
-@media (max-height: 640px) {
-  .content {
-    --tv-scene-scale: 0.78;
-  }
-}
-
-@media (max-height: 480px) {
-  .content {
-    --tv-scene-scale: 0.5;
-  }
-}
-
-app-tv-scene,
 .steps,
 .help {
   grid-area: 1 / 1;
@@ -39,52 +17,6 @@ app-tv-scene,
 .steps,
 .help {
   position: relative;
-}
-
-.tv-name {
-  grid-row: 2;
-  overflow: hidden;
-  margin: var(--space-1) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.words {
-  display: grid;
-  grid-row: 3;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.words > * {
-  grid-area: 1 / 1;
-}
-
-.ghost {
-  visibility: hidden;
-}
-
-[data-text]::before {
-  content: attr(data-text);
-}
-
-.title {
-  display: block;
-  margin: 0;
-  font-size: clamp(1.1rem, 5.4vw, var(--fs-title));
-  font-weight: 750;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-.text {
-  display: block;
-  margin: var(--space-1) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  text-wrap: balance;
 }
 
 /* The steps of the menu of the TV, in the room the small TV leaves above the button that opens them. */

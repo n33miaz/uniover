@@ -1,0 +1,69 @@
+/*
+ * The TVs to choose from, side by side: a list `cards` of buttons `card`, each one with the drawing of `tv-drawing.css` and
+ * a name. The screen of the drawn TV is dark in both themes.
+ */
+:host {
+  --tv-screen: #17231c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host-context(:root:not([data-theme='light'])) {
+    --tv-screen: #0a0f0c;
+  }
+}
+
+:host-context(:root[data-theme='dark']) {
+  --tv-screen: #0a0f0c;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: var(--space-3);
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 10px 14px;
+  border: 1px solid var(--a-line);
+  border-radius: 22px;
+  background: var(--a-surface-2);
+  color: var(--a-ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .card:hover {
+    border-color: var(--a-accent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cards li {
+    animation: pop 0.5s var(--ease-out) backwards;
+  }
+
+  .cards li:nth-child(2) {
+    animation-delay: 0.11s;
+  }
+
+  .cards li:nth-child(n + 3) {
+    animation-delay: 0.22s;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+  }
+}

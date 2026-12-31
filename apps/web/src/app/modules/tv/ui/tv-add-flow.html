@@ -227,30 +227,15 @@
       <h3 class="step-title rise" tabindex="-1" i18n="@@tv.add.code.title">
         Digite o código da TV
       </h3>
-      <div class="boxes rise">
-        @for (at of cells; track at) {
-          <b
-            aria-hidden="true"
-            [class.in]="at < flow.code().length"
-            [class.now]="flow.phase() === 'code' && at === flow.code().length"
-            >{{ flow.code()[at] }}</b
-          >
-        }
-        @if (flow.phase() === 'code') {
-          <input
-            id="tv-add-code"
-            class="code"
-            data-focus
-            autocomplete="off"
-            [attr.autocapitalize]="'characters'"
-            spellcheck="false"
-            i18n-aria-label="@@tv.add.code.label"
-            aria-label="Código da TV (0-9 e A-F)"
-            [value]="flow.code()"
-            (input)="typeCode($event)"
-          />
-        }
-      </div>
+      <app-tv-code-boxes
+        class="boxes rise"
+        fieldId="tv-add-code"
+        i18n-label="@@tv.add.code.label"
+        label="Código da TV (0-9 e A-F)"
+        [code]="flow.code()"
+        [open]="flow.phase() === 'code'"
+        (typed)="typeCode($event)"
+      />
       @if (flow.phase() === 'code' && flow.mistyped()) {
         <p class="note bad" role="alert">{{ flow.mistypedText }}</p>
       }
