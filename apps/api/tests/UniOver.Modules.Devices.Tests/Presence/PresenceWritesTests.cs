@@ -263,6 +263,28 @@ public sealed class PresenceWritesTests
         AgentHub.ReadHost(withoutUptime.RootElement, receivedAt)!.BootedAt.Should().BeNull("o agente anterior não manda o campo");
     }
 
+    [Theory]
+    [InlineData("""{"startupProtector":"none"}""", "none")]
+    [InlineData("""{"startupProtector":"pin"}""", "pin")]
+    [InlineData("""{"startupProtector":"password"}""", "password")]
+    [InlineData("""{"startupProtector":"usb"}""", "usb")]
+    [InlineData("""{"startupProtector":"unknown"}""", "unknown")]
+    [InlineData("""{"os":"Windows 11"}""", "unknown")]
+    public void TheStartupProtector_ComesFromTheHello_AndIsUnknownWhenAnOlderAgentOmitsIt(string body, string expected)
+    {
+        using var hello = System.Text.Json.JsonDocument.Parse(body);
+
+        AgentHub.ReadHost(hello.RootElement, Start)!.StartupProtector.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ThePersistedSummary_NeverCarriesTheStartupProtector()
+    {
+        AgentPresencePersistence.Persistable(new AgentHostInfo("Windows 11", null, null, StartupProtector: "pin"))
+            .Should().Be(new AgentHostInfo("Windows 11", null, null), "the first hello of each connection goes without it, and each change would be a write");
+        AgentPresencePersistence.Persistable(new AgentHostInfo(null, null, null, StartupProtector: "pin")).Should().BeNull();
+    }
+
     [Fact]
     public void ThePersistedSummary_NeverCarriesTheBootTime()
     {

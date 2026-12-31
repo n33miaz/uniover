@@ -14,7 +14,15 @@ namespace UniOver.Modules.Devices.Contracts.Agents;
 /// Desde quando o PC está ligado: o instante em que a API recebeu o <c>hello</c> menos o <c>uptimeSeconds</c> dele, pelo relógio da
 /// API (o do PC pode estar errado logo depois de uma queda de energia). Só em memória: nunca vai para o banco.
 /// </param>
-public sealed record AgentHostInfo(string? Os, string? TvKind, string? TvHost, PcMouseInfo? PcMouse = null, DateTimeOffset? BootedAt = null);
+/// <param name="StartupProtector">
+/// What BitLocker asks for before Windows starts, as the contract lists it (<c>none</c>, <c>pin</c>, <c>password</c>, <c>usb</c>,
+/// <c>unknown</c>). An agent that does not report it is <c>unknown</c>. In memory only.
+/// </param>
+public sealed record AgentHostInfo(string? Os, string? TvKind, string? TvHost, PcMouseInfo? PcMouse = null, DateTimeOffset? BootedAt = null,
+    string StartupProtector = AgentHostInfo.UnknownProtector)
+{
+    public const string UnknownProtector = "unknown";
+}
 
 /// <summary>Os ajustes do mouse do Windows que o agente leu (nunca alterou).</summary>
 /// <param name="Acceleration">"Aprimorar a precisão do ponteiro" ligado.</param>

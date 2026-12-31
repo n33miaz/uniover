@@ -71,7 +71,8 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
 
     /// <summary>
     /// O "ligado desde" fica fora do resumo e da comparação de "algo novo": ele muda um pouco a cada <c>hello</c> (o de 5 em 5
-    /// minutos), e cada mudança seria uma escrita que acorda o banco.
+    /// minutos), e cada mudança seria uma escrita que acorda o banco. The BitLocker method stays in memory too: the first
+    /// <c>hello</c> of each connection goes without it.
     /// </summary>
     internal static AgentHostInfo? Persistable(AgentHostInfo? host)
     {
@@ -80,7 +81,7 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
             return null;
         }
 
-        var stable = host with { BootedAt = null };
+        var stable = host with { BootedAt = null, StartupProtector = AgentHostInfo.UnknownProtector };
         return stable is { Os: null, TvKind: null, TvHost: null, PcMouse: null } ? null : stable;
     }
 

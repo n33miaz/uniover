@@ -123,6 +123,35 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TheStartupProtector_IsOfThePcThatReportedIt_AndStaysWithItOff()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var older = await app.PairAnotherAsync("Segundo PC");
+        await using var first = await ConnectAsync(app, app.Agent, Everything);
+        await using var second = await ConnectAsync(app, older, Everything);
+        await first.SendTextAsync(first.Envelope("agent.hello.v1", new JsonObject
+        {
+            ["agentVersion"] = "1.2.3",
+            ["capabilities"] = new JsonArray(JsonValue.Create("pc.control.v1")),
+            ["startupProtector"] = "pin",
+        }));
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.Host?.StartupProtector == "pin", "hello processado");
+
+        (await ProtectorAsync(app, app.Agent)).Should().Be("pin");
+        (await ProtectorAsync(app, older)).Should().Be("unknown", "an agent that does not send the field says nothing");
+
+        await first.DisposeAsync();
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.Connected == false, "PC desligado");
+        (await ProtectorAsync(app, app.Agent)).Should().Be("pin", "the app explains a PC that does not come back");
+    }
+
+    private static async Task<string?> ProtectorAsync(TransportApp app, PairedAgent pc)
+    {
+        using var response = await app.App.SendAsync(HttpMethod.Get, $"/api/v1/pc/status{Naming(pc)}", bearer: app.Login.AccessToken);
+        return (await DevicesApp.JsonAsync(response)).GetProperty("startupProtector").GetString();
+    }
+
+    [Fact]
     public async Task WithTwoPcsOnline_OnlyTheNamedOneReceivesTheCommand_AndWithoutANameTheOldestDoes()
     {
         await using var app = await TransportApp.StartAsync(postgres);

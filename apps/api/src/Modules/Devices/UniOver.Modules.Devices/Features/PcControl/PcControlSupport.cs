@@ -14,7 +14,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// </summary>
 internal sealed record PcTarget(
     Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null,
-    string Name = "", PcMemberScopes? Shared = null, PcFamilyShare? Family = null)
+    string Name = "", PcMemberScopes? Shared = null, PcFamilyShare? Family = null, string StartupProtector = AgentHostInfo.UnknownProtector)
 {
     /// <summary>O PC foi compartilhado com quem pede (ADR 0050); falso para o próprio.</summary>
     public bool IsShared => Shared is not null;
@@ -45,7 +45,8 @@ internal sealed record PcCandidate(
     bool HoldsChannel = false,
     PcMemberScopes? Shared = null,
     string? OwnerName = null,
-    PcFamilyShare? Family = null)
+    PcFamilyShare? Family = null,
+    string StartupProtector = AgentHostInfo.UnknownProtector)
 {
     /// <summary>The first instant without this PC; null = no end, also when only some scopes have one.</summary>
     public DateTimeOffset? Until => Family is { } family && Shared == family.Scopes ? family.Until : null;
