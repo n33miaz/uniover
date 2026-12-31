@@ -1,9 +1,14 @@
 package br.uniover.app.tv.samsung;
 
+import br.uniover.app.tv.core.AcceptNotice;
 import java.util.function.LongSupplier;
 
 /** Every port, wait and size of this family, with its default. */
 final class SamsungOptions {
+
+    AcceptNotice notice = id -> result -> {};
+    /** A known token normally answers before a notice is needed. */
+    long noticeDelayMs = 350;
 
     int remotePort = 8002;
     int restPort = 8001;

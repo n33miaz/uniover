@@ -9,7 +9,11 @@ import br.uniover.app.tv.androidtv.AndroidTvFamily;
 import br.uniover.app.tv.roku.RokuFamily;
 import br.uniover.app.tv.samsung.SamsungFamily;
 import java.io.File;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -28,6 +32,8 @@ final class TvStack {
     final AdbTvs adb;
     final TvFamilies families;
     private final Context context;
+    private final Map<String, Integer> pendingAccepts = new HashMap<>();
+    private TvSessions.Events events;
     /** Where a family may explain something; nothing without the page. */
     private volatile Supplier<? extends Activity> screen = () -> null;
 
@@ -58,7 +64,7 @@ final class TvStack {
                     limits,
                     adb
                 ),
-                SamsungFamily.create(folder, vault, dialer, network, limits, tvs),
+                SamsungFamily.create(folder, vault, dialer, network, limits, tvs, this::beginAcceptNotice),
                 RokuFamily.create(dialer, limits, () -> screen.get())
             )
         );
@@ -68,8 +74,37 @@ final class TvStack {
         screen = next;
     }
 
+    synchronized void listenForAccepts(TvSessions.Events listener) {
+        events = listener;
+        for (String id : pendingAccepts.keySet()) listener.acceptance(id, "waiting");
+    }
+
+    synchronized Consumer<AcceptNotice.Result> beginAcceptNotice(String id) {
+        int count = pendingAccepts.merge(id, 1, Integer::sum);
+        if (count == 1 && events != null) events.acceptance(id, "waiting");
+        AtomicBoolean ended = new AtomicBoolean();
+        return result -> {
+            if (ended.compareAndSet(false, true)) finishAcceptNotice(id, result);
+        };
+    }
+
+    private synchronized void finishAcceptNotice(String id, AcceptNotice.Result result) {
+        int count = pendingAccepts.get(id);
+        if (count > 1) {
+            pendingAccepts.put(id, count - 1);
+            return;
+        }
+        pendingAccepts.remove(id);
+        if (events != null) events.acceptance(id, switch (result) {
+            case ACCEPTED -> "accepted";
+            case REFUSED -> "refused";
+            case NO_ANSWER -> "no_answer";
+        });
+    }
+
     /** The page of {@code gone} ended; another one may already be on the screen. */
-    void leave(Supplier<? extends Activity> gone) {
+    synchronized void leave(Supplier<? extends Activity> gone, TvSessions.Events listener) {
+        if (events == listener) events = null;
         if (screen == gone) {
             screen = () -> null;
         }

@@ -1,6 +1,8 @@
 import { Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
 import { TvAdbPermission } from '../data/tv-adb-permission';
+import { PhoneTvs } from '../data/transport/phone-tvs';
+import { TvSelection } from '../data/tv-selection';
 import { adbEndDetail, adbEndLabel } from '../data/tv-adb-permission-texts';
 import { NoticeClaim, TvNoticeBoard } from '../data/tv-notice-board';
 import {
@@ -15,7 +17,7 @@ import { TvNoticeLine } from '../tv-page.notice';
 
 /**
  * Os avisos da permissão do ADB na TV, na linha única da tela (`TvNoticeBoard`): "Aceite na TV" com "Pedir", que faz o
- * pedido que mostra a pergunta na TV, e "Marque Sempre permitir" enquanto ela está lá, também quando foi um caminho
+ * pedido que mostra a pergunta na TV, e "Aceite na TV" enquanto ela está lá, também quando foi um caminho
  * automático que a abriu. O "x" ("Agora Não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
  *
  * A dúvida "é a mesma TV?" precisa de uma escolha, e o que se ajusta no menu da TV (ela não mostrou o pedido, ou o recusou)
@@ -34,8 +36,9 @@ export class AdbPermissionNotice {
   protected readonly permission = inject(TvAdbPermission);
   private readonly store = inject(TvStore);
   private readonly access = inject(TvAccess);
+  private readonly phones = inject(PhoneTvs);
+  private readonly selection = inject(TvSelection);
   protected readonly board = inject(TvNoticeBoard);
-  protected readonly doneText = adbDoneDetail();
   protected readonly endText = computed(() => adbEndDetail(this.permission.phase()));
   /** A pergunta sobre a mesma TV está aberta e é a vez dela. */
   protected readonly dialogShows = this.board.claim('permission-sheet', () => this.sheetClaim());
@@ -50,7 +53,7 @@ export class AdbPermissionNotice {
     if (phase === 'noprompt' || phase === 'refused') return 'dialog';
     const detail = adbEndDetail(phase);
     if (phase === 'asking') {
-      return { level: 'action', label: noticeLabel('always'), detail, busy: true };
+      return { level: 'action', label: noticeLabel('accept'), detail, busy: true };
     }
     const dismiss = () => this.permission.dismiss();
     if (phase === 'notfound') {
@@ -74,12 +77,49 @@ export class AdbPermissionNotice {
       this.permission.waiting()
         ? {
             level: 'action',
-            label: noticeLabel('always'),
+            label: noticeLabel('accept'),
             detail: adbWaitingDetail(),
             busy: true,
           }
         : null,
     );
+    this.board.claim('permission-result', () =>
+      this.permission.done() && !this.permission.waiting() && !this.permission.sheetOpen()
+        ? { level: 'action', label: noticeLabel('accepted'), detail: adbDoneDetail() }
+        : null,
+    );
+    this.board.claim('native-accept', () => {
+      const nativeId = this.phones.find(this.selection.tvId())?.nativeId;
+      const event = nativeId ? this.phones.acceptance(nativeId) : null;
+      if (!event) return null;
+      switch (event.phase) {
+        case 'waiting':
+          return {
+            level: 'action',
+            label: noticeLabel('accept'),
+            busy: true,
+            detail: $localize`:@@tv.notice.phone.waiting:A TV está esperando que você aceite este telefone.`,
+          };
+        case 'accepted':
+          return {
+            level: 'action',
+            label: noticeLabel('accepted'),
+            detail: $localize`:@@tv.notice.phone.accepted:A TV aceitou este telefone.`,
+          };
+        case 'refused':
+          return {
+            level: 'action',
+            label: noticeLabel('accept-refused'),
+            detail: $localize`:@@tv.notice.phone.refused:A TV recusou o pedido.`,
+          };
+        case 'no_answer':
+          return {
+            level: 'action',
+            label: noticeLabel('accept-timeout'),
+            detail: $localize`:@@tv.notice.phone.timeout:O pedido terminou sem resposta.`,
+          };
+      }
+    });
     // O registro foi apagado porque a TV mudou: um aviso calmo, nunca em silêncio.
     this.board.claim('permission-note', () =>
       this.permission.cleared() && !this.permission.waiting()

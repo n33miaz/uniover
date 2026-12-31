@@ -8,7 +8,7 @@ import { adbDetail, noticeLabel } from './tv-notice-texts';
 export function adbEndLabel(phase: AdbSheetPhase): string {
   switch (phase) {
     case 'noanswer':
-      return $localize`:@@tv.adb.end.noanswer.label:PC sem Resposta`;
+      return $localize`:@@tv.adb.end.noanswer.label:Sem Resposta`;
     case 'unreachable':
       return noticeLabel('silent');
     case 'failed':
@@ -24,7 +24,7 @@ export function adbEndLabel(phase: AdbSheetPhase): string {
 export function adbEndDetail(phase: AdbSheetPhase): string {
   switch (phase) {
     case 'noanswer':
-      return $localize`:@@tv.adb.end.noanswer:O servidor ou o PC não respondeu. Veja se o PC está ligado e tente de novo.`;
+      return $localize`:@@tv.adb.end.noanswer:O pedido ficou sem resposta. Tente de novo.`;
     case 'unreachable':
       return $localize`:@@tv.adb.end.unreachable:A TV está desligada ou em outra rede. Ligue a TV e tente de novo.`;
     case 'noprompt':

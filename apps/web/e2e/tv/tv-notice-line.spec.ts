@@ -84,7 +84,7 @@ const CASES: readonly {
     raise: (page) => send(page, { wakeHints: ['screenless_off'] }),
   },
   {
-    label: 'Marque Sempre permitir',
+    label: 'Aceite na TV',
     button: null,
     raise: (page) => send(page, { adbPermission: 'pending' }),
   },

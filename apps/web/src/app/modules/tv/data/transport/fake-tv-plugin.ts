@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type {
+  UniOverTvAcceptNotice,
   UniOverTvCleanup,
   UniOverTvListed,
   UniOverTvLivreRequest,
@@ -120,6 +121,7 @@ export function createFakeTvPlugin(
     state: (id: string, status: Partial<UniOverTvStatus> = {}) =>
       emit('tvState', { ...REACHABLE, ...status, id }),
     pairing: (event: UniOverTvPairing) => emit('tvPairing', event),
+    acceptance: (event: UniOverTvAcceptNotice) => emit('tvAccept', event),
     install: () => {
       (window as { Capacitor?: unknown }).Capacitor = {
         Plugins: { UniOverTv: plugin as unknown as UniOverTvPlugin },

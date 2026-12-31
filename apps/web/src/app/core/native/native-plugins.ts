@@ -63,6 +63,11 @@ export interface UniOverTvPairing {
   readonly error?: string;
 }
 
+export interface UniOverTvAcceptNotice {
+  readonly id: string;
+  readonly phase: 'waiting' | 'accepted' | 'refused' | 'no_answer';
+}
+
 /** What a cleanup did, as the agent reports it. */
 export interface UniOverTvCleanup {
   readonly closedApps: number;
@@ -169,6 +174,7 @@ export interface UniOverTvPlugin {
     listener: (event: UniOverTvStatus & { readonly id: string }) => void,
   ): unknown;
   addListener(eventName: 'tvPairing', listener: (event: UniOverTvPairing) => void): unknown;
+  addListener(eventName: 'tvAccept', listener: (event: UniOverTvAcceptNotice) => void): unknown;
 }
 
 export interface UniOverWakeInfo {

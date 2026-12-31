@@ -96,13 +96,13 @@ describe('TvPermissionSheet', () => {
     expect(closed).toEqual([true]);
   });
 
-  it('shows Olhe a TV while the accept is pending and cannot ask twice', async () => {
+  it('shows Aceite na TV while the accept is pending and cannot ask twice', async () => {
     let finish!: (granted: boolean) => void;
     service.waitForGrant.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
     const { el, button, settle } = await render();
     button('Pedir Agora').click();
     await settle();
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Olhe a TV');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Aceite na TV');
     expect(button('Pedir Agora').disabled).toBe(true);
     button('Pedir Agora').click();
     await settle();
@@ -150,7 +150,7 @@ describe('TvPermissionSheet', () => {
       const other = await askBusy([]);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(service.waitForGrant).not.toHaveBeenCalled();
-      expect(title(other)).toBe('O PC Não Respondeu');
+      expect(title(other)).toBe('Pedido sem Resposta');
     });
 
     it('keeps waiting when the notice stays on the TV screen: its accept counts', async () => {
@@ -193,14 +193,14 @@ describe('TvPermissionSheet', () => {
     ],
     [
       'noanswer',
-      'O PC Não Respondeu',
-      'O servidor ou o PC da TV não respondeu. Veja se o PC está ligado e tente de novo.',
+      'Pedido sem Resposta',
+      'O pedido ficou sem resposta. Tente de novo.',
       'Tentar de Novo',
     ],
     [
       'unsupported',
-      'Computador Desatualizado',
-      'Atualize o computador da TV para pedir a permissão.',
+      'Pedido Indisponível',
+      'Esta versão ainda não permite pedir a autorização.',
       null,
     ],
     [
@@ -410,7 +410,7 @@ describe('TvPermissionSheet', () => {
         view.button('Pedir Agora').click();
         await vi.advanceTimersByTimeAsync(44_000);
         view.fixture.detectChanges();
-        expect(view.el.querySelector('h2')?.textContent?.trim()).toBe('Olhe a TV');
+        expect(view.el.querySelector('h2')?.textContent?.trim()).toBe('Aceite na TV');
         await vi.advanceTimersByTimeAsync(2_000);
         view.fixture.detectChanges();
       } finally {
@@ -424,7 +424,7 @@ describe('TvPermissionSheet', () => {
       ['the request', service.ask],
     ])('ends in the right text inside the limit, and the next try works: %s', async (_, stuck) => {
       const { el, button, settle } = await askAndWait(stuck);
-      expect(el.querySelector('h2')?.textContent?.trim()).toBe('O PC Não Respondeu');
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pedido sem Resposta');
       const asked = service.ask.mock.calls.length;
       button('Tentar de Novo').click();
       await settle();

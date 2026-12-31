@@ -5,10 +5,10 @@ import { unsupportedKeyMessage } from './tv-store';
 const MAX_LETTERS = 22;
 
 describe('TV notice texts', () => {
-  it('has at most 13 labels, all different', () => {
+  it('has at most 15 labels, all different', () => {
     const labels = NOTICE_LABEL_IDS.map(noticeLabel);
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels.length).toBeLessThanOrEqual(13);
+    expect(labels.length).toBeLessThanOrEqual(15);
   });
 
   it.each(NOTICE_LABEL_IDS)('keeps "%s" short, without a full stop', (id) => {
@@ -21,6 +21,9 @@ describe('TV notice texts', () => {
     expect(noticeLabel('failed')).toBe('Falha ao Conectar');
     expect(noticeLabel('starting')).toBe('Ligando');
     expect(noticeLabel('offline')).toBe('Sem Conexão');
+    expect(noticeLabel('accepted')).toBe('TV liberada');
+    expect(noticeLabel('accept-refused')).toBe('TV recusou');
+    expect(noticeLabel('accept-timeout')).toBe('Sem resposta');
   });
 
   it('sends every key the TV lacks to its own remote, and any other failure to a new tap', () => {

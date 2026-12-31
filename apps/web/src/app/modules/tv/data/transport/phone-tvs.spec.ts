@@ -4,6 +4,7 @@ import { makeTv } from '../../tv-test-kit';
 import { parseTvs } from '../tv-types';
 import { FakeTvPlugin, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
 import {
+  PHONE_ACCEPT_RESULT_MS,
   PhoneTvs,
   isPhoneTv,
   phoneTvEndsStorageKey,
@@ -47,6 +48,26 @@ describe('PhoneTvs', () => {
     expect(phones.deviceTvs()).toEqual([]);
     expect(phones.find('casa')).toBeNull();
     expect(await phones.open('casa')).toBe(false);
+  });
+
+  it('expires each TV result without clearing another pending request', async () => {
+    plugin.has('n1');
+    const phones = await create();
+    vi.useFakeTimers();
+    try {
+      plugin.acceptance({ id: 'n1', phase: 'waiting' });
+      plugin.acceptance({ id: 'n2', phase: 'refused' });
+      expect(phones.acceptance('n1')?.phase).toBe('waiting');
+      expect(phones.acceptance('n2')?.phase).toBe('refused');
+      plugin.acceptance({ id: 'n1', phase: 'accepted' });
+      expect(phones.acceptance('n1')?.phase).toBe('accepted');
+      plugin.acceptance({ id: 'n1', phase: 'waiting' });
+      vi.advanceTimersByTime(PHONE_ACCEPT_RESULT_MS);
+      expect(phones.acceptance('n1')?.phase).toBe('waiting');
+      expect(phones.acceptance('n2')).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is nothing when the app refuses the page', async () => {

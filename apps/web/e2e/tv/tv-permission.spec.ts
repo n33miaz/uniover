@@ -184,7 +184,7 @@ test.describe('a folha de permissão ao entrar', () => {
     await reduced(page);
     await page.goto('/');
     await sheet(page).getByRole('button', { name: 'Pedir Agora' }).click();
-    await expect(sheet(page)).toContainText('Atualize o computador da TV para pedir a permissão.');
+    await expect(sheet(page)).toContainText('Esta versão ainda não permite pedir a autorização.');
   });
 
   test('falha ao ler a lista nunca prende ninguém', async ({ page }) => {

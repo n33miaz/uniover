@@ -158,6 +158,32 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void sendsTheTvAcceptanceWaitAndResultToThePage() throws Exception {
+        TvStack stack = TvStack.of(plugin.getContext());
+        var automatic = stack.beginAcceptNotice("saved-tv");
+        FakeCall notices = listen("tvAccept");
+        idle();
+        JSObject waiting = notices.answers.poll(5, TimeUnit.SECONDS);
+        assertNotNull(waiting);
+        assertEquals("saved-tv", waiting.getString("id"));
+        assertEquals("waiting", waiting.getString("phase"));
+        var reconnect = stack.beginAcceptNotice("saved-tv");
+        automatic.accept(AcceptNotice.Result.NO_ANSWER);
+        automatic.accept(AcceptNotice.Result.NO_ANSWER);
+        idle();
+        assertNull(notices.answers.poll());
+        reconnect.accept(AcceptNotice.Result.ACCEPTED);
+        idle();
+        JSObject end = notices.answers.poll(5, TimeUnit.SECONDS);
+        assertNotNull(end);
+        assertEquals("saved-tv", end.getString("id"));
+        assertEquals("accepted", end.getString("phase"));
+        reconnect.accept(AcceptNotice.Result.REFUSED);
+        idle();
+        assertNull(notices.answers.poll());
+    }
+
+    @Test
     public void saysWhatTheAppCanDo() throws Exception {
         JSObject info = call(plugin::info, "info").done().value;
         assertEquals(2, info.getInt("version"));

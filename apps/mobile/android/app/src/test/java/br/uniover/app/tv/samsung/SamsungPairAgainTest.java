@@ -6,6 +6,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.os.SystemClock;
+import br.uniover.app.tv.core.AcceptNotice;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.SealedFile;
 import br.uniover.app.tv.core.TvError;
@@ -13,6 +14,8 @@ import br.uniover.app.tv.core.TvPairing;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
@@ -65,8 +68,37 @@ public class SamsungPairAgainTest {
     }
 
     @Test
+    public void automaticPowerOffReportsTheWaitForASavedTv() {
+        bench.silence();
+        var messages = new ArrayList<String>();
+        bench.options.notice = id -> {
+            assertEquals(SamsungBench.ID, id);
+            messages.add("pending");
+            return result -> messages.add(result.name());
+        };
+        assertThrows(TvError.class, () -> bench.power().off(SamsungBench.ID, () -> {}));
+        assertEquals(List.of("pending", "NO_ANSWER"), messages);
+    }
+
+    @Test
+    public void aSilentTvInStandbyIsNotAskingForPermission() {
+        bench.silence();
+        bench.tv.power = "standby";
+        var asked = new ArrayList<String>();
+        bench.options.notice = id -> {
+            asked.add(id);
+            return result -> {};
+        };
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals(List.of(), asked);
+    }
+
+    @Test
     public void aTimeoutOfATvThatIsOnIsNotAVerdict() {
+        var results = new ArrayList<AcceptNotice.Result>();
+        bench.options.notice = id -> results::add;
         aTimeoutLeavesTheTokenInUse();
+        assertEquals(List.of(AcceptNotice.Result.NO_ANSWER), results);
     }
 
     @Test

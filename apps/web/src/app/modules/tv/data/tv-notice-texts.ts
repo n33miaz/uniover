@@ -5,7 +5,9 @@ import type { TvWakeHint } from './tv-types';
 /** Every text of the notice line of the TV screen: the label, its button and what a screen reader hears after it. */
 export const NOTICE_LABEL_IDS = [
   'accept',
-  'always',
+  'accepted',
+  'accept-refused',
+  'accept-timeout',
   'failed',
   'silent',
   'offline',
@@ -25,8 +27,12 @@ export function noticeLabel(id: NoticeLabelId): string {
   switch (id) {
     case 'accept':
       return $localize`:@@tv.notice.accept:Aceite na TV`;
-    case 'always':
-      return $localize`:@@tv.notice.always:Marque Sempre permitir`;
+    case 'accepted':
+      return $localize`:@@tv.notice.accepted:TV liberada`;
+    case 'accept-refused':
+      return $localize`:@@tv.notice.accept.refused:TV recusou`;
+    case 'accept-timeout':
+      return $localize`:@@tv.notice.accept.timeout:Sem resposta`;
     case 'failed':
       return $localize`:@@tv.notice.failed:Falha ao Conectar`;
     case 'silent':
