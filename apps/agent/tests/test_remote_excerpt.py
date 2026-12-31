@@ -7,7 +7,7 @@ import pytest
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, ResultStatus
 from uniover_agent.core.redaction import EMAIL_MARK, IP_MARK, PATH_MARK, REDACTED
-from uniover_agent.core.remote_care import agent_logs_handler
+from uniover_agent.core.remote_care import TEXT_LIMIT_CHARS, agent_logs_handler
 
 from .support import AGENT_ID, TOKEN
 
@@ -171,6 +171,21 @@ async def test_secrets_and_personal_values_leave_the_same_excerpt() -> None:
         f"senha={REDACTED} em {PATH_MARK}{IP_MARK}",
         f"{PATH_MARK}: {REDACTED}",
     ]
+
+
+@pytest.mark.parametrize(
+    ("length", "expected"),
+    [
+        (TEXT_LIMIT_CHARS - 1, "y" * (TEXT_LIMIT_CHARS - 1)),
+        # A quebra de linha conta no teto, mesmo com uma linha só.
+        (TEXT_LIMIT_CHARS, "[...] " + "y" * (TEXT_LIMIT_CHARS - 7)),
+    ],
+    ids=["largest-whole-line", "first-cut-line"],
+)
+async def test_the_character_limit_of_one_line_in_the_sent_excerpt(
+    length: int, expected: str
+) -> None:
+    assert await sent_text(["y" * length]) == expected
 
 
 @pytest.mark.parametrize(
