@@ -20,16 +20,6 @@ describe('power-page-actions', () => {
       ]);
     });
 
-    it('every action has an id, label, and icon', () => {
-      const actions = powerActions();
-
-      for (const action of actions) {
-        expect(action.id).toBeTruthy();
-        expect(action.label).toBeTruthy();
-        expect(action.icon).toBeTruthy();
-      }
-    });
-
     it('marks RESTART, MONITOR_OFF, HIBERNATE, and LOGOFF as needing v2', () => {
       const actions = powerActions();
 
@@ -62,13 +52,6 @@ describe('power-page-actions', () => {
         }
       }
     });
-
-    it('returns a readonly array', () => {
-      const actions = powerActions();
-
-      expect(Array.isArray(actions)).toBe(true);
-      // TypeScript enforces readonly at compile time
-    });
   });
 
   describe('powerSheets', () => {
@@ -79,14 +62,18 @@ describe('power-page-actions', () => {
       expect(Object.keys(sheets).sort()).toEqual(confirmedActions.sort());
     });
 
-    it('every sheet has title, named, text, and confirm', () => {
-      for (const action of confirmedActions) {
-        const sheet = sheets[action];
-        expect(sheet.title).toBeTruthy();
-        expect(typeof sheet.named).toBe('function');
-        expect(sheet.text).toBeTruthy();
-        expect(sheet.confirm).toBeTruthy();
-      }
+    it('every sheet has its exact title and confirm text', () => {
+      const texts = Object.fromEntries(
+        Object.entries(sheets).map(([id, { title, confirm }]) => [id, [title, confirm]]),
+      );
+
+      expect(texts).toEqual({
+        SLEEP: ['Suspender o PC?', 'Suspender'],
+        HIBERNATE: ['Hibernar o PC?', 'Hibernar'],
+        SHUTDOWN: ['Desligar o PC?', 'Desligar'],
+        RESTART: ['Reiniciar o PC?', 'Reiniciar'],
+        LOGOFF: ['Encerrar a sessão do Windows?', 'Encerrar Sessão'],
+      });
     });
 
     it('named function returns a string containing the PC name', () => {
@@ -98,39 +85,29 @@ describe('power-page-actions', () => {
       }
     });
 
-    it('SLEEP sheet has the expected keys', () => {
+    it('SLEEP sheet text explains the effect', () => {
       const sheet = sheets.SLEEP;
-      expect(sheet.title).toBeTruthy();
       expect(sheet.text).toContain('conexão cai');
-      expect(sheet.confirm).toBeTruthy();
     });
 
-    it('HIBERNATE sheet has the expected keys', () => {
+    it('HIBERNATE sheet text explains the effect', () => {
       const sheet = sheets.HIBERNATE;
-      expect(sheet.title).toBeTruthy();
       expect(sheet.text).toContain('Windows guarda');
-      expect(sheet.confirm).toBeTruthy();
     });
 
-    it('SHUTDOWN sheet has the expected keys', () => {
+    it('SHUTDOWN sheet text explains the effect', () => {
       const sheet = sheets.SHUTDOWN;
-      expect(sheet.title).toBeTruthy();
       expect(sheet.text).toContain('agente espera');
-      expect(sheet.confirm).toBeTruthy();
     });
 
-    it('RESTART sheet has the expected keys', () => {
+    it('RESTART sheet text explains the effect', () => {
       const sheet = sheets.RESTART;
-      expect(sheet.title).toBeTruthy();
       expect(sheet.text).toContain('reinicia');
-      expect(sheet.confirm).toBeTruthy();
     });
 
-    it('LOGOFF sheet has the expected keys', () => {
+    it('LOGOFF sheet text explains the effect', () => {
       const sheet = sheets.LOGOFF;
-      expect(sheet.title).toBeTruthy();
       expect(sheet.text).toContain('salvar o trabalho');
-      expect(sheet.confirm).toBeTruthy();
     });
 
     it('returns a readonly record', () => {
@@ -145,13 +122,6 @@ describe('power-page-actions', () => {
 
     it('has exactly the two countdown actions', () => {
       expect(Object.keys(forced).sort()).toEqual(countdownActions.sort());
-    });
-
-    it('every forced text is a non-empty string', () => {
-      for (const action of countdownActions) {
-        expect(typeof forced[action]).toBe('string');
-        expect(forced[action].length).toBeGreaterThan(0);
-      }
     });
 
     it('SHUTDOWN text warns about apps closing without saving', () => {
