@@ -81,7 +81,7 @@ in `test_prelogon_end_to_end.py`.
 
 | ADR | Case | Required answer | Enforced by (part) | Test |
 |---|---|---|---|---|
-| 1 | Screen or input requested without a valid proof | Refused; only the state answers | Helper (6), network component (7) | `test_prelogon_helper.py`, `test_prelogon_service.py` |
+| 1 | Screen or input requested without a valid proof | Refused; only the state answers, without the desktop name or the monitors | Helper (6), network component (7) | `test_prelogon_helper.py`, `test_prelogon_service.py` |
 | 2 | Proof made for another PC, expired or repeated | Refused | Helper (6) | `test_prelogon_proof.py` |
 | 2 | Lock screen proof used here, or the reverse | Refused; each proof states its own purpose | Contracts (3), helper (6) | Vector `prelogon-proof.v1.json`, `test_prelogon_proof.py` |
 | 2 | Proof with a window longer than 120 seconds | Refused, not shortened | Helper (6) | `test_prelogon_proof.py` |
@@ -137,7 +137,9 @@ An approval ends when it is revoked, when it expires, when its connection closes
   is asked for only after it has left. A revocation can cross with one message already confirmed: at most one image
   fragment (16 KiB) or one notice. An answer that arrives after the connection ended is dropped.
 - **Limits:** the confirmations of an approved connection have their own limit in the helper. They do not spend the
-  typing limit.
+  typing limit. The network component counts every message of the phone (120 per second) and of the API (10 per second,
+  with a reserve of 20) before it reads the contents; the excess is dropped. A phone that stops reading its answers loses
+  the connection when 128 KiB are waiting.
 - **Late work:** a request that ran out of time in the helper is cancelled. What is left of it in the queue neither types
   nor captures, and does not look at the pipe of its connection.
 - **The place of the connection:** only one phone is served at a time. The network component also asks the helper about
