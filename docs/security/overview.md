@@ -26,7 +26,7 @@ statement by the file and the named symbol or setting rather than by the number.
 | Password hashing   | PBKDF2 through the ASP.NET Core Identity hasher. The iteration count and PRF are the library defaults, **not set in this repository** (not verified here which numbers the shipped library version uses). The hash is upgraded on login when the library reports old parameters. | `.../Identity/Security/PasswordService.cs:5-8`, `:16-33`, `:45-49`    |
 | Unknown e-mail     | Verified against a dummy hash so response time does not reveal whether the account exists.                                                                                                                                                                                       | `PasswordService.cs:23-26`                                            |
 | Lockout and length | 5 failures trigger a lockout that grows from 60 s up to 15 min; minimum password length 10.                                                                                                                                                                                      | `apps/api/src/UniOver.Host/appsettings.json:34-38`                    |
-| Passkeys           | WebAuthn through the Fido2 library, used to confirm dangerous actions. The credential algorithm is chosen by the user's authenticator, not pinned in this repository.                                                                                                            | `.../Identity/Security/WebAuthn.cs:33`; `adr/0011-autenticacao.md:18` |
+| Passkeys           | WebAuthn through the Fido2 library, used to confirm dangerous actions. New credentials may use only **ES256** or **RS256**, both classical public-key signatures. | `.../Identity/Security/WebAuthn.cs` (`PubKeyCredParams`); `adr/0011-autenticacao.md:18` |
 
 ## 3. Transport
 
@@ -37,7 +37,7 @@ statement by the file and the named symbol or setting rather than by the number.
 | Agent to server                                        | The agent refuses a non-HTTPS API address; plain HTTP is accepted only with `UNIOVER_ALLOW_INSECURE=1` and only for a loopback host (`localhost`, `127.x`, `::1`), and `presence.json` applies the same loopback-only rule to `allow_insecure`; the WebSocket uses a verified TLS context (system trust store) and sends the device token as a bearer header. | `apps/agent/src/uniover_agent/config.py:435-469`; `adapters/presence_files.py:75-90`; `apps/agent/src/uniover_agent/adapters/transport_ws.py:197-213`; `adapters/ssl_contexts.py:21-25` |
 | Direct PC channel                                      | WebRTC (DTLS-SRTP, provided by `aiortc`). The DTLS fingerprint travels through the authenticated API channel and an offer without a fingerprint is rejected. With `pc_device_prompt` on, the answer given on the PC belongs to the device key that signed that fingerprint: another key is asked about, an unsigned offer is refused. With it off (default), any device the API authorizes is admitted (ADR 0045). The files channel always checks the key: the first one an allowed device proves is kept with its files permission, another key is asked about and an unsigned offer is then refused; a device that never signed is still accepted by its id. Limit: the `pc.files.*` commands (list, change, begin, cancel) carry only the device id, so a compromised API can send them under an allowed id; closing this needs signed commands, a protocol change.                                                                                                                                                                                                  | `apps/agent/src/uniover_agent/adapters/pc_direct_aiortc.py:10`, `:149`; `core/pc/peer_proof.py`; `core/pc/devices.py` (`check_peer`, `check_known_peer`)                                                                                                                  |
 | DTLS key exchange                                      | Restricted to **classical** groups `X25519:P-256:P-384`; the hybrid post-quantum group is deliberately disabled because the larger ClientHello did not fit one datagram. This part is **not** post-quantum today.                                                                                                                                             | `pc_direct_aiortc.py:60-79`                                                                                                                                                             |
-| TLS versions, ciphers, key exchange at the public edge | **Not verified.** TLS terminates at the hosting edge, which is configured in the host panel, not in this repository (`render.yaml:1-12` says so). Whether hybrid post-quantum key exchange (X25519MLKEM768) is offered there cannot be checked from the repo; it can be measured from outside with a TLS probe.                                               |                                                                                                                                                                                         |
+| TLS at the public edge | TLS terminates at the hosting edge, which is configured in the host panel, not in this repository (`render.yaml:1-12` says so), so this is a measurement and not a setting: TLS 1.3, key exchange **`X25519MLKEM768`** (hybrid: classical and post-quantum together) when the client offers it, `X25519` when it does not, cipher `TLS_AES_256_GCM_SHA384` with that client, certificate and handshake signatures ECDSA (classical). | `node scripts/probe-tls.mjs`, 2026-12-31, OpenSSL 3.5.6, `uniover.onrender.com` |
 
 ## 4. Storage
 
@@ -46,7 +46,7 @@ statement by the file and the named symbol or setting rather than by the number.
 | Secrets at rest in the database      | Refresh, pairing and device secrets are stored only as SHA-256 hashes; passwords as PBKDF2 hashes.                                       | sections 1 and 2                                                                                            |
 | Agent secrets on the PC              | Device token in the Windows Credential Manager (`keyring`); presence token encrypted with machine-scope DPAPI plus fixed entropy.        | `apps/agent/src/uniover_agent/adapters/secret_store_keyring.py:1`; `adapters/presence_files.py:1-8`, `:177` |
 | Database encryption at rest, backups | **Not verified.** The database is a managed service (`SECURITY.md` scope section); its disk encryption is not visible in the repository. |                                                                                                             |
-| Agent updates                        | Release manifest signed with **Ed25519** (classical public-key) listing the SHA-256 of the package.                                      | `adr/0018-manifesto-assinado-do-agente.md:15-24`                                                            |
+| Agent updates                        | A release manifest signed with **Ed25519** (classical public-key) that lists the SHA-256 of the package is implemented but **not active**: the list of trusted keys in the agent is empty. Until it has a key, the agent checks the package against the tree of the commit that GitHub reports over HTTPS. | `apps/agent/src/uniover_agent/adapters/self_update.py` (`MANIFEST_PUBLIC_KEYS`); `adr/0018-manifesto-assinado-do-agente.md:69-83` |
 
 ## 5. Post-quantum position
 
@@ -60,14 +60,37 @@ Already outside that risk, verified above:
 - SHA-256 for refresh, pairing and device secrets at rest.
 - 256-bit random secrets (refresh, device).
 
-Depending on classical public-key crypto (migration needed, not done):
+Hybrid today, which protects recorded traffic from being decrypted later while either half holds:
 
-- The TLS handshake at the edge (key exchange and certificate signatures); hybrid support **not verified**.
-- The DTLS handshake of the direct PC channel (X25519/P-256/P-384, hybrid disabled on purpose).
-- Passkey signatures (authenticator-dependent) and the Ed25519 update manifest.
-- Which symmetric cipher and key length TLS and DTLS-SRTP end up using is negotiated, not pinned in this
-  repository, so no AES-256 claim is made.
+- The key exchange with the public address, when the client offers `X25519MLKEM768`. An older client still connects with a
+  classical exchange.
 
-Plan (not yet scheduled): measure the edge with an external TLS probe; enable hybrid key exchange where the
-edge supports it; re-enable the hybrid DTLS group once the datagram limit is handled; move update signing to a
-post-quantum or hybrid scheme when the tooling is stable. Tokens and stored secrets need no change.
+Not everything is post-quantum. The inventory below separates each part; "verified" names the file or the measurement.
+
+| Part | Position | Evidence |
+| --- | --- | --- |
+| Edge TLS, key exchange | Hybrid `X25519MLKEM768` when the client offers it, classical `X25519` otherwise | **Verified** by measurement: `node scripts/probe-tls.mjs`, 2026-12-31 |
+| Edge TLS, certificate | Classical: ECDSA P-256 key and handshake signature, issuer signature ECDSA with SHA-256 | **Verified** by the same measurement |
+| Edge to the API process | Inside the hosting provider | **Not verified** |
+| Agent to API | Hybrid offered by the agent's own TLS context, classical groups kept as a fallback; it negotiated `X25519MLKEM768` with the public address | **Verified**: `apps/agent/tests/test_ssl_contexts_groups.py`; measured on 2026-12-31 with Python 3.14.10 and OpenSSL 3.5.9. An agent whose Python has an OpenSSL older than 3.5 stays classical |
+| API to database | The repository neither sets nor requires a TLS mode; it comes from the connection string in the environment | **Not verified** (`apps/api/src/UniOver.BuildingBlocks.Persistence/ModuleDatabase.cs`, `BuildRuntimeConnectionString`) |
+| Android app TLS | The app opens the site over HTTPS in the system WebView, which chooses the groups; cleartext traffic is off | HTTPS only: **verified** (`apps/mobile/capacitor.config.js`, `AndroidManifest.xml`). Key exchange group: **not verified** |
+| Server keys: form | Token and ticket keys are symmetric with at least 256 bits; TOTP and climate secrets are encrypted with AES-GCM and 256-bit keys. No ASP.NET Data Protection key ring is configured or used by the code | **Verified**: `JwtKeySet.cs`, `TotpKeyProvider.cs`, `ClimateModuleOptions.cs` (`TryTokenKey`) |
+| Server keys: storage | The keys come from environment variables; how the host protects them at rest is not visible here | **Not verified** |
+| Update manifest | Classical Ed25519, implemented and not active | **Verified**: `self_update.py` (`MANIFEST_PUBLIC_KEYS` is empty) |
+| Unlock and pre-logon proofs | Classical Ed25519; the option is off by default | **Verified**: `UnlockSigningKeys.cs`, `apps/agent/src/uniover_agent/core/pc/unlock_gate.py`, `appsettings.json` (`UnlockApproval`) |
+| Device key proofs (session recovery, direct channel) | Classical ECDSA P-256 | **Verified**: `apps/web/src/app/core/auth/device-keys.ts`, `DeviceProof.cs`, `core/pc/peer_proof.py` |
+| Passkeys | Classical ES256 or RS256 | **Verified**: `WebAuthn.cs` (`PubKeyCredParams`) |
+| Direct PC channel | Classical DTLS groups `X25519:P-256:P-384`, hybrid disabled on purpose | **Verified**: `pc_direct_aiortc.py` (`_DTLS_GROUPS`) |
+| TVs and other devices | Each maker defines the protocol and its cryptography, and this project cannot change it; some connections on the home network are not encrypted | **Not verified** for each device; no post-quantum claim is made |
+
+The symmetric cipher of each TLS and DTLS connection is negotiated, not pinned in this repository. The measured one
+belongs to the client that measured it, so no general AES-256 claim is made.
+
+`scripts/probe-tls.mjs` repeats the edge measurement. It needs OpenSSL 3.5 or later and stops with a clear message when the
+program is missing or does not know the hybrid group.
+
+Plan (not yet scheduled): re-enable the hybrid DTLS group once the datagram limit is handled; move update signing to a
+post-quantum or hybrid scheme when the tooling is stable; replace the site certificate when certificate authorities and
+browsers support post-quantum signatures; read the TLS mode of the database connection and the group used by the Android
+app. Tokens and stored secrets need no change.

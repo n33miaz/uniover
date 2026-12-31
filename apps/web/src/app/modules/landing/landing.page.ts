@@ -94,20 +94,20 @@ export class LandingPage {
     {
       state: 'ready',
       label: $localize`:@@landing.quantum.ready-label:Já resiste`,
-      title: $localize`:@@landing.quantum.ready:Sessões e Segredos`,
-      text: $localize`:@@landing.quantum.ready-text:Usam HMAC-SHA-256 e SHA-256 com chaves de 256 bits. Esse tipo de cifra segue seguro mesmo contra um computador quântico.`,
+      title: $localize`:@@landing.quantum.ready:Sessões, Segredos e Site`,
+      text: $localize`:@@landing.quantum.ready-text:As sessões e os segredos usam HMAC-SHA-256 e SHA-256, com 256 bits. A conexão com o site combina a troca de chaves clássica com uma pós-quântica (X25519MLKEM768) quando o navegador oferece as duas.`,
     },
     {
       state: 'classic',
       label: $localize`:@@landing.quantum.classic-label:Ainda é clássica`,
-      title: $localize`:@@landing.quantum.classic:Abertura da Conexão`,
-      text: $localize`:@@landing.quantum.classic-text:A conexão com o site, o canal direto do PC e a assinatura das atualizações usam chave pública clássica, a que os EUA mandam trocar até 2035. Hoje ninguém a quebra; a troca é preventiva.`,
+      title: $localize`:@@landing.quantum.classic:Assinaturas e Canal do PC`,
+      text: $localize`:@@landing.quantum.classic-text:O certificado do site, as passkeys e o canal direto do PC usam chave pública clássica, a que os EUA mandam trocar até 2035. A assinatura das atualizações, ainda não ativada, também é clássica. Hoje ninguém quebra essas chaves; a troca é preventiva.`,
     },
     {
       state: 'plan',
       label: $localize`:@@landing.quantum.plan-label:Plano`,
       title: $localize`:@@landing.quantum.plan:O Que Vem a Seguir`,
-      text: $localize`:@@landing.quantum.plan-text:Medir a conexão pública, ligar a troca de chaves pós-quântica onde o servidor oferecer e migrar a assinatura das atualizações. Ainda não está feito.`,
+      text: $localize`:@@landing.quantum.plan-text:Levar a troca de chaves pós-quântica ao canal direto do PC, migrar a assinatura das atualizações e trocar o certificado quando houver emissor e navegador para isso. Ainda não está feito.`,
     },
   ];
   /** A inclinação do palco de abertura, de -1 a 1 em cada eixo, conforme o mouse. */

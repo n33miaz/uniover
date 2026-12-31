@@ -424,6 +424,20 @@ test('o dedo que rola a página não encerra a apresentação; o toque encerra',
   expect(await states(tv(page), 3000)).toBe(1);
 });
 
+test('the quantum section separates what resists, what is classical and what comes next', async ({
+  page,
+}) => {
+  await open(page);
+  const cards = page.locator('.quantum li');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toContainText('Já resiste');
+  await expect(cards.nth(0)).toContainText('quando o navegador oferece as duas');
+  await expect(cards.nth(1)).toContainText('Ainda é clássica');
+  await expect(cards.nth(1)).toContainText('O certificado do site');
+  await expect(cards.nth(1)).toContainText('canal direto do PC');
+  await expect(cards.nth(2)).toContainText('Ainda não está feito');
+});
+
 test('movimento reduzido: tudo à vista, nada se mexe sozinho', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
