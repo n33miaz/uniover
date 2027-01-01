@@ -7,95 +7,15 @@ ao mesmo tempo acontece na ordem certa, sem esperar de verdade.
 import asyncio
 import logging
 import re
-from collections.abc import Callable
 
 import pytest
 
-from uniover_agent.adapters.fakes import FakeTvRemote
-from uniover_agent.core import PowerOffResult, TvSessionManager
-from uniover_agent.core.domain import TvState
+from uniover_agent.core import PowerOffResult
 from uniover_agent.core.tv.session import PowerOnResult, TvSessionError
 from uniover_agent.core.tv.session_types import TV_UNREACHABLE
 from uniover_agent.ports import TvNotPaired, TvUnreachable
 
-from .support_tv_time import LoopClock, run_virtual
-
-DEAD_PORT_SECONDS = 3.0  # duas portas de 1,5 s que não respondem
-
-
-class SlowTv(FakeTvRemote):
-    """Uma TV com rede, energia e demoras próprias; anota o instante de tudo o que recebe."""
-
-    def __init__(
-        self, *, network: bool = True, on: bool = False, open_seconds: float = 0.3
-    ) -> None:
-        super().__init__()
-        self.network = network
-        self.on = on
-        self.open_seconds = open_seconds
-        self.rest_seconds = 0.05
-        self.turns_on_after = 1.0
-        self.mac = True
-        self.log: list[tuple[str, float]] = []
-        self.states: list[tuple[float, TvState]] = []
-        self.reads: list[float] = []
-        # A tecla chegou a uma TV ligada (ou ligando): ela a desligou.
-        self.turned_off_by_key = False
-        self.on_packet: Callable[[], None] = lambda: None
-        self.manager = TvSessionManager(
-            LoopClock(),
-            self,
-            liveness=self.alive,
-            wake_on_lan=self.packet,
-            power_reader=self.read,
-        )
-        self.manager.subscribe(lambda state: self.states.append((self.now(), state)))
-
-    @staticmethod
-    def now() -> float:
-        return round(asyncio.get_running_loop().time(), 3)
-
-    def later(self, seconds: float, **changes: object) -> None:
-        def change() -> None:
-            for name, value in changes.items():
-                setattr(self, name, value)
-
-        asyncio.get_running_loop().call_later(seconds, change)
-
-    async def alive(self) -> bool:
-        await asyncio.sleep(0.01 if self.network else DEAD_PORT_SECONDS)
-        return self.network
-
-    async def packet(self) -> bool:
-        if not self.mac:
-            return False
-        self.log.append(("pacote", self.now()))
-        self.on_packet()
-        return True
-
-    async def read(self) -> bool | None:
-        self.reads.append(self.now())
-        await asyncio.sleep(self.rest_seconds if self.network else DEAD_PORT_SECONDS)
-        return self.on if self.network else None
-
-    async def connect(self) -> None:
-        await asyncio.sleep(self.open_seconds)
-        await super().connect()
-
-    async def send_key(
-        self, key: str, direction: str = "SHORT", *, before_send: Callable[[], None] | None = None
-    ) -> None:
-        await super().send_key(key, direction, before_send=before_send)
-        self.log.append(("tecla", self.now()))
-        self.turned_off_by_key = self.turned_off_by_key or self.on
-        self.later(self.turns_on_after, on=not self.on)
-
-    def times(self, kind: str) -> list[float]:
-        return [at for name, at in self.log if name == kind]
-
-    def published(self, power: str) -> float:
-        return next(at for at, state in self.states if state.power == power)
-
+from .support_tv_time import SlowTv, run_virtual
 
 # --- uma TV calada --------------------------------------------------------------------------------
 

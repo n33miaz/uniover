@@ -22,7 +22,7 @@ from uniover_agent.adapters.tv_discovery import (
     find_tvs,
     tcp_probe,
 )
-from uniover_agent.adapters.tv_locate import build_liveness
+from uniover_agent.adapters.tv_locate import build_liveness, read_samsung
 from uniover_agent.adapters.tv_pairing import is_paired, pair_tv
 from uniover_agent.adapters.tv_remote_v2 import (
     ANDROID_OPTIONAL_KEYS,
@@ -82,9 +82,11 @@ from uniover_agent.composition.tv_access import attach_tv_access
 from uniover_agent.composition.tv_controls import (
     input_handlers,
     key_capabilities,
+    power_pace,
     timed_keys,
     volume_reader_when_push_is_silent,
     wake_known,
+    watch_power,
 )
 from uniover_agent.composition.tv_icons import compose_icons
 from uniover_agent.composition.tv_identity import remember_tv_identity
@@ -294,6 +296,7 @@ def build_driver_setup(  # noqa: PLR0913, PLR0917 - idem `build_tv`
         certificate_refusals_needed=settings.tv_certificate_refusals_needed,
         certificate_refusal_gap_seconds=settings.tv_certificate_refusal_gap_seconds,
         paired=paired,
+        pace=power_pace(settings),
         opening=memory.opening,
     )
     # `POWER` passa como as outras teclas (agente antigo ou app antigo): o app só o manda depois da
@@ -539,9 +542,11 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         power_off_confirmation_timeout_seconds=settings.tv_power_off_confirmation_timeout_seconds,
         warm_timeout_seconds=settings.tv_session_warm_timeout_seconds,
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
+        pace=power_pace(settings, silent_reads=settings.tv_power_silent_reads),
         opening=memory.opening,
     )
     keys, timings, loop_progress = timed_keys(manager, "samsung", arrival_progress)
+    watch = watch_power(settings, clock, manager, keys, lambda: read_samsung(host, known))
     apps = SamsungTvApps(
         manager,
         remote,
@@ -635,7 +640,13 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
             TEXT_CAPABILITY,
             *key_capabilities(SAMSUNG_OPTIONAL_KEYS),
         ],
-        background=[announcer.run, maintenance_scheduler.run, timings.run, loop_progress.run],
+        background=[
+            announcer.run,
+            maintenance_scheduler.run,
+            timings.run,
+            loop_progress.run,
+            watch.run,
+        ],
         after_hello=[permission.announce, announcer.after_hello],
         # O pedido responde em segundos, mas não pode segurar a recepção enquanto a TV é consultada.
         background_commands={"tv.permission.request.v1"},
@@ -687,6 +698,7 @@ def build_roku_tv(  # noqa: PLR0913, PLR0917 - idem `build_tv`
         power_reader=lambda: read_roku_power(host),
         # Um toque é uma tecla só: a resposta perdida de um `MUTE` que chegou não vira dois toques.
         retry_uncertain_keys=False,
+        pace=power_pace(settings),
         opening=memory.opening,
     )
     keys, timings, loop_progress = timed_keys(manager, "roku", arrival_progress)

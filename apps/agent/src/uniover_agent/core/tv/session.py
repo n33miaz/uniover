@@ -29,16 +29,18 @@ import logging
 import random
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
-from typing import Any, NoReturn, Protocol, TypeVar, runtime_checkable
+from typing import Any, Literal, NoReturn, Protocol, TypeVar, runtime_checkable
 
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
 from uniover_agent.core.tv.power_timing import PowerTiming, PowerTimings, published_power
 from uniover_agent.core.tv.presence import (
+    SILENT_PROBES,
     SLEEP_PASS_THROUGH_KEYS,
     ModeSource,
     PresenceLog,
     ReopensItself,
     ReportsPowerMode,
+    TvPowerRead,
     TvPresence,
     TvProbeResult,
     mode_presence,
@@ -230,6 +232,8 @@ class TvSessionManager:
         # A única reabertura sozinha, quando a TV volta (ver `_reconnect`).
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_probe: TvProbeResult | None = None
+        # Conferências e leituras de energia seguidas sem resposta da TV.
+        self._silent_reads = 0
         self._interactive_waiters = 0
         self._power: bool | None = None
         self._volume: int | None = None
@@ -334,6 +338,10 @@ class TvSessionManager:
         aplicação roda depois, na thread da TV), a sondagem é antiga e não se aplica."""
         if epoch is not None and epoch != self._epoch:
             return
+        if result in SILENT_PROBES and not self._silence_counts():
+            return
+        if result not in SILENT_PROBES:
+            self._silent_reads = 0
         if self._connection != "hot" and result is not None:
             self._probe = result
             self._kept_mode = None
@@ -347,6 +355,74 @@ class TvSessionManager:
                 self._presence.note("unresponsive", "a TV atende, mas o controle está indisponível")
             self._reopen_if_due(result)
         self._emit(probed=True)
+
+    def _silence_counts(self) -> bool:
+        """Uma resposta perdida não é a TV fora da rede, e a que está ligando se cala um tempo."""
+        if self._network_wake.guarding(self._clock.monotonic()):
+            return False
+        self._silent_reads += 1
+        return self._silent_reads >= self._pace.silent_reads
+
+    def note_power_read(self, read: TvPowerRead, epoch: int) -> None:
+        """O que o vigia da energia leu (`PowerWatch`), com a sessão aberta ou não.
+
+        Nunca manda tecla nem renova a hibernação. `epoch`: a da sessão quando a leitura saiu; se
+        ela mudou (outra leitura, uma tecla de energia, outra sessão), a resposta é velha.
+        """
+        if epoch != self._epoch or self._closing:
+            return
+        if read == "on":
+            self._timings.mark("leu_ligada")
+        elif read in {"off", "standby"}:
+            self._timings.mark("leu_desligada")
+        if self._connection == "hot":
+            self._note_hot_read(read)
+            return
+        if read in SILENT_PROBES and self._state is not SessionState.HIBERNATING:
+            return  # a abertura em curso diz por si se a TV atende
+        returned = self._last_probe not in {None, "reachable"}
+        self.note_probe("reachable" if read == "on" else read)
+        lost = self._connection == "disconnected" and self._state is SessionState.HIBERNATING
+        guarding = self._network_wake.guarding(self._clock.monotonic())
+        if read == "on" and returned and lost and not guarding and not self._reopened_unattended:
+            # Ligada pelo controle dela depois de sumir: sem a sessão o estado não a mostra ligada.
+            self._start_reconnect(unattended=True)
+
+    def _note_hot_read(self, read: TvPowerRead) -> None:
+        if self._power_lock.locked():
+            return  # o comando de energia em curso faz as próprias leituras
+        if read in SILENT_PROBES:
+            if self._silence_counts():
+                self._spawn(self._drop_if_gone(self._epoch))
+            return
+        self._silent_reads = 0
+        match read:
+            case "on" if self.snapshot().power != "on":
+                self._on_power(True)
+            case "off" | "standby" as mode:
+                self._spawn(self._close_turned_off(mode, self._epoch))
+
+    async def _drop_if_gone(self, epoch: int) -> None:
+        """A energia não se lê, com a sessão aberta: só a rede calada também prova que ela caiu."""
+        if self._liveness is None or await self._liveness() or epoch != self._epoch:
+            return
+        self._channel_lost()
+
+    async def _close_turned_off(self, mode: Literal["off", "standby"], epoch: int) -> None:
+        """A TV foi desligada por fora: fecha a sessão já, e nada aqui a reabre.
+
+        O estado sai uma vez, antes de fechar: o canal que cai com a sessão já dormindo não conta
+        como queda, então a recuperação não entra.
+        """
+        async with self._lock:
+            if epoch != self._epoch or not self._is_hot() or self._power_lock.locked():
+                return
+            self._state = SessionState.HIBERNATING
+            self._last_probe = mode
+            self._kept_mode = mode
+            self._set_connection("hibernating")
+            await self._channels.close()
+        _log.info("a TV foi desligada; fechei a sessão")
 
     def _reopen_if_due(self, result: TvProbeResult) -> None:
         """A TV respondeu: o driver diz se falta reabrir (voltou, ou venceu uma conferência)."""
@@ -1601,6 +1677,8 @@ class TvSessionManager:
         self._power = is_on
         self._power_generation = self._connection_generation
         self._power_sequence += 1
+        # Uma leitura que já tinha saído é mais velha do que esta.
+        self._epoch += 1
         self._timings.mark("leu_ligada" if is_on else "leu_desligada")
         if is_on:
             self._expect_off = False

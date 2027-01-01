@@ -127,6 +127,12 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_watchdog_probe_seconds`, `tv_watchdog_restart_seconds`, `tv_watchdog_budget_seconds` | `3`, `15`, `240` | prazos do vigia do controle: teste de porta, religação e orçamento total |
 | `tv_watchdog_cooldown_first_seconds`, `..._second_seconds`, `..._third_seconds`, `..._max_seconds` | `60`, `120`, `300`, `600` | esperas crescentes entre tentativas do vigia |
 | `tv_watchdog_adb_cooldown_seconds` | `3600` | espera do vigia depois de uma falha do ADB |
+| `tv_power_open_before_packet_seconds` | `1` (até 10) | ligar: quanto a sessão de uma TV que se diz desligada tem para abrir antes de sair o Wake-on-LAN |
+| `tv_power_on_settle_poll_seconds`, `tv_power_confirm_poll_seconds` | `0.5`, `0.5` (0,1 a 5) | intervalo entre as leituras de energia depois do Wake-on-LAN e depois da tecla |
+| `tv_power_watch_seconds`, `tv_power_idle_seconds` | `3`, `20` | Samsung: intervalo entre as leituras de energia com alguém no controle e sem ninguém |
+| `tv_power_watch_ttl_seconds`, `tv_power_watch_after_tap_seconds` | `150`, `60` | por quanto tempo o controle aberto no app e um comando de energia mantêm o intervalo curto |
+| `tv_power_watch_silent_limit` | `20` | leituras seguidas sem resposta, sem ninguém no controle, até passar a uma por minuto |
+| `tv_power_silent_reads` | `2` (1 a 10) | leituras seguidas sem resposta até a Samsung contar como fora da rede |
 | `tv_session_warm_timeout_seconds` | `20` | prazo para abrir a sessão com a TV |
 | `tv_session_disconnect_timeout_seconds` | `5` | prazo para fechar a sessão com a TV |
 | `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
@@ -759,6 +765,14 @@ a marca `controlled` (é a que o agente já controla). O app a usa ao adicionar 
 
 O agente mantém o WebSocket Samsung aberto enquanto há uso e o hiberna como faz com Android. Lê a energia pelo
 REST da TV (`on`, `standby` ou `off`; sem resposta fica `unknown`) e não repete `POWER` em menos de dez segundos.
+
+**Ligar e desligar.** O pedido de ligar lê a energia antes de abrir a sessão: a TV que se diz desligada recebe uma tecla
+assim que a sessão abre, e a que não dá sinal em 0,4 s (1 s se estava em standby há pouco) recebe o Wake-on-LAN na hora.
+Tecla e pacote nunca saem juntos: depois do pacote a tecla só sai com a TV dizendo "desligada" por 5 s. Um vigia lê a
+energia pelo REST, só com GET, também com a sessão aberta: a TV desligada pelo controle dela fecha a sessão e aparece
+desligada no app. Cada ação de energia deixa uma linha no `agent.log` (`tempos de ligar a TV em s: ...`) com o pacote, a
+tecla, a primeira resposta da rede, as leituras de energia, a sessão e o estado publicado, em segundos desde o comando.
+
 Teclas, volume, canais, números, mídia e início funcionam pelo canal Samsung. A lista primeiro pede o catálogo pelo
 WebSocket (quando o firmware entrega o caminho, o agente busca o ícone e publica `tv.apps.v2`); nos modelos que não
 respondem, consulta pelo REST um catálogo de apps conhecidos e os IDs extras em `UNIOVER_TV_SAMSUNG_APPS`. A web tem

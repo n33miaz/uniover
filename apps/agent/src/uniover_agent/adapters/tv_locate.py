@@ -54,7 +54,7 @@ from uniover_agent.core.tv.locator import (
     TvKnown,
     TvLocator,
 )
-from uniover_agent.core.tv.presence import TvProbeResult
+from uniover_agent.core.tv.presence import TvPowerRead, TvProbeResult
 from uniover_agent.ports import Clock
 
 _log = logging.getLogger(__name__)
@@ -134,6 +134,12 @@ async def identify_samsung(host: str, fetch_json: FetchJson | None = None) -> Tv
 
 
 async def probe_samsung(host: str, known: TvKnown) -> TvProbeResult:
+    """O endereço atende e é desta TV? Ligada é só `reachable`."""
+    power = await read_samsung(host, known)
+    return "reachable" if power == "on" else power
+
+
+async def read_samsung(host: str, known: TvKnown) -> TvPowerRead:
     """A mesma resposta identifica a TV e informa sua energia, mesmo com o controle hibernando.
 
     A energia só vale com a identidade conferida contra a guardada: sem identidade guardada o
@@ -145,7 +151,7 @@ async def probe_samsung(host: str, known: TvKnown) -> TvProbeResult:
     if not known.can_identify:
         return "reachable"
     match samsung_power_state(info):
-        case "off" | "standby" as power:
+        case "on" | "off" | "standby" as power:
             return power
         case _:
             return "reachable"
