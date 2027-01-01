@@ -1,3 +1,5 @@
+using UniOver.Modules.Identity.Domain;
+
 namespace UniOver.Modules.Identity.Features.Households;
 
 /// <summary>Limits of the households (<c>Modules:Identity:Households</c>).</summary>
@@ -23,6 +25,13 @@ public sealed class HouseholdOptions
     /// </summary>
     public int MaxNewAccounts { get; set; } = 5;
 
+    /// <summary>
+    /// The permissions stored in an account created by a link, which serve only what is its own. Absent =
+    /// <see cref="PermissionRules.OwnDevices"/>; an empty value = none. It is not filled here because the configuration adds to a list
+    /// that has a default instead of replacing it.
+    /// </summary>
+    public string[]? NewAccountPermissions { get; set; }
+
     /// <summary>For how many days after the end a person can be brought back. Then the membership is deleted, in the daily cleaning.</summary>
     public int ReturnDays { get; set; } = 30;
 
@@ -35,11 +44,14 @@ public sealed class HouseholdOptions
     /// </summary>
     public bool Shares { get; set; } = true;
 
+    internal IReadOnlyList<string> GrantedToNewAccounts => NewAccountPermissions ?? PermissionRules.OwnDevices;
+
     public TimeSpan InviteLifetime => TimeSpan.FromHours(InviteHours);
 
     // The invites end before who ended is deleted: a deleted person has no row left to refuse an older link.
     internal bool IsValid() =>
         MaxPerAccount is >= 1 and <= 100 && MaxMembers is >= 2 and <= 100 && MaxShares is >= 1 and <= 1000
         && MaxPendingInvites is >= 1 and <= 100 && InviteHours is >= 1 and <= 24 * 30 && MaxNewAccounts is >= 0 and <= 100
-        && ReturnDays is >= 1 and <= 365 && InviteHours <= ReturnDays * 24;
+        && ReturnDays is >= 1 and <= 365 && InviteHours <= ReturnDays * 24
+        && (GrantedToNewAccounts.Count == 0 || PermissionRules.Validate(GrantedToNewAccounts).IsValid);
 }

@@ -50,6 +50,9 @@ internal sealed record DevicesAppOptions
     /// <summary>Chaves de configuração a mais, aplicadas por último (para conferir que uma chave não tem efeito, por exemplo).</summary>
     public IReadOnlyDictionary<string, string?>? ExtraSettings { get; init; }
 
+    /// <summary>The modules whose tables this host also needs, besides Identity, Devices and TV.</summary>
+    public Func<string, DbContext>[] MoreModules { get; init; } = [];
+
     public int? TokenCacheSeconds { get; init; }
 
     public int? TokenFailureLimit { get; init; }
@@ -123,7 +126,8 @@ internal sealed class DevicesApp : IAsyncDisposable
         options ??= new DevicesAppOptions();
 
         // A aprovação com "Para quem" cria a TV no mesmo commit, então o schema do módulo TV precisa existir.
-        var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext);
+        var database = await postgres.CreateMigratedDatabaseAsync(
+            [IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext, .. options.MoreModules]);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";

@@ -16,7 +16,8 @@ namespace UniOver.Modules.Identity.Features.Households;
 
 /// <summary>
 /// A link of a family accepted by who has no account: the account, its place in the family and its session are one transaction. It is
-/// born with no permission of its own, so it uses only what it receives, and appears in the list of people.
+/// born with the permissions to use a PC and a TV of its own (<see cref="HouseholdOptions.NewAccountPermissions"/>), which open nothing of
+/// anybody else, and appears in the list of people.
 /// </summary>
 internal sealed class AcceptNewHandler(
     IdentityDbContext db, HouseholdService households, PasswordService passwords, AccessTokenIssuer tokens, LoginAuditWriter audit,
@@ -76,6 +77,10 @@ internal sealed class AcceptNewHandler(
         }
 
         db.Users.Add(user);
+
+        // Only here, and not when a PC is connected: that would give back what an administrator took away.
+        db.UserGrants.AddRange(settings.Households.GrantedToNewAccounts.Distinct(StringComparer.Ordinal)
+            .Select(p => UserGrant.Create(user.Id, p, holder.Id, now)));
         var session = await NewSession.AddAsync(db, tokens, settings, user, client, now, ct);
         audit.Add(user.Id, AuditEvents.LoginSucceeded, client);
         try
