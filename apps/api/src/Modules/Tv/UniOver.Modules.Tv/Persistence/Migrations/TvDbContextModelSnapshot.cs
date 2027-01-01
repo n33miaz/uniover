@@ -385,6 +385,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<string>("ParkedOn")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("parked_on");
+
                     b.Property<DateTimeOffset?>("PermissionChangedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("permission_changed_at");
