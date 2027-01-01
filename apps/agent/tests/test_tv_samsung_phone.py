@@ -9,8 +9,10 @@ import base64
 import contextlib
 import json
 import logging
+import socket
 import ssl
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -48,6 +50,7 @@ TV_ID = opaque_id(DiscoveredTv(ADDRESS, "samsung", (DEVICE,)))
 OTHER_ID = opaque_id(DiscoveredTv("192.168.0.12", "samsung", ("synthetic-device-0002",)))
 OWN = "own-token-777"
 PHONE_NAME = base64.b64encode(b"UniOver Phone").decode()
+SILENCE_SECONDS = 0.2
 
 
 class ScriptedTv(LocalTv):
@@ -55,8 +58,13 @@ class ScriptedTv(LocalTv):
 
     def __init__(self, folder: Path, name: str = "scripted") -> None:
         self.event: str | None = "ms.channel.connect"
+        self.handshake_delay = 0.0
         self.asked = threading.Event()
         super().__init__(folder, name)
+
+    def _attend(self, raw: socket.socket) -> None:
+        time.sleep(self.handshake_delay)
+        super()._attend(raw)
 
     def _talk(self, connection: ssl.SSLSocket) -> None:
         if self.event is not None:
@@ -113,6 +121,24 @@ class Home:
 
     def keep(self, tv_id: str = TV_ID, name: str = DEVICE, *, refused: bool = False) -> None:
         keep_phone_permission(self.store, tv_id, (name,), self.permission(), refused=refused)
+
+    def open(self, host: str, *args: Any, **kwargs: Any) -> tuple[ssl.SSLSocket, str]:
+        """Waits little for a silent TV, and only once it has the token.
+
+        Everything before keeps the limits of the product: a slow machine is not a silent TV.
+        """
+        secure, certificate = self.network.open(host, *args, **kwargs)
+        tv = self.network.at[host]
+        if isinstance(tv, ScriptedTv) and tv.event is None:
+            receive = secure.recv
+
+            def recv(*values: Any) -> bytes:
+                assert tv.asked.wait(5)
+                secure.settimeout(SILENCE_SECONDS)
+                return receive(*values)
+
+            self.monkeypatch.setattr(secure, "recv", recv)
+        return secure, certificate
 
     async def read_info(self, _host: str) -> dict[str, Any] | None:
         self.reads += 1
@@ -185,10 +211,9 @@ async def home(
     network = Network(tmp_path)
     network.at[ADDRESS] = ScriptedTv(tmp_path)
     home = Home(network, monkeypatch)
-    monkeypatch.setattr(tv_samsung_channel, "open_samsung_tls", network.open)
+    monkeypatch.setattr(tv_samsung_channel, "open_samsung_tls", home.open)
     monkeypatch.setattr(tv_samsung, "fetch_samsung_info", home.read_info)
     monkeypatch.setattr(tv_samsung_proof, "fetch_samsung_info", home.read_info)
-    monkeypatch.setattr(tv_samsung_proof, "SAMSUNG_TIMEOUT_SECONDS", 0.5)
     monkeypatch.setattr(tv_access, "AccessCodeWindow", lambda: home.window)
     monkeypatch.setattr(samsung_phone, "RuntimeFlagSignals", lambda: home)
     yield home
@@ -205,6 +230,25 @@ def refusing(home: Home, tmp_path: Path, event: str = "ms.channel.unauthorized")
 
 
 # --- the proof --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("event", "code"),
+    [
+        ("ms.channel.connect", "ok"),
+        ("ms.channel.unauthorized", "phone_permission_refused"),
+        (None, "failed"),
+    ],
+)
+async def test_a_slow_tls_handshake_does_not_change_the_answer(
+    home: Home, event: str | None, code: str
+) -> None:
+    # A busy machine takes this long too: the wait for a silent TV starts after the token.
+    home.tv.handshake_delay = 1.0
+    home.tv.event = event
+    home.start()
+    assert await home.deliver() == code
+    assert home.tv.tokens == [TOKEN]
 
 
 async def test_an_accepted_permission_is_kept_and_the_agent_restarts_to_use_it(home: Home) -> None:
@@ -511,7 +555,6 @@ async def test_drop_ends_an_opening_that_waits_for_the_tv(home: Home) -> None:
     home.keep()
     home.tv.event = None
     home.start()
-    home.driver._factory = _quick_client
     answer = asyncio.create_task(home.driver.connect())
     assert await asyncio.to_thread(home.tv.asked.wait, 5)
     assert (await home.command("drop", tvId=TV_ID)).code == ""
@@ -519,12 +562,6 @@ async def test_drop_ends_an_opening_that_waits_for_the_tv(home: Home) -> None:
     assert home.driver._prompted is None
     assert not home.driver.connected
     assert not any(_is_slot(key) for key in home.secrets())
-
-
-def _quick_client(host: str, token: str | None, name: str) -> Any:
-    client = tv_samsung._default_factory(host, token, name)
-    client.timeout = 0.2  # type: ignore[attr-defined]
-    return client
 
 
 async def test_a_vault_that_fails_to_delete_answers_failed_and_stops_using_it(home: Home) -> None:
