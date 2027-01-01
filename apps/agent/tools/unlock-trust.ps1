@@ -275,8 +275,10 @@ function Invoke-UnlockTrust {
 }
 
 function Invoke-PrelogonSwitch {
-    # Ligar e tudo ou nada: sem um 0 de Invoke-UnlockTrust, que devolve o arquivo da trava, o acesso termina desligado,
-    # mesmo se estava ligado antes. Desligar de novo nao muda nada, e a falha de uma metade nao segura a outra.
+    # Quem desiste na janela (2) nao muda nada: o acesso fica como estava, ligado ou nao. Fora isso, ligar e tudo ou nada:
+    # com uma falha Invoke-UnlockTrust devolve o arquivo da trava, e o acesso termina desligado, mesmo se estava ligado
+    # antes. Desligar roda sempre, tambem sem o servico (uma regra pode ter sobrado), e quem decide e o estado no fim.
+    # Repetir nao muda nada, e a falha de uma metade nao segura a outra.
     if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
     $code = 0
     $said = @()
@@ -286,9 +288,10 @@ function Invoke-PrelogonSwitch {
             try { Show-UnlockMessage (Expand-UnlockText 'O acesso antes de entrar no Windows est\u00e1 ligado.') } catch { Write-Log 'sem janela para o aviso' }
             return 0
         }
+        if ($code -eq 2) { return $code }
     }
     $left = @(
-        try { if ($null -ne (Get-PrelogonEntry)) { Invoke-PrelogonScript 'disable' } } catch { $_.Exception.Message }
+        try { Invoke-PrelogonScript 'disable' } catch { $_.Exception.Message }
         try { Clear-PrelogonField } catch { $_.Exception.Message }
         if ($UnlockProblem) { $UnlockProblem }
     )

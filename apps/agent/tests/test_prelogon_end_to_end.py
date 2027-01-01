@@ -24,6 +24,7 @@ from uniover_agent.adapters import pc_direct_aiortc
 from uniover_agent.adapters import prelogon_channel as channel
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
 from uniover_agent.adapters.prelogon_direct import PrelogonPeer
+from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.secure_desktop import UNLOCK_FILE, PrelogonWatch
 from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.core.pc.prelogon import SignInScreen
@@ -145,7 +146,10 @@ async def until(happened: Callable[[], bool]) -> None:
 
 
 @pytest.fixture
-async def house(loopback_only: None, tmp_path: Path) -> AsyncIterator[House]:
+async def house(
+    loopback_only: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[House]:
+    monkeypatch.setattr(secure_desktop, "_network_service_enabled", lambda: True)
     made = House(tmp_path, await pc_direct_aiortc.load_aiortc())
     running = asyncio.create_task(made.service.run(made.stop))
     yield made

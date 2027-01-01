@@ -340,9 +340,11 @@ function Install-Desktop {
     if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
     # O servico e a regra da tela de entrada como estavam. Vazio: nada mudou neles.
     $prelogonState = @{}
+    $ruleLeft = ''
     try {
-        # Sem o servico, uma regra que sobrou so fecha: nao ha estado a devolver, e uma falha nela nao para a instalacao.
-        if ($null -eq (Get-PrelogonEntry)) { Close-Prelogon | Out-Null }
+        # Sem o servico, uma regra que sobrou so fecha: nao ha estado a devolver, e uma falha nela nao para a instalacao,
+        # mas sai no codigo dela se a regra continuar aberta no fim.
+        if ($null -eq (Get-PrelogonEntry)) { $ruleLeft = Close-Prelogon }
         elseif (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' @{ Previous = $prelogonState } }
         Install-Presence
     } catch {
@@ -353,6 +355,7 @@ function Install-Desktop {
         throw $failure
     }
     $prelogonDone = Install-PrelogonPart
+    if ($ruleLeft -and (Test-PrelogonOn)) { $prelogonDone = $false }
     # O servico ja esta no ar: um ajudante calado nao desfaz nada, so sai com codigo proprio e sem abrir a janela da trava.
     try { Confirm-Helper $offset } catch {
         Write-Log ('servico instalado, ajudante sem confirmar: ' + $_.Exception.Message)
