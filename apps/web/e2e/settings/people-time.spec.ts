@@ -1,5 +1,6 @@
-import { Page } from '@playwright/test';
-import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
+import { BrowserContext, Page } from '@playwright/test';
+import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
+import { weekUse } from '../family/use-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -129,6 +130,97 @@ test('a pessoa vê o próprio tempo e quem administra a conta', async ({ page })
   await expect(mine).toContainText('Restam 15 min hoje');
   await expect(mine).toContainText('Quem administra a sua conta');
 });
+
+const LONG_NAME = 'Maria Aparecida dos Santos Albuquerque C';
+
+/** `/me/usage` de quem está em duas famílias, por cima do mock de pessoas. */
+async function inFamilies(context: BrowserContext, families: string[]) {
+  await context.route('**/api/v1/identity/me/usage', (route) => {
+    const use = weekUse(new Date());
+    const own = { open: true, reason: null, opensAt: null, closesAt: null, warning: false };
+    const counts = { last7Days: 0, last30Days: 0 };
+    return route.fulfill({
+      json: {
+        ...use,
+        modules: use.modules.map((module) => ({
+          ...module,
+          ...own,
+          minutesLeftToday: null,
+          extraMinutesToday: 0,
+          limits: [],
+          timesClosed: counts,
+          extraMinutes: counts,
+        })),
+        measured: ['time.module:tv'],
+        managedBy: [{ id: OWNER_ID, displayName: 'Dono', role: 'owner' }],
+        families: families.map((holderName, at) => ({
+          id: `00000000-0000-4000-8000-00000000019${at}`,
+          name: `Família de ${holderName}`.slice(0, 40),
+          holderId: OWNER_ID,
+          holderName,
+          usage: weekUse(new Date(), at === 0),
+        })),
+      },
+    });
+  });
+}
+
+const openMine = async (page: Page) => {
+  await page.goto('/ajustes/perfil');
+  await page.getByText('Limites, Uso e Quem Administra').click();
+  await expect(page.getByText('Quem administra a sua conta')).toBeVisible();
+};
+
+test('the member sees who sees what, with the same numbers', async ({ context, page }) => {
+  asGuest(false);
+  await inFamilies(context, ['Irmão', 'Avó']);
+  await openMine(page);
+  const first = page.getByRole('region', { name: 'Família de Irmão' });
+  await expect(first.locator('.shown')).toHaveText(/Hoje\s*1 h 45 min/);
+  await expect(first).toContainText('Irmão vê este tempo');
+  const second = page.getByRole('region', { name: 'Família de Avó' });
+  await expect(second.locator('.shown')).toHaveText(/Hoje\s*1 h 15 min/);
+  await expect(second.getByRole('listitem')).toHaveCount(1);
+  // Each family has its own day.
+  await first.getByRole('radio', { name: /: 2 h 55 min$/ }).click();
+  await expect(first.locator('.total')).toHaveText('2 h 55 min');
+  await expect(second.locator('.shown')).toContainText('Hoje');
+});
+
+test('with no family, Perfil is as before', async ({ page }) => {
+  asGuest(false);
+  await openMine(page);
+  await expect(page.locator('app-usage-view')).toBeVisible();
+  await expect(page.locator('app-my-family-usage')).toHaveCount(0);
+});
+
+for (const width of [360, 412, 1280]) {
+  test(`Perfil with families is sound at ${width} px, light and dark`, async ({
+    context,
+    page,
+  }) => {
+    asGuest(false);
+    await inFamilies(context, [LONG_NAME, 'Avó']);
+    await page.setViewportSize({ width, height: 800 });
+    await openMine(page);
+    await expect(page.locator('app-usage-week')).toHaveCount(2);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      expect(await smallTargets(page)).toEqual([]);
+      expect(await cut(page)).toEqual([]);
+      await expectNoA11yViolations(page);
+      const shots = process.env['FAMILY_SHOTS'];
+      if (shots) {
+        await page.screenshot({
+          path: `${shots}/perfil-${width}-${colorScheme}.png`,
+          fullPage: true,
+        });
+      }
+    }
+  });
+}
 
 test('perto do fim a TV avisa; no fim, diz quando volta e devolve o controle com mais tempo', async ({
   page,
