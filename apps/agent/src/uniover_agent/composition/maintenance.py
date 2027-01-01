@@ -71,7 +71,7 @@ def update_agent(
     """Prepara a versão nova do canal (ou, com `apply`, troca para a já preparada); se falhar, o
     atual continua valendo. Preparar não derruba nada: a versão fica em `app.staging` com o
     ambiente dela e quem troca é o supervisor (passagem sem queda) ou `apply` (reserva)."""
-    migrate_layout()
+    migrate_layout(windows_setup=False)  # the `run` does it, once connected
     # Preparar, aplicar e a passagem do supervisor usam a mesma trava: um `self-update` que
     # chega no meio de uma passagem espera um pouco e desiste sem apagar nem podar nada.
     with update_lock(installation_base(), wait_seconds=UPDATE_LOCK_WAIT_SECONDS) as held:

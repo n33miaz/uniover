@@ -285,7 +285,7 @@ def test_self_update_starts_with_a_log_file_without_a_name(
 ) -> None:
     monkeypatch.setattr(system, "installation_base", lambda: tmp_path)
     # The layout migration overwrites the variable; without it the configured value gets through.
-    monkeypatch.setattr(main_module, "migrate_layout", lambda: None)
+    monkeypatch.setattr(main_module, "migrate_layout", lambda **_: None)
     monkeypatch.setattr(maintenance, "update_agent", lambda **_: 0)
     monkeypatch.setenv("UNIOVER_LOG_FILE", configured)
     monkeypatch.setenv("UNIOVER_SELF_CARE", "false")

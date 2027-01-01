@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -152,11 +153,15 @@ def legacy_wrapper_start(base: Path | None = None) -> bool:
     return (root / "agent-src").is_dir() and not (root / "app").exists()
 
 
-def migrate_layout(base: Path | None = None) -> Path:
+def migrate_layout(base: Path | None = None, *, windows_setup: bool = True) -> Path:
     """Organiza instalações antigas, sem sobrescrever nada que já foi migrado.
 
     A operação é deliberadamente idempotente: se o Windows estiver usando uma pasta, a próxima
     inicialização tenta de novo. O código e as chaves do Cofre nunca são apagados.
+
+    `windows_setup=False` leaves the launcher, the task and the power settings out: they open
+    programs of Windows, with up to a minute of deadline each, and `run` calls
+    `finish_windows_setup` once connected. The old wrapper still gets them here, before it leaves.
     """
     root = base or installation_base()
     root.mkdir(parents=True, exist_ok=True)
@@ -199,14 +204,28 @@ def migrate_layout(base: Path | None = None) -> Path:
     if not os.environ.get("UNIOVER_APP_DIR"):
         # Com o supervisor atual o ambiente já vem certo (cada versão preparada tem o seu).
         os.environ["UV_PROJECT_ENVIRONMENT"] = str(root / "runtime" / "venv")
-    _install_launcher(
-        root,
-        start_now=took_over_legacy_wrapper and can_take_over and base is None,
-        real=base is None,
-        anchor=anchor_dir() if base is None else root,
-    )
+    if windows_setup or took_over_legacy_wrapper:
+        _install_launcher(
+            root,
+            start_now=took_over_legacy_wrapper and can_take_over and base is None,
+            real=base is None,
+            anchor=anchor_dir() if base is None else root,
+        )
     _write_readme(root)
     return root
+
+
+_windows_setup = threading.Lock()
+
+
+def finish_windows_setup(root: Path, anchor: Path) -> None:
+    """What `migrate_layout(windows_setup=False)` left out. Blocks: call it off the event loop."""
+    if not _windows_setup.acquire(blocking=False):
+        return
+    try:
+        _install_launcher(root, start_now=False, real=True, anchor=anchor)
+    finally:
+        _windows_setup.release()
 
 
 def _copy_launcher(source: Path, destination: Path, log_root: Path) -> bool:
