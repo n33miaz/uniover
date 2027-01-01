@@ -62,6 +62,8 @@ internal static class JoinedTvs
 
             await db.TvAccountDefaults.Where(d => d.TvId == id)
                 .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, join.IntoId), cancellationToken);
+            await db.SiriTokens.Where(t => t.TvId == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.TvId, join.IntoId), cancellationToken);
             await ManageTvsHandler.DeleteDataAsync(db, id, cancellationToken);
             erased += await db.Tvs.Where(t => t.Id == id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

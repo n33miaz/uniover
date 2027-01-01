@@ -10,6 +10,7 @@ using UniOver.Modules.Tv.Features.LaunchShortcut;
 using UniOver.Modules.Tv.Features.PowerOff;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.SendKey;
+using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
 using UniOver.SharedKernel.Usage;
@@ -115,14 +116,19 @@ internal sealed class SiriCommandHandler(
         }
 
         // A TV é a da chave. Se o atalho citar uma, tem de ser a mesma: um atalho montado para outra TV não pode "dar certo".
-        if (!string.IsNullOrWhiteSpace(request!.Tv) && !(Guid.TryParse(request.Tv.Trim(), out var requestedTv) && requestedTv == token.TvId))
+        // A record that was joined is the TV that stayed, in the key and in the shortcut, before and after that record is erased.
+        var names = !string.IsNullOrWhiteSpace(request!.Tv);
+        var requestedTv = names && Guid.TryParse(request.Tv!.Trim(), out var parsed) ? parsed : (Guid?)null;
+        var joined = await db.JoinedAmongAsync([token.TvId, requestedTv ?? token.TvId], cancellationToken);
+        var tvId = joined.GetValueOrDefault(token.TvId, token.TvId);
+        if (names && !(requestedTv is { } named && joined.GetValueOrDefault(named, named) == tvId))
         {
-            return await DenyAsync(token, code, SiriDenials.OtherTv, client, now);
+            return await DenyAsync(token, tvId, code, SiriDenials.OtherTv, client, now);
         }
 
         if (!token.Actions.Contains(code, StringComparer.Ordinal))
         {
-            return await DenyAsync(token, code, SiriDenials.OutOfScope, client, now);
+            return await DenyAsync(token, tvId, code, SiriDenials.OutOfScope, client, now);
         }
 
         // A conta pode ter perdido o direito depois de criar a chave (ou ter sido desativada): a chave nunca vale mais que ela.
@@ -133,12 +139,12 @@ internal sealed class SiriCommandHandler(
             // What was granted does not count the limits of use: with both granted, the time is what refused.
             var granted = await grants.GetAsync(token.UserId, cancellationToken);
             return granted.Contains(AccessPermissions.TvModule, StringComparer.Ordinal) && granted.Contains(permission, StringComparer.Ordinal)
-                ? await DenyAsync(token, code, SiriDenials.OutOfTime, client, now, SiriStatus.OutOfTime)
-                : await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
+                ? await DenyAsync(token, tvId, code, SiriDenials.OutOfTime, client, now, SiriStatus.OutOfTime)
+                : await DenyAsync(token, tvId, code, SiriDenials.PermissionLost, client, now);
         }
 
         // The key works only while the account that created it sees the TV: it may have been deleted, or stopped being shared.
-        var target = await selection.ResolveAsync(token.UserId, token.TvId, cancellationToken);
+        var target = await selection.ResolveAsync(token.UserId, tvId, cancellationToken);
         if (target is null)
         {
             return new SiriResult(SiriStatus.TvNotFound);
@@ -146,7 +152,7 @@ internal sealed class SiriCommandHandler(
 
         if (!(await selection.CheckAsync(token.UserId, target, permission, cancellationToken)).IsAllowed)
         {
-            return await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
+            return await DenyAsync(token, tvId, code, SiriDenials.PermissionLost, client, now);
         }
 
         if (target.IsAppOnly)
@@ -158,8 +164,20 @@ internal sealed class SiriCommandHandler(
         await TouchAsync(token, now, cancellationToken);
 
         var origin = new TvCommandOrigin(token.UserId, client, TvCommandOrigin.ViaSiri);
-        return await RunAsync(code, origin, cancellationToken);
+        return await RunAsync(tvId == token.TvId ? code : await OnJoinedTvAsync(code, token.TvId, tvId, cancellationToken), origin, cancellationToken);
     }
+
+    /// <summary>
+    /// The apps of the two records have their own ids, so an app of the joined one is the same package in the TV that stayed. Without
+    /// it there the code goes as it came, and the launch finds no app.
+    /// </summary>
+    private async Task<string> OnJoinedTvAsync(string code, Guid fromId, Guid intoId, CancellationToken cancellationToken) =>
+        SiriActions.AppIdOf(code) is { } appId
+        && await db.Shortcuts.AsNoTracking()
+            .Where(s => s.TvId == intoId && db.Shortcuts.Any(o => o.Id == appId && o.TvId == fromId && o.Package == s.Package))
+            .Select(s => (Guid?)s.Id).SingleOrDefaultAsync(cancellationToken) is { } same
+            ? SiriActions.AppCode(same)
+            : code;
 
     private async Task<SiriResult> RunAsync(string code, TvCommandOrigin origin, CancellationToken cancellationToken)
     {
@@ -188,12 +206,12 @@ internal sealed class SiriCommandHandler(
         return new SiriResult(SiriStatus.Ran, KeyMessage(code), sent);
     }
 
-    private async Task<SiriResult> DenyAsync(SiriToken token, string code, string reason, ClientInfo client, DateTimeOffset now, SiriStatus status = SiriStatus.Denied)
+    private async Task<SiriResult> DenyAsync(SiriToken token, Guid tvId, string code, string reason, ClientInfo client, DateTimeOffset now, SiriStatus status = SiriStatus.Denied)
     {
         // A recusa também é rastro: alguém tentou usar a chave para o que ela não permite.
         await audit.RecordAsync(
             CommandAuditEntry.Create(
-                token.UserId, null, TvCommandNames.SiriDenied, code, ok: false, errorCode: reason, latencyMs: null, client, now, token.TvId),
+                token.UserId, null, TvCommandNames.SiriDenied, code, ok: false, errorCode: reason, latencyMs: null, client, now, tvId),
             CancellationToken.None);
         return new SiriResult(status);
     }
