@@ -118,6 +118,24 @@ describe('PhoneTvs', () => {
     expect(phones.find('casa')?.nativeId).toBe('n1');
   });
 
+  it.each([
+    ['another certificate and no confirmation', 'n2', false, 1, 'n1', ['n2']],
+    ['another certificate, confirmed', 'n2', true, 1, 'n2', ['n1']],
+    ['the saved certificate', 'n1', false, 0, 'n1', []],
+  ])('a renewed TV with %s', async (_, id, yes, asked, kept, forgotten) => {
+    plugin.has('n1');
+    plugin.has('n2');
+    const phones = await create();
+    await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, 'casa');
+    const confirm = vi.fn().mockResolvedValue(yes);
+    const tv = { id, family: 'android', name: 'Sala' };
+    const answer = await phones.replace(phones.find('casa')!, tv, confirm);
+    expect(answer).toBe(kept === id ? 'casa' : null);
+    expect(confirm).toHaveBeenCalledTimes(asked);
+    expect(phones.linked()).toEqual({ [kept]: 'casa' });
+    expect([...new Set(plugin.forget.mock.calls.map(([{ id }]) => id))]).toEqual(forgotten);
+  });
+
   it('never joins two TVs by the name', async () => {
     plugin.has('n1', 'TV casa');
     const phones = await create();

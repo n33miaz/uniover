@@ -89,6 +89,24 @@
           Fechar
         </button>
       }
+      @case ('confirm') {
+        <button
+          type="button"
+          class="ui-btn secondary"
+          (click)="answer(false)"
+          i18n="@@tv.pair.confirm.no"
+        >
+          Não
+        </button>
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="answer(true)"
+          i18n="@@tv.pair.confirm.yes"
+        >
+          Sim, Aceitei
+        </button>
+      }
       @case ('choose') {
         <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.close">
           Fechar

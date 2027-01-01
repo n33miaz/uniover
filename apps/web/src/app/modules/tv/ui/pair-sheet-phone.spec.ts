@@ -188,15 +188,54 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     expect(phones.linked()).toEqual({ n1: 'casa' });
   });
 
-  it('waits for "Allow" on the TV', async () => {
+  /** The TV accepts with no code, and the app knows it by `id`: `velha` only with the saved certificate. */
+  const allowedAs = async (id: string) => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
     await open();
     expect(title()).toBe('Aceite na TV');
     expect(root.querySelector<HTMLElement>('app-tv-scene')!.dataset['scene']).toBe('allow');
-    plugin.pairing({ id: 'f1', phase: 'done', tv: { id: 'n1', family: 'android', name: 'Sala' } });
+    plugin.pairing({ id: 'f1', phase: 'done', tv: { id, family: 'android', name: 'Sala' } });
     await settle();
+  };
+
+  it('waits for "Allow" on the TV, which the saved certificate proves to be the same', async () => {
+    await allowedAs('velha');
     expect(title()).toBe('TV Pareada');
+    expect(phones.linked()).toEqual({ velha: 'casa' });
+    expect(plugin.forget).not.toHaveBeenCalled();
   });
+
+  it('a TV with the same name and another certificate replaces nothing by itself', async () => {
+    await allowedAs('n1');
+    expect(phones.linked()).toEqual({ velha: 'casa' });
+    keepsTheOld();
+    expect(title()).toBe('Foi na Sua TV?');
+  });
+
+  it('the person who accepted on the TV confirms its new certificate', async () => {
+    await allowedAs('n1');
+    await tap('Sim, Aceitei');
+    expect(title()).toBe('TV Pareada');
+    expect(phones.linked()).toEqual({ n1: 'casa' });
+    expect(plugin.forget).toHaveBeenCalledWith({ id: 'velha' });
+    expect(plugin.forget).not.toHaveBeenCalledWith({ id: 'n1' });
+  });
+
+  it.each(['Não', 'Esc', 'the page'])(
+    'without the confirmation (%s) the new pairing is forgotten and the old one stays',
+    async (how) => {
+      await allowedAs('n1');
+      if (how === 'Não') await tap(how);
+      else if (how === 'the page') fixture.destroy();
+      else root.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
+      for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+      if (how === 'Não') expect(title()).toBe('Ninguém Aceitou na TV');
+      expect(phones.linked()).toEqual({ velha: 'casa' });
+      expect(phones.find('casa')?.nativeId).toBe('velha');
+      expect(plugin.forget).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
+      expect(store.selectTv).not.toHaveBeenCalled();
+    },
+  );
 
   it('says nobody accepted, and offers another try', async () => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
