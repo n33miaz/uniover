@@ -11,7 +11,7 @@ from uniover_agent.adapters.tv_remote_v2 import _install_text_field_hook
 from uniover_agent.ports import TextFieldStatus
 
 from .support_tv import FakeTvServer
-from .test_tv_remote_v2 import eventually, make_adapter, remote_message_protocol
+from .support_tv_remote import eventually, make_adapter, remote_message_protocol
 
 # --- estado do campo de texto (gancho no tratador de mensagens da biblioteca) -------------------
 
