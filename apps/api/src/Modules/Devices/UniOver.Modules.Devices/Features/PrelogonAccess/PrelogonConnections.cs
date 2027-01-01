@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Ports;
 using UniOver.SharedKernel;
@@ -37,7 +38,7 @@ internal sealed class PrelogonSetup(Guid id, Guid userId, Guid signInId, IAgentS
     /// <summary>The channel that received the offer: only it receives the proof.</summary>
     public IAgentSession Session { get; } = session;
 
-    public DateTimeOffset ExpiresAt { get; } = expiresAt;
+    public DateTimeOffset ExpiresAt { get; set; } = expiresAt;
 
     public Guid OfferId { get; } = IdGenerator.NewId();
 
@@ -50,6 +51,9 @@ internal sealed class PrelogonSetup(Guid id, Guid userId, Guid signInId, IAgentS
     /// <summary>A request is using it now: the offer waiting for the PC, or an approval.</summary>
     public bool Claimed { get; set; } = true;
 
+    /// <summary>The PC accepted the proof: nobody approves it again, and it keeps the PC busy until it ends or expires.</summary>
+    public bool Approved { get; set; }
+
     /// <summary>Completes with the answer and the challenge, or with the refusal.</summary>
     public TaskCompletionSource<PrelogonOutcome> Offered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -61,7 +65,7 @@ internal sealed class PrelogonSetup(Guid id, Guid userId, Guid signInId, IAgentS
 /// registration, and the refusal of a channel whose PC was revoked while it opened, are those of <see cref="PresenceServiceStates"/>,
 /// in an instance of its own: the two channels never mix.
 /// </summary>
-internal sealed class PrelogonConnections(TimeProvider time)
+internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesModuleOptions> options)
 {
     /// <summary>How long a connection waits for the approval, and the token of the offer lives.</summary>
     public static readonly TimeSpan SetupLifetime = TimeSpan.FromSeconds(120);
@@ -141,7 +145,7 @@ internal sealed class PrelogonConnections(TimeProvider time)
     }
 
     /// <summary>
-    /// Starts a connection, already claimed. One that is being set up keeps its place until it ends or expires. Null with the reason:
+    /// Starts a connection, already claimed. The one before it, approved or not, keeps its place until it ends or expires. Null with the reason:
     /// <c>gone</c> without a channel, <c>busy</c> or <c>not_ready</c>.
     /// </summary>
     public (PrelogonSetup? Setup, string? Reason) Begin(string slug, Guid userId, Guid signInId)
@@ -174,7 +178,7 @@ internal sealed class PrelogonConnections(TimeProvider time)
     {
         lock (_gate)
         {
-            if (_live.GetValueOrDefault(slug)?.Setup is not { Claimed: false } setup
+            if (_live.GetValueOrDefault(slug)?.Setup is not { Claimed: false, Approved: false } setup
                 || setup.Id != setupId || setup.UserId != userId || setup.SignInId != signInId
                 || setup.ExpiresAt <= time.GetUtcNow())
             {
@@ -191,17 +195,38 @@ internal sealed class PrelogonConnections(TimeProvider time)
     {
         lock (_gate)
         {
-            return ReferenceEquals(Of(setup.Session)?.Setup, setup) && setup.ExpiresAt > time.GetUtcNow();
+            return IsCurrent(setup);
         }
     }
 
-    /// <summary>The caller finished: with <paramref name="keep"/> the connection waits for an approval, without it it ends.</summary>
+    /// <summary>Runs the action in step with the end of the connection: only if it is still live, and it cannot end meanwhile.</summary>
+    public bool WhileLive(PrelogonSetup setup, Action action)
+    {
+        lock (_gate)
+        {
+            if (!IsCurrent(setup))
+            {
+                return false;
+            }
+
+            action();
+            return true;
+        }
+    }
+
+    /// <summary>The connection was answered and now waits for an approval; false, and nothing changes, if it already ended.</summary>
+    public bool TryKeep(PrelogonSetup setup) => WhileLive(setup, () => setup.Claimed = false);
+
+    /// <summary>
+    /// The caller finished: with <paramref name="keep"/> the connection waits for an approval. Without it it ends, except an approved
+    /// one, which is in use.
+    /// </summary>
     public void Release(PrelogonSetup setup, bool keep)
     {
         lock (_gate)
         {
             setup.Claimed = false;
-            if (!keep && Of(setup.Session) is { } live && ReferenceEquals(live.Setup, setup))
+            if (!keep && !setup.Approved && Of(setup.Session) is { } live && ReferenceEquals(live.Setup, setup))
             {
                 live.Setup = null;
             }
@@ -219,9 +244,28 @@ internal sealed class PrelogonConnections(TimeProvider time)
     {
         lock (_gate)
         {
-            return Of(session)?.Setup is { } setup && setup.Id == setupId
-                && (correlationId == setup.ProofId ? setup.Proved.TrySetResult(outcome)
-                    : correlationId == setup.OfferId && !outcome.Accepted && setup.Offered.TrySetResult(outcome));
+            if (Of(session)?.Setup is not { } setup || setup.Id != setupId)
+            {
+                return false;
+            }
+
+            if (correlationId != setup.ProofId)
+            {
+                return correlationId == setup.OfferId && !outcome.Accepted && setup.Offered.TrySetResult(outcome);
+            }
+
+            if (!setup.Proved.TrySetResult(outcome))
+            {
+                return false;
+            }
+
+            if (outcome.Accepted)
+            {
+                setup.Approved = true;
+                setup.ExpiresAt = time.GetUtcNow() + TimeSpan.FromSeconds(options.Value.PrelogonAccess.BusyAfterApprovalSeconds);
+            }
+
+            return true;
         }
     }
 
@@ -247,6 +291,9 @@ internal sealed class PrelogonConnections(TimeProvider time)
     // The ones below run with the gate taken.
     private Live? Of(IAgentSession session) =>
         _live.GetValueOrDefault(session.AgentId) is { } live && ReferenceEquals(live.Session, session) ? live : null;
+
+    private bool IsCurrent(PrelogonSetup setup) =>
+        ReferenceEquals(Of(setup.Session)?.Setup, setup) && setup.ExpiresAt > time.GetUtcNow();
 
     private void Remove(string slug)
     {

@@ -11,5 +11,6 @@
   <ItemGroup>
     <!-- A sessão é interna; o teste do fechamento a exercita com um socket falso, sem abrir a API pública. -->
     <InternalsVisibleTo Include="UniOver.Modules.Devices.Tests" />
+    <InternalsVisibleTo Include="UniOver.IntegrationTests" />
   </ItemGroup>
 </Project>

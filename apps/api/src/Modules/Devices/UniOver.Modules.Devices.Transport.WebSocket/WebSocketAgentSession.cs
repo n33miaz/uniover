@@ -175,14 +175,34 @@ internal sealed class WebSocketAgentSession : IAgentSession
             return ValueTask.FromResult(Volatile.Read(ref _closing) == 0);
         }
 
-        if (_outbound.Writer.TryWrite(new OutboundFrame(envelope.ToArray(), false, 0)))
+        return ValueTask.FromResult(Enqueue(new OutboundFrame(envelope.ToArray(), false, 0)));
+    }
+
+    public async ValueTask<bool> SendWhileAsync(
+        ReadOnlyMemory<byte> envelope, Func<Action, bool> permit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(permit);
+        var condition = new SendCondition(permit);
+        if (Volatile.Read(ref _closing) != 0 || !Enqueue(new OutboundFrame(envelope.ToArray(), false, 0, condition)))
         {
-            return ValueTask.FromResult(true);
+            return false;
+        }
+
+        // The writer may end with the frame still in the queue: then it never leaves.
+        await Task.WhenAny(condition.Left.Task, _writer).WaitAsync(cancellationToken);
+        return condition.Left.Task.IsCompletedSuccessfully && await condition.Left.Task;
+    }
+
+    private bool Enqueue(OutboundFrame frame)
+    {
+        if (_outbound.Writer.TryWrite(frame))
+        {
+            return true;
         }
 
         // Fila cheia: o agente não acompanha. Fecha em vez de acumular memória.
         _ = CloseWithAsync(CloseCodes.QueueFull, "queue_full", CancellationToken.None);
-        return ValueTask.FromResult(false);
+        return false;
     }
 
     public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
@@ -260,6 +280,12 @@ internal sealed class WebSocketAgentSession : IAgentSession
                         return;
                     }
 
+                    if (frame.Condition is { } condition)
+                    {
+                        await WriteWhileAsync(frame.Json, condition);
+                        continue;
+                    }
+
                     await _socket.SendAsync(frame.Json, WebSocketMessageType.Text, true, _stop.Token);
                 }
                 finally
@@ -272,6 +298,14 @@ internal sealed class WebSocketAgentSession : IAgentSession
         {
             // Conexão caiu ou a sessão foi descartada: o leitor percebe e encerra.
         }
+    }
+
+    private async Task WriteWhileAsync(ReadOnlyMemory<byte> json, SendCondition condition)
+    {
+        var sending = ValueTask.CompletedTask;
+        var permitted = condition.Permit(() => sending = _socket.SendAsync(json, WebSocketMessageType.Text, true, _stop.Token));
+        await sending;
+        condition.Left.TrySetResult(permitted);
     }
 
     private static readonly TimeSpan MinimumCloseFrameWait = TimeSpan.FromMilliseconds(250);
@@ -399,4 +433,14 @@ internal sealed class WebSocketAgentSession : IAgentSession
 }
 
 /// <summary>Um envelope na fila de saída: <c>Droppable</c> é o movimento do mouse, com o instante em que entrou (para a idade).</summary>
-internal readonly record struct OutboundFrame(ReadOnlyMemory<byte> Json, bool Droppable, long EnqueuedAt);
+/// <remarks>With a <c>Condition</c>, the frame is written only if it allows it when the turn of the frame comes.</remarks>
+internal readonly record struct OutboundFrame(
+    ReadOnlyMemory<byte> Json, bool Droppable, long EnqueuedAt, SendCondition? Condition = null);
+
+/// <summary>The condition of a frame, and whether it left.</summary>
+internal sealed class SendCondition(Func<Action, bool> permit)
+{
+    public Func<Action, bool> Permit { get; } = permit;
+
+    public TaskCompletionSource<bool> Left { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+}

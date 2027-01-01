@@ -72,6 +72,18 @@ public interface IAgentSession : IAsyncDisposable
     ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, bool droppable, CancellationToken cancellationToken) =>
         SendAsync(envelope, cancellationToken);
 
+    /// <summary>
+    /// Delivers the envelope only if it is still wanted when it is written to the connection, and not when it enters the queue. The
+    /// transport gives <paramref name="permit"/> the write; it runs it, under whatever lock guards its condition, and returns true, or
+    /// returns false and the envelope is discarded. The write only starts there and never blocks. Returns whether the envelope left.
+    /// </summary>
+    async ValueTask<bool> SendWhileAsync(ReadOnlyMemory<byte> envelope, Func<Action, bool> permit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(permit);
+        var sending = ValueTask.FromResult(false);
+        return permit(() => sending = SendAsync(envelope, cancellationToken)) && await sending;
+    }
+
     /// <summary>Fecha a sessão com o motivo. Pode ser chamado mais de uma vez; as seguintes não fazem nada.</summary>
     Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken);
 }

@@ -84,18 +84,17 @@ internal sealed class PrelogonHandler(
             return await RefuseSetupAsync(caller, reason);
         }
 
-        var ready = false;
+        var kept = false;
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         try
         {
-            var sent = await SendAsync(setup, slug, AgentMessageTypes.PrelogonOfferV1, setup.OfferId, new JsonObject
+            var (outcome, _) = await ExchangeAsync(setup, slug, AgentMessageTypes.PrelogonOfferV1, setup.OfferId, new JsonObject
             {
                 ["sdp"] = sdp,
                 ["token"] = token,
                 ["tokenTtlSeconds"] = (int)PrelogonConnections.SetupLifetime.TotalSeconds,
                 ["maxLifetimeSeconds"] = PcRtcHandler.MaxLifetimeSeconds(left, isScreen: false),
-            });
-            var outcome = sent ? await WaitAsync(setup.Offered, SetupTimeout, cancellationToken) : new PrelogonOutcome(false, PrelogonOutcome.Gone);
+            }, setup.Offered.Task, SetupTimeout, cancellationToken);
             if (outcome is not { Accepted: true })
             {
                 return outcome is null
@@ -109,12 +108,21 @@ internal sealed class PrelogonHandler(
                 return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, UnlockProblems.UnknownKey());
             }
 
-            ready = true;
+            // The last step before the answer: the app gets no token of a connection that already ended.
+            kept = connections.TryKeep(setup);
+            if (!kept)
+            {
+                return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, PrelogonProblems.SessionGone());
+            }
+
             return TypedResults.Ok(new PrelogonSessionResponse(setup.Id, setup.Sdp!, token));
         }
         finally
         {
-            connections.Release(setup, keep: ready);
+            if (!kept)
+            {
+                connections.Release(setup, keep: false);
+            }
         }
     }
 
@@ -170,15 +178,10 @@ internal sealed class PrelogonHandler(
         // The line of the approval is written before the proof leaves: if the database fails, nothing is delivered.
         await WriteAuditAsync(caller, PairingEvents.PcPrelogonApproved, caller.AgentId);
 
-        // The last check before the proof leaves: writing the line takes time too.
-        if (!connections.IsLive(setup))
-        {
-            return await RefuseAsync(caller, PairingEvents.PcPrelogonFailed, PrelogonProblems.SessionGone());
-        }
-
-        var sent = await SendAsync(
-            setup, slug, AgentMessageTypes.PrelogonProofV1, setup.ProofId, new JsonObject { ["proof"] = Convert.ToHexStringLower(proof) });
-        var outcome = sent ? await WaitAsync(setup.Proved, UnlockApprovalHandler.RequestTimeout, CancellationToken.None) : new PrelogonOutcome(false, PrelogonOutcome.Gone);
+        // Writing the line takes time too, and so does the queue of the channel: the proof only leaves if the connection is live by then.
+        var (outcome, left) = await ExchangeAsync(
+            setup, slug, AgentMessageTypes.PrelogonProofV1, setup.ProofId, new JsonObject { ["proof"] = Convert.ToHexStringLower(proof) },
+            setup.Proved.Task, UnlockApprovalHandler.RequestTimeout, CancellationToken.None);
         if (outcome is { Accepted: true })
         {
             return TypedResults.Ok(new PrelogonApprovalResponse(true, null));
@@ -188,7 +191,7 @@ internal sealed class PrelogonHandler(
         return outcome switch
         {
             null => RemoteCareProblems.Timeout(),
-            { Reason: PrelogonOutcome.Gone } => RemoteCareProblems.Offline(),
+            { Reason: PrelogonOutcome.Gone } => left ? RemoteCareProblems.Offline() : PrelogonProblems.SessionGone(),
             _ => TypedResults.Ok(new PrelogonApprovalResponse(false, outcome.Reason)),
         };
     }
@@ -222,28 +225,45 @@ internal sealed class PrelogonHandler(
     private IQueryable<string> OwnedAsync(Guid userId, Guid agentId) =>
         db.Agents.AsNoTracking().Where(a => a.Id == agentId && a.RevokedAt == null && a.PairedBy == userId).Select(a => a.Slug);
 
-    /// <summary>Sends only to the channel that is setting up this connection; false when it already closed.</summary>
-    private async Task<bool> SendAsync(PrelogonSetup setup, string slug, string type, Guid id, JsonObject body)
+    /// <summary>
+    /// Sends a message of this connection, only to its channel and only if it is still live when it is written, and waits for the answer
+    /// of the PC. The outcome is null when it did not come in time; <c>Left</c> says whether the message was written.
+    /// </summary>
+    private async Task<(PrelogonOutcome? Outcome, bool Left)> ExchangeAsync(
+        PrelogonSetup setup, string slug, string type, Guid id, JsonObject body, Task<PrelogonOutcome> step, TimeSpan limit,
+        CancellationToken cancellationToken)
     {
         body["sessionId"] = setup.Id;
         var envelope = envelopes.Create(type, slug, null, JsonSerializer.SerializeToElement(body), id: id);
-        return envelope.IsSuccess
-            ? await setup.Session.SendAsync(envelope.Value.Json, CancellationToken.None)
-            : throw new InvalidOperationException($"The message {type} does not follow the contract ({envelope.Error.Code}).");
-    }
+        if (envelope.IsFailure)
+        {
+            throw new InvalidOperationException($"The message {type} does not follow the contract ({envelope.Error.Code}).");
+        }
 
-    /// <summary>The outcome of the step, or null when the PC did not answer in time.</summary>
-    private async Task<PrelogonOutcome?> WaitAsync(
-        TaskCompletionSource<PrelogonOutcome> step, TimeSpan limit, CancellationToken cancellationToken)
-    {
+        var left = false;
+        var sending = setup.Session.SendWhileAsync(
+            envelope.Value.Json,
+            write => connections.WhileLive(setup, () =>
+            {
+                write();
+                left = true;
+            }),
+            CancellationToken.None).AsTask();
         try
         {
-            return await step.Task.WaitAsync(limit, time, cancellationToken);
+            return (await OutcomeAsync(sending, step).WaitAsync(limit, time, cancellationToken), left);
         }
         catch (TimeoutException)
         {
-            return null;
+            return (null, left);
         }
+    }
+
+    /// <summary>The connection may end while its message still waits in the queue: then the step ends first.</summary>
+    private static async Task<PrelogonOutcome> OutcomeAsync(Task<bool> sending, Task<PrelogonOutcome> step)
+    {
+        await Task.WhenAny(sending, step);
+        return step.IsCompleted || await sending ? await step : new PrelogonOutcome(false, PrelogonOutcome.Gone);
     }
 
     private Task<IResult> RefuseSetupAsync(PrelogonCaller caller, string? reason) => reason switch
