@@ -4464,6 +4464,18 @@
         ],
         "type": "object"
       },
+      "GuestInvitePreviewResponse": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "GuestInviteSummary": {
         "properties": {
           "createdAt": {
@@ -8426,6 +8438,20 @@
         "properties": {
           "token": {
             "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "PreviewGuestInviteRequest": {
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -18079,6 +18105,71 @@
         },
         "tags": [
           "AcceptGuestInviteEndpoint"
+        ]
+      }
+    },
+    "/api/v1/identity/guest-invites/preview": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PreviewGuestInviteRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestInvitePreviewResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "410": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "PreviewGuestInviteEndpoint"
         ]
       }
     },
@@ -36203,6 +36294,9 @@
     },
     {
       "name": "RevokeGuestInviteEndpoint"
+    },
+    {
+      "name": "PreviewGuestInviteEndpoint"
     },
     {
       "name": "AcceptGuestInviteEndpoint"
