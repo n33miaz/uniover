@@ -31,6 +31,7 @@ internal sealed partial class TvAgentMessageHandler(
     ITvCleanupReports cleanupReports,
     ITvDiscoveryReports discoveryReports,
     ITvInputReports inputReports,
+    TvAccessOffers accessOffers,
     TvLivreStore livreStore,
     ITvShortcutReader shortcutReader,
     IAgentPresenceReader presence,
@@ -45,7 +46,7 @@ internal sealed partial class TvAgentMessageHandler(
         [
             AgentMessageTypes.TvStateV1, AgentMessageTypes.TvAppsV1, AgentMessageTypes.TvAppsV2, AgentMessageTypes.TvWatchdogV1,
             AgentMessageTypes.TvCleanupResultV1, AgentMessageTypes.TvPermissionV1, AgentMessageTypes.TvDiscoveryV1,
-            AgentMessageTypes.TvLivreStateV1, AgentMessageTypes.TvInputsV1,
+            AgentMessageTypes.TvLivreStateV1, AgentMessageTypes.TvInputsV1, AgentMessageTypes.TvAccessOfferV1,
         ];
 
     public async Task HandleAsync(InboundMessage message, CancellationToken cancellationToken)
@@ -65,6 +66,14 @@ internal sealed partial class TvAgentMessageHandler(
         if (string.Equals(message.Type, AgentMessageTypes.TvInputsV1, StringComparison.Ordinal))
         {
             HandleInputs(message);
+            return;
+        }
+
+        // The PC may drive a TV that has no record here. Only the begin that waits for this delivery takes the key.
+        if (string.Equals(message.Type, AgentMessageTypes.TvAccessOfferV1, StringComparison.Ordinal))
+        {
+            accessOffers.Complete(
+                message.AgentId, message.Body.GetProperty("transferId").GetGuid(), message.Body.GetProperty("publicKey").GetString()!);
             return;
         }
 

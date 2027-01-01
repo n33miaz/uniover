@@ -42,6 +42,9 @@ internal static class TvCapabilities
     /// <summary>O agente passa a controlar uma TV que achou na rede, escolhida pelo id opaco (<c>tv.select.v1</c>).</summary>
     public const string SelectV1 = "tv.select.v1";
 
+    /// <summary>The agent takes, sealed, the permission that a Samsung TV gave to a phone (<c>tv.access.*</c>, ADR 0062).</summary>
+    public const string AccessV1 = "tv.access.v1";
+
     /// <summary>The agent refuses a permission or pairing request that names a TV (<c>tvId</c>) other than the one it drives.</summary>
     public const string TargetV1 = "tv.target.v1";
 
