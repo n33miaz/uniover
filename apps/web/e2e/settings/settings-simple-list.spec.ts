@@ -160,9 +160,8 @@ test.describe('the change of theme', () => {
   test('the colors fade while the piece slides and the light laps, and a tap still works', async ({
     page,
   }) => {
+    // The first choice of the visit: the only one with the light.
     await open(page, '/ajustes');
-    await choice(page, 'Claro').click();
-    await settle(page);
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     const light = await background();
     // Every color of the theme, the piece and the light run together; held still, half way, to look at them.
@@ -199,8 +198,49 @@ test.describe('the change of theme', () => {
     const box = (await choice(page, 'Claro').boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+    // What is still held goes on, so the page can come to rest.
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations())
+        if (animation.playState === 'paused') animation.play();
+    });
     await settle(page);
     expect(await background()).toBe(light);
+  });
+
+  test('the light laps at the first choice of a visit only, in both pages', async ({ page }) => {
+    await page.addInitScript(() => {
+      const laps: string[] = [];
+      Object.assign(window, { laps });
+      document.addEventListener('animationstart', (event) => {
+        if (event.animationName.endsWith('ring-sweep-turn')) laps.push(location.pathname);
+      });
+    });
+    const laps = () => page.evaluate(() => (window as unknown as { laps: string[] }).laps);
+    const choose = async (name: string, value: string) => {
+      await choice(page, name).click();
+      await expect(theme(page)).toHaveAttribute('data-theme', value);
+      await settle(page);
+    };
+    await open(page, '/ajustes');
+    expect(await laps()).toEqual([]);
+    await choose('Escuro', 'dark');
+    expect(await laps()).toEqual(['/ajustes']);
+    await choose('Claro', 'light');
+    expect(await laps()).toEqual(['/ajustes']);
+
+    // The other page, without loading the app again.
+    await page.evaluate(() => {
+      history.pushState(null, '', '/ajustes/aparencia');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('heading', { level: 1, name: 'Aparência' })).toBeVisible();
+    await choose('Escuro', 'dark');
+    expect(await laps()).toEqual(['/ajustes']);
+
+    // The app loaded anew is a new visit.
+    await open(page, '/ajustes/aparencia');
+    await choose('Claro', 'light');
+    expect(await laps()).toEqual(['/ajustes/aparencia']);
   });
 
   test('three fast choices of theme end in the last one', async ({ page }) => {
