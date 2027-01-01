@@ -107,6 +107,7 @@ class ConnectionSupervisor:
         policy: BackoffPolicy | None = None,
         on_connected: Callable[[], Awaitable[None]] | None = None,
         on_disconnected: Callable[[], None] | None = None,
+        on_replaced: Callable[[], None] | None = None,
         keepalive_interval: float = APPLICATION_KEEPALIVE_SECONDS,
         keepalive_lag_ms: Callable[[], int | None] | None = None,
         keepalive_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -159,6 +160,8 @@ class ConnectionSupervisor:
         # Roda a cada conexão, logo depois do `hello` (ex.: informar à API o estado atual da TV).
         self._on_connected = on_connected
         self._on_disconnected = on_disconnected
+        # The link was swapped for another: nothing fell, but what belonged to the old one ends.
+        self._on_replaced = on_replaced
         self._keepalive_interval = keepalive_interval
         # O atraso do laço que vai no batimento (`None`: batimento vazio, como numa API anterior).
         self._keepalive_lag_ms = keepalive_lag_ms
@@ -736,6 +739,8 @@ class ConnectionSupervisor:
         assert isinstance(self._transport, SwappableTransport)  # noqa: S101 - ver `_link_swap`
         old = self._transport.adopt(link.transport)
         self._adopted = link
+        if self._on_replaced is not None:
+            self._on_replaced()
         self._draining = mine
         self._drain = asyncio.create_task(self._drain_old(old, reader), name="link-drain")
         _log.info("conexão trocada sem queda: a nova está de pé")

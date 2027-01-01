@@ -8,13 +8,19 @@ inputs (`samsung-inputs-refused:<name>`) move in and out of their slots likewise
 
 Beside each token goes the certificate the TV showed when it accepted it (`samsung-cert:<name>`):
 the token is sent only to a TV that shows that one. Both are always written together.
+
+The permission a TV gave to the phone (ADR 0062) has a slot of its own (`samsung-phone:<tvId>`), one
+entry by the opaque id the API knows the TV by; `samsung-phone-of:<name>` leads to it from each name
+the TV gives itself. Nothing here moves one kind of permission into the slot of the other.
 """
 
 import json
 from collections.abc import Iterable
+from dataclasses import asdict, replace
 from typing import NamedTuple
 
 from uniover_agent.config import Settings
+from uniover_agent.core.tv.access import PhonePermission
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.ports import SecretStore
 
@@ -300,3 +306,64 @@ def move_samsung_token(
     for key, previous in displaced.items():
         _write(secrets, samsung_kept_key(tv_name, key), previous)
     save_samsung_token(secrets, tv_name, identity, token, certificate)
+
+
+def _phone_key(tv_id: str) -> str:
+    return f"samsung-phone:{tv_id}"
+
+
+def _phone_name_key(name: str) -> str:
+    return f"samsung-phone-of:{name}"
+
+
+def keep_phone_permission(
+    secrets: SecretStore,
+    tv_id: str,
+    names: Iterable[str],
+    permission: PhonePermission,
+    *,
+    refused: bool,
+) -> None:
+    """One entry, so that no stop halfway leaves a token without its certificate or its mark."""
+    # Without `\u` escapes: an entry of the vault of Windows holds 2,560 bytes.
+    entry = json.dumps({**asdict(permission), "refused": refused}, ensure_ascii=False)
+    secrets.set(_phone_key(tv_id), entry)
+    for name in names:
+        secrets.set(_phone_name_key(name), tv_id)
+
+
+def _phone_entry(secrets: SecretStore, tv_id: str) -> tuple[PhonePermission, bool] | None:
+    raw = secrets.get(_phone_key(tv_id))
+    if raw is None:
+        return None
+    try:
+        entry = json.loads(raw)
+        refused = entry.pop("refused")
+        return PhonePermission(**entry), refused is not False
+    except ValueError, TypeError, KeyError, AttributeError:
+        return None
+
+
+def find_phone_permission(
+    secrets: SecretStore, tv_ids: Iterable[str], names: Iterable[str]
+) -> tuple[str, PhonePermission] | None:
+    """The one of this TV that no TV refused, and the id it is kept under."""
+    named = [found for name in names if (found := secrets.get(_phone_name_key(name)))]
+    for tv_id in dict.fromkeys((*named, *tv_ids)):
+        entry = _phone_entry(secrets, tv_id)
+        if entry is not None and not entry[1]:
+            return tv_id, entry[0]
+    return None
+
+
+def change_phone_permission(
+    secrets: SecretStore, tv_id: str, *, token: str | None = None, refused: bool = False
+) -> None:
+    """A renewed token or the mark; one that `drop` deleted does not come back."""
+    if (entry := _phone_entry(secrets, tv_id)) is not None:
+        permission = replace(entry[0], token=token) if token else entry[0]
+        keep_phone_permission(secrets, tv_id, (), permission, refused=refused)
+
+
+def forget_phone_permission(secrets: SecretStore, tv_id: str) -> None:
+    secrets.delete(_phone_key(tv_id))

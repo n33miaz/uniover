@@ -63,6 +63,8 @@ class Swap:
         self.clock = FakeClock()
         self.connected = 0
         self.disconnected = 0
+        # What each link was when its place was taken: `connected` counts the links so far.
+        self.replaced: list[int] = []
         self.hold: asyncio.Event | None = None
         self.api = FakeApi(self._serve)
         if reject is not None:
@@ -106,6 +108,7 @@ class Swap:
             policy=policy,
             on_connected=on_connected,
             on_disconnected=on_disconnected,
+            on_replaced=lambda: self.replaced.append(self.connected),
         )
 
     @property
@@ -182,6 +185,8 @@ async def test_the_new_link_is_confirmed_before_the_old_one_closes() -> None:
     # Só a do fim do teste: para o resto do agente a conexão nunca caiu.
     assert swap.disconnected == 1
     assert swap.connected == 2
+    # What belonged to the old link hears of it, once, before the new one is announced.
+    assert swap.replaced == [1]
 
 
 async def test_each_result_goes_back_once_on_the_link_that_brought_the_command() -> None:

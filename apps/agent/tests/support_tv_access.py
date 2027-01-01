@@ -89,6 +89,7 @@ class FakeWindow:
         self.unlocked, self.appears = True, True
         self.shown: list[tuple[str, str]] = []
         self.closes = 0
+        self.ended = False
         self.closed: Callable[[], None] = lambda: None
 
     def available(self) -> bool:
@@ -101,6 +102,9 @@ class FakeWindow:
 
     def close(self) -> None:
         self.closes += 1
+
+    async def aclose(self) -> None:
+        self.ended = True
 
 
 async def send(access: TvAccess, kind: str, **body: str) -> CommandResult:

@@ -9,6 +9,7 @@ import json
 import ssl
 import time
 from typing import Any, Literal
+from urllib.parse import quote
 
 import websocket
 from samsungtvws import helper as samsung_helper
@@ -41,6 +42,10 @@ class _SamsungTvWs(SamsungChannel):
     reached = False
     # O aviso que vem antes do primeiro texto já saiu: esta conexão já digitou.
     _text_announced = False
+
+    def _get_token(self) -> str | None:
+        """It goes into the address: a token that came from the phone may carry any character."""
+        return quote(self.token, safe="") if self.token else self.token
 
     def open(self) -> websocket.WebSocket:
         """Igual à da biblioteca (2.7.2), mas o tempo esgotado **depois** do aperto de mão do
