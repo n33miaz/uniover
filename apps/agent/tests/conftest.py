@@ -6,17 +6,24 @@ import os
 import sys
 import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import crash_trace, local_networks, pc_screen_presence, startup_trace
+from uniover_agent.adapters import (
+    crash_trace,
+    local_networks,
+    pc_screen_presence,
+    pc_windows,
+    startup_trace,
+)
 from uniover_agent.adapters import wol as _wol
 
 from . import scheduler_tasks as scheduler
 from .support_helper_threads import helper_threads as helper_threads  # noqa: PLC0414 - autouse fixture
+from .test_pc_windows_shared import FakeTimer
 
 # O envio real do pacote mágico (os testes trocam `wol._send`; o do próprio WOL o usa de volta).
 REAL_WOL_SEND = _wol._send
@@ -510,13 +517,10 @@ def cloud_link(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
 
 # Fixtures for Windows PC power tests
 @pytest.fixture
-def power_timers(monkeypatch: pytest.MonkeyPatch) -> list:
-    from .test_pc_windows_shared import FakeTimer
-    from uniover_agent.adapters import pc_windows
-
+def power_timers(monkeypatch: pytest.MonkeyPatch) -> list[FakeTimer]:
     timers: list[FakeTimer] = []
 
-    def timer(interval: float, callback) -> FakeTimer:
+    def timer(interval: float, callback: Callable[[], None]) -> FakeTimer:
         pending = FakeTimer(interval, callback)
         pending.start()
         timers.append(pending)
