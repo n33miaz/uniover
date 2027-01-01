@@ -181,8 +181,8 @@ internal sealed record ApproveQrLoginResult(ApproveQrLoginStatus Status, TimeSpa
 /// Confirmar a entrada de um computador dá uma sessão inteira da conta a quem está diante da tela dele; por isso a
 /// confirmação pede uma prova nova (e o QR sozinho, que qualquer um vê, não vale como prova):
 /// com passkey, a confirmação da ação <see cref="StepUpActions.QrLoginApprove"/> nesta sessão (gasta ao confirmar, então cada
-/// entrada pede um toque novo); sem passkey, ou a sessão do celular é recente (acabou de entrar) ou a senha vai junto
-/// (errar conta para o mesmo bloqueio do login, como no cadastro de passkey).
+/// entrada pede um toque novo); sem passkey, ou a sessão do celular é recente (acabou de entrar) e a conta não pediu para
+/// sempre confirmar (<see cref="AccountPreferences.AlwaysConfirmQrLogin"/>), ou a senha vai junto (errar conta para o mesmo bloqueio do login, como no cadastro de passkey).
 /// </summary>
 internal sealed class QrLoginDecisionHandler(
     IdentityDbContext db,
@@ -359,7 +359,8 @@ internal sealed class QrLoginDecisionHandler(
     }
 
     /// <summary>
-    /// A prova que a conta precisa dar: passkey se tem alguma; senão nada se a sessão do celular começou há pouco, ou a senha.
+    /// A prova que a conta precisa dar: passkey se tem alguma; senão a senha, menos quando a sessão do celular começou há pouco
+    /// e a conta não escolheu sempre confirmar.
     /// A idade vem da data do primeiro refresh da família (a sessão), como o teto absoluto do refresh.
     /// </summary>
     private async Task<string> VerificationForAsync(Guid userId, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken)
@@ -367,6 +368,11 @@ internal sealed class QrLoginDecisionHandler(
         if (await db.Passkeys.AnyAsync(p => p.UserId == userId, cancellationToken))
         {
             return QrLoginVerifications.Passkey;
+        }
+
+        if (await db.AccountPreferences.AnyAsync(p => p.UserId == userId && p.AlwaysConfirmQrLogin, cancellationToken))
+        {
+            return QrLoginVerifications.Password;
         }
 
         var startedAt = await db.RefreshTokens

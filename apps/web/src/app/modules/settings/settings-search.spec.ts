@@ -111,6 +111,11 @@ const FOUND_BEFORE: readonly (readonly [place: string, who: 'guest' | 'owner', w
     'guest',
     'Passkeys Segurança rosto digital biometria confirmar chave',
   ],
+  [
+    '/ajustes/seguranca#qr-approval-title',
+    'guest',
+    'Entrada pelo QR Segurança sempre confirmar aprovar computador código senha passkey',
+  ],
   ['/ajustes/seguranca/siri', 'owner', 'Atalhos da Siri Segurança iphone voz comando atalho tv'],
   [
     '/ajustes/dispositivos',

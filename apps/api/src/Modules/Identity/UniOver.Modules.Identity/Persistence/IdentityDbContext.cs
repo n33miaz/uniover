@@ -387,6 +387,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.HasKey(x => x.UserId);
             e.Property(x => x.UserId).ValueGeneratedNever();
             e.Property(x => x.HomeJson).HasColumnType("jsonb");
+            e.Property(x => x.AlwaysConfirmQrLogin).HasDefaultValue(false);
 
             // Apagar a conta (recuperação manual) leva as preferências junto, dentro do mesmo schema.
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

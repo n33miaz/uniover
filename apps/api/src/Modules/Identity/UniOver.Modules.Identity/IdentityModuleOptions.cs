@@ -82,7 +82,8 @@ public sealed class IdentityModuleOptions
 
     /// <summary>
     /// Quanto tempo depois de entrar a conta SEM passkey ainda confirma uma entrada pelo QR sem digitar a senha de novo
-    /// (padrão 5 min). Passado isso, o celular pede a senha. Quem tem passkey sempre confirma com ela.
+    /// (padrão 5 min). Passado isso, o celular pede a senha. Quem tem passkey sempre confirma com ela, e a conta
+    /// pode abrir mão desta folga (<see cref="AccountPreferences.AlwaysConfirmQrLogin"/>).
     /// </summary>
     public int QrRecentLoginMinutes { get; set; } = 5;
 

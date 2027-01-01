@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { SessionState } from '../../core/session/session-state';
 import { PasswordSection } from './password-section';
+import { QrApprovalSection } from './qr-approval-section';
 import { SecuritySection } from './security-section';
 import { revealFragment } from './reveal-fragment';
 import { SettingsGlyph } from './settings-glyph';
@@ -19,6 +20,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
   imports: [
     PasswordSection,
     SecuritySection,
+    QrApprovalSection,
     SessionsSection,
     TotpSection,
     RecoveryCodeSection,
@@ -34,6 +36,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
     </div>
     <app-security-section class="ui-rise" />
     <app-totp-section class="ui-rise" />
+    <app-qr-approval-section class="ui-rise" />
     @if (isOwner()) {
       <ul class="ui-group ui-rise">
         <li>

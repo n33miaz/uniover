@@ -73,6 +73,9 @@
       },
       "AccountPreferencesResponse": {
         "properties": {
+          "alwaysConfirmQrLogin": {
+            "type": "boolean"
+          },
           "home": {
             "items": {
               "$ref": "#/components/schemas/HomeEntryDto"
@@ -108,7 +111,8 @@
           "version",
           "updatedAt",
           "home",
-          "soonModules"
+          "soonModules",
+          "alwaysConfirmQrLogin"
         ],
         "type": "object"
       },
@@ -2296,6 +2300,26 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ],
+        "type": "object"
+      },
+      "ChangePreferencesRequest": {
+        "properties": {
+          "alwaysConfirmQrLogin": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "alwaysConfirmQrLogin"
         ],
         "type": "object"
       },
@@ -21715,6 +21739,79 @@
           "PreferencesEndpoint"
         ]
       },
+      "patch": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChangePreferencesRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreferencesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "QrApprovalCheckEndpoint"
+        ]
+      },
       "put": {
         "requestBody": {
           "content": {
@@ -36865,6 +36962,12 @@
       "name": "DecideQrLoginEndpoints"
     },
     {
+      "name": "QrApprovalCheckEndpoint"
+    },
+    {
+      "name": "PreferencesEndpoint"
+    },
+    {
       "name": "StreamTicketEndpoint"
     },
     {
@@ -36872,9 +36975,6 @@
     },
     {
       "name": "UpdateProfileEndpoint"
-    },
-    {
-      "name": "PreferencesEndpoint"
     },
     {
       "name": "InstallHintEndpoint"

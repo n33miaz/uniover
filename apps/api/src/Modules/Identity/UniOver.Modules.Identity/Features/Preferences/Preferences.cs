@@ -19,7 +19,10 @@ internal sealed record HomeEntryDto(string? Id, bool Enabled);
 /// <param name="UpdatedAt">Quando a última gravação aconteceu; nulo se nunca houve.</param>
 /// <param name="Home">Os módulos na ordem escolhida; nulo quando a conta usa a Início padrão.</param>
 /// <param name="SoonModules">Os módulos "em breve" que o dono liberou para a Início de todas as contas; vazio por padrão. Não é da conta: é da casa.</param>
-internal sealed record AccountPreferencesResponse(int Version, DateTimeOffset? UpdatedAt, IReadOnlyList<HomeEntryDto>? Home, IReadOnlyList<string> SoonModules);
+/// <param name="AlwaysConfirmQrLogin">Every approval of a QR sign-in asks for the passkey or the password; off by default. Changed by
+/// <c>PATCH</c>, never by saving the Home.</param>
+internal sealed record AccountPreferencesResponse(
+    int Version, DateTimeOffset? UpdatedAt, IReadOnlyList<HomeEntryDto>? Home, IReadOnlyList<string> SoonModules, bool AlwaysConfirmQrLogin);
 
 /// <param name="BaseVersion">A versão que o aparelho tinha lido; sem ela não há como saber se algo mais novo seria apagado.</param>
 /// <param name="Home">A Início completa (substitui a anterior); nulo volta ao padrão.</param>
@@ -53,6 +56,12 @@ internal sealed class PreferencesHandler(IdentityDbContext db, TimeProvider time
 
         if (baseVersion == 0)
         {
+            // A conta que só mexeu na opção do QR já tem a linha, na versão zero: a primeira Início entra nela.
+            if (await UpdateAsync() == 1)
+            {
+                return new SavePreferencesResult(true, await GetAsync(userId, cancellationToken));
+            }
+
             // Primeira gravação: a chave da conta garante UM vencedor quando dois aparelhos gravam juntos.
             db.AccountPreferences.Add(AccountPreferences.Create(userId, homeJson, now));
             try
@@ -69,14 +78,16 @@ internal sealed class PreferencesHandler(IdentityDbContext db, TimeProvider time
         }
 
         // O UPDATE condicional é o que decide o vencedor: só quem encontra a versão que leu consegue gravar.
-        var changed = await db.AccountPreferences
+        var changed = await UpdateAsync();
+        return new SavePreferencesResult(changed == 1, await GetAsync(userId, cancellationToken));
+
+        Task<int> UpdateAsync() => db.AccountPreferences
             .Where(p => p.UserId == userId && p.Version == baseVersion)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.HomeJson, homeJson)
                     .SetProperty(p => p.Version, p => p.Version + 1)
                     .SetProperty(p => p.UpdatedAt, now),
                 cancellationToken);
-        return new SavePreferencesResult(changed == 1, await GetAsync(userId, cancellationToken));
     }
 
     /// <summary>A lista como a conta guarda; um JSON que não lê vale como padrão em vez de derrubar a leitura.</summary>
@@ -98,10 +109,11 @@ internal sealed class PreferencesHandler(IdentityDbContext db, TimeProvider time
     }
 
     private static AccountPreferencesResponse ToResponse(AccountPreferences? row, IReadOnlyList<string> soonModules) =>
-        row is null
-            ? new AccountPreferencesResponse(0, null, null, soonModules)
+        row is null or { Version: 0 }
+            ? new AccountPreferencesResponse(0, null, null, soonModules, row?.AlwaysConfirmQrLogin ?? false)
             : new AccountPreferencesResponse(
-                row.Version, row.UpdatedAt, ReadHome(row.HomeJson)?.Select(e => new HomeEntryDto(e.Id, e.Enabled)).ToList(), soonModules);
+                row.Version, row.UpdatedAt, ReadHome(row.HomeJson)?.Select(e => new HomeEntryDto(e.Id, e.Enabled)).ToList(), soonModules,
+                row.AlwaysConfirmQrLogin);
 }
 
 internal static class PreferencesEndpoint
