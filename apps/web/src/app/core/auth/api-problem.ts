@@ -138,3 +138,15 @@ export function isUnanswered(error: unknown): boolean {
     error.error !== ''
   );
 }
+
+/**
+ * The phone has internet and the server is the one coming back, as in a deploy: a 502, 503 or 504 that the API did not write.
+ * `starting` is for who knows that this answer, though written by the API, says the same. An empty body only counts with the
+ * address of the request: without it the error was made by the app.
+ */
+export function isServerReturning(error: unknown, starting = false): boolean {
+  if (!(error instanceof HttpErrorResponse) || !navigator.onLine) return false;
+  if (error.status !== 502 && error.status !== 503 && error.status !== 504) return false;
+  if (starting) return true;
+  return error.error ? typeof error.error === 'string' : error.url !== null;
+}

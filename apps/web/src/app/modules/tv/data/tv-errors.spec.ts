@@ -1,4 +1,6 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { failureHelpFor } from '../../../shared/ui/help-sheet/failure-help';
+import { phoneCommandFailure } from './transport/phone-errors';
 import { describeFailure } from './tv-errors';
 
 const PROBLEM = 'https://uniover.app/problems/';
@@ -247,11 +249,49 @@ describe('describeFailure and the cause shown on the help sheet', () => {
     );
     expect(missing.message).toContain('Confira a TV.');
   });
+});
 
-  it('an error page written on the way is no answer: it says nothing about the PC or the TV', () => {
-    for (const status of [502, 503]) {
-      const page = new HttpErrorResponse({ status, error: '<html>Bad Gateway</html>' });
-      expect(describeFailure(page).kind).toBe('network');
-    }
+describe('describeFailure while the server comes back', () => {
+  const PAGE = '<html>Bad Gateway</html>';
+  const URL = '/api/v1/tv/keys';
+  const onLine = (value: boolean) => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value);
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['502 of the proxy', new HttpErrorResponse({ status: 502, error: PAGE })],
+    ['503 of the proxy', new HttpErrorResponse({ status: 503, error: PAGE })],
+    ['504 of the proxy', new HttpErrorResponse({ status: 504, error: PAGE })],
+    ['502 without a body', new HttpErrorResponse({ status: 502, error: null, url: URL })],
+    ['503 of a server that is still starting', http(503, 'tv-access-not-ready')],
+    ['503 without a kind', http(503)],
+  ])('a %s with the phone online is the server, not the internet', (_name, error) => {
+    onLine(true);
+    const failure = describeFailure(error);
+    // The same kind as no answer: the state is asked again, and the text goes on waiting.
+    expect(failure.kind).toBe('network');
+    expect(failure.message).toBe('O UniOver está iniciando. Tente de novo em instantes.');
+    const sheet = failureHelpFor(failure.help, failure.message);
+    expect(`${sheet.title} ${sheet.message} ${sheet.fix}`).not.toMatch(/internet/i);
+  });
+
+  it.each([
+    ['502 with the phone offline', new HttpErrorResponse({ status: 502, error: PAGE }), false],
+    ['no answer with the phone offline', new HttpErrorResponse({ status: 0 }), false],
+    ['no answer with the phone online', new HttpErrorResponse({ status: 0 }), true],
+  ])('%s keeps the text about the network', (_name, error, online) => {
+    onLine(online);
+    const failure = describeFailure(error);
+    expect(failure.kind).toBe('network');
+    expect(failure.message).toBe('Sem conexão com o servidor.');
+    expect(failureHelpFor(failure.help).title).toBe('Sem Internet');
+  });
+
+  it('what the API or the phone itself says keeps its own text', () => {
+    onLine(true);
+    expect(describeFailure(http(502, 'command-failed')).kind).toBe('command-failed');
+    expect(describeFailure(http(504, 'agent-timeout')).kind).toBe('timeout');
+    expect(describeFailure(http(503, 'agent-offline')).kind).toBe('agent-offline');
+    expect(describeFailure(phoneCommandFailure('uncertain')).kind).toBe('timeout');
   });
 });
