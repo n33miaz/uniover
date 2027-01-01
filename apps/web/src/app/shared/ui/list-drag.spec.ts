@@ -102,6 +102,39 @@ describe('ListDrag', () => {
     expect(hover('[data-id="a"]', 2)).toEqual({ id: 'b', overId: 'a' });
   });
 
+  it('treats pointer id zero as any other pointer', () => {
+    const { drag, list, event, hover } = setup();
+    drag.start(event(0), 'a', list);
+
+    expect(hover('[data-id="b"]', 0)).toEqual({ id: 'a', overId: 'b' });
+    drag.end(event(0));
+
+    expect(drag.dragging()).toBeNull();
+  });
+
+  it('has nothing to swap over a row with an empty id', () => {
+    const { drag, doc, list, event, hover } = setup();
+    doc.querySelector('[data-id="b"]')!.setAttribute('data-id', '');
+    drag.start(event(1), 'a', list);
+
+    expect(hover('[data-id=""] span')).toBeNull();
+  });
+
+  it('stays idle when capture fails and accepts the next start', () => {
+    const { drag, list, event } = setup();
+    const capture = list.setPointerCapture;
+    list.setPointerCapture = () => {
+      throw new DOMException('inactive pointer', 'NotFoundError');
+    };
+
+    expect(() => drag.start(event(1), 'a', list)).toThrow('inactive pointer');
+    expect(drag.dragging()).toBeNull();
+
+    list.setPointerCapture = capture;
+    drag.start(event(2), 'b', list);
+    expect(drag.dragging()).toBe('b');
+  });
+
   it('works where pointer capture and hit testing are missing', () => {
     const { drag, doc, list, event } = setup();
     Object.assign(list, { setPointerCapture: undefined });
