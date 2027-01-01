@@ -28,6 +28,7 @@ import {
   platform,
   showsLastSeen,
   tvSummary,
+  updateWarning,
   uptime,
   version,
 } from './devices.page.agent-text';
@@ -120,6 +121,8 @@ export class DevicesPage {
 
   protected readonly online = this.connectivity.online;
   protected readonly agents = signal<readonly DeviceAgent[] | null>(null);
+  /** A lista já foi lida: o que chega agora abre o lugar dele, em vez de entrar em cascata. */
+  protected readonly settled = signal(false);
   protected readonly loadFailed = signal(false);
   /** Avisos de queda ainda não vistos; falhar em lê-los nunca atrapalha a lista. */
   protected readonly alerts = signal<readonly AgentAlert[]>([]);
@@ -155,8 +158,12 @@ export class DevicesPage {
   protected readonly windowsPc = isWindowsPc(navigator);
   protected readonly browser = browserName(navigator);
   protected readonly revokingId = signal<string | null>(null);
-  /** Computadores com a manutenção aberta: a dobra sobrevive à confirmação em linha, que troca o bloco inteiro. */
+  /**
+   * Com que dobras a manutenção volta depois da confirmação em linha, que troca o bloco inteiro. Só muda quando a pergunta
+   * abre: escrita a cada toque, chegaria depois do toque seguinte e desfaria o que a pessoa acabou de fazer.
+   */
   protected readonly maintenanceOpen = signal<ReadonlySet<string>>(new Set());
+  private readonly openFolds = new Set<string>();
   /** O pedido de atualizar ou reiniciar que espera a confirmação do dono, ou que está em andamento. */
   protected readonly maintaining = signal<{ id: string; action: MaintenanceAction } | null>(null);
   /** O aparelho cujo registro está aberto na folha. */
@@ -178,6 +185,7 @@ export class DevicesPage {
   protected readonly lastSeen = lastSeen;
   protected readonly platform = platform;
   protected readonly version = version;
+  protected readonly updateWarning = updateWarning;
   protected readonly tvSummary = tvSummary;
   protected readonly connection = connection;
 
@@ -212,15 +220,9 @@ export class DevicesPage {
     return text;
   }
 
-  protected toggleMaintenance(agent: DeviceAgent, event: Event): void {
-    const open = (event.target as HTMLDetailsElement).open;
-    this.maintenanceOpen.update((current) => {
-      if (current.has(agent.id) === open) return current;
-      const next = new Set(current);
-      if (open) next.add(agent.id);
-      else next.delete(agent.id);
-      return next;
-    });
+  protected noteFold(agent: DeviceAgent, event: Event): void {
+    if ((event.target as HTMLDetailsElement).open) this.openFolds.add(agent.id);
+    else this.openFolds.delete(agent.id);
   }
 
   protected viewLogLabel(agent: DeviceAgent): string {
@@ -263,6 +265,7 @@ export class DevicesPage {
       this.say(outdatedText(), true);
       return;
     }
+    this.maintenanceOpen.set(new Set(this.openFolds));
     this.maintaining.set({ id: agent.id, action });
   }
 
@@ -295,7 +298,9 @@ export class DevicesPage {
     void this.loadExtras();
     void this.loadUnlockGate();
     try {
-      this.agents.set(await this.api.list());
+      const agents = await this.api.list();
+      this.settled.set(this.agents() !== null);
+      this.agents.set(agents);
     } catch {
       this.loadFailed.set(true);
     }
@@ -321,6 +326,7 @@ export class DevicesPage {
     const agents = this.agents();
     if (this.refreshing || !agents) return;
     this.refreshing = true;
+    this.settled.set(true);
     const alerts = this.alerts();
     try {
       await Promise.allSettled([
@@ -551,6 +557,7 @@ export class DevicesPage {
 
   protected askRevoke(agent: DeviceAgent): void {
     this.say(null);
+    this.maintenanceOpen.set(new Set(this.openFolds));
     this.maintaining.set(null);
     this.revokingId.set(agent.id);
   }
