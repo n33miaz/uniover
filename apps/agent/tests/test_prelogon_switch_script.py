@@ -146,7 +146,9 @@ foreach ($case in $cases) {
     try { $result = 'exit ' + (Invoke-PrelogonSwitch) } catch {
         $result = 'failed: ' + $_.Exception.Message
     }
-    $left = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) }
+    # Windows PowerShell writes the empty result of an `if` as `{}`, not as null.
+    $left = $null
+    if (Test-Path -LiteralPath $file) { $left = [IO.File]::ReadAllText($file) }
     $results[$case.name] = @{
         result = $result; calls = @($Calls); mode = $Pc.mode; file = $left
         same = $left -and [IO.File]::GetLastWriteTimeUtc($file) -eq $old
