@@ -19,7 +19,7 @@ from uniover_agent.core.connection import RECENT_CONNECTION_CAP_SECONDS
 from uniover_agent.ports import TransportError
 
 from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
-from .test_connection import Harness
+from .support_connection import Harness
 from .test_supervisor_guardrails import CURRENT, SYSTEM32, Pc, heartbeat, wait_for
 
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="needs Windows")
