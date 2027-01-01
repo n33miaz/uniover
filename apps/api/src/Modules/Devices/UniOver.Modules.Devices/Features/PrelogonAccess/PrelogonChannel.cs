@@ -25,19 +25,32 @@ internal sealed partial class PrelogonChannel(
     PrelogonConnections connections,
     IServiceScopeFactory scopes,
     IOptions<DevicesModuleOptions> options,
-    ILogger<PrelogonChannel> logger) : IPresenceSessionHandler, IDisposable
+    ILogger<PrelogonChannel> logger)
 {
-    /// <summary>One opening at a time: the check of the credential and the place of the PC are one step.</summary>
-    private readonly SemaphoreSlim _opening = new(1, 1);
+    /// <summary>One opening at a time for each PC: the check of the credential and the place of the PC are one step.</summary>
+    private readonly PcGates _openings = new();
 
-    public void Dispose() => _opening.Dispose();
-
-    public async Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping)
+    /// <summary>Conducts the channel until it ends. The opening also ends with the request (<paramref name="aborted"/>).</summary>
+    public async Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken aborted, CancellationToken stopping)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(admission);
 
-        var (attached, replaced) = await AttachAsync(session, admission);
+        bool attached;
+        IAgentSession? replaced;
+        using (var opening = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping))
+        {
+            try
+            {
+                (attached, replaced) = await AttachAsync(session, admission, opening.Token);
+            }
+            catch (OperationCanceledException) when (opening.IsCancellationRequested)
+            {
+                await session.CloseAsync(AgentCloseReason.Shutdown, CancellationToken.None);
+                return;
+            }
+        }
+
         if (!attached)
         {
             await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None);
@@ -82,25 +95,21 @@ internal sealed partial class PrelogonChannel(
 
     /// <summary>
     /// Takes the place of the PC only with the credential in use now, or with the pending one, which starts being used here. The
-    /// database decides it, and no other opening of this channel happens in between.
+    /// database decides it, and no other opening of the same PC happens in between. Cancelled, it does not take the place later.
     /// </summary>
-    private async Task<(bool Attached, IAgentSession? Replaced)> AttachAsync(IAgentSession session, PresenceAdmission admission)
+    private async Task<(bool Attached, IAgentSession? Replaced)> AttachAsync(
+        IAgentSession session, PresenceAdmission admission, CancellationToken cancellationToken)
     {
-        await _opening.WaitAsync(CancellationToken.None);
-        try
+        using var turn = await _openings.EnterAsync(session.AgentId, cancellationToken);
+        await using var scope = scopes.CreateAsyncScope();
+        var credentials = scope.ServiceProvider.GetRequiredService<PrelogonCredentialValidator>();
+        if (admission.CredentialHash is not { } hash || !await credentials.TakeUseAsync(session.AgentId, hash, cancellationToken))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            var credentials = scope.ServiceProvider.GetRequiredService<PrelogonCredentialValidator>();
-            return admission.CredentialHash is { } hash
-                && await credentials.TakeUseAsync(session.AgentId, hash, CancellationToken.None)
-                && connections.TryAttach(session, admission, out var replaced)
-                    ? (true, replaced)
-                    : (false, null);
+            return (false, null);
         }
-        finally
-        {
-            _opening.Release();
-        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return (connections.TryAttach(session, admission, out var replaced), replaced);
     }
 
     /// <summary>Null when the frame was accepted; otherwise a fixed code, with nothing of the content.</summary>
@@ -205,7 +214,7 @@ internal static class PrelogonChannelEndpoint
             {
                 var upgrade = endpoints.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
                     .Single(endpoint => endpoint.RoutePattern.RawText == PresenceRoute).RequestDelegate!;
-                context.RequestServices = new ChannelServices(context.RequestServices);
+                context.RequestServices = new ChannelServices(context.RequestServices, context.RequestAborted);
                 return upgrade(context);
             })
             .RequireAuthorization(DeviceAuth.PrelogonPolicy)
@@ -213,9 +222,12 @@ internal static class PrelogonChannelEndpoint
             .ExcludeFromDescription();
 
     /// <summary>The services of the request, with this channel in the place of the presence one.</summary>
-    private sealed class ChannelServices(IServiceProvider inner) : IServiceProvider
+    private sealed class ChannelServices(IServiceProvider inner, CancellationToken aborted) : IServiceProvider, IPresenceSessionHandler
     {
         public object? GetService(Type serviceType) =>
-            serviceType == typeof(IPresenceSessionHandler) ? inner.GetRequiredService<PrelogonChannel>() : inner.GetService(serviceType);
+            serviceType == typeof(IPresenceSessionHandler) ? this : inner.GetService(serviceType);
+
+        public Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping) =>
+            inner.GetRequiredService<PrelogonChannel>().RunAsync(session, admission, aborted, stopping);
     }
 }
