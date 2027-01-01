@@ -10,7 +10,7 @@ name: CI
 #   web              lint, testes unitários, build de produção (com o orçamento do pacote inicial do angular.json)
 #   e2e              fumaça: um projeto (iphone-12) e só as telas críticas de .github/scripts/e2e-smoke.json
 #   agent            ruff, tipos (como no Windows), fronteiras do núcleo e o pytest sem cobertura (sem os módulos só do Windows)
-#   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela
+#   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela, e o contrato ainda atende o último release
 #   contracts-sync   gera de novo o OpenAPI e os tipos C#, Python e TypeScript e compara com os versionados
 #   deploy-gate      casos do gate do Deploy, da publicação do Release e da seleção de partes da API
 #   terms            termos proibidos (lista e exceções no segredo FORBIDDEN_TERMS), com TERMS_CHECK = on
@@ -483,6 +483,9 @@ jobs:
       - run: npm ci
       - name: Validar esquemas, exemplos e modelos Python do canal de tela
         run: npm run check -- --screen-python
+      # Old pages and old PC programs use the new server for minutes or days: no break of the last release tag goes in.
+      - name: Compare the contract with the last release
+        run: node --test scripts/compat.test.mjs && node scripts/compat.mjs
 
   # Generates the OpenAPI file and the C#, Python and TypeScript types again and fails when a versioned file differs. The
   # OpenAPI file comes from a build of the API, hence .NET here and not in `contracts`, which answers sooner.
