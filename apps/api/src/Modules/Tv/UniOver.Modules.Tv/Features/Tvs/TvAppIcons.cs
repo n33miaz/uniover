@@ -79,6 +79,12 @@ internal sealed class TvAppIcons(
     /// </summary>
     private async Task KeepAsync(Guid ownerId, FormattableString insert, CancellationToken cancellationToken)
     {
+        if (db.Database.CurrentTransaction is null)
+        {
+            // Without one the lock ends with its own statement and guards nothing.
+            throw new InvalidOperationException("The app icons are only kept inside a transaction of the caller.");
+        }
+
         var lockKey = $"tv.app_icons:{ownerId}";
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync(insert, cancellationToken);

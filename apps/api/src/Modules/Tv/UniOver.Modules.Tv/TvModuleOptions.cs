@@ -48,6 +48,16 @@ public sealed class TvModuleOptions
     /// </summary>
     public int LinkStaleSeconds { get; set; } = 90;
 
+    /// <summary>
+    /// Most shortcuts one TV stores; over it, the ones nobody chose go. A list of the agent carries at most 500 apps, and this is twice that.
+    /// </summary>
+    public int ShortcutsPerTv { get; set; } = 1000;
+
+    /// <summary>
+    /// Most bytes of icon in the shortcuts of one TV. A full list of 500 apps, each with the largest icon accepted (32 KB), fits.
+    /// </summary>
+    public int ShortcutIconBytesPerTv { get; set; } = 16 * 1024 * 1024;
+
     /// <summary>Most app icons one account keeps apart from its TVs; over it, the oldest go.</summary>
     public int AppIconsPerOwner { get; set; } = 500;
 
@@ -212,6 +222,8 @@ public sealed class TvModuleOptions
             && options.LivreTimeoutSeconds > 0
             && options.StateDebounceSeconds >= 0
             && options.LinkStaleSeconds > 0
+            && options.ShortcutsPerTv > 0
+            && options.ShortcutIconBytesPerTv > 0
             && options.AppIconsPerOwner > 0
             && options.AppIconBytesPerOwner > 0
             && options.PowerOffReserveMinutes is >= 1 and <= 24 * 60

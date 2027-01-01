@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Training.Adapters;
@@ -291,6 +292,46 @@ public class WgerClientTests
         await Task.Delay(50, Ct);
         time.Advance(TimeSpan.FromSeconds(1));
         await next.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"7\"")]
+    public void NumberOfAnotherType_IsReadAsMissing(string value)
+    {
+        using var document = JsonDocument.Parse($$"""
+            {
+              "count": {{value}},
+              "results": [
+                {
+                  "uuid": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "muscles": [{"id": {{value}}}, {"id": 4}],
+                  "translations": [{"language": 2, "name": "Bench Press", "license": {{value}}}]
+                }
+              ]
+            }
+            """);
+
+        var page = WgerResponseParser.ParsePage(document.RootElement);
+
+        page.Total.Should().Be(0);
+        var exercise = page.Items.Should().ContainSingle().Subject;
+        exercise.MuscleIds.Should().Equal(4);
+        exercise.Translations.Should().ContainSingle().Which.LicenseId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"2\"")]
+    public void LanguageThatIsNotANumber_IsAnUnexpectedBody(string value)
+    {
+        using var document = JsonDocument.Parse($$"""
+            {"results": [{"uuid": "a", "translations": [{"language": {{value}}, "name": "Bench Press"}]}]}
+            """);
+
+        var parse = () => WgerResponseParser.ParsePage(document.RootElement);
+
+        parse.Should().Throw<WgerUnavailableException>();
     }
 }
 

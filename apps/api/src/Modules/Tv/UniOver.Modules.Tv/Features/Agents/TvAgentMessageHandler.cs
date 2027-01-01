@@ -8,6 +8,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Siri;
 using UniOver.Modules.Tv.Features.TvLivre;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
@@ -370,7 +371,9 @@ internal sealed partial class TvAgentMessageHandler(
         IReadOnlyList<string> capabilities = on ? presence.Get(message.AgentId)?.Capabilities ?? [] : [];
         var foreign = existing.Where(shortcut => ShortcutFamily.IsForeignUninstalled(shortcut, capabilities)).ToList();
         db.Shortcuts.RemoveRange(foreign);
-        if (changed || foreign.Count > 0)
+        var excess = await ExcessShortcutsAsync(tv.Id, [.. existing.Except(foreign), .. added], incoming, cancellationToken);
+        db.Shortcuts.RemoveRange(excess);
+        if (changed || foreign.Count > 0 || excess.Count > 0)
         {
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -380,6 +383,23 @@ internal sealed partial class TvAgentMessageHandler(
         {
             await icons.KeepNewAsync(sender, tv.Id, sent, cancellationToken);
         }
+    }
+
+    /// <summary>The packages come from the PC, so what one TV stores is bounded (<see cref="ShortcutCatalog.Excess"/>).</summary>
+    private async Task<IReadOnlyList<Shortcut>> ExcessShortcutsAsync(
+        Guid tvId, IReadOnlyList<Shortcut> stored, IReadOnlyList<IncomingApp> incoming, CancellationToken cancellationToken)
+    {
+        var limits = options.Value;
+        if (stored.Count <= limits.ShortcutsPerTv && stored.Sum(s => (long)(s.IconData?.Length ?? 0)) <= limits.ShortcutIconBytesPerTv)
+        {
+            return [];
+        }
+
+        // A voice key that opens an app is a choice of the person too.
+        var keys = await db.SiriTokens.AsNoTracking().Where(t => t.TvId == tvId && t.RevokedAt == null).ToListAsync(cancellationToken);
+        var inUse = keys.SelectMany(k => SiriActions.ActionsIn(k.Actions)).Select(SiriActions.AppIdOf).OfType<Guid>().ToHashSet();
+        var reported = incoming.Select(a => a.Package).ToHashSet(StringComparer.Ordinal);
+        return ShortcutCatalog.Excess(stored, reported, inUse, limits.ShortcutsPerTv, limits.ShortcutIconBytesPerTv);
     }
 
     /// <summary>
