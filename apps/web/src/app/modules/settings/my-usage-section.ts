@@ -48,7 +48,7 @@ function measuredText(code: string): string {
       <h2 id="usage-title" class="ui-section-label" i18n="@@settings.my-usage.title">
         Seu Tempo de Uso
       </h2>
-      <details class="card ui-card" [open]="opened()" (toggle)="toggle($any($event.target).open)">
+      <details class="card ui-card" [open]="startsOpen" (toggle)="toggle($any($event.target).open)">
         <summary i18n="@@settings.my-usage.open">Limites, Uso e Quem Administra</summary>
         @if (usage(); as usage) {
           <div class="body">
@@ -115,8 +115,10 @@ export class MyUsageSection {
   protected readonly usage = signal<MyUsage | null>(null);
   protected readonly failed = signal<string | null>(null);
 
-  /** Só lê para quem abre; quem chega pela busca das Configurações já a encontra aberta. */
-  protected readonly opened = signal(inject(DOCUMENT).location.hash === '#usage-title');
+  /** Quem chega pela busca das Configurações já a encontra aberta. Não muda depois: quem abre e fecha é o toque. */
+  protected readonly startsOpen = inject(DOCUMENT).location.hash === '#usage-title';
+  /** Só lê para quem abre. */
+  protected readonly opened = signal(this.startsOpen);
 
   protected readonly rows = computed(() =>
     (this.usage()?.modules ?? []).map(({ module, limits, minutesLeftToday }) => ({
