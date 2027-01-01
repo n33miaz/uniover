@@ -1,4 +1,6 @@
 import {
+  type UniOverTvPlugin,
+  givesTvPermission,
   readUniOverFiles,
   readUniOverPhone,
   readUniOverRest,
@@ -61,6 +63,21 @@ describe('readUniOverTv', () => {
     ['the app', { Capacitor: { Plugins: { UniOverTv: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverTv(win as Window)).toBe(expected);
+  });
+});
+
+describe('givesTvPermission', () => {
+  const tv = (methods: object) => methods as UniOverTvPlugin;
+  const givePermission = () => Promise.resolve({ sealed: '' });
+
+  it.each<[string, object, number, boolean]>([
+    ['an older app', {}, 2, false],
+    ['a version without the method', {}, 3, false],
+    ['the method before the version', { givePermission }, 2, false],
+    ['version 3', { givePermission }, 3, true],
+    ['a newer app', { givePermission }, 4, true],
+  ])('%s', (_name, methods, version, expected) => {
+    expect(givesTvPermission(tv(methods), version)).toBe(expected);
   });
 });
 
