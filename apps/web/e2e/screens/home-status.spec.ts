@@ -62,13 +62,13 @@ async function expectMark(page: Page) {
   });
   expect(shape.width).toBe(24);
   expect(shape.height).toBe(24);
-  // A engrenagem do outro lado tem o mesmo tamanho, para as duas ficarem alinhadas ao título.
+  // The gear on the other side has the size of the icon on the TV remote keys.
   const gear = await page
-    .locator('.hero-settings app-home-glyph')
+    .locator('.hero-settings app-tv-icon')
     .evaluate(
       (glyph) => glyph.getBoundingClientRect().toJSON() as { width: number; height: number },
     );
-  expect({ width: gear.width, height: gear.height }).toEqual({ width: 24, height: 24 });
+  expect({ width: gear.width, height: gear.height }).toEqual({ width: 36, height: 36 });
 }
 const stateReads = () =>
   tv.requests.filter((request) => request.method === 'GET' && request.path === '/tvs').length;

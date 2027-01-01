@@ -100,49 +100,9 @@ export function updateArrowPaths(): readonly BrandArrow[] {
 }
 
 /**
- * A engrenagem do topo da Início na grade de 24: `teeth` dentes iguais, simétricos e de cantos retos arredondados pelo
- * traço, em volta de um furo. Um desenho gerado por uma regra só (nada à mão), para nunca sair torto.
- */
-export interface BrandGear {
-  readonly teeth: number;
-  readonly outer: number;
-  readonly root: number;
-  readonly tipHalf: number;
-  readonly baseHalf: number;
-  readonly hole: number;
-}
-
-export const BRAND_GEAR: BrandGear = {
-  teeth: 8,
-  outer: 10,
-  root: 7.6,
-  tipHalf: 9,
-  baseHalf: 13,
-  hole: 3,
-};
-
-/**
- * Quanto a engrenagem gira (graus): ao passar o ponteiro e ao toque. Sempre um múltiplo de um dente (360 / `teeth`), então
- * o fim de cada giro é o mesmo desenho do repouso e a volta ao repouso não se vê.
+ * Quanto a engrenagem gira (graus): ao passar o ponteiro e ao toque. Sempre um múltiplo de um dente (a engrenagem do
+ * controle tem 8), então o fim de cada giro é o mesmo desenho do repouso e a volta ao repouso não se vê.
  */
 export const BRAND_GEAR_TURN = { hoverDeg: 45, tapDeg: 90 } as const;
-
-export function brandGearPath(gear: BrandGear = BRAND_GEAR): string {
-  const { teeth, outer, root, tipHalf, baseHalf, hole } = gear;
-  const at = (angle: number, radius: number): [number, number] => {
-    const rad = (angle * Math.PI) / 180;
-    return [12 + radius * Math.cos(rad), 12 + radius * Math.sin(rad)];
-  };
-  const p = (n: [number, number]): string => `${n[0].toFixed(2)} ${n[1].toFixed(2)}`;
-  let d = '';
-  for (let k = 0; k < teeth; k++) {
-    const centre = (k * 360) / teeth - 90;
-    const first = at(centre - baseHalf, root);
-    d += k === 0 ? `M${p(first)}` : `A${root} ${root} 0 0 1 ${p(first)}`;
-    d += `L${p(at(centre - tipHalf, outer))}L${p(at(centre + tipHalf, outer))}L${p(at(centre + baseHalf, root))}`;
-  }
-  d += `A${root} ${root} 0 0 1 ${p(at(-90 - baseHalf, root))}Z`;
-  return `${d} M${12 + hole} 12A${hole} ${hole} 0 1 0 ${12 - hole} 12A${hole} ${hole} 0 1 0 ${12 + hole} 12Z`;
-}
 
 export const BRAND_MARK_PATHS = [BRAND_MARK.leftWave, BRAND_MARK.rightWave] as const;

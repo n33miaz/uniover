@@ -54,6 +54,8 @@
   border-radius: 50%;
   /* Mesma cor da marca dos ícones pintados da Início (a variante de tinta do verde, que passa de 3:1 no claro e no escuro). */
   color: var(--a-accent-ink);
+  /* The remote key's font size: the icon gets the same 36 px box and 3 px stroke. */
+  font-size: var(--home-gear-size, 1.5rem);
 }
 
 /* O ícone do UniOver informa o estado (o selo do app, no estilo da bandeja do PC, com as cores verde e vermelho dela).

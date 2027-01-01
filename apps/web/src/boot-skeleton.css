@@ -1433,6 +1433,7 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   max-width: calc(46rem + 2 * var(--gutter));
   padding-top: var(--module-top);
   padding-bottom: calc(var(--gutter) + var(--safe-bottom));
+  position: relative;
 }
 .bs-home-hero {
   position: relative;
@@ -1464,9 +1465,13 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   align-items: center;
   gap: var(--space-2);
 }
-.bs-gear {
-  width: 22px;
-  height: 22px;
+/* Where the header draws the gear: 18 px from the edge of the bar, centred in its 44 px line. */
+.bs-home > .bs-gear {
+  position: absolute;
+  top: calc(var(--module-top) + 6.5px);
+  left: calc(var(--gutter) - var(--space-4) + 18px);
+  width: 31px;
+  height: 31px;
   border-radius: var(--radius-pill);
 }
 .bs-dot {

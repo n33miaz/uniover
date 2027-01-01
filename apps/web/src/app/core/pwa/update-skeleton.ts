@@ -72,9 +72,9 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
           @case ('home') {
             <div class="bs-variant bs-page bs-home bs-draw" aria-hidden="true">
               <span class="bone ui-skeleton bs-brand"></span>
+              <span class="bone ui-skeleton bs-gear"></span>
               <div class="bs-home-hero ui-hero">
                 <span class="bs-hero-actions">
-                  <span class="bone ui-skeleton bs-gear"></span>
                   <span class="bone ui-skeleton bs-dot"></span>
                 </span>
                 <span class="bs-home-hero-text">

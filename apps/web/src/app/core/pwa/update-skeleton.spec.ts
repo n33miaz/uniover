@@ -149,9 +149,10 @@ describe('UpdateSkeleton', () => {
     await fixture.whenStable();
     expect(el.querySelector('.bs-home')).not.toBeNull();
     expect(el.querySelector('.bs-home > .bs-brand')).not.toBeNull();
-    // Engrenagem e ponto de estado no cartão de cima, mais as duas linhas de texto.
-    expect(el.querySelectorAll('.bs-home-hero .bs-hero-actions .bone').length).toBe(2);
-    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(4);
+    // Engrenagem no cabeçalho; ponto de estado no cartão de cima, mais as duas linhas de texto.
+    expect(el.querySelector('.bs-home > .bs-gear')).not.toBeNull();
+    expect(el.querySelectorAll('.bs-home-hero .bs-hero-actions .bone').length).toBe(1);
+    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(3);
     expect(el.querySelector('.bs-tv-shortcuts')).toBeNull();
     expect(el.querySelectorAll('.bs-module').length).toBe(8);
     expect(el.querySelector('.bs-tabs')).toBeNull();
