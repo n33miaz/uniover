@@ -62,6 +62,11 @@
         </header>
       }
 
+      @if (mode === 'person' && member(); as member) {
+        <app-family-time [userId]="member.userId" [entering]="entering" />
+        <app-family-activity [userId]="member.userId" [entering]="entering" />
+      }
+
       @if (mode !== 'family') {
         <section [class.ui-rise]="entering">
           <h2 id="family-who" class="ui-section-label" i18n="@@family.who">Quem</h2>

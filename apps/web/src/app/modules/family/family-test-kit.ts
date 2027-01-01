@@ -92,8 +92,8 @@ export class FakeServer {
   confirmed = true;
   /** Milliseconds before each answer. */
   wait = 0;
-  readonly requests: { method: string; path: string; body: unknown }[] = [];
-  /** What a route answers instead, by `METHOD path`: a status, or a body. */
+  readonly requests: { method: string; path: string; query: string; body: unknown }[] = [];
+  /** What a route answers instead, by `METHOD path`: a status, a body, or one of them for each query. */
   readonly answers = new Map<string, unknown>();
 
   writes(): string[] {
@@ -109,8 +109,10 @@ export class FakeServer {
   handle(request: HttpRequest<unknown>): Observable<HttpResponse<unknown>> {
     const path = request.url.replace('/api/v1/', '').replace('identity/household', 'family');
     const { method, body } = request;
-    this.requests.push({ method, path, body });
-    const answer = this.answer(`${method} ${path}`, path, body);
+    const query = request.params.toString();
+    this.requests.push({ method, path, query, body });
+    let answer = this.answer(`${method} ${path}`, path, body);
+    if (typeof answer === 'function') answer = (answer as (query: string) => unknown)(query);
     if (typeof answer !== 'number') {
       const response = new HttpResponse({ status: 200, body: structuredClone(answer) });
       return this.wait ? of(response).pipe(delay(this.wait)) : of(response);

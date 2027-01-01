@@ -10,7 +10,9 @@
 
 /* The groups that are read apart: with nothing in them, they take no space. */
 app-family-before,
-app-family-links {
+app-family-links,
+app-family-time,
+app-family-activity {
   display: contents;
 }
 
@@ -41,6 +43,15 @@ section,
 
 .group-body {
   padding-top: var(--space-6);
+}
+
+/* A group that is there from the start, with the drawing of the wait: it only moves if it has to leave. */
+.group.late:not(.leaving) {
+  animation: none;
+}
+
+.use {
+  padding: var(--space-4);
 }
 
 /* Clipped without becoming something that scrolls: the focus inside what is still opening would move its content. */
