@@ -7,6 +7,7 @@ import {
   NOON,
   OTHER_LINK,
   PAUSED,
+  barHeights,
   controls,
   fillFamily,
   motionSeen,
@@ -276,6 +277,32 @@ for (const [screen, path, parts] of [
     for (const [at, part] of parts.entries()) {
       expect(Math.abs(after[at] - before[at]), part).toBeLessThanOrEqual(1);
     }
+  });
+}
+
+for (const [screen, path] of [
+  ['A Família Usa', '/familia/mudar'],
+  ['a person', `/familia/pessoa/${DAUGHTER}`],
+] as const) {
+  test(`the button that saves only grows when it opens and only shrinks when it leaves: ${screen}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 790 });
+    await page.goto(path);
+    await expect(page.getByRole('switch', { name: 'Lista de compras' })).toBeVisible();
+    await settle(page);
+    const opening = await barHeights(page, 'Lista de compras');
+    await expect(page.getByRole('button', { name: 'Salvar' })).toBeVisible();
+    const leaving = await barHeights(page, 'Lista de compras');
+    await expect(page.getByRole('button', { name: 'Salvar' })).toHaveCount(0);
+    test.info().annotations.push({
+      type: 'heights',
+      description: JSON.stringify({ opening, leaving }),
+    });
+    expect(opening).toEqual([...opening].sort((a, b) => a - b));
+    expect(opening[0]).toBeLessThan(opening.at(-1)!);
+    expect(leaving).toEqual([...leaving].sort((a, b) => b - a));
+    expect(leaving.at(-1)).toBeLessThan(leaving[0]);
   });
 }
 

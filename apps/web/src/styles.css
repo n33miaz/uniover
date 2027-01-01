@@ -1405,6 +1405,11 @@ html:has(> body > #boot-skeleton) {
   animation: ui-collapse-out var(--dur-exit) var(--ease-out) forwards;
 }
 
+/* Numa .ui-stagger a faixa não espera a vez: durante a espera ela apareceria inteira, para só depois abrir. */
+.ui-stagger > .ui-collapse {
+  animation-delay: 0s;
+}
+
 @keyframes ui-collapse-in {
   from {
     grid-template-rows: 0fr;
