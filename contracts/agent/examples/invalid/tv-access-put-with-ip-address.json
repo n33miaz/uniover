@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f",
+  "type": "tv.access.put.v1",
+  "source": "api",
+  "target": "agent:pc-casa",
+  "ts": "2026-12-31T14:00:00Z",
+  "correlationId": null,
+  "body": {
+    "transferId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02",
+    "tvId": "192.168.0.60",
+    "sealed": "BIR3HY511rOMbXWUBtVP1/trWph4X9SVUXv2GfvGbN9R8YZU2R8H0rrZOPJ5ZoXD6DsuvJ46AuNUDw1cqMEggt0e3kVgS/G2QUmLxMnQTVXz0Vol9IdcHyQTfSFo5S2pmw0+r3gdD3CY7zPr1kczE70NjSWxwXp1/TYZwqCm/Rm+i2GNY16jODr0w0e8EuH5ZQge+UMn2vkfyM5/WxMDiawi0WiX1WKsnWZDHrAhkh6yQImgP2dFi0W0X5wziNQUYeed+gEfqWa6TJB1523ScRiv4XHd28ZHtho08O+C0+BEIIHHnnK3csZk8l8eNOVxxWH3aDnC+6QMWw=="
+  }
+}

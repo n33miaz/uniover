@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f",
+  "type": "tv.access.put.v1",
+  "source": "api",
+  "target": "agent:pc-casa",
+  "ts": "2026-12-31T14:00:00Z",
+  "correlationId": null,
+  "body": {
+    "transferId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e06",
+    "tvId": "Sala_de-Estar_QLED55",
+    "sealed": "BFHoCIFRT7OwzoDChrk7wJn5mN4TfG/RM6oMESB1j5CexFxOpPJGvW1W6ypRt1Bm0mOGzCvOZNTy4ftgjVe0i6f+aRtNpCl4g1KkoQPpb5lHwOYOn+1rdiGfm1KtSsYDEt4E1e6HXnfjHqEBUyx9CdookcRwy+x8EA1+HjK7m2yxew3v5M0XIjmLAzRPHmx+2Q49X9Efl/g46PjVa3m5LsE1Dcus+japCaMC/xJLteNc4HZGvNuYKK35a1Q8Mc9AfyrMJN/mrhD813MxSZ0Lb3cJJancvhXIj8GJWgfKz0Cn3hX9qetSbPzKF6sbBWkP2W4XqJ6tM5kEAg=="
+  }
+}

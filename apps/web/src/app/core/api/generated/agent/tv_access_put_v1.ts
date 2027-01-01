@@ -1,7 +1,7 @@
 /* GERADO por `npm --prefix contracts run generate` — não editar. */
 
 /**
- * API para agente: a permissão da TV, selada pelo app para a chave pública desta entrega. O agente a abre, confere a TV, conecta uma vez para prová-la e só então passa a usá-la; responde com command.result.v1. A API não abre, não guarda e não registra o texto selado.
+ * API para agente: a permissão da TV, selada pelo app para a chave pública desta entrega. A entrega acaba aqui, mesmo se o pedido falhar. O agente a abre, confere a TV escolhida e o id que ela informa, conecta uma vez e compara o certificado nessa mesma conexão, antes de escrever nela o token. Só passa a usar a permissão se a TV a aceitar. Responde com command.result.v1. A API não abre, não guarda e não registra o texto selado.
  */
 export interface TvAccessPutV1Message {
   v: 1;

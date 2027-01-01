@@ -19,7 +19,7 @@ class TvAccessBeginV1Body(BaseModel):
         str,
         Field(
             description='O id opaco da TV em tv.discovery.v1. Se o PC controla outra, a resposta é tv_not_selected.',
-            pattern='^[0-9a-f]{16}$',
+            pattern='^[A-Za-z0-9_-]{8,64}$',
         ),
     ]
     name: Annotated[

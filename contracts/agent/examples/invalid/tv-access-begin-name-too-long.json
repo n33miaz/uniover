@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f",
+  "type": "tv.access.begin.v1",
+  "source": "api",
+  "target": "agent:pc-casa",
+  "ts": "2026-12-31T14:00:00Z",
+  "correlationId": null,
+  "body": {
+    "transferId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02",
+    "tvId": "3f9a1c0b7d2e4a68",
+    "name": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+  }
+}

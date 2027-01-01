@@ -17,10 +17,14 @@ editados à mão.
 - `agent/secure-desktop/vectors/*.json`: valores fixos que duas linguagens calculam igual: a prova de desbloqueio, a prova de
   acesso à tela de entrada e o código de confiança da trava.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
-- `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
+- `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar). O válido se chama
+  `<type>.json`; outros do mesmo tipo, `<type>--<caso>.json`.
+- `agent/examples/invalid-rules.json`: por qual regra cada exemplo inválido é recusado (o campo e a palavra do esquema). Obrigatório
+  nos tipos `tv.access.*`; nos outros, conferido só se o exemplo estiver nele.
 - `agent/examples/files/frame.v1.json`: quadros binários do canal `files`, com os bytes que o agente e o app precisam ler e escrever igual.
 - `vacuum/`: a tabela dos produtos do robô aspirador (`products.json`) e os vetores da chave selada (`seal.v1.json`); ver "Robô aspirador".
-- `tv/seal.v1.json`: os vetores da permissão da TV selada pelo celular; ver "A permissão do celular no PC".
+- `tv/`: os vetores da permissão da TV selada pelo celular (`seal.v1.json`) e o esquema do que vai dentro dela
+  (`content.v1.schema.json`); ver "A permissão do celular no PC".
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -100,42 +104,74 @@ a API listá-la em `features`. Por enquanto existe só o contrato: nenhuma parte
 
 | `type` | Direção | Corpo |
 |---|---|---|
-| `tv.access.begin.v1` | API para agente | `transferId` (UUID criado pela API), `tvId` (o id opaco de `tv.discovery.v1`) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, que vale 5 minutos e um uso, mostra o código e manda a oferta. |
+| `tv.access.begin.v1` | API para agente | `transferId` (UUID criado pela API), `tvId` (o id opaco de `tv.discovery.v1`) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, que vale 5 minutos e um uso, mostra o código e manda a oferta. Há uma entrega aberta por PC. |
 | `tv.access.offer.v1` | agente para API | `transferId` e `publicKey` (o ponto P-256 sem compressão, 65 bytes em base64). O código não vai: só a tela do PC o mostra. |
-| `tv.access.put.v1` | API para agente | `transferId`, `tvId` e `sealed` (base64, até 2.048 caracteres). O agente abre, confere a TV, conecta uma vez e responde; `ok` quer dizer que a TV aceitou e a permissão está guardada e em uso. |
-| `tv.access.drop.v1` | API para agente | `tvId`: apaga a permissão que veio do celular para esta TV, mesmo que o PC controle outra agora. A que o próprio PC ganhou fica. Não ter a permissão também é `ok`. |
+| `tv.access.put.v1` | API para agente | `transferId`, `tvId` e `sealed` (base64, até 2.048 caracteres). O agente encerra a entrega, abre o texto, confere a TV, conecta uma vez e responde; `ok` quer dizer que a TV aceitou e a permissão está guardada e em uso. |
+| `tv.access.drop.v1` | API para agente | `tvId`: cancela a entrega aberta para esta TV e apaga a permissão que veio do celular para ela, mesmo que o PC controle outra agora. Só depois das duas coisas responde `ok`. A que o próprio PC ganhou fica. Não ter nenhuma das duas também é `ok`. |
 
 A oferta sai **antes** do `command.result.v1` do mesmo pedido, com o `correlationId` igual ao `id` dele. Num erro ela não sai. Os
-corpos são fechados e não têm campo para o token, o código, o id que a TV informa nem o certificado: isso só existe em `sealed`,
-que a API não abre, não guarda e não registra.
+corpos são fechados e não têm campo para o token, o id que a TV informa nem o certificado: isso só existe em `sealed`, que a API não
+abre, não guarda e não registra. O código também não tem campo, e não está em `sealed`: o que a pessoa digita fica no celular. O
+servidor consegue calcular o código esperado com o que ele encaminha, e isso não o ajuda: ele precisaria de outra chave pública que
+desse o mesmo código (a conta está no ADR 0062). Ninguém registra o código.
+
+`tvId` segue a regra do `id` de `tv.discovery.v1` (8 a 64 letras, dígitos, `_` e `-`) e é opaco: ninguém supõe outro formato. As
+mensagens `tv.access.*` recusam nele a quebra de linha também por uma regra à parte, porque em .NET e em Python o `$` de uma
+expressão aceita uma no fim.
+
+**A vida de uma entrega**
+
+- O PC tem no máximo **uma entrega aberta**. Ela é da conexão em que o `begin` chegou.
+- O prazo de **5 minutos** é contado pelo PC, no relógio dele que só avança, desde a criação do par.
+- O `put` com o `transferId` da entrega aberta a **toma uma vez**, num passo só, antes de abrir o texto e de qualquer contato com a
+  TV. Daí em diante ela não está mais aberta, mesmo que o `put` falhe. Outra tentativa começa com outro `begin`.
+- Um **segundo `put`** da mesma entrega, junto ou depois, recebe `expired` e não chega à TV. Um `put` de outro `transferId` também, e
+  não mexe na entrega aberta.
+- Um **segundo `begin`**, para qualquer TV, recebe `busy` enquanto houver uma entrega aberta ou um `put` em curso. A entrega aberta e
+  o código na tela continuam.
+- O PC começa no máximo **10 entregas por hora** (padrão do agente, ajustável); acima disso o `begin` também recebe `busy`. Sem esse
+  limite o servidor poderia abrir uma entrega atrás da outra à espera de um código que lhe servisse.
+- Se a **conexão com a API cai** ou é trocada por outra, a entrega aberta acaba e a janela do código fecha. Um `put` já em curso
+  termina e não recomeça.
+- **Resposta perdida:** a API trata como `failed` ("talvez"). Nem ela nem o agente repetem o `put`. Para saber o que houve, a pessoa
+  começa de novo: se a permissão ficou guardada e funciona, o `begin` responde `already_allowed`.
+
+**A ordem do `drop`.** O agente trata as mensagens `tv.access.*` na ordem em que chegaram, também depois de reconectar, e termina um
+`drop` antes de olhar a seguinte. Durante um `put`, o `begin` e outro `put` são recusados na hora; o `drop` espera e apaga o que o
+`put` guardou. A API repete o `drop` depois de cada `hello` até o PC confirmar e, enquanto ele não
+for confirmado, **não manda outro `begin`** dessa TV a esse PC. Com as duas regras, um `drop` repetido nunca apaga uma permissão dada
+depois dele, e a mensagem não precisa de mais um campo.
 
 **`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
-exceção. Valem também os códigos gerais do agente, como `agent_stopping`.
+exceção. Valem também os códigos gerais do agente, como `agent_stopping`. O agente monta o resultado destes pedidos só com uma lista
+fechada de códigos e frases, sem `notice`, também quando dá certo; o teste disso vem com o agente.
 
 | `error.code` | Em qual pedido | Quando | O token foi à TV? |
 |---|---|---|---|
 | `already_allowed` | `begin` | O PC já tem uma permissão que funciona nesta TV; nenhum código aparece | Não |
-| `busy` | `begin`, `put` | Já há uma entrega aberta neste PC, ou outro pedido de permissão em curso | Não |
+| `busy` | `begin`, `put` | No `begin`: já há uma entrega aberta ou um `put` em curso neste PC, ou ele chegou ao limite de entregas por hora. Nos dois: o PC está pedindo à TV a permissão dele. A entrega aberta de que o `put` precisa não é `busy` | Não |
 | `no_screen` | `begin` | Não há tela onde mostrar o código (sem sessão, ou sessão bloqueada) | Não |
-| `expired` | `put` | A entrega não está aberta: passou de 5 minutos, já foi usada, foi cancelada no PC ou nunca existiu | Não |
-| `sealed_invalid` | `put` | O texto selado não abre, é de outra entrega, PC ou TV, ou o conteúdo não tem os quatro campos | Não |
+| `expired` | `put` | A entrega não está aberta: passou de 5 minutos, outro `put` já a tomou, foi cancelada (no PC, por um `drop` ou pela queda da conexão) ou nunca existiu | Não, por este `put` |
+| `sealed_invalid` | `put` | O texto selado não abre, é de outra entrega, PC ou TV, ou o conteúdo foge de `tv/content.v1.schema.json` | Não |
 | `tv_not_selected` | `begin`, `put` | O PC controla outra TV, ou a que responde mostra outro id ou outro certificado | Não |
-| `tv_unreachable` | `put` | A TV não respondeu | Não |
-| `tv_standby` | `put` | A TV está em espera | Não |
+| `tv_unreachable` | `put` | A TV não respondeu, e isso se soube antes de escrever o token | Não |
+| `tv_standby` | `put` | A TV está em espera, e isso se soube antes de escrever o token | Não |
 | `phone_permission_refused` | `put` | A TV não aceitou do PC a permissão do celular. Ela fica guardada e marcada; o agente não tenta de novo nem pede outra sozinho | Sim |
-| `failed` | todos | Qualquer outra falha, inclusive a do cofre do PC | Talvez |
+| `failed` | todos | Qualquer outra falha, inclusive a do cofre do PC e a conexão que acaba sem resposta clara depois de o token ser escrito | Talvez |
 
 O selo é o de "A chave selada", na seção "Robô aspirador" (código, chave do AES, AES-256-GCM e ordem de `sealed`), com duas
 diferenças:
 
 - **Texto:** `uniover-tv-access-v1`, o id do agente (sem o prefixo `agent:`), `tvId`, `transferId` (UUID em minúsculas, com hifens)
-  e `publicKey` como veio na oferta. A primeira linha é outra: um texto selado para um uso não abre no outro.
-- **Conteúdo:** um objeto JSON em UTF-8 com `name` (o nome com que o celular se apresenta à TV, só `UniOver Phone`), `token`,
-  `device` (o id que a TV informa, em minúsculas e sem `uuid:`) e `certificate` (o SHA-256 do certificado da TV, em 64 dígitos
-  hexadecimais minúsculos), todos texto. A ordem dos campos não importa; um campo a mais ou a menos é `sealed_invalid`.
+  e `publicKey` como veio na oferta. A primeira linha é outra: um texto selado para um uso não abre no outro. Nenhum dos cinco valores
+  pode ter `\n`, então um texto só se divide de um jeito.
+- **Conteúdo:** um objeto JSON em UTF-8 com `name` (o nome com que o celular se apresenta à TV, só `UniOver Phone`), `token`
+  (1 a 128 caracteres), `device` (o id que a TV informa, em minúsculas e sem `uuid:`: 8 a 64 letras, dígitos e `-`) e `certificate`
+  (o SHA-256 do certificado da TV, em 64 dígitos hexadecimais minúsculos), todos texto. A ordem dos campos não importa; um campo a
+  mais, a menos, vazio ou fora do limite é `sealed_invalid`. O esquema é `tv/content.v1.schema.json`.
 
-`tv/seal.v1.json` tem os vetores, no formato dos do robô, com valores inventados. O `npm run validate` refaz os dois arquivos com a
-mesma conta.
+`tv/seal.v1.json` tem os vetores, no formato dos do robô, com valores inventados, e em `contents` conteúdos abertos que devem ser
+aceitos ou recusados, cada um por uma regra. O `npm run validate` refaz os dois arquivos com a mesma conta.
 
 ## Controle do PC
 

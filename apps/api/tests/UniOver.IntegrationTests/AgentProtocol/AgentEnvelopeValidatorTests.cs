@@ -50,7 +50,8 @@ public class AgentEnvelopeValidatorTests
         var result = Validator.Validate(Read("valid", file));
 
         result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Message : string.Empty);
-        result.Value.Type.Should().Be(Path.GetFileNameWithoutExtension(file));
+        // Mais de um exemplo do mesmo tipo: <type>--<caso>.json.
+        result.Value.Type.Should().Be(Path.GetFileNameWithoutExtension(file).Split("--")[0]);
     }
 
     [Theory]

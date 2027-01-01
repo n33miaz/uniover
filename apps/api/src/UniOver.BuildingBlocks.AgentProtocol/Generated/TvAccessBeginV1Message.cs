@@ -18,8 +18,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// <summary>
     /// API para agente: começa a entrega, a este PC, da permissão que a TV Samsung deu ao
     /// celular. O agente cria um par P-256 só para ela, em memória, que vale 5 minutos e um uso,
-    /// mostra o código na tela do PC e manda tv.access.offer.v1 antes do command.result.v1. Se o
-    /// PC já tem uma permissão que funciona, responde already_allowed e não mostra código.
+    /// mostra o código na tela do PC e manda tv.access.offer.v1 antes do command.result.v1. Com
+    /// outra entrega aberta neste PC, responde busy e não mexe nela. Se o PC já tem uma
+    /// permissão que funciona, responde already_allowed e não mostra código.
     /// </summary>
     public partial class TvAccessBeginV1Message
     {
