@@ -24,6 +24,12 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+/* De quem o computador será, acima do botão de baixar. */
+.owner {
+  margin: 0 0 var(--space-4);
+  text-align: center;
+}
+
 /* Outros sistemas: uma linha discreta entre os passos e o que fica recolhido. */
 .others {
   display: flex;
@@ -197,7 +203,7 @@ h1[tabindex='-1']:focus {
 }
 
 /* De volta ao primeiro passo, ele entra pelo lado de onde se veio; a primeira abertura não se anima. */
-.moved > :is(h1, .download, .file, .have-file, .others, .more) {
+.moved > :is(h1, .owner, app-download-help, .download, .file, .have-file, .others, .more) {
   animation: phase-in 240ms var(--ease-out) backwards;
 }
 
@@ -214,7 +220,7 @@ h1[tabindex='-1']:focus {
 
 /* O mesmo seletor da entrada: um mais fraco (`.moved > *`) perderia para ele. */
 @media (prefers-reduced-motion: reduce) {
-  .moved > :is(h1, .download, .file, .have-file, .others, .more) {
+  .moved > :is(h1, .owner, app-download-help, .download, .file, .have-file, .others, .more) {
     animation: none;
   }
 }

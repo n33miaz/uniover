@@ -31,7 +31,8 @@
         [canWatch]="canWatch()"
         [searching]="canWatch()"
         (next)="next()"
-        (approve)="approving.set(true)"
+        (approve)="openApproval()"
+        (switchAccount)="switchAccount()"
       />
     } @else {
       <h1 tabindex="-1">
@@ -57,6 +58,7 @@
             <p class="lead" i18n="@@devices.connect-page.linking">
               Conectando este computador à sua conta.
             </p>
+            <app-pc-owner class="owner" [canSwitch]="false" />
           }
         </div>
         @if (!linking()) {
@@ -64,6 +66,7 @@
             <p class="lead" role="alert" i18n="@@devices.connect-page.link-failed">
               Não foi possível conectar agora.
             </p>
+            <app-pc-owner class="owner" (switchAccount)="switchAccount()" />
             <button
               type="button"
               class="link-again primary ui-btn block"
@@ -73,6 +76,7 @@
               Tentar de Novo
             </button>
           } @else if (signedIn() && !checking()) {
+            <app-pc-owner class="owner" (switchAccount)="switchAccount()" />
             <a
               class="download primary ui-btn block"
               [attr.href]="offer().url"
@@ -93,6 +97,14 @@
             >
               Já Tenho o Arquivo
             </button>
+            @if (windowsPc) {
+              <app-download-help
+                [from]="'windows'"
+                [kind]="offer().kind"
+                [browser]="browser"
+                [ahead]="true"
+              />
+            }
           } @else if (!checking()) {
             <p class="lead" i18n="@@devices.connect-page.sign-in-first">
               Entre na sua conta e o computador já sai conectado a ela.
@@ -272,12 +284,18 @@
 
 @if (approving()) {
   @if (approver() === 'owner') {
-    <app-pair-sheet (done)="onPaired($event)" (closed)="approving.set(false)" />
+    <app-pair-sheet
+      (done)="onPaired($event)"
+      (closed)="approving.set(false)"
+      (switchAccount)="switchAccount($event)"
+    />
   } @else if (approver() === 'guest') {
     <app-guest-pair-sheet
+      [initialCode]="keptCode()"
       [withTv]="withTv()"
       (done)="onPaired($event)"
       (closed)="approving.set(false)"
+      (switchAccount)="switchAccount($event)"
     />
   }
 }

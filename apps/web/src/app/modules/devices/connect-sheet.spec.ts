@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { SessionState } from '../../core/session/session-state';
 import { ConnectSheet } from './connect-sheet';
 import { InstallerOffers } from './installer-offer';
 
@@ -29,7 +30,7 @@ describe('ConnectSheet', () => {
   }
 
   const steps = (el: HTMLElement) =>
-    Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim());
+    Array.from(el.querySelectorAll('ol.steps > li')).map((li) => li.textContent?.trim());
 
   it('opens as a modal sheet with the single path: one link on the PC, one QR on the phone', async () => {
     const { el } = await render();
@@ -169,5 +170,26 @@ describe('ConnectSheet', () => {
     el.querySelector('dialog')!.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
     expect(closed()).toBe(1);
+  });
+
+  it('explains the Windows warning beside the download, only on Windows', async () => {
+    const { el } = await render();
+    expect(el.querySelector('app-download-help summary')?.textContent?.trim()).toBe(
+      'Se o Windows Avisar',
+    );
+    TestBed.resetTestingModule().configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    expect((await render(ANDROID)).el.querySelector('app-download-help')).toBeNull();
+  });
+
+  it('says whose the computer will be and that a phone counts with its own account', async () => {
+    TestBed.inject(SessionState).setUser({ id: 'a', email: 'ana@example.com', displayName: 'Ana' });
+    const { el } = await render();
+    expect(el.querySelector('app-pc-owner')?.textContent).toContain('Este computador será de Ana');
+    expect(el.querySelector('.phone-account')?.textContent?.trim()).toBe(
+      'Pelo celular, vale a conta que está aberta nele.',
+    );
+    localStorage.clear();
   });
 });

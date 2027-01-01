@@ -43,3 +43,8 @@ export function isValidTvNickname(name: string): boolean {
   const trimmed = name.trim();
   return isValidDeviceName(trimmed) && trimmed.length <= MAX_TV_NICKNAME;
 }
+
+/** A API responde o mesmo 404 a todo código que não serve (errado, vencido, usado ou recusado), de propósito. */
+export function deadCodeText(): string {
+  return $localize`:@@devices.pair.error.dead-code:Código inválido, vencido, já usado ou recusado. Confira o que o PC mostra agora.`;
+}

@@ -5,6 +5,11 @@
     Um link no PC e um QR no celular. O resto (TV, início automático) termina sozinho.
   </p>
 
+  <app-pc-owner [busy]="leaving()" (switchAccount)="switchAccount.emit()" />
+  <p class="phone-account sheet-note" i18n="@@devices.owner.phone">
+    Pelo celular, vale a conta que está aberta nele.
+  </p>
+
   <ol class="steps">
     @if (windowsPc) {
       <li i18n="@@devices.connect.step-open">Baixe e abra o arquivo neste PC</li>
@@ -32,6 +37,12 @@
     <p class="file sheet-note">
       {{ offer().file }} · <span i18n="@@devices.connect.windows-versions">Windows 10 ou 11</span>
     </p>
+    <app-download-help
+      [from]="'windows'"
+      [kind]="offer().kind"
+      [browser]="browser"
+      [ahead]="true"
+    />
   } @else {
     <div class="address">
       <code class="url">{{ pageUrl }}</code>
@@ -65,7 +76,13 @@
   >
 
   <div class="footer">
-    <button type="button" class="secondary ui-btn" (click)="close()" i18n="@@devices.connect.close">
+    <button
+      #closeButton
+      type="button"
+      class="secondary ui-btn"
+      (click)="close()"
+      i18n="@@devices.connect.close"
+    >
       Fechar
     </button>
     @if (windowsPc) {

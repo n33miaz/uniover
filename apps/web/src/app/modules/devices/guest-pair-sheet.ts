@@ -21,8 +21,16 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../shared/ui/dialog-motion';
+import { AccountSwitch } from './account-switch';
 import { type ApprovedPc, DevicesApi } from './devices-api';
-import { MAX_TV_NICKNAME, formatCodeInput, isValidTvNickname, normalizeCode } from './pairing-code';
+import {
+  MAX_TV_NICKNAME,
+  deadCodeText,
+  formatCodeInput,
+  isValidTvNickname,
+  normalizeCode,
+} from './pairing-code';
+import { PcOwner } from './pc-owner';
 
 /** A ação que a API aceita confirmar com a senha: aprovar o pareamento do próprio PC. */
 export const PAIR_SELF_ACTION = 'devices.pair-self';
@@ -53,6 +61,7 @@ export type GuestPairOutcome =
  */
 @Component({
   selector: 'app-guest-pair-sheet',
+  imports: [PcOwner],
   templateUrl: './guest-pair-sheet.html',
   styleUrl: './pair-sheet.css',
 })
@@ -61,6 +70,8 @@ export class GuestPairSheet {
   private readonly auth = inject(AuthService);
   private readonly authApi = inject(AuthApi);
   private readonly connectivity = inject(ConnectivityService);
+  private readonly leavingAccount = inject(AccountSwitch).leaving;
+  private readonly codeField = viewChild.required<ElementRef<HTMLInputElement>>('codeField');
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
 
@@ -69,6 +80,8 @@ export class GuestPairSheet {
   readonly withTv = input(true);
   readonly done = output<GuestPairOutcome>();
   readonly closed = output<void>();
+  /** A conta aberta não é a da pessoa: leva o código digitado até aqui, para a folha voltar com ele. */
+  readonly switchAccount = output<string>();
 
   protected readonly maxName = MAX_TV_NICKNAME;
   protected readonly code = linkedSignal(() => formatCodeInput(this.initialCode()));
@@ -81,6 +94,8 @@ export class GuestPairSheet {
   protected readonly busy = signal(false);
   protected readonly leaving = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A API não aceita mais este código: a única saída é outro. */
+  protected readonly deadCode = signal(false);
 
   protected readonly online = this.connectivity.online;
   protected readonly normalized = computed(() => normalizeCode(this.code()));
@@ -88,6 +103,8 @@ export class GuestPairSheet {
   protected readonly canApprove = computed(
     () =>
       this.online() &&
+      !this.leavingAccount() &&
+      !this.deadCode() &&
       !this.busy() &&
       !this.leaving() &&
       this.normalized() !== null &&
@@ -95,7 +112,12 @@ export class GuestPairSheet {
       this.password().length > 0,
   );
   protected readonly canDeny = computed(
-    () => this.online() && !this.busy() && !this.leaving() && this.normalized() !== null,
+    () =>
+      this.online() &&
+      !this.leavingAccount() &&
+      !this.busy() &&
+      !this.leaving() &&
+      this.normalized() !== null,
   );
 
   constructor() {
@@ -104,6 +126,8 @@ export class GuestPairSheet {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
       dialog.showModal();
+      // O primeiro foco é o código, e não a troca de conta que vem antes dele.
+      this.codeField().nativeElement.focus();
       onDialogBackdropClick(dialog, () => this.cancel());
     });
   }
@@ -113,7 +137,16 @@ export class GuestPairSheet {
     const formatted = formatCodeInput(field.value);
     field.value = formatted;
     this.code.set(formatted);
+    this.deadCode.set(false);
     this.error.set(null);
+  }
+
+  /** Começa de novo com o código que está agora na tela do computador. */
+  protected otherCode(): void {
+    this.code.set('');
+    this.deadCode.set(false);
+    this.error.set(null);
+    this.codeField().nativeElement.focus();
   }
 
   protected onNameInput(event: Event): void {
@@ -155,6 +188,7 @@ export class GuestPairSheet {
       this.password.set('');
       this.finish({ kind: 'approved', name: null, pc, tv });
     } catch (error) {
+      this.noteCode(error);
       this.error.set(
         this.errorText(
           problemOf(error),
@@ -175,6 +209,7 @@ export class GuestPairSheet {
       await this.api.deny(code);
       this.finish({ kind: 'denied' });
     } catch (error) {
+      this.noteCode(error);
       this.error.set(
         this.errorText(
           problemOf(error),
@@ -202,6 +237,10 @@ export class GuestPairSheet {
     });
   }
 
+  private noteCode(error: unknown): void {
+    this.deadCode.set(problemOf(error)?.status === 404);
+  }
+
   private errorText(problem: ApiProblem | null, fallback: string): string {
     if (problem?.kind === 'invalid-password') {
       return $localize`:@@devices.guest-pair.error.password:Senha incorreta. Confira e tente de novo.`;
@@ -213,7 +252,7 @@ export class GuestPairSheet {
       return $localize`:@@devices.guest-pair.error.unconfirmed:A senha não foi confirmada. Nada foi conectado.`;
     }
     if (problem?.status === 404) {
-      return $localize`:@@devices.guest-pair.error.not-found:Código inválido ou vencido. Confira o que o PC mostra e tente de novo.`;
+      return deadCodeText();
     }
     if (problem?.status === 429) {
       const seconds = problem.retryAfterSeconds;

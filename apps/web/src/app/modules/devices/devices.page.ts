@@ -14,11 +14,13 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { SessionState } from '../../core/session/session-state';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
+import { AccountSwitch, type SwitchSheet } from './account-switch';
 import { ConnectSheet } from './connect-sheet';
 import { AgentLogSheet } from './agent-log-sheet';
 import { AgentBeacon, StartupLine, agoText, startupLine } from './agent-beacon';
 import { AgentUpdateStatus } from './agent-update-status';
 import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from './devices-api';
+import { DownloadHelp } from './download-help';
 import {
   connection,
   lastSeen,
@@ -47,15 +49,19 @@ import {
 import { OwnPcs } from './own-pcs';
 import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
+import { PcOwner } from './pc-owner';
 import { PcShare } from './pc-share';
 import { PrelogonAccess } from './prelogon-access';
 import { ScanConnect, type ScanReading } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
 import { UnlockGate, UnlockTrustCard, UnlockTrustGate } from './unlock-trust-card';
-import { isWindowsPc } from './windows-pc';
+import { browserName, isWindowsPc } from './windows-pc';
 
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
 const CODE_PARAM = 'codigo';
+
+/** Esta tela, para voltar a ela depois de trocar de conta. */
+const PAGE_PATH = '/ajustes/dispositivos';
 
 /** A permissão que a API pede para a conta abrir a trava de tela dos próprios computadores. */
 const PC_MODULE = 'module:pc';
@@ -85,6 +91,7 @@ export const LIST_REFRESH_MS = 30_000;
     AdminMark,
     PairSheet,
     ConnectSheet,
+    DownloadHelp,
     AgentLogSheet,
     AgentUpdateStatus,
     GuestPairSheet,
@@ -94,6 +101,7 @@ export const LIST_REFRESH_MS = 30_000;
     NgTemplateOutlet,
     OwnPcs,
     OwnPcName,
+    PcOwner,
     PcShare,
     PrelogonAccess,
     UnlockTrustCard,
@@ -106,6 +114,7 @@ export class DevicesPage {
   private readonly unlockTrust = inject(UnlockTrustGate);
   private readonly connectivity = inject(ConnectivityService);
   private readonly session = inject(SessionState);
+  private readonly accounts = inject(AccountSwitch);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -144,6 +153,7 @@ export class DevicesPage {
   protected readonly loadingLabel = $localize`:@@devices.loading:Carregando os computadores…`;
   /** O conector só existe para Windows: nos outros aparelhos a tela diz isso em vez de oferecer o download. */
   protected readonly windowsPc = isWindowsPc(navigator);
+  protected readonly browser = browserName(navigator);
   protected readonly revokingId = signal<string | null>(null);
   /** Computadores com a manutenção aberta: a dobra sobrevive à confirmação em linha, que troca o bloco inteiro. */
   protected readonly maintenanceOpen = signal<ReadonlySet<string>>(new Set());
@@ -154,6 +164,8 @@ export class DevicesPage {
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly messageIsError = signal(false);
+  /** O aviso é o de um computador recém-aprovado: diz também de quem ele é. */
+  protected readonly justPaired = signal(false);
   private readonly uptimeTick = signal(0);
   private refreshing = false;
   protected readonly contactFormat = new Intl.DateTimeFormat('pt-BR', {
@@ -178,6 +190,9 @@ export class DevicesPage {
       this.keepFresh(inject(DOCUMENT), destroyRef);
     } else if (this.canUnlockOwn()) void this.loadUnlockGate();
     if (this.canPairSelf && this.windowsPc) this.installers.load();
+    const kept = this.accounts.resume(PAGE_PATH);
+    if (kept?.sheet === 'pair') this.confirmScanned(kept.code);
+    else if (kept?.sheet === 'connect' && this.canManage) this.connecting.set(true);
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const raw = params.get(CODE_PARAM);
@@ -430,6 +445,11 @@ export class DevicesPage {
     else this.openGuestPair(code);
   }
 
+  /** Sai desta conta e volta a esta tela; com uma folha, ela reabre, e a do código com o que já estava digitado. */
+  protected switchAccount(sheet?: SwitchSheet, code?: string): void {
+    void this.accounts.leave({ path: PAGE_PATH, sheet, code });
+  }
+
   protected onScanChanged(): void {
     if (this.canManage) void this.load();
     else this.loadOwn();
@@ -476,6 +496,7 @@ export class DevicesPage {
         : $localize`:@@devices.guest-paired-pc:Computador conectado. Ele já aparece na lista de computadores.`,
       false,
     );
+    this.justPaired.set(true);
   }
 
   private sayDenied(): void {
@@ -515,6 +536,7 @@ export class DevicesPage {
         : $localize`:@@devices.approved:Computador conectado.`,
       false,
     );
+    this.justPaired.set(true);
     await this.load();
   }
 
@@ -555,5 +577,6 @@ export class DevicesPage {
   protected say(text: string | null, isError = false): void {
     this.message.set(text);
     this.messageIsError.set(isError);
+    this.justPaired.set(false);
   }
 }
