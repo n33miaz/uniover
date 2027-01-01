@@ -55,13 +55,20 @@ describe('ThemeSegment', () => {
     expect(pictures.every((picture) => picture.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
-  it('laps the light once around the card for each choice, and never on opening', async () => {
+  const lightOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.edge > .ui-sweep')!;
+  const frame = async () => {
+    await new Promise((done) => requestAnimationFrame(done));
+    TestBed.tick();
+  };
+  const endLap = async (el: HTMLElement) => {
+    const end = Object.assign(new Event('animationend'), { animationName: 'ring-sweep-out' });
+    lightOf(el).dispatchEvent(end);
+    await frame();
+  };
+
+  it('laps the light once around the card at the first choice, and never on opening', async () => {
     const { fixture, el } = await render();
-    const light = el.querySelector<HTMLElement>('.edge > .ui-sweep')!;
-    const frame = async () => {
-      await new Promise((done) => requestAnimationFrame(done));
-      await fixture.whenStable();
-    };
+    const light = lightOf(el);
     await frame();
     expect(light.classList).not.toContain('sweep');
 
@@ -80,6 +87,32 @@ describe('ThemeSegment', () => {
     light.dispatchEvent(last);
     await fixture.whenStable();
     expect(light.classList).not.toContain('sweep');
+  });
+
+  it('does not lap the light again at the second choice', async () => {
+    const { el } = await render();
+    options(el)[1].click();
+    await frame();
+    await endLap(el);
+
+    options(el)[0].click();
+    await frame();
+    expect(options(el)[0].checked).toBe(true);
+    expect(lightOf(el).classList).not.toContain('sweep');
+  });
+
+  it('does not lap the light in the other page after the first choice', async () => {
+    const list = await render();
+    options(list.el)[1].click();
+    await frame();
+    expect(lightOf(list.el).classList).toContain('sweep');
+    list.fixture.destroy();
+
+    const { el } = await render();
+    options(el)[0].click();
+    await frame();
+    expect(options(el)[0].checked).toBe(true);
+    expect(lightOf(el).classList).not.toContain('sweep');
   });
 
   it('is one named group of radio buttons, so a reader announces it as a choice', async () => {
