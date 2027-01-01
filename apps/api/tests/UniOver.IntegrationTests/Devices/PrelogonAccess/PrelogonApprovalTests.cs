@@ -181,6 +181,30 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnExpiredConfirmation_IsNotWorth_AndTheConnectionStillWaitsForANewOne()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+        var authenticator = await PasskeyAsync(app);
+        var (sessionId, _, _) = await SetUpAsync(app, service, seed);
+        await ConfirmAsync(app, authenticator, sessionId);
+        await using (var scope = app.App.Services.CreateAsyncScope())
+        {
+            // Only the confirmation expires: with the clock, the connection would expire too.
+            var now = app.App.Time.GetUtcNow();
+            (await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().StepUpConfirmations
+                .Where(c => c.Target == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAt, now), Ct)).Should().Be(1);
+        }
+
+        await NeedsATouchAsync(app, sessionId);
+
+        await ConfirmAsync(app, authenticator, sessionId);
+        await ApprovedAsync(app, service, sessionId);
+    }
+
+    [Fact]
     public async Task ATouchForOnePc_IsNotWorthOnAnotherPcOfTheSameAccount()
     {
         var seed = NewSeed();

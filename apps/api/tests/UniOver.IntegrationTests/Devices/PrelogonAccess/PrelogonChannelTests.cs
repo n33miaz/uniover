@@ -213,6 +213,37 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
         (await service.WaitForCloseAsync()).Should().Be(PolicyViolation);
     }
 
+    [Theory]
+    [InlineData("prelogon.state.v1", """{"state":"ready","serviceVersion":"1.0.0","text":"typed-text-marker"}""")]
+    [InlineData("prelogon.state.v1", """{"state":"typed-text-marker","serviceVersion":"1.0.0"}""")]
+    [InlineData("prelogon.typed-text-marker.v1", "{}")]
+    [InlineData("prelogon.state.v1", """{"state":"ready","serviceVersion":"1.0.0"}""", "agent:typed-text-marker")]
+    public async Task ARefusedFrame_IsLoggedWithoutItsText(string type, string body, string? source = null)
+    {
+        await using var app = await StartAsync(postgres, NewSeed());
+        await using var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app));
+
+        await service.SendAsync(type, JsonNode.Parse(body)!.AsObject(), source: source);
+
+        (await service.WaitForCloseAsync()).Should().Be(PolicyViolation);
+        app.App.Logs.Lines.Should().Contain(l => l.Contains("sent a refused frame", StringComparison.Ordinal));
+        app.App.Logs.Lines.Should().NotContain(l => l.Contains("typed-text-marker", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AMessageOverTheLimit_IsNotEvenRead()
+    {
+        await using var app = await StartAsync(postgres, NewSeed(), more: ("MessagesPerMinute", "1"));
+        await using var service = await FakePrelogonService.ConnectAsync(app, await CredentialAsync(app));
+
+        await service.SendStateAsync("ready");
+        await service.SendAsync("prelogon.state.v1", new JsonObject { ["state"] = "not-in-the-contract" });
+
+        (await service.WaitForCloseAsync()).Should().Be(PolicyViolation);
+        app.App.Logs.Lines.Where(l => l.Contains("sent a refused frame", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain("rate_limited", "the contract would give another reason");
+    }
+
     [Fact]
     public async Task MoreMessagesThanTheLimitOfTheChannel_CloseIt()
     {

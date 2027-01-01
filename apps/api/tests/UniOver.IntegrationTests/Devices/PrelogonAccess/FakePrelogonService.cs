@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
 using UniOver.IntegrationTests.Devices.Pairing;
@@ -28,11 +29,16 @@ internal sealed class FakePrelogonService : IAsyncDisposable
 
     public string Slug { get; }
 
-    public static async Task<FakePrelogonService> ConnectAsync(TransportApp app, string credential, string? slug = null)
+    public static async Task<FakePrelogonService> ConnectAsync(
+        TransportApp app, string credential, string? slug = null, Action<HttpRequest>? configure = null)
     {
         slug ??= app.Agent.Slug;
         var client = app.Server.CreateWebSocketClient();
-        client.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {credential}";
+        client.ConfigureRequest = request =>
+        {
+            request.Headers.Authorization = $"Bearer {credential}";
+            configure?.Invoke(request);
+        };
         using var timeout = new CancellationTokenSource(FakeAgent.Patience);
         return new FakePrelogonService(
             slug, await client.ConnectAsync(new Uri($"wss://localhost/api/v1/devices/agents/{slug}/prelogon"), timeout.Token));
