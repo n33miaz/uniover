@@ -20,9 +20,9 @@ from typing import Any
 
 import pytest
 
+from tests.support_unlock_step import OLD as LOCK
+from tests.support_unlock_step import PYTHON, _icacls
 from tests.test_install_presence_script import handed_over, junction
-from tests.test_install_unlock_step import OLD as LOCK
-from tests.test_install_unlock_step import PYTHON, _icacls
 from uniover_agent.adapters import presence_elevation
 from uniover_agent.adapters.presence_elevation import powershell_path
 from uniover_agent.adapters.presence_files import seal, unseal
