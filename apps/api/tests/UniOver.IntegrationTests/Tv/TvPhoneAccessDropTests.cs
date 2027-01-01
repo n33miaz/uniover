@@ -75,14 +75,20 @@ public sealed class TvPhoneAccessDropTests(PostgresFixture postgres)
     [Fact]
     public async Task ACopyOfADrop_NeverFollowsTheOneThatWasConfirmed_SoItCannotEraseANewerPermission()
     {
-        await using var app = await TvApp.StartAsync(postgres);
+        var counter = new CommandCounter();
+        await using var app = await TvApp.StartAsync(postgres, new() { ConfigureServices = counter.Watch });
         var scene = await TvPhoneAccessScene.SetAsync(app);
         await using var agent = await scene.ConnectAsync();
         await scene.AddRowAsync(mayHold: true);
 
         var first = scene.DropAsync();
         var drop = await TvPhoneAccessScene.ReceiveAsync(agent, DropType);
+        counter.Enabled = true;
         Task<HttpResponseMessage>[] copies = [scene.DropAsync(), scene.DropAsync()];
+        // A copy that reaches the server after the rows are gone finds nothing to drop: both must have stored their order before
+        // the PC answers. Each reads the rows and then marks them.
+        await TvApp.WaitUntilAsync(() => counter.CountOf("tv_phone_access") >= 4, "the two copies at their turn");
+        counter.Enabled = false;
         // Another hello asks for the pending drop too.
         await agent.SendHelloAsync("2.0.1", TvPhoneAccessScene.Capable);
         await TvApp.WaitUntilAsync(() => app.Presence.Get(scene.Pc.Slug)?.AgentVersion == "2.0.1", "the second hello");
