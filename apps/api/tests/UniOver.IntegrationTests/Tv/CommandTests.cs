@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
@@ -42,6 +43,28 @@ public sealed class CommandTests(PostgresFixture postgres)
         var body = await TvApp.JsonAsync(response);
         body.GetProperty("ok").GetBoolean().Should().BeTrue();
         body.GetProperty("latencyMs").GetInt32().Should().BeGreaterThanOrEqualTo(0);
+    }
+
+    [Theory]
+    [InlineData("command.once.v1", "0192f1e47b3a7c2e")]
+    [InlineData("tv.kind.android", null)]
+    public async Task Key_CarriesTheIdOfTheTouch_OnlyToAnAgentThatDoesItOnce(string capability, string? expected)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        await using var agent = await app.ConnectAndWaitAsync();
+        await agent.SendHelloAsync("1.0.0", "tv.remote", capability);
+        await TvApp.WaitUntilAsync(() => app.Presence.Get(TvApp.AgentSlug)?.Capabilities.Contains(capability) == true, "hello");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/tv/keys") { Content = JsonContent.Create(new { key = "VOLUME_UP" }) };
+        request.Headers.Authorization = new("Bearer", app.Login.AccessToken);
+        request.Headers.Add("X-Operation-Id", "0192f1e47b3a7c2e");
+        var sending = app.Client.SendAsync(request, Ct);
+        var command = await TvApp.NextCommandAsync(agent);
+        await TvApp.ReplyAsync(agent, command);
+
+        using var response = await Within(sending);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (command.TryGetProperty("operationId", out var id) ? id.GetString() : null).Should().Be(expected);
     }
 
     [Fact]

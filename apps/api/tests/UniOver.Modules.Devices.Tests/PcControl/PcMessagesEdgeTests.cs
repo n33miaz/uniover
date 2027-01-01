@@ -81,7 +81,7 @@ public sealed class PcMessagesEdgeTests
     {
         var filled = Message() with { OperationId = "old", DeviceId = "old", DeviceName = "old" };
 
-        var sent = PcMessages.WithOrigin(filled, [], Origin, true);
+        var sent = PcMessages.WithOrigin(filled, ["pc.control.v1"], Origin, true);
 
         sent.OperationId.Should().BeNull();
         sent.DeviceId.Should().BeNull();

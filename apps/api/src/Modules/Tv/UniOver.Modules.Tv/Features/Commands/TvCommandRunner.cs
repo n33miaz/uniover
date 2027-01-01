@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
@@ -9,9 +10,10 @@ namespace UniOver.Modules.Tv.Features.Commands;
 
 /// <summary>
 /// Quem mandou o comando e de onde (o endpoint monta; o handler não toca no <c>HttpContext</c>). <paramref name="Via"/>
-/// diz por qual porta a ordem chegou quando não foi o app: a trilha a anota no detalhe (<c>via=siri</c>).
+/// diz por qual porta a ordem chegou quando não foi o app: a trilha a anota no detalhe (<c>via=siri</c>). <paramref name="OperationId"/>
+/// é o código do toque que o app mandou, igual no pedido que o navegador repete sozinho; nulo num app anterior.
 /// </summary>
-internal sealed record TvCommandOrigin(Guid UserId, ClientInfo Client, string? Via = null)
+internal sealed record TvCommandOrigin(Guid UserId, ClientInfo Client, string? Via = null, string? OperationId = null)
 {
     /// <summary>A ordem veio de um atalho do iPhone (chave dos Atalhos), não de uma sessão do app.</summary>
     public const string ViaSiri = "siri";
@@ -64,6 +66,11 @@ internal sealed partial class TvCommandRunner(
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentNullException.ThrowIfNull(message);
+
+        if (TvMessages.IsOneTouch(message.Type))
+        {
+            message = message with { OperationId = origin.OperationId };
+        }
 
         var settings = options.Value;
         var target = await ResolveTargetAsync(cancellationToken);

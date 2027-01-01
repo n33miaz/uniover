@@ -57,6 +57,25 @@ public sealed class PcOriginTests
         sent.DeviceId.Should().NotBeNull("a aprovação vale para o movimento também");
     }
 
+    [Theory]
+    [InlineData("command.once.v1", true)]
+    [InlineData("pc.op.v1", false)]
+    public void AScrollCarriesTheOperation_OnlyToAnAgentThatDoesItOnce(string declared, bool carried)
+    {
+        var sent = PcMessages.WithOrigin(
+            new OutboundMessage("pc.pointer.v1", Body), [declared], Origin, withOperation: true, PcMessages.OnceCapability);
+
+        sent.OperationId.Should().Be(carried ? "0192f1e47b3a7c2e" : null, "the scroll of an older agent has a closed schema");
+    }
+
+    [Fact]
+    public void BeforeTheHello_TheGatewayDecidesIfTheOperationGoes()
+    {
+        var sent = PcMessages.WithOrigin(Message(), [], Origin, withOperation: true);
+
+        (sent.OperationId, sent.OperationCapability).Should().Be(("0192f1e47b3a7c2e", PcMessages.OperationCapability));
+    }
+
     [Fact]
     public void WithoutASessionThereIsNoDeviceToApprove()
     {

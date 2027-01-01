@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Web;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
@@ -11,15 +12,16 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// <param name="OperationId">O <c>X-Operation-Id</c> do pedido, ou um código novo se o app não mandou (ou mandou um inválido).</param>
 /// <param name="DeviceId">A sessão do app (a família do refresh) como 32 hexadecimais; nulo sem sessão.</param>
 /// <param name="DeviceName">O nome para mostrar ("iPhone (Safari)"), tirado do navegador.</param>
-internal sealed record PcOrigin(string OperationId, string? DeviceId, string DeviceName);
+internal sealed record PcOrigin(string OperationId, string? DeviceId, string DeviceName)
+{
+    /// <summary>The app sent the code: only then can a repeated request be told from a new touch.</summary>
+    public bool IsFromApp { get; init; }
+}
 
 /// <summary>Lê, do pedido que está sendo atendido, de onde veio o comando (ver <see cref="PcOrigin"/>).</summary>
 internal sealed class PcOriginReader(IHttpContextAccessor accessor, ICurrentUser current)
 {
-    public const string OperationHeader = "X-Operation-Id";
-
-    private const int MinOperationLength = 8;
-    private const int MaxOperationLength = 40;
+    public const string OperationHeader = AgentOperations.Header;
 
     public PcOrigin Read()
     {
@@ -30,13 +32,10 @@ internal sealed class PcOriginReader(IHttpContextAccessor accessor, ICurrentUser
         return new PcOrigin(
             operation,
             current.SessionId?.ToString("N", CultureInfo.InvariantCulture),
-            DeviceLabels.From(agent));
+            DeviceLabels.From(agent)) { IsFromApp = ReferenceEquals(operation, sent) };
     }
 
-    /// <summary>O formato do contrato: 8 a 40 letras, números, "_" e "-". Qualquer outra coisa (texto livre) é descartada.</summary>
-    internal static bool IsOperationId(string? value) =>
-        value is { Length: >= MinOperationLength and <= MaxOperationLength }
-        && value.All(c => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-');
+    internal static bool IsOperationId(string? value) => AgentOperations.IsValid(value);
 
     internal static string NewOperationId() => Guid.CreateVersion7().ToString("N", CultureInfo.InvariantCulture)[..16];
 }

@@ -52,10 +52,12 @@ internal static partial class PcMessages
 
     /// <summary>
     /// A mensagem com o código da operação e o aparelho de origem, só para o que o agente declarou: o envelope dele é fechado, e um campo a
-    /// mais mataria o comando. O movimento do mouse (<paramref name="withOperation"/> falso) nunca leva operação: é alta taxa.
+    /// mais mataria o comando. O movimento do mouse (<paramref name="withOperation"/> falso) nunca leva operação: é alta taxa. Antes do
+    /// <c>hello</c> (servidor recém-trocado) não se sabe o que ele declarou: o gateway decide na saída.
     /// </summary>
     public static OutboundMessage WithOrigin(
-        OutboundMessage message, IReadOnlyList<string> capabilities, PcOrigin? origin, bool withOperation)
+        OutboundMessage message, IReadOnlyList<string> capabilities, PcOrigin? origin, bool withOperation,
+        string operationCapability = OperationCapability)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(capabilities);
@@ -64,11 +66,13 @@ internal static partial class PcMessages
             return message;
         }
 
-        var operation = withOperation && capabilities.Contains(OperationCapability, StringComparer.Ordinal) ? origin.OperationId : null;
+        var isUnknown = capabilities.Count == 0;
+        var operation = withOperation && (isUnknown || capabilities.Contains(operationCapability, StringComparer.Ordinal)) ? origin.OperationId : null;
         var device = origin.DeviceId is not null && capabilities.Contains(DeviceCapability, StringComparer.Ordinal);
         return message with
         {
             OperationId = operation,
+            OperationCapability = operation is not null && isUnknown ? operationCapability : null,
             DeviceId = device ? origin.DeviceId : null,
             DeviceName = device ? origin.DeviceName : null,
         };

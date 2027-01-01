@@ -9,8 +9,9 @@ namespace UniOver.Modules.Devices.Contracts.Agents;
 /// </summary>
 /// <param name="Delivery">O que fazer quando o agente está sem sessão no momento do envio (ver <see cref="AgentDelivery"/>).</param>
 /// <param name="OperationId">
-/// O <c>operationId</c> do envelope (opcional): o código do pedido HTTP que originou o comando, para ligar o registro da API ao do agente.
-/// Só vai a um agente que declarou <c>pc.op.v1</c>: o esquema de um agente anterior é fechado.
+/// O <c>operationId</c> do envelope (opcional): o código do pedido HTTP que originou o comando, um por toque. Liga o registro da API ao do
+/// agente, e o agente faz uma vez só dois comandos com o mesmo código. Só vai a um agente que declarou que o aceita: o esquema de um agente
+/// anterior é fechado (ver <see cref="OperationCapability"/>).
 /// </param>
 /// <param name="DeviceId">O <c>deviceId</c> do envelope (opcional): o aparelho do app, para o dono aprová-lo no PC (<c>pc.device.v1</c>).</param>
 /// <param name="DeviceName">O <c>deviceName</c> do envelope: o nome para mostrar ao dono. Vem junto com <paramref name="DeviceId"/>.</param>
@@ -24,6 +25,12 @@ public sealed record OutboundMessage(
 {
     /// <summary>Identificador reservado quando o chamador precisa correlacionar dados antes do envio.</summary>
     public Guid? RequestId { get; init; }
+
+    /// <summary>
+    /// The capability that the agent must declare to take <see cref="OperationId"/>, checked when the command leaves: after a server was
+    /// replaced, only then is it known. Null when who calls has already checked it.
+    /// </summary>
+    public string? OperationCapability { get; init; }
 
     /// <summary>Quando informada, somente essa sessão pode receber o corpo preparado pelo módulo.</summary>
     public Guid? RequiredSessionId { get; init; }
