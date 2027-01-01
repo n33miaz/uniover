@@ -17,11 +17,11 @@ internal sealed class TvAppIcons(TvDbContext db, IAgentDirectory agents, IAccoun
     /// The account that owns the TV, by the rule of <see cref="ITvOwnership"/>; null when none of today does. The Devices only answers what
     /// a given account paired, so the accounts that use the module are asked, in one query.
     /// </summary>
-    public async Task<Guid?> OwnerOfAsync(ConfiguredTv tv, CancellationToken cancellationToken)
+    public async Task<Guid?> OwnerOfAsync(string? agentSlug, Guid? ownerId, CancellationToken cancellationToken)
     {
-        if (tv.AgentSlug is not { } slug)
+        if (agentSlug is not { } slug)
         {
-            return tv.OwnerId is { } owner && !await accounts.IsRemovedAsync(owner, cancellationToken) ? owner : null;
+            return ownerId is { } owner && !await accounts.IsRemovedAsync(owner, cancellationToken) ? owner : null;
         }
 
         Guid[] users = [.. (await accounts.ListWithModuleAsync(AccessPermissions.TvModule, cancellationToken)).Select(a => a.UserId)];

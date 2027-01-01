@@ -295,7 +295,7 @@ internal sealed partial class ManageTvsHandler(
         var members = await db.TvMembers.Where(m => m.TvId == id).ToListAsync(cancellationToken);
         // O tipo vem antes de os atalhos (a última pista com o agente fora do ar) serem apagados.
         var kind = await ResolveKindAsync(tv, cancellationToken);
-        if (await icons.OwnerOfAsync(tv, cancellationToken) is { } owner)
+        if (await icons.OwnerOfAsync(tv.AgentSlug, tv.OwnerId, cancellationToken) is { } owner)
         {
             await icons.KeepLackingAsync(owner, id, cancellationToken);
         }
