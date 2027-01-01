@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from tests.support_helper_threads import HelperThreads
 from tests.test_prelogon_rules import FakeGuard
 from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.prelogon_channel import SETTINGS_FILE, _read_trusted
@@ -1153,3 +1154,36 @@ def test_with_the_mode_off_no_helper_starts_at_the_sign_in_screen(
 ) -> None:
     _lock(tmp_path, prelogon=False)
     assert _supervise(monkeypatch, tmp_path, [([SIGN_IN_SCREEN], None)] * 3) == []
+
+
+def test_ending_the_helper_of_a_test_leaves_no_thread_of_it(
+    helper: Callable[..., FakeWin], tmp_path: Path, helper_threads: HelperThreads
+) -> None:
+    fake = helper()
+    _lock(tmp_path)
+    before = set(threading.enumerate())
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(SESSION, PRELOGON_SID)
+    started = set(threading.enumerate()) - before
+    assert {"helper-audit", "sign-in-watch", "desktop-input"} <= {thread.name for thread in started}
+    assert helper_threads.end() == []
+    assert not [thread.name for thread in started if thread.is_alive()]
+    assert "leave" not in fake.calls
+
+
+def test_ending_the_sign_in_watch_neither_closes_the_lock_nor_leaves() -> None:
+    gate = UnlockGate(lambda _proof: 1.0, lambda: 0.0)
+    gate.arm()
+    connection = object()
+    assert gate.authorize(b"proof", connection)
+    left = threading.Event()
+    before = set(threading.enumerate())
+    screen = SignInScreen(lambda: True, list)
+    stop = secure_desktop._watch_sign_in(screen, gate, left.set, pause=60)
+    (watch,) = set(threading.enumerate()) - before
+    assert stop is not None
+    stop.set()
+    watch.join(5)
+    assert not watch.is_alive()
+    assert gate.open(connection)
+    assert not left.is_set()
