@@ -29,7 +29,8 @@ export class TvPcOffer {
   readonly tv = computed(() => {
     const tv = this.selection.selected();
     const mine = tv?.kind === 'samsung' && tv.appOnly === true && tv.isOwner === true;
-    if (!mine || !this.access.view() || !this.phones.givesPermission()) return null;
+    // With a PC of its own on another TV, what it needs is that PC back.
+    if (!mine || tv.away || !this.access.view() || !this.phones.givesPermission()) return null;
     return this.phones.find(tv.id)?.status.needsPairing === false ? tv : null;
   });
   private readonly about = computed(() => {
