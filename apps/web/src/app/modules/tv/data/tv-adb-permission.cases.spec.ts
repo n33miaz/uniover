@@ -36,7 +36,6 @@ describe('TvAdbPermission cases', () => {
 
   let order: string[];
   let lost: ReturnType<typeof signal<boolean>>;
-  let onLost: (() => void) | undefined;
   let release: ReturnType<typeof vi.fn>;
   const leases = { hold: vi.fn() };
 
@@ -48,11 +47,9 @@ describe('TvAdbPermission cases', () => {
     localStorage.clear();
     order = [];
     lost = signal(false);
-    onLost = undefined;
     release = vi.fn(() => order.push('release'));
-    leases.hold.mockReset().mockImplementation(async (_tv: unknown, cb?: () => void) => {
+    leases.hold.mockReset().mockImplementation(async () => {
       order.push(`lease:${permission.phase()}`);
-      onLost = cb;
       return { lost: lost.asReadonly(), release };
     });
     api = {

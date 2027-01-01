@@ -9,7 +9,6 @@ import {
   ADB_CONFIRM_TRIES,
   ADB_DISMISSED_KEY,
   ADB_DISMISS_MS,
-  ADB_DONE_MS,
   ADB_WAIT_MS,
   ADB_WAIT_POLL_MS,
   TvAdbPermission,
