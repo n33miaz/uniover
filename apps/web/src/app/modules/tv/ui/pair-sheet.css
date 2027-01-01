@@ -5,9 +5,20 @@
   align-self: end;
 }
 
+/* With the margin of the line under them, 16px between the boxes and the name of the sheet. */
+.content > .boxes {
+  margin-bottom: var(--space-3);
+}
+
 @media (max-height: 480px) {
   .boxes {
     --code-box: 44px;
+  }
+
+  /* The TV leaves a little more room, or its stand would touch the boxes. */
+  app-tv-scene:has(+ .boxes) {
+    transform: scale(0.85);
+    transform-origin: top;
   }
 }
 
