@@ -233,16 +233,21 @@ describe('HomePage: the large card', () => {
     for (const id of ['training', 'shopping', 'videos']) expect(state(id), id).toBeUndefined();
   });
 
-  it('keeps the room of a state that is still to come, so the card does not move when it arrives', async () => {
+  it('keeps the line of the state in every card, empty when there is nothing to say', async () => {
+    TestBed.inject(ModulePrefs).soonVisible.set(['health']);
     const home = await kit.open();
-    const rooms = () =>
-      Array.from(home.el.querySelectorAll('.state-room')).map((room) =>
-        room.closest('article')?.getAttribute('data-module'),
+    const lines = () =>
+      Object.fromEntries(
+        Array.from(home.el.querySelectorAll('article.card')).map((card) => [
+          card.getAttribute('data-module'),
+          card.querySelector('h3 ~ .says')?.textContent?.trim(),
+        ]),
       );
-    expect(rooms()).toEqual(['tv', 'pc']);
+    const empty = { tv: '', training: '', shopping: '', videos: '', pc: '', health: '' };
+    expect(lines()).toEqual(empty);
     kit.status.set({ ...kit.status(), agent: 'online', tvs: { online: 1, total: 1 } });
     await home.settled();
-    expect(rooms()).toEqual(['pc']);
+    expect(lines()).toEqual({ ...empty, tv: '1 TV conectada' });
   });
 
   it('keeps one place for the controls of each module, and draws nothing there today', async () => {

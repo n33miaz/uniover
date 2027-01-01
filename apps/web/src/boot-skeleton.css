@@ -1451,6 +1451,8 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   height: 100%;
   min-height: calc(31rem + var(--module-top) + var(--gutter) + var(--safe-bottom));
   max-width: calc(26rem + 2 * var(--gutter));
+  /* A seta de tela larga fica fora da coluna. */
+  overflow: visible;
   padding-top: var(--module-top);
   padding-bottom: calc(var(--gutter) + var(--safe-bottom));
 }
@@ -1483,13 +1485,47 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   padding-inline: var(--space-1);
 }
 .bs-home-deck {
-  display: flex;
+  position: relative;
   flex: 1 1 0;
-  gap: var(--space-3);
   min-height: 0;
   max-height: 36rem;
   margin-top: var(--space-3);
-  clip-path: inset(-3rem calc(var(--gutter) * -1));
+}
+/* A janela dos cartões e a seta são as de home-deck.css: o próximo cartão esmaece nos mesmos lugares. */
+.bs-home-window {
+  position: absolute;
+  inset: calc(var(--space-8) * -1) calc(var(--gutter) * -1);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--gutter);
+  clip-path: inset(0);
+}
+.bs-home-arrow {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--space-4));
+  display: none;
+  box-sizing: border-box;
+  width: var(--tap);
+  height: var(--tap);
+  margin-top: calc(var(--tap) / -2);
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+}
+@media (min-width: 600px) and (min-height: 481px), (min-width: 800px) {
+  .bs-home-arrow {
+    display: block;
+  }
+  .bs-home-window {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--gutter),
+      #000 calc(100% - var(--space-8)),
+      transparent
+    );
+  }
 }
 .bs-home-card {
   display: flex;
@@ -1511,7 +1547,7 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   aspect-ratio: 1;
   border-radius: var(--radius-xl);
 }
-/* A folga de baixo guarda o lugar da linha de estado da TV e do PC. */
+/* A folga de baixo guarda o lugar da linha de estado, que todo cartão tem. */
 .bs-home-card .bs-line {
   flex: none;
   width: 40%;

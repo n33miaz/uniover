@@ -152,7 +152,9 @@ describe('UpdateSkeleton', () => {
     // A engrenagem e o ponto de estado dos lados da marca, e as duas linhas da saudação.
     expect(el.querySelectorAll('.bs-home-top > .bone').length).toBe(3);
     expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(2);
-    expect(el.querySelectorAll('.bs-home-deck > .bs-home-card').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-window > .bs-home-card').length).toBe(2);
+    // A seta de tela larga fica fora da janela dos cartões, que esmaece.
+    expect(el.querySelectorAll('.bs-home-deck > .bs-home-arrow').length).toBe(1);
     expect(el.querySelectorAll('.bs-home-card:first-child > .bone').length).toBe(3);
     expect(el.querySelectorAll('.bs-home-hint > .bone').length).toBe(2);
     expect(el.querySelectorAll('.bs-home-bar > .bone').length).toBe(5);

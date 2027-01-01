@@ -410,8 +410,36 @@ test('wide screen: the arrows change the card and stay whole on the screen', asy
   await expect(current(page)).toHaveAttribute('data-module', 'tv');
 });
 
+for (const size of [SIZES[1], SIZES[3], SIZES[4]]) {
+  test(`icon and name are at the same height in every card, with and without a state, at ${size.width} x ${size.height}`, async ({
+    page,
+  }) => {
+    identity.soonModules = ['health'];
+    await page.setViewportSize(size);
+    await openHome(page);
+    const cards = await page.locator('article.card').evaluateAll((all) =>
+      all.map((card) => {
+        const top = (selector: string) => card.querySelector(selector)!.getBoundingClientRect().top;
+        return {
+          id: card.getAttribute('data-module'),
+          state: card.querySelector('.state') !== null,
+          icon: top('.ico'),
+          name: top('h3'),
+        };
+      }),
+    );
+    expect(cards.map((card) => card.id)).toContain('health');
+    expect(new Set(cards.map((card) => card.state)).size, 'with and without a state').toBe(2);
+    for (const card of cards) {
+      expect(Math.abs(card.icon - cards[0].icon), `${card.id}: icon`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(card.name - cards[0].name), `${card.id}: name`).toBeLessThanOrEqual(0.5);
+    }
+    await expectNoA11yViolations(page);
+  });
+}
+
 for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
-  test(`the loading drawing has the shape of the home at ${size.width} x ${size.height}`, async ({
+  test(`the loading drawing has the boxes of the page at ${size.width} x ${size.height}`, async ({
     context,
     page,
   }) => {
@@ -432,17 +460,32 @@ for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
     for (const [bone, block] of [
       ['.bs-home-top', '.home-topbar'],
       ['.bs-home-hero', '.hero'],
+      ['.bs-home-window', 'app-home-deck .window'],
       ['.bs-home-card:first-child', 'article.card.current'],
+      ['.bs-home-card:nth-child(2)', '.slot:nth-child(2) article.card'],
       ['.bs-home-card .bs-app', 'article.card.current .ico'],
       ['.bs-home-open', 'article.card.current .card-link'],
       ['.bs-home-bar', 'app-home-module-bar .bar'],
+      ['.bs-home-arrow', 'app-home-deck .arrow.next'],
     ] as const) {
-      const drawn = (await drawing.locator(`#boot-skeleton ${bone}`).boundingBox())!;
-      const real = (await page.locator(block).boundingBox())!;
+      const bones = drawing.locator(`#boot-skeleton ${bone}`);
+      await expect(bones, bone).toHaveCount(1);
+      const drawn = await bones.boundingBox();
+      const real = await page.locator(block).boundingBox();
+      expect(drawn === null, `${block}: only where the page shows it`).toBe(real === null);
+      if (!drawn || !real) continue;
       const room = 4;
       expect(Math.abs(drawn.y - real.y), `${block}: top`).toBeLessThanOrEqual(room);
       expect(Math.abs(drawn.height - real.height), `${block}: height`).toBeLessThanOrEqual(room);
+      if (bone === '.bs-home-top') continue; // Goes past the column on purpose, with its own padding.
+      expect(Math.abs(drawn.x - real.x), `${block}: left`).toBeLessThanOrEqual(room);
+      expect(Math.abs(drawn.width - real.width), `${block}: width`).toBeLessThanOrEqual(room);
     }
+    // The next card fades in the same way, or ends at the edge of the screen in both.
+    const mask = (element: Element) => getComputedStyle(element).maskImage;
+    expect(await drawing.locator('#boot-skeleton .bs-home-window').evaluate(mask)).toBe(
+      await page.locator('app-home-deck .window').evaluate(mask),
+    );
     await drawing.close();
   });
 }

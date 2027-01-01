@@ -108,14 +108,21 @@
   inset: 0;
 }
 
-/* O ícone e o texto ficam no meio do que sobra acima do botão. Sem altura, é o ícone que encolhe primeiro. */
+/*
+ * O ícone e o texto ficam no meio do que sobra acima do botão: metade da sobra vai para cima do ícone e metade para
+ * `.says`, que já conta a linha do estado. Sem altura, é o ícone que encolhe primeiro.
+ */
+.card::before {
+  content: '';
+  flex: 1 0 0;
+}
+
 .ico {
   flex: 0 1 138px;
   width: auto;
   height: auto;
   min-height: 48px;
   aspect-ratio: 1;
-  margin-top: auto;
   --a-on-module-app: #fff;
   --module-icon-radius: var(--radius-xl);
 }
@@ -136,12 +143,28 @@ h3 {
   text-wrap: balance;
 }
 
+.says {
+  display: flex;
+  flex: 1 0 calc(var(--space-2) + 1.3rem + var(--space-3));
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
 app-home-soon-badge,
 .state,
-.state-room,
 .card-note {
   flex: none;
   margin: var(--space-2) 0 0;
+}
+
+/* "Em Breve" ocupa a linha do estado: o que vem depois fica só com a folga de baixo. */
+app-home-soon-badge {
+  height: 1.3rem;
+}
+
+app-home-soon-badge + .says {
+  flex-basis: var(--space-3);
 }
 
 .state {
@@ -153,13 +176,8 @@ app-home-soon-badge,
   line-height: 1.3;
 }
 
-.state-room {
-  height: 1.3em;
-}
-
 /* Num cartão baixo o texto não encosta no botão. */
 .state,
-.state-room,
 .card-note {
   margin-bottom: var(--space-3);
 }
@@ -201,16 +219,16 @@ app-home-soon-badge,
   flex: none;
   width: 100%;
   min-height: var(--key);
-  margin-top: auto;
   border-radius: 18px;
   font-size: 1.0625rem;
   text-decoration: none;
 }
 
-/* Sem botão, o bloco fica no meio do cartão. */
+/* Sem botão, o lugar dele fica vazio: o ícone e o nome ficam na altura dos outros cartões. */
 .card.planned::after {
   content: '';
-  margin-top: auto;
+  flex: none;
+  height: var(--key);
 }
 
 /* `position: static` no link: a área estendida se mede pelo cartão. */
@@ -291,7 +309,8 @@ app-home-soon-badge,
   .card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) minmax(10rem, auto);
-    grid-template-rows: 1fr auto auto auto auto 1fr;
+    /* A terceira é a linha do estado, com o lugar dela mesmo vazia. */
+    grid-template-rows: 1fr auto minmax(calc(var(--space-1) + 1.3rem), auto) auto auto 1fr;
     align-items: center;
     column-gap: var(--space-4);
     padding: var(--space-3) var(--space-5);
@@ -302,8 +321,13 @@ app-home-soon-badge,
     grid-template-columns: auto minmax(0, 1fr);
   }
 
+  .card::before,
   .card.planned::after {
     content: none;
+  }
+
+  .says {
+    display: contents;
   }
 
   .ico {
@@ -322,7 +346,6 @@ app-home-soon-badge,
 
   app-home-soon-badge,
   .state,
-  .state-room,
   .card-note,
   .controls {
     grid-row: 3;

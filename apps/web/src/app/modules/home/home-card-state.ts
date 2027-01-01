@@ -7,9 +7,6 @@ export interface HomeCardState {
   readonly on: boolean;
 }
 
-/** The modules whose state the home reads: their cards keep the room of it from the first drawing. */
-export const hasCardState = (id: string): boolean => id === 'tv' || id === 'pc';
-
 const NONE = { online: 0, total: 0 };
 
 /**
@@ -17,7 +14,7 @@ const NONE = { online: 0, total: 0 };
  * without devices, there is no state; "off" is said only when each device was told to be off (`agent` is then `offline`).
  */
 export function cardStateOf(id: string, status: HomeStatus): HomeCardState | null {
-  if (!hasCardState(id)) return null;
+  if (id !== 'tv' && id !== 'pc') return null;
   const count = id === 'tv' ? status.tvs : status.pcs;
   if (!count || count.total === 0) return null;
   const on = count.online > 0;

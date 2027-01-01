@@ -26,19 +26,20 @@
             @if (card.soon) {
               <app-home-soon-badge />
             }
-            @if (card.note) {
-              <p class="card-note">{{ card.note }}</p>
-            }
-            @if (card.state; as state) {
-              <p class="state" [class.on]="state.on">
-                <span class="state-dot" aria-hidden="true"></span>{{ state.label }}
-              </p>
-            } @else if (card.stateRoom) {
-              <span class="state-room"></span>
-            }
-            @if (card.controls; as controls) {
-              <div class="controls"><ng-container *ngComponentOutlet="controls" /></div>
-            }
+            <!-- A linha do estado tem sempre o lugar dela, mesmo vazia: o ícone e o nome não mudam de altura entre cartões. -->
+            <div class="says">
+              @if (card.note) {
+                <p class="card-note">{{ card.note }}</p>
+              }
+              @if (card.state; as state) {
+                <p class="state" [class.on]="state.on">
+                  <span class="state-dot" aria-hidden="true"></span>{{ state.label }}
+                </p>
+              }
+              @if (card.controls; as controls) {
+                <div class="controls"><ng-container *ngComponentOutlet="controls" /></div>
+              }
+            </div>
             @if (card.path) {
               <!-- O toque vale no cartão inteiro: o link se estende por cima dele. -->
               <a
