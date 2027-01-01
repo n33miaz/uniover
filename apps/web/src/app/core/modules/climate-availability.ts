@@ -17,8 +17,9 @@ interface Answer {
 const today = () => new Date().toLocaleDateString('sv');
 
 /**
- * Whether the API has the air conditioners on (every route answers 404 while they are off). Início asks at most once a day
- * and shows the last answer meanwhile, so the card does not blink; the screen of the module corrects it with what it reads.
+ * Whether the API has the air conditioners on (every route answers 404 while they are off). "On" is
+ * asked at most once a day and shown meanwhile, so the card does not blink; "off" lasts until the app starts again, so a
+ * module turned on later shows up. The screen of the module corrects the answer with what it reads.
  */
 @Injectable({ providedIn: 'root' })
 export class ClimateAvailability {
@@ -61,14 +62,15 @@ export class ClimateAvailability {
     }
   }
 
+  /** What an earlier start found out. An "off" is not taken from there: this start asks again. */
   private read(account: string | null): Answer | null {
     if (account === null) return null;
     try {
       const saved = JSON.parse(
         this.win?.localStorage.getItem(PREFIX + account) ?? 'null',
       ) as Partial<Answer> | null;
-      return typeof saved?.day === 'string' && typeof saved.on === 'boolean'
-        ? { day: saved.day, on: saved.on }
+      return typeof saved?.day === 'string' && saved.on === true
+        ? { day: saved.day, on: true }
         : null;
     } catch {
       return null;
