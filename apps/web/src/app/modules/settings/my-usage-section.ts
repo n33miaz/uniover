@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { problemOf } from '../../core/auth/api-problem';
 import { SessionState } from '../../core/session/session-state';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
+import { MyFamilyUsage } from './my-usage-section.families';
 import { MyUsage, PeopleApi } from './people-api';
 import { SettingsGlyph } from './settings-glyph';
 import { durationText, limitsText } from './usage-limits';
@@ -42,7 +43,7 @@ function measuredText(code: string): string {
  */
 @Component({
   selector: 'app-my-usage-section',
-  imports: [LoadingSkeleton, SettingsGlyph, UsageView],
+  imports: [LoadingSkeleton, MyFamilyUsage, SettingsGlyph, UsageView],
   template: `
     <section class="section" aria-labelledby="usage-title">
       <h2 id="usage-title" class="ui-section-label" i18n="@@settings.my-usage.title">
@@ -66,6 +67,9 @@ function measuredText(code: string): string {
             <app-usage-view [time]="usage" />
             <p class="hint">{{ managers() }}</p>
             <p class="hint">{{ measured() }}</p>
+            @if (usage.families?.length) {
+              <app-my-family-usage [families]="usage.families" />
+            }
           </div>
         } @else if (failed(); as text) {
           <div class="failed ui-notice bad">

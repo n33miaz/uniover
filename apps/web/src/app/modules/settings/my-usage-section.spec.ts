@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../core/session/session-state';
+import { familyModule, familyTime } from '../../shared/usage/usage-week-test-kit';
 import { MyUsageSection } from './my-usage-section';
 import { PeopleApi } from './people-api';
 import { moduleUsage, personTime } from './usage-test-kit';
@@ -81,6 +82,46 @@ describe('MyUsageSection', () => {
     expect(lines()[0]).toBe('TV1 h 30 min');
     expect(el.querySelector('app-usage-view details .line strong')?.textContent).toBe('TV 40 min');
     expect(el.querySelector('.devices')?.textContent).toContain('Sala (TV)');
+  });
+
+  const family = (id: string, name: string, holderName: string, minutes: number) => ({
+    id,
+    name,
+    holderId: `h${id}`,
+    holderName,
+    usage: familyTime(
+      familyModule('tv', { minutesUsedToday: minutes, days: [{ day: today(), minutes }] }),
+      familyModule('pc', { measured: false }),
+    ),
+  });
+
+  it('the member sees who sees what, with the same numbers', async () => {
+    api.myUsage.mockResolvedValue({
+      ...usage(),
+      families: [family('1', 'Família do Irmão', 'Irmão', 25), family('2', 'Casa', 'Avó', 70)],
+    });
+    const { el } = await render();
+    const groups = [...el.querySelectorAll('app-my-family-usage section')].map((group) =>
+      group.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toContain('Família do Irmão');
+    expect(groups[0]).toContain('Hoje 25 min');
+    expect(groups[0]).toMatch(/Irmão vê este tempo e o que você fez nas coisas dessa família\.$/);
+    expect(groups[0]).not.toContain('PC');
+    expect(groups[1]).toContain('Hoje 1 h 10 min');
+    expect(groups[1]).toContain('Avó vê este tempo');
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['an API of before', undefined],
+  ])('with no family, Perfil is as before: %s', async (_, families) => {
+    api.myUsage.mockResolvedValue({ ...usage(), families });
+    const { el } = await render();
+    expect(el.querySelector('.limits')).not.toBeNull();
+    expect(el.querySelector('app-my-family-usage')).toBeNull();
+    expect(el.querySelector('app-usage-week')).toBeNull();
   });
 
   it('tells no connection from an error, and tries again', async () => {
