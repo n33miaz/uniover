@@ -36,6 +36,8 @@ export interface HomeCard {
   readonly soon: boolean;
   readonly note: string | null;
   readonly state: HomeCardState | null;
+  /** A state may still come: the card keeps its line, so nothing moves then. */
+  readonly stateRoom: boolean;
   readonly controls: Type<unknown> | null;
 }
 

@@ -1497,11 +1497,11 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   aspect-ratio: 1;
   border-radius: var(--radius-xl);
 }
-/* A folga de baixo é metade da linha de estado, que só alguns cartões têm: nos dois casos o ícone quase não se move. */
+/* A folga de baixo guarda o lugar da linha de estado da TV e do PC. */
 .bs-home-card .bs-line {
   flex: none;
   width: 40%;
-  margin-block: var(--space-4);
+  margin: var(--space-4) 0 48px;
 }
 .bs-home-open {
   flex: none;

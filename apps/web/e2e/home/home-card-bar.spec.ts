@@ -394,7 +394,7 @@ for (const size of SIZES) {
       await expectNoA11yViolations(page);
       expect(
         await page.evaluate(() => (window as unknown as { shift: number }).shift),
-      ).toBeLessThan(0.01);
+      ).toBeLessThan(0.001);
     });
   }
 }
@@ -439,8 +439,7 @@ for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
     ] as const) {
       const drawn = (await drawing.locator(`#boot-skeleton ${bone}`).boundingBox())!;
       const real = (await page.locator(block).boundingBox())!;
-      // The tile rises with the line of state, which the drawing cannot know.
-      const room = bone.includes('bs-app') ? 20 : 4;
+      const room = 4;
       expect(Math.abs(drawn.y - real.y), `${block}: top`).toBeLessThanOrEqual(room);
       expect(Math.abs(drawn.height - real.height), `${block}: height`).toBeLessThanOrEqual(room);
     }
