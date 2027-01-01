@@ -1,6 +1,6 @@
 import { Component, computed, input, linkedSignal, model, signal } from '@angular/core';
+import { ModuleIcon } from '../../shared/usage/module-icon';
 import type { Kind, Offer, Share } from './family-api';
-import { FamilyIcon } from './family-icon';
 import { optionsOf, rowsOf, withModule, withOption, withThing } from './family-shares';
 
 const LABELS: Record<string, { readonly all: string; readonly pick: string }> = {
@@ -26,13 +26,13 @@ const OPTIONS: Record<string, string> = {
 /** What is given, module by module. Two things or more are chosen all together, or one by one after a touch. */
 @Component({
   selector: 'app-family-things',
-  imports: [FamilyIcon],
+  imports: [ModuleIcon],
   template: `
     <div class="ui-group">
       @for (item of items(); track item.offer.module) {
         <div class="module">
           <label class="ui-row">
-            <span class="ui-tile"><app-family-icon [module]="item.offer.module" /></span>
+            <span class="ui-tile"><app-module-icon [module]="item.offer.module" /></span>
             <span class="ui-row-text">
               <span class="ui-row-title">{{ item.title }}</span>
               @if (item.later) {

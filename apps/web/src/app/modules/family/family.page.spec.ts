@@ -73,7 +73,7 @@ describe('FamilyPage', () => {
     const { el } = await open(server);
     const row = button(el, 'A Família Usa: TVs, Ar e Compras');
     expect(words(row)).toBe('A Família Usa');
-    expect(row.querySelectorAll('app-family-icon')).toHaveLength(3);
+    expect(row.querySelectorAll('app-module-icon')).toHaveLength(3);
   });
 
   it('inviting is the first control of the page, and the only main action', async () => {

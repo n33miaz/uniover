@@ -37,9 +37,9 @@ const DRAWINGS: Record<string, Layers> = {
   ],
 };
 
-/** The icon of a module that a family can use. The words beside it say which one it is. */
+/** The icon of a module, the same one of the Início. The words beside it say which one it is. */
 @Component({
-  selector: 'app-family-icon',
+  selector: 'app-module-icon',
   template: `
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       @for (layer of layers(); track $index) {
@@ -75,7 +75,7 @@ const DRAWINGS: Record<string, Layers> = {
     }
   `,
 })
-export class FamilyIcon {
+export class ModuleIcon {
   readonly module = input.required<string>();
   protected readonly layers = computed(() => DRAWINGS[this.module()] ?? []);
 }
