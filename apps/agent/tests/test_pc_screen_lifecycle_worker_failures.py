@@ -24,6 +24,7 @@ from .support_pc_screen_lifecycle import (
     offer,
     patch_worker_process,
 )
+from .support_pc_screen_lifecycle import measurement as measurement  # noqa: PLC0414 - fixture
 
 
 async def test_lifecycle_handles_screen_worker_typed_error_and_preserves_parent(

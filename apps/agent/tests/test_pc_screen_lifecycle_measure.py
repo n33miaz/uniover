@@ -11,8 +11,7 @@ from .support_pc_screen_lifecycle import (
     FakeScreen,
     offer,
 )
-
-pytest_plugins = ["tests.support_pc_screen_lifecycle"]
+from .support_pc_screen_lifecycle import measurement as measurement  # noqa: PLC0414 - fixture
 
 
 async def test_measurement_requires_live_authenticated_parent_and_same_device(
