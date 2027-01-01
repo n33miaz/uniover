@@ -12,7 +12,10 @@ test.use({ serviceWorkers: 'block' });
 
 const LONG =
   'Um texto de teste, com acento e emoji 😀, que passa de quarenta letras.\nsegunda linha';
-const PASTE = [{ key: 'V', modifiers: ['CTRL'] }];
+const LONG_ON_WINDOWS = LONG.replace(/\n/g, '\r\n');
+/** Terminals take these keys too, and not Ctrl+V. */
+const PASTE = [{ key: 'INSERT', modifiers: ['SHIFT'] }];
+const THERE = 'O texto já está no PC. Se não apareceu, é só colar lá.';
 let pc: PcMock;
 
 /** What is copied on the phone; `null` refuses the read, as a phone does outside of a tap. */
@@ -51,28 +54,48 @@ test.beforeEach(async ({ context, page }) => {
   await installFakeEventSource(page);
 });
 
-test('the clipboard sheet: one tap writes the text on the PC and pastes it', async ({ page }) => {
+test('the clipboard sheet: one tap types a short text on the PC, and its clipboard is left alone', async ({
+  page,
+}) => {
   await copyOnPhone(page, 'curto');
   await open(page, FULL);
   await key(page, 'clipboard');
   const sheet = page.getByRole('dialog', { name: 'Área de Transferência' });
   await sheet.getByRole('button', { name: 'Colar no PC' }).click();
-  await expect(sheet.getByText('Colado no PC.')).toBeVisible();
-  expect(pc.sent('/clipboard/write')).toEqual([{ text: 'curto' }]);
-  expect(pc.sent('/key')).toEqual(PASTE);
-  expect(order()).toEqual(['/clipboard/write', '/key']);
+  await expect(sheet.getByText('Enviado ao PC.')).toBeVisible();
+  expect(typed()).toBe('curto');
+  expect(order()).toEqual([]);
 });
 
-test('the clipboard sheet: "Enviar ao PC" only leaves the text there', async ({ page }) => {
-  await copyOnPhone(page, '');
+test('the clipboard sheet: a text with lines goes by the clipboard, and the notice claims no paste', async ({
+  page,
+}) => {
+  await copyOnPhone(page, LONG);
   await open(page, FULL);
   await key(page, 'clipboard');
   const sheet = page.getByRole('dialog', { name: 'Área de Transferência' });
-  await sheet.getByRole('textbox').first().fill('guardado');
-  await sheet.getByRole('button', { name: 'Enviar ao PC' }).click();
-  await expect(sheet.getByText('Enviado.')).toBeVisible();
-  expect(pc.sent('/clipboard/write')).toEqual([{ text: 'guardado' }]);
-  expect(pc.sent('/key')).toEqual([]);
+  await sheet.getByRole('button', { name: 'Colar no PC' }).click();
+  await expect(sheet.getByText(THERE)).toBeVisible();
+  expect(pc.sent('/clipboard/write')).toEqual([{ text: LONG_ON_WINDOWS }]);
+  expect(pc.sent('/key')).toEqual(PASTE);
+  expect(order()).toEqual(['/clipboard/write', '/key']);
+  expect(typed()).toBe('');
+});
+
+test('the clipboard sheet: the text of the box goes before the one copied on the phone', async ({
+  page,
+}) => {
+  await copyOnPhone(page, 'do celular');
+  await open(page, FULL);
+  await key(page, 'clipboard');
+  const sheet = page.getByRole('dialog', { name: 'Área de Transferência' });
+  await expect(sheet.getByRole('button', { name: 'Enviar ao PC' })).toHaveCount(0);
+  const box = sheet.getByRole('textbox').first();
+  await box.fill('da caixa');
+  await sheet.getByRole('button', { name: 'Colar no PC' }).click();
+  await expect(box).toHaveValue('');
+  expect(typed()).toBe('da caixa');
+  expect(order()).toEqual([]);
 });
 
 test('the clipboard sheet: a refused read says what to do, and nothing leaves', async ({
@@ -87,20 +110,21 @@ test('the clipboard sheet: a refused read says what to do, and nothing leaves', 
   expect(order()).toEqual([]);
 });
 
-for (const [name, text, sent] of [
-  ['short', 'curto', 'curto'],
-  ['long, with a line break', LONG, LONG.replace(/\n/g, '\r\n')],
+for (const { name, text, keys, writes } of [
+  { name: 'short', text: 'curto', keys: [], writes: [] },
+  { name: 'long, with a line break', text: LONG, keys: PASTE, writes: [{ text: LONG_ON_WINDOWS }] },
 ]) {
-  test(`typing: the paste button of the line pastes a ${name} text`, async ({ page }) => {
+  test(`typing: the paste button of the line sends a ${name} text`, async ({ page }) => {
     await copyOnPhone(page, text);
     await open(page, FULL);
     await key(page, 'keyboard');
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
     await page.locator('.echo-paste').click();
-    await expect.poll(() => pc.sent('/key')).toEqual(PASTE);
-    expect(pc.sent('/clipboard/write')).toEqual([{ text: sent }]);
-    expect(typed()).toBe('');
+    await expect.poll(() => pc.sent('/key')).toEqual(keys);
+    await expect.poll(typed).toBe(writes.length ? '' : text);
+    expect(pc.sent('/clipboard/write')).toEqual(writes);
+    await expect(page.getByText(THERE)).toHaveCount(writes.length);
     await expect(field).toBeFocused();
   });
 }
@@ -136,7 +160,7 @@ for (const [how, put] of [
     expect(order()).toEqual([]);
     await put(page, LONG);
     await expect.poll(() => pc.sent('/key')).toEqual(PASTE);
-    expect(pc.sent('/clipboard/write')).toEqual([{ text: LONG.replace(/\n/g, '\r\n') }]);
+    expect(pc.sent('/clipboard/write')).toEqual([{ text: LONG_ON_WINDOWS }]);
     expect(typed()).toBe('curto');
   });
 }
@@ -145,7 +169,7 @@ test('the paste shortcut pastes what the PC already has', async ({ page }) => {
   await open(page, FULL);
   await key(page, 'shortcuts');
   await page.locator('[data-shortcut="paste"]').click();
-  await expect.poll(() => pc.sent('/key')).toEqual(PASTE);
+  await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'V', modifiers: ['CTRL'] }]);
   expect(pc.sent('/clipboard/write')).toEqual([]);
 });
 
@@ -178,12 +202,12 @@ async function keysSent(page: Page): Promise<unknown[]> {
   return [...direct.map((message) => message['b']), ...pc.sent('/key')];
 }
 
-/** The request (the write, by default) waits for `release`, so what leaves before its answer can be seen. */
-async function holdWrite(page: Page, status?: number, path = '/clipboard/write') {
+/** The write waits for `release`, so what leaves before its answer can be seen. */
+async function holdWrite(page: Page, status?: number) {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   const seen = { writes: 0 };
-  await page.context().route(`**${path}`, async (route) => {
+  await page.context().route('**/clipboard/write', async (route) => {
     seen.writes += 1;
     await held;
     if (status === undefined) return route.fallback();
@@ -224,7 +248,7 @@ for (const { name, width, height, full } of [
     }, info) => {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await copyOnPhone(page, 'curto');
+      await copyOnPhone(page, LONG);
       await typeOnScreen(page, full);
       const paste = page.locator('app-pc-screen-page .echo-paste');
       await expect(paste).toBeVisible();
@@ -280,7 +304,7 @@ for (const { name, width, height, full } of [
       expect(await keysSent(page)).toEqual([]);
       release();
       await expect.poll(() => keysSent(page)).toMatchObject(PASTE);
-      expect(pc.sent('/clipboard/write')).toEqual([{ text: 'curto' }]);
+      expect(pc.sent('/clipboard/write')).toEqual([{ text: LONG_ON_WINDOWS }]);
       await expect(page.getByLabel('Digitar no PC').filter({ visible: true })).toBeFocused();
     });
   }
@@ -320,20 +344,16 @@ test('typing on the Screen: a message under the image is not covered by the past
   expect(order()).toEqual([]);
 });
 
-test('typing on the Screen: a refused write sends no paste keys', async ({ page }) => {
-  await copyOnPhone(page, 'curto');
+test('typing on the Screen: a refused write sends no paste keys and types nothing', async ({
+  page,
+}) => {
+  await copyOnPhone(page, LONG);
   await typeOnScreen(page);
   const write = await holdWrite(page, 500);
-  // The refused text goes typed, and that success takes the notice away: it is held while the notice is looked at.
-  const typing = await holdWrite(page, undefined, '/text');
   await page.locator('app-pc-screen-page .echo-paste').click();
   await expect.poll(() => write.seen.writes).toBe(1);
   write.release();
-  await expect.poll(() => typing.seen.writes).toBe(1);
   await expect(page.getByRole('alert').first()).toBeVisible();
   expect(await keysSent(page)).toEqual([]);
-  typing.release();
-  await expect.poll(typed).toBe('curto');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  expect(await keysSent(page)).toEqual([]);
+  expect(typed()).toBe('');
 });
