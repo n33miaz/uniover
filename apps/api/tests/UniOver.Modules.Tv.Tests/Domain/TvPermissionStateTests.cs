@@ -71,6 +71,48 @@ public class TvPermissionStateTests
     }
 
     [Fact]
+    public void AParkedTv_DoesNotNeedPermission()
+    {
+        var tv = NewTv();
+        tv.SetPermissionNeeded(true, Now);
+
+        tv.Park("samsung", Guid.NewGuid(), Now.AddMinutes(1));
+
+        tv.PermissionNeeded.Should().BeFalse("the need was of the PC that left");
+        tv.PermissionChangedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public void APcThatTakesATv_DoesNotInheritTheOldNeed_AndItsOwnReportMarksItAgain()
+    {
+        var tv = NewTv();
+        tv.Park("samsung", Guid.NewGuid(), Now);
+        // As a version that did not clear it left the record.
+        tv.SetPermissionNeeded(true, Now);
+
+        tv.TakePc("pc-raphael", "a1b2", Guid.NewGuid(), Now.AddMinutes(1));
+
+        tv.PermissionNeeded.Should().BeFalse();
+        tv.PermissionChangedAt.Should().BeNull();
+        tv.SetPermissionNeeded(true, Now.AddMinutes(2)).Should().BeTrue();
+        tv.PermissionNeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnotherPc_StartsWithoutTheNeed_AndARenameKeepsIt()
+    {
+        var tv = NewTv();
+        tv.SetPermissionNeeded(true, Now);
+
+        tv.Rebind("pc-raphael", "Sala", Guid.NewGuid(), Now.AddMinutes(1)).Should().BeTrue();
+        tv.PermissionNeeded.Should().BeTrue("the PC is the same");
+
+        tv.Rebind("pc-novo", null, Guid.NewGuid(), Now.AddMinutes(2)).Should().BeTrue();
+        tv.PermissionNeeded.Should().BeFalse();
+        tv.PermissionChangedAt.Should().BeNull();
+    }
+
+    [Fact]
     public void ThePermissionRequestMessage_HasAnEmptyBody_AndNeverCarriesAnAddress()
     {
         var message = TvMessages.PermissionRequest();
