@@ -16,7 +16,12 @@ from uniover_agent.adapters import presence_elevation
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "install-desktop.ps1"
-SCRIPTS = ("unlock-trust.ps1", "install-desktop.ps1", "install-presence.ps1")
+SCRIPTS = (
+    "unlock-trust.ps1",
+    "install-desktop.ps1",
+    "install-presence.ps1",
+    "install-prelogon.ps1",
+)
 ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
 
 # The installer's rules applied for real to the scripts folder. Only an elevated process can give a

@@ -16,9 +16,11 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Final
 
-# Códigos de saída do passo elevado, iguais nos scripts (`$InputsChangedExit`, `$HelperLateExit`).
+# Códigos de saída do passo elevado, iguais nos scripts (`$InputsChangedExit`, `$HelperLateExit` e
+# `$PrelogonFailedExit`).
 EXIT_CHANGED: Final = 3
 EXIT_HELPER_LATE: Final = 4
+EXIT_PRELOGON_FAILED: Final = 5
 CHANGED_TEXT: Final = (
     "Os arquivos do UniOver mudaram durante o pedido e nada foi instalado nem removido. "
     "Rode de novo."

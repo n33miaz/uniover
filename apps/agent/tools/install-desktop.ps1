@@ -5,7 +5,9 @@
 # Reaproveita install-presence.ps1 (mesmas conferencias de origem, Python proprio em %ProgramFiles%, ACLs protegidas,
 # volta ao anterior se algo falhar) e troca so o que e deste servico:
 #   - %ProgramFiles%\UniOver\desktop\{app,python}: o codigo e o Python que o servico roda (administradores e SYSTEM);
-#   - ...\desktop\app\tools: copia destes scripts e do unlock-trust.ps1, para ligar e desligar a trava depois;
+#   - ...\desktop\app\tools: copia destes scripts, do unlock-trust.ps1 e do install-prelogon.ps1, para usar depois;
+#   - a peca de rede do acesso antes do logon (install-prelogon.ps1, ADR 0046), sempre DESLIGADA no fim. Ela so entra com a
+#     credencial de -PrelogonHandoff; sem ela, uma que ja exista e refeita sem credencial. Remover a tira primeiro;
 #   - servico UniOverDesktop: LocalSystem (so ele entra na sessao do console e no desktop seguro), inicio automatico,
 #     reinicio depois de falha, token restrito aos privilegios de lancar o ajudante na sessao do console;
 #   - %ProgramData%\UniOver\desktop: administradores e SYSTEM; usuarios so atravessam a pasta (o segredo de cada sessao
@@ -26,6 +28,10 @@ param(
     # So candidatos, sem confianca: vao para a janela de unlock-trust.ps1, que os confere com o codigo digitado.
     [string]$UnlockDevice = '',
     [string]$UnlockKeys = '',
+    # A credencial do acesso antes do logon (ADR 0046), por um pipe como o da presenca, e a quem ela pertence.
+    [string]$PrelogonHandoff = '',
+    [string]$PrelogonApi = '',
+    [string]$PrelogonAgent = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30
 )
@@ -52,8 +58,11 @@ $ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 $DataParts = @()
-# O que a janela da trava carrega: unlock-trust.ps1 usa este script, que usa o da presenca.
-$ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1')
+# O que a janela da trava carrega: unlock-trust.ps1 usa este script, que usa o da presenca e chama o da tela de entrada.
+$ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1', 'install-prelogon.ps1')
+# Como EXIT_PRELOGON_FAILED em elevated_inputs.py: este servico ficou instalado, e a peca da tela de entrada nao.
+$PrelogonFailedExit = 5
+$PrelogonServiceName = 'UniOverPrelogon'
 
 function Get-SessionKeyNames([string]$Folder) {
     # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
@@ -245,12 +254,76 @@ function Restore-UnlockPrevious {
     Write-Log 'trava da tela de bloqueio: arquivo anterior de volta'
 }
 
+function Get-PrelogonEntry {
+    # So "nao existe" vale como ausente; uma consulta que falhou e erro.
+    try { return Get-Service -Name $PrelogonServiceName -ErrorAction Stop } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+    }
+}
+
+function Test-PrelogonOn {
+    $entry = Get-PrelogonEntry
+    return $null -ne $entry -and ($entry.Status -ne 'Stopped' -or $entry.StartType -ne 'Disabled')
+}
+
+function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
+    # O vizinho desta mesma copia. Ele confere a pasta e os outros scripts; quem o abre confere a ele.
+    $path = Join-Path $PSScriptRoot 'install-prelogon.ps1'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "falta '$path'" }
+    if ((Test-ReparsePoint $path) -or (Test-OpenToOthers $path $WriteRights $TrustedOwners)) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
+    $global:LASTEXITCODE = 1
+    & $path -Action $Do -ServiceWaitSeconds $ServiceWaitSeconds @Values | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "tela de entrada: $Do falhou (veja prelogon-install.log)" }
+}
+
+function Install-PrelogonPart {
+    # Falso se falhou: a peca fica como install-prelogon.ps1 a deixou, desligada, e este servico segue instalado.
+    $values = @{}
+    try {
+        if ($PrelogonHandoff) { $values = @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent } }
+        elseif ($null -eq (Get-PrelogonEntry)) { return $true }
+        Invoke-PrelogonScript 'install' $values
+        Write-Log 'tela de entrada: instalada e desligada'
+        return $true
+    } catch {
+        Write-Log ('tela de entrada: ' + $_.Exception.Message)
+        return $false
+    }
+}
+
+function Close-Prelogon {
+    # Depois de a trava sair ou mudar, que ja tira o modo do unlock.json. Devolve vazio, ou o que dizer a pessoa.
+    try { if (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' } } catch {
+        Write-Log ('tela de entrada: ' + $_.Exception.Message)
+        return ' O servi\u00e7o da tela de entrada n\u00e3o foi desligado por inteiro. Abra esta janela e repita.'
+    }
+    return ''
+}
+
+function Uninstall-Desktop {
+    # A peca da tela de entrada sai primeiro: ela usa o programa deste servico. Se ela nao sair, nada mais sai, e a remocao
+    # pode ser repetida. O log dela so some numa remocao que deu certo.
+    $traces = @('prelogon', 'prelogon-install.log' | ForEach-Object { Join-Path $DataParent $_ } | Where-Object { Test-Path -LiteralPath $_ })
+    if ($traces -or $null -ne (Get-PrelogonEntry)) { Invoke-PrelogonScript 'uninstall' }
+    Uninstall-Presence
+}
+
 function Install-Desktop {
     Restore-UnlockPrevious
     $first = $null -eq (Get-ServiceBinary)
     $offset = 0
     if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
-    Install-Presence
+    $wasOn = Test-PrelogonOn
+    try {
+        # Ela roda o programa que vai ser trocado.
+        if ($wasOn) { Invoke-PrelogonScript 'disable' }
+        Install-Presence
+    } catch {
+        $failure = $_
+        if ($wasOn) { try { Invoke-PrelogonScript 'enable' } catch { Write-Log ('tela de entrada, que estava ligada: ' + $_.Exception.Message) } }
+        throw $failure
+    }
+    $prelogonDone = Install-PrelogonPart
     # O servico ja esta no ar: um ajudante calado nao desfaz nada, so sai com codigo proprio e sem abrir a janela da trava.
     try { Confirm-Helper $offset } catch {
         Write-Log ('servico instalado, ajudante sem confirmar: ' + $_.Exception.Message)
@@ -258,6 +331,7 @@ function Install-Desktop {
         return
     }
     if ($first -and $UnlockDevice -and $UnlockKeys) { Invoke-FirstUnlock }
+    if (-not $prelogonDone) { $script:ExitCode = $PrelogonFailedExit }
 }
 
 function Invoke-FirstUnlock {
@@ -426,7 +500,7 @@ try {
     Assert-ProgramPaths
     Initialize-InstallLog
     Write-Log "inicio: $Action (desktop seguro)"
-    if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Presence }
+    if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Desktop }
     Write-Log "fim: $Action (desktop seguro)"
     exit $ExitCode
 } catch {

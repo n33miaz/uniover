@@ -43,7 +43,12 @@ TRUST = json.loads(
         "utf-8"
     )
 )["vectors"][0]
-SCRIPTS = ("unlock-trust.ps1", "install-desktop.ps1", "install-presence.ps1")
+SCRIPTS = (
+    "unlock-trust.ps1",
+    "install-desktop.ps1",
+    "install-presence.ps1",
+    "install-prelogon.ps1",
+)
 
 # Runs the installer's own code (`check`) or the real helper up to its pipe (`helper`).
 PYTHON = r"""
@@ -258,7 +263,7 @@ try {
         'set' { Set-UnlockFile $given.device @($given.keys) }
         'clear' { Clear-UnlockFile }
         'install' { Install-Desktop }
-        'uninstall' { Uninstall-Presence }
+        'uninstall' { Uninstall-Desktop }
         'none' { }
         'accent' { throw 'não' }
     }
