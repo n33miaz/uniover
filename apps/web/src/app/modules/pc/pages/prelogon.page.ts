@@ -105,8 +105,8 @@ export class PrelogonPage {
   private link: PrelogonLink | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private reading = false;
-  /** The passkey dialog of this page is open. */
-  private confirming = false;
+  /** Gives up the passkey confirmation this page asked for, while it has no answer. */
+  private confirming: AbortController | null = null;
 
   constructor() {
     // An update of the app does not reload the page over an open connection.
@@ -166,10 +166,10 @@ export class PrelogonPage {
       if (this.link !== link) return;
       await link.accept(session);
       if (this.link !== link) return;
-      this.confirming = true;
-      const confirmed = await this.stepUp.confirm(ACTION, session.sessionId);
+      const confirming = (this.confirming = new AbortController());
+      const confirmed = await this.stepUp.confirm(ACTION, session.sessionId, confirming.signal);
       if (this.link !== link) return;
-      this.confirming = false;
+      this.confirming = null;
       if (!confirmed) return this.stop(null);
       const result = await this.api.approve(this.pcId, session.sessionId);
       if (this.link !== link) return;
@@ -219,11 +219,10 @@ export class PrelogonPage {
     this.stop(failed ? prelogonFailedText() : null);
   }
 
-  /** A connection that ended does not leave its passkey dialog open. */
+  /** A connection that ended does not leave its passkey dialog open, nor waiting behind the one of something else. */
   private dismiss(): void {
-    if (!this.confirming) return;
-    this.confirming = false;
-    this.stepUp.cancel();
+    this.confirming?.abort();
+    this.confirming = null;
   }
 
   /** No connection any more: what the PC is now has to be read again. */

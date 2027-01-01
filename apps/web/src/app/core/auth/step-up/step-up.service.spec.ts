@@ -461,6 +461,54 @@ describe('StepUpService', () => {
     await expect(second).resolves.toBe(false);
   });
 
+  describe('a request with a signal of its own', () => {
+    it('leaves the screen when it is cancelled, and the next one opens', async () => {
+      const own = new AbortController();
+      const first = service().confirm('devices.pc-prelogon', 's1', own.signal);
+      const second = service().confirm('devices.pair-self');
+      expect(service().action()).toBe('devices.pc-prelogon');
+      own.abort();
+      await expect(first).resolves.toBe(false);
+      await vi.waitFor(() => expect(service().action()).toBe('devices.pair-self'));
+      service().cancel();
+      await expect(second).resolves.toBe(false);
+    });
+
+    it('never appears when it is cancelled in the queue, and the one on the screen stays', async () => {
+      const own = new AbortController();
+      const first = service().confirm('devices.pair-self');
+      const second = service().confirm('devices.pc-prelogon', 's1', own.signal);
+      const third = service().confirm('devices.pc-power');
+      own.abort();
+      await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+      expect(service().action()).toBe('devices.pair-self');
+      button('Confirmar')!.click();
+      await expect(first).resolves.toBe(true);
+      await expect(second).resolves.toBe(false);
+      await vi.waitFor(() => expect(service().action()).toBe('devices.pc-power'));
+      service().cancel();
+      await expect(third).resolves.toBe(false);
+      expect(api.stepUpOptions.mock.calls.map((call) => call[1])).toEqual([
+        'devices.pair-self',
+        'devices.pc-power',
+      ]);
+    });
+
+    it('closes no other dialog when it is cancelled after its own answer', async () => {
+      const own = new AbortController();
+      const first = service().confirm('devices.pc-prelogon', 's1', own.signal);
+      service().cancel();
+      await expect(first).resolves.toBe(false);
+      const second = service().confirm('devices.pair-self');
+      await vi.waitFor(() => expect(service().action()).toBe('devices.pair-self'));
+      own.abort();
+      expect(dialog()).not.toBeNull();
+      expect(service().action()).toBe('devices.pair-self');
+      service().cancel();
+      await expect(second).resolves.toBe(false);
+    });
+  });
+
   it('holds automatic reloads while the confirmation dialog is open', async () => {
     const unsaved = TestBed.inject(UnsavedWork);
     expect(unsaved.reasons()).not.toContain('secret');
