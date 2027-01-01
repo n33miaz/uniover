@@ -107,6 +107,7 @@ from uniover_agent.core.pc.direct_types import (
 from uniover_agent.core.pc.direct_viewing import ScreenViewings
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.pc.peer_proof import proven_peer
+from uniover_agent.ports.pc import PcConsentWatch
 from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
@@ -279,6 +280,11 @@ class PcDirectService:
         self._devices = devices
         # A ponte para a TV (ligada por `bind_tv`): sem ela o escopo `tv` é recusado na oferta.
         self._tv: TvSubmit | None = None
+        # A pergunta de permissão aberta na tela do PC (ligada por `bind_consent`).
+        self._consent: PcConsentWatch | None = None
+        self._consent_leave: Callable[[], None] | None = None
+        # A sessão que já ouviu que o PC espera a resposta (e ainda não ouviu que acabou).
+        self._consent_told: str | None = None
         self._current: _Session | None = None
         # As sessões que fecharam (id -> instante): uma oferta delas que chegue depois do fechamento
         # é recusada. O `pc.rtc.offer` espera a biblioteca carregar em tarefa própria e o `close` da
@@ -306,6 +312,10 @@ class PcDirectService:
         """Liga à faixa do PC: `submit` põe um comando nela; `direct_lost` solta o preso."""
         self._submit = submit
         self._direct_lost = direct_lost
+
+    def bind_consent(self, consent: PcConsentWatch) -> None:
+        """Liga ao que diz se o PC espera a resposta do dono: o canal autenticado é avisado."""
+        self._consent = consent
 
     def bind_tv(self, submit: TvSubmit) -> None:
         """Liga a ponte da TV: o que o canal recebe de `tv.*` entra no caminho da nuvem."""
@@ -1127,6 +1137,9 @@ class PcDirectService:
 
     async def aclose(self) -> None:
         """O agente está encerrando."""
+        if self._consent_leave is not None:
+            self._consent_leave()
+            self._consent_leave = None
         session = self._current
         if session is not None:
             await self._finish(session, REASON_SHUTDOWN, notify=False)
@@ -1228,6 +1241,7 @@ class PcDirectService:
                         "sc": sorted(session.scopes),
                     },
                 )
+                self._watch_consent()
             else:
                 _log.warning("canal direto recusado: a primeira mensagem não trouxe o token válido")
                 self._halt(session)
@@ -1241,6 +1255,34 @@ class PcDirectService:
             self._violation(session)
             return
         self._on_command(session, data, now)
+
+    def _watch_consent(self) -> None:
+        """Conta ao canal que acabou de autenticar se o PC espera o dono responder a uma pergunta, e
+        passa a contar as mudanças (o aviso vem de outra thread e volta a este laço)."""
+        consent = self._consent
+        if consent is None:
+            return
+        if self._consent_leave is None:
+            loop = asyncio.get_running_loop()
+
+            def changed() -> None:
+                with contextlib.suppress(RuntimeError):  # o laço já fechou (encerrando)
+                    loop.call_soon_threadsafe(self._tell_consent)
+
+            self._consent_leave = consent.listen(changed)
+        self._tell_consent()
+
+    def _tell_consent(self) -> None:
+        """`wait`: a entrada remota espera (`on`) ou voltou a valer. Vale o estado de agora, não o
+        do aviso; um app que não conhece a mensagem a ignora."""
+        session, consent = self._current, self._consent
+        if consent is None or session is None or session.closed or not session.authenticated:
+            return
+        asking = consent.asking
+        if asking == (self._consent_told == session.id):
+            return
+        self._consent_told = session.id if asking else None
+        self._send(session, INPUT_CHANNEL, {"k": "wait", "on": asking})
 
     def _on_bye(self, session: _Session, data: dict[str, Any]) -> None:
         """O app avisa por que vai fechar o canal (`bye`): fecha como a queda do par, com o motivo.
