@@ -4,17 +4,20 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
+import { ADD_CODE_MS } from '../data/tv-add-steps';
 import { TvApi } from '../data/tv-api';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
-import { PAIR_CONFIRM_MS, PairSheet } from './pair-sheet';
+import { PAIR_CONFIRM_MS, PAIR_DONE_CLOSE_MS, PairSheet } from './pair-sheet';
 
 function problem(status: number, body: Record<string, unknown>): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: body });
 }
 
 describe('PairSheet', () => {
+  const ASKING = 'A TV vai mostrar um código na tela. Digite-o aqui.';
   let api: {
+    layout: ReturnType<typeof vi.fn>;
     pair: ReturnType<typeof vi.fn<(code?: string) => Promise<void>>>;
     cancelPair: ReturnType<typeof vi.fn<() => Promise<void>>>;
   };
@@ -28,11 +31,14 @@ describe('PairSheet', () => {
   let onLost: (() => void) | undefined;
   let release: ReturnType<typeof vi.fn>;
   const leases = { hold: vi.fn() };
+  let paint: () => Promise<void>;
 
   const buttons = () => [...root.querySelectorAll<HTMLButtonElement>('button')];
   const named = (name: string) => buttons().find((b) => b.textContent?.trim() === name)!;
   const label = () => buttons().map((b) => b.textContent?.trim());
   const text = () => root.querySelector('#pair-text')?.textContent?.replace(/\s+/g, ' ').trim();
+  const title = () => root.querySelector('#pair-step')?.textContent?.trim();
+  const scene = () => root.querySelector<HTMLElement>('app-tv-scene')!.dataset['scene'];
   const settle = async () => {
     // O toque passa pelo desenho do texto, pelo aval e só então pelo pedido: deixa as respostas em fila andarem.
     for (let turn = 0; turn < 10; turn++) await Promise.resolve();
@@ -46,14 +52,22 @@ describe('PairSheet', () => {
     input().dispatchEvent(new Event('input'));
     await settle();
   };
-  /** O caminho de quem usa: toca em "Mostrar Código" e espera o campo do código. */
+  const create = () => {
+    fixture = TestBed.createComponent(PairSheet);
+    root = fixture.nativeElement;
+    closed = vi.fn<() => void>();
+    fixture.componentInstance.closed.subscribe(closed);
+    fixture.detectChanges();
+  };
+  /** The path of the person: the tap that opens the sheet is the request, and the field of the code follows. */
   const showCode = async () => {
-    named('Mostrar Código').click();
+    create();
     await settle();
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     order = [];
+    paint = () => Promise.resolve().then(() => fixture.detectChanges());
     lost = signal(false);
     onLost = undefined;
     release = vi.fn(() => order.push('release'));
@@ -63,6 +77,7 @@ describe('PairSheet', () => {
       return { lost: lost.asReadonly(), release };
     });
     api = {
+      layout: vi.fn().mockResolvedValue(null),
       pair: vi.fn<(code?: string) => Promise<void>>().mockImplementation(async (code) => {
         order.push(code === undefined ? 'request' : 'pair');
       }),
@@ -76,40 +91,39 @@ describe('PairSheet', () => {
         { provide: TvStore, useValue: store },
         { provide: TvPromptLease, useValue: leases },
         // A tela desenha o texto novo antes de o aval abrir (no navegador, o fim do desenho).
-        { provide: WAIT_FOR_PAINT, useValue: async () => fixture.detectChanges() },
+        { provide: WAIT_FOR_PAINT, useValue: () => paint() },
       ],
     });
-    fixture = TestBed.createComponent(PairSheet);
-    closed = vi.fn<() => void>();
-    fixture.componentInstance.closed.subscribe(closed);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    root = fixture.nativeElement;
   });
 
-  it('opens as a modal sheet that explains the step and asks nothing from the TV by itself', () => {
-    const dialog = root.querySelector('dialog')!;
-    expect(dialog.hasAttribute('open')).toBe(true);
+  it('opens as a modal sheet, and the tap that opened it asks for one code', async () => {
+    await showCode();
+    expect(root.querySelector('dialog')!.hasAttribute('open')).toBe(true);
     expect(root.querySelector('h2')?.textContent).toBe('Parear a TV');
-    expect(text()).toBe(
-      'A TV vai mostrar um código de 6 caracteres na tela quando você tocar em Mostrar Código. Deixe-a ligada.',
-    );
-    expect(label()).toEqual(['Cancelar', 'Mostrar Código']);
-    expect(api.pair).not.toHaveBeenCalled();
+    expect(order).toEqual([`lease:${ASKING}`, 'request']);
   });
 
-  it('Cancelar closes without asking for anything', () => {
+  it('asks nothing from the TV when the sheet closes before its text is painted', async () => {
+    let painted: () => void = () => undefined;
+    paint = () => new Promise<void>((resolve) => (painted = resolve));
+    create();
+    expect(text()).toBe(ASKING);
     named('Cancelar').click();
+    painted();
+    await settle();
     expect(closed).toHaveBeenCalledTimes(1);
+    expect(leases.hold).not.toHaveBeenCalled();
     expect(api.pair).not.toHaveBeenCalled();
   });
 
-  it('Mostrar Código asks the TV for the code (no code in the request) and shows the field', async () => {
+  it('shows the field once the TV has the code (no code in the request)', async () => {
     await showCode();
     expect(api.pair).toHaveBeenCalledTimes(1);
     expect(api.pair).toHaveBeenCalledWith();
-    expect(text()).toBe('Digite o código que aparece na TV.');
-    expect(root.querySelector('.ui-spinner')).toBeNull();
+    expect(title()).toBe('Digite o Código');
+    expect(scene()).toBe('code');
+    expect(input().getAttribute('aria-label')).toBe('Digite o código que aparece na TV.');
+    expect(document.activeElement).toBe(input());
     expect(label()).toEqual(['Cancelar']);
     expect(input().getAttribute('autocomplete')).toBe('off');
   });
@@ -137,18 +151,57 @@ describe('PairSheet', () => {
 
     expect(api.pair).toHaveBeenLastCalledWith('A1B2C3');
     // A TV aceitou o código, mas só vale "pareada" quando o estado deixa de ser "não pareada".
-    expect(text()).toBe('Pareando…');
+    expect(title()).toBe('Pareando…');
     store.status.set('hot');
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(text()).toBe('TV pareada. O controle volta em instantes.');
+      expect(title()).toBe('TV Pareada');
     });
+    expect(scene()).toBe('done');
     expect(label()).toEqual(['Pronto']);
     // O código não fica em lugar nenhum da folha depois de usado.
     expect(root.textContent).not.toContain('A1B2C3');
     expect(root.querySelector('input')).toBeNull();
     named('Pronto').click();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes by itself a moment after the TV is paired, once', async () => {
+    vi.useFakeTimers();
+    try {
+      await showCode();
+      store.status.set('hot');
+      await type('a1b2c3');
+      expect(title()).toBe('TV Pareada');
+      await vi.advanceTimersByTimeAsync(PAIR_DONE_CLOSE_MS - 100);
+      expect(closed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(api.cancelPair).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws the time left of the code, and starts it again with another code', async () => {
+    vi.useFakeTimers();
+    try {
+      const gone = () => root.querySelectorAll('.piece.gone').length;
+      await showCode();
+      expect(gone()).toBe(0);
+      await vi.advanceTimersByTimeAsync(ADD_CODE_MS / 2);
+      fixture.detectChanges();
+      expect(gone()).toBe(18);
+      await vi.advanceTimersByTimeAsync(ADD_CODE_MS / 2);
+      await settle();
+      expect(title()).toBe('Peça Outro Código');
+      expect(api.cancelPair).toHaveBeenCalledTimes(1);
+      named('Mostrar Outro Código').click();
+      await settle();
+      expect(gone()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says the TV did not accept the pairing when the state stays not paired', async () => {
@@ -158,8 +211,8 @@ describe('PairSheet', () => {
       await type('a1b2c3');
       await vi.advanceTimersByTimeAsync(PAIR_CONFIRM_MS + 1000);
       fixture.detectChanges();
-      expect(text()).toBe('A TV não aceitou o pareamento. Tente de novo com um código novo.');
-      expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
+      expect(title()).toBe('A TV Não Aceitou');
+      expect(label()).toEqual(['Fechar', 'Mostrar Outro Código']);
     } finally {
       vi.useRealTimers();
     }
@@ -171,7 +224,7 @@ describe('PairSheet', () => {
     await type('a1b2c3');
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(text()).toBe('TV pareada. O controle volta em instantes.');
+      expect(title()).toBe('TV Pareada');
     });
   });
 
@@ -186,18 +239,12 @@ describe('PairSheet', () => {
     api.cancelPair.mockRejectedValue(new Error('sem rede'));
     let release: () => void = () => undefined;
     api.pair.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
-    named('Mostrar Código').click();
-    await settle();
+    await showCode();
     root.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
     expect(api.cancelPair).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
     release();
     await settle();
-  });
-
-  it('does not cancel when there is nothing waiting for the code', async () => {
-    named('Cancelar').click(); // introdução: nada foi pedido
-    expect(api.cancelPair).not.toHaveBeenCalled();
   });
 
   it('does not cancel after a refused code (the computer already dropped it)', async () => {
@@ -213,8 +260,8 @@ describe('PairSheet', () => {
       problem(429, { type: 'https://uniover.dev/problems/pair-too-soon' }),
     );
     await showCode();
-    expect(text()).toBe('Espere alguns segundos antes de pedir outro código.');
-    expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
+    expect(title()).toBe('Espere um Instante');
+    expect(label()).toEqual(['Fechar', 'Mostrar Outro Código']);
   });
 
   it('a refused code asks for a new one and starts over only by another tap', async () => {
@@ -222,22 +269,29 @@ describe('PairSheet', () => {
     api.pair.mockRejectedValueOnce(problem(502, { agentError: 'invalid_code' }));
     await type('a1b2c3');
 
-    expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
-    expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
+    expect(title()).toBe('Peça Outro Código');
+    expect(text()).toBe('O código não serviu ou venceu.');
+    // Next to the six boxes, empty and marked, with no field until another code is on the TV.
+    expect(root.querySelectorAll('app-tv-code-boxes.wrong b')).toHaveLength(6);
+    expect(input()).toBeNull();
+    expect(label()).toEqual(['Fechar', 'Mostrar Outro Código']);
+    expect(document.activeElement).toBe(named('Mostrar Outro Código'));
     expect(root.textContent).not.toContain('A1B2C3');
     expect(api.pair).toHaveBeenCalledTimes(2);
 
-    named('Tentar de Novo').click();
+    named('Mostrar Outro Código').click();
     await settle();
     expect(api.pair).toHaveBeenCalledTimes(3);
     expect(api.pair).toHaveBeenLastCalledWith();
     expect(input().value).toBe('');
+    expect(root.querySelector('app-tv-code-boxes.wrong')).toBeNull();
   });
 
   it('says the TV did not answer when the agent or the TV is out, and offers another try', async () => {
     api.pair.mockRejectedValueOnce(problem(502, { agentError: 'tv_unreachable' }));
     await showCode();
-    expect(text()).toBe('A TV não respondeu. Ligue-a e tente de novo.');
+    expect(title()).toBe('A TV Não Respondeu');
+    expect(text()).toBe('Veja se ela está ligada e tente de novo.');
     expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
   });
 
@@ -246,7 +300,7 @@ describe('PairSheet', () => {
       problem(409, { type: 'https://uniover.dev/problems/pair-unsupported' }),
     );
     await showCode();
-    expect(text()).toBe('O pareamento pelo app está indisponível nesta versão.');
+    expect(title()).toBe('Pareamento Indisponível');
     expect(label()).toEqual(['Fechar']);
   });
 
@@ -255,41 +309,33 @@ describe('PairSheet', () => {
       problem(403, { type: 'https://uniover.dev/problems/forbidden' }),
     );
     await showCode();
-    expect(text()).toBe('Só quem administra o app pode parear a TV.');
+    expect(title()).toBe('Só Quem Administra');
     expect(label()).toEqual(['Fechar']);
   });
 
   it('any other failure is told plainly, with another try', async () => {
     api.pair.mockRejectedValueOnce(problem(500, {}));
     await showCode();
-    expect(text()).toBe('Não consegui parear agora. Tente de novo.');
+    expect(title()).toBe('Não Deu Certo');
     expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
   });
 
-  it('a second tap while the request is out does not send it twice', async () => {
+  it('is busy while the request is out, with no button that sends it twice', async () => {
     let release: () => void = () => undefined;
     api.pair.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
-    named('Mostrar Código').click();
-    await settle();
+    await showCode();
     expect(root.querySelector('dialog')?.getAttribute('aria-busy')).toBe('true');
     release();
     await settle();
     expect(api.pair).toHaveBeenCalledTimes(1);
   });
 
-  it('Esc closes like Cancelar', () => {
+  it('Esc closes like Cancelar', async () => {
+    await showCode();
     const cancel = new Event('cancel', { cancelable: true });
     root.querySelector('dialog')!.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
     expect(closed).toHaveBeenCalledTimes(1);
-  });
-
-  const ASKING = 'A TV vai mostrar um código na tela. Digite-o aqui.';
-
-  it('shows what will appear first, then opens the lease, then asks for the code', async () => {
-    await showCode();
-    expect(order.slice(0, 2)).toEqual([`lease:${ASKING}`, 'request']);
-    expect(leases.hold).toHaveBeenCalledOnce();
   });
 
   it('keeps the lease while the code is typed and ends it when pairing finishes', async () => {
@@ -322,8 +368,8 @@ describe('PairSheet', () => {
     lost.set(true);
     onLost?.();
     await settle();
-    expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
-    expect(label()).toContain('Tentar de Novo');
+    expect(title()).toBe('Peça Outro Código');
+    expect(label()).toContain('Mostrar Outro Código');
     expect(input()).toBeNull();
   });
 
@@ -331,11 +377,7 @@ describe('PairSheet', () => {
     lost.set(true);
     await showCode();
     expect(api.pair).not.toHaveBeenCalled();
-    expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
-  });
-
-  it('opens no lease without the tap', () => {
-    expect(leases.hold).not.toHaveBeenCalled();
+    expect(title()).toBe('Peça Outro Código');
   });
 
   it('ends the lease and the pairing once when the page removes the sheet', async () => {
@@ -354,15 +396,8 @@ describe('PairSheet', () => {
     expect(api.cancelPair).toHaveBeenCalledOnce();
   });
 
-  it('asks nothing from the TV when the page removes a sheet that asked for nothing', () => {
-    fixture.destroy();
-    expect(release).not.toHaveBeenCalled();
-    expect(api.cancelPair).not.toHaveBeenCalled();
-  });
-
   it('stops renewing the lease when the page removes the sheet', async () => {
     const LEASE_URL = '/api/v1/tv/permission/lease';
-    fixture.destroy();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -370,17 +405,14 @@ describe('PairSheet', () => {
         provideHttpClientTesting(),
         { provide: TvApi, useValue: api },
         { provide: TvStore, useValue: store },
-        { provide: WAIT_FOR_PAINT, useValue: async () => fixture.detectChanges() },
+        { provide: WAIT_FOR_PAINT, useValue: () => paint() },
       ],
     });
     vi.useFakeTimers();
     try {
       const http = TestBed.inject(HttpTestingController);
       const calls = () => http.match((request) => request.url === LEASE_URL);
-      fixture = TestBed.createComponent(PairSheet);
-      fixture.detectChanges();
-      root = fixture.nativeElement;
-      named('Mostrar Código').click();
+      create();
       await vi.advanceTimersByTimeAsync(0);
       const [opened] = calls();
       opened.flush({ supported: true, seconds: 15 });

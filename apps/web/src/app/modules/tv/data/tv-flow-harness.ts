@@ -277,13 +277,9 @@ class Screen {
     await this.settle();
   }
 
-  async toPair(): Promise<void> {
-    await this.tap('Parear');
-  }
-
+  /** The tap that opens the sheet asks the TV for the code. */
   async toPairCode(): Promise<void> {
-    await this.toPair();
-    await this.tap('Mostrar Código');
+    await this.tap('Parear');
   }
 }
 
@@ -316,7 +312,7 @@ export const pairsByPhone =
     world.routes['GET /tvs'] = { items: [APP_ONLY] };
     change(world.phone(links));
   };
-export const startPhonePairing = (tv: Screen) => tv.tap('Parear este celular', 'Procurar a TV');
+export const startPhonePairing = (tv: Screen) => tv.tap('Parear este celular');
 export const silent = () => new Promise<never>(() => undefined);
 /** With a code the PC answers this; without it, the TV shows the code. */
 export const toTheCode = (answer: Answer) => (request: HttpRequest<unknown>) =>

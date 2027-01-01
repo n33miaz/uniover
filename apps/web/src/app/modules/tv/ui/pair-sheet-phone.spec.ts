@@ -16,8 +16,9 @@ import { type FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { PairSheet } from './pair-sheet';
 
 describe('PairSheet for a TV the phone has to pair again', () => {
-  const api = { pair: vi.fn(), cancelPair: vi.fn() };
+  const api = { layout: vi.fn(), pair: vi.fn(), cancelPair: vi.fn() };
   const lease = vi.fn();
+  let paint: () => Promise<void>;
   let plugin: FakeTvPlugin;
   let phones: PhoneTvs;
   let store: FakeTvStore;
@@ -29,13 +30,20 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   };
+  /** The tap that opens the sheet is the one that starts the search. */
+  const open = async () => {
+    fixture = TestBed.createComponent(PairSheet);
+    root = fixture.nativeElement;
+    fixture.detectChanges();
+    await settle();
+  };
   const tap = async (name: string) => {
     const button = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
     expect(button, name).toBeDefined();
     button!.click();
     await settle();
   };
-  const text = () => root.querySelector('#pair-text')?.textContent?.trim();
+  const title = () => root.querySelector('#pair-step')?.textContent?.trim();
   const type = async (code: string) => {
     const input = root.querySelector<HTMLInputElement>('input.code')!;
     input.value = code;
@@ -46,6 +54,7 @@ describe('PairSheet for a TV the phone has to pair again', () => {
   beforeEach(async () => {
     localStorage.clear();
     vi.clearAllMocks();
+    paint = () => Promise.resolve();
     plugin = createFakeTvPlugin();
     plugin.has('velha');
     plugin.install();
@@ -56,7 +65,7 @@ describe('PairSheet for a TV the phone has to pair again', () => {
         { provide: TvApi, useValue: api },
         { provide: TvStore, useValue: store },
         { provide: TvPromptLease, useValue: { hold: lease } },
-        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
+        { provide: WAIT_FOR_PAINT, useValue: () => paint() },
       ],
     });
     TestBed.inject(SessionState).setUser({
@@ -70,10 +79,6 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     await phones.keep({ id: 'velha', family: 'android', name: 'Sala' }, 'casa');
     TestBed.inject(TvSelection).setTvs([makeTv('casa')]);
     plugin.state('velha', { reachable: false, needsPairing: true });
-    fixture = TestBed.createComponent(PairSheet);
-    root = fixture.nativeElement;
-    fixture.detectChanges();
-    await settle();
   });
 
   afterEach(() => {
@@ -82,11 +87,11 @@ describe('PairSheet for a TV the phone has to pair again', () => {
   });
 
   it('searches, asks for the code and stays the same TV of the account, all by the phone', async () => {
-    await tap('Mostrar Código');
+    await open();
     expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1' });
     await type('a3f09c');
     expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C' });
-    expect(text()).toContain('TV pareada');
+    expect(title()).toBe('TV Pareada');
     expect(phones.find('casa')?.nativeId).toBe('n1');
     expect(plugin.forget).toHaveBeenCalledWith({ id: 'velha' });
     expect(store.selectTv).toHaveBeenCalledWith('casa');
@@ -102,43 +107,62 @@ describe('PairSheet for a TV the phone has to pair again', () => {
         { id: 'f3', family: 'roku', name: 'Cozinha' },
       ],
     });
-    await tap('Mostrar Código');
-    expect(root.querySelectorAll('.choices button')).toHaveLength(2);
+    await open();
+    expect(title()).toBe('Qual É a TV?');
+    expect(plugin.pairStart).not.toHaveBeenCalled();
+    expect(root.querySelectorAll('.cards button')).toHaveLength(2);
     await tap('Quarto');
     expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f2' });
   });
 
   it('waits for "Allow" on the TV', async () => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
-    await tap('Mostrar Código');
-    expect(text()).toContain('Aceite na TV');
+    await open();
+    expect(title()).toBe('Aceite na TV');
+    expect(root.querySelector<HTMLElement>('app-tv-scene')!.dataset['scene']).toBe('allow');
     plugin.pairing({ id: 'f1', phase: 'done', tv: { id: 'n1', family: 'android', name: 'Sala' } });
     await settle();
-    expect(text()).toContain('TV pareada');
+    expect(title()).toBe('TV Pareada');
   });
 
   it('says nobody accepted, and offers another try', async () => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
-    await tap('Mostrar Código');
+    await open();
     plugin.pairing({ id: 'f1', phase: 'failed', error: 'pair_closed' });
     await settle();
-    expect(text()).toContain('Ninguém aceitou');
+    expect(title()).toBe('Ninguém Aceitou na TV');
     await tap('Tentar de Novo');
     expect(plugin.pairStart).toHaveBeenCalledTimes(2);
   });
 
   it('a refused code needs a new one, and an absent TV is told so', async () => {
-    await tap('Mostrar Código');
+    await open();
     plugin.pairFinish.mockRejectedValue(nativeError('wrong_code'));
     await type('A3F09C');
-    expect(text()).toContain('O código não serviu');
+    expect(title()).toBe('Peça Outro Código');
     plugin.discover.mockResolvedValue({ tvs: [] });
-    await tap('Tentar de Novo');
-    expect(text()).toContain('A TV não respondeu');
+    await tap('Mostrar Outro Código');
+    expect(title()).toBe('A TV Não Respondeu');
+    expect(plugin.pairStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('paints what it does before the search, and before the TV shows anything', async () => {
+    const seen: string[] = [];
+    plugin.discover.mockImplementation(async () => {
+      seen.push(`search: ${title()}`);
+      return { tvs: [{ id: 'f1', family: 'android', name: 'Sala' }] };
+    });
+    plugin.pairStart.mockImplementation(async () => {
+      seen.push(`start: ${title()}`);
+      return { method: 'code' };
+    });
+    paint = () => Promise.resolve().then(() => fixture.detectChanges());
+    await open();
+    expect(seen).toEqual(['search: Procurando a TV', 'start: Código na TV']);
   });
 
   it('closing with the code on the TV gives the pairing up in the app, not in the PC', async () => {
-    await tap('Mostrar Código');
+    await open();
     await tap('Cancelar');
     expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
     expect(api.cancelPair).not.toHaveBeenCalled();
@@ -157,11 +181,13 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   };
-  const tap = async (name: string) => {
-    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+  const open = async () => {
+    fixture = TestBed.createComponent(PairSheet);
+    root = fixture.nativeElement;
+    fixture.detectChanges();
     await settle();
   };
-  const text = () => root.querySelector('#pair-text')?.textContent?.trim();
+  const title = () => root.querySelector('#pair-step')?.textContent?.trim();
 
   beforeEach(async () => {
     localStorage.clear();
@@ -172,7 +198,7 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     TestBed.configureTestingModule({
       imports: [PairSheet],
       providers: [
-        { provide: TvApi, useValue: { pair: vi.fn(), cancelPair: vi.fn() } },
+        { provide: TvApi, useValue: { layout: vi.fn(), pair: vi.fn(), cancelPair: vi.fn() } },
         { provide: TvStore, useValue: store },
         { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
       ],
@@ -188,10 +214,6 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     TestBed.inject(TvSelection).setTvs([
       makeTv('sala', { appOnly: true, agentSlug: null, online: false, capabilities: [] }),
     ]);
-    fixture = TestBed.createComponent(PairSheet);
-    root = fixture.nativeElement;
-    fixture.detectChanges();
-    await settle();
   });
 
   afterEach(() => {
@@ -207,21 +229,32 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
   };
 
   it('pairs it and links it to that TV, with no second record', async () => {
+    await open();
     expect(root.querySelector('h2')?.textContent?.trim()).toBe('Parear este celular');
-    await tap('Procurar a TV');
     await typeCode();
-    expect(text()).toContain('TV pareada');
+    expect(title()).toBe('TV Pareada');
     expect(phones.linkedTo('n1')).toBe('sala');
     expect(phones.deviceTvs()).toEqual([]);
     expect(store.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('a Samsung is told to be accepted on the TV before the TV asks', async () => {
+    TestBed.inject(TvSelection).setTvs([
+      makeTv('sala', { appOnly: true, agentSlug: null, kind: 'samsung', capabilities: [] }),
+    ]);
+    plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Sala' }] });
+    plugin.pairStart.mockReturnValue(new Promise(() => undefined));
+    await open();
+    expect(plugin.pairStart).toHaveBeenCalledTimes(1);
+    expect(title()).toBe('Aceite na TV');
+  });
+
   it('does not take the place of another TV of the account', async () => {
     plugin.has('n1');
     await phones.keep({ id: 'n1', family: 'android', name: 'Quarto' }, 'quarto');
-    await tap('Procurar a TV');
+    await open();
     await typeCode();
-    expect(text()).toContain('outra TV da sua conta');
+    expect(title()).toBe('É Outra TV da Sua Conta');
     expect(phones.linkedTo('n1')).toBe('quarto');
     expect(plugin.forget).not.toHaveBeenCalled();
   });
@@ -248,7 +281,7 @@ describe('TV_SAME_QUESTION', () => {
     const answer = TestBed.inject(TV_SAME_QUESTION)(makeTv('casa', { nickname: 'Sala' }));
     const buttons = await opened();
     expect(sheet()!.querySelector('h2')?.textContent?.trim()).toBe('É a mesma TV?');
-    expect(sheet()!.querySelector('.text')?.textContent).toContain('Sala');
+    expect(buttons[0].textContent).toContain('Sala');
     buttons[index].click();
     expect(await answer).toBe(expected);
     expect(sheet()).toBeNull();
