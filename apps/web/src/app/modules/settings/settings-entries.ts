@@ -154,6 +154,11 @@ const GROUPS: readonly GroupSource[] = [
             fragment: 'security-title',
           },
           {
+            title: $localize`:@@settings.option.qr-approval:Entrada pelo QR`,
+            words: $localize`:@@settings.words.qr-approval:sempre confirmar aprovar computador código senha passkey`,
+            fragment: 'qr-approval-title',
+          },
+          {
             title: SETTINGS_TITLES.siri,
             words: $localize`:@@settings.words.siri:iphone voz comando atalho tv`,
             link: '/ajustes/seguranca/siri',

@@ -8494,7 +8494,66 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    patch?: never;
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          'application/json': null | components['schemas']['ChangePreferencesRequest'];
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['AccountPreferencesResponse'];
+          };
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
     trace?: never;
   };
   '/api/v1/identity/me/totp': {
@@ -23139,6 +23198,7 @@ export interface components {
       secret: null | string;
     };
     AccountPreferencesResponse: {
+      alwaysConfirmQrLogin: boolean;
       home: null | components['schemas']['HomeEntryDto'][];
       soonModules: string[];
       /** Format: date-time */
@@ -23648,6 +23708,10 @@ export interface components {
       newPassword: null | string;
       recoveryCode?: null | string;
       totpCode?: null | string;
+    };
+    ChangePreferencesRequest: {
+      alwaysConfirmQrLogin: null | boolean;
+      password?: null | string;
     };
     ChangeResponse: {
       /** Format: uuid */

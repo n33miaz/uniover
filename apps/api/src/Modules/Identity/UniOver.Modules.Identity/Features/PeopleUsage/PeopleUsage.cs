@@ -75,7 +75,7 @@ internal sealed class PeopleUsageHandler(
             .ToDictionaryAsync(r => r.UserId, r => r.Count, cancellationToken);
 
         var homes = await db.AccountPreferences.AsNoTracking()
-            .Where(p => ids.Contains(p.UserId))
+            .Where(p => ids.Contains(p.UserId) && p.Version > 0)
             .Select(p => new { p.UserId, p.HomeJson })
             .ToDictionaryAsync(p => p.UserId, p => p.HomeJson, cancellationToken);
 

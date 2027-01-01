@@ -6,6 +6,8 @@ import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { PasswordSection } from './password-section';
 import { RecoveryCodeSection } from './recovery-code-section';
+import { QrApprovalApi } from './qr-approval-api';
+import { QrApprovalSection } from './qr-approval-section';
 import { SecuritySection } from './security-section';
 import { SecurityPage } from './security.page';
 import { SessionsSection } from './sessions-section';
@@ -24,6 +26,8 @@ class TotpStub {}
 class SessionsStub {}
 @Component({ selector: 'app-security-section', template: '' })
 class SecurityStub {}
+@Component({ selector: 'app-qr-approval-section', template: '' })
+class QrApprovalStub {}
 
 const SECTIONS = [
   'app-sessions-section',
@@ -31,6 +35,7 @@ const SECTIONS = [
   'app-recovery-code-section',
   'app-security-section',
   'app-totp-section',
+  'app-qr-approval-section',
 ];
 const SIRI_LINK = 'a[href="/ajustes/seguranca/siri"]';
 
@@ -42,6 +47,7 @@ describe('SecurityPage', () => {
     sessions: vi.fn(),
     totpStatus: vi.fn(),
   };
+  const qrApproval = { get: vi.fn() };
 
   beforeEach(() => {
     localStorage.clear();
@@ -60,6 +66,7 @@ describe('SecurityPage', () => {
       providers: [
         provideRouter([]),
         { provide: AuthApi, useValue: api },
+        { provide: QrApprovalApi, useValue: qrApproval },
         { provide: ActivatedRoute, useValue: { fragment: of(fragment) } },
       ],
     });
@@ -72,9 +79,19 @@ describe('SecurityPage', () => {
             TotpSection,
             SessionsSection,
             SecuritySection,
+            QrApprovalSection,
           ],
         },
-        add: { imports: [PasswordStub, RecoveryStub, TotpStub, SessionsStub, SecurityStub] },
+        add: {
+          imports: [
+            PasswordStub,
+            RecoveryStub,
+            TotpStub,
+            SessionsStub,
+            SecurityStub,
+            QrApprovalStub,
+          ],
+        },
       });
     }
   }
@@ -140,11 +157,12 @@ describe('SecurityPage', () => {
     api.passkeys.mockRejectedValue(failure);
     api.sessions.mockRejectedValue(failure);
     api.totpStatus.mockRejectedValue(failure);
+    qrApproval.get.mockRejectedValue(failure);
     configure({ stubs: false });
     const { fixture, el } = await render('owner');
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.querySelectorAll('.failed [role="alert"]')).toHaveLength(3);
+      expect(el.querySelectorAll('.failed [role="alert"]')).toHaveLength(4);
     });
     expect(sectionsOf(el)).toEqual(SECTIONS);
     expect(el.querySelector(SIRI_LINK)).not.toBeNull();

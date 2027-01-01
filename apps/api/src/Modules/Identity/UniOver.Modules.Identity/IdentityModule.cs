@@ -173,6 +173,7 @@ public static class IdentityModule
         services.AddScoped<StartQrLoginHandler>();
         services.AddScoped<PollQrLoginHandler>();
         services.AddScoped<QrLoginDecisionHandler>();
+        services.AddScoped<QrApprovalCheckHandler>();
         services.AddScoped<StreamTicketHandler>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<CreateGuestInviteHandler>();
@@ -253,6 +254,7 @@ public static class IdentityModule
         group.MapStartQrLogin();
         group.MapPollQrLogin();
         group.MapQrLoginDecisions();
+        group.MapQrApprovalCheck();
         group.MapStreamTicket();
         group.MapGetMe();
         group.MapUpdateProfile();

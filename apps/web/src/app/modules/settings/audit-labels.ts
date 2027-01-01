@@ -95,6 +95,12 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.qr-login-denied:Recusou a entrada de um computador`;
     case 'qr_login_succeeded':
       return $localize`:@@settings.audit.action.qr-login-succeeded:Computador entrou pelo QR`;
+    case 'qr_approval_check_enabled':
+      return $localize`:@@settings.audit.action.qr-approval-check-enabled:Passou a sempre confirmar a entrada pelo QR`;
+    case 'qr_approval_check_disabled':
+      return $localize`:@@settings.audit.action.qr-approval-check-disabled:Deixou de sempre confirmar a entrada pelo QR`;
+    case 'qr_approval_check_change_failed':
+      return $localize`:@@settings.audit.action.qr-approval-check-failed:Mudança na entrada pelo QR recusada`;
     case 'audit_exported':
       return $localize`:@@settings.audit.action.audit-exported:Atividades exportadas`;
     case 'system_setting_changed':
