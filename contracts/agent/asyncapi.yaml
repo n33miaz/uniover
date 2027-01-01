@@ -32,7 +32,7 @@ servers:
     pathname: /api/v1/devices/agents/{agentId}/prelogon
     description: >-
       Canal do serviço da tela de entrada (ADR 0046), separado dos canais do agente e da presença: aceita só a
-      credencial desse serviço e só as mensagens prelogon.*. Ainda sem implementação.
+      credencial desse serviço e só as mensagens prelogon.*. Desligado por padrão.
     variables:
       agentId:
         description: Identificador do agente pareado a que o serviço pertence (ex. pc-casa).

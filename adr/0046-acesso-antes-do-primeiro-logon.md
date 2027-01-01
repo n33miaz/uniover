@@ -1,6 +1,6 @@
 # 0046. Acesso ao PC antes do primeiro logon
 
-- **Status:** Aceito em 23/12/2026 (opção B, desligada por padrão; implementação pendente)
+- **Status:** Aceito em 23/12/2026 (opção B, desligada por padrão; em implementação, falta conferir num PC real)
 - **Data:** 23/12/2026
 
 ## Contexto

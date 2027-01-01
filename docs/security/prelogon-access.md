@@ -3,8 +3,9 @@
 Security requirements for option B of [ADR 0046](../../adr/0046-acesso-antes-do-primeiro-logon.md), built in the parts
 listed in the [implementation plan](../plans/prelogon-access.md). If this page and the ADR differ, the ADR wins.
 
-**Status: design.** The mode is not available yet. The tests named here are the ones each part must deliver; a part is
-complete only when its rows pass. What is already verified in the product is in the [security overview](overview.md).
+**Status: in development, off by default.** The API, the PC and the page are in the code; the mode is not offered before
+the check on a real PC (test 13). The tests named here are the ones each part must deliver; a part is complete only when
+its rows pass. What is already verified in the product is in the [security overview](overview.md).
 
 ## Scope
 
