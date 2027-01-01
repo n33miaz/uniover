@@ -25,7 +25,7 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 internal sealed partial class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
-    TvLinkedAgents linked, IAccountDirectory accounts, PhoneAccessWorker phoneAccess, IEventBus? events = null)
+    TvLinkedAgents linked, IAccountDirectory accounts, PhoneAccessWorker phoneAccess, TvAppIcons icons, IEventBus? events = null)
 {
     /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
     public async Task<TvListResponse> DescribeAsync(IReadOnlyList<ListedTv> visible, CancellationToken cancellationToken)
@@ -295,6 +295,11 @@ internal sealed partial class ManageTvsHandler(
         var members = await db.TvMembers.Where(m => m.TvId == id).ToListAsync(cancellationToken);
         // O tipo vem antes de os atalhos (a última pista com o agente fora do ar) serem apagados.
         var kind = await ResolveKindAsync(tv, cancellationToken);
+        if (await icons.OwnerOfAsync(tv, cancellationToken) is { } owner)
+        {
+            await icons.KeepLackingAsync(owner, id, cancellationToken);
+        }
+
         await DeleteDataAsync(db, id, time.GetUtcNow(), cancellationToken);
         await JoinedTvs.RemoveKeptAsync(db, id, time.GetUtcNow(), cancellationToken);
         db.TvMembers.RemoveRange(members);

@@ -768,6 +768,44 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.ToTable("tv_phone_access", "tv");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvAppIcon", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Package")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("package");
+
+                    b.Property<byte[]>("IconData")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("icon_data");
+
+                    b.Property<string>("IconMime")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("icon_mime");
+
+                    b.Property<string>("IconSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("icon_sha256");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("OwnerId", "Package")
+                        .HasName("pk_app_icons");
+
+                    b.ToTable("app_icons", "tv");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>
                 {
                     b.Property<short>("Id")

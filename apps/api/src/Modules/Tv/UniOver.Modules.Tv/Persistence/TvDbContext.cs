@@ -18,6 +18,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<Shortcut> Shortcuts => Set<Shortcut>();
 
+    public DbSet<TvAppIcon> AppIcons => Set<TvAppIcon>();
+
     public DbSet<TvStateRecord> States => Set<TvStateRecord>();
 
     public DbSet<ConfiguredTv> Tvs => Set<ConfiguredTv>();
@@ -108,6 +110,16 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.IconMime).HasMaxLength(Shortcut.IconMimeMax);
             e.Property(x => x.IconData).HasColumnType("bytea");
             e.Property(x => x.IconSha256).HasMaxLength(Shortcut.IconSha256Length);
+        });
+
+        modelBuilder.Entity<TvAppIcon>(e =>
+        {
+            e.ToTable("app_icons");
+            e.HasKey(x => new { x.OwnerId, x.Package });
+            e.Property(x => x.Package).HasMaxLength(Shortcut.PackageMax);
+            e.Property(x => x.IconMime).HasMaxLength(Shortcut.IconMimeMax).IsRequired();
+            e.Property(x => x.IconData).HasColumnType("bytea").IsRequired();
+            e.Property(x => x.IconSha256).HasMaxLength(Shortcut.IconSha256Length).IsRequired();
         });
 
         modelBuilder.Entity<TvStateRecord>(e =>
