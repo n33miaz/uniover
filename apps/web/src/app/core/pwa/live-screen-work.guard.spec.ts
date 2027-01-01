@@ -108,8 +108,12 @@ const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reaso
     reason: 'image picked, cleared once uploaded',
   },
   'modules/tv/ui/tv-add-flow.html': {
-    fields: ['input id=tv-add-code', 'input id=tv-add-nick'],
-    reason: 'pairing code and name not yet sent',
+    fields: ['input id=tv-add-nick'],
+    reason: 'name not yet sent',
+  },
+  'modules/tv/ui/tv-code-boxes.ts': {
+    fields: ['input [id]=fieldId()'],
+    reason: 'pairing code not yet sent',
   },
   'modules/tv/ui/tv-switcher.html': {
     fields: ['input id=tv-switcher-name'],
