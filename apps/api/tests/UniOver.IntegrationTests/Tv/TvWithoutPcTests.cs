@@ -371,6 +371,7 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
             layout.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
+        await app.ExecuteSqlAsync($"UPDATE tv.tvs SET nearby_id = 'a1b2c3d4e5f60718' WHERE id = '{fromPc}'");
         var url = $"{TvsUrl}/{fromPhone}";
         using (var unconfirmed = await app.SendAsync(HttpMethod.Patch, url, new { sameAs = fromPc }, bearer))
         {
@@ -392,6 +393,7 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
             (await db.TvAccountDefaults.Where(d => d.TvId == fromPc).Select(d => d.UserId).ToListAsync(Ct)).Should().Equal(owner.UserId);
             (await db.TvLayouts.Select(l => l.TvId).ToListAsync(Ct)).Should().Equal(fromPc);
             (await db.Shortcuts.CountAsync(s => s.TvId == fromPc, Ct)).Should().Be(1);
+            (await db.Tvs.Where(t => t.Id == fromPc).Select(t => t.NearbyId).SingleAsync(Ct)).Should().Be("a1b2c3d4e5f60718");
         }
 
         // From now on the hash finds the TV of the PC.

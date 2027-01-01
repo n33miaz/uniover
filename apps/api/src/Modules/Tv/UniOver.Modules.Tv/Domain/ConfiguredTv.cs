@@ -88,6 +88,15 @@ public sealed class ConfiguredTv
     /// </summary>
     public string? DeviceHash { get; private set; }
 
+    public const int NearbyIdMax = 64;
+
+    /// <summary>
+    /// The opaque id, in the searches of the PC, of the TV a person chose for this record. It names the TV in the requests that make a
+    /// TV ask something, so that a PC that drives another one refuses them. Null: nobody chose, or which one the PC drives is in doubt.
+    /// It follows the PC and not an edit, so it leaves <see cref="UpdatedAt"/> and <see cref="UpdatedBy"/> alone.
+    /// </summary>
+    public string? NearbyId { get; private set; }
+
     /// <summary>
     /// Only for a TV without a PC: the last time an app that did not say that it follows a joined record (<see cref="TvJoin"/>)
     /// registered it or received it in a list. That app would forget the TV after a join, and the server never learns which phones
@@ -240,6 +249,7 @@ public sealed class ConfiguredTv
             }
 
             OwnerId = null;
+            NearbyId = null;
         }
 
         AgentSlug = agentSlug;

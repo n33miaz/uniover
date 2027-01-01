@@ -204,6 +204,8 @@ public static class TvModule
         services.AddScoped<PermissionHandler>();
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
+        services.AddSingleton<NearbyTvChoices>();
+        services.AddScoped<NearbyTvIds>();
         services.AddScoped<NearbyTvsHandler>();
         services.AddScoped<SelectNearbyTvHandler>();
         services.AddScoped<NearbyPcResolver>();

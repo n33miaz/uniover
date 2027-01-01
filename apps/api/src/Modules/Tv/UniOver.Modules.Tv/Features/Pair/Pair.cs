@@ -10,6 +10,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Nearby;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
@@ -96,7 +97,7 @@ internal sealed class PairThrottle(TimeProvider time)
 /// código digitado e cancelar (a folha fechou). O agente nunca inicia isto sozinho. O código é segredo de vida curta: vai
 /// só no corpo da mensagem ao agente, nunca para a auditoria, o registro nem a resposta.
 /// </summary>
-internal sealed class PairHandler(TvCommandRunner runner, IAgentPresenceReader presence, PairThrottle throttle)
+internal sealed class PairHandler(TvCommandRunner runner, IAgentPresenceReader presence, PairThrottle throttle, NearbyTvIds nearbyIds)
 {
     /// <summary>
     /// O agente responde cada passo em até 20 s (15 s com a TV, mais até 5 s esperando a vez de outro pedido) e reabre a
@@ -129,11 +130,12 @@ internal sealed class PairHandler(TvCommandRunner runner, IAgentPresenceReader p
             return new PairResult(false, null, wait);
         }
 
+        var tvId = cancel ? null : await nearbyIds.ForRequestAsync(tv, cancellationToken);
         var outcome = await runner.RunAsync(
             origin,
             TvCommandNames.Pair,
             cancel ? CancelDetail : isStart ? StartDetail : FinishDetail,
-            TvMessages.Pair(code, cancel),
+            TvMessages.Pair(code, cancel, tvId),
             waitForReply: true,
             cancellationToken,
             ReplyTimeout);

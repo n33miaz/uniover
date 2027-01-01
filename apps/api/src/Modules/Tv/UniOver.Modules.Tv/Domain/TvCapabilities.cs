@@ -42,6 +42,9 @@ internal static class TvCapabilities
     /// <summary>O agente passa a controlar uma TV que achou na rede, escolhida pelo id opaco (<c>tv.select.v1</c>).</summary>
     public const string SelectV1 = "tv.select.v1";
 
+    /// <summary>The agent refuses a permission or pairing request that names a TV (<c>tvId</c>) other than the one it drives.</summary>
+    public const string TargetV1 = "tv.target.v1";
+
     /// <summary>
     /// O agente entende os acréscimos do TV Livre: o tempo no pedido de dormir, os ícones Rede e Entradas e o nome na
     /// configuração, e o nível do launcher e o "apply adiado" no estado. Sem ela a API manda e lê só o que já existia.

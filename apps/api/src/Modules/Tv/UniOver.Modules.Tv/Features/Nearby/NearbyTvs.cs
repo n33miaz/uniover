@@ -27,7 +27,8 @@ internal sealed record NearbyTvsResponse(string Status, IReadOnlyList<NearbyTv> 
 /// qualquer que seja o papel dela, ou, quando o pedido o nomeia, num compartilhado com ela e livre (<see cref="TvSharedPcs"/>).
 /// </summary>
 internal sealed class NearbyTvsHandler(
-    ITvDiscoveryReports reports, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
+    ITvDiscoveryReports reports, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit,
+    NearbyTvChoices choices, TimeProvider time)
 {
     /// <summary>A varredura do /24 leva até uns 8 s por placa de rede; com folga para o agente responder.</summary>
     public static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
@@ -54,12 +55,17 @@ internal sealed class NearbyTvsHandler(
             return new NearbyTvsResponse("busy", []);
         }
 
+        var mark = choices.Mark(agentSlug);
         var outcome = await sender.RequestAsync(agentSlug, TvMessages.Discover(ticket.RequestId), SearchTimeout, cancellationToken);
         var list = outcome.IsDelivered ? await ticket.WaitAsync(ListGrace, cancellationToken) : null;
         await RecordAsync(origin, agentSlug, outcome, list is not null, cancellationToken);
-        return list is null
-            ? new NearbyTvsResponse("failed", [])
-            : new NearbyTvsResponse("ok", [.. list.Select(tv => new NearbyTv(tv.Id, tv.Kind, tv.Name, tv.Controlled))]);
+        if (list is null)
+        {
+            return new NearbyTvsResponse("failed", []);
+        }
+
+        choices.Saw(agentSlug, origin.UserId, mark, [.. list.Where(tv => tv.Controlled).Select(tv => tv.Id)]);
+        return new NearbyTvsResponse("ok", [.. list.Select(tv => new NearbyTv(tv.Id, tv.Kind, tv.Name, tv.Controlled))]);
     }
 
     private async Task RecordAsync(TvCommandOrigin origin, string agentSlug, TvSendOutcome outcome, bool listed, CancellationToken cancellationToken)
