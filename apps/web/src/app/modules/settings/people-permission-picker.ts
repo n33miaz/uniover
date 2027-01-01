@@ -1,6 +1,7 @@
 import { Component, computed, input, model, signal } from '@angular/core';
 import {
-  COMPLETE_ACCESS,
+  CLIMATE_MODULE,
+  OFFERED,
   PermissionModel,
   PC_FILES,
   PC_MODULE,
@@ -9,6 +10,7 @@ import {
   TRAINING_MODULE,
   TV_PICKER_ACTIONS,
   TV_MODULE,
+  VACUUM_MODULE,
   applyModel,
   giveable,
   mayGive,
@@ -25,7 +27,7 @@ let nextPicker = 0;
 
 /**
  * Seletor do que uma pessoa poderá ver e fazer: modelos prontos em cima e, embaixo, um interruptor por permissão,
- * agrupados em TV, Treino, Compras e Controle do PC. Serve à edição das permissões de quem já entrou.
+ * agrupados em TV, Ar, Aspirador, Treino, Compras e Controle do PC. Serve à edição das permissões de quem já entrou.
  *
  * O toque no interruptor nunca é recusado: a escolha da pessoa vale primeiro e as dependências se acertam depois (ligar
  * uma ação da TV liga "Ver a TV"; desligar "Ver a TV" desliga as ações). Lista sem módulo nenhum não é impedida aqui:
@@ -44,8 +46,9 @@ export class PeoplePermissionPicker {
   readonly allowed = input<readonly string[] | null>(null);
 
   protected readonly reasonId = `people-picker-${nextPicker}-reason`;
+  /** Algum interruptor da tela está fora do alcance de quem edita: é quando o motivo precisa estar escrito. */
   protected readonly limited = computed(() =>
-    COMPLETE_ACCESS.some((permission) => !mayGive(permission, this.allowed())),
+    OFFERED.some((permission) => !mayGive(permission, this.allowed())),
   );
   protected readonly modelGroup = `people-picker-${nextPicker++}-model`;
   protected readonly models: readonly PermissionModel[] = [
@@ -55,6 +58,8 @@ export class PeoplePermissionPicker {
     'custom',
   ];
   protected readonly tvModule = TV_MODULE;
+  protected readonly climateModule = CLIMATE_MODULE;
+  protected readonly vacuumModule = VACUUM_MODULE;
   protected readonly trainingModule = TRAINING_MODULE;
   protected readonly shoppingModule = SHOPPING_MODULE;
   protected readonly pcModule = PC_MODULE;

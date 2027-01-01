@@ -30,6 +30,10 @@ describe('describeChange', () => {
     ['+tv:control', 'Passou a poder: Controlar a TV'],
     ['-module:training', 'Deixou de poder: Usar o Treino'],
     [
+      '+module:climate|-module:vacuum',
+      'Passou a poder: Usar o Ar. Deixou de poder: Usar o Aspirador',
+    ],
+    [
       '+tv:control|-module:training',
       'Passou a poder: Controlar a TV. Deixou de poder: Usar o Treino',
     ],

@@ -1,21 +1,26 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TRAINING_ONLY, TV_CONTROL_ONLY } from './people-permissions';
+import { COMPLETE_ACCESS, TRAINING_ONLY, TV_CONTROL_ONLY } from './people-permissions';
 import { PeoplePermissionPicker } from './people-permission-picker';
 
 @Component({
   selector: 'app-picker-host',
   imports: [PeoplePermissionPicker],
-  template: `<app-people-permission-picker [(permissions)]="list" />`,
+  template: `<app-people-permission-picker [(permissions)]="list" [allowed]="allowed()" />`,
 })
 class Host {
   readonly list = signal<readonly string[]>([...TV_CONTROL_ONLY]);
+  readonly allowed = signal<readonly string[] | null>(null);
 }
 
 describe('PeoplePermissionPicker', () => {
-  async function render(initial: readonly string[] = TV_CONTROL_ONLY) {
+  async function render(
+    initial: readonly string[] = TV_CONTROL_ONLY,
+    allowed: readonly string[] | null = null,
+  ) {
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.list.set([...initial]);
+    fixture.componentInstance.allowed.set(allowed);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     const options = () =>
@@ -52,6 +57,8 @@ describe('PeoplePermissionPicker', () => {
     expect(Array.from(el.querySelectorAll('legend')).map((l) => l.textContent?.trim())).toEqual([
       'Modelos Prontos',
       'TV',
+      'Ar',
+      'Aspirador',
       'Treino',
       'Compras',
       'PC',
@@ -62,6 +69,8 @@ describe('PeoplePermissionPicker', () => {
       'Desligar a TV',
       'Abrir apps e atualizar a lista',
       'Editar e reordenar atalhos',
+      'Usar o Ar',
+      'Usar o Aspirador',
       'Usar o Treino',
       'Usar as Compras',
       'Controlar o PC',
@@ -72,9 +81,9 @@ describe('PeoplePermissionPicker', () => {
 
   it('groups with fieldset and legend, and every switch is a real labelled switch', async () => {
     const { el } = await render();
-    expect(el.querySelectorAll('fieldset')).toHaveLength(5);
+    expect(el.querySelectorAll('fieldset')).toHaveLength(7);
     const switches = el.querySelectorAll<HTMLInputElement>('input[role="switch"]');
-    expect(switches).toHaveLength(10);
+    expect(switches).toHaveLength(12);
     for (const input of Array.from(switches)) {
       expect(input.type).toBe('checkbox');
       expect(input.closest('label')?.textContent?.trim().length).toBeGreaterThan(0);
@@ -205,6 +214,70 @@ describe('PeoplePermissionPicker', () => {
     // Voltando a bater com um modelo, ele é o que aparece.
     await flip('Editar e reordenar atalhos');
     expect(chosenModel()).toEqual(['Só controlar a TV']);
+  });
+
+  describe('Ar and Aspirador', () => {
+    it('offers Ar and Aspirador switched off for a person', async () => {
+      const { option } = await render(COMPLETE_ACCESS);
+      expect(option('Usar o Ar').checked).toBe(false);
+      expect(option('Usar o Aspirador').checked).toBe(false);
+      const hint = (text: string) =>
+        option(text)
+          .closest('label')
+          ?.querySelector('.option-sub')
+          ?.textContent?.replace(/\s+/g, ' ')
+          .trim();
+      expect(hint('Usar o Ar')).toBe(
+        'A pessoa conecta a própria conta LG ThinQ. Desligar apaga o token dela.',
+      );
+      expect(hint('Usar o Aspirador')).toBe(
+        'A pessoa conecta o próprio robô, pelo app no Android.',
+      );
+    });
+
+    it('"complete" keeps the two as they were; "only TV" and "only Treino" turn them off', async () => {
+      const { flip, pick, option, list, chosenModel } = await render(['module:training']);
+      await flip('Usar o Ar');
+      expect(chosenModel()).toEqual(['Personalizado']);
+      await pick('Acesso completo');
+      expect(list()).toEqual([...COMPLETE_ACCESS, 'module:climate']);
+      expect(option('Usar o Aspirador').checked).toBe(false);
+      expect(chosenModel()).toEqual(['Acesso completo']);
+      await pick('Só controlar a TV');
+      expect(list()).toEqual([...TV_CONTROL_ONLY]);
+      await flip('Usar o Aspirador');
+      await pick('Só o Treino');
+      expect(list()).toEqual([...TRAINING_ONLY]);
+    });
+
+    it('an administrator without the module cannot turn it on', async () => {
+      const { option, el } = await render(['module:training'], ['module:training']);
+      for (const text of ['Usar o Ar', 'Usar o Aspirador']) {
+        expect(option(text).disabled).toBe(true);
+        const reason = option(text).getAttribute('aria-describedby');
+        expect(el.querySelector(`#${reason}`)?.textContent).toContain('você não pode liberar');
+      }
+    });
+
+    it('an administrator lacking only Ar sees the reason', async () => {
+      const { option, el, model } = await render(
+        ['module:training'],
+        [...COMPLETE_ACCESS, 'module:vacuum'],
+      );
+      expect(option('Usar o Ar').disabled).toBe(true);
+      expect(option('Usar o Aspirador').disabled).toBe(false);
+      const reason = option('Usar o Ar').getAttribute('aria-describedby');
+      expect(el.querySelector(`#${reason}`)?.textContent).toContain('você não pode liberar');
+      // The complete model does not carry the two, so it still fits.
+      expect(model('Acesso completo').querySelector('input')!.disabled).toBe(false);
+    });
+
+    it('shows no reason to who may give everything on the screen', async () => {
+      const all = [...COMPLETE_ACCESS, 'module:climate', 'module:vacuum'];
+      const { el, options } = await render(['module:training'], all);
+      expect(el.querySelector('p.hint')).toBeNull();
+      expect(options().every(({ input }) => !input.disabled)).toBe(true);
+    });
   });
 
   it('moving a switch away from a model makes it custom', async () => {
