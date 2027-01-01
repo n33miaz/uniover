@@ -1,4 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { PcChoice } from '../../../core/direct/pc-choice';
+import { SessionState } from '../../../core/session/session-state';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_CAPABILITY } from '../data/pc-types';
@@ -6,6 +9,7 @@ import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcLiveKeyboard } from './live-keyboard';
 
 describe('PcLiveKeyboard: the paste button of the line', () => {
+  const accountId = signal('account-a');
   let store: FakePcStore;
   let fixture: ReturnType<typeof TestBed.createComponent<PcLiveKeyboard>>;
   let notices: string[];
@@ -18,7 +22,13 @@ describe('PcLiveKeyboard: the paste button of the line', () => {
     localStorage.clear();
     store = createFakePcStore();
     notices = [];
-    TestBed.configureTestingModule({ providers: [{ provide: PcStore, useValue: store }] });
+    accountId.set('account-a');
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PcStore, useValue: store },
+        { provide: SessionState, useValue: { accountId } },
+      ],
+    });
     fixture = TestBed.createComponent(PcLiveKeyboard);
     fixture.componentInstance.failed.subscribe((message) => notices.push(message));
     fixture.detectChanges();
@@ -197,6 +207,54 @@ describe('PcLiveKeyboard: the paste button of the line', () => {
     fixture.detectChanges();
     const line = fixture.nativeElement.querySelector('.echo.floating') as HTMLElement;
     expect(line.classList).toContain('with-paste');
+  });
+
+  describe('with the read still on its way', () => {
+    let read!: (text: string) => void;
+    const choose = (id: string) => TestBed.inject(PcChoice).choose({ id, name: id });
+    const answer = async () => {
+      // The line of input takes the new account and PC before the phone answers.
+      TestBed.tick();
+      read('curto');
+      await flush();
+      await flush();
+    };
+    const nothingSent = () => {
+      expect(store.sendText).not.toHaveBeenCalled();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(store.sendKey).not.toHaveBeenCalled();
+      expect(notices).toEqual([]);
+    };
+
+    beforeEach(async () => {
+      readText.mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
+      choose('pc-a');
+      open({ readText });
+      await tap();
+    });
+
+    it('sends the text when the account and the PC are still the same', async () => {
+      await answer();
+      expect(store.sendText.mock.calls).toEqual([['curto']]);
+    });
+
+    it('sends and says nothing when the PC changes during the read', async () => {
+      choose('pc-b');
+      await answer();
+      nothingSent();
+    });
+
+    it('sends and says nothing when the account changes during the read', async () => {
+      accountId.set('account-b');
+      await answer();
+      nothingSent();
+    });
+
+    it('sends nothing when the page is closed during the read', async () => {
+      fixture.destroy();
+      await answer();
+      nothingSent();
+    });
   });
 
   it('is not there when the phone cannot be read', () => {

@@ -15,6 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import type { PcFailure } from '../data/pc-failure';
@@ -103,6 +104,7 @@ export class PcLiveKeyboard {
   private readonly store = inject(PcStore);
   private readonly input = inject(PcInput);
   private readonly armed = inject(PcArmed);
+  private readonly choice = inject(PcChoice);
   private readonly field = viewChild.required<ElementRef<HTMLTextAreaElement>>('field');
 
   readonly disabled = input(false);
@@ -389,10 +391,13 @@ export class PcLiveKeyboard {
    */
   protected async pasteFromPhone(): Promise<void> {
     tick();
+    const asked = this.choice.scope();
     const read = readPhoneText();
     this.restore();
     const text = await read;
-    // The keyboard was closed, or the PC left, while the phone asked for permission.
+    // The page was closed, or the account or the PC changed, while the phone asked for permission.
+    if (this.destroyRef.destroyed || this.choice.scope() !== asked) return;
+    // The keyboard was closed, or the PC left, meanwhile.
     if (!this.wanted || !this.store.canSend()) return;
     if (text === null) this.failed.emit(this.unreadable);
     else if (text === '') this.failed.emit(this.nothingCopied);

@@ -1,4 +1,6 @@
+import { signal } from '@angular/core';
 import { DeferBlockState, TestBed } from '@angular/core/testing';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { SessionState } from '../../../core/session/session-state';
 import { CANCELLED } from '../data/pc-failure';
 import { PcFiles } from '../data/pc-files';
@@ -9,6 +11,7 @@ import { PcFilesLeave } from '../ui/pc-files-leave';
 import { ClipboardPage } from './clipboard.page';
 
 describe('ClipboardPage', () => {
+  const accountId = signal('account-a');
   let store: FakePcStore;
   let fixture: ReturnType<typeof TestBed.createComponent<ClipboardPage>>;
   let root: HTMLElement;
@@ -30,10 +33,12 @@ describe('ClipboardPage', () => {
     store = createFakePcStore();
     store.capabilities.set(['pc.clipboard.v1', 'pc.clipboard.read.v1']);
     sessionStorage.clear();
+    localStorage.clear();
+    accountId.set('account-a');
     TestBed.configureTestingModule({
       providers: [
         { provide: PcStore, useValue: store },
-        { provide: SessionState, useValue: { accountId: () => 'account-a' } },
+        { provide: SessionState, useValue: { accountId } },
         { provide: PcFiles, useValue: createFakePcFiles() },
         { provide: PcFilesLeave, useValue: {} },
       ],
@@ -363,6 +368,74 @@ describe('ClipboardPage', () => {
       render({ readText });
       button('paste').click();
       expect(readText).toHaveBeenCalledOnce();
+    });
+
+    describe('with the read still on its way', () => {
+      let read!: (text: string | null) => void;
+      const choose = (id: string) => TestBed.inject(PcChoice).choose({ id, name: id });
+      const nothingSent = () => {
+        expect(store.sendText).not.toHaveBeenCalled();
+        expect(store.writeClipboard).not.toHaveBeenCalled();
+        expect(store.sendKey).not.toHaveBeenCalled();
+      };
+      const nothingSaid = () => {
+        expect(root.querySelector('[role="alert"]')).toBeNull();
+        expect(root.querySelector('[role="status"]')).toBeNull();
+        expect(draft().value).toBe('');
+        expect(button('paste').disabled).toBe(false);
+      };
+
+      beforeEach(() => {
+        readText.mockReturnValueOnce(
+          new Promise((resolve, reject) => {
+            read = (text) =>
+              text === null ? reject(new DOMException('denied', 'NotAllowedError')) : resolve(text);
+          }),
+        );
+        choose('pc-a');
+        render({ readText });
+        button('paste').click();
+        fixture.detectChanges();
+      });
+      const answer = async (text: string | null) => {
+        // The line of input takes the new account and PC before the phone answers.
+        TestBed.tick();
+        read(text);
+        await settle();
+        await settle();
+      };
+
+      it('sends the text when the account and the PC are still the same', async () => {
+        await answer('do celular');
+        expect(store.sendText.mock.calls).toEqual([['do celular']]);
+      });
+
+      it('sends and says nothing when the PC changes during the read', async () => {
+        choose('pc-b');
+        await answer('do celular');
+        nothingSent();
+        nothingSaid();
+      });
+
+      it('sends and says nothing when the account changes during the read', async () => {
+        accountId.set('account-b');
+        await answer('do celular');
+        nothingSent();
+        nothingSaid();
+      });
+
+      it('says nothing of a refused read when the PC changed meanwhile', async () => {
+        choose('pc-b');
+        await answer(null);
+        nothingSent();
+        nothingSaid();
+      });
+
+      it('sends nothing when the page is closed during the read', async () => {
+        fixture.destroy();
+        await answer('do celular');
+        nothingSent();
+      });
     });
 
     it('does not paste while a key is held on the PC', () => {
