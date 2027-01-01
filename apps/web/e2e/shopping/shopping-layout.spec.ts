@@ -1,15 +1,19 @@
-import { Locator, Page } from '@playwright/test';
 import {
   boxOf,
   expect,
-  expectNoA11yViolations,
-  expectNoHorizontalScroll,
   expectStandard,
+  identity,
+  listField,
+  openList,
   pick,
   seedShopping,
+  settle,
+  setUpShopping,
   shopping,
   test,
 } from './shopping-helpers';
+
+setUpShopping();
 
 test.describe('Compras: o padrão das telas', () => {
   test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: 'reduce' }));

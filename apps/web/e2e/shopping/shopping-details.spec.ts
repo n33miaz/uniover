@@ -1,21 +1,23 @@
 import { Page } from '@playwright/test';
 import { mockFamilyApi } from '../family/family-mock';
 import {
-  OWNER,
   add,
   entryField,
   expect,
-  expectNoA11yViolations,
   expectNoHorizontalScroll,
   identity,
   openList,
+  OWNER,
+  pick,
+  put,
+  setUpShopping,
   shopping,
   shot,
-  smallTargets,
-  settle,
   synced,
   test,
 } from './shopping-helpers';
+
+setUpShopping();
 
 test.describe('Compras: Detalhes', () => {
   test('"Compartilhar" abre "Convidar" da Família com a lista escolhida', async ({
