@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,6 +22,10 @@ public class OpenApiContractTests
     {
         ["Modules:Climate:Enabled"] = "true",
         ["Modules:Vacuum:Enabled"] = "true",
+        // The routes of the access before the first sign-in are only mapped with a valid key; this one exists only in the run.
+        ["Modules:Devices:PrelogonAccess:Enabled"] = "true",
+        ["Modules:Devices:UnlockApproval:Enabled"] = "true",
+        ["Modules:Devices:UnlockApproval:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
     };
 
     [Fact]
