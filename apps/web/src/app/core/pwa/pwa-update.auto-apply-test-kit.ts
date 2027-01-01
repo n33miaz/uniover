@@ -62,6 +62,15 @@ export async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await flush();
 }
 
+export function visibility(state: 'visible' | 'hidden'): void {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+}
+
+export async function takeOver(container: EventTarget): Promise<void> {
+  container.dispatchEvent(new Event('controllerchange'));
+  await settle();
+}
+
 /** Fake message channel for each test, and the globals a test replaces put back after it. */
 export function useAutoApplyFakes(): void {
   const realFetch = window.fetch;
