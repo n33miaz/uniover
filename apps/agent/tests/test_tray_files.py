@@ -16,7 +16,7 @@ from uniover_agent.adapters.tray_controller import (
 from uniover_agent.adapters.tray_files import TOLD_FILE, FilesTray, device_message, on_message
 from uniover_agent.core.tray_model import HEARTBEAT_STALE, FilesItem
 
-from .test_tray_controller import World
+from .support_tray_controller import World
 
 AT = 1_798_815_600.0  # a moment in January 2027
 DAY = f"{datetime.fromtimestamp(AT).astimezone():%d/%m/%Y}"
