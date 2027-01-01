@@ -19,6 +19,7 @@ import {
   SHOW_UPDATE_NOTICE,
   UPDATE_FLAG_MAX_AGE_MS,
   UPDATE_POLL_MS,
+  UPDATE_SEARCH_SETTLE_TIMEOUT_MS,
   UPDATE_REFRESHING_KEY,
   UPDATE_WATCHDOG_KEY,
 } from './pwa-update-options';
@@ -365,6 +366,8 @@ export class PwaUpdateService {
     if (this.look('entry', true).act !== 'apply') return;
     const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
     if (!(await serverHasNewerPage(win, paths, OLD_PAGE_CHECK_TIMEOUT_MS))) return;
+    // A search that never answers does not hold the new page forever (see `UpdateSearch.settled`).
+    await this.withTimeout(this.search.settled(), UPDATE_SEARCH_SETTLE_TIMEOUT_MS);
     if (this.look('entry', true).act === 'apply') this.pageReload.reload(true);
   }
 
