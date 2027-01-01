@@ -1,7 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import { tvTitle } from './tv-name';
+import { tvShortName, tvTitle } from './tv-name';
+import { phoneRecord } from './tv-same';
 import { TvSelection } from './tv-selection';
 import { TvSummary } from './tv-types';
 import { TvApi } from './tv-api';
@@ -156,7 +157,7 @@ export class TvPrefs {
    */
   readonly title = computed(
     () =>
-      this.name() ||
+      this.nameOf(this.selection.selected()) ||
       tvTitle(this.selection.selected(), this.selection.tvs() ?? []) ||
       this.defaultName,
   );
@@ -186,9 +187,13 @@ export class TvPrefs {
    * O apelido de uma TV guardado neste aparelho (aparado; vazio quando não há), pela mesma regra do título: o pessoal
    * da convidada, senão o da disposição comum. A TV em uso usa o valor de agora; as outras, o que ficou guardado delas.
    */
-  nameOf(tv: TvSummary): string {
+  nameOf(tv: TvSummary | null): string {
+    const list = this.selection.tvs() ?? [];
+    // A PC has the same TV as the phone: the name is the one of the record of the phone.
+    const phone = tv && phoneRecord(tv, list);
+    if (phone) return this.nameOf(phone) || tvShortName(phone, list);
     const { accountId, serverId, role } = this.owner();
-    if (tv.id === serverId) return this.name();
+    if (!tv || tv.id === serverId) return this.name();
     this.storedVersion();
     if (role === 'guest') {
       const personal = this.choices.read(accountId, tv.isDefault ? null : tv.id);

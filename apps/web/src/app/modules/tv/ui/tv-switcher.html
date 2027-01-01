@@ -51,37 +51,39 @@
               @if (standardName(tv); as standard) {
                 <p i18n="@@tv.switcher.standard">Nome padrão: {{ standard }}</p>
               }
-              <label for="tv-switcher-name" i18n="@@tv.switcher.rename.label"
-                >Apelido desta TV</label
-              >
-              <div class="rename-line">
-                <input
-                  #nameField
-                  id="tv-switcher-name"
-                  class="ui-input"
-                  autocomplete="off"
-                  i18n-placeholder="@@tv.switcher.rename.example"
-                  placeholder="Ex.: Sala"
-                  [attr.maxlength]="nameMax"
-                  [value]="draft()"
-                  (input)="rename($any($event.target).value)"
-                  (keydown.enter)="closeRename($event)"
-                />
-                @if (prefs.name()) {
-                  <button
-                    type="button"
-                    class="ui-btn secondary"
-                    (click)="resetName(nameField)"
-                    i18n="@@tv.switcher.rename.reset"
-                  >
-                    Limpar
-                  </button>
+              @if (!named(tv)) {
+                <label for="tv-switcher-name" i18n="@@tv.switcher.rename.label"
+                  >Apelido desta TV</label
+                >
+                <div class="rename-line">
+                  <input
+                    #nameField
+                    id="tv-switcher-name"
+                    class="ui-input"
+                    autocomplete="off"
+                    i18n-placeholder="@@tv.switcher.rename.example"
+                    placeholder="Ex.: Sala"
+                    [attr.maxlength]="nameMax"
+                    [value]="draft()"
+                    (input)="rename($any($event.target).value)"
+                    (keydown.enter)="closeRename($event)"
+                  />
+                  @if (prefs.name()) {
+                    <button
+                      type="button"
+                      class="ui-btn secondary"
+                      (click)="resetName(nameField)"
+                      i18n="@@tv.switcher.rename.reset"
+                    >
+                      Limpar
+                    </button>
+                  }
+                </div>
+                @if (owner()) {
+                  <small i18n="@@tv.switcher.rename.hint-owner">Todos veem este apelido.</small>
+                } @else {
+                  <small i18n="@@tv.switcher.rename.hint">Só você vê este apelido.</small>
                 }
-              </div>
-              @if (owner()) {
-                <small i18n="@@tv.switcher.rename.hint-owner">Todos veem este apelido.</small>
-              } @else {
-                <small i18n="@@tv.switcher.rename.hint">Só você vê este apelido.</small>
               }
             </div>
           </div>
