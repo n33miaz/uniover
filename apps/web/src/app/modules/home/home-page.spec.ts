@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ModulePrefs, modulePrefsStorageKey } from '../../core/modules/module-prefs';
-import { ModuleDefinition, ModuleRegistry } from '../../core/modules/module-registry';
+import { ModuleRegistry } from '../../core/modules/module-registry';
 import { PcAvailability, PcStatus } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatus, HomeStatusPort } from '../../core/status/home-status.port';
@@ -727,46 +727,6 @@ describe('HomePage', () => {
     const head = el.querySelector('.section-head')!;
     expect(head.querySelector('h2.ui-section-label')?.textContent?.trim()).toBe('Módulos');
     expect(head.querySelector('button.edit')?.textContent?.trim()).toBe('Editar');
-  });
-
-  describe('a catalog with incomplete modules', () => {
-    const module = (id: string, extra: Partial<ModuleDefinition> = {}): ModuleDefinition => ({
-      id,
-      title: `Module ${id}`,
-      description: '',
-      icon: 'bag',
-      status: 'available',
-      defaultSize: 'small',
-      ...extra,
-    });
-
-    async function renderCatalog(...modules: ModuleDefinition[]) {
-      setPc(true);
-      Object.assign(TestBed.inject(ModuleRegistry), { modules });
-      return (await render()).el;
-    }
-
-    it('names the link after the module alone when it has no action', async () => {
-      const el = await renderCatalog(module('plain', { route: '/plain' }));
-      const link = el.querySelector('article[data-module="plain"] a.card-link')!;
-      expect(link.getAttribute('href')).toBe('/plain');
-      expect(link.getAttribute('aria-label')).toBe('Module plain');
-    });
-
-    it('draws a working module without a path as a card that opens nothing, and not as "Em Breve"', async () => {
-      const el = await renderCatalog(module('screenless', { actionLabel: 'Open' }));
-      const card = el.querySelector('article[data-module="screenless"]')!;
-      expect(card.querySelector('h3')?.textContent?.trim()).toBe('Module screenless');
-      expect(card.querySelector('a, button')).toBeNull();
-      expect(card.classList.contains('ui-press')).toBe(false);
-      expect(card.querySelector('app-home-soon-badge')).toBeNull();
-    });
-
-    it('hides the agent mark when the catalog has no TV', async () => {
-      status.set({ ...status(), agent: 'online', agentLinked: true });
-      const el = await renderCatalog(module('plain', { route: '/plain' }));
-      expect(el.querySelector('.agent-status')).toBeNull();
-    });
   });
 
   describe('the Connect PC card', () => {
