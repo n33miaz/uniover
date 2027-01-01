@@ -208,12 +208,12 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         await TvApp.WaitUntilAsync(async () =>
         {
             await using var db = app.Db();
-            return await SentCommands(db).CountAsync(Ct) == 6;
+            return await SentCommands(db).CountAsync(Ct) == 7;
         }, "audit rows");
         await using var audit = app.Db();
         var rows = await SentCommands(audit).ToListAsync(Ct);
         rows.Select(r => r.Command).Order(StringComparer.Ordinal).Should().Equal(
-            new[] { TvCommandNames.Discover, TvCommandNames.Discover, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Select }
+            new[] { TvCommandNames.ConfigBind, TvCommandNames.Discover, TvCommandNames.Discover, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Select }
                 .Order(StringComparer.Ordinal));
         rows.Should().OnlyContain(r => r.UserId == guest.UserId && r.AgentId == pc.Slug);
         await NothingReachedAsync(app, others, await TvOfAsync(app, app.Agent.Slug));
