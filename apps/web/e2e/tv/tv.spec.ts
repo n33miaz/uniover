@@ -2523,11 +2523,17 @@ test.describe('ícones dos apps', () => {
   }) => {
     tv.shortcuts = iconShortcuts().map((s, index) => {
       const old: MockShortcut = { ...s };
-      if (index === 1) delete old.iconDataUri;
+      if (index === 1 || index === 3) delete old.iconDataUri;
       return old;
     });
     await openTv(page);
-    await expect(button(page, 'Spotify').locator('.fallback')).toHaveText('Spotify');
+    // A known app gets the picture UniOver ships; any other one gets a tile with its name.
+    const known = button(page, 'Spotify').locator('img');
+    await expect(known).toHaveAttribute('src', '/tv/app-icons/spotify.png');
+    await expect.poll(() => imageLoaded(known)).toBe(true);
+    await expect(button(page, 'Spotify').locator('.fallback')).toHaveCount(0);
+    await expect(button(page, 'Play Store').locator('.fallback')).toHaveText('Play Store');
+    await expect(button(page, 'Play Store').locator('img')).toHaveCount(0);
     await expect(button(page, 'CineVS').locator('img')).toHaveCount(1);
   });
 
@@ -2882,6 +2888,8 @@ test.describe('ícones dos apps', () => {
       await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('');
 
       // Sem lista: o estado vazio com o botão que pede a lista à TV.
+      // The server has none either: an empty list is looked for again by itself.
+      tv.shortcuts = [];
       await emitSse(page, 'tv.shortcuts', []);
       await expect(dialog.getByText('A TV ainda não informou os apps instalados.')).toBeVisible();
       await settleMotion(page);
