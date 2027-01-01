@@ -60,6 +60,9 @@ public interface ITvStateStore
 
     void Apply(string agentId, TvStateSnapshot snapshot);
 
+    /// <summary>The PC went to another TV: what it said is about the former one.</summary>
+    void Forget(string agentId);
+
     /// <summary>Anota se o agente está conectado; devolve <c>true</c> quando isso mudou desde a última anotação.</summary>
     bool NoteOnline(string agentId, bool online);
 }

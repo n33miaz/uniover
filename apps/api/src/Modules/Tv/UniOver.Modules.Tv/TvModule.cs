@@ -205,6 +205,7 @@ public static class TvModule
         services.AddScoped<BindAgentHandler>();
         services.AddScoped<ManageTvsHandler>();
         services.AddScoped<TvsWithoutPcHandler>();
+        services.AddScoped<OpenTvHandler>();
         services.AddScoped<PermissionHandler>();
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
@@ -262,6 +263,7 @@ public static class TvModule
         group.MapGetConfig();
         group.MapBindAgent();
         group.MapTvs();
+        group.MapOpenTv();
         group.MapChooseDefaultTv();
         group.MapTvShareLinks();
         group.MapPermission();

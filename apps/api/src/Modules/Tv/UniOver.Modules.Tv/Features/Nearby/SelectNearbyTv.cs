@@ -89,7 +89,7 @@ internal sealed class SelectNearbyTvHandler(
         }
     }
 
-    private static bool IsNotFound(TvSendOutcome outcome) => string.Equals(outcome.ErrorCode, NotFoundCode, StringComparison.Ordinal);
+    internal static bool IsNotFound(TvSendOutcome outcome) => string.Equals(outcome.ErrorCode, NotFoundCode, StringComparison.Ordinal);
 }
 
 internal static class SelectNearbyTvEndpoint
