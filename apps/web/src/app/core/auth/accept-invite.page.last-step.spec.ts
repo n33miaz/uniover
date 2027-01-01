@@ -276,7 +276,10 @@ describe('AcceptInvitePage', () => {
       expect(addresses).toEqual([location.host, `${location.host}/conectar`]);
       expect(el.innerHTML).not.toMatch(/\bapp\b(?!-)|aplicativo|baix|download|instal|apk/i);
       expect(router().url).toBe('/convite');
-      expect(el.querySelectorAll('button, a')).toHaveLength(1);
+      expect(el.querySelectorAll('button')).toHaveLength(1);
+      expect(Array.from(el.querySelectorAll('a'), (link) => clean(link.textContent))).toEqual([
+        'Ver Meu Uso em Perfil',
+      ]);
       action(el, 'Continuar')!.click();
       await vi.waitFor(() => expect(router().url).toBe('/tv'));
     });
