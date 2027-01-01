@@ -116,6 +116,25 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         return _sessions.CloseAsync(slug, AgentCloseReason.Revoked, cancellationToken);
     }
 
+    /// <summary>
+    /// Closes the channels that carry a connection asked for by these sign-ins of the account. The close is what makes the PC drop the
+    /// phone; it is a normal one, so the PC comes back with the same credential.
+    /// </summary>
+    public Task CloseAskedByAsync(Guid userId, Func<Guid, bool> ofSignIn, CancellationToken cancellationToken)
+    {
+        List<Live> ended;
+        lock (_gate)
+        {
+            ended = [.. _live.Values.Where(l => l.Setup is { } setup && setup.UserId == userId && ofSignIn(setup.SignInId))];
+            foreach (var live in ended)
+            {
+                Remove(live.Session.AgentId);
+            }
+        }
+
+        return Task.WhenAll(ended.Select(l => l.Session.CloseAsync(AgentCloseReason.Normal, cancellationToken)));
+    }
+
     /// <summary>What the PC last said: null without a channel or before its first state.</summary>
     public string? StateOf(string slug)
     {

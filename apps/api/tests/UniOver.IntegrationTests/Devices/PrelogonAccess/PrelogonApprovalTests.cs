@@ -77,9 +77,9 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
     /// <summary>A connection set up and waiting for the approval.</summary>
     internal static async Task<(Guid SessionId, JsonElement Offer, string Code)> SetUpAsync(
-        TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null)
+        TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null, string? bearer = null)
     {
-        var http = OpenAsync(app, agentId);
+        var http = OpenAsync(app, agentId, bearer);
         var offer = await service.ReceiveAsync("prelogon.offer.v1");
         var code = NewCode();
         await service.AnswerAsync(offer, AnswerSdp, code, IdOf(seed));

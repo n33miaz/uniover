@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Identity.Contracts;
 
@@ -27,19 +28,35 @@ internal sealed class PrelogonAccessEnder(DevicesDbContext db, PrelogonConnectio
     }
 }
 
-/// <summary>The account was paused or removed: the access of the PCs it paired ends right away.</summary>
-internal sealed class PrelogonAccountListener(PrelogonAccessEnder ender) : IUserAccessListener
+/// <summary>
+/// The account was paused or removed: the access of the PCs it paired ends right away. A sign-in to the app that ended, or the PC module
+/// that was lost, ends only the live connection it asked for; the access stays.
+/// </summary>
+internal sealed class PrelogonAccountListener(PrelogonAccessEnder ender, PrelogonConnections connections) : IUserAccessListener
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     public async Task ChangedAsync(UserAccessChange change, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(change);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(Timeout);
         if (change.Kind == UserAccessChangeKind.AccountDisabled)
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(Timeout);
             await ender.EndForAccountAsync(change.UserId, limit.Token);
+            return;
+        }
+
+        Func<Guid, bool>? ended = change.Kind switch
+        {
+            UserAccessChangeKind.SessionEnded => signIn => signIn == change.SessionId,
+            UserAccessChangeKind.SessionsEnded => signIn => signIn != change.SessionId,
+            UserAccessChangeKind.ModuleRemoved when change.Module == AccessPermissions.PcModule => _ => true,
+            _ => null,
+        };
+        if (ended is not null)
+        {
+            await connections.CloseAskedByAsync(change.UserId, ended, limit.Token);
         }
     }
 }
