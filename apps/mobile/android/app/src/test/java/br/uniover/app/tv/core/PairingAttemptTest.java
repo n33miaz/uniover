@@ -139,7 +139,7 @@ public class PairingAttemptTest {
 
     private PairingAttempt attempt() {
         TvSessions.Seen seen = new TvSessions.Seen("android", AddressRulesTest.ip("192.168.40.50"), "Sala", 0);
-        return new PairingAttempt(sessions, "found-1", seen, family);
+        return new PairingAttempt(sessions, "found-1", seen, family, null);
     }
 
     private static String outcome(CompletableFuture<?> answer) throws Exception {

@@ -11,21 +11,28 @@ final class PairingAttempt {
     private final TvSessions sessions;
     private final TvSessions.Seen tv;
     private final TvFamily family;
+    /** The id of the pairing being renewed, or {@code null}. */
+    private final String of;
     private TvPairing open;
     private String ended;
     private int mistyped;
 
-    PairingAttempt(TvSessions sessions, String foundId, TvSessions.Seen tv, TvFamily family) {
+    PairingAttempt(TvSessions sessions, String foundId, TvSessions.Seen tv, TvFamily family, String of) {
         this.sessions = sessions;
         this.foundId = foundId;
         this.tv = tv;
         this.family = family;
+        this.of = of;
     }
 
     void start() {
         TvPairing.Method method;
         try {
-            TvPairing next = family.pair(tv.address());
+            PairedTv renewed = of == null ? null : sessions.tvs.get(of);
+            if (renewed != null && !renewed.family().equals(family.id())) {
+                throw new TvError(TvError.ANOTHER_TV);
+            }
+            TvPairing next = family.pair(tv.address(), renewed);
             synchronized (this) {
                 open = next;
                 if (ended != null) {

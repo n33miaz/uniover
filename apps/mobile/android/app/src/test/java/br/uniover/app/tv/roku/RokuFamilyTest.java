@@ -120,6 +120,16 @@ public class RokuFamilyTest {
         assertEquals(null, family.identity(new PairedTv("tv", "roku", null, "127.0.0.1", null, Map.of())));
     }
 
+    @Test
+    public void anotherRokuDoesNotTakeThePlaceOfTheRenewedOne() throws Exception {
+        InetAddress here = InetAddress.getLoopbackAddress();
+        PairedTv old = pair();
+        family.pair(here, old).close();
+        family.pair(here, old.without(PairedTv.CERTIFICATE)).close();
+        roku.info("X0000000000", "");
+        assertEquals(TvError.ANOTHER_TV, code(() -> family.pair(here, old)));
+    }
+
     // --- keeping the device ---------------------------------------------------------------------
 
     @Test
