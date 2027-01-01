@@ -12,6 +12,7 @@ import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Household, type Kind } from './family-api';
 import type { Member, Offer, Share } from './family-api';
+import { FamilyActivity } from './family-activity';
 import { FamilyAsk } from './family-ask';
 import { FamilyConfirm } from './family-confirm';
 import { FamilyLength } from './family-length';
@@ -28,6 +29,7 @@ import {
   usedBy,
 } from './family-shares';
 import { FamilyThings } from './family-things';
+import { FamilyTime } from './family-time';
 import { familyLink, initialOf } from './family-words';
 
 /** The name that the API accepts for a family has at most this many characters. */
@@ -43,10 +45,12 @@ const FOREVER = 'forever';
 @Component({
   selector: 'app-family-person-page',
   imports: [
+    FamilyActivity,
     FamilyAsk,
     FamilyConfirm,
     FamilyLength,
     FamilyThings,
+    FamilyTime,
     FamilyShape,
     LoadingFrame,
     NgTemplateOutlet,

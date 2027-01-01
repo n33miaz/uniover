@@ -1,5 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
+import { UsageWeekShape } from '../../shared/usage/usage-week-shape';
+import { FamilyActivityShape } from './family-activity-shape';
 
 /** A person, a thing with its tile, one that also says what comes later, or a row that opens a list and has no tile. */
 type Row = 'face' | 'tile' | 'later' | 'one';
@@ -11,7 +13,7 @@ const THINGS: readonly Row[] = ['tile', 'one', 'tile', 'one', 'later', 'tile'];
 /** What is drawn while a screen of the family loads: the same groups and rows, in the same places. */
 @Component({
   selector: 'app-family-shape',
-  imports: [Skeleton],
+  imports: [FamilyActivityShape, Skeleton, UsageWeekShape],
   template: `
     @if (screen() === 'home') {
       <span appSkeleton class="button"></span>
@@ -20,6 +22,14 @@ const THINGS: readonly Row[] = ['tile', 'one', 'tile', 'one', 'later', 'tile'];
       <div class="who">
         <span appSkeleton class="face"></span>
         <span appSkeleton class="name"></span>
+      </div>
+      <div class="part">
+        <span class="ui-section-label"><span appSkeleton class="label"></span></span>
+        <div class="use ui-card"><app-usage-week-shape /></div>
+      </div>
+      <div class="part">
+        <span class="ui-section-label"><span appSkeleton class="label"></span></span>
+        <app-family-activity-shape />
       </div>
     }
     @if (screen() === 'invite' || screen() === 'person') {
@@ -63,6 +73,9 @@ const THINGS: readonly Row[] = ['tile', 'one', 'tile', 'one', 'later', 'tile'];
     }
     .part {
       gap: var(--space-2);
+    }
+    .use {
+      padding: var(--space-4);
     }
     .button,
     .pill {

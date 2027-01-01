@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { problemOf } from '../../core/auth/api-problem';
 import { APP_CONFIG } from '../../core/config/app-config';
+import type { FamilyTime } from '../../shared/usage/usage-days';
 
 type Schemas = components['schemas'];
 export type Household = Schemas['HouseholdResponse'];
@@ -60,6 +61,23 @@ export class FamilyApi {
 
   act(userId: string, action: 'extend' | 'pause' | 'resume' | 'remove'): Promise<unknown> {
     return this.post(`members/${encodeURIComponent(userId)}/${action}`);
+  }
+
+  /** The time of use of a member, only of the things of who asks. */
+  usage(userId: string): Promise<FamilyTime> {
+    return firstValueFrom(
+      this.http.get<FamilyTime>(`${BASE}/members/${encodeURIComponent(userId)}/usage`),
+    );
+  }
+
+  /** What a member did with the things of who asks, the newest first. */
+  activity(userId: string, limit: number, cursor: string | null): Promise<Schemas['AuditPage']> {
+    return firstValueFrom(
+      this.http.get<Schemas['AuditPage']>(
+        `${BASE}/members/${encodeURIComponent(userId)}/activity`,
+        { params: { limit, ...(cursor ? { cursor } : {}) } },
+      ),
+    );
   }
 
   leave(id: string): Promise<unknown> {
