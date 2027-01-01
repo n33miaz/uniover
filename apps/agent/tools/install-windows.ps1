@@ -2084,6 +2084,7 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru -ArgumentList ($options + '-EncodedCommand', $encoded)
     }
     catch {
+        $script:adminDeclined = $true
         Write-InstallLog ('Passo de administrador recusado ou nao aberto; nada dele foi aplicado: ' + $_.Exception.Message)
         if ($PresenceStep) { $script:presenceLine = 'Sem a permissao de administrador, o servico de presenca ficou como estava.' }
         if ($withDesktop) { $script:desktopLine = 'Sem a permissao de administrador, o controle na tela de bloqueio ficou como estava.' }
@@ -2441,6 +2442,15 @@ function Write-InstallDiagnosis([string]$Uv) {
     catch { }
 }
 
+function Grant-PhoneFiles([string]$Uv, [object[]]$Shown) {
+    # Os arquivos pelo celular, que a lista da pagina mostrou: valem daqui em diante para a conta que ligou este PC. Com o
+    # aviso do Windows recusado, nada e dado e cada aparelho segue perguntado neste PC. O agente nunca passa por cima de quem
+    # ja os desligou.
+    if ($script:adminDeclined -or $Shown.Id -cnotcontains 'phone-files') { return }
+    Invoke-NativeLive { & $Uv run --no-sync --project $source --no-dev uniover-agent pc-files grant }
+    if ($LASTEXITCODE -ne 0) { Write-InstallLog 'A permissao dos arquivos pelo celular nao foi gravada; cada aparelho sera perguntado neste PC.' }
+}
+
 function Invoke-AutomaticInstall {
     # Um link, um QR: depois da aprovacao no celular e do aviso do Windows, o resto termina sozinho. A pagina de andamento
     # mora na pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
@@ -2520,11 +2530,12 @@ function Invoke-AutomaticInstall {
         if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
         # O que o passo muda fica guardado antes, para a remocao devolver. Se ele ainda nao terminou, o guardado fica inteiro.
         Save-PowerRecord $anchor @($settings)
-        $script:adminPending = $false
+        $script:adminPending = $script:adminDeclined = $false
         $system = Set-SystemSettings $agentPython $settings $desktop $presenceStep
     }
     finally { Remove-PresenceHandoff }
     if (-not $script:adminPending) { Limit-PowerRecord $anchor }
+    Grant-PhoneFiles $uv $grants
 
     # 2. Acha a TV na rede (o agente grava tipo, endereco e identificador no agent.toml) e, na Samsung, pede o "Permitir"
     # na tela da TV. Na Android TV o codigo que a TV mostra e digitado no app do celular: nenhuma janela no PC.
@@ -2593,13 +2604,14 @@ $windowsGrants = [ordered]@{
     'presence-service' = 'informar ao app que o PC est&aacute; ligado, mesmo sem ningu&eacute;m conectado ao Windows (n&atilde;o v&ecirc; tela nem arquivos)'
     'secure-desktop-service' = 'mostrar e controlar este PC pelo celular tamb&eacute;m na tela de bloqueio e nos avisos de administrador (um servi&ccedil;o do UniOver no Windows)'
     'prelogon-access' = 'deixar pronto, mas desligado, o acesso pelo celular antes de algu&eacute;m entrar no Windows (um servi&ccedil;o do UniOver e uma regra no Firewall, que s&oacute; funcionam depois de ligados)'
+    'phone-files' = 'deixar os celulares da conta que ligar este PC usarem os arquivos dele, sem perguntar de novo aqui: ver, trazer e enviar os da pasta uniover (em Downloads) e ver, trazer, enviar, organizar, renomear, copiar, mover e mandar para a Lixeira os da &Aacute;rea de trabalho, Documentos, Downloads, Imagens, M&uacute;sicas e V&iacute;deos (d&aacute; para desligar no &iacute;cone do UniOver)'
     'start-at-sign-in' = 'iniciar sozinho quando voc&ecirc; entra no Windows'
     'start-menu-entry' = 'criar o atalho do UniOver no menu Iniciar'
     'tray-notices' = 'mostrar os avisos no &iacute;cone do UniOver, perto do rel&oacute;gio'
 }
 # Os servicos vao no pedido como passos conferidos. Os itens da conta sao sempre criados, sem administrador.
 $serviceGrants = @('presence-service', 'secure-desktop-service', 'prelogon-access')
-$accountGrants = @('start-at-sign-in', 'start-menu-entry', 'tray-notices')
+$accountGrants = @('phone-files', 'start-at-sign-in', 'start-menu-entry', 'tray-notices')
 
 function Get-GrantManifest {
     # O texto do manifesto da versao que vai ser instalada: do pacote que veio com o instalador ou, sem ele, do mesmo ramo
