@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +16,9 @@ namespace UniOver.IntegrationTests.Host.Climate;
 public sealed class ClimateEndpointsTests(PostgresFixture postgres)
 {
     private const string Module = "module:climate";
+
+    /// <summary>The SHA-256 of the key that the public SDK of the maker ships to everybody.</summary>
+    private const string PublicKeyHash = "29edcd9040ded76f9abf39773dc106f8fd1674884089f9ac35cd13a7dea5e22e";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -157,21 +161,25 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
         stored.Length.Should().Be(1 + 12 + 16 + Token.Length);
     }
 
-    [Theory]
-    [InlineData("Modules:Climate:TokenKey")]
-    [InlineData("Modules:Climate:ApiKey")]
-    public async Task Without_a_server_key_connecting_is_refused_and_nothing_leaves(string missing)
+    [Fact]
+    public async Task A_blank_api_key_sends_the_public_constant()
+    {
+        var sent = await SentApiKeyAsync(string.Empty);
+
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sent))).Should().Be(PublicKeyHash);
+    }
+
+    [Fact]
+    public async Task A_configured_api_key_wins() => (await SentApiKeyAsync(ApiKey)).Should().Be(ApiKey);
+
+    private async Task<string> SentApiKeyAsync(string configured)
     {
         var maker = new FakeMaker();
         var settings = Settings();
-        settings[missing] = string.Empty;
+        settings["Modules:Climate:ApiKey"] = configured;
         await using var app = await StartAsync(postgres, maker, settings);
-        var owner = await OwnerAsync(app);
-
-        await ProblemAsync(ConnectAsync(app, owner), HttpStatusCode.UnprocessableEntity, "climate-token-refused");
-
-        maker.Calls.Should().BeEmpty();
-        (await ScalarAsync<long>(app, "SELECT count(*) FROM climate.connections")).Should().Be(0);
+        await ConnectedAsync(app, await OwnerAsync(app));
+        return maker.Calls.Should().ContainSingle().Which.Headers["x-api-key"];
     }
 
     [Theory]

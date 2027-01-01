@@ -21,7 +21,7 @@ public sealed class ClimateModuleOptions
 
     public ClimateProviderKind Provider { get; set; }
 
-    /// <summary>O valor do cabeçalho <c>x-api-key</c>. Só da configuração; sem ele ninguém conecta uma conta.</summary>
+    /// <summary>O valor do cabeçalho <c>x-api-key</c>. Em branco, vale o que o SDK público do fabricante distribui a todos.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>Chave própria do módulo que cifra os tokens: 32 bytes em base64. Sem ela ninguém conecta uma conta.</summary>
