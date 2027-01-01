@@ -452,6 +452,7 @@ public class UniOverTvPermissionTest {
             type(window, code(1));
             assertTrue(window.isShowing());
             window.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            idle();
             assertEquals(TvError.CANCELLED, give.outcome());
         }
         // Another activity of the same run of the app goes on with the same count.
