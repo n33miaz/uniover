@@ -13,6 +13,7 @@ using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Ports;
+using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 
@@ -25,8 +26,12 @@ internal sealed partial class PrelogonChannel(
     PrelogonConnections connections,
     IServiceScopeFactory scopes,
     IOptions<DevicesModuleOptions> options,
+    TimeProvider time,
     ILogger<PrelogonChannel> logger)
 {
+    /// <summary>The longest one check of the access waits for the database.</summary>
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
+
     /// <summary>One opening at a time for each PC: the check of the credential and the place of the PC are one step.</summary>
     private readonly PcGates _openings = new();
 
@@ -63,6 +68,9 @@ internal sealed partial class PrelogonChannel(
             PermitLimit = options.Value.PrelogonAccess.MessagesPerMinute,
             Window = TimeSpan.FromMinutes(1),
         });
+        using var over = new CancellationTokenSource();
+        PrelogonSetup? watched = null;
+        var watches = Task.CompletedTask;
         try
         {
             if (replaced is not null)
@@ -80,6 +88,13 @@ internal sealed partial class PrelogonChannel(
                     await session.CloseAsync(AgentCloseReason.PolicyViolation, CancellationToken.None);
                     return;
                 }
+
+                // The acceptance of the proof arrives here, so this is where a connection starts being in use.
+                if (connections.InUse(session) is { } setup && (!ReferenceEquals(setup, watched) || watches.IsCompleted))
+                {
+                    watched = setup;
+                    watches = Task.WhenAll(watches, WatchAsync(setup, over.Token));
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -90,6 +105,64 @@ internal sealed partial class PrelogonChannel(
         {
             connections.Detach(session);
             LogDisconnected(session.AgentId);
+            await over.CancelAsync();
+            await watches;
+        }
+    }
+
+    /// <summary>
+    /// Confirms in the database, from time to time, the access behind an approved connection, and closes the channel when it ended. The
+    /// notice of the end only reaches the instance that received it, and two serve during a deploy.
+    /// </summary>
+    private async Task WatchAsync(PrelogonSetup setup, CancellationToken over)
+    {
+        try
+        {
+            do
+            {
+                await Task.Delay(options.Value.PrelogonAccess.SessionCheckInterval, time, over);
+                if (!ReferenceEquals(connections.InUse(setup.Session), setup))
+                {
+                    return;
+                }
+            }
+            while (await HoldsAsync(setup, over));
+
+            over.ThrowIfCancellationRequested();
+            LogAccessEnded(setup.Session.AgentId);
+            await connections.CloseAsync(setup);
+        }
+        catch (OperationCanceledException) when (over.IsCancellationRequested)
+        {
+            // The channel ended first.
+        }
+    }
+
+    /// <summary>Whether the sign-in and the permission still hold. What cannot be read does not.</summary>
+    private async Task<bool> HoldsAsync(PrelogonSetup setup, CancellationToken over)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(over);
+        limit.CancelAfter(CheckTimeout);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+
+            // Neither of the two keeps the answer in memory.
+            return await services.GetRequiredService<ISessionFamilyDirectory>().IsActiveAsync(setup.UserId, setup.SignInId, limit.Token)
+                && await services.GetRequiredService<IAccountRoleDirectory>()
+                    .KeepsModuleAsync(setup.UserId, AccessPermissions.PcModule, limit.Token);
+        }
+#pragma warning disable CA1031 // Whatever the failure, an access that cannot be confirmed ends.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (!over.IsCancellationRequested)
+            {
+                LogCheckFailed(setup.Session.AgentId, ex.GetType().Name);
+            }
+
+            return false;
         }
     }
 
@@ -186,6 +259,12 @@ internal sealed partial class PrelogonChannel(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sign-in screen component of the agent {AgentId} sent a refused frame ({Reason}); the channel was closed.")]
     private partial void LogRefused(string agentId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The access behind the connection to the sign-in screen of the agent {AgentId} ended; its channel was closed.")]
+    private partial void LogAccessEnded(string agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The access behind the connection to the sign-in screen of the agent {AgentId} could not be confirmed ({Error}).")]
+    private partial void LogCheckFailed(string agentId, string error);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Sign-in screen component of the agent {AgentId} answered a connection that ended ({Type}).")]
     private partial void LogDropped(string agentId, string type);

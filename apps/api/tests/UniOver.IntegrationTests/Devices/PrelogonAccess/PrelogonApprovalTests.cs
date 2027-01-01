@@ -432,6 +432,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         body.GetProperty("accepted").GetBoolean().Should().BeFalse();
         body.GetProperty("reason").GetString().Should().Be("proof");
         (await AuditAsync(app)).Should().BeEquivalentTo("pc_prelogon_approved", "pc_prelogon_failed");
+        await SetUpAsync(app, service, seed);
     }
 
     [Theory]
@@ -587,7 +588,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     /// <summary>Holds the first command, after <see cref="Arm"/>, that deletes from the table or writes the value.</summary>
-    private sealed class HeldCommand(string target) : DbCommandInterceptor
+    internal sealed class HeldCommand(string target) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
