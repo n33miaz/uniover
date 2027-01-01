@@ -14,7 +14,7 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import Any, cast
 
 import websocket
@@ -53,6 +53,8 @@ SAMSUNG_TEXT_SLICE_SECONDS = 0.05
 # How long an icon is waited for, and how long after being asked it may still come.
 SAMSUNG_ICON_SECONDS = 1.0
 SAMSUNG_ICON_LATE_SECONDS = 5.0
+SAMSUNG_ICON_REQUEST_MAX = 64
+SAMSUNG_ICON_CACHE_MAX_BYTES = 4 * 1024 * 1024
 # The wait for an icon stops this often to see if a text or the app list wants the channel.
 SAMSUNG_ICON_SLICE_SECONDS = 0.05
 # What the TV already said is on its way: reading all of it never takes longer than this.
@@ -135,6 +137,11 @@ def receive(connection: websocket.WebSocket, deadline: float) -> str | bytes:
     return connection.recv()
 
 
+def _icon_size(image: str) -> int:
+    """The bytes a kept icon holds: only ASCII is ever kept, one byte per character."""
+    return len(image)
+
+
 class SamsungMessages(SamsungTVWS):
     """The library's client plus the reading of answers and keyboard notices."""
 
@@ -151,11 +158,45 @@ class SamsungMessages(SamsungTVWS):
         # The icons that arrived (empty when the TV has none), by the path they were asked with.
         self._icons: dict[str, str] = {}
         self._icon_paths: set[str] = set()
+        self._icon_requests: dict[str, float] = {}
+        self._icon_cache_bytes = 0
+        self._icon_catalog: set[str] | None = None
+        # The icon whose caller is waiting: never dropped to make room for another.
+        self._icon_wanted: str | None = None
         # The request whose answer has not come, and when it was made.
         self._icon_asked: str | None = None
         self._icon_asked_at = 0.0
         # This TV says in the answer which icon it is.
         self._icons_named = False
+
+    def _remember_icon_request(self, icon_path: str) -> None:
+        now = time.monotonic()
+        expired = [
+            path
+            for path, asked_at in self._icon_requests.items()
+            if now - asked_at > SAMSUNG_ICON_LATE_SECONDS
+        ]
+        for path in expired:
+            self._icon_requests.pop(path, None)
+            self._icon_paths.discard(path)
+        self._icon_requests[icon_path] = now
+        self._icon_paths.add(icon_path)
+        while len(self._icon_paths) > SAMSUNG_ICON_REQUEST_MAX:
+            oldest = min(self._icon_requests, key=lambda path: self._icon_requests[path])
+            self._icon_requests.pop(oldest, None)
+            self._icon_paths.discard(oldest)
+
+    def icon_catalog(self, icon_paths: Collection[str]) -> None:
+        """The icons of the last list: nothing is kept or accepted for any other."""
+        catalog = set(icon_paths)
+        self._icon_catalog = catalog
+        for path in list(self._icon_paths):
+            if path not in catalog:
+                self._icon_paths.discard(path)
+                self._icon_requests.pop(path, None)
+        for path in list(self._icons):
+            if path not in catalog:
+                self._drop_icon(path)
 
     @contextlib.contextmanager
     def before_icons(self) -> Iterator[None]:
@@ -173,6 +214,7 @@ class SamsungMessages(SamsungTVWS):
         """
         if not self._turn.acquire(timeout=SAMSUNG_ICON_SECONDS):
             return None
+        self._icon_wanted = icon_path
         try:
             if self._icon_asked is not None and not self._icons_named:
                 self._await_icon(self._icon_asked, self._icon_asked_at + SAMSUNG_ICON_LATE_SECONDS)
@@ -180,8 +222,10 @@ class SamsungMessages(SamsungTVWS):
             # could then show "Allow" with nobody asking.
             connection = self.connection
             if icon_path not in self._icons and connection is not None and not self._ahead:
+                if self._icon_catalog is not None and icon_path not in self._icon_catalog:
+                    return None
                 self._icon_asked, self._icon_asked_at = icon_path, time.monotonic()
-                self._icon_paths.add(icon_path)
+                self._remember_icon_request(icon_path)
                 params = {
                     "event": ED_APP_ICON_EVENT,
                     "to": "host",
@@ -189,8 +233,13 @@ class SamsungMessages(SamsungTVWS):
                 }
                 connection.send(json.dumps({"method": "ms.channel.emit", "params": params}))
                 self._await_icon(icon_path, self._icon_asked_at + SAMSUNG_ICON_SECONDS)
-            return self._icons.pop(icon_path, None)
+            if icon_path in self._icons:
+                image = self._icons[icon_path]
+                self._drop_icon(icon_path)
+                return image
+            return None
         finally:
+            self._icon_wanted = None
             self._turn.release()
 
     def _await_icon(self, icon_path: str, deadline: float) -> None:
@@ -206,16 +255,48 @@ class SamsungMessages(SamsungTVWS):
         if not isinstance(data, dict):
             return
         path = data.get("iconPath")
-        if isinstance(path, str) and path in self._icon_paths:
+        now = time.monotonic()
+        if isinstance(path, str):
+            if not self._valid_icon_reply(path, now):
+                return
             self._icons_named = True
         else:
             path = self._icon_asked
-        if path is None:
-            return
+            if path is None or not self._valid_icon_reply(path, now, asked=True):
+                return
         if path == self._icon_asked:
             self._icon_asked = None
         image = data.get("imageBase64")
-        self._icons[path] = image if isinstance(image, str) else ""
+        self._keep_icon(path, image if isinstance(image, str) else "")
+
+    def _keep_icon(self, path: str, image: str) -> None:
+        # Base64 is ASCII.
+        if not image.isascii() or _icon_size(image) > SAMSUNG_ICON_CACHE_MAX_BYTES:
+            return
+        self._drop_icon(path)
+        # The oldest ones make room: an app that is never asked again must not fill the cache.
+        for kept in list(self._icons):
+            if self._icon_cache_bytes + _icon_size(image) <= SAMSUNG_ICON_CACHE_MAX_BYTES:
+                break
+            if kept != self._icon_wanted:
+                self._drop_icon(kept)
+        if self._icon_cache_bytes + _icon_size(image) > SAMSUNG_ICON_CACHE_MAX_BYTES:
+            return
+        self._icons[path] = image
+        self._icon_cache_bytes += _icon_size(image)
+
+    def _valid_icon_reply(self, path: str, now: float, asked: bool = False) -> bool:
+        if path not in self._icon_paths or path not in self._icon_requests:
+            return False
+        elapsed = now - (self._icon_asked_at if asked else self._icon_requests[path])
+        if elapsed > SAMSUNG_ICON_LATE_SECONDS:
+            return False
+        return self._icon_catalog is None or path in self._icon_catalog
+
+    def _drop_icon(self, path: str) -> None:
+        image = self._icons.pop(path, None)
+        if image is not None:
+            self._icon_cache_bytes -= _icon_size(image)
 
     def app_list(self) -> list[dict[str, Any]] | None:
         """Igual à da biblioteca, mas um aviso do teclado da TV na fila não vira "sem lista"."""

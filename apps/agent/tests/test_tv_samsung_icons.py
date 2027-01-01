@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
-from uniover_agent.adapters import tv_icon_files
+from uniover_agent.adapters import tv_icon_files, tv_samsung_messages
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_icon_files import TvIconFiles
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
@@ -135,6 +135,131 @@ def test_a_late_answer_is_not_the_icon_of_the_next_app(tv: Tv, named: bool) -> N
     late.set()
     client.timeout = 2
     assert client.app_icon("/2.png") == "second"
+
+
+def answering(*replies: list[bytes]) -> Callable[[socket.socket], None]:
+    """A TV that says `replies[n]` when the request number n reaches it."""
+
+    def talk(connection: socket.socket) -> None:
+        connection.sendall(CONNECTED)
+        for reply in replies:
+            assert connection.recv(4096)
+            connection.sendall(b"".join(reply))
+
+    return talk
+
+
+def test_an_icon_nobody_asked_for_is_not_kept(tv: Tv) -> None:
+    tv.after_handshake = answering([answer("noise", "/9.png"), answer("first", "/1.png")], [])
+    client = tv.client()
+    client.open()
+    assert client.app_icon("/1.png") == "first"
+    assert client.app_icon("/9.png") is None
+
+
+def test_an_icon_that_is_not_ascii_is_refused(tv: Tv) -> None:
+    tv.after_handshake = answering([answer("\u00e9" * 100, "/1.png")])
+    client = tv.client()
+    client.open()
+    assert client.app_icon("/1.png") is None
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_an_answer_without_an_image_says_there_is_no_icon(tv: Tv, named: bool) -> None:
+    data = {"iconPath": "/1.png"} if named else {}
+    tv.after_handshake = answering([event("ed.apps.icon", data=data)])
+    client = tv.client()
+    client.open()
+    assert client.app_icon("/1.png") == ""
+
+
+def test_late_icons_nobody_asks_again_make_room_for_new_ones(
+    tv: Tv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tv_samsung_messages, "SAMSUNG_ICON_SECONDS", 0.2)
+    monkeypatch.setattr(tv_samsung_messages, "SAMSUNG_ICON_CACHE_MAX_BYTES", 10)
+    tv.after_handshake = answering(
+        [answer("zero", "/0.png")],
+        [],
+        [answer("a" * 8, "/1.png"), answer("b", "/2.png")],
+        [answer("c" * 8, "/3.png")],
+    )
+    client = tv.client()
+    client.open()
+    assert client.app_icon("/0.png") == "zero"
+    assert client.app_icon("/1.png") is None
+    assert client.app_icon("/2.png") == "b"
+    assert client.app_icon("/3.png") == "c" * 8
+
+
+def test_repeated_lists_and_late_answers_do_not_stop_the_icons(
+    tv: Tv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tv_samsung_messages, "SAMSUNG_ICON_SECONDS", 0.2)
+    tv.after_handshake = answering(
+        [answer("zero", "/0.png")],
+        [],
+        [answer("late", "/1.png"), answer("second", "/2.png")],
+        [answer("again", "/1.png")],
+    )
+    client = tv.client()
+    client.open()
+    assert client.app_icon("/0.png") == "zero"
+    assert client.app_icon("/1.png") is None
+    client.icon_catalog(())  # a list by REST has no icons
+    client.icon_catalog(["/1.png", "/2.png"])
+    assert client.app_icon("/2.png") == "second"
+    assert client.app_icon("/1.png") == "again"
+
+
+async def test_a_list_by_rest_empties_the_catalog_until_the_next_list_of_the_channel() -> None:
+    client = FakeSamsungClient()
+    driver = SamsungTvDriver(
+        "192.168.0.11",
+        "t",
+        "U",
+        factory=factory(client),
+        fetch_power=power_on,
+        rest_transport=httpx.MockTransport(lambda _request: httpx.Response(404)),
+    )
+    await driver.connect()
+    client.apps = []
+    await driver.app_list()
+    client.apps = [{"appId": "1", "name": "App 1", "icon": "/1.png"}]
+    await driver.app_list()
+    assert client.catalogs == [set(), {"/1.png"}]
+    await driver.aclose()
+
+
+def test_outstanding_icon_paths_are_bounded(tv: Tv) -> None:
+    client = tv.client()
+    for n in range(100):
+        client._remember_icon_request(f"/{n}.png")
+    assert len(client._icon_paths) <= 64
+
+
+def test_icon_cache_has_an_aggregate_byte_limit(tv: Tv) -> None:
+    client = tv.client()
+    for n in range(3):
+        client._remember_icon_request(f"/{n}.png")
+        client._note_icon({"iconPath": f"/{n}.png", "imageBase64": "a" * 2_000_000})
+    assert sum(len(image) for image in client._icons.values()) <= (
+        tv_samsung_messages.SAMSUNG_ICON_CACHE_MAX_BYTES
+    )
+
+
+def test_removed_catalog_paths_do_not_keep_late_icons(tv: Tv) -> None:
+    def talk(connection: socket.socket) -> None:
+        connection.sendall(CONNECTED)
+        time.sleep(0.05)
+        connection.sendall(answer("late", "/1.png"))
+
+    tv.after_handshake = talk
+    client = tv.client()
+    client.open()
+    client.icon_catalog(["/2.png"])
+    assert client.app_icon("/1.png") is None
+    assert "/1.png" not in client._icons
 
 
 def test_a_late_icon_does_not_hide_the_app_list(tv: Tv) -> None:

@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+from collections.abc import Collection
 from typing import Any, cast
 
 import httpx
@@ -54,6 +55,8 @@ class Client:
 
     def app_icon(self, icon_path: str) -> str | None:
         return None
+
+    def icon_catalog(self, icon_paths: Collection[str]) -> None: ...
 
     def send_text(self, text: str) -> TextOutcome:
         self.texts.append(text)

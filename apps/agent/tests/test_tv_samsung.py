@@ -4,7 +4,7 @@ import asyncio
 import base64
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +95,9 @@ class FakeSamsungClient:
 
     def app_icon(self, icon_path: str) -> str | None:
         return self.icons.get(icon_path)
+
+    def icon_catalog(self, icon_paths: Collection[str]) -> None:
+        self.catalogs = [*getattr(self, "catalogs", []), set(icon_paths)]
 
     def run_app(self, app_id: str, app_type: str = "DEEP_LINK", meta_tag: str = "") -> None:
         self.runs.append((app_id, app_type, meta_tag))
