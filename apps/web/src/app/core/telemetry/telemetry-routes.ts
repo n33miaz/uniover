@@ -348,6 +348,7 @@ export const API_ROUTES: readonly string[] = [
   'tv/tvs/:id/members',
   'tv/tvs/access',
   'tv/tvs/:id/phone-access',
+  'tv/tvs/:id/phone-access/:id',
   'tv/tvs/:id/phone-access/put',
   'tv/tvs/:id/share-links',
   'tv/tvs/:id/share-links/:id',

@@ -211,6 +211,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-access-begin:Envio da permissão do celular ao PC iniciado`;
     case 'tv.access.put':
       return $localize`:@@settings.audit.action.tv-access-put:Permissão do celular enviada ao PC`;
+    case 'tv.access.drop':
+      return $localize`:@@settings.audit.action.tv-access-drop:Permissão do celular retirada do PC`;
     case 'tv.apps.refresh':
       return $localize`:@@settings.audit.action.tv-apps-refresh:Lista de apps atualizada`;
     case 'tv.shortcuts.reorder':
