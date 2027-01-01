@@ -410,6 +410,7 @@ async def test_the_answer_and_the_challenge_reply_to_the_offer(lab: Lab) -> None
 
 async def test_one_phone_at_a_time(lab: Lab) -> None:
     phone = await lab.approved()
+    await lab.api.expect("state", state="connected")  # or "ready" again would be no news
     offer, session = lab.offer()
     refused = await lab.api.expect("result", sessionId=session)
     assert refused["correlationId"] == offer
@@ -450,6 +451,7 @@ async def test_a_sign_in_ends_an_idle_connection_too(lab: Lab) -> None:
 
 async def test_a_revoked_approval_gives_an_idle_phone_s_place_to_the_next(lab: Lab) -> None:
     phone = await lab.approved()
+    await lab.api.expect("state", state="connected")  # or "ready" again would be no news
     lab.windows.gate.revoke()  # nothing else is asked: no output would find it out
     assert await ended(phone) == "helper"
     await lab.api.expect("state", 2, state="ready")
