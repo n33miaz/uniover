@@ -3,45 +3,39 @@ import { SessionState } from '../../../core/session/session-state';
 import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
-import { TvStore } from '../data/tv-store';
-import { FakeTvStore, HOT, createFakeTvStore, makeShortcut, makeTv, pngIcon } from '../tv-test-kit';
+import { FakeTvStore, HOT, makeShortcut, makeTv, pngIcon } from '../tv-test-kit';
 import { ControlPage } from './control.page';
+import {
+  byControlLabel,
+  controlShortcutNames,
+  enableControlPages,
+  renderControlPage,
+  setupControlPage,
+} from './control.page-spec-kit';
 
 describe('ControlPage', () => {
   let store: FakeTvStore;
   let fixture: ReturnType<typeof TestBed.createComponent<ControlPage>>;
   let root: HTMLElement;
-  const scrollTo = vi.fn();
+  let scrollTo: ReturnType<typeof vi.fn>;
 
-  const render = () => fixture.detectChanges();
-  const byLabel = (label: string, scope: ParentNode = root) =>
-    scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const render = () => renderControlPage(fixture);
+  const byLabel = (label: string, scope: ParentNode = root) => byControlLabel(root, label, scope);
   const panels = (host: ParentNode = root) => host.querySelectorAll<HTMLElement>('.panel');
   /** A página à vista: a única que não está inerte. */
   const current = (host: ParentNode = root) =>
     [...panels(host)].map((panel) => (panel.hasAttribute('inert') ? null : 'true'));
   /** Liga em Personalizar as duas páginas opcionais do palco (números e touchpad). */
-  const enablePages = () => {
-    TestBed.inject(TvPrefs).set({ showNumbers: true, showTouchpad: true });
-    render();
-  };
+  const enablePages = () => enableControlPages(fixture);
   /** O atalho é o ícone do app: o nome está no nome acessível do botão (o `+` do fim da fileira não é atalho). */
-  const shortcutNames = () =>
-    [...root.querySelectorAll('.shortcut:not(.add)')].map((el) => el.getAttribute('aria-label'));
+  const shortcutNames = () => controlShortcutNames(root);
 
   beforeEach(() => {
-    sessionStorage.clear();
-    localStorage.clear();
-    store = createFakeTvStore();
-    scrollTo.mockReset();
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
-      value: scrollTo,
-      configurable: true,
-    });
-    TestBed.configureTestingModule({ providers: [{ provide: TvStore, useValue: store }] });
-    fixture = TestBed.createComponent(ControlPage);
-    render();
-    root = fixture.nativeElement;
+    const setup = setupControlPage();
+    store = setup.store;
+    fixture = setup.fixture;
+    root = setup.root;
+    scrollTo = setup.scrollTo;
   });
 
   describe('with the server out of reach', () => {
@@ -587,253 +581,6 @@ describe('ControlPage', () => {
     store.canSend.set(true);
     render();
     expect(byLabel('Teclado').classList.contains('off')).toBe(false);
-  });
-
-  describe('what Personalizar chooses', () => {
-    const prefs = () => TestBed.inject(TvPrefs);
-    const remote = () => root.querySelector<HTMLElement>('.remote')!;
-    const roundLabels = () =>
-      [...root.querySelectorAll('.round-grid .round')].map((el) => el.getAttribute('aria-label'));
-
-    afterEach(() => localStorage.clear());
-
-    it('gives the bottom keys the comfortable scale by default, and follows the size at once', () => {
-      expect(remote().style.getPropertyValue('--key-scale')).toBe('1');
-      prefs().set({ buttonSize: 'compact' });
-      render();
-      expect(remote().style.getPropertyValue('--key-scale')).toBe('0.9');
-      prefs().set({ buttonSize: 'large' });
-      render();
-      expect(remote().style.getPropertyValue('--key-scale')).toBe('1.15');
-    });
-
-    it('lays the round keys out in three columns whatever the size or the media keys', () => {
-      const cols = () => root.querySelector('.round-grid')!.getAttribute('data-cols');
-      expect(cols()).toBe('3');
-      prefs().set({ buttonSize: 'large' });
-      render();
-      expect(cols()).toBe('3');
-      prefs().set({ showMedia: false });
-      render();
-      expect(cols()).toBe('3');
-      prefs().set({ buttonSize: 'compact' });
-      render();
-      expect(cols()).toBe('3');
-    });
-
-    it('counts the rows of round keys, which the alignment with the pills depends on', () => {
-      const rows = () => root.querySelector('.round-grid')!.getAttribute('data-rows');
-      // Seis botões em três colunas: duas fileiras, e é a elas que o CSS dá a altura das pílulas.
-      expect(rows()).toBe('2');
-      prefs().set({ buttonSize: 'large' });
-      render();
-      expect(rows()).toBe('2');
-      // Sem a mídia sobram três botões: uma fileira só, nada a alinhar com a altura das pílulas.
-      prefs().set({ buttonSize: 'comfortable', showMedia: false });
-      render();
-      expect(rows()).toBeNull();
-    });
-
-    it('hides the three media keys, keeping back, home and gear, and brings them back', () => {
-      prefs().set({ showMedia: false });
-      render();
-      expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Configurações da TV']);
-      for (const label of ['Anterior', 'Pausar', 'Próxima']) {
-        expect(byLabel(label)).toBeNull();
-      }
-      // O mudo acompanha o volume, não a mídia.
-      expect(byLabel('Mudo')).not.toBeNull();
-
-      prefs().set({ showMedia: true });
-      render();
-      expect(roundLabels()).toHaveLength(6);
-    });
-
-    it('hides the channel pill, and the volume pill stays', () => {
-      prefs().set({ showChannel: false });
-      render();
-      expect(root.querySelectorAll('.pill')).toHaveLength(1);
-      expect(root.querySelector('.pill.volume')).not.toBeNull();
-      expect(root.querySelector('[aria-label="Canal"]')).toBeNull();
-      expect(byLabel('Próximo canal')).toBeNull();
-      expect(root.querySelector('.bottom')!.classList.contains('no-channel')).toBe(true);
-
-      prefs().set({ showChannel: true });
-      render();
-      expect(root.querySelectorAll('.pill')).toHaveLength(2);
-      expect(root.querySelector('.bottom')!.classList.contains('no-channel')).toBe(false);
-    });
-
-    describe('layout of the volume and channel pills', () => {
-      const bottom = () => root.querySelector<HTMLElement>('.bottom')!;
-      /** As peças do bloco de baixo na ordem do documento, que tem de ser a da tela. */
-      const bottomOrder = () =>
-        [...bottom().children].map((el) =>
-          el.matches('.round-grid')
-            ? 'round'
-            : el.matches('.aux-row')
-              ? 'aux'
-              : (el.getAttribute('aria-label') ?? el.tagName),
-        );
-      const pillLabels = (name: string) =>
-        [...root.querySelectorAll(`[aria-label="${name}"] > :not(.hl)`)].map((el) =>
-          el.matches('.level') ? 'level' : el.getAttribute('aria-label'),
-        );
-
-      it('has the pills on the sides by default: volume, round keys and channel, in that order', () => {
-        expect(bottom().getAttribute('data-pills')).toBe('sides');
-        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round', 'Canal']);
-        expect(pillLabels('Volume')).toEqual(['Aumentar o volume', 'level', 'Diminuir o volume']);
-        expect(pillLabels('Canal')).toEqual(['Próximo canal', 'level', 'Canal anterior']);
-      });
-
-      it('puts the two pills in a row above the round keys, in the document too, so Tab follows the screen', () => {
-        prefs().set({ pillLayout: 'row' });
-        render();
-        expect(bottom().getAttribute('data-pills')).toBe('row');
-        expect(bottomOrder()).toEqual(['aux', 'Volume', 'Canal', 'round']);
-        // Deitada a pílula lê-se da esquerda para a direita: menos, o nível, mais.
-        expect(pillLabels('Volume')).toEqual(['Diminuir o volume', 'level', 'Aumentar o volume']);
-        expect(pillLabels('Canal')).toEqual(['Canal anterior', 'level', 'Próximo canal']);
-      });
-
-      it('has the same buttons, with the same accessible names, in both layouts', () => {
-        const names = () =>
-          [...bottom().querySelectorAll('button')]
-            .map((el) => el.getAttribute('aria-label'))
-            .sort();
-        const before = names();
-        expect(before).toHaveLength(12);
-        prefs().set({ pillLayout: 'row' });
-        render();
-        expect(names()).toEqual(before);
-        prefs().set({ pillLayout: 'sides' });
-        render();
-        expect(names()).toEqual(before);
-      });
-
-      it.each(['sides', 'row'] as const)(
-        'still sends the volume and channel keys with the pills in "%s"',
-        async (pillLayout) => {
-          prefs().set({ pillLayout });
-          render();
-          for (const [label, key] of [
-            ['Aumentar o volume', 'VOLUME_UP'],
-            ['Diminuir o volume', 'VOLUME_DOWN'],
-            ['Próximo canal', 'CHANNEL_UP'],
-            ['Canal anterior', 'CHANNEL_DOWN'],
-          ]) {
-            store.sendKey.mockClear();
-            byLabel(label).click();
-            await fixture.whenStable();
-            expect(store.sendKey, label).toHaveBeenCalledWith(key);
-          }
-        },
-      );
-
-      it('keeps the volume level, spoken and shown, in the row layout too', () => {
-        prefs().set({ pillLayout: 'row' });
-        render();
-        const level = root.querySelector('.pill.volume .level[role="img"]')!;
-        expect(level.getAttribute('aria-label')).toBe('Volume 22');
-        expect(level.textContent).toContain('22');
-        expect(
-          root.querySelector<HTMLElement>('.pill.volume')!.style.getPropertyValue('--level'),
-        ).toBe('0.22');
-      });
-
-      it('keeps the round keys in three columns in the row layout too, whatever the size or the media keys', () => {
-        prefs().set({ pillLayout: 'row' });
-        const cols = () => root.querySelector('.round-grid')!.getAttribute('data-cols');
-        render();
-        expect(cols()).toBe('3');
-        prefs().set({ buttonSize: 'large' });
-        render();
-        expect(cols()).toBe('3');
-        prefs().set({ showMedia: false });
-        render();
-        expect(cols()).toBe('3');
-        expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Configurações da TV']);
-      });
-
-      it('with the channel hidden the volume pill stays alone above the round keys, in the row layout', () => {
-        prefs().set({ pillLayout: 'row', showChannel: false });
-        render();
-        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round']);
-        expect(root.querySelectorAll('.pill')).toHaveLength(1);
-        expect(bottom().classList.contains('no-channel')).toBe(true);
-        expect(byLabel('Próximo canal')).toBeNull();
-        // E o canal volta no lugar certo da fileira.
-        prefs().set({ showChannel: true });
-        render();
-        expect(bottomOrder()).toEqual(['aux', 'Volume', 'Canal', 'round']);
-      });
-
-      it('switches back to the sides at once, with the same elements and no leftovers', () => {
-        prefs().set({ pillLayout: 'row' });
-        render();
-        prefs().set({ pillLayout: 'sides' });
-        render();
-        expect(bottom().getAttribute('data-pills')).toBe('sides');
-        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round', 'Canal']);
-        expect(root.querySelectorAll('.pill')).toHaveLength(2);
-        expect(root.querySelectorAll('.round-grid .round')).toHaveLength(6);
-      });
-    });
-
-    it('keeps the ring and the pages turned on whatever else is hidden', () => {
-      prefs().set({
-        showMedia: false,
-        showChannel: false,
-        buttonSize: 'large',
-        showNumbers: true,
-        showTouchpad: true,
-      });
-      render();
-      expect(panels()).toHaveLength(3);
-      expect(root.querySelector('app-page-dots, .dot')).toBeNull();
-      expect(root.querySelector('.ok')).not.toBeNull();
-    });
-
-    describe('page the stage opens on', () => {
-      const reopen = () => {
-        const again = TestBed.createComponent(ControlPage);
-        again.detectChanges();
-        return again.nativeElement as HTMLElement;
-      };
-
-      beforeEach(enablePages);
-
-      it.each([
-        ['directions', [true, false, false]],
-        ['numbers', [false, true, false]],
-        ['touchpad', [false, false, true]],
-      ] as const)('"%s" opens on that page, whatever the tab remembers', (startPage, expected) => {
-        sessionStorage.setItem('uniover.tv.stage-page', 'touchpad');
-        prefs().set({ startPage });
-        expect(current(reopen())).toEqual(expected.map((on) => (on ? 'true' : null)));
-      });
-
-      it('"last" opens on the page the tab remembers, and on the first one when it remembers none', () => {
-        prefs().set({ startPage: 'last' });
-        sessionStorage.removeItem('uniover.tv.stage-page');
-        expect(current(reopen())).toEqual(['true', null, null]);
-        sessionStorage.setItem('uniover.tv.stage-page', 'numbers');
-        expect(current(reopen())).toEqual([null, 'true', null]);
-      });
-
-      it('is the last used page by default, as the control always did', () => {
-        sessionStorage.setItem('uniover.tv.stage-page', 'touchpad');
-        expect(current(reopen())).toEqual([null, null, 'true']);
-      });
-
-      it('opens on the directions when the chosen page is turned off', () => {
-        prefs().set({ startPage: 'numbers', showNumbers: false });
-        const host = reopen();
-        expect(panels(host)).toHaveLength(2);
-        expect(current(host)).toEqual(['true', null]);
-      });
-    });
   });
 
   describe('what the TV in use can do', () => {
