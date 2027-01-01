@@ -229,7 +229,7 @@
       </h3>
       <app-tv-code-boxes
         class="boxes rise"
-        fieldId="tv-add-code"
+        [fieldId]="'tv-add-code'"
         i18n-label="@@tv.add.code.label"
         label="Código da TV (0-9 e A-F)"
         [code]="flow.code()"
