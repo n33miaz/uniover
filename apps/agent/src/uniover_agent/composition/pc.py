@@ -224,11 +224,12 @@ class PcSetup:
         condition = self.conditions.get(capability)
         return condition is None or condition()
 
-    def start(self) -> None:
+    def start(self, *, owner: bool = True) -> None:
         """Sobe o laço da entrada (se há) e pede a proteção da memória. Chamado uma vez, já no laço
-        principal e antes de a primeira mensagem chegar."""
+        principal e antes de a primeira mensagem chegar. Sem `owner`, a execução antiga ainda é a
+        dona do PC."""
         if self.files_access is not None:
-            self.files_access.start(self.on_lane)
+            self.files_access.start(self.on_lane, owner=owner)
         if self.host is None:
             return
         self.host.start()

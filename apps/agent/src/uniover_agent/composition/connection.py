@@ -712,7 +712,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         lag_recorder=kit.recorder,
     )
     if pc is not None:
-        pc.start()
+        pc.start(owner=not handover)
     # A diferença entre o relógio da API e o monotônico deste agente, medida pelos batimentos da
     # API: uma só, a do PC quando há PC. As teclas da TV também contam a idade por ela, desde o
     # envio, e não desde a chegada (um agente que volta de uma parada não aperta teclas presas).

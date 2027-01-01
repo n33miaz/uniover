@@ -176,6 +176,8 @@ class FilesAccess:
         self._tasks: set[asyncio.Task[None]] = set()
         self._asking: asyncio.Task[None] | None = None
         self._restarting = False
+        # Before the takeover the files of the lists belong to the process that is leaving.
+        self._owner = True
 
     # ---- the grant of the lists -----------------------------------------------------------------
 
@@ -231,9 +233,9 @@ class FilesAccess:
             one.suspend(not self.enabled)
             if in_force and grant is not None:
                 # What is older came from another yes, maybe of another account.
-                one.forget_granted(before=grant.at)
+                one.forget_granted(before=grant.at, save=self._owner)
             elif known:
-                one.forget_granted()
+                one.forget_granted(save=self._owner)
 
     def _settle(self) -> None:
         """What a start decides once. The record stays from then on, so no later update, nor the
@@ -262,9 +264,11 @@ class FilesAccess:
                 self._grant.how,
             )
 
-    def start(self, on_lane: Callable[[Callable[[], None]], None]) -> None:
-        """In the main loop, before the first message. The lists are still nobody's."""
+    def start(self, on_lane: Callable[[Callable[[], None]], None], *, owner: bool = True) -> None:
+        """In the main loop, before the first message. The lists are still nobody's. Without
+        `owner`, another process still decides, until `take_over`."""
         self._on_lane = on_lane
+        self._owner = owner
         self._settle()
         self._read_record()
         self._report()
@@ -290,6 +294,14 @@ class FilesAccess:
                     self._keep(self._asking)
             except Exception:
                 _log.warning("não consegui conferir a permissão dos arquivos", exc_info=True)
+
+    def take_over(self) -> None:
+        """The process before this one let go: what it decided meanwhile, in the lists and in the
+        record, counts from the first command. A list that cannot be read ends the grant."""
+        self._owner = True
+        for one in self._lists:
+            one.load_decisions()
+        self._follow()
 
     def _follow(self) -> None:
         before = self.enabled, self._grant
