@@ -549,6 +549,24 @@ describe('boot skeleton', () => {
     expect(detail.querySelector('.bs-route-content .bs-route-list')).not.toBeNull();
   });
 
+  it('draws the settings list in its order: the theme, the search and the groups of every account', () => {
+    const doc = new DOMParser().parseFromString(INDEX, 'text/html');
+    const body = doc.querySelector('.bs-settings > .bs-body')!;
+    expect(body.children[0].querySelectorAll('.bs-theme-choice')).toHaveLength(3);
+    expect(body.children[1].classList).toContain('bs-input');
+    expect(
+      Array.from(body.querySelectorAll('.bs-section'), (section) => [
+        section.querySelectorAll('.bs-section-label').length,
+        section.querySelectorAll('.bs-setting').length,
+      ]),
+    ).toEqual([
+      [1, 2],
+      [0, 1],
+      [1, 2],
+      [1, 2],
+    ]);
+  });
+
   it('uses the real list, sheet and form structures for the destinations that do not have tabs or card grids', () => {
     // O formatador quebra as listas de seletores em várias linhas: compara sem depender das quebras.
     const css = BOOT_CSS.replace(/\s+/g, ' ');

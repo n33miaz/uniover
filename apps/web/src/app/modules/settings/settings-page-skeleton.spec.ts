@@ -11,11 +11,27 @@ describe('SettingsPageSkeleton', () => {
     fixture.componentRef.setInput('marker', 'settings');
   });
 
-  it('draws the setting groups while the settings list is waiting', () => {
+  it('draws the search and the groups of every account while the settings list is waiting', () => {
     fixture.componentRef.setInput('kind', 'list');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.group')).toHaveLength(2);
-    expect(fixture.nativeElement.querySelector('.search')).not.toBeNull();
+    const groups = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('.list > *'));
+    expect(groups[0].classList).toContain('search');
+    // You, the family (one row, no title), your devices and help.
+    expect(
+      groups
+        .slice(1)
+        .map((group) => [
+          group.querySelectorAll('.label').length,
+          group.querySelectorAll('.group > div').length,
+        ]),
+    ).toEqual([
+      [1, 2],
+      [0, 1],
+      [1, 2],
+      [1, 2],
+    ]);
+    // The theme is the real one, above: no drawing of it here.
+    expect(fixture.nativeElement.querySelector('.themes')).toBeNull();
   });
 
   it('draws the identity, form, abilities and session areas for the profile', () => {
