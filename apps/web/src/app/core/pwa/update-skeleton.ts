@@ -309,21 +309,26 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                 <span class="bs-end"></span>
               </div>
               <div class="bs-body">
-                <div class="bs-segments">
-                  @for (segment of threeTabs; track segment) {
-                    <span class="bone ui-skeleton bs-segment"></span>
+                <div class="bs-theme-choices">
+                  @for (choice of pips; track choice) {
+                    <span class="bone ui-skeleton bs-theme-choice"></span>
                   }
                 </div>
-                @for (group of groups; track group) {
-                  <span class="bone ui-skeleton bs-section-label"></span>
-                  <div class="bs-group">
-                    @for (setting of settingRows; track setting) {
-                      <div class="bs-setting">
-                        <span class="bone ui-skeleton bs-icon"></span>
-                        <span class="bone ui-skeleton bs-line"></span>
-                        <span class="bone ui-skeleton bs-chevron"></span>
-                      </div>
+                <span class="bone ui-skeleton bs-input"></span>
+                @for (group of settingGroups; track $index) {
+                  <div class="bs-section">
+                    @if (group.titled) {
+                      <span class="bone ui-skeleton bs-section-label"></span>
                     }
+                    <div class="bs-group">
+                      @for (row of group.rows; track row) {
+                        <div class="bs-setting">
+                          <span class="bone ui-skeleton bs-icon"></span>
+                          <span class="bone ui-skeleton bs-line"></span>
+                          <span class="bone ui-skeleton bs-chevron"></span>
+                        </div>
+                      }
+                    </div>
                   </div>
                 }
               </div>
@@ -711,8 +716,13 @@ export class UpdateSkeleton {
   protected readonly keys = [1, 2, 3, 4, 5, 6, 7, 8];
   protected readonly days = [1, 2, 3, 4, 5, 6, 7];
   protected readonly stats = [1, 2, 3];
-  protected readonly groups = [1, 2];
-  protected readonly settingRows = [1, 2, 3];
+  /** Você, Família (sem título), Seus Aparelhos e Ajuda: o que toda conta tem na lista de Configurações. */
+  protected readonly settingGroups = [
+    { titled: true, rows: [1, 2] },
+    { titled: false, rows: [1] },
+    { titled: true, rows: [1, 2] },
+    { titled: true, rows: [1, 2] },
+  ];
 
   constructor() {
     const router = this.router;

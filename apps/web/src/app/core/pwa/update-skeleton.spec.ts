@@ -186,7 +186,7 @@ describe('UpdateSkeleton', () => {
     expect(el.querySelectorAll('.bs-pc-keys > .bs-pc-key > .bs-pc-round').length).toBe(5);
   });
 
-  it('draws the training home (single top bar, today cards, three tabs) and the settings list (top bar, appearance control, two groups)', async () => {
+  it('draws the training home (single top bar, today cards, three tabs) and the settings list (top bar, theme, search, the groups of every account)', async () => {
     history.pushState({}, '', '/treino/');
     const first = setup();
     first.service.applyingUpdate.set(true);
@@ -202,8 +202,13 @@ describe('UpdateSkeleton', () => {
     second.service.applyingUpdate.set(true);
     await second.fixture.whenStable();
     expect(second.el.querySelectorAll('.bs-settings .bs-topbar').length).toBe(1);
-    expect(second.el.querySelectorAll('.bs-settings .bs-segments .bs-segment').length).toBe(3);
-    expect(second.el.querySelectorAll('.bs-settings .bs-group').length).toBe(2);
+    const body = second.el.querySelector('.bs-settings .bs-body')!;
+    expect(body.children[0].className).toBe('bs-theme-choices');
+    expect(body.children[0].querySelectorAll('.bs-theme-choice').length).toBe(3);
+    expect(body.children[1].classList).toContain('bs-input');
+    const rows = Array.from(body.querySelectorAll('.bs-group'), (group) => group.children.length);
+    expect(rows).toEqual([2, 1, 2, 2]);
+    expect(body.querySelectorAll('.bs-section-label').length).toBe(3);
     expect(second.el.querySelector('.bs-tabs')).toBeNull();
   });
 
