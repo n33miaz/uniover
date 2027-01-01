@@ -112,11 +112,13 @@ for (const remote of REMOTES) {
       await remote.press(page);
       await expect.poll(async () => (await arrived(remote.route)).length).toBeGreaterThan(0);
       await page.waitForTimeout(1_000);
-      // Known defect: Chromium sends a request again when a connection it was reusing ends without an answer, and nothing in
-      // the request lets the server or the agent tell the second one from a new touch.
-      if (browserName === 'chromium') test.fail();
       expect(await arrived(remote.route)).toHaveLength(1);
-      await expect.poll(() => said(page)).toContain(NOT_SENT);
+      // Chromium sends the request again by itself, with the same id: the device answers without doing it again, and the
+      // person hears of no failure. Where nothing is sent again, the person is told that the answer did not come.
+      if (browserName === 'chromium') {
+        expect((await server.ask()).repeated).toBe(1);
+        expect(await said(page)).not.toContain(NOT_SENT);
+      } else await expect.poll(() => said(page)).toContain(NOT_SENT);
     });
   });
 }

@@ -443,12 +443,29 @@ describe('PcApi operation id', () => {
     expect(seen.size).toBe(calls.length);
   });
 
-  it('the pointer is high rate and never carries an operation', async () => {
+  it('a move is high rate and never carries an operation', async () => {
     const sending = api.pointer(3, 4);
     const request = http.expectOne((req) => req.url.endsWith('/v1/pc/pointer'));
     expect(request.request.headers.has('X-Operation-Id')).toBe(false);
     request.flush(null, done);
     await sending;
+  });
+
+  it('a scroll carries its own, for the page not to roll twice', async () => {
+    const seen = new Set<string | null>();
+    for (const [scrollX, scrollY] of [
+      [0, 120],
+      [-120, 0],
+      [0, 120],
+    ]) {
+      const sending = api.pointer(0, 0, scrollX, scrollY);
+      const request = http.expectOne((req) => req.url.endsWith('/v1/pc/pointer'));
+      expect(request.request.headers.get('X-Operation-Id')).toMatch(/^[0-9a-f]{16}$/);
+      seen.add(request.request.headers.get('X-Operation-Id'));
+      request.flush(null, done);
+      await sending;
+    }
+    expect(seen.size).toBe(3);
   });
 
   it('a favorite launched through the cloud carries it too', async () => {
