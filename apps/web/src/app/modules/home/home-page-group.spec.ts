@@ -91,11 +91,11 @@ describe('HomePage', () => {
       return (await render()).el;
     }
 
-    it('names the link after the module alone when it has no action', async () => {
+    it('names the button after the module when it has no action of its own', async () => {
       const el = await renderCatalog(module('plain', { route: '/plain' }));
       const link = el.querySelector('article[data-module="plain"] a.card-link')!;
       expect(link.getAttribute('href')).toBe('/plain');
-      expect(link.getAttribute('aria-label')).toBe('Module plain');
+      expect(link.textContent?.trim()).toBe('Abrir Module plain');
     });
 
     it('draws a working module without a path as a card that opens nothing, and not as "Em Breve"', async () => {

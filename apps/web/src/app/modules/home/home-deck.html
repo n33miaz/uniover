@@ -1,0 +1,76 @@
+<div
+  class="deck"
+  [class.single]="cards().length === 1"
+  [style.--at]="at()"
+  [style.--last]="cards().length - 1"
+>
+  <div class="window">
+    <ul #track class="track ui-plain" aria-labelledby="modules-label">
+      @for (card of cards(); track card.id) {
+        <li class="slot" [attr.data-card]="card.id">
+          <!-- Módulo sem tela ainda (sem caminho): cartão calmo, sem botão nem resposta ao toque. -->
+          <article
+            class="card ui-card"
+            [class.current]="card.id === current()"
+            [class.planned]="!card.path"
+            [attr.data-module]="card.id"
+            [attr.inert]="card.id === current() ? null : ''"
+          >
+            @if (lit() === card.id) {
+              <span class="edge" aria-hidden="true">
+                <span class="ui-sweep sweep" (animationend)="lightEnded($event)"></span>
+              </span>
+            }
+            <app-module-app-icon class="ico" [icon]="card.icon" [planned]="!card.path" />
+            <h3>{{ card.title }}</h3>
+            @if (card.soon) {
+              <app-home-soon-badge />
+            }
+            @if (card.note) {
+              <p class="card-note">{{ card.note }}</p>
+            }
+            @if (card.state; as state) {
+              <p class="state" [class.on]="state.on">
+                <span class="state-dot" aria-hidden="true"></span>{{ state.label }}
+              </p>
+            }
+            @if (card.controls; as controls) {
+              <div class="controls"><ng-container *ngComponentOutlet="controls" /></div>
+            }
+            @if (card.path) {
+              <!-- O toque vale no cartão inteiro: o link se estende por cima dele. -->
+              <a
+                class="card-link ui-btn primary"
+                [routerLink]="card.path"
+                (click)="opened.emit(card.id)"
+                >{{ card.openLabel }}</a
+              >
+            }
+          </article>
+        </li>
+      }
+    </ul>
+  </div>
+  @if (previous(); as card) {
+    <button
+      type="button"
+      class="arrow previous"
+      aria-label="Módulo anterior"
+      i18n-aria-label="@@home.previous"
+      (click)="chosen.emit(card.id)"
+    >
+      <app-home-glyph name="chevron" />
+    </button>
+  }
+  @if (next(); as card) {
+    <button
+      type="button"
+      class="arrow next"
+      aria-label="Próximo módulo"
+      i18n-aria-label="@@home.next"
+      (click)="chosen.emit(card.id)"
+    >
+      <app-home-glyph name="chevron" />
+    </button>
+  }
+</div>

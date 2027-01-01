@@ -1,0 +1,32 @@
+<nav class="bar" aria-label="Módulos" i18n-aria-label="@@home.bar">
+  <ul
+    #list
+    class="items ui-plain edge-fade"
+    [class.more-before]="more().before"
+    [class.more-after]="more().after"
+    (scroll)="scrolled()"
+  >
+    @for (item of shown(); track item.id) {
+      <li [attr.data-id]="item.id" [class.dragging]="dragging() === item.id">
+        <button
+          type="button"
+          class="item"
+          [class.current]="item.id === current()"
+          [attr.aria-current]="item.id === current() ? 'true' : null"
+          [attr.aria-label]="labelOf(item)"
+          [attr.aria-keyshortcuts]="item.group === null ? null : 'Shift+ArrowLeft Shift+ArrowRight'"
+          (click)="tap($event, item.id)"
+          (keydown)="key($event, item.id)"
+        >
+          <span class="icon">
+            <app-module-app-icon class="ico" [icon]="item.icon" [planned]="item.planned" />
+            @if (item.state?.on) {
+              <span class="dot"></span>
+            }
+          </span>
+          <span class="name" aria-hidden="true">{{ item.title }}</span>
+        </button>
+      </li>
+    }
+  </ul>
+</nav>

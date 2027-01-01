@@ -2,12 +2,19 @@
   display: block;
 }
 
-/* Em tablet e computador a Início fica numa coluna centrada, sem esticar os cartões. */
+/*
+ * A Início cabe na tela: o cartão fica com a altura que sobra e a barra, embaixo, ao alcance do polegar. Abaixo da altura
+ * mínima a página rola, em vez de cortar o botão ou a barra. Em tela larga é a mesma coluna, centrada. O desenho de espera
+ * (`.bs-home`, em boot-skeleton.css) repete estas medidas.
+ */
 .home {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 46rem;
+  justify-content: center;
+  height: calc(100vh - var(--module-top) - var(--gutter) - var(--safe-bottom));
+  height: calc(100dvh - var(--module-top) - var(--gutter) - var(--safe-bottom));
+  min-height: 31rem;
+  max-width: 26rem;
   margin-inline: auto;
 }
 
@@ -15,6 +22,7 @@
    a engrenagem e o ponto no mesmo eixo vertical dela. */
 .home-topbar {
   display: grid;
+  flex: none;
   grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
   align-items: center;
   min-height: var(--tap);
@@ -68,23 +76,39 @@
   }
 }
 
-/* Cabeçalho da seção, numa linha só: o rótulo das outras seções do app (`ui-section-label`) e, alinhada à borda dos cartões,
-   a ação calma de editar. */
-.section-head {
+app-home-deck {
+  max-height: 36rem;
+  margin-top: var(--space-3);
+}
+
+/* A dica à esquerda e a ação calma à direita, numa linha só. */
+.hint {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-top: var(--space-1);
+  gap: var(--space-2);
+  min-height: var(--tap);
+  margin-top: var(--space-2);
+  padding-inline-start: var(--space-1);
+}
+
+.hint-text {
+  min-width: 0;
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .edit {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
   min-width: var(--tap);
   min-height: var(--tap);
-  flex: none;
+  margin-inline-start: auto;
   padding: 0 var(--space-1);
   border: 0;
   background: transparent;
@@ -99,114 +123,14 @@
   --glyph-size: 16px;
 }
 
-/* Grade de módulos: os pequenos ocupam meia linha; os largos guardados na preferência usam a linha inteira. */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+app-home-module-bar {
+  flex: none;
+  margin: 2px calc(var(--space-2) * -1) 0;
 }
 
-.widget {
-  display: flex;
-  min-width: 0;
-}
-
-/* Com quantidade ímpar, qualquer último cartão ocupa meia linha e fica no eixo da grade. */
-@media (max-width: 599px) {
-  .widget.centered-last {
-    grid-column: 1 / -1;
-    width: calc((100% - var(--space-3)) / 2);
-    justify-self: center;
-  }
-}
-
-.empty {
-  grid-column: 1 / -1;
-}
-
-@media (min-width: 600px) {
-  .grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .widget {
-    grid-column: span 2;
-  }
-
-  /* Na grade de três cartões por linha, um ou dois itens finais também permanecem no centro. */
-  .widget:last-child:nth-child(3n + 1) {
-    grid-column: 3 / span 2;
-  }
-
-  .widget:nth-last-child(2):nth-child(3n + 1) {
-    grid-column: 2 / span 2;
-  }
-}
-
-.card {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  border-radius: var(--radius);
-  /* Altura só o bastante para o bloco mais alto (ícone, nome e "Em Breve"): os ativos e os "Em Breve" têm o mesmo tamanho e,
-     como o bloco é centralizado, nenhum deles sobra vazio embaixo. */
-  min-height: clamp(160px, 42vw, 176px);
-  min-width: 0;
-  /* Ícone e nome formam um bloco no centro; a folga em cima e embaixo é a mesma e deixa o selo livre. */
-  padding: var(--space-4) var(--space-3);
-  text-align: center;
-}
-
-/* Módulo em breve: cartão vazado, com borda tracejada na cor das linhas (vale nos dois temas), e o rótulo fica
-   embaixo do nome. O ícone mantém o tamanho dos prontos, só um pouco mais calmo. */
-.card.planned {
-  border: 2px dashed var(--a-line);
-  background: transparent;
-  box-shadow: none;
-}
-
-.card.planned .ico {
-  opacity: 0.9;
-}
-
-/* A cor do fundo (marca nos módulos prontos, verde-cinza nos planejados) é do próprio ícone. */
-.ico {
-  --module-icon-size: clamp(72px, 19vw, 80px);
-  --a-on-module-app: #fff;
-  --module-icon-radius: var(--radius-sm);
-}
-
-h3 {
-  max-width: 100%;
-  margin: 0;
-  font-size: clamp(0.8125rem, 3.7vw, 1.0625rem);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-/* A linha que explica o PC da casa nesta rede, abaixo do título do cartão "Conectar o PC". */
-.card-note {
-  max-width: 100%;
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: 0.75rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-/* O link se estende por cima do cartão inteiro, então a ação visível e o cartão levam ao mesmo lugar. */
-.card-link {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-  cursor: pointer;
+app-version-line {
+  flex: none;
+  margin-top: var(--space-2);
 }
 
 /* Estado vazio. */
@@ -214,6 +138,7 @@ h3 {
   display: flex;
   flex-direction: column;
   align-items: center;
+  margin-block: var(--space-6);
   gap: var(--space-3);
   padding: var(--space-6) var(--space-4);
   border: 2px dashed var(--a-line);
@@ -233,6 +158,26 @@ h3 {
   --glyph-size: 128px;
   color: var(--a-accent);
   opacity: 0.85;
+}
+
+/* Celular deitado: a coluna fica mais larga e o cartão, mais baixo. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .home {
+    min-height: 21rem;
+    max-width: 40rem;
+  }
+
+  app-home-deck {
+    margin-top: var(--space-1);
+  }
+
+  .hint {
+    margin-top: 0;
+  }
+
+  app-version-line {
+    margin-top: var(--space-1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
