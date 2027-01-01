@@ -120,6 +120,12 @@ internal static partial class PcMessages
     public const string FilesCapability = "pc.files.v1";
 
     /// <summary>
+    /// Capacidade de quem diz se os arquivos estão ativos e os desliga a pedido (<c>pc.files.access.*</c>). O agente a declara com os arquivos
+    /// ligados ou desligados no PC; nenhuma mensagem os liga.
+    /// </summary>
+    public const string FilesAccessCapability = "pc.files.access.v1";
+
+    /// <summary>
     /// Capacidade de quem aceita o <c>operationId</c> no envelope dos comandos do PC (o código do pedido HTTP, para ligar o registro da API ao do
     /// agente). O envelope de um agente anterior é fechado: sem a capacidade o campo nem sai.
     /// </summary>

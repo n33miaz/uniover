@@ -21,11 +21,14 @@ public sealed class GetModuleInfoHandler(string version, bool handoverEnabled = 
     /// <summary>Só listada com os arquivos do PC ligados na API: sem ela o agente não declara a capacidade.</summary>
     public const string FilesFeature = "pc.files.v1";
 
+    /// <summary>Ver se os arquivos estão ativos no PC, e desligá-los. Listada com <see cref="FilesFeature"/>.</summary>
+    public const string FilesAccessFeature = "pc.files.access.v1";
+
     private readonly IReadOnlyList<string> features =
     [
         .. AgentFeatures.Where(feature => handoverEnabled || feature != "agent.handover.v1"),
         .. unlockApprovalEnabled ? [UnlockFeature] : Array.Empty<string>(),
-        .. filesEnabled ? [FilesFeature] : Array.Empty<string>(),
+        .. filesEnabled ? [FilesFeature, FilesAccessFeature] : Array.Empty<string>(),
     ];
 
     public DevicesModuleInfo Handle() => new(DevicesModule.Name, version, features);

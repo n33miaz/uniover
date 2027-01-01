@@ -217,6 +217,8 @@ export const API_ROUTES: readonly string[] = [
   'pc/click',
   'pc/clipboard/read',
   'pc/clipboard/write',
+  'pc/files/access',
+  'pc/files/access/off',
   'pc/files/cancel',
   'pc/files/change',
   'pc/files/get',

@@ -58,6 +58,12 @@ internal sealed record PcFilesPutReady(Guid TransferId, long Offset);
 internal sealed record PcFilesGetReady(Guid TransferId, long Size, long Offset);
 
 /// <summary>
+/// Se os arquivos estão ativos no PC (<c>on</c> ou <c>off</c>). <c>Since</c>: desde quando valem para todos os aparelhos da conta; sem ele, cada
+/// aparelho novo ainda é perguntado no PC.
+/// </summary>
+internal sealed record PcFilesAccess(string State, DateTimeOffset? Since = null);
+
+/// <summary>
 /// Os limites do contrato <c>pc.files.*</c>: o que a API deixaria passar e o contrato recusar viraria 500 em vez de 400. Nenhum erro repete o
 /// valor recebido. As regras que dependem do PC (o tamanho do caminho inteiro, os links, o que é oculto) são do agente.
 /// </summary>

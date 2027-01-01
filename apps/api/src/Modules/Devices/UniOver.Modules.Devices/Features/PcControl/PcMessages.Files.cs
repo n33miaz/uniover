@@ -67,6 +67,10 @@ internal static partial class PcMessages
     public static OutboundMessage FilesCancel(Guid targetId) =>
         FilesRequest(AgentMessageTypes.PcFilesCancelV1, new JsonObject { ["targetId"] = targetId });
 
+    public static OutboundMessage FilesAccessQuery() => FilesRequest(AgentMessageTypes.PcFilesAccessQueryV1, []);
+
+    public static OutboundMessage FilesAccessOff() => FilesRequest(AgentMessageTypes.PcFilesAccessOffV1, []);
+
     private static JsonObject FolderOf(PcFilesFolderRequest folder) => new() { ["root"] = folder.Root, ["path"] = NamesOf(folder.Path!) };
 
     private static JsonArray NamesOf(string?[] names) => [.. names.Select(name => (JsonNode?)name)];
