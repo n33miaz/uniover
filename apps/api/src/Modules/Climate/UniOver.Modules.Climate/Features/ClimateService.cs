@@ -99,6 +99,13 @@ internal sealed class ClimateService(
 
         var memory = accounts.Of(userId);
         using var turn = await memory.EnterAsync(cancellationToken);
+
+        // The turn may have taken long: the module may have been taken away meanwhile, and the token must not outlive it.
+        if (!await family.HoldsAsync(userId, cancellationToken))
+        {
+            return new(ClimateOutcome.NotFound);
+        }
+
         if (IsBusy(memory))
         {
             return Busy(memory);
