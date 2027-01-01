@@ -420,6 +420,7 @@ jobs:
         run: >-
           uv run pytest
           --junitxml="$RUNNER_TEMP/agent-full.xml"
+          --ignore-glob='tests/test_update_path_*.py'
           --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_upgrade_drill_processes.py --ignore=tests/test_windows_installer.py
           --ignore=tests/test_windows_installer_shortcuts.py
           --deselect=tests/test_current_pointer.py::test_the_pointer_round_trips_with_relative_paths
