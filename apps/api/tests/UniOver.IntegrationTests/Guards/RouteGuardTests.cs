@@ -180,6 +180,8 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("PATCH", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("DELETE", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/tv/tvs/{id:guid}/default", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access/put", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/tv/tvs/{id:guid}/members", RateLimitPolicies.Commands),
 
         // Trocar o computador que controla a TV: ação rara de administrador, com o mesmo limite baixo das outras que pedem passkey.

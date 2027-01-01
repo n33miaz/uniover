@@ -100,7 +100,7 @@ internal static class TvSharedPc
         Within(app.PostAsync(TvRouteOwnership.TvsUrl, new { agentSlug = slug, name = "TV da Varanda" }, bearer));
 
     /// <summary>The agent answers a search with one TV.</summary>
-    public static async Task AnswerSearchAsync(FakeAgent agent, bool controlled = false)
+    public static async Task AnswerSearchAsync(FakeAgent agent, bool controlled = false, string kind = "android")
     {
         var command = await Within(TvApp.NextCommandAsync(agent));
         command.GetProperty("type").GetString().Should().Be("tv.discover.v1");
@@ -109,7 +109,7 @@ internal static class TvSharedPc
             new JsonObject
             {
                 ["requestId"] = command.GetProperty("body").GetProperty("requestId").GetGuid(),
-                ["tvs"] = new JsonArray(new JsonObject { ["id"] = FoundTv, ["kind"] = "android", ["name"] = "Varanda", ["controlled"] = controlled }),
+                ["tvs"] = new JsonArray(new JsonObject { ["id"] = FoundTv, ["kind"] = kind, ["name"] = "Varanda", ["controlled"] = controlled }),
                 ["at"] = "2026-12-26T12:00:00Z",
             },
             command.GetProperty("id").GetGuid()));

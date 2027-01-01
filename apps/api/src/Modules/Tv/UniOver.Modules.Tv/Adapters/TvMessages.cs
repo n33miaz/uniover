@@ -98,6 +98,16 @@ internal static class TvMessages
                 },
             }.ToJson()));
 
+    /// <summary>Begins to give the PC the permission of a phone (ADR 0062). Only to an agent with <c>tv.access.v1</c>.</summary>
+    public static TvMessage AccessBegin(Guid transferId, string tvId, string name) =>
+        new(AgentMessageTypes.TvAccessBeginV1, BodyOf(
+            new TvAccessBeginV1Message { Body = new TvAccessBeginV1Body { TransferId = transferId, TvId = tvId, Name = name } }.ToJson()));
+
+    /// <summary>The permission itself, sealed for the PC by the app.</summary>
+    public static TvMessage AccessPut(Guid transferId, string tvId, string sealedText) =>
+        new(AgentMessageTypes.TvAccessPutV1, BodyOf(
+            new TvAccessPutV1Message { Body = new TvAccessPutV1Body { TransferId = transferId, TvId = tvId, Sealed = sealedText } }.ToJson()));
+
     /// <summary>
     /// Pede à TV Samsung o aviso "Permitir" do UniOver. É o único caminho que faz o agente falar com a TV quando a
     /// permissão foi perdida: ele nunca repete o pedido sozinho. A API só a manda a agente com <c>tv.permission.v1</c>.

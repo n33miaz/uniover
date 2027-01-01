@@ -31,6 +31,7 @@ using UniOver.Modules.Tv.Features.AdbRebind;
 using UniOver.Modules.Tv.Features.OpenSettings;
 using UniOver.Modules.Tv.Features.Pair;
 using UniOver.Modules.Tv.Features.Permission;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.PowerOff;
 using UniOver.Modules.Tv.Features.PowerOn;
 using UniOver.Modules.Tv.Features.PowerSchedule;
@@ -112,6 +113,7 @@ public static class TvModule
         services.AddSingleton<ITvCleanupReports, InMemoryTvCleanupReports>();
         services.AddSingleton<ITvDiscoveryReports, InMemoryTvDiscoveryReports>();
         services.AddSingleton<ITvInputReports, InMemoryTvInputReports>();
+        services.AddSingleton<TvAccessOffers>();
         services.AddSingleton<ITvLivreRequests, TvLivreRequests>();
         services.AddSingleton<TvStatePersister>();
         services.AddScoped<TvStateProvider>();
@@ -209,6 +211,9 @@ public static class TvModule
         services.AddScoped<NearbyTvIds>();
         services.AddScoped<NearbyTvsHandler>();
         services.AddScoped<SelectNearbyTvHandler>();
+        services.AddScoped<PhoneAccessPcs>();
+        services.AddScoped<BeginPhoneAccessHandler>();
+        services.AddScoped<PutPhoneAccessHandler>();
         services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;
@@ -253,6 +258,7 @@ public static class TvModule
         group.MapPair();
         group.MapNearbyTvs();
         group.MapSelectNearbyTv();
+        group.MapPhoneAccess();
         group.MapSiriTokens();
 
         // A ordem dos Atalhos do iPhone fica fora do grupo da TV: o filtro dele exige uma sessão, e aqui a credencial é a chave.

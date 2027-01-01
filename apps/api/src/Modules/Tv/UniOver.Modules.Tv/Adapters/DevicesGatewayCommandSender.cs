@@ -15,7 +15,8 @@ internal sealed class DevicesGatewayCommandSender(IAgentGateway gateway, TimePro
         ArgumentNullException.ThrowIfNull(message);
 
         var started = time.GetTimestamp();
-        var result = await gateway.RequestAsync(agentId, new OutboundMessage(message.Type, message.Body), timeout, cancellationToken);
+        var outbound = new OutboundMessage(message.Type, message.Body) { RequiredSessionId = message.RequiredSessionId };
+        var result = await gateway.RequestAsync(agentId, outbound, timeout, cancellationToken);
         var elapsed = Elapsed(started);
 
         if (result.IsFailure)
