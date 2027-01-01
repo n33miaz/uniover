@@ -46,8 +46,6 @@ _log = logging.getLogger(__name__)
 
 LOG_DIR: Final = "logs"
 LOG_FILE: Final = "prelogon.log"
-# Como em `secure_desktop.py`, que este serviço não carrega.
-LOCK_FILE: Final = "unlock.json"
 
 
 def main(argv: Sequence[str]) -> int:
@@ -112,14 +110,11 @@ class _Links:
 
 
 def lock_missing() -> bool:
-    """A trava foi desligada? O serviço só vê se o arquivo existe: o conteúdo é dos administradores
-    e do SYSTEM, então um arquivo presente e inválido não aparece aqui."""
+    """O serviço não lê a trava, só vê se ela existe: uma inválida não aparece aqui."""
     try:
-        os.lstat(win.data_dir() / LOCK_FILE)
-    except FileNotFoundError:
-        return True
-    except OSError:
-        return False
+        os.lstat(win.data_dir() / "unlock.json")
+    except OSError as exc:
+        return isinstance(exc, FileNotFoundError)
     return False
 
 

@@ -47,7 +47,7 @@ $loaded = Join-Path $root 'functions.ps1'
 . $loaded
 
 $WriteRights = 0; $TrustedOwners = @(); $ServiceWaitSeconds = 7; $HelperLateExit = 4
-$PrelogonFailedExit = 5; $PrelogonServiceName = 'UniOverPrelogon'; $UnlockMaxWrong = 5
+$PrelogonFailedExit = 5; $UnlockMaxWrong = 5
 $HelperLog = Join-Path $root 'no-helper.log'
 $Calls = New-Object System.Collections.Generic.List[string]
 function Test-ReparsePoint([string]$Path) { return [bool]$case.link }
@@ -362,7 +362,7 @@ def test_a_service_that_stays_is_told_with_the_lock_off(ran: dict[str, dict[str,
 def test_the_script_runs_these_steps_with_the_codes_of_the_agent() -> None:
     text = (TOOLS / "install-desktop.ps1").read_text(encoding="ascii")
     assert "{ Install-Desktop } else { Uninstall-Desktop }" in text
-    assert f"$PrelogonFailedExit = {elevated_inputs.EXIT_PRELOGON_FAILED}\n" in text
+    assert f"$PrelogonFailedExit = {elevated_inputs.EXIT_PRELOGON_FAILED} " in text
     taken = (TOOLS / "install-prelogon.ps1").read_text(encoding="ascii").split("\n)\n")[0]
     for name in ("Handoff", "ApiUrl", "AgentId"):
         assert f"[string]${name} = ''" in taken

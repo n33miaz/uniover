@@ -825,7 +825,8 @@ local (`web\conectar.html`) com as etapas, no visual do app, clara e escura.
 
 - o PC sem suspender na tomada, a placa de rede ligada e duas regras no Firewall (achar a TV e o canal direto com o celular);
 - o serviço de presença: o app sabe que o PC está ligado, mesmo sem ninguém conectado ao Windows (`-Presence off` tira);
-- o serviço da tela de bloqueio (`-SecureDesktop off` tira).
+- o serviço da tela de bloqueio (`-SecureDesktop off` tira), e com ele, instalado e **desligado**, o acesso antes de
+  entrar no Windows (ver "Instalar o acesso antes do logon").
 
 Na conta, sem pedir: o início com o Windows, o atalho no menu Iniciar e os avisos no ícone perto do relógio. O modo automático:
 
@@ -1788,8 +1789,33 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
   dono e permissões da pasta. O Firewall recebe só as faixas que o validador da credencial aceitou.
 - **Falha no meio:** em `install` e `enable`, arquivo, serviço e regra voltam cada um ao seu estado anterior; se algum
   não voltar, o modo fica desligado. O acesso já fica fechado antes de a reinstalação rodar o código.
-- **Ainda não conectado:** nenhum instalador ou comando chama este script, e a credencial só entra pelo pipe de
-  `-Handoff`, que ainda não tem quem a envie. O `"prelogon": true` do `unlock.json` também não é escrito por ele.
+- **Quem o chama:** `install-desktop.ps1`, no mesmo pedido de administrador do serviço da tela de bloqueio (o instalador
+  automático ou `uniover-agent secure-desktop install`). O agente pede a credencial à API antes do pedido e a entrega
+  cifrada por um pipe, como o token de presença. Com a API sem essa opção (404), sem resposta ou com o PC não pareado, o
+  motivo fica na saída do comando ou em `logs\instalacao.log`, o resto é instalado e nada desta peça entra.
+- **Atualização:** `secure-desktop install` fecha o modo antes de trocar o programa e o deixa desligado. Se a troca
+  falhar, o modo volta como estava. Sem credencial nova, a peça que já existia é refeita sem credencial.
+- **Falha só nesta peça:** o serviço da tela de bloqueio fica instalado e a saída diz que o acesso segue desligado.
+- **Trava desligada ou com chaves novas** (`lock-off`, `lock-on`): o serviço e a regra são desligados depois de o
+  `unlock.json` mudar. Sem o arquivo, a peça informa `closed` com `lock_invalid`; um arquivo presente e inválido aparece
+  como `unavailable`, porque o serviço não pode lê-lo.
+- **Remoção:** `secure-desktop uninstall` e o desinstalador tiram esta peça antes do serviço da tela de bloqueio. Se ela
+  não sair, a remoção para ali e pode ser repetida.
+- **Ligar ainda é manual:** nenhum instalador ou comando liga o modo. O `"prelogon": true` do `unlock.json` (passo 3 do
+  roteiro acima) e o `-Action enable` rodam num PowerShell de administrador.
+
+### Como o celular fala com a tela de entrada
+
+- **Dois canais diretos:** `input` e `screen`, ordenados e confiáveis, só na rede local e nas faixas extras configuradas.
+  A primeira mensagem de cada um apresenta o token da oferta (`tok` no `input`, `token` no `screen`).
+- **Comandos aceitos:** `pc.text.v2`, `pc.text.v3`, `pc.key.v2` e `pc.tap.v1`. Qualquer outro recebe `unsupported`, e
+  segurar tecla ou botão também.
+- **Antes da prova:** um comando recebe `unlock_required` e não é guardado; nenhuma imagem sai.
+- **Fim:** quando alguém entra no Windows, o celular recebe `bye` com `signed_in`. Revogar o PC também fecha a conexão.
+- **Contrato comum:** `contracts/agent/prelogon/vectors/phone.v1.json`, lido pelos testes da API, do PC e da página.
+- **Teste das partes juntas:** `uv run pytest --no-cov tests/test_prelogon_end_to_end.py` usa o serviço, o canal direto e
+  o ajudante reais; só o Windows e a API são simulados. O teste com reinício e corte de energia num PC real continua
+  necessário.
 
 ## Atualização
 

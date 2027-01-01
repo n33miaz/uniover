@@ -16,8 +16,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Final
 
-# Códigos de saída do passo elevado, iguais nos scripts (`$InputsChangedExit`, `$HelperLateExit` e
-# `$PrelogonFailedExit`).
+# Códigos de saída do passo elevado, iguais nos scripts (`$InputsChangedExit`, `$HelperLateExit`).
 EXIT_CHANGED: Final = 3
 EXIT_HELPER_LATE: Final = 4
 EXIT_PRELOGON_FAILED: Final = 5

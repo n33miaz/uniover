@@ -235,7 +235,6 @@ function Invoke-UnlockTrust {
     }
     if ($Lock -eq 'off') {
         Clear-UnlockFile | Out-Null
-        # Depois do arquivo: ate parar, o servico da tela de entrada ainda diz a API que a trava saiu.
         $left = Close-Prelogon
         Show-UnlockMessage (Expand-UnlockText ('A prote\u00e7\u00e3o da tela de bloqueio foi desligada.' + $left))
         return 0

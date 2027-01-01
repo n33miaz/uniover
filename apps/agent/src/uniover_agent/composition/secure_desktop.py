@@ -109,8 +109,7 @@ SCRIPT_NAME: Final = "install-desktop.ps1"
 # Os que sobem com elevação, como `$ProtectedScripts` no `install-desktop.ps1`: cada um carrega o
 # seguinte, e a instalação copia todos para a pasta protegida.
 LOCK_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
-# `install-desktop.ps1` abre o do acesso antes do logon depois de o conferir. Uma cópia protegida de
-# antes dele não o tem, e a trava dela continua a funcionar: por isso ele não está na lista acima.
+# Uma cópia protegida antiga não tem este; a trava dela funciona sem ele.
 ELEVATED_SCRIPTS: Final = (*LOCK_SCRIPTS, "install-prelogon.ps1")
 # A remoção só carrega o da presença: não depende do script da trava.
 UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
