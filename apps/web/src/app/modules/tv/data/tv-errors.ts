@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TV_JOINED_PROBLEM } from '../../../core/api/tv-join';
-import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
+import { isServerReturning, isUnanswered, problemOf } from '../../../core/auth/api-problem';
 import type { FailureHelpEnd, FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
 
 export type TvFailureKind =
@@ -36,6 +36,13 @@ export interface TvFailure {
   /** What ends the failure by itself: the sheet that tells it leaves then. */
   readonly until?: FailureHelpEnd;
 }
+
+/** The `type` (suffix) of the 503 that say something about the PC; any other comes from a server that is still starting. */
+const PC_UNAVAILABLE_KINDS: ReadonlySet<string> = new Set([
+  'agent-offline',
+  'agent-not-configured',
+  'agent-reconnecting',
+]);
 
 /** O texto foi enviado e só faltou a TV confirmar: quem não anuncia o teclado aberto responde assim sempre. */
 export const TEXT_UNCONFIRMED_CODE = 'text_unconfirmed';
@@ -235,6 +242,21 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
     retryAfterSeconds: retry,
     help,
   });
+
+  const startingServer =
+    problem.status === 503 &&
+    !PC_UNAVAILABLE_KINDS.has(problem.kind) &&
+    !isReconnecting(error) &&
+    !isStalled(error);
+  if (isServerReturning(error, startingServer)) {
+    // The kind of no answer, so what waits for the server goes on waiting; only the advice is another.
+    return make(
+      'network',
+      $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`,
+      null,
+      'server-returning',
+    );
+  }
 
   if (isUnanswered(error)) {
     return make(

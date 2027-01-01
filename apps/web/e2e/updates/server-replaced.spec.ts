@@ -13,18 +13,21 @@ test.describe.configure({ timeout: 60_000 });
 /** How long nothing answers in `/replace?down=1` (`DOWN_MS` of `restart-server.mjs`). */
 const DOWN_MS = 2_500;
 const NOT_SENT = 'Sem conexão com o servidor.';
+const SERVER_STARTING = 'O UniOver está iniciando. Tente de novo em instantes.';
 
 const REMOTES = [
   {
     name: 'the PC',
     path: '/pc/',
     route: '/pc/click',
+    answerLost: NOT_SENT,
     press: (page: Page) => page.locator('.pad').click(),
   },
   {
     name: 'the TV',
     path: '/tv/',
     route: '/tv/keys',
+    answerLost: SERVER_STARTING,
     press: (page: Page) =>
       page.getByRole('button', { name: 'Aumentar o volume', exact: true }).click(),
   },
@@ -98,8 +101,9 @@ for (const remote of REMOTES) {
       await open(page, remote.path);
       await server.ask('/set?next=bad-gateway');
       await remote.press(page);
-      await expect.poll(() => said(page)).toContain(NOT_SENT);
+      await expect.poll(() => said(page)).toContain(remote.answerLost);
       await page.waitForTimeout(1_000);
+      expect((await said(page)).filter((line) => /internet/i.test(line))).toEqual([]);
       expect(await arrived(remote.route)).toHaveLength(1);
     });
 

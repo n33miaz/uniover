@@ -8,6 +8,7 @@
  */
 export type FailureHelpKind =
   | 'network'
+  | 'server-returning'
   | 'session'
   | 'forbidden'
   | 'pc-off'
@@ -37,6 +38,11 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
     title: $localize`:@@help.network.title:Sem Internet`,
     message: $localize`:@@help.network.message:O celular não está conseguindo falar com o servidor.`,
     fix: $localize`:@@help.network.fix:Confira a internet do celular.`,
+  },
+  'server-returning': {
+    title: $localize`:@@help.timeout.title:Sem Resposta`,
+    message: $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`,
+    fix: $localize`:@@help.timeout.fix:Espere alguns segundos.`,
   },
   session: {
     title: $localize`:@@help.session.title:Sessão Expirada`,
