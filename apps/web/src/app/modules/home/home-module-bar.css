@@ -1,4 +1,5 @@
 :host {
+  position: relative;
   display: block;
   min-width: 0;
 }
@@ -134,21 +135,41 @@ li:last-child {
   display: block;
 }
 
-/* Na mão: por cima dos vizinhos e um pouco maior. */
-.dragging {
-  z-index: 1;
+/* O lugar onde o ícone vai cair: aberto, só com o fundo do atual. */
+.dragging :is(.icon, .name) {
+  opacity: 0;
 }
 
-.dragging .item {
+.items:has(.dragging) {
   cursor: grabbing;
 }
 
-.dragging .icon {
+/* Na mão: um ponto sem tamanho, no meio do ícone, que segue o dedo por cima de tudo. */
+.held {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.held .icon {
+  position: absolute;
+  translate: -50% -50%;
   transform: scale(1.2);
 }
 
-.dragging .item.current .icon {
-  transform: translateY(-9px) scale(1.1);
+.held .ico {
+  border-radius: var(--radius-xs);
+  box-shadow:
+    0 2px 4px rgb(var(--a-shadow) / calc(0.12 * var(--shadow-k))),
+    0 8px 16px rgb(var(--a-shadow) / calc(0.22 * var(--shadow-k)));
+}
+
+.held.landing .icon {
+  transform: none;
 }
 
 .item:active .icon {
@@ -164,12 +185,23 @@ li:last-child {
     transition: transform var(--dur-base) var(--ease-out);
   }
 
-  .item::before {
+  .held .icon {
+    animation: home-lift var(--dur-base) var(--ease-out);
+  }
+
+  .item::before,
+  .name {
     transition: opacity var(--dur-base) var(--ease-out);
   }
 
   .item.current .name {
     animation: home-name-in var(--dur-slow) var(--ease-out) backwards;
+  }
+}
+
+@keyframes home-lift {
+  from {
+    transform: none;
   }
 }
 

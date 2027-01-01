@@ -73,6 +73,30 @@ describe('HomePage: the order of the modules', () => {
     expect((await kit.open()).order()).toEqual(['training', 'shopping', 'tv', 'videos', 'pc']);
   });
 
+  it('the released icon is already in its place when the glide ends, so it does not flash where it was', async () => {
+    const home = await kit.open();
+    let glide: { onfinish?: () => void; cancel: () => void } | undefined;
+    const animate = vi.fn((frames: Keyframe[]) => {
+      glide = { cancel: vi.fn() };
+      return Object.assign(glide, { frames });
+    });
+    Object.assign(HTMLElement.prototype, { animate });
+    try {
+      await drag(home, 'tv', 25, 40);
+      const held = home.el.querySelector<HTMLElement>('app-home-module-bar .held')!;
+      await release(home, 'tv', 40);
+      const [from, to] = animate.mock.lastCall![0];
+      expect(from['translate']).not.toBe(to['translate']);
+      expect(held.isConnected).toBe(true);
+      expect(held.style.translate).toBe(to['translate']);
+      glide!.onfinish!();
+      await home.settled();
+      expect(held.isConnected).toBe(false);
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+    }
+  });
+
   it('the same by keyboard, and it is told to a screen reader', async () => {
     const home = await kit.open();
     document.body.append(home.el);
@@ -120,7 +144,7 @@ describe('HomePage: the order of the modules', () => {
     expect(home.order()).toEqual(WORKING);
   });
 
-  it('a mouse drags without holding, and a canceled drag keeps the order it has', async () => {
+  it('a mouse drags without holding, and a cancelled drag returns to the order of before', async () => {
     const home = await kit.open();
     const mouse = { pointerType: 'mouse' };
     home.icon('tv').dispatchEvent(pointer('pointerdown', 25, 0, mouse));
@@ -128,7 +152,26 @@ describe('HomePage: the order of the modules', () => {
     await home.settled();
     expect(home.order()[0]).toBe('training');
     await release(home, 'tv', 80, 'pointercancel');
-    expect(saved().indexOf('training')).toBeLessThan(saved().indexOf('tv'));
+    expect(home.order()).toEqual(WORKING);
+    expect(saved()).toEqual([]);
+    expect(home.el.querySelector('.held')).toBeNull();
+  });
+
+  it('the icon in the hand is drawn once, over the bar, and only while it is held', async () => {
+    const home = await kit.open();
+    const held = () => home.el.querySelector<HTMLElement>('app-home-module-bar .held');
+    const empty = () => home.el.querySelector<HTMLElement>('app-home-module-bar li.dragging');
+    expect(held()).toBeNull();
+    await drag(home, 'tv', 25, 60);
+    expect(held()?.closest('ul')).toBeNull();
+    expect(held()?.getAttribute('aria-hidden')).toBe('true');
+    expect(empty()?.dataset['id']).toBe('tv');
+    const before = held()!.style.translate;
+    home.icon('tv').dispatchEvent(pointer('pointermove', 60, 20));
+    expect(held()!.style.translate).not.toBe(before);
+    await release(home, 'tv', 60);
+    expect(held()).toBeNull();
+    expect(empty()).toBeNull();
   });
 
   it('a finger that stops being captured by its icon goes on dragging', async () => {

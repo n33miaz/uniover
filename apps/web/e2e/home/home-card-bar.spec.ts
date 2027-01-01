@@ -438,6 +438,144 @@ for (const size of [SIZES[1], SIZES[3], SIZES[4]]) {
   });
 }
 
+const HELD = 'app-home-module-bar .held .icon';
+
+async function hold(page: Page, id: string) {
+  const from = await middle(page, `app-home-module-bar [data-id="${id}"] .icon`);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await expect(page.locator(HELD)).toBeVisible({ timeout: 2_000 });
+  return from;
+}
+
+test('the dragged icon follows the finger in both directions and is above the others', async ({
+  page,
+}) => {
+  await openHome(page);
+  const from = await hold(page, 'training');
+  const bar = (await page.locator('app-home-module-bar .bar').boundingBox())!;
+  const at = async (x: number, y: number) => {
+    await page.mouse.move(x, y, { steps: 6 });
+    await settle(page);
+    return middle(page, HELD);
+  };
+  let held = await at(from.x + 12, from.y - 14);
+  expect(held.box.width, 'a little larger').toBeGreaterThan(from.box.width * 1.05);
+  expect(Math.abs(held.x - from.x - 12)).toBeLessThanOrEqual(1);
+  expect(Math.abs(held.y - from.y + 14)).toBeLessThanOrEqual(1);
+
+  // Far up and far down it goes out by half of its height, and nothing of it is cut.
+  held = await at(from.x + 12, from.y - 200);
+  expect(Math.abs(bar.y - held.box.y - held.box.height / 2)).toBeLessThanOrEqual(1);
+  expect(
+    await page.locator(HELD).evaluate((icon) => {
+      const clips: string[] = [];
+      for (let up = icon.parentElement; up && up !== document.body; up = up.parentElement) {
+        if (getComputedStyle(up).overflow !== 'visible') clips.push(up.className || up.localName);
+        if (up.localName === 'app-home-module-bar') break;
+      }
+      return clips;
+    }),
+  ).toEqual([]);
+  held = await at(from.x + 12, from.y + 200);
+  expect(Math.abs(held.box.y + held.box.height / 2 - bar.y - bar.height)).toBeLessThanOrEqual(1);
+  await expectNoHorizontalScroll(page);
+
+  // Over a neighbour it is the one on top, wherever it stops, and the neighbour gives its place.
+  const next = await middle(page, 'app-home-module-bar [data-id="shopping"]');
+  held = await at(next.x, from.y);
+  expect(await order(page)).toEqual(['tv', 'shopping', 'training', 'videos', 'pc']);
+  for (let x = from.x; x <= next.x + 80; x += 9) {
+    held = await at(x, from.y);
+    const hidden = await page.locator('app-home-module-bar li:not(.dragging) .icon').evaluateAll(
+      (icons, { left, right }) =>
+        icons.map((icon) => {
+          const box = icon.getBoundingClientRect();
+          return Math.max(0, Math.min(box.right, right) - Math.max(box.left, left)) / box.width;
+        }),
+      { left: held.box.x, right: held.box.x + held.box.width },
+    );
+    expect(Math.max(...hidden), `at ${Math.round(x - from.x)} px`).toBeLessThan(0.5);
+  }
+  const layers = await page.locator('app-home-module-bar .held').evaluate((element) => ({
+    held: Number(getComputedStyle(element).zIndex),
+    others: Array.from(document.querySelectorAll('.home *'))
+      .filter((other) => !element.contains(other) && !other.closest('app-home-deck'))
+      .map((other) => Number(getComputedStyle(other).zIndex) || 0),
+  }));
+  expect(layers.held).toBeGreaterThan(Math.max(...layers.others));
+  await page.mouse.up();
+});
+
+test('on release the order is the one shown', async ({ page }) => {
+  await openHome(page);
+  const from = await hold(page, 'tv');
+  const to = await middle(page, 'app-home-module-bar [data-id="shopping"]');
+  await page.mouse.move(to.x, from.y - 30, { steps: 12 });
+  await settle(page);
+  const shown = await order(page);
+  expect(shown).toEqual(['training', 'shopping', 'tv', 'videos', 'pc']);
+  await page.mouse.up();
+  await expect(page.locator(HELD)).toHaveCount(0);
+  await settle(page);
+  expect(await order(page)).toEqual(shown);
+  await expect
+    .poll(() => identity.preferences[OWNER_ID]?.home?.map((item) => item.id).slice(0, 3))
+    .toEqual(['training', 'shopping', 'tv']);
+  await expect(barIcon(page, 'tv').locator('.icon')).toHaveCSS('opacity', '1');
+});
+
+test('the released icon glides to its place, and lands at once with reduced motion', async ({
+  page,
+}) => {
+  await openHome(page);
+  const release = async () => {
+    const from = await hold(page, 'training');
+    await page.mouse.move(from.x + 20, from.y - 30, { steps: 4 });
+    await afterFrames(page);
+    // Looks at the frame after the release, before the glide can end.
+    const gliding = page.evaluate(
+      () =>
+        new Promise<number>((done) =>
+          document.addEventListener(
+            'pointerup',
+            () =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => done(document.querySelectorAll('.held').length)),
+              ),
+            { once: true },
+          ),
+        ),
+    );
+    await afterFrames(page, 1);
+    await page.mouse.up();
+    return gliding;
+  };
+  expect(await release()).toBe(1);
+  await expect(page.locator(HELD)).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await afterFrames(page);
+  expect(await release()).toBe(0);
+});
+
+test('a cancelled drag returns to the order of before', async ({ page }, info) => {
+  test.skip(info.project.name !== 's23-fe', 'the touches are sent by the protocol of Chromium');
+  await openHome(page);
+  const before = await order(page);
+  const cdp = await page.context().newCDPSession(page);
+  const from = await middle(page, 'app-home-module-bar [data-id="tv"]');
+  const touch = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
+  await touch('touchStart', from.x, from.y);
+  await expect(page.locator('app-home-module-bar .dragging')).toHaveCount(1);
+  for (let step = 1; step <= 8; step++) await touch('touchMove', from.x + step * 15, from.y - step);
+  await expect.poll(() => order(page)).not.toEqual(before);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect.poll(() => order(page)).toEqual(before);
+  await expect(page.locator('app-home-module-bar .dragging')).toHaveCount(0);
+  expect(identity.preferences[OWNER_ID]?.home ?? []).toEqual([]);
+});
+
 for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
   test(`the loading drawing has the boxes of the page at ${size.width} x ${size.height}`, async ({
     context,

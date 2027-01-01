@@ -1,3 +1,9 @@
+<ng-template #picture let-item>
+  <app-module-app-icon class="ico" [icon]="item.icon" [planned]="item.planned" />
+  @if (item.state?.on) {
+    <span class="dot"></span>
+  }
+</ng-template>
 <nav class="bar" aria-label="Módulos" i18n-aria-label="@@home.bar">
   <ul
     #list
@@ -7,7 +13,7 @@
     (scroll)="scrolled()"
   >
     @for (item of shown(); track item.id) {
-      <li [attr.data-id]="item.id" [class.dragging]="dragging() === item.id">
+      <li [attr.data-id]="item.id" [class.dragging]="held() === item.id">
         <button
           type="button"
           class="item"
@@ -19,10 +25,10 @@
           (keydown)="key($event, item.id)"
         >
           <span class="icon">
-            <app-module-app-icon class="ico" [icon]="item.icon" [planned]="item.planned" />
-            @if (item.state?.on) {
-              <span class="dot"></span>
-            }
+            <ng-container
+              [ngTemplateOutlet]="picture"
+              [ngTemplateOutletContext]="{ $implicit: item }"
+            />
           </span>
           <span class="name" aria-hidden="true">{{ item.title }}</span>
         </button>
@@ -30,3 +36,11 @@
     }
   </ul>
 </nav>
+@if (heldItem(); as item) {
+  <!-- O ícone na mão: fora da fileira, que corta o que passa dela. O lugar dele fica aberto na fileira. -->
+  <span #hand class="held" [class.landing]="dragging() === null" aria-hidden="true">
+    <span class="icon">
+      <ng-container [ngTemplateOutlet]="picture" [ngTemplateOutletContext]="{ $implicit: item }" />
+    </span>
+  </span>
+}
