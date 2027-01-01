@@ -68,4 +68,9 @@ describe('app icon pixels', () => {
       ),
     ).toBeNull();
   });
+
+  it('does not compare the right edge of a row with the start of the next one', () => {
+    const rgba = paint(4, (x) => (x === 0 ? RED : x === 3 ? BLACK : CLEAR));
+    expect(drawingBox(rgba, 4, { x0: 0, y0: 0, x1: 4, y1: 4 })).toBeNull();
+  });
 });
