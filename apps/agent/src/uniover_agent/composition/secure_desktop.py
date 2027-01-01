@@ -333,7 +333,7 @@ def run_helper(
     audit = AuditCounters()
     shared = threading.Lock()
     events, captures, states = _limiters(limits or BrokerLimits())
-    threading.Thread(target=_audit_loop, args=(audit, shared), daemon=True).start()
+    _start_audit(audit, shared)
     slots = threading.BoundedSemaphore(win.PIPE_INSTANCES)
     try:
         listening = win.create_pipe(session, user_sid, first=True)
@@ -412,21 +412,24 @@ def _watch_sign_in(
     leave: Callable[[], None],
     *,
     pause: float = SIGN_IN_SECONDS,
-) -> None:
+) -> threading.Event | None:
     """Quando alguém entra (ou não dá mais para ter certeza), fecha a trava e o ajudante sai: todas
     as conexões caem, com pedido em curso ou não. Na tela de bloqueio (`None`) não há o que
-    vigiar."""
+    vigiar. O evento devolvido encerra a vigia sem fechar a trava nem sair."""
     if sign_in is None:
-        return
+        return None
+    stop = threading.Event()
 
     def keep() -> None:
         while sign_in.alone():
-            time.sleep(pause)
+            if stop.wait(pause):
+                return
         gate.revoke()
         _log.info("alguém entrou no Windows, ou não deu para saber; o ajudante sai")
         leave()
 
     threading.Thread(target=keep, name="sign-in-watch", daemon=True).start()
+    return stop
 
 
 def _leave_now() -> None:
@@ -729,9 +732,15 @@ def _serve_one(
     return keep
 
 
-def _audit_loop(audit: AuditCounters, shared: threading.Lock) -> None:
-    while True:
-        time.sleep(AUDIT_SECONDS)
+def _start_audit(audit: AuditCounters, shared: threading.Lock) -> threading.Event:
+    stop = threading.Event()
+    serving = (audit, shared, stop)
+    threading.Thread(target=_audit_loop, args=serving, name="helper-audit", daemon=True).start()
+    return stop
+
+
+def _audit_loop(audit: AuditCounters, shared: threading.Lock, stop: threading.Event) -> None:
+    while not stop.wait(AUDIT_SECONDS):
         with shared:
             if audit.busy():
                 _log.info("auditoria: %s", audit.summary())

@@ -16,6 +16,7 @@ from uniover_agent.adapters import crash_trace, local_networks, pc_screen_presen
 from uniover_agent.adapters import wol as _wol
 
 from . import scheduler_tasks as scheduler
+from .support_helper_threads import helper_threads as helper_threads  # noqa: PLC0414 - autouse fixture
 
 # O envio real do pacote mágico (os testes trocam `wol._send`; o do próprio WOL o usa de volta).
 REAL_WOL_SEND = _wol._send
