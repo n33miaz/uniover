@@ -1,12 +1,12 @@
 // One small made-up pair for each rule of compat.mjs.
 // Usage: node --test contracts/scripts/compat.test.mjs
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { breaksOf, judge, lastRelease, readRelease } from "./compat.mjs";
 
 const OPENAPI = "contracts/http/openapi.json";
@@ -175,6 +175,10 @@ describe("the last release", () => {
     assert.equal(lastRelease(["app-android-1ca4d56d4"], "0.92.0"), undefined);
   });
 
+  test("is the highest one of all when no version limits it", () => {
+    assert.equal(lastRelease(["v0.9.0", "v0.100.0", "v0.91.3", "v0.101.0-rc.1", "app-android-1ca4d56d4"]), "v0.100.0");
+  });
+
   const folder = () => mkdtempSync(join(tmpdir(), "uniover-compat-"));
   const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
     "-c", "tag.gpgsign=false", ...args], { cwd, stdio: "pipe" });
@@ -199,15 +203,59 @@ describe("the last release", () => {
     git(from, "tag", "v1.0.0");
     writeFileSync(join(from, OPENAPI), '{"paths":{}}');
     git(from, "commit", "-qam", "two");
-    const release = readRelease(clone(from));
+    const release = readRelease(clone(from), "push");
     assert.equal(release.tag, "v1.0.0");
     assert.deepEqual([...release.files], [[OPENAPI, { paths: { "/old": {} } }]]);
   });
 
   test("says what failed when the tag cannot be read", () => {
     const without = clone(origin());
-    assert.throws(() => readRelease(without), /no release tag .*up to 1\.0\.0/);
+    assert.throws(() => readRelease(without, "push"), /no release tag .*up to 1\.0\.0/);
     git(without, "remote", "set-url", "origin", join(without, "missing"));
-    assert.throws(() => readRelease(without), /cannot read the tag of the last release.*git ls-remote/s);
+    assert.throws(() => readRelease(without, "push"), /cannot read the tag of the last release.*git ls-remote/s);
+  });
+
+  /** An origin with v1.0.0 and v2.0.0, and a clone of it whose VERSION is still 1.0.0. */
+  function behind() {
+    const from = origin();
+    git(from, "tag", "v1.0.0");
+    writeFileSync(join(from, OPENAPI), '{"paths":{"/new":{"get":{}}}}');
+    git(from, "commit", "-qam", "two");
+    git(from, "tag", "v2.0.0");
+    return clone(from);
+  }
+
+  test("is the newest one in a pull request, whatever VERSION says", () => {
+    const repo = behind();
+    assert.equal(readRelease(repo, "pull_request").tag, "v2.0.0");
+    assert.equal(readRelease(repo, "push").tag, "v1.0.0", "a push is never compared with a later release");
+    assert.equal(readRelease(repo, "").tag, "v1.0.0", "nor is a run outside the CI");
+  });
+
+  test("without the HTTP contract is an error", () => {
+    const from = origin();
+    rmSync(join(from, OPENAPI));
+    mkdirSync(join(from, "contracts/agent"));
+    writeFileSync(join(from, ENVELOPE), "{}");
+    git(from, "add", ".");
+    git(from, "commit", "-qm", "two");
+    git(from, "tag", "v1.0.0");
+    assert.throws(() => readRelease(clone(from), "push"), /v1\.0\.0 has no contracts\/http\/openapi\.json/);
+  });
+
+  test("is chosen by the script from the event of the workflow", () => {
+    const repo = behind();
+    mkdirSync(join(repo, "contracts/scripts"));
+    cpSync(fileURLToPath(new URL("compat.mjs", import.meta.url)), join(repo, "contracts/scripts/compat.mjs"));
+    writeFileSync(join(repo, "contracts/scripts/compat-breaks.json"), "[]");
+    writeFileSync(join(repo, OPENAPI), '{"paths":{}}');
+    const run = (event) => spawnSync(process.execPath, ["contracts/scripts/compat.mjs"],
+      { cwd: repo, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: event } });
+    const pull = run("pull_request");
+    assert.equal(pull.status, 1);
+    assert.match(pull.stderr, /no longer serves v2\.0\.0.*route GET \/new: removed/s);
+    const push = run("push");
+    assert.equal(push.status, 0, push.stderr);
+    assert.match(push.stdout, /^ok: 1 contract files still serve v1\.0\.0/);
   });
 });
