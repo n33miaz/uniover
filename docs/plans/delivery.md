@@ -14,7 +14,8 @@ what would prove it.
    minutes median. `web` takes 8.8 min (7.4 are unit tests), `e2e-smoke` 7.0, `agent` 2.5, `api` 2.8.
 2. API integration (`.github/scripts/api-partitions.json`, `run-api-tests.sh`): 15 named parts plus `rest`. The large parts take
    7 to 12 min; each spends about 75 to 135 s before its first test, then runs its classes in line on one Postgres container.
-3. `agent-windows.yml`: 16.0 min median for one job; the same suite takes 2 min on Linux, without the tests that need Windows.
+3. `agent-windows.yml`: the suite runs in 3 parts at the same time and a final `agent-windows` job checks their reports and the
+   coverage together. It took 16.0 min median as one job; the same suite takes 2 min on Linux, without the Windows tests.
 4. `codeql.yml`: five languages on every pull request and every `develop` push, 10 job minutes, whatever changed.
 5. `nightly.yml`: 42 jobs, 306 job minutes, 56 min wall in the newest run. 18 of the last 20 scheduled runs were red, 13 of them
    with a red browser test. `nightly-gate.sh` asks for a green run before a release.
@@ -108,8 +109,8 @@ them, and the alert names only jobs. Of the 34 tests, 28 were red on one night, 
 and two on six.
 
 **9. Windows.** The slowest tests wait for real PowerShell processes, up to 76 s each, and `--dist loadfile` keeps each
-file on one worker. To prove it, group files by the times in the `windows-tests` report of one run and time both halves.
-The script that demands the required tests must then read both reports.
+file on one worker. Done in 3 parts: `.github/scripts/agent-windows-parts.mjs` splits the files by the seconds of
+`agent-windows-weights.json` (a new file enters a part by itself) and fails the run unless every file ran in exactly one.
 
 **12. Copies.** `shopping-categories.data.ts` repeats `contracts/shopping/categories.json`; a test compares them.
 `apps/mobile/tests/tv-rules.test.mjs` compares the TV keys and link schemes by searching the Python and Java text. The
