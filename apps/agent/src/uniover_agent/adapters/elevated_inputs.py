@@ -24,7 +24,7 @@ CHANGED_TEXT: Final = (
     "Rode de novo."
 )
 # Teto do comando codificado; o Windows aceita 32.767 caracteres na linha inteira.
-COMMAND_LIMIT: Final = 24_000
+COMMAND_LIMIT: Final = 28_000
 _CODE: Final = "src/uniover_agent"
 _CACHE: Final = "__pycache__"
 _SWITCHES: Final = frozenset({"-AllowInsecure"})
@@ -35,7 +35,12 @@ _MODULE_PATH: Final = (
     r"[Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'"
 )
 # O mesmo texto está em `install-windows.ps1`. A pasta nasce com a ACL protegida, antes de qualquer
-# arquivo; os valores chegam como dados; as cópias saem uma a uma, pelo nome.
+# arquivo; os valores chegam como dados; as cópias saem uma a uma, pelo nome. Antes de qualquer
+# script, cada pasta do caminho, da raiz do disco até a das cópias, precisa ser uma pasta de
+# verdade, de um administrador, que só administradores podem apagar, renomear ou trocar (`$swap`).
+# Criar algo ao lado não troca nada, e a raiz do disco não pode ser apagada: por isso não contam, e
+# as pastas do Windows com as permissões de fábrica passam. S-1-15-* só restringe aplicativos de
+# pacote, e S-1-3-4 é o próprio dono, já conferido.
 BOOTSTRAP: Final = r"""function Invoke-PinnedStep([string]$Data) {
     $ErrorActionPreference = 'Stop'
     $code = 1; $copies = @()
@@ -51,10 +56,20 @@ BOOTSTRAP: Final = r"""function Invoke-PinnedStep([string]$Data) {
             $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
         }
         $acl.SetOwner($sid)
-        foreach ($folder in $root, $parent, $base, $stage) {
+        $above = @(); $kind = [Security.Principal.SecurityIdentifier]
+        for ($up = $root; $up; $up = [IO.Path]::GetDirectoryName($up)) { $above += $up }
+        foreach ($folder in $above + $parent + $base + $stage) {
             if ($folder -eq $parent) { [void][IO.Directory]::CreateDirectory($folder) }
-            elseif ($folder -ne $root) { [void][IO.Directory]::CreateDirectory($folder, $acl) }
+            elseif ($above -notcontains $folder) { [void][IO.Directory]::CreateDirectory($folder, $acl) }
             if ([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint) { throw 'link' }
+            $now = [IO.Directory]::GetAccessControl($folder, 'Access, Owner')
+            $swap = if ([IO.Path]::GetDirectoryName($folder)) { 0x500D0040 } else { 0x500C0040 }
+            $who = @($now.GetOwner($kind).Value)
+            foreach ($rule in $now.GetAccessRules($true, $true, $kind)) {
+                if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band 2)) { continue }
+                if ([int]$rule.FileSystemRights -band $swap) { $who += $rule.IdentityReference.Value }
+            }
+            if (@($who | Where-Object { $_ -ne $sid.Value -and $_ -notmatch '^S-1-(3-4$|15-|5-(18|32-544|80-956008885-3418522649-1831038044-1853292631-2271478464)$)' })) { throw 'open' }
         }
         $entry = [IO.Path]::GetFileName($step.Script)
         $names = @($step.Hashes.PSObject.Properties | ForEach-Object { $_.Name })
