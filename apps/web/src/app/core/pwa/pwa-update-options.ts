@@ -12,6 +12,8 @@ export const UPDATE_CACHE_CLEAR_TIMEOUT_MS = 3_000;
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 /** Uma busca que falhou (a rede ainda não voltou quando o app é reaberto) se repete depois deste tempo, com a aba à vista. */
 export const UPDATE_CHECK_RETRY_MS = 5_000;
+/** How long the reload for a newer page waits for the search in flight. */
+export const UPDATE_SEARCH_SETTLE_TIMEOUT_MS = 8_000;
 /** Com a aba à vista, a busca de versão nova se repete neste intervalo (a resposta é um 304 sem corpo quando nada mudou). */
 export const UPDATE_POLL_MS = 60_000;
 /** Depois de uma troca automática, outra só vale passada esta janela: uma troca que não pega nunca vira laço de recarga. */

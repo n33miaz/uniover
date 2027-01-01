@@ -26,6 +26,22 @@ describe('UpdateSearch', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('is settled only after the search in flight answers', async () => {
+    const { search, registration, update } = setup();
+    let answer!: () => void;
+    update.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    const settled = vi.fn();
+
+    search.search(window, registration);
+    void search.settled().then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalled();
+  });
+
   it('retries a failed search unless the retry is cancelled', async () => {
     const { search, registration, update } = setup();
     update.mockRejectedValueOnce(new Error('offline'));

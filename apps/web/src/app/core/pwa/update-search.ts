@@ -6,6 +6,8 @@ import { registerServiceWorker } from './register-sw';
 export class UpdateSearch {
   registration: ServiceWorkerRegistration | undefined;
   private registering = false;
+  private registerWork: Promise<void> = Promise.resolve();
+  private searchWork: Promise<void> = Promise.resolve();
   private lastUpdateCheckAt: number | null = null;
   private checkRetryTimer: number | undefined;
   private readonly watchedWorkers = new WeakSet<ServiceWorker>();
@@ -20,8 +22,23 @@ export class UpdateSearch {
     win.clearTimeout(this.checkRetryTimer);
   }
 
-  async register(win: Window): Promise<void> {
-    if (this.registering || this.registration) return;
+  register(win: Window): Promise<void> {
+    if (this.registering || this.registration) return this.registerWork;
+    this.registerWork = this.registerOnce(win);
+    return this.registerWork;
+  }
+
+  /**
+   * Resolve when the registration and the search in flight have answered. A page must not reload before that: WebKit only
+   * sends `install` to the new worker after the page that asked for it receives the answer, so a reload in between leaves
+   * the worker `installing` for good, with every later registration queued behind it.
+   */
+  async settled(): Promise<void> {
+    await this.registerWork;
+    await this.searchWork;
+  }
+
+  private async registerOnce(win: Window): Promise<void> {
     this.registering = true;
     let registration: ServiceWorkerRegistration | undefined;
     try {
@@ -60,7 +77,7 @@ export class UpdateSearch {
   /** Busca a versão nova. Uma busca que falhou não conta para o intervalo mínimo: repete logo, com a aba à vista. */
   search(win: Window, registration: ServiceWorkerRegistration): void {
     this.lastUpdateCheckAt = Date.now();
-    registration.update().catch(() => {
+    this.searchWork = registration.update().then(undefined, () => {
       if (this.destroyed()) return;
       this.lastUpdateCheckAt = null;
       // Sem rede, o evento `online` é quem busca de novo.
@@ -69,6 +86,6 @@ export class UpdateSearch {
         this.checkRetryTimer = undefined;
         if (win.document.visibilityState === 'visible') this.check(win);
       }, UPDATE_CHECK_RETRY_MS);
-    });
+    }) as Promise<void>;
   }
 }

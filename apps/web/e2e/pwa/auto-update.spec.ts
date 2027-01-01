@@ -20,6 +20,9 @@ const SWITCH_TIMEOUT_MS = 45_000;
 const BANNER_SEEN_KEY = 'e2e.update-banner-seen';
 // Atraso de cada arquivo estático no teste de tempo de instalação.
 const ASSET_DELAY_MS = 200;
+const RELOADED_MID_SEARCH_KEY = 'e2e.reloaded-mid-search';
+// Quanto a busca fica presa no teste da recarga: bem mais que a leitura da página nova, que a dispara.
+const SEARCH_ANSWER_DELAY_MS = 3_000;
 
 let child: ChildProcess;
 let origin = '';
@@ -178,6 +181,52 @@ test.describe('atualização automática', () => {
       })
       .not.toBe(before);
     await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+  });
+
+  /**
+   * No WebKit o worker novo só recebe o `install` depois que a página que pediu a busca recebe a resposta dela. A recarga pela
+   * página nova, no meio da busca, às vezes perdia essa resposta e o worker ficava em `installing` para sempre. A janela no
+   * navegador é de milissegundos: aqui a busca fica presa, e a recarga não pode sair antes dela.
+   */
+  test('ao voltar ao app, a recarga pela página nova espera a busca de versão nova responder', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    await page.evaluate(
+      ([key, ms]) => {
+        const update = ServiceWorkerRegistration.prototype.update;
+        ServiceWorkerRegistration.prototype.update = async function (
+          this: ServiceWorkerRegistration,
+        ) {
+          const markReload = () => sessionStorage.setItem(key, '1');
+          addEventListener('pagehide', markReload);
+          try {
+            // Presa antes de ir ao navegador: com o worker novo já a caminho, a recarga poderia vir da troca dele.
+            await new Promise((done) => setTimeout(done, ms));
+            return await update.call(this);
+          } finally {
+            removeEventListener('pagehide', markReload);
+          }
+        };
+      },
+      [RELOADED_MID_SEARCH_KEY, SEARCH_ANSWER_DELAY_MS] as const,
+    );
+    await setControl('/use?v=b');
+
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await expect
+      .poll(() => mainScript(page), {
+        message: 'a página nova entrou na volta ao app',
+        timeout: SWITCH_TIMEOUT_MS,
+      })
+      .not.toBe(before);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(
+      await page.evaluate((key) => sessionStorage.getItem(key), RELOADED_MID_SEARCH_KEY),
+      'a recarga esperou a resposta da busca',
+    ).toBeNull();
     expect(await bannerSeen(page)).toBe(false);
   });
 
