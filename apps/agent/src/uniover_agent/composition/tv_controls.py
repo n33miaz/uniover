@@ -5,7 +5,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from uniover_agent.adapters.tv_adb import AdbTv
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.system import agent_version
+from uniover_agent.config import Settings
 from uniover_agent.core import (
+    Command,
+    CommandResult,
     EnvelopeFactory,
     TvKnown,
     TvSessionManager,
@@ -17,7 +20,10 @@ from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 from uniover_agent.core.tv.handlers import LoopElapsed, tv_power_on_handler
 from uniover_agent.core.tv.inputs import tv_input_select_handler, tv_inputs_refresh_handler
 from uniover_agent.core.tv.key_timing import KeyTimings
-from uniover_agent.ports import Transport
+from uniover_agent.core.tv.power_watch import PowerWatch, WatchPace
+from uniover_agent.core.tv.presence import TvPowerRead
+from uniover_agent.core.tv.session_defaults import PowerPace
+from uniover_agent.ports import Clock, Transport
 from uniover_agent.ports.tv_inputs import TvInputDriver
 
 
@@ -43,6 +49,47 @@ def timed_keys(
     handlers["tv.wake.v1"] = tv_wake_handler(manager)
     handlers["tv.power.on.v1"] = tv_power_on_handler(manager)
     return handlers, timings, loop_progress
+
+
+def power_pace(settings: Settings, *, silent_reads: int = 1) -> PowerPace:
+    return PowerPace(
+        open_before_packet_seconds=settings.tv_power_open_before_packet_seconds,
+        settle_poll_seconds=settings.tv_power_on_settle_poll_seconds,
+        confirm_poll_seconds=settings.tv_power_confirm_poll_seconds,
+        silent_reads=silent_reads,
+    )
+
+
+def watch_power(
+    settings: Settings,
+    clock: Clock,
+    manager: TvSessionManager,
+    handlers: dict[str, Handler],
+    read: Callable[[], Awaitable[TvPowerRead]],
+) -> PowerWatch:
+    """O vigia da energia, avisado do controle aberto no app e de cada comando de energia."""
+    watch = PowerWatch(
+        clock,
+        read,
+        manager.note_power_read,
+        epoch=lambda: manager.epoch,
+        pace=WatchPace(
+            watch_seconds=settings.tv_power_watch_seconds,
+            watch_ttl_seconds=settings.tv_power_watch_ttl_seconds,
+            after_tap_seconds=settings.tv_power_watch_after_tap_seconds,
+            idle_seconds=settings.tv_power_idle_seconds,
+            silent_limit=settings.tv_power_watch_silent_limit,
+        ),
+    )
+    manager.on_power_command(watch.power_commanded)
+    warm = handlers["tv.wake.v1"]
+
+    async def wake(command: Command) -> CommandResult:
+        watch.control_opened()
+        return await warm(command)
+
+    handlers["tv.wake.v1"] = wake
+    return watch
 
 
 def key_elapsed(loop_progress: LoopProgress, arrival_progress: LoopProgress | None) -> LoopElapsed:

@@ -105,6 +105,21 @@ class Settings(BaseSettings):
     # tecla pode religar a TV). Valores iniciais, a ajustar depois de medir na TV real.
     tv_power_off_read_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     tv_power_off_confirmation_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Ligar: quanto a sessão de uma TV que se diz desligada tem para abrir antes do Wake-on-LAN, e
+    # de quanto em quanto tempo se lê a energia depois do pacote e depois da tecla.
+    tv_power_open_before_packet_seconds: float = Field(default=1.0, gt=0, le=10)
+    tv_power_on_settle_poll_seconds: float = Field(default=0.5, ge=0.1, le=5)
+    tv_power_confirm_poll_seconds: float = Field(default=0.5, ge=0.1, le=5)
+    # Vigia da energia (só na Samsung, só leitura): o ritmo com o controle aberto no app, por quanto
+    # tempo valem o aviso do app e um comando de energia, o ritmo sem ninguém olhando e depois de
+    # quantas leituras sem resposta ele cai para uma por minuto.
+    tv_power_watch_seconds: float = Field(default=3.0, ge=1, le=60)
+    tv_power_watch_ttl_seconds: float = Field(default=150.0, ge=0, le=3600)
+    tv_power_watch_after_tap_seconds: float = Field(default=60.0, ge=0, le=3600)
+    tv_power_idle_seconds: float = Field(default=20.0, ge=3, le=3600)
+    tv_power_watch_silent_limit: int = Field(default=20, ge=1, le=1000)
+    # Leituras seguidas sem resposta até a TV contar como fora da rede.
+    tv_power_silent_reads: int = Field(default=2, ge=1, le=10)
     # Digitação: o acréscimo feito só de letras minúsculas, dígitos, espaço e `. , - /` vai por
     # teclas do controle remoto (um pacote por caractere, sem o processo `adb` de cada trecho).
     # A opção `tv_text_key_pause_ms` põe
