@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { makeShortcut, pngIcon, webpIcon } from '../tv-test-kit';
-import { AppIconSubject } from './app-icon-source';
+import { APP_SYMBOLS, AppIconSubject } from './app-icon-source';
 import { AppIcon, BLANK_RECHECKS, ICON_PIXEL_READER } from './app-icon';
 import { IconPixelReader, resetIconFitCache } from './app-icon-fit';
 
@@ -25,6 +25,8 @@ describe('AppIcon', () => {
   };
   const image = () => host.querySelector<HTMLImageElement>('img');
   const fallback = () => host.querySelector<HTMLElement>('.fallback');
+  /** The drawing of the tile: with no picture there is always one, so the tile is never text only. */
+  const symbol = () => fallback()?.querySelector('svg.symbol path')?.getAttribute('d') ?? null;
 
   it('draws a square icon as an image with no text of its own, from fixed dimensions', () => {
     const uri = pngIcon(96, 96);
@@ -64,21 +66,24 @@ describe('AppIcon', () => {
     expect(image()!.getAttribute('loading')).toBe('lazy');
   });
 
-  it('without an icon shows the initial of the app name on a color of its package, hidden from readers', () => {
+  it('without an icon draws a symbol with the initial, on a color of its package, hidden from readers', () => {
     show(makeShortcut(1, { tvLabel: 'Som da Sala', package: 'com.exemplo.som' }));
     expect(image()).toBeNull();
     const tile = fallback()!;
+    expect(symbol()).toBe(APP_SYMBOLS.music);
     expect(tile.textContent?.trim()).toBe('S');
     expect(tile.getAttribute('aria-hidden')).toBe('true');
     expect(tile.className).toMatch(/\bhue-[0-5]\b/);
   });
 
-  it('with `showName`, an app without an icon writes its name in the tile: never a bare letter', () => {
+  it('with `showName`, an app without an icon has its name under the symbol: never text alone', () => {
     show(makeShortcut(1, { tvLabel: 'Band', package: 'com.exemplo.band' }), false, true);
     expect(image()).toBeNull();
     const tile = fallback()!;
     expect(tile.textContent?.trim()).toBe('Band');
     expect(tile.querySelector('.label')?.textContent?.trim()).toBe('Band');
+    expect(symbol()).toBe(APP_SYMBOLS.app);
+    expect(tile.firstElementChild?.matches('svg.symbol')).toBe(true);
     // O azulejo segue decorativo (o botão é quem tem o nome) e mantém a cor estável do pacote.
     expect(tile.getAttribute('aria-hidden')).toBe('true');
     expect(tile.className).toMatch(/\bhue-[0-5]\b/);
@@ -94,6 +99,7 @@ describe('AppIcon', () => {
     show(makeShortcut(1, { tvLabel: 'VLC', package: 'org.videolan.vlc' }), false, true);
     const tile = fallback()!;
     expect(tile.textContent?.trim()).toBe('VLC');
+    expect(symbol()).toBe(APP_SYMBOLS.video);
     expect(tile.classList.contains('brand')).toBe(true);
     expect(tile.style.getPropertyValue('--brand-tint')).toBe('#ff8800');
   });
@@ -132,6 +138,16 @@ describe('AppIcon', () => {
     expect(image()?.getAttribute('src')).toBe(sent);
   });
 
+  it('a brand under an id nobody knew shows the drawing of the app, by the exact name the TV gives', () => {
+    show(makeShortcut(1, { tvLabel: 'NETFLIX', package: 'samsung.app.id9999' }));
+    expect(image()?.getAttribute('src')).toBe('/tv/app-icons/netflix.png');
+    update(makeShortcut(1, { tvLabel: 'Netflix Guia', package: 'samsung.app.id9999' }));
+    expect(image()).toBeNull();
+    // The name the person gives is not the one of the app.
+    update(makeShortcut(1, { customLabel: 'Netflix', package: 'samsung.app.id9999' }));
+    expect(image()).toBeNull();
+  });
+
   it('a well-known brand whose image fails gets a brand-like tint and its mark', () => {
     show(makeShortcut(1, { tvLabel: 'Disney+', package: 'com.disney.disneyplus' }));
     image()!.dispatchEvent(new Event('error'));
@@ -139,6 +155,7 @@ describe('AppIcon', () => {
     expect(image()).toBeNull();
     const tile = fallback()!;
     expect(tile.textContent?.trim()).toBe('D+');
+    expect(symbol()).toBe(APP_SYMBOLS.video);
     expect(tile.classList.contains('brand')).toBe(true);
     expect(tile.style.getPropertyValue('--brand-tint')).toBe('#113ccf');
     expect(tile.style.getPropertyValue('--brand-ink')).toBe('#ffffff');
@@ -178,6 +195,7 @@ describe('AppIcon', () => {
     image()!.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(image()).toBeNull();
+    expect(symbol()).not.toBeNull();
     expect(fallback()!.textContent?.trim()).toBe('S');
 
     update(makeShortcut(1, { customLabel: 'Sala', iconDataUri: broken }));
@@ -326,6 +344,7 @@ describe('AppIcon', () => {
       nextFrame();
       expect(reader).toHaveBeenCalledTimes(1 + BLANK_RECHECKS);
       expect(image()).toBeNull();
+      expect(symbol()).not.toBeNull();
       expect(fallback()!.textContent?.trim()).toBe('S');
       expect(fallback()!.className).toMatch(/\bhue-[0-5]\b/);
     });

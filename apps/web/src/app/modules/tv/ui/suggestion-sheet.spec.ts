@@ -60,6 +60,7 @@ describe('SuggestionSheet', () => {
   it('without an icon from the TV nor a drawing of the app, draws a brand-like tile with the initial', () => {
     mount(netflix({ package: 'org.videolan.vlc', tvLabel: 'VLC' }));
     const tile = root.querySelector<HTMLElement>('app-tv-app-icon .fallback')!;
+    expect(tile.querySelector('svg.symbol')).not.toBeNull();
     expect(tile.textContent?.trim()).toBe('V');
     expect(tile.classList.contains('brand')).toBe(true);
     expect(root.querySelector('app-tv-app-icon img')).toBeNull();

@@ -11,6 +11,8 @@ import { shortcutLabel } from './tv-types';
 export interface TvKnownApp {
   /** Identificador estável; nunca é mostrado. */
   readonly key: string;
+  /** Os nomes que a TV dá ao app, como `plainName` os deixa: valem quando o pacote não é um dos de baixo. */
+  readonly names: readonly string[];
   /** Pacotes do app (Android TV e o id do app Tizen da Samsung). */
   readonly packages: readonly string[];
   /** Fundo do azulejo de reserva, parecido com a cor da marca. */
@@ -25,24 +27,28 @@ export interface TvKnownApp {
 export const TV_KNOWN_APPS: readonly TvKnownApp[] = [
   {
     key: 'youtube',
+    names: ['youtube'],
     packages: ['com.google.android.youtube.tv', 'samsung.app.id111299001912'],
     tint: '#cc0000',
     ink: '#ffffff',
   },
   {
     key: 'netflix',
+    names: ['netflix'],
     packages: ['com.netflix.ninja', 'samsung.app.id3201907018807'],
     tint: '#b20710',
     ink: '#ffffff',
   },
   {
     key: 'prime-video',
+    names: ['primevideo', 'amazonprimevideo'],
     packages: ['com.amazon.amazonvideo.livingroom', 'samsung.app.id3201910019365'],
     tint: '#0f6aa8',
     ink: '#ffffff',
   },
   {
     key: 'disney-plus',
+    names: ['disney', 'disneyplus'],
     packages: ['com.disney.disneyplus', 'samsung.app.id3201901017640'],
     tint: '#113ccf',
     ink: '#ffffff',
@@ -50,24 +56,28 @@ export const TV_KNOWN_APPS: readonly TvKnownApp[] = [
   },
   {
     key: 'globoplay',
+    names: ['globoplay'],
     packages: ['com.globo.globotv', 'samsung.app.id3201908019022'],
     tint: '#c4004f',
     ink: '#ffffff',
   },
   {
     key: 'max',
+    names: ['max', 'hbomax'],
     packages: ['com.wbd.stream', 'samsung.app.id3202301029760', 'samsung.app.id3201601007230'],
     tint: '#002be7',
     ink: '#ffffff',
   },
   {
     key: 'spotify',
+    names: ['spotify'],
     packages: ['com.spotify.tv.android', 'samsung.app.id3201606009684'],
     tint: '#1db954',
     ink: '#111111',
   },
   {
     key: 'paramount-plus',
+    names: ['paramount', 'paramountplus'],
     packages: ['com.cbs.ott', 'samsung.app.id3201710014981'],
     tint: '#0050d8',
     ink: '#ffffff',
@@ -75,6 +85,7 @@ export const TV_KNOWN_APPS: readonly TvKnownApp[] = [
   },
   {
     key: 'apple-tv',
+    names: ['appletv'],
     packages: ['com.apple.atve.androidtv.appletv', 'samsung.app.id3201807016597'],
     tint: '#111111',
     ink: '#ffffff',
@@ -82,57 +93,78 @@ export const TV_KNOWN_APPS: readonly TvKnownApp[] = [
   },
   {
     key: 'youtube-kids',
+    names: ['youtubekids'],
     packages: ['com.google.android.youtube.tvkids'],
     tint: '#cc0000',
     ink: '#ffffff',
   },
   {
     key: 'youtube-music',
+    names: ['youtubemusic'],
     packages: ['com.google.android.youtube.tvmusic'],
     tint: '#cc0000',
     ink: '#ffffff',
   },
   {
     key: 'pluto-tv',
+    names: ['plutotv'],
     packages: ['tv.pluto.android', 'samsung.app.id3201808016802'],
     tint: '#2b2b2b',
     ink: '#ffffff',
   },
   {
     key: 'twitch',
+    names: ['twitch'],
     packages: ['tv.twitch.android.app', 'samsung.app.id3202203026841'],
     tint: '#772ce8',
     ink: '#ffffff',
   },
   {
     key: 'deezer',
+    names: ['deezer'],
     packages: ['deezer.android.tv', 'samsung.app.id3201608010191'],
     tint: '#8c1fe0',
     ink: '#ffffff',
   },
   {
     key: 'crunchyroll',
+    names: ['crunchyroll'],
     packages: ['com.crunchyroll.crunchyroid'],
     tint: '#f47521',
     ink: '#111111',
   },
-  { key: 'plex', packages: ['com.plexapp.android'], tint: '#e5a00d', ink: '#111111' },
-  { key: 'kodi', packages: ['org.xbmc.kodi'], tint: '#17b2e7', ink: '#111111' },
-  { key: 'vlc', packages: ['org.videolan.vlc'], tint: '#ff8800', ink: '#111111' },
+  {
+    key: 'plex',
+    names: ['plex'],
+    packages: ['com.plexapp.android'],
+    tint: '#e5a00d',
+    ink: '#111111',
+  },
+  { key: 'kodi', names: ['kodi'], packages: ['org.xbmc.kodi'], tint: '#17b2e7', ink: '#111111' },
+  { key: 'vlc', names: ['vlc'], packages: ['org.videolan.vlc'], tint: '#ff8800', ink: '#111111' },
 ];
 
 const BY_PACKAGE: ReadonlyMap<string, { app: TvKnownApp; rank: number }> = new Map(
   TV_KNOWN_APPS.flatMap((app, rank) => app.packages.map((pkg) => [pkg, { app, rank }] as const)),
 );
 
-/** O app conhecido de um pacote, ou `null`. */
-export function knownApp(packageName: string): TvKnownApp | null {
-  return BY_PACKAGE.get(packageName)?.app ?? null;
+const BY_NAME: ReadonlyMap<string, { app: TvKnownApp; rank: number }> = new Map(
+  TV_KNOWN_APPS.flatMap((app, rank) => app.names.map((name) => [name, { app, rank }] as const)),
+);
+
+/** Pelo pacote ou, se ele não é de ninguém, pelo nome exato que a TV dá: o mesmo app tem ids diferentes entre as TVs Tizen. */
+function known(packageName: string, tvLabel?: string | null) {
+  return BY_PACKAGE.get(packageName) ?? (tvLabel ? BY_NAME.get(plainName(tvLabel)) : undefined);
 }
 
-/** Lugar do pacote na ordem das marcas conhecidas; os demais vêm depois de todas. */
-function knownRank(packageName: string): number {
-  return BY_PACKAGE.get(packageName)?.rank ?? TV_KNOWN_APPS.length;
+/** O app conhecido de um pacote (ou do nome que a TV lhe dá), ou `null`. */
+export function knownApp(packageName: string, tvLabel?: string | null): TvKnownApp | null {
+  return known(packageName, tvLabel)?.app ?? null;
+}
+
+/** Lugar do app na ordem das marcas conhecidas; os demais vêm depois de todas. */
+function knownRank(item: TvShortcut): number {
+  return known(item.package, item.tvLabel)?.rank ?? TV_KNOWN_APPS.length;
 }
 
 /** Minúsculas, sem acento e só letras e números: "Disney+" e "disney" são o mesmo nome. */
@@ -158,7 +190,7 @@ export function iconsFirst(list: readonly TvShortcut[]): TvShortcut[] {
 export function rankInstalledApps(list: readonly TvShortcut[] | null): TvShortcut[] {
   const ranked = (list ?? [])
     .filter((item) => item.installed)
-    .map((item) => ({ item, rank: knownRank(item.package), name: shortcutLabel(item) }))
+    .map((item) => ({ item, rank: knownRank(item), name: shortcutLabel(item) }))
     .sort((a, b) => a.rank - b.rank || collator.compare(a.name, b.name))
     .map(({ item }) => item);
   return iconsFirst(ranked);
