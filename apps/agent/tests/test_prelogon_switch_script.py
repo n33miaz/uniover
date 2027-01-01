@@ -3,7 +3,7 @@
 Real: the order of the steps, the lock file and how it comes back, in the system PowerShell.
 Stand-ins: `install-prelogon.ps1` (it records its values and keeps the mode in `$Pc`), elevation,
 the window, the lock screen service and its Python. The file is opened without its access list,
-which only exists on Windows: test_install_unlock_step.py covers it. Nothing here needs Windows.
+which only exists on Windows: test_install_unlock_step_*.py covers it. Nothing here needs Windows.
 """
 
 import json

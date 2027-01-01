@@ -2,7 +2,7 @@
 
 Real: the calculation, the decision, the window's own controls and handlers, and the step's order.
 Stand-ins: elevation, the installed service, showing the window (a person who types) and the two
-functions that write the file, which test_install_unlock_step.py covers.
+functions that write the file, which test_install_unlock_step_*.py covers.
 """
 
 import base64

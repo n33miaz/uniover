@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_install_unlock_step import _icacls
+from tests.support_unlock_step import _icacls
 from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.elevated_inputs import BOOTSTRAP, COMMAND_LIMIT, InputsError
 from uniover_agent.adapters.presence_elevation import _current_user_sid, powershell_path
