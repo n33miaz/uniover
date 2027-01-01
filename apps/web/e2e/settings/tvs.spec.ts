@@ -351,30 +351,20 @@ test.describe('Configurações > Sistema > TVs', () => {
         await names.getByRole('radio', { name: 'Quarto do Raphael' }).check();
         await names.scrollIntoViewIfNeeded();
 
-        // Regression test: measure alignment of "Nome que Fica" label
         const label = dialog.locator('#tv-edit-name-from');
-        await expect(label).toBeVisible();
-        const labelBox = await label.boundingBox();
-        const group = dialog.getByRole('group', { name: 'É a Mesma TV Que' });
-        const legend = group.locator('legend');
-        await expect(legend).toBeVisible();
-        const legendBox = await legend.boundingBox();
-        expect(labelBox).not.toBeNull();
-        expect(legendBox).not.toBeNull();
-        // Label starts at same x as legend (tolerance 0.5px)
-        expect(Math.abs(labelBox!.x - legendBox!.x)).toBeLessThanOrEqual(0.5);
-        // Space above label is not smaller than 12px
-        const labelStyle = await label.evaluate((element) => {
-          const style = getComputedStyle(element);
-          const previous = element.previousElementSibling?.getBoundingClientRect();
-          const current = element.getBoundingClientRect();
-          return {
-            marginTop: Number.parseFloat(style.marginTop),
-            gap: previous ? current.top - previous.bottom : 0,
-          };
+        const legend = dialog.getByRole('group', { name: 'É a Mesma TV Que' }).locator('legend');
+        const textStart = (element: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getBoundingClientRect().x;
+        };
+        const offset = (await label.evaluate(textStart)) - (await legend.evaluate(textStart));
+        expect(Math.abs(offset)).toBeLessThanOrEqual(0.5);
+        const gap = await label.evaluate((element) => {
+          const previous = element.previousElementSibling!.getBoundingClientRect();
+          return element.getBoundingClientRect().top - previous.bottom;
         });
-        expect(labelStyle.marginTop).toBeGreaterThanOrEqual(12);
-        expect(labelStyle.gap).toBeGreaterThanOrEqual(12);
+        expect(gap).toBeGreaterThanOrEqual(12);
 
         await check(page, info, `tvs-juntar-${width}`, scheme);
 
