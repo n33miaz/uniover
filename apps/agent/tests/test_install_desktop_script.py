@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from tests.test_install_presence_script import HARNESS as INSTALL_HARNESS
-from tests.test_install_presence_script import Layout, Run, read, run_harness, write
+from tests.support_presence_script import HARNESS as INSTALL_HARNESS
+from tests.support_presence_script import Layout, Run, read, run_harness, write
 from uniover_agent.adapters import presence_elevation
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
