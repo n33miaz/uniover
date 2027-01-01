@@ -16,6 +16,8 @@
   [class.waiting]="strip() !== null && !store.tapRetries()"
   [class.no-network]="store.status() === 'offline'"
   [class.not-paired]="notPaired()"
+  [class.tv-gray]="tvGray() && strip() === null && !store.tapRetries()"
+  [style.--tv-gray-dim]="tvOffDim"
   (mousedown)="keepTyping($event)"
 >
   <!-- Quem usa leitor de tela ouve uma frase só enquanto o esqueleto está na tela. -->
@@ -102,12 +104,18 @@
           type="button"
           class="circle power"
           [class.turn-on]="turnsOn()"
+          [class.ringed]="tvGray()"
           appPressFx="power"
           [attr.aria-label]="powerLabel()"
           [disabled]="!powerEnabled()"
-          (click)="powerOpen.set(true)"
+          [attr.aria-disabled]="expectedPower() ? true : null"
+          (click)="expectedPower() || powerOpen.set(true)"
         >
-          <app-tv-icon name="power" />
+          @if (expectedPower() === 'on') {
+            <span class="ui-spinner" aria-hidden="true"></span>
+          } @else {
+            <app-tv-icon name="power" />
+          }
           @if (scheduled()) {
             <!-- O desligamento agendado aparece como um relógio miúdo no canto; a hora só dentro da folha. -->
             <span class="scheduled" aria-hidden="true"><app-schedule-clock [active]="true" /></span>

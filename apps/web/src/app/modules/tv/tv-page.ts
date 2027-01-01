@@ -27,6 +27,7 @@ import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
+import { TV_CONFIG } from './data/tv-config';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvPcOffer } from './data/tv-pc-offer';
 import { TvOwnPcs } from './data/tv-own-pcs';
@@ -299,6 +300,9 @@ export class TvPage {
   protected readonly scheduled = this.header.scheduled;
   protected readonly sleepOnly = this.header.sleepOnly;
   protected readonly turnsOn = this.header.turnsOn;
+  protected readonly expectedPower = this.header.expected;
+  protected readonly tvGray = this.header.tvGray;
+  protected readonly tvOffDim = inject(TV_CONFIG).tvOffDim;
   protected readonly powerEnabled = this.header.powerEnabled;
   protected readonly powerLabel = this.header.powerLabel;
   protected readonly sideCount = this.header.sideCount;
