@@ -71,7 +71,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 3600 segundos).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 3600 segundos; TV em uso de 10 a 3600 segundos).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o
@@ -187,6 +187,7 @@ public static class TvModule
         services.AddScoped<TvInputsHandler>();
         services.AddScoped<AdbRebindHandler>();
         services.AddSingleton<PresenceThrottle>();
+        services.AddSingleton<TvPageTouches>();
         services.AddScoped<PresenceHandler>();
         services.AddScoped<SiriTokensHandler>();
         services.AddScoped<SiriCommandHandler>();

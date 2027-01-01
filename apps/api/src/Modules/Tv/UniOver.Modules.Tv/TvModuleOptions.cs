@@ -122,6 +122,12 @@ public sealed class TvModuleOptions
     public int PhoneAccessCheckSeconds { get; set; } = 60;
 
     /// <summary>
+    /// For how long, after another account commands a TV or touches its page, the TV counts as in use, and taking its PC to another TV is
+    /// asked about first.
+    /// </summary>
+    public int InUseSeconds { get; set; } = 300;
+
+    /// <summary>
     /// Whether a PC shared with an account (ADR 0050) is offered to connect a TV while it drives none. Off, only the PCs the account
     /// paired are listed and accepted; the TVs already connected through a shared PC stay as they are.
     /// </summary>
@@ -139,6 +145,8 @@ public sealed class TvModuleOptions
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
 
     public TimeSpan PhoneAccessCheck => TimeSpan.FromSeconds(PhoneAccessCheckSeconds);
+
+    public TimeSpan InUse => TimeSpan.FromSeconds(InUseSeconds);
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
@@ -199,6 +207,7 @@ public sealed class TvModuleOptions
             && options.ForgettingAppDays is >= 1 and <= 365
             && options.DirectOverlapSeconds is >= 1 and <= 60
             && options.PhoneAccessCheckSeconds is >= 10 and <= 3600
+            && options.InUseSeconds is >= 10 and <= 3600
             && options.Sse.IsValid();
     }
 }
