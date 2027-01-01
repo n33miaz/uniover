@@ -15,6 +15,7 @@ import {
   recordMotion,
 } from './look-checks';
 import { DAUGHTER, type FamilyMock, LINK, VISIT, everyTv, person } from './family-mock';
+import { mockUse } from './use-mock';
 
 // Playwright does not intercept what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -25,6 +26,8 @@ test.beforeEach(async ({ context, page }) => {
   family = await startFamily(context, page);
   await page.clock.setFixedTime(NOON);
   fillFamily(family);
+  const use = await mockUse(context, NOON);
+  Object.assign(use, { usage: 'ok', activity: 'ok' });
 });
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
@@ -95,7 +98,17 @@ test.describe('every control of before is still there', () => {
   test('in a person', async ({ page }) => {
     await page.goto(`/familia/pessoa/${DAUGHTER}`);
     await page.getByRole('switch', { name: 'Lista de compras' }).click();
+    await expect(page.getByRole('button', { name: 'Ver Mais' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /^Hoje/ })).toBeVisible();
     expect(await controls(page)).toEqual([
+      'radio Quarta, 14/10: 1 h 20 min',
+      'radio Quinta, 15/10: 2 h 40 min',
+      'radio Sexta, 16/10: 1 h 45 min',
+      'radio Sábado, 17/10: 0 min',
+      'radio Domingo, 18/10: 2 h 55 min',
+      'radio Segunda, 19/10: 40 min',
+      'radio Hoje: 1 h 45 min',
+      'button Ver Mais',
       ...WHO,
       ...SWITCHES,
       'button Voltar ao da Família',
@@ -233,11 +246,14 @@ test('only what may move moves', async ({ page }) => {
   await page.getByRole('switch', { name: 'TV da Sala' }).click();
   await page.getByRole('button', { name: 'Pausar' }).click();
   await expect(page.getByRole('button', { name: 'Retomar' })).toBeVisible();
+  await page.getByRole('radio', { name: /^Domingo/ }).click();
+  await page.getByRole('button', { name: 'Ver Mais' }).click();
+  await expect(page.locator('app-family-activity li')).toHaveCount(13);
   await settle(page);
   const moved = new Set(await motionSeen(page));
   const allowed = [
     ...['transform', 'opacity', 'scale', 'rotate', 'grid-template-rows', 'filter'],
-    ...['ui-rise', 'ui-collapse-in', 'ui-collapse-out', 'family-in'],
+    ...['ui-rise', 'ui-collapse-in', 'ui-collapse-out', 'family-in', 'usage-grow', 'usage-in'],
     // The color of what is pressed or chosen, and the drawing of the wait.
     ...['background-color', 'ui-shimmer', 'ui-wait-in'],
   ];
@@ -449,6 +465,9 @@ for (const width of [360, 412, 1280]) {
       if (path !== '/familia') {
         await page.getByRole('button', { name: 'Escolher PCs' }).click();
         await page.getByRole('switch', { name: 'Mesa' }).click();
+        const blocks = screen === 'a person' ? 1 : 0;
+        await expect(page.locator('app-usage-week')).toHaveCount(blocks);
+        await expect(page.locator('app-family-activity li')).toHaveCount(3 * blocks);
       } else await expect(heading(page, 'Links esperando')).toBeVisible();
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme });
@@ -463,7 +482,7 @@ for (const width of [360, 412, 1280]) {
         }
       }
       const cut = await page
-        .locator('main :is(.ui-row-title, h2, .ui-btn, .ui-chip)')
+        .locator('main :is(.ui-row-title, h2, .ui-btn, .ui-chip, .total, .module strong)')
         .evaluateAll((texts) =>
           texts.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent?.trim()),
         );
