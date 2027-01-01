@@ -80,6 +80,15 @@ function withoutPcInfo(tv: TvSummary, pairs: boolean, phone?: PhoneReading): TvH
       fix: $localize`:@@tv.switcher.hidden.pair-fix:Escolha esta TV para conectar.`,
     };
   }
+  if (!tv.link && tv.away) {
+    return {
+      reason,
+      title: $localize`:@@tv.switcher.hidden.away:PC em outra TV`,
+      fix: tv.isOwner
+        ? $localize`:@@tv.switcher.hidden.away-fix:Escolha esta TV para trazer o PC.`
+        : $localize`:@@tv.switcher.hidden.away-fix-guest:Só o dono da TV pode trazer o PC.`,
+    };
+  }
   if (!tv.link) {
     return {
       reason,

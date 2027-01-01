@@ -86,6 +86,7 @@ describe('TvPcOffer', () => {
     ['a TV the API says nothing about', { tv: { isOwner: undefined } }],
     ['another kind of TV', { tv: { kind: 'android' } }],
     ['a TV that has a PC', { tv: { appOnly: undefined, agentSlug: 'pc-sala' } }],
+    ['a TV whose PC is on another one', { tv: { away: true } }],
     ['a TV this phone did not pair', { linked: false }],
     ['a TV that no longer accepts this phone', { needsPairing: true }],
     ['an account without the TV', { permissions: [] }],
