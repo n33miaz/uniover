@@ -61,6 +61,64 @@ public sealed class RecoveryEmailLogTests
         AssertLogged(logs, nameof(InvalidOperationException));
     }
 
+    [Fact]
+    public async Task GmailRefreshLogsAnUnknownErrorCodeAsUnknown()
+    {
+        using var logs = new LogCapture();
+        await using var services = Services(logs);
+        using var tokens = new GmailAccessTokenCache();
+        using var http = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("{\"error\":\"leaked_provider_text\"}"),
+        }));
+
+        Assert.False(await Gmail(services, http, tokens).TrySendAsync(Address, Token, CancellationToken.None));
+
+        AssertLogged(logs, "error unknown");
+        Assert.DoesNotContain(logs.Messages, m => m.Contains("leaked_provider_text", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("\"3600\"")]
+    [InlineData("null")]
+    public async Task GmailRefreshWithALifetimeThatIsNotANumberUsesTheDefault(string expiresIn)
+    {
+        using var logs = new LogCapture();
+        await using var services = Services(logs);
+        var clock = new ManualClock();
+        using var tokens = new GmailAccessTokenCache(clock);
+        var refreshes = 0;
+        var calls = 0;
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            calls++;
+            if (request.RequestUri!.Host != "oauth2.googleapis.com") return new HttpResponseMessage(HttpStatusCode.OK);
+            refreshes++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{{\"access_token\":\"t\",\"expires_in\":{expiresIn}}}"),
+            };
+        }));
+        var sender = Gmail(services, http, tokens);
+
+        Assert.True(await sender.TrySendAsync(Address, Token, CancellationToken.None));
+        // 300 s less the one minute margin of the cache.
+        clock.Now += TimeSpan.FromSeconds(239);
+        Assert.True(await sender.TrySendAsync(Address, Token, CancellationToken.None));
+        Assert.Equal(1, refreshes);
+        clock.Now += TimeSpan.FromSeconds(2);
+        Assert.True(await sender.TrySendAsync(Address, Token, CancellationToken.None));
+        Assert.Equal(2, refreshes);
+        Assert.Equal(5, calls);
+    }
+
+    private static GmailRecoveryEmailSender Gmail(IServiceProvider services, HttpClient http, GmailAccessTokenCache tokens) =>
+        ActivatorUtilities.CreateInstance<GmailRecoveryEmailSender>(services, http, tokens, Options.Create(new PasswordRecoveryEmailOptions
+        {
+            Enabled = true, Provider = "Gmail", From = "conta@example.test", AppBaseUrl = "https://uniover.example.test",
+            GmailClientId = "client-id", GmailClientSecret = "client-secret", GmailRefreshToken = "refresh-value",
+        }));
+
     private static async Task RunWorkerAsync(LogCapture logs, Func<Task<bool>> send)
     {
         await using var services = Services(logs, new StubSender(send));
@@ -97,6 +155,12 @@ public sealed class RecoveryEmailLogTests
             Assert.DoesNotContain(secret, logged, StringComparison.Ordinal);
     }
 
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class StubSender(Func<Task<bool>> send) : IRecoveryEmailSender
     {
         public bool Available => true;
@@ -104,10 +168,12 @@ public sealed class RecoveryEmailLogTests
         public Task<RecoveryEmailResult> SendTestAsync(string email, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    private sealed class StubHandler(Func<HttpResponseMessage> send) : HttpMessageHandler
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
     {
+        public StubHandler(Func<HttpResponseMessage> send) : this(_ => send()) { }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(send());
+            Task.FromResult(send(request));
     }
 
     private sealed class LogCapture : ILoggerProvider, ILogger
