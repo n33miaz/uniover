@@ -46,9 +46,11 @@ describe('FamilyThings', () => {
     ]);
 
     expect(switches(view.element)).toHaveLength(3);
-    expect(Array.from(view.element.querySelectorAll('.ui-row-title'), (node) => node.textContent?.trim())).toEqual([
-      'Todas as TVs', 'Air conditioner', 'Lista de compras',
-    ]);
+    expect(
+      Array.from(view.element.querySelectorAll('.ui-row-title'), (node) =>
+        node.textContent?.trim(),
+      ),
+    ).toEqual(['Todas as TVs', 'Air conditioner', 'Lista de compras']);
   });
 
   it('toggles a whole module and updates shares', () => {
@@ -56,7 +58,9 @@ describe('FamilyThings', () => {
     const toggle = switches(view.element)[0];
 
     toggle.click();
-    expect(view.shares()).toEqual([{ module: 'module:tv', itemId: null, scopes: ['control', 'power'] }]);
+    expect(view.shares()).toEqual([
+      { module: 'module:tv', itemId: null, scopes: ['control', 'power'] },
+    ]);
     toggle.click();
     expect(view.shares()).toEqual([]);
   });
@@ -73,7 +77,9 @@ describe('FamilyThings', () => {
     expect(bedroom.checked).toBe(true);
 
     livingRoom.click();
-    expect(view.shares()).toEqual([{ module: tvs.module, itemId: `${tvs.module}-2`, scopes: tvs.scopes }]);
+    expect(view.shares()).toEqual([
+      { module: tvs.module, itemId: `${tvs.module}-2`, scopes: tvs.scopes },
+    ]);
     bedroom.click();
     expect(view.shares()).toEqual([]);
   });
@@ -83,9 +89,11 @@ describe('FamilyThings', () => {
     const view = show([pc], [{ module: pc.module, itemId: null, scopes: ['control'] }]);
     const inputs = switches(view.element);
 
-    expect(Array.from(view.element.querySelectorAll('.ui-row-title'), (node) => node.textContent?.trim())).toEqual([
-      'Desk', 'Ver a tela', 'Desligar',
-    ]);
+    expect(
+      Array.from(view.element.querySelectorAll('.ui-row-title'), (node) =>
+        node.textContent?.trim(),
+      ),
+    ).toEqual(['Desk', 'Ver a tela', 'Desligar']);
     inputs[1].click();
     expect(view.shares()[0].scopes).toEqual(['control', 'screen']);
     inputs[2].click();
@@ -104,5 +112,30 @@ describe('FamilyThings', () => {
 
     const guest = show([air], [], 'guest');
     expect(guest.element.textContent).not.toContain('E o que vier depois');
+  });
+
+  it('a thing tapped twice fast ends closed', () => {
+    const view = show([offer('module:tv', ['Living room TV', 'Bedroom TV'])]);
+    const choose = view.element.querySelector<HTMLButtonElement>('button')!;
+    choose.click();
+    choose.click();
+    view.fixture.detectChanges();
+    expect(choose.getAttribute('aria-expanded')).toBe('false');
+    expect(switches(view.element)).toHaveLength(1);
+  });
+
+  it('draws the icon of each module, out of what is read aloud', () => {
+    const view = show([
+      offer('module:tv', ['Living room TV']),
+      offer('module:pc', ['Desk']),
+      offer('module:climate', ['Air conditioner']),
+      offer('module:shopping', ['Shopping list']),
+    ]);
+    const icons = [...view.element.querySelectorAll('.ui-row > .ui-tile svg')];
+    expect(icons).toHaveLength(4);
+    for (const icon of icons) {
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+      expect(icon.children.length).toBeGreaterThan(0);
+    }
   });
 });

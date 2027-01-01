@@ -34,6 +34,13 @@ export class FamilyAsk {
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     // The question starts on the safe side.
-    afterNextRender(() => host.querySelector('button')?.focus());
+    afterNextRender(() => {
+      host.querySelector('button')?.focus();
+      // It opens softly in height: once open, it comes whole into sight.
+      const opening = host.closest('.ui-collapse')?.getAnimations?.() ?? [];
+      void Promise.allSettled(opening.map(({ finished }) => finished)).then(() => {
+        if (host.isConnected) host.scrollIntoView?.({ block: 'nearest' });
+      });
+    });
   }
 }

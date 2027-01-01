@@ -1,5 +1,6 @@
-import { Component, computed, input, linkedSignal, model } from '@angular/core';
+import { Component, computed, input, linkedSignal, model, signal } from '@angular/core';
 import type { Kind, Offer, Share } from './family-api';
+import { FamilyIcon } from './family-icon';
 import { optionsOf, rowsOf, withModule, withOption, withThing } from './family-shares';
 
 const LABELS: Record<string, { readonly all: string; readonly pick: string }> = {
@@ -25,79 +26,106 @@ const OPTIONS: Record<string, string> = {
 /** What is given, module by module. Two things or more are chosen all together, or one by one after a touch. */
 @Component({
   selector: 'app-family-things',
+  imports: [FamilyIcon],
   template: `
     <div class="ui-group">
       @for (item of items(); track item.offer.module) {
-        <label class="ui-row">
-          <span class="ui-row-text">
-            <span class="ui-row-title">{{ item.title }}</span>
-            @if (item.later) {
-              <span class="ui-row-sub" i18n="@@family.later">E o que vier depois</span>
-            }
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            class="ui-switch"
-            [checked]="item.on"
-            (change)="toggle(item.offer, $any($event.target).checked)"
-          />
-        </label>
-        @if (item.pick; as pick) {
-          <button
-            type="button"
-            class="ui-row"
-            [attr.aria-expanded]="open().has(item.offer.module)"
-            (click)="unfold(item.offer.module)"
-          >
-            <span class="ui-row-text">{{ pick }}</span>
-            <svg class="go" viewBox="0 0 24 24" aria-hidden="true">
-              <path [attr.d]="'M6 9l6 6 6-6'" />
-            </svg>
-          </button>
-          @if (open().has(item.offer.module)) {
-            @for (thing of item.offer.things; track thing.id) {
-              <label class="ui-row one">
-                <span class="ui-row-text">
-                  <span class="ui-row-title">{{ thing.name }}</span>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  class="ui-switch"
-                  [checked]="item.has(thing.id)"
-                  (change)="pickThing(item.offer, thing.id, $any($event.target).checked)"
-                />
-              </label>
-            }
-          }
-        }
-        @for (option of item.options; track option.id) {
-          <label class="ui-row one">
+        <div class="module">
+          <label class="ui-row">
+            <span class="ui-tile"><app-family-icon [module]="item.offer.module" /></span>
             <span class="ui-row-text">
-              <span class="ui-row-title">{{ option.name }}</span>
+              <span class="ui-row-title">{{ item.title }}</span>
+              @if (item.later) {
+                <span class="ui-row-sub" i18n="@@family.later">E o que vier depois</span>
+              }
             </span>
             <input
               type="checkbox"
               role="switch"
               class="ui-switch"
-              [checked]="option.on"
-              (change)="allow(item.offer, option.id, $any($event.target).checked)"
+              [checked]="item.on"
+              (change)="toggle(item.offer, $any($event.target).checked)"
             />
           </label>
-        }
+          @if (item.pick; as pick) {
+            <button
+              type="button"
+              class="ui-row one"
+              [attr.aria-expanded]="open().has(item.offer.module)"
+              (click)="unfold(item.offer.module)"
+            >
+              <span class="ui-row-text">{{ pick }}</span>
+              <svg class="go" viewBox="0 0 24 24" aria-hidden="true">
+                <path [attr.d]="'M6 9l6 6 6-6'" />
+              </svg>
+            </button>
+            @if (open().has(item.offer.module)) {
+              <div class="ui-collapse fold" [animate.leave]="'leaving'">
+                <div class="ui-collapse-inner">
+                  @for (thing of item.offer.things; track thing.id) {
+                    <label class="ui-row one">
+                      <span class="ui-row-text">
+                        <span class="ui-row-title">{{ thing.name }}</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        class="ui-switch"
+                        [checked]="item.has(thing.id)"
+                        (change)="pickThing(item.offer, thing.id, $any($event.target).checked)"
+                      />
+                    </label>
+                  }
+                </div>
+              </div>
+            }
+          }
+          @if (item.options.length > 0) {
+            <div class="ui-collapse fold" [animate.leave]="'leaving'">
+              <div class="ui-collapse-inner">
+                @for (option of item.options; track option.id) {
+                  <label class="ui-row one">
+                    <span class="ui-row-text">
+                      <span class="ui-row-title">{{ option.name }}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      class="ui-switch"
+                      [checked]="option.on"
+                      (change)="allow(item.offer, option.id, $any($event.target).checked)"
+                    />
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </div>
       }
     </div>
   `,
+  host: { '[class.still]': '!touched()', '(click)': 'touched.set(true)' },
   styles: `
     label {
       cursor: pointer;
     }
+    label:active {
+      background: var(--a-elev);
+    }
     .ui-row:focus-visible {
       outline-offset: -3px;
     }
+    .module + .module,
+    .module .ui-row.one {
+      border-top: 1px solid var(--a-line);
+    }
+    /* What is inside a module starts where its name starts. */
     .one {
-      padding-left: var(--space-8);
+      padding-left: calc(var(--space-4) + 40px + var(--space-3));
+    }
+    input,
+    button {
+      scroll-margin-bottom: var(--family-save-room, 0px);
     }
     .go {
       flex: none;
@@ -111,6 +139,32 @@ const OPTIONS: Record<string, string> = {
     }
     [aria-expanded='true'] .go {
       rotate: 180deg;
+    }
+    /* The height follows a transition, so a second tap in the middle turns it back from where it is. */
+    .fold,
+    .fold.leaving {
+      animation: none;
+    }
+    .fold.leaving {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      pointer-events: none;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .go {
+        transition: rotate var(--dur-base) var(--ease-out);
+      }
+      :host(:not(.still)) .fold {
+        transition:
+          grid-template-rows var(--dur-base) var(--ease-out),
+          opacity var(--dur-base) var(--ease-out);
+      }
+      @starting-style {
+        :host(:not(.still)) .fold {
+          grid-template-rows: 0fr;
+          opacity: 0;
+        }
+      }
     }
   `,
 })
@@ -126,6 +180,9 @@ export class FamilyThings {
   protected readonly open = linkedSignal<ReadonlySet<string>>(
     () => new Set([this.unfolded()].filter((module) => module !== null)),
   );
+
+  /** Until the first touch nothing opens or closes by itself in front of the person. */
+  protected readonly touched = signal(false);
 
   protected readonly items = computed(() =>
     this.offers().map((offer) => {

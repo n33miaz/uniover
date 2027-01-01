@@ -93,7 +93,7 @@ test('the holder sees each person and gives one of them something else', async (
     },
   ];
   await page.goto('/familia');
-  await expect(page.getByText('Tudo da família')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Filha', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '+ 1 dia' })).toBeVisible();
   await expectSound(page);
 

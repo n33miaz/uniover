@@ -6,9 +6,7 @@
       [reload]="false"
       (retried)="retry()"
     >
-      <span appSkeleton class="bone"></span>
-      <span appSkeleton class="bone"></span>
-      <span appSkeleton class="bone"></span>
+      <app-family-shape [screen]="'home'" />
     </app-loading-frame>
   }
   @case ('failed') {
@@ -24,112 +22,142 @@
       <p class="ui-notice bad" role="alert">{{ error }}</p>
     }
 
-    @if (own()) {
-      <section>
-        <h2 class="ui-section-label" i18n="@@family.uses-label">A família usa</h2>
-        <div class="ui-group">
-          <div class="ui-row">
-            <span class="ui-row-text">{{ familyUses() }}</span>
-            <a class="ui-btn" routerLink="/familia/mudar" i18n="@@family.change">Mudar</a>
-          </div>
-        </div>
-      </section>
-    }
+    <div class="start" [class.ui-rise]="entering">
+      <a class="ui-btn primary block" routerLink="/familia/convidar" i18n="@@family.invite"
+        >Convidar</a
+      >
+      @if (people().length === 0) {
+        <p class="hint" i18n="@@family.what-for">
+          Quem você convida usa o que é seu, pelo tempo que você escolher.
+        </p>
+      }
+    </div>
 
     @if (people().length > 0) {
-      <section>
-        <h2 class="ui-section-label" i18n="@@family.people">Pessoas</h2>
-        <ul class="ui-group">
-          @for (person of people(); track person.userId) {
-            <li>
-              <a class="ui-row" [routerLink]="['/familia/pessoa', person.userId]">
-                <span class="ui-row-text">
-                  <span class="ui-row-title">{{ person.displayName }}</span>&ngsp;
-                  <span class="ui-row-sub">{{ person.uses }}</span>
-                </span>
-                @if (person.paused) {
-                  <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
-                }
-                <svg class="go" viewBox="0 0 24 24" aria-hidden="true">
-                  <path [attr.d]="'M9 6l6 6-6 6'" />
-                </svg>
-              </a>
-              @if (person.end; as end) {
-                <div class="end">
-                  <span [id]="'family-end-' + person.userId">{{ end }}</span>
-                  @if (person.extend; as label) {
-                    <button
-                      type="button"
-                      class="ui-btn"
-                      [disabled]="busy()"
-                      [attr.aria-describedby]="'family-end-' + person.userId"
-                      (click)="extend(person)"
-                    >
-                      {{ label }}
-                    </button>
-                  }
-                </div>
+      <section class="group" [class.ui-rise]="entering" [animate.leave]="'ui-collapse leaving'">
+        <div class="ui-collapse-inner">
+          <div class="group-body">
+            <h2 class="ui-section-label" i18n="@@family.people">Pessoas</h2>
+            <ul class="ui-group">
+              @for (person of people(); track person.userId) {
+                <li [animate.leave]="'ui-collapse leaving'">
+                  <div class="ui-collapse-inner">
+                    <a class="ui-row" [routerLink]="['/familia/pessoa', person.userId]">
+                      <span class="ui-tile face" aria-hidden="true">{{ person.initial }}</span>
+                      <span class="ui-row-text named">
+                        <span class="ui-row-title">{{ person.displayName }}</span>
+                        @if (person.paused) {
+                          <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
+                        }
+                      </span>
+                      <svg class="go" viewBox="0 0 24 24" aria-hidden="true">
+                        <path [attr.d]="'M9 6l6 6-6 6'" />
+                      </svg>
+                    </a>
+                    @if (person.end; as end) {
+                      <div class="end">
+                        <span [id]="'family-end-' + person.userId">{{ end }}</span>
+                        @if (person.extend; as label) {
+                          <button
+                            type="button"
+                            class="ui-btn"
+                            [disabled]="busy()"
+                            [attr.aria-describedby]="'family-end-' + person.userId"
+                            (click)="extend(person)"
+                          >
+                            {{ label }}
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                </li>
               }
-            </li>
-          }
-        </ul>
+            </ul>
+          </div>
+        </div>
       </section>
     }
 
     <app-family-before />
 
     @if (own()) {
+      <section [class.ui-rise]="entering">
+        <div class="ui-group">
+          <a class="ui-row" routerLink="/familia/mudar" [attr.aria-label]="usesName()">
+            <span class="ui-row-text">
+              <span class="ui-row-title" i18n="@@family.uses">A Família Usa</span>
+            </span>
+            <span class="used">
+              @for (module of used(); track module) {
+                <app-family-icon [module]="module" />
+              }
+            </span>
+            <svg class="go" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="'M9 6l6 6-6 6'" />
+            </svg>
+          </a>
+        </div>
+      </section>
       <app-family-links (used)="load()" />
     }
 
     @if (alsoIn().length > 0) {
-      <section>
-        <h2 class="ui-section-label" i18n="@@family.also-in">Você também está em</h2>
-        <ul class="ui-group">
-          @for (other of alsoIn(); track other.id) {
-            <li>
-              <div class="ui-row">
-                <span class="ui-row-text">
-                  <span class="ui-row-title">{{ other.name }}</span>&ngsp;
-                  <span class="ui-row-sub" i18n="@@family.with">Com {{ other.people }}</span>
-                  @if (other.end; as end) {
-                    <span class="ui-row-sub">{{ end }}</span>
-                  }
-                </span>
-                @if (other.paused) {
-                  <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
-                }
-                @if (asking() !== other.id) {
-                  <button
-                    type="button"
-                    class="ui-btn"
-                    [disabled]="busy()"
-                    (click)="asking.set(other.id)"
-                    i18n="@@family.leave"
-                  >
-                    Sair
-                  </button>
-                }
-              </div>
-              @if (asking() === other.id) {
-                <app-family-ask
-                  question="Sair desta família? O que é seu continua com você."
-                  i18n-question="@@family.leave-question"
-                  action="Sair"
-                  i18n-action="@@family.leave"
-                  [busy]="busy()"
-                  (answered)="leave(other.id, $event)"
-                />
+      <section class="group" [class.ui-rise]="entering" [animate.leave]="'ui-collapse leaving'">
+        <div class="ui-collapse-inner">
+          <div class="group-body">
+            <h2 class="ui-section-label" i18n="@@family.also-in">Você também está em</h2>
+            <ul class="ui-group">
+              @for (other of alsoIn(); track other.id) {
+                <li [attr.data-row]="other.id" [animate.leave]="'ui-collapse leaving'">
+                  <div class="ui-collapse-inner">
+                    <div class="ui-row">
+                      <span class="ui-row-text">
+                        <span class="ui-row-title" [id]="'family-other-' + other.id">{{
+                          other.name
+                        }}</span>
+                      </span>
+                      @if (other.paused) {
+                        <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
+                      }
+                      @if (asking() !== other.id) {
+                        <button
+                          type="button"
+                          class="ui-btn"
+                          [disabled]="busy()"
+                          [attr.aria-describedby]="'family-other-' + other.id"
+                          (click)="asking.set(other.id)"
+                          i18n="@@family.leave"
+                        >
+                          Sair
+                        </button>
+                      }
+                    </div>
+                    @if (other.end; as end) {
+                      <div class="end alone">{{ end }}</div>
+                    }
+                    @if (asking() === other.id) {
+                      <div class="ui-collapse" [animate.leave]="'leaving'">
+                        <div class="ui-collapse-inner">
+                          <app-family-ask
+                            question="Sair desta família? O que é seu continua com você."
+                            i18n-question="@@family.leave-question"
+                            action="Sair"
+                            i18n-action="@@family.leave"
+                            [busy]="busy()"
+                            (answered)="leave(other.id, $event)"
+                          />
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </li>
               }
-            </li>
-          }
-        </ul>
+            </ul>
+          </div>
+        </div>
       </section>
     }
   }
-}
-
-@if (state() === 'ready') {
-  <a class="ui-btn primary block" routerLink="/familia/convidar" i18n="@@family.invite">Convidar</a>
 }
 <app-family-confirm />
