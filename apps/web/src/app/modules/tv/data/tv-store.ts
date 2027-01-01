@@ -1108,6 +1108,11 @@ export class TvStore {
     return this.shortcutList.reorder(ids);
   }
 
+  /** The short notice, for something that ended after its own sheet closed. */
+  tell(kind: 'error' | 'info', text: string): void {
+    this.notices.show(kind, text);
+  }
+
   clearNotice(): void {
     this.notices.clear();
   }

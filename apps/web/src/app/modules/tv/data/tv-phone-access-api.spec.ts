@@ -5,7 +5,6 @@ import { ACCESS_DEADLINES_MS, TvPhoneAccessApi } from './tv-phone-access-api';
 
 const BEGIN = '/api/v1/tv/tvs/sala/phone-access';
 const OFFER = {
-  status: 'ok',
   agentId: 'pc-sala',
   tvId: 'nearby-1',
   transferId: '00000000-0000-4000-8000-000000000001',
@@ -32,9 +31,8 @@ describe('TvPhoneAccessApi', () => {
     const begun = api.begin('sala', 'pc-sala');
     const call = http.expectOne(BEGIN);
     expect([call.request.method, call.request.body]).toEqual(['POST', { agentSlug: 'pc-sala' }]);
-    call.flush({ ...OFFER, other: 1 });
-    const { status: _status, ...values } = OFFER;
-    expect(await begun).toEqual(values);
+    call.flush({ status: 'ok', ...OFFER, other: 1 });
+    expect(await begun).toEqual(OFFER);
   });
 
   it.each([
@@ -54,7 +52,7 @@ describe('TvPhoneAccessApi', () => {
 
   it.each<[string, object]>([
     ['an outcome this version does not know', { status: 'novo' }],
-    ['an offer without the key', { ...OFFER, publicKey: null }],
+    ['an offer without the key', { status: 'ok', ...OFFER, publicKey: null }],
   ])('takes %s as a failure', async (_name, body) => {
     const begun = api.begin('sala', 'pc-sala');
     http.expectOne(BEGIN).flush(body);
