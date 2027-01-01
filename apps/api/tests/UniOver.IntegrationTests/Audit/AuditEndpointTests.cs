@@ -156,19 +156,22 @@ public sealed class AuditEndpointTests(PostgresFixture postgres)
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
 
         var sources = body.GetProperty("sources").EnumerateArray().ToList();
-        sources.Select(s => s.GetProperty("module").GetString()).Should().Equal("devices", "identity", "shopping", "tv");
+        sources.Select(s => s.GetProperty("module").GetString()).Should().Equal("devices", "identity", "shopping", "tv", "vacuum");
         sources.Select(s => s.GetProperty("retentionDays").GetInt32()).Should().Equal(
-            AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.CommandDays);
+            AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.SecurityDays, AuditRetentionPolicy.CommandDays,
+            AuditRetentionPolicy.SecurityDays);
         Strings(sources[0].GetProperty("actions")).Should().Contain(["pairing_approved", "agent_revoked"]);
         Strings(sources[1].GetProperty("actions")).Should().Contain([AuditEvents.PermissionsChanged, AuditEvents.AuditExported]);
         Strings(sources[2].GetProperty("actions")).Should().Equal(
             "shopping.member.add", "shopping.member.remove", "shopping.member.join", "shopping.invite.create", "shopping.invite.revoke");
         Strings(sources[3].GetProperty("actions")).Should().Contain(["tv.key", "tv.shortcut.update"]);
+        Strings(sources[4].GetProperty("actions")).Should().Contain("vacuum.robot.add");
         // A remoção de uma TV fica sem prazo (só o IP e o aparelho dela seguem os 180 dias): a tela não pode dizer só "30 dias".
         Strings(sources[0].GetProperty("permanentActions")).Should().BeEmpty();
         Strings(sources[1].GetProperty("permanentActions")).Should().BeEmpty();
         Strings(sources[2].GetProperty("permanentActions")).Should().BeEmpty();
         Strings(sources[3].GetProperty("permanentActions")).Should().Equal("tv.remove");
+        Strings(sources[4].GetProperty("permanentActions")).Should().BeEmpty();
         Strings(body.GetProperty("outcomes")).Should().Equal("success", "failure", "denied");
     }
 
