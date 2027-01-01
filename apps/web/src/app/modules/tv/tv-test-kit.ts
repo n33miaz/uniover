@@ -3,7 +3,9 @@ import { computed, signal } from '@angular/core';
 import { TvFailure } from './data/tv-errors';
 import type { TvPowerSchedule } from './data/tv-api';
 import { TvLink, TvNotice, TvStatus, TvStreamStatus } from './data/tv-store';
+import type { TvExpectedPower } from './data/tv-power-expect';
 import { withOrder } from './data/tv-order';
+import { wantsTurnOn } from './data/tv-status';
 import { TvLinkState, TvShortcut, TvState, TvSummary, TvWatchdog } from './data/tv-types';
 
 /** Estado quente padrão dos testes de tela. */
@@ -110,6 +112,10 @@ export function createFakeTvStore() {
   );
   const canSend = signal(true);
   const pcOff = signal(false);
+  const status = signal<TvStatus>('hot');
+  const linkState = signal<TvLinkState | null>('ready');
+  const state = signal<TvState | null>(HOT);
+  const canTurnOn = signal(true);
   return {
     tvs,
     selectedTv,
@@ -126,10 +132,10 @@ export function createFakeTvStore() {
     cancelPowerSchedule: vi.fn<() => Promise<TvFailure | null>>().mockResolvedValue(null),
     selectTv: vi.fn<(id: string) => void>().mockImplementation((id) => selectedId.set(id)),
     refreshTvs: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    state: signal<TvState | null>(HOT),
+    state,
     shortcuts,
-    status: signal<TvStatus>('hot'),
-    linkState: signal<TvLinkState | null>('ready'),
+    status,
+    linkState,
     lastKnownStatus: signal<TvStatus | null>('hot'),
     link: signal<TvLink>('ok'),
     canSend,
@@ -140,9 +146,11 @@ export function createFakeTvStore() {
     pcOff,
     tapRetries: computed(() => pcOff()),
     byPhone: signal(false),
-    canTurnOn: signal(true),
+    canTurnOn,
+    turnsOn: computed(() => wantsTurnOn(status(), linkState(), state()?.power) && canTurnOn()),
     offWithinReach: signal(false),
     unanswered: signal(false),
+    expectedPower: signal<TvExpectedPower | null>(null),
     stateLoading: signal(false),
     shortcutsLoading: signal(false),
     shortcutsFailed: signal(false),

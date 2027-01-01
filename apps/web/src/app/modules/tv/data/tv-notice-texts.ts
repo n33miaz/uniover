@@ -1,4 +1,5 @@
 import type { AdbSheetPhase } from './tv-adb-permission';
+import { powerSilentText } from './tv-power';
 import { unsupportedKeyMessage } from './tv-store';
 import type { TvWakeHint } from './tv-types';
 
@@ -77,12 +78,12 @@ export function noticeButton(id: NoticeButtonId): string {
   }
 }
 
-/** The label of a failure the store tells: a key the TV lacks is for its own remote, the rest is worth a new tap. */
+/** The label of a failure the store tells: a key the TV lacks, or a TV that did not turn on or off, is for its own remote, the rest is worth a new tap. */
 export function toastLabel(text: string): NoticeLabelId {
   const missingKey = (['MUTE', 'CHANNEL_UP', 'HOME'] as const).some(
     (key) => unsupportedKeyMessage(key) === text,
   );
-  return missingKey ? 'remote' : 'again';
+  return missingKey || text === powerSilentText() ? 'remote' : 'again';
 }
 
 export function otherTvDetail(name: string): string {

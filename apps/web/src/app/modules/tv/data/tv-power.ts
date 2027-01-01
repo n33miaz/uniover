@@ -21,6 +21,11 @@ export function powerOnUncertainText(): string {
   return $localize`:@@tv.power.on-uncertain:A TV não respondeu se está ligada.`;
 }
 
+/** The time to obey a power tap ended without a change in the TV. */
+export function powerSilentText(): string {
+  return $localize`:@@tv.power.silent:A TV não respondeu. O controle dela funciona.`;
+}
+
 /** The TV itself said that it is on: nothing less than that leads here. */
 export function poweredOnText(): string {
   return $localize`:@@tv.power.on:TV ligada`;

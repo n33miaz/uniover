@@ -13,6 +13,13 @@ export interface TvConfig {
   readonly readTimeoutMs: number;
   /** Quanto "TV ligando" pode durar sem outra notícia antes de virar "sem resposta"; o relógio também para com o servidor. */
   readonly wakingTimeoutMs: number;
+  /** How long the screen shows a TV as turning on, or off, after the tap, before it says that the TV did not answer. */
+  readonly powerOnExpectMs: number;
+  readonly powerOffExpectMs: number;
+  /** While it does, the state is read this often, in case the stream misses the change. */
+  readonly powerRereadMs: number;
+  /** The opacity of the remote of a TV that is off. */
+  readonly tvOffDim: number;
   /** Quanto o "Tentar de Novo" espera a resposta antes de poder ser tocado outra vez. */
   readonly retryMaxMs: number;
   /** Até que idade o último estado recebido ainda vale ao voltar ao controle; mais velho que isto, ele é esquecido. */
@@ -70,6 +77,10 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
     skeletonDelayMs: 200,
     readTimeoutMs: 8_000,
     wakingTimeoutMs: 60_000,
+    powerOnExpectMs: 30_000,
+    powerOffExpectMs: 8_000,
+    powerRereadMs: 2_000,
+    tvOffDim: 0.55,
     retryMaxMs: 25_000,
     stateFreshMs: 60_000,
     hibernateMinutes: 5,
