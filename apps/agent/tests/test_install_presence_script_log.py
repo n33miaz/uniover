@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_install_presence_script import Layout, junction, run_harness
+from tests.support_presence_script import Layout, junction, run_harness
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
