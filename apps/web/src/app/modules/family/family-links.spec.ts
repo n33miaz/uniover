@@ -72,7 +72,7 @@ describe('FamilyLinks', () => {
     server.answers.set('GET family/invites', 500);
     const { el } = await start();
     expect(group(el)).toBeUndefined();
-    expect(words(el)).toContain('Caio Tudo da família');
+    expect(words(el)).toContain('Caio');
   });
 
   it('asks for no link while the account holds no family', async () => {
@@ -96,6 +96,15 @@ describe('FamilyLinks', () => {
     expect(server.writes()).toEqual(['POST family/invites/i1/revoke']);
     expect(rows(screen.el)).toHaveLength(1);
     expect(rows(screen.el)[0]).toContain('Família');
+    // The focus goes to the next row, not to the top of the page.
+    expect(document.activeElement?.closest('li')?.dataset['row']).toBe('i2');
+  });
+
+  it('gives the focus to the first control of the page when the last link leaves', async () => {
+    server.answers.set('GET family/invites', [link('i1')]);
+    const screen = await start();
+    await tap(screen, 'Cancelar');
+    expect(words(document.activeElement)).toBe('Convidar');
   });
 
   it.each([404, 410])('takes away without an error a link that answers %s', async (status) => {
@@ -108,7 +117,7 @@ describe('FamilyLinks', () => {
     expect(group(screen.el)).toBeUndefined();
     expect(screen.el.querySelector('[role="alert"]')).toBeNull();
     // Who used it is already among the people.
-    expect(words(screen.el)).toContain('Caio Tudo da família');
+    expect(words(screen.el)).toContain('Caio');
   });
 
   it('keeps the link and says so when it could not be cancelled', async () => {

@@ -6,9 +6,7 @@
       [reload]="false"
       (retried)="load()"
     >
-      <span appSkeleton class="bone"></span>
-      <span appSkeleton class="bone"></span>
-      <span appSkeleton class="bone"></span>
+      <app-family-shape [screen]="mode" />
     </app-loading-frame>
   }
   @case ('failed') {
@@ -53,16 +51,19 @@
       </section>
     } @else {
       @if (member(); as member) {
-        <header class="who">
+        <header class="who" [class.ui-rise]="entering">
+          <span class="ui-tile face" aria-hidden="true">{{ initial() }}</span>
           <h2>{{ member.displayName }}</h2>
           @if (member.paused) {
-            <span class="ui-chip warn" i18n="@@family.paused">Pausado</span>
+            <span class="ui-chip warn soft" [animate.leave]="'gone'" i18n="@@family.paused"
+              >Pausado</span
+            >
           }
         </header>
       }
 
       @if (mode !== 'family') {
-        <section>
+        <section [class.ui-rise]="entering">
           <h2 id="family-who" class="ui-section-label" i18n="@@family.who">Quem</h2>
           <div
             class="kinds"
@@ -96,7 +97,7 @@
         </section>
       }
 
-      <section>
+      <section [class.ui-rise]="entering">
         <h2 class="ui-section-label" i18n="@@family.what">O quê</h2>
         @if (offers().length > 0) {
           <app-family-things
@@ -111,22 +112,26 @@
           </p>
         }
         @if (differs()) {
-          <div class="only ui-rise">
-            <span class="hint" role="status" i18n="@@family.only">Só para esta pessoa</span>
-            <button
-              type="button"
-              class="ui-btn"
-              (click)="sameAsFamily()"
-              i18n="@@family.same-as-family"
-            >
-              Voltar ao da Família
-            </button>
+          <div class="ui-collapse" [animate.leave]="'leaving'">
+            <div class="ui-collapse-inner">
+              <div class="only">
+                <span class="hint" role="status" i18n="@@family.only">Só para esta pessoa</span>
+                <button
+                  type="button"
+                  class="ui-btn"
+                  (click)="sameAsFamily()"
+                  i18n="@@family.same-as-family"
+                >
+                  Voltar ao da Família
+                </button>
+              </div>
+            </div>
           </div>
         }
       </section>
 
       @if (mode !== 'family') {
-        <section>
+        <section [class.ui-rise]="entering">
           <h2 id="family-until" class="ui-section-label" i18n="@@family.until-when">Até quando</h2>
           <app-family-length [(length)]="length" />
           @if (until(); as until) {
@@ -135,71 +140,86 @@
         </section>
       }
 
-      @if (error(); as error) {
-        <p class="ui-notice bad" role="alert">{{ error }}</p>
-        @if (tooManyLinks()) {
-          <a
-            class="ui-btn block"
-            routerLink="/familia"
-            [fragment]="links"
-            i18n="@@family.see-links"
-          >
-            Ver Links
-          </a>
-        }
+      @if (toSave()) {
+        <div #bar class="save" [class.ui-collapse]="mode !== 'invite'" [animate.leave]="'leaving'">
+          <div class="ui-collapse-inner">
+            <div class="save-body">
+              <ng-container [ngTemplateOutlet]="failure" />
+              <button
+                type="button"
+                class="ui-btn primary block"
+                [disabled]="!canSave()"
+                [attr.aria-busy]="busy()"
+                (click)="save()"
+              >
+                @if (mode === 'invite') {
+                  <ng-container i18n="@@family.create-link">Criar Link</ng-container>
+                } @else {
+                  <ng-container i18n="@@family.save">Salvar</ng-container>
+                }
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <ng-container [ngTemplateOutlet]="failure" />
       }
 
-      <button
-        type="button"
-        class="ui-btn primary block"
-        [disabled]="!canSave()"
-        [attr.aria-busy]="busy()"
-        (click)="save()"
-      >
-        @if (mode === 'invite') {
-          <ng-container i18n="@@family.create-link">Criar Link</ng-container>
-        } @else {
-          <ng-container i18n="@@family.save">Salvar</ng-container>
-        }
-      </button>
-
       @if (member(); as member) {
-        @if (usesPc() && (removing() || member.paused)) {
-          <p class="ui-notice warn" role="status" i18n="@@family.tv-through-pc">
-            Uma TV adicionada por um PC seu continua ligada à conta. Remova a TV à parte.
-          </p>
-        }
-        @if (removing()) {
-          <app-family-ask
-            question="Remover esta pessoa? O acesso para agora."
-            i18n-question="@@family.remove-question"
-            action="Remover"
-            i18n-action="@@family.remove"
-            [busy]="busy()"
-            (answered)="remove($event)"
-          />
-        } @else {
-          <div class="sheet-buttons">
-            <button type="button" class="ui-btn" [disabled]="busy()" (click)="pause()">
-              @if (member.paused) {
-                <ng-container i18n="@@family.resume">Retomar</ng-container>
-              } @else {
-                <ng-container i18n="@@family.pause">Pausar</ng-container>
-              }
-            </button>
-            <button
-              type="button"
-              class="ui-btn"
-              [disabled]="busy()"
-              (click)="removing.set(true)"
-              i18n="@@family.remove"
-            >
-              Remover
-            </button>
-          </div>
-        }
+        <div class="last" [class.ui-rise]="entering">
+          @if (usesPc() && (removing() || member.paused)) {
+            <div class="ui-collapse" [animate.leave]="'leaving'">
+              <div class="ui-collapse-inner">
+                <p class="ui-notice warn" role="status" i18n="@@family.tv-through-pc">
+                  Uma TV adicionada por um PC seu continua ligada à conta. Remova a TV à parte.
+                </p>
+              </div>
+            </div>
+          }
+          @if (removing()) {
+            <app-family-ask
+              class="soft"
+              question="Remover esta pessoa? O acesso para agora."
+              i18n-question="@@family.remove-question"
+              action="Remover"
+              i18n-action="@@family.remove"
+              [busy]="busy()"
+              (answered)="remove($event)"
+            />
+          } @else {
+            <div class="sheet-buttons">
+              <button type="button" class="ui-btn" [disabled]="busy()" (click)="pause()">
+                @if (member.paused) {
+                  <span class="soft" i18n="@@family.resume">Retomar</span>
+                } @else {
+                  <span class="soft" i18n="@@family.pause">Pausar</span>
+                }
+              </button>
+              <button
+                type="button"
+                class="ui-btn"
+                [disabled]="busy()"
+                (click)="removing.set(true)"
+                i18n="@@family.remove"
+              >
+                Remover
+              </button>
+            </div>
+          }
+        </div>
       }
     }
   }
 }
 <app-family-confirm />
+
+<ng-template #failure>
+  @if (error(); as error) {
+    <p class="ui-notice bad" role="alert">{{ error }}</p>
+    @if (tooManyLinks()) {
+      <a class="ui-btn block" routerLink="/familia" [fragment]="links" i18n="@@family.see-links">
+        Ver Links
+      </a>
+    }
+  }
+</ng-template>

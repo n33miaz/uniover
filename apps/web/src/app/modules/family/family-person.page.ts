@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { problemOf } from '../../core/auth/api-problem';
 import { QrCode } from '../../core/auth/qr/qr-code';
@@ -6,7 +7,7 @@ import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
 import { ClockService } from '../../core/time/clock.service';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
-import { Skeleton } from '../../shared/ui/skeleton/skeleton';
+import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
 import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { untilText } from '../../shared/ui/received-from';
 import { FamilyApi, familyError, type Household, type Kind } from './family-api';
@@ -15,6 +16,8 @@ import { FamilyAsk } from './family-ask';
 import { FamilyConfirm } from './family-confirm';
 import { FamilyLength } from './family-length';
 import { LINKS } from './family-links';
+import { FirstOpening } from './family-motion';
+import { FamilyShape } from './family-shape';
 import {
   firstShares,
   givable,
@@ -25,7 +28,7 @@ import {
   usedBy,
 } from './family-shares';
 import { FamilyThings } from './family-things';
-import { familyLink } from './family-words';
+import { familyLink, initialOf } from './family-words';
 
 /** The name that the API accepts for a family has at most this many characters. */
 const NAME_MAX = 40;
@@ -44,13 +47,18 @@ const FOREVER = 'forever';
     FamilyConfirm,
     FamilyLength,
     FamilyThings,
+    FamilyShape,
     LoadingFrame,
+    NgTemplateOutlet,
     QrCode,
     RouterLink,
-    Skeleton,
     SlideSwitch,
   ],
-  host: { 'data-screen-ready': 'home' },
+  host: {
+    'data-screen-ready': 'home',
+    '[class.ui-stagger]': 'entering',
+    '(change)': 'changed = $event.target',
+  },
   templateUrl: './family-person.page.html',
   styleUrls: ['./family.css', '../../shared/ui/slide-switch.css'],
 })
@@ -63,6 +71,8 @@ export class FamilyPersonPage {
   private readonly confirm = viewChild.required(FamilyConfirm);
 
   protected readonly mode = this.route.data['mode'] as 'invite' | 'family' | 'person';
+  /** The groups come in one after the other only the first time. */
+  protected readonly entering = inject(FirstOpening).take(this.mode);
   protected readonly state = signal<'loading' | 'failed' | 'gone' | 'ready'>('loading');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -140,15 +150,39 @@ export class FamilyPersonPage {
         : { shares: this.forPerson() }),
     };
   });
-  protected readonly canSave = computed(() => {
-    if (this.busy()) return false;
+  /** There is something to save. An invite always has its button, so that the way to the link is in sight. */
+  protected readonly toSave = computed(() => {
     if (this.mode === 'person') return Object.keys(this.change()).length > 0;
-    return this.mode === 'family' || this.shares().length > 0;
+    return this.mode === 'invite' || !sameShares(this.shares(), this.ofFamily());
   });
+  protected readonly canSave = computed(
+    () => !this.busy() && (this.mode !== 'invite' || this.shares().length > 0),
+  );
+
+  protected readonly initial = computed(() => initialOf(this.member()?.displayName ?? ''));
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+  private readonly reduced = inject(PrefersReducedMotion).reduced;
+  /** The last field that changed: the button that appears because of it must not cover it. */
+  protected changed: EventTarget | null = null;
 
   constructor() {
+    effect(() => {
+      const bar = this.bar()?.nativeElement;
+      if (bar) this.keepInSight(bar);
+    });
     registerUnsavedWork(() => this.link() !== null, 'secret');
     void this.load();
+  }
+
+  private keepInSight(bar: HTMLElement): void {
+    const field = this.changed instanceof Element ? this.changed : null;
+    const row = field?.closest('.ui-row') ?? field;
+    if (!row?.isConnected) return;
+    // The button is still opening: what counts is the height of what is inside it.
+    const height = bar.querySelector('.save-body')?.getBoundingClientRect().height ?? 0;
+    const hidden = row.getBoundingClientRect().bottom - (window.innerHeight - height);
+    if (hidden <= 0) return;
+    window.scrollBy({ top: hidden, behavior: this.reduced() ? 'auto' : 'smooth' });
   }
 
   protected async load(): Promise<void> {

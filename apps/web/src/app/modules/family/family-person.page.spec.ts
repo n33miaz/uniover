@@ -198,7 +198,7 @@ describe('invite and person', () => {
     const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
     expect(words(screen.el.querySelector('h2'))).toBe('Bia');
     expect(words(screen.el)).not.toContain('Só para esta pessoa');
-    expect(button(screen.el, 'Salvar').disabled).toBe(true);
+    expect(words(screen.el)).not.toContain('Salvar');
 
     await flip(screen, 'Ar da Sala');
     expect(words(screen.el)).toContain('Só para esta pessoa');
@@ -299,8 +299,10 @@ describe('invite and person', () => {
   it('changes what the family uses', async () => {
     server.own = household([member(DAUGHTER, 'Bia')]);
     const screen = await open(server);
-    await tap(screen, 'Mudar');
+    await tap(screen, 'A Família Usa');
     expect(url()).toBe('/familia/mudar');
+    // Nothing changed yet: there is nothing to save.
+    expect(words(screen.el)).not.toContain('Salvar');
     await flip(screen, 'Lista de compras');
     await tap(screen, 'Salvar');
     expect(server.body('PUT family/shares')).toEqual({ shares: [ALL_TVS, ALL_AIR] });
@@ -393,5 +395,54 @@ describe('invite and person', () => {
       expect(switches(screen.el)['Todas as TVs']).toBe(true);
       expect(screen.el.querySelector('[role="alert"]')).toBeNull();
     });
+  });
+});
+
+describe('the button that saves', () => {
+  let server: FakeServer;
+  beforeEach(() => {
+    localStorage.clear();
+    server = new FakeServer();
+    server.own = household([member(DAUGHTER, 'Bia')]);
+  });
+
+  it('comes with a change and leaves when the change is undone', async () => {
+    const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+    await flip(screen, 'Ar da Sala');
+    expect(button(screen.el, 'Salvar').disabled).toBe(false);
+    await flip(screen, 'Ar da Sala');
+    expect(words(screen.el)).not.toContain('Salvar');
+  });
+
+  it('comes before what pauses and removes', async () => {
+    const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+    await flip(screen, 'Ar da Sala');
+    const order = [
+      ...screen.el.querySelectorAll('app-family-person-page > :not(app-family-confirm) .ui-btn'),
+    ];
+    expect(order.map(words)).toEqual(['Voltar ao da Família', 'Salvar', 'Pausar', 'Remover']);
+  });
+
+  it('is in sight for a family that has nothing saved yet, with what is already chosen', async () => {
+    server.own = household([], []);
+    const screen = await open(server, '/familia/mudar');
+    expect(button(screen.el, 'Salvar').disabled).toBe(false);
+  });
+
+  it('stays while it saves, and says the error beside it', async () => {
+    server.answers.set(`PUT family/members/${DAUGHTER}`, 0);
+    const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+    await flip(screen, 'Ar da Sala');
+    await tap(screen, 'Salvar');
+    const alert = button(screen.el, 'Salvar').closest('.save')!.querySelector('[role="alert"]');
+    expect(words(alert)).toBe('Sem sinal. Tente de novo quando voltar.');
+    expect(screen.el.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  it('says the error of a pause with nothing to save', async () => {
+    server.answers.set(`POST family/members/${DAUGHTER}/pause`, 0);
+    const screen = await open(server, `/familia/pessoa/${DAUGHTER}`);
+    await tap(screen, 'Pausar');
+    expect(words(screen.el.querySelector('[role="alert"]'))).toContain('Sem sinal');
   });
 });

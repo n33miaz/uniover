@@ -252,7 +252,7 @@ describe('FamilyBefore', () => {
     const { el } = await start();
     expect(asked('tv/tvs')).toBe(true);
     expect(group(el)).toBeUndefined();
-    expect(words(el)).toContain('Caio Tudo da família');
+    expect(words(el)).toContain('Caio');
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -292,6 +292,7 @@ describe('FamilyBefore', () => {
       deleted: true,
     });
     expect(rows(screen.el)).toEqual(['Caio Mesa Remover']);
+    expect(document.activeElement?.closest('li')?.dataset['row']).toBe(VISIT);
   });
 
   it('changes nothing when the question is given up', async () => {

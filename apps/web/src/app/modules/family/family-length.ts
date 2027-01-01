@@ -91,6 +91,7 @@ export function extendLabel(length: string): string {
     .ui-input {
       flex: 1 1 0;
       min-width: 0;
+      scroll-margin-bottom: var(--family-save-room, 0px);
     }
   `,
 })

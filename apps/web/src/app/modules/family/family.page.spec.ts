@@ -1,3 +1,5 @@
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import {
   ALL_TVS,
   DAUGHTER,
@@ -9,6 +11,7 @@ import {
   household,
   member,
   open,
+  settle,
   tap,
   words,
 } from './family-test-kit';
@@ -26,7 +29,7 @@ describe('FamilyPage', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('shows what the family uses and what each person has', async () => {
+  it('a person shows only the name, and the row says no more than that', async () => {
     server.own = household([
       member(DAUGHTER, 'Bia'),
       member(VISIT, 'Caio', {
@@ -35,11 +38,93 @@ describe('FamilyPage', () => {
       }),
     ]);
     const { el } = await open(server);
-    expect(words(section(el, 'A família usa'))).toContain('TVs, Ar e Compras');
-    const people = [...section(el, 'Pessoas')!.querySelectorAll('li')].map(words);
-    expect(people).toHaveLength(2);
-    expect(people[0]).toContain('Bia Tudo da família');
-    expect(people[1]).toContain('Caio TV da Sala');
+    const rows = [...section(el, 'Pessoas')!.querySelectorAll('li a')];
+    expect(rows.map((row) => words(row.querySelector('.ui-row-title')))).toEqual(['Bia', 'Caio']);
+    // The round initial is a drawing: who hears the row hears the name once.
+    const initials = rows.map((row) => row.querySelector('.face')!);
+    expect(initials.map(words)).toEqual(['B', 'C']);
+    expect(initials.every((face) => face.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(rows.every((row) => !row.hasAttribute('aria-label'))).toBe(true);
+    expect(section(el, 'Pessoas')!.querySelector('.ui-row-sub, .ui-chip, .end')).toBeNull();
+  });
+
+  it('and the chip when paused', async () => {
+    server.own = household([member(DAUGHTER, 'Bia', { paused: true })]);
+    const { el } = await open(server);
+    expect(words(section(el, 'Pessoas')!.querySelector('li .ui-chip'))).toBe('Pausado');
+  });
+
+  it('and the end with its button', async () => {
+    const until = new Date(Date.now() + 200 * 24 * 3_600_000);
+    until.setHours(18, 0, 0, 0);
+    server.own = household([
+      member(VISIT, 'Caio', { kind: 'guest', length: 'day', until: until.toISOString() }),
+    ]);
+    const { el } = await open(server);
+    const end = section(el, 'Pessoas')!.querySelector('li .end')!;
+    expect(words(end)).toMatch(/^Até .*, 18h \+ 1 dia$/);
+    expect(end.querySelector('button')!.getAttribute('aria-describedby')).toBe(
+      end.querySelector('span')!.id,
+    );
+  });
+
+  it('says what the family uses in the name of one row, with an icon for each module', async () => {
+    server.own = household([member(DAUGHTER, 'Bia')]);
+    const { el } = await open(server);
+    const row = button(el, 'A Família Usa: TVs, Ar e Compras');
+    expect(words(row)).toBe('A Família Usa');
+    expect(row.querySelectorAll('app-family-icon')).toHaveLength(3);
+  });
+
+  it('inviting is the first control of the page, and the only main action', async () => {
+    server.own = household([member(DAUGHTER, 'Bia')]);
+    const { el } = await open(server);
+    expect(words(el.querySelector('a, button, input, select'))).toBe('Convidar');
+    expect(el.querySelectorAll('app-family-page > :not(app-family-confirm) .primary')).toHaveLength(
+      1,
+    );
+  });
+
+  it('with nobody in the family it says what it is for', async () => {
+    const text = 'Quem você convida usa o que é seu, pelo tempo que você escolher.';
+    const { el } = await open(server);
+    expect(words(el)).toContain(text);
+    expect(el.querySelectorAll('section')).toHaveLength(0);
+  });
+
+  it('with somebody in the family it does not say what it is for', async () => {
+    server.own = household([member(DAUGHTER, 'Bia')]);
+    const { el } = await open(server);
+    expect(words(el)).not.toContain('Quem você convida');
+  });
+
+  it('brings the groups in only at the first opening', async () => {
+    server.own = household([member(DAUGHTER, 'Bia')]);
+    const screen = await open(server);
+    expect(screen.el.querySelectorAll('.ui-rise').length).toBeGreaterThan(1);
+    await tap(screen, 'Convidar');
+    await TestBed.inject(Router).navigateByUrl('/familia');
+    await settle(screen.fixture);
+    expect(words(section(screen.el, 'Pessoas'))).toContain('Bia');
+    expect(screen.el.querySelectorAll('.ui-rise')).toHaveLength(0);
+  });
+
+  it('the focus goes to the next row when one leaves', async () => {
+    const other = (id: string, name: string) => ({
+      id,
+      name,
+      role: 'member',
+      shares: null,
+      members: [member(ME, 'Ana', { kind: 'guest', shares: null })],
+    });
+    server.others = [other('h1', 'Família de Edu'), other('h2', 'Família de Gil')];
+    const screen = await open(server);
+    await tap(screen, 'Sair');
+    server.others = server.others.slice(1);
+    await tap(screen, 'Sair');
+    await settle(screen.fixture);
+    expect(server.writes()).toEqual(['POST family/h1/leave']);
+    expect(document.activeElement?.closest('li')?.dataset['row']).toBe('h2');
   });
 
   it('sends one request when "+ 1 dia" is touched twice', async () => {
@@ -82,7 +167,7 @@ describe('FamilyPage', () => {
     ];
     const screen = await open(server);
     const mine = section(screen.el, 'Você também está em')!;
-    expect(words(mine)).toContain('Família de Edu Com Edu');
+    expect(words(mine)).toContain('Família de Edu');
     expect(section(screen.el, 'Pessoas')).toBeUndefined();
     await tap(screen, 'Sair');
     expect(words(mine)).toContain('Sair desta família? O que é seu continua com você.');
