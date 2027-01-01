@@ -50,6 +50,8 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/identity/household/invites", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/invites/{id:guid}/revoke", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/members/{userId:guid}/remove", RateLimitPolicies.Commands),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/usage", RateLimitPolicies.Commands),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/activity", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/leave", RateLimitPolicies.Commands),
         ("POST", "/api/v1/identity/household/owner", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/identity/guests/{id:guid}/permissions", RateLimitPolicies.Login),

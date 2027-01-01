@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.Households;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 using UniOver.SharedKernel.Usage;
@@ -17,16 +18,19 @@ internal sealed record UsageManager(Guid Id, string DisplayName, string Role);
 /// <summary>What each account can always know about itself: the same numbers who manages it sees.</summary>
 /// <param name="Measured">The codes of everything that is measured about the account; the texts live in the screen.</param>
 /// <param name="ManagedBy">Who sees this and can change the limits. Empty for the owner.</param>
+/// <param name="Families">The families of other people the account is in, each with what its head sees of it.</param>
 internal sealed record MyUsageResponse(
     IReadOnlyList<string> Measured,
     IReadOnlyList<UsageManager> ManagedBy,
     string TimeZone,
     DateTimeOffset? LastActivityAt,
     IReadOnlyList<ModuleUsage> Modules,
-    IReadOnlyList<UsedDevice> Devices);
+    IReadOnlyList<UsedDevice> Devices,
+    IReadOnlyList<MyFamilyUsage> Families);
 
 internal sealed class MyUsageHandler(
-    IdentityDbContext db, UsageTimeReader reader, IEnumerable<IPersonUsageSource> counts, IEnumerable<IUsageTimeSource> times, TimeProvider time)
+    IdentityDbContext db, UsageTimeReader reader, MemberUsageReader families, IEnumerable<IPersonUsageSource> counts,
+    IEnumerable<IUsageTimeSource> times, TimeProvider time)
 {
     public async Task<MyUsageResponse?> HandleAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -49,7 +53,9 @@ internal sealed class MyUsageHandler(
         }
 
         var usage = await reader.DescribeAsync(userId, time.GetUtcNow(), cancellationToken);
-        return new MyUsageResponse(Measured(), managers, usage.TimeZone, usage.LastActivityAt, usage.Modules, usage.Devices);
+        return new MyUsageResponse(
+            Measured(), managers, usage.TimeZone, usage.LastActivityAt, usage.Modules, usage.Devices,
+            await families.OfMemberAsync(userId, cancellationToken));
     }
 
     /// <summary>What the two panels of people show, from the sources that are really there.</summary>

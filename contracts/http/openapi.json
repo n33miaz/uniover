@@ -4227,6 +4227,88 @@
         ],
         "type": "object"
       },
+      "FamilyModuleUsage": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "type": "array"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "minutesLast30Days": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "minutesLast7Days": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "minutesUsedToday": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "module": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "measured",
+          "minutesUsedToday",
+          "minutesLast7Days",
+          "minutesLast30Days",
+          "days"
+        ],
+        "type": "object"
+      },
+      "FamilyTime": {
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/UsedDevice"
+            },
+            "type": "array"
+          },
+          "lastActivityAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyModuleUsage"
+            },
+            "type": "array"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeZone",
+          "lastActivityAt",
+          "modules",
+          "devices"
+        ],
+        "type": "object"
+      },
       "FoodResponse": {
         "properties": {
           "attribution": {
@@ -5985,11 +6067,46 @@
         ],
         "type": "object"
       },
+      "MyFamilyUsage": {
+        "properties": {
+          "holderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "holderName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/FamilyTime"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "holderId",
+          "holderName",
+          "usage"
+        ],
+        "type": "object"
+      },
       "MyUsageResponse": {
         "properties": {
           "devices": {
             "items": {
               "$ref": "#/components/schemas/UsedDevice"
+            },
+            "type": "array"
+          },
+          "families": {
+            "items": {
+              "$ref": "#/components/schemas/MyFamilyUsage"
             },
             "type": "array"
           },
@@ -6028,7 +6145,8 @@
           "timeZone",
           "lastActivityAt",
           "modules",
-          "devices"
+          "devices",
+          "families"
         ],
         "type": "object"
       },
@@ -20321,6 +20439,105 @@
         ]
       }
     },
+    "/api/v1/identity/household/members/{userId}/activity": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "MemberUsageEndpoints"
+        ]
+      }
+    },
     "/api/v1/identity/household/members/{userId}/extend": {
       "post": {
         "parameters": [
@@ -20703,6 +20920,76 @@
         },
         "tags": [
           "UniOver.Host"
+        ]
+      }
+    },
+    "/api/v1/identity/household/members/{userId}/usage": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyTime"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "MemberUsageEndpoints"
         ]
       }
     },
@@ -36602,6 +36889,9 @@
     },
     {
       "name": "AcceptNewEndpoint"
+    },
+    {
+      "name": "MemberUsageEndpoints"
     },
     {
       "name": "StartPairingEndpoint"
