@@ -27,6 +27,13 @@ export function slideFrom(element: HTMLElement, from: number, pace: keyof typeof
   );
 }
 
+/** The element goes from one `translate` to another; `null` when this browser cannot animate. */
+export const glide = (element: HTMLElement, from: string, to: string): Animation | null =>
+  element.animate?.([{ translate: from }, { translate: to }], {
+    duration: SLIDE_MS.base,
+    easing: EASE,
+  }) ?? null;
+
 /**
  * A row of a list leaves `from` (its old `offsetTop`) for its place. Only what is inside it moves: the row itself stays in
  * its place, where the pointer that drags looks for it.

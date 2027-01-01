@@ -1,9 +1,11 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
+  computed,
   effect,
   inject,
   input,
@@ -16,7 +18,7 @@ import {
 import { ModuleIcon } from '../../core/modules/module-registry';
 import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
 import type { HomeCardState } from './home-card-state';
-import { drawnAt, slideFrom, stopSlide } from './home-slide';
+import { drawnAt, glide, slideFrom, stopSlide } from './home-slide';
 import { ModuleAppIcon } from './module-app-icon';
 
 /** One icon of the bar. */
@@ -49,17 +51,26 @@ interface Press {
   readonly pointer: number;
   readonly x: number;
   readonly mouse: boolean;
-  /** Where inside the icon the finger is. */
-  readonly grab: number;
+  /** How far from the middle of the icon the finger is. */
+  readonly grab: Point;
 }
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+const clamp = (value: number, least: number, most: number) =>
+  Math.max(least, Math.min(most, value));
 
 /**
  * The bar with every module, at the bottom of the home. The current icon grows to icon and name; a tap brings a card. An
- * icon held and then dragged changes places while its neighbours slide, and the order is told once, at the release.
+ * icon held and then dragged leaves the row and follows the finger, over everything; its place stays open and changes while
+ * the neighbours slide. The order is told once, at the release, when the icon glides to its place.
  */
 @Component({
   selector: 'app-home-module-bar',
-  imports: [ModuleAppIcon],
+  imports: [ModuleAppIcon, NgTemplateOutlet],
   templateUrl: './home-module-bar.html',
   styleUrls: ['../../shared/ui/edge-fade.css', './home-module-bar.css'],
   host: { '(window:resize)': 'showCurrent()' },
@@ -71,16 +82,25 @@ export class HomeModuleBar {
   readonly ordered = output<HomeBarOrder>();
 
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly motion = inject(PrefersReducedMotion);
   private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
+  private readonly hand = viewChild<ElementRef<HTMLElement>>('hand');
 
   /** The icons on the screen: during a drag, in the order that will be told. */
   protected readonly shown = linkedSignal(() => this.items());
   protected readonly dragging = signal<string | null>(null);
+  /** The icon out of the row: while it is dragged, and on its way to its place after that. */
+  protected readonly held = signal<string | null>(null);
+  protected readonly heldItem = computed(
+    () => this.shown().find((item) => item.id === this.held()) ?? null,
+  );
   protected readonly more = signal({ before: false, after: false });
 
   private press: Press | null = null;
   private x = 0;
+  private y = 0;
+  private landing: Animation | null = null;
   private hold: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
   /** The finger that just left was dragging: the click that follows is not a tap. */
@@ -165,11 +185,13 @@ export class HomeModuleBar {
       this.showCurrent();
       for (const item of items) {
         const from = before.get(item.dataset['id']);
-        // The dragged icon is where the finger is.
-        if (item.dataset['id'] === this.dragging()) continue;
+        // The place of the icon in the hand is empty.
+        if (item.dataset['id'] === this.held()) continue;
         if (from !== undefined && !this.motion.reduced()) slideFrom(item, from, 'base');
       }
       this.drag();
+      // The place may have changed since the icon left for it.
+      if (this.landing) this.land();
     });
   }
 
@@ -199,10 +221,10 @@ export class HomeModuleBar {
     on('pointerdown', (event) => this.down(event));
     on('pointermove', (event) => this.move(event));
     on('pointerup', (event) => this.up(event));
-    on('pointercancel', (event) => this.up(event));
+    on('pointercancel', (event) => this.up(event, true));
     // A finger starts captured by its icon; only the loss of our own capture ends the drag.
     on('lostpointercapture', (event) => {
-      if (event.target === list) this.up(event);
+      if (event.target === list) this.up(event, true);
     });
     // From the hold on, the finger moves the icon and not the page or the bar.
     on('touchmove', (event) => {
@@ -215,6 +237,7 @@ export class HomeModuleBar {
     this.injector.get(DestroyRef).onDestroy(() => {
       stop.abort();
       this.letGo();
+      this.landing?.cancel();
     });
   }
 
@@ -225,13 +248,16 @@ export class HomeModuleBar {
     const id = item?.dataset['id'];
     const movable = this.shown().find((other) => other.id === id)?.group ?? null;
     if (!item || id === undefined || movable === null || event.button !== 0) return;
+    this.landed();
     this.x = event.clientX;
+    this.y = event.clientY;
+    const middle = this.middleOf(item);
     this.press = {
       id,
       pointer: event.pointerId,
       x: event.clientX,
       mouse: event.pointerType === 'mouse',
-      grab: event.clientX - this.placeOf(item),
+      grab: { x: event.clientX - middle.x, y: event.clientY - middle.y },
     };
     this.hold = setTimeout(() => this.begin(), HOLD_MS);
   }
@@ -240,6 +266,7 @@ export class HomeModuleBar {
     const press = this.press;
     if (press?.pointer !== event.pointerId) return;
     this.x = event.clientX;
+    this.y = event.clientY;
     if (this.dragging() !== null) return this.drag();
     if (Math.abs(event.clientX - press.x) < SLOP) return;
     // A mouse does not scroll by dragging, so it has nothing to wait for.
@@ -254,32 +281,54 @@ export class HomeModuleBar {
     // The list holds the pointer: an icon that changes places leaves the document for a moment and would lose it.
     this.list().nativeElement.setPointerCapture?.(press.pointer);
     this.dragging.set(press.id);
-    this.drag();
+    this.held.set(press.id);
+    this.afterDrawing(() => this.drag());
     this.frame = requestAnimationFrame(() => this.scrollAtEdge());
   }
 
-  private up(event: PointerEvent): void {
+  private up(event: PointerEvent, cancelled = false): void {
     const press = this.press;
     if (press?.pointer !== event.pointerId) return;
     const moving = this.dragging() !== null;
-    const item = this.item(press.id);
-    const from = item && drawnAt(item);
     this.letGo();
     if (!moving) return;
     this.dragged = true;
-    if (item && from !== undefined && !this.motion.reduced()) slideFrom(item, from, 'base');
+    if (cancelled) this.shown.set(this.items());
+    this.afterDrawing(() => this.land());
     const ids = this.items().map(({ id }) => id);
     if (this.shown().some(({ id }, at) => id !== ids[at])) this.tell(press.id);
   }
 
-  /** The gesture is over: the icon goes to its place. */
+  /** The gesture is over. */
   private letGo(): void {
     clearTimeout(this.hold);
     cancelAnimationFrame(this.frame);
-    const item = this.press && this.item(this.press.id);
-    if (item) item.style.translate = '';
     this.press = null;
     this.dragging.set(null);
+  }
+
+  /** The icon in the hand glides to its place in the row, from wherever it is drawn. */
+  private land(): void {
+    const hand = this.hand()?.nativeElement;
+    const item = this.item(this.held());
+    if (!hand || !item || this.motion.reduced()) return this.landed();
+    const { left, top } = hand.getBoundingClientRect();
+    const from = this.inHost({ x: left, y: top });
+    this.landing?.cancel();
+    const to = this.inHost(this.middleOf(item));
+    // Already there under the glide: when it ends nothing shows the icon where it was released.
+    hand.style.translate = to;
+    const landing = glide(hand, from, to);
+    this.landing = landing;
+    if (!landing) return this.landed();
+    landing.onfinish = () => this.landed();
+  }
+
+  /** The icon is in the row again. */
+  private landed(): void {
+    this.landing?.cancel();
+    this.landing = null;
+    this.held.set(null);
   }
 
   /** Where the place of the item is on the screen, whatever moves it meanwhile. */
@@ -288,22 +337,59 @@ export class HomeModuleBar {
     return drawnAt(list) + list.clientLeft - list.scrollLeft + item.offsetLeft;
   }
 
-  /** Puts the dragged icon under the finger and changes places when its middle passes the middle of a neighbour. */
+  /** The middle of the icon when the item is in its place; the press that shrinks it does not move it. */
+  private middleOf(item: HTMLElement): Point {
+    const { top, height } = item.querySelector('.icon')!.getBoundingClientRect();
+    return { x: this.placeOf(item) + item.offsetWidth / 2, y: top + height / 2 };
+  }
+
+  /** A point of the screen, as the `translate` of the icon in the hand. */
+  private inHost({ x, y }: Point): string {
+    const host = this.host.getBoundingClientRect();
+    return `${x - host.left}px ${y - host.top}px`;
+  }
+
+  /**
+   * Puts the icon under the finger and opens its place where it would land. Its middle never leaves the bar, so at most half
+   * of it is outside, nor the icons of its group, so it never stops over one that cannot give its place.
+   */
   private drag(): void {
     const press = this.press;
     const item = press && this.dragging() !== null ? this.item(press.id) : undefined;
-    if (!press || !item) return;
-    const left = this.x - press.grab;
-    item.style.translate = `${left - this.placeOf(item)}px 0`;
-    const middle = left + item.offsetWidth / 2;
+    const hand = this.hand()?.nativeElement;
+    if (!press || !item || !hand) return;
+    const bar = this.list().nativeElement.parentElement!.getBoundingClientRect();
+    const half = item.querySelector<HTMLElement>('.icon')!.offsetWidth / 2;
+    const group = this.groupOf(press.id);
+    const first = group[0] ?? item;
+    const last = group[group.length - 1] ?? item;
+    const x = clamp(
+      this.x - press.grab.x,
+      Math.max(bar.left + half, this.placeOf(first)),
+      Math.min(bar.right - half, this.placeOf(last) + last.offsetWidth),
+    );
+    hand.style.translate = this.inHost({
+      x,
+      y: clamp(this.y - press.grab.y, bar.top, bar.bottom),
+    });
+    // A neighbour gives its place when the edge of the dragged item passes its middle: it is never under the icon.
     const passed = (other: Element | null, side: -1 | 1) => {
       if (!other) return false;
       const neighbour = other as HTMLElement;
-      return (middle - this.placeOf(neighbour) - neighbour.offsetWidth / 2) * side > 0;
+      const edge = x + (side * item.offsetWidth) / 2;
+      return (edge - this.placeOf(neighbour) - neighbour.offsetWidth / 2) * side > 0;
     };
     // The next drawing comes back here, so a fast finger passes several neighbours.
     if (passed(item.nextElementSibling, 1)) this.step(press.id, 1);
     else if (passed(item.previousElementSibling, -1)) this.step(press.id, -1);
+  }
+
+  /** The items that can change places with this one, and itself. */
+  private groupOf(id: string): HTMLElement[] {
+    const shown = this.shown();
+    const group = shown.find((item) => item.id === id)?.group;
+    const ids = new Set(shown.filter((item) => item.group === group).map((item) => item.id));
+    return this.itemsDrawn().filter((item) => ids.has(item.dataset['id'] ?? ''));
   }
 
   private scrollAtEdge(): void {
