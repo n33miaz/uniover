@@ -1,14 +1,6 @@
 <section class="section" aria-labelledby="security-title">
   <h2 id="security-title" class="ui-section-label" i18n="@@settings.security.title">Passkeys</h2>
 
-  <div class="intro ui-card">
-    <span class="ui-tile"><app-settings-glyph name="shield" /></span>
-    <p class="hint" i18n="@@settings.security.hint">
-      A passkey só confirma ações importantes, com o rosto, a digital ou a senha do aparelho. O
-      acesso continua por e-mail e senha.
-    </p>
-  </div>
-
   @if (passkeys(); as list) {
     @if (list.length === 0) {
       <p class="empty ui-rise">
@@ -18,7 +10,11 @@
     } @else {
       <ul class="list ui-stagger">
         @for (passkey of list; track passkey.id) {
-          <li class="item ui-card ui-rise">
+          <li
+            class="item ui-card"
+            [animate.enter]="settled() ? 'row-entering' : 'ui-rise'"
+            [animate.leave]="'row-leaving'"
+          >
             @if (renamingId() === passkey.id) {
               <form class="inline ui-rise" (submit)="saveRename($event, passkey)">
                 <div class="ui-field">
@@ -166,6 +162,11 @@
       </div>
     }
   </div>
+
+  <p class="hint" i18n="@@settings.security.hint">
+    A passkey só confirma ações importantes, com o rosto, a digital ou a senha do aparelho. O acesso
+    continua por e-mail e senha.
+  </p>
 
   @if (adding()) {
     <form class="add panel ui-card ui-rise" (submit)="add($event)">

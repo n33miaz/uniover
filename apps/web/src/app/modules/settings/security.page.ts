@@ -27,11 +27,13 @@ import { RecoveryCodeSection } from './recovery-code-section';
     SettingsGlyph,
   ],
   template: `
-    <app-password-section class="ui-rise" />
-    <app-recovery-code-section class="ui-rise" />
-    <app-totp-section class="ui-rise" />
     <app-sessions-section class="ui-rise" />
+    <div class="password ui-rise">
+      <app-password-section />
+      <app-recovery-code-section />
+    </div>
     <app-security-section class="ui-rise" />
+    <app-totp-section class="ui-rise" />
     @if (isOwner()) {
       <ul class="ui-group ui-rise">
         <li>
@@ -54,6 +56,12 @@ import { RecoveryCodeSection } from './recovery-code-section';
       gap: var(--space-6);
       max-width: var(--col-read);
       margin-inline: auto;
+    }
+
+    .password {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
     }
 
     app-admin-mark {

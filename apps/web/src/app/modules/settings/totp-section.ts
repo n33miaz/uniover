@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -23,7 +24,7 @@ import { TotpDisabled, TotpManage } from './totp-section-manage';
 /** O segredo e os códigos ficam apenas nesta tela; a API mostra cada um uma única vez. */
 @Component({
   selector: 'app-totp-section',
-  imports: [LoadingSkeleton, QrCode, SettingsGlyph, TotpManage],
+  imports: [LoadingSkeleton, NgTemplateOutlet, QrCode, SettingsGlyph, TotpManage],
   template: `
     <section class="section" aria-labelledby="totp-title">
       <h2
@@ -36,9 +37,6 @@ import { TotpDisabled, TotpManage } from './totp-section-manage';
         Aplicativo Autenticador
       </h2>
       <div class="panel ui-card">
-        <p class="hint" i18n="@@settings.totp.explain">
-          Use um código do aplicativo ao entrar. Guarde os códigos de recuperação em lugar seguro.
-        </p>
         @if (recoveryCodes().length) {
           @if (renewed()) {
             <p role="status" i18n="@@settings.totp.renewed">
@@ -49,6 +47,7 @@ import { TotpDisabled, TotpManage } from './totp-section-manage';
               Autenticador ativado. Estes códigos aparecem somente agora.
             </p>
           }
+          <ng-container [ngTemplateOutlet]="explain" />
           <ul aria-label="Códigos de recuperação" i18n-aria-label="@@settings.totp.codes-label">
             @for (code of recoveryCodes(); track code) {
               <li>
@@ -194,8 +193,17 @@ import { TotpDisabled, TotpManage } from './totp-section-manage';
         @if (message(); as text) {
           <p class="ui-notice bad ui-rise" role="alert">{{ text }}</p>
         }
+        @if (!recoveryCodes().length) {
+          <ng-container [ngTemplateOutlet]="explain" />
+        }
       </div>
     </section>
+
+    <ng-template #explain>
+      <p class="hint" i18n="@@settings.totp.explain">
+        Use um código do aplicativo ao entrar. Guarde os códigos de recuperação em lugar seguro.
+      </p>
+    </ng-template>
   `,
   styleUrl: './settings-shared.css',
   styles: `

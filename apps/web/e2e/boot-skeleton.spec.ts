@@ -89,8 +89,8 @@ const hiddenBlocks: Readonly<Record<string, Readonly<Record<string, string>>>> =
   'training-glossary': { grid: 'none', panel: 'none', strip: 'none' },
   'training-assessments': { grid: 'none', panel: 'none', strip: 'none' },
   'settings-about': { hero: 'none', grid: 'none', panel: 'none', strip: 'none' },
-  'settings-security': { grid: 'none', strip: 'none' },
-  'settings-siri': { grid: 'none' },
+  'settings-security': { hero: 'none', grid: 'none', panel: 'none', strip: 'none' },
+  'settings-siri': { hero: 'none', grid: 'none' },
 };
 
 test('cada endereço mostra um desenho próprio e formas visíveis desde o primeiro quadro', async ({

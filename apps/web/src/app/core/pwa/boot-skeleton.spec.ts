@@ -584,7 +584,8 @@ describe('boot skeleton', () => {
     expect(targets('settings-about', '.bs-route-about')).toBe(true);
     expect(targets('training-assessments', '.bs-route-assess')).toBe(true);
     expect(targets('training-routines', '.bs-route-routines')).toBe(true);
-    expect(targets('settings-security', '.bs-route-hero')).toBe(true);
+    // Segurança começa pela lista dos aparelhos com acesso, uma linha por cartão.
+    expect(targets('settings-security', '.bs-route-head .bs-line')).toBe(true);
     expect(targets('settings-siri', '.bs-route-panel > :not(.bs-cta)')).toBe(true);
     expect(targets('settings-credits', '.bs-route-sheet')).toBe(true);
     expect(targets('settings-credits', '.bs-route-scrim')).toBe(true);

@@ -23,7 +23,7 @@ const MAX_NAME = 60;
   selector: 'app-security-section',
   imports: [SettingsGlyph, LoadingSkeleton],
   templateUrl: './security-section.html',
-  styleUrls: ['./settings-shared.css', './security-section.css'],
+  styleUrls: ['./settings-shared.css', './fold.css', './security-section.css'],
 })
 export class SecuritySection {
   private readonly auth = inject(AuthService);
@@ -33,6 +33,8 @@ export class SecuritySection {
 
   protected readonly maxName = MAX_NAME;
   protected readonly passkeys = signal<readonly PasskeySummary[] | null>(null);
+  /** A lista já foi lida: a linha que chega agora abre o lugar dela, em vez de entrar em cascata. */
+  protected readonly settled = signal(false);
   protected readonly loadFailed = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly messageIsError = signal(false);
@@ -188,7 +190,9 @@ export class SecuritySection {
   protected async load(): Promise<void> {
     this.loadFailed.set(false);
     try {
-      this.passkeys.set(await this.auth.authorized((token) => this.api.passkeys(token)));
+      const passkeys = await this.auth.authorized((token) => this.api.passkeys(token));
+      this.settled.set(this.passkeys() !== null);
+      this.passkeys.set(passkeys);
     } catch {
       this.loadFailed.set(true);
     }

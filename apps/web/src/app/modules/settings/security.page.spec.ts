@@ -26,11 +26,11 @@ class SessionsStub {}
 class SecurityStub {}
 
 const SECTIONS = [
+  'app-sessions-section',
   'app-password-section',
   'app-recovery-code-section',
-  'app-totp-section',
-  'app-sessions-section',
   'app-security-section',
+  'app-totp-section',
 ];
 const SIRI_LINK = 'a[href="/ajustes/seguranca/siri"]';
 
@@ -89,9 +89,9 @@ describe('SecurityPage', () => {
   }
 
   const sectionsOf = (el: HTMLElement) =>
-    Array.from(el.children, (child) => child.tagName.toLowerCase()).filter((tag) =>
-      tag.startsWith('app-'),
-    );
+    Array.from(el.querySelectorAll(':scope > *, :scope > .password > *'), (section) =>
+      section.tagName.toLowerCase(),
+    ).filter((tag) => tag.startsWith('app-'));
 
   it('shows the sections in order', async () => {
     configure();

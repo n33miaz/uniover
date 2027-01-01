@@ -18,13 +18,6 @@
   gap: var(--space-4);
 }
 
-.intro {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
 .created,
 .form,
 .item {
@@ -44,6 +37,7 @@
 }
 
 .list {
+  --row-gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
