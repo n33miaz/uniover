@@ -621,8 +621,6 @@ html[data-boot='settings-appearance'] .bs-detail-cards,
     .bs-root[data-boot-variant='training-assessment-import'],
     html[data-boot='training-assessment-editor'] .bs-boot,
     .bs-root[data-boot-variant='training-assessment-editor'],
-    html[data-boot='settings-security'] .bs-boot,
-    .bs-root[data-boot-variant='settings-security'],
     html[data-boot='auth-login'] .bs-boot,
     .bs-root[data-boot-variant='auth-login'],
     html[data-boot='auth-invite'] .bs-boot,
@@ -800,15 +798,11 @@ html[data-boot='training-assessment-detail'] .bs-route-content,
 }
 html[data-boot='settings-security'] .bs-route-content,
 .bs-root[data-boot-variant='settings-security'] .bs-route-content {
-  --route-art-height: 112px;
-  --route-row-height: 56px;
-  --route-input-height: 54px;
+  --route-row-height: 62px;
 }
 html[data-boot='settings-siri'] .bs-route-content,
 .bs-root[data-boot-variant='settings-siri'] .bs-route-content {
-  --route-art-height: 164px;
-  --route-row-height: 78px;
-  --route-input-height: 54px;
+  --route-row-height: 200px;
 }
 html[data-boot='settings-tv-people'] .bs-route-content,
 .bs-root[data-boot-variant='settings-tv-people'] .bs-route-content {
@@ -901,28 +895,48 @@ html[data-boot='settings-credits'] .bs-route-content,
   display: none;
 }
 
-/* Segurança é explicação, campos e confirmação; Siri começa num cartão e uma ação. */
+/* Segurança começa pelos aparelhos com acesso, um cartão de uma linha cada; Siri, pelo botão e pelas chaves. */
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
   .bs-route-hero,
-:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-hero {
-  display: flex;
-}
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
-  .bs-route-art,
+  .bs-route-panel,
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-row
+  .bs-w40,
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-head
+  .bs-chip,
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-art {
+  .bs-route-hero,
+:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
+  .bs-route-head,
+:is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
+  .bs-route-row:nth-child(n + 3) {
   display: none;
 }
 :is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
-  .bs-route-list,
+  .bs-route-head {
+  min-height: 14px;
+}
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-head
+  .bs-line {
+  width: 11rem;
+  height: 14px;
+}
+:is(html[data-boot='settings-security'] .bs-boot, .bs-root[data-boot-variant='settings-security'])
+  .bs-route-row,
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
-  .bs-route-list {
-  display: none;
+  .bs-route-row {
+  box-sizing: border-box;
+  border-radius: var(--radius-lg);
 }
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
   .bs-route-panel {
   display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 :is(html[data-boot='settings-siri'] .bs-boot, .bs-root[data-boot-variant='settings-siri'])
   .bs-route-panel
@@ -1203,7 +1217,7 @@ html[data-boot='settings-audit'] .bs-settings-data-content .bs-icon,
 }
 html[data-boot='settings-devices'] .bs-settings-data-content .bs-row,
 .bs-root[data-boot-variant='settings-devices'] .bs-settings-data-content .bs-row {
-  min-height: 110px;
+  min-height: 236px;
 }
 html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 .bs-root[data-boot-variant='settings-devices'] .bs-settings-data-content .bs-chip {

@@ -41,7 +41,7 @@ interface ActionGroup {
   host: { 'data-screen-ready': 'detail' },
   imports: [SettingsGlyph, LoadingSkeleton, SiriSteps],
   templateUrl: './siri.page.html',
-  styleUrls: ['./settings-shared.css', './siri.page.css'],
+  styleUrls: ['./settings-shared.css', './fold.css', './siri.page.css'],
 })
 export class SiriPage {
   private readonly api = inject(SiriApi);
@@ -55,6 +55,8 @@ export class SiriPage {
 
   protected readonly keys = signal<readonly SiriKey[] | null>(null);
   protected readonly tvs = signal<readonly TvItem[] | null>(null);
+  /** A lista já foi lida: a chave que chega agora abre o lugar dela. */
+  protected readonly settled = signal(false);
   protected readonly loadFailed = signal(false);
   protected readonly note = signal<Note | null>(null);
   protected readonly busy = signal(false);
@@ -319,7 +321,9 @@ export class SiriPage {
 
   private async refreshKeys(): Promise<void> {
     try {
-      this.keys.set(await this.api.keys());
+      const keys = await this.api.keys();
+      this.settled.set(true);
+      this.keys.set(keys);
     } catch {
       // A lista antiga continua na tela; a próxima abertura recarrega.
     }
