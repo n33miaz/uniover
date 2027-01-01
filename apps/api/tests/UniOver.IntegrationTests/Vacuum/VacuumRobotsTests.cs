@@ -45,7 +45,10 @@ public sealed class VacuumRobotsTests(PostgresFixture postgres)
     [Fact]
     public async Task With_the_module_off_every_route_answers_404_and_the_trail_does_not_name_it()
     {
-        await using var app = await TrainingApp.StartAsync(postgres);
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions
+        {
+            Extra = new Dictionary<string, string?> { ["Modules:Vacuum:Enabled"] = "false" },
+        });
         var owner = (await app.LoginAsync()).AccessToken;
 
         foreach (var (method, path) in Routes)

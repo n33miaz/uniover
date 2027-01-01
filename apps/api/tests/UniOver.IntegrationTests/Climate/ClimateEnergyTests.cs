@@ -58,7 +58,7 @@ public sealed class ClimateEnergyTests(PostgresFixture postgres)
     [Fact]
     public async Task With_the_module_off_the_routes_answer_404_and_on_they_ask_for_the_permission()
     {
-        await using (var off = await TrainingApp.StartAsync(postgres))
+        await using (var off = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { Extra = TurnedOff }))
         {
             var bearer = await OwnerAsync(off);
             using var read = await off.SendAsync(HttpMethod.Get, Energy, bearer: bearer);

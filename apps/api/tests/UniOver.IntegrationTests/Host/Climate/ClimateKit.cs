@@ -50,6 +50,9 @@ internal static class ClimateKit
     /// <summary>O nome do cliente HTTP que o módulo registra: só o transporte dele é trocado.</summary>
     private const string HttpClientName = "climate-maker";
 
+    /// <summary>The module is on in the repository: a test of the module off says so.</summary>
+    public static Dictionary<string, string?> TurnedOff { get; } = new() { ["Modules:Climate:Enabled"] = "false" };
+
     public static Dictionary<string, string?> Settings() => new()
     {
         ["Modules:Climate:Enabled"] = "true",
