@@ -1,25 +1,30 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, Injectable, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
-import { PcAvailability } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { offeredTours } from './offered-tours';
 import { revealFragment } from './reveal-fragment';
-import { settingsGroups } from './settings-entries';
+import { SettingsGroup, settingsGroups } from './settings-entries';
 import { SettingsGlyph } from './settings-glyph';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
 import { SettingsPlace, searchSettings, settingsPlaces } from './settings-search';
 import { ThemeSegment } from './theme-segment';
 
+/** Se a lista já entrou nesta visita ao app: quem volta a ela a encontra parada, sem a entrada de novo. */
+@Injectable({ providedIn: 'root' })
+class SettingsEntrance {
+  played = false;
+}
+
 /**
- * Configurações: a busca, o tema e as telas em grupos pelo que a pessoa quer fazer. Cada linha diz o que há dentro e, quando
- * o app já sabe, como está agora. As do administrador vêm no fim do grupo, com a marca.
+ * Configurações: o tema, a busca e as telas em grupos pelo que a pessoa quer fazer. Cada linha diz só o nome da tela; o
+ * estado de cada coisa está dentro dela. As do administrador ficam no último grupo, com a marca.
  *
- * Só esconde o que o servidor também recusa, e nunca chama a API: o estado de uma linha é o que outra tela já leu, e a busca
- * só procura no que esta conta abre. Com o papel ainda desconhecido (sessão a confirmar, sem lembrança do papel) a lista
- * mostra só o que vale para todos: as linhas do administrador aparecem quando o papel chega.
+ * O tema fica fora da espera e da busca: está sempre no mesmo lugar. A lista só esconde o que o servidor também recusa, nunca
+ * chama a API, e a busca só procura no que esta conta abre. Com o papel ainda desconhecido (sessão a confirmar, sem
+ * lembrança do papel) a lista mostra só o que vale para todos: as linhas do administrador aparecem quando o papel chega.
  */
 @Component({
   selector: 'app-settings-page',
@@ -37,7 +42,6 @@ import { ThemeSegment } from './theme-segment';
 })
 export class SettingsPage {
   private readonly session = inject(SessionState);
-  private readonly pc = inject(PcAvailability);
   private readonly router = inject(Router);
   private readonly tours = offeredTours();
 
@@ -58,21 +62,6 @@ export class SettingsPage {
   });
   private readonly places = computed(() => settingsPlaces(this.groups()));
 
-  /** O estado de agora, pelo `id` da linha, só do que o app já leu nesta visita. */
-  protected readonly states = computed((): Readonly<Record<string, string>> => {
-    const pcs = this.pc.status()?.pcs;
-    if (!pcs) return {};
-    const online = pcs.filter((pc) => pc.online).length;
-    return {
-      devices:
-        online === 0
-          ? $localize`:@@settings.state.pcs-none:Nenhum PC conectado agora`
-          : online === 1
-            ? $localize`:@@settings.state.pcs-one:1 PC conectado`
-            : $localize`:@@settings.state.pcs:${online}:count: PCs conectados`,
-    };
-  });
-
   protected readonly typed = signal('');
   protected readonly searching = computed(() => this.typed().trim().length > 0);
   protected readonly results = computed(() => searchSettings(this.places(), this.typed()));
@@ -85,8 +74,28 @@ export class SettingsPage {
       : $localize`:@@settings.search.many:${count}:count: resultados`;
   });
 
+  /** Os grupos entram um depois do outro só na primeira abertura, e nunca depois de uma busca. */
+  protected readonly entering = signal(false);
+  /** Depois da primeira busca, a lista e os resultados trocam de lugar com um esmaecer curto. */
+  protected readonly swapped = signal(false);
+
   constructor() {
     revealFragment();
+    const entrance = inject(SettingsEntrance);
+    this.entering.set(!entrance.played);
+    entrance.played = true;
+  }
+
+  protected type(text: string): void {
+    this.typed.set(text);
+    if (!this.searching()) return;
+    this.entering.set(false);
+    this.swapped.set(true);
+  }
+
+  /** O grupo de uma linha só com o nome dela não repete o nome em cima. */
+  protected untitled({ title, entries }: SettingsGroup): boolean {
+    return entries.length === 1 && entries[0].title === title;
   }
 
   /** Enter abre o primeiro resultado, como quem toca nele. */
@@ -101,7 +110,7 @@ export class SettingsPage {
     await this.router.navigate([place.link], { fragment: place.fragment });
   }
 
-  /** O tema fica nesta mesma lista: com a busca limpa, ela volta a aparecer por baixo do resultado escolhido. */
+  /** O tema fica nesta mesma página: com a busca limpa, a lista volta por baixo dele. */
   protected clear(): void {
     this.typed.set('');
   }

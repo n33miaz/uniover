@@ -1,9 +1,9 @@
-import type { SettingsGroup } from './settings-entries';
+import { THEME_OPTION, type SettingsGroup } from './settings-entries';
 
 /** Um lugar que a busca abre: uma tela, ou uma opção dentro dela. */
 export interface SettingsPlace {
   readonly title: string;
-  /** Onde fica: o nome da tela (para uma opção) ou o que há dentro (para uma tela). */
+  /** Onde fica: o nome da tela (para uma opção) ou do grupo (para uma tela). Vazio quando o grupo tem o nome da tela. */
   readonly where: string;
   readonly words: string;
   readonly link: string;
@@ -20,13 +20,15 @@ const FILLERS = new Set(
 
 /** Todos os lugares dos grupos da conta. A busca só conhece o que recebe: o que a conta não abre não está aqui. */
 export function settingsPlaces(groups: readonly SettingsGroup[]): readonly SettingsPlace[] {
-  return groups.flatMap((group) => [
-    ...group.options.map((option) => ({ ...option, where: group.title })),
-    ...group.entries.flatMap(({ title, about, words, link, admin, options }) => [
-      { title, where: about, words, link, admin },
-      ...options.map((option) => ({ ...option, where: title })),
-    ]),
-  ]);
+  return [
+    { ...THEME_OPTION, where: $localize`:@@settings.search.theme-where:No alto desta página` },
+    ...groups.flatMap((group) =>
+      group.entries.flatMap(({ title, words, link, admin, options }) => [
+        { title, where: group.title === title ? '' : group.title, words, link, admin },
+        ...options.map((option) => ({ ...option, where: title })),
+      ]),
+    ),
+  ];
 }
 
 /** Os lugares com todas as palavras digitadas (o começo de cada uma basta). Primeiro os que as têm no nome. */

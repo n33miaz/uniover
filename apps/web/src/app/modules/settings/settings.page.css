@@ -42,19 +42,43 @@
   text-wrap: balance;
 }
 
-/* Como está agora: a mesma linha de apoio, com o peso de um fato. */
-.state {
-  color: var(--a-accent-ink);
-  font-size: var(--fs-small);
-  font-weight: 650;
+/* The groups after the fifth piece of the page keep the same step of the entrance (`ui-stagger`). */
+.ui-stagger > :nth-child(6) {
+  animation-delay: 250ms;
 }
 
-.theme {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.ui-stagger > :nth-child(n + 7) {
+  animation-delay: 300ms;
 }
 
-.theme .hint {
-  padding-inline: var(--space-1);
+/* A row answers the finger at once: the icon is pressed lightly and the arrow moves a little, never the whole row. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-tile,
+  .chev {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .ui-row:active .ui-tile {
+    transform: scale(0.92);
+  }
+
+  .ui-row:active .chev {
+    transform: translateX(4px);
+  }
+
+  .fade {
+    animation: settings-fade var(--dur-base) var(--ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .ui-row:hover:not(:active) .chev {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes settings-fade {
+  from {
+    opacity: 0;
+  }
 }
