@@ -78,3 +78,4 @@ que o código é como é, sem precisar adivinhar.
 | [0060](0060-pc-access-from-any-network.md) | Reach the PC from any network | Proposed (API implemented, off by default; agent and client pending) |
 | [0061](0061-tv-do-celular-tambem-por-um-pc.md) | A TV pareada pelo celular também funciona por um PC ligado | Proposto (decisão 1 substituída por 0062) |
 | [0062](0062-tv-permission-from-the-phone.md) | The PC uses the TV permission given to the phone | Proposed |
+| [0063](0063-files-one-acceptance-at-installation.md) | The files of the PC are accepted once, at installation | Proposed |
