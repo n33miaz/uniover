@@ -6,7 +6,7 @@ import {
   type PcModifier,
   type PcTextEdit,
 } from '../data/pc-types';
-import { mergeDiff, type TextDiff } from './live-typing-diff';
+import { isTypedPaste, mergeDiff, type TextDiff } from './live-typing-diff';
 import { clampText } from './text-limit';
 
 export {
@@ -203,13 +203,16 @@ export interface TyperEvents {
   idle(): void;
 }
 
-/** How a paste asked by a button ended. `written`: the text is on the clipboard of the PC, pasted or not. */
+/** How a paste asked by a button ended. */
 export interface PasteOutcome {
   readonly failure: PcFailure | null;
+  /** The text is on the clipboard of the PC, pasted or not. */
   readonly written: boolean;
+  /** The text was typed: all of it or, with a failure, at least its start. */
+  readonly typed: boolean;
 }
 
-const NOT_PASTED: PasteOutcome = { failure: CANCELLED, written: false };
+const NOT_PASTED: PasteOutcome = { failure: CANCELLED, written: false, typed: false };
 
 type Op =
   | { readonly kind: 'edit'; readonly diff: TextDiff }
@@ -277,8 +280,9 @@ export class LiveTyper {
   }
 
   /**
-   * A text pasted by a button, in the order of the line. Unlike `paste` it is never typed instead: whoever asked hears how it
-   * ended, always, even when the line is cleared. The caller has already checked `canPaste`.
+   * A text pasted by a button, in the order of the line: one line is typed (`isTypedPaste`), the rest goes by the clipboard of
+   * the PC. Unlike `paste`, a text that could not be written there is not typed instead: whoever asked hears how it ended,
+   * always, even when the line is cleared. A PC that cannot take the text by the clipboard (`canPaste`) has it typed.
    */
   pasteText(text: string): Promise<PasteOutcome> {
     return new Promise((ended) => {
@@ -393,10 +397,23 @@ export class LiveTyper {
   /** The text on the clipboard of the PC and, only once it is there, the paste keys. */
   private async writeAndPaste(text: string, generation: number): Promise<PasteOutcome> {
     const failure = (await this.sender.clipboard?.(text)) ?? null;
-    if (failure !== null) return { failure, written: false };
-    if (generation !== this.generation) return { failure: CANCELLED, written: true };
+    if (failure !== null) return { failure, written: false, typed: false };
+    if (generation !== this.generation) return { failure: CANCELLED, written: true, typed: false };
     const { key, modifiers } = this.sender.pasteKeys?.() ?? { key: 'V', modifiers: ['CTRL'] };
-    return { failure: await this.sender.key(key, modifiers), written: true };
+    return { failure: await this.sender.key(key, modifiers), written: true, typed: false };
+  }
+
+  private async runPasteText(text: string, generation: number): Promise<PasteOutcome> {
+    const clean = lineText(text);
+    if (!isTypedPaste(text) && this.sender.canPaste?.(clean) === true) {
+      return this.writeAndPaste(clean, generation);
+    }
+    let typed = false;
+    const failure = await this.runEdit({ erase: 0, insert: text }, generation, () => {
+      typed = true;
+    });
+    const cleared = generation !== this.generation;
+    return { failure: failure ?? (cleared ? CANCELLED : null), written: false, typed };
   }
 
   private async run(op: Op, generation: number): Promise<PcFailure | null> {
@@ -407,14 +424,19 @@ export class LiveTyper {
     }
     if (op.kind === 'paste') return this.runPaste(op.diff, generation);
     if (op.kind === 'paste-text') {
-      const outcome = await this.writeAndPaste(op.text, generation);
+      const outcome = await this.runPasteText(op.text, generation);
       op.ended(outcome);
       return outcome.failure;
     }
     return this.runEdit(op.diff, generation);
   }
 
-  private async runEdit(diff: TextDiff, generation: number): Promise<PcFailure | null> {
+  /** `sent` hears of each request that the PC took. */
+  private async runEdit(
+    diff: TextDiff,
+    generation: number,
+    sent?: () => void,
+  ): Promise<PcFailure | null> {
     if (this.sender.edit !== undefined && this.sender.canEdit?.() === true) {
       const lines = this.sender.canEditLines?.() === true;
       for (const request of editRequests(diff, lines)) {
@@ -425,6 +447,7 @@ export class LiveTyper {
           generation,
         );
         if (failure) return failure;
+        sent?.();
       }
       return null;
     }
@@ -440,6 +463,7 @@ export class LiveTyper {
           ? await this.sender.key(step.key, [])
           : await this.sender.text(step.text);
       if (failure) return failure;
+      sent?.();
     }
     return null;
   }

@@ -308,6 +308,36 @@ describe('ClipboardPage', () => {
       expect(notice).not.toContain('Colado no PC');
     });
 
+    it('types a text of one line, from the phone or from the box, and leaves the PC clipboard alone', async () => {
+      readText.mockResolvedValueOnce('do celular');
+      render({ readText });
+      await paste();
+      expect(store.sendText.mock.calls).toEqual([['do celular']]);
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('Enviado ao PC.');
+      type('da caixa');
+      await paste();
+      expect(store.sendText.mock.calls).toEqual([['do celular'], ['da caixa']]);
+      expect(draft().value).toBe('');
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(store.sendKey).not.toHaveBeenCalled();
+    });
+
+    it('a typed text that failed stays in the box, without claiming that nothing went when a part did', async () => {
+      store.sendText.mockResolvedValueOnce(FAILURE);
+      render({ readText });
+      type('a'.repeat(201));
+      await paste();
+      const alert = () => root.querySelector('[role="alert"]')?.textContent;
+      expect(alert()).toContain('Nada foi enviado.');
+      expect(draft().value).toHaveLength(201);
+
+      store.sendText.mockResolvedValueOnce(null).mockResolvedValueOnce(FAILURE);
+      await paste();
+      expect(alert()).toContain('Confira no PC antes de tentar de novo.');
+      expect(alert()).not.toContain('Nada foi enviado.');
+      expect(draft().value).toHaveLength(201);
+    });
+
     it('sends no paste keys when the text did not reach the PC', async () => {
       readText.mockResolvedValueOnce('colado\naqui');
       store.writeClipboard.mockResolvedValueOnce(FAILURE);

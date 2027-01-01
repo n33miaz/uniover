@@ -75,6 +75,17 @@ export function isLongPaste(insert: string): boolean {
   return /[\r\n]/.test(insert) || Array.from(insert).length > PASTE_MIN_CHARS;
 }
 
+/** A text pasted by a button, of one line and up to this many code points, is typed. */
+export const PASTE_TYPED_MAX = 1000;
+
+/**
+ * Typing reaches every program, and the paste keys do not. Only a line break keeps a short text from being typed: it would
+ * press Enter and could send half of a message.
+ */
+export function isTypedPaste(text: string): boolean {
+  return !/[\r\n]/.test(text) && Array.from(text).length <= PASTE_TYPED_MAX;
+}
+
 /** Junta duas diferenças seguidas numa só: o que a segunda apaga do que a primeira ainda ia digitar nem chega a sair. */
 export function mergeDiff(first: TextDiff, second: TextDiff): TextDiff {
   const typed = Array.from(first.insert);

@@ -113,8 +113,8 @@ export class PcInput {
   }
 
   /**
-   * A paste asked by a button: the text on the clipboard of the PC and the paste keys, whole and in the order of the line. The
-   * answer says how it ended. Only with `canPaste`; the caller checks.
+   * A paste asked by a button, in the order of the line: one line is typed, which every program takes; a longer text, or one
+   * with line breaks, goes by the clipboard of the PC and the paste keys. The answer says how it ended.
    */
   pasteText(text: string): Promise<PasteOutcome> {
     const ended = this.typer.pasteText(text);
