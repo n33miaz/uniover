@@ -1,18 +1,19 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, effect, inject, input, untracked } from '@angular/core';
 import { AuditApi } from './audit-api';
 import { actorLabel, auditActionLabel, describeTarget, formatWhen } from './audit-labels';
 import { AuditItem, EMPTY_QUERY, itemKey } from './audit-model';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
+import { PagedList } from '../../shared/usage/paged-list';
 
 /** O que a pessoa fez e o que fizeram na conta dela, com os nomes da trilha de Atividades, uma página por vez. */
 @Component({
   selector: 'app-person-trail',
   imports: [LoadingSkeleton, SettingsGlyph],
   template: `
-    @if (items().length > 0) {
+    @if (list.items().length > 0) {
       <ul class="ui-group">
-        @for (item of items(); track key(item)) {
+        @for (item of list.items(); track key(item)) {
           <li class="ui-row">
             <span class="ui-row-text">
               <span class="ui-row-title">{{ title(item) }}</span>
@@ -21,30 +22,35 @@ import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
           </li>
         }
       </ul>
-    } @else if (!loading() && !failed()) {
+    } @else if (!list.loading() && !list.failed()) {
       <p class="empty">
         <app-settings-glyph name="clock" />
         <span i18n="@@settings.trail.empty">Nenhuma atividade ainda.</span>
       </p>
     }
-    @if (failed()) {
+    @if (list.failed()) {
       <div class="failed ui-notice bad">
         <app-settings-glyph name="alert" />
         <span role="alert" i18n="@@settings.trail.failed"
           >Não foi possível carregar as atividades.</span
         >
-        <button type="button" class="secondary ui-btn" (click)="more()" i18n="@@settings.retry">
+        <button
+          type="button"
+          class="secondary ui-btn"
+          (click)="list.more()"
+          i18n="@@settings.retry"
+        >
           Tentar de Novo
         </button>
       </div>
-    } @else if (loading() && items().length === 0) {
-      <app-loading-skeleton [kind]="'group'" [reload]="false" (retried)="more()" />
-    } @else if (cursor()) {
+    } @else if (list.loading() && list.items().length === 0) {
+      <app-loading-skeleton [kind]="'group'" [reload]="false" (retried)="list.again()" />
+    } @else if (list.cursor()) {
       <button
         type="button"
         class="secondary ui-btn block"
-        [disabled]="loading()"
-        (click)="more()"
+        [disabled]="list.loading()"
+        (click)="list.more()"
         i18n="@@settings.trail.more"
       >
         Carregar Mais
@@ -65,20 +71,15 @@ export class PersonTrail {
 
   readonly personId = input.required<string>();
 
-  protected readonly items = signal<readonly AuditItem[]>([]);
-  protected readonly cursor = signal<string | null>(null);
-  protected readonly loading = signal(false);
-  protected readonly failed = signal(false);
+  protected readonly list = new PagedList<AuditItem>((cursor) =>
+    this.api.list({ ...EMPTY_QUERY, person: this.personId() }, cursor),
+  );
   protected readonly key = itemKey;
 
   constructor() {
     effect(() => {
       this.personId();
-      untracked(() => {
-        this.items.set([]);
-        this.cursor.set(null);
-        void this.more();
-      });
+      untracked(() => void this.list.restart());
     });
   }
 
@@ -93,21 +94,5 @@ export class PersonTrail {
   protected meta(item: AuditItem): string {
     const when = formatWhen(item.occurredAt);
     return item.actor?.id === this.personId() ? when : `${actorLabel(item)} · ${when}`;
-  }
-
-  protected async more(): Promise<void> {
-    const person = this.personId();
-    this.loading.set(true);
-    this.failed.set(false);
-    try {
-      const page = await this.api.list({ ...EMPTY_QUERY, person }, this.cursor());
-      if (person !== this.personId()) return;
-      this.items.update((items) => [...items, ...page.items]);
-      this.cursor.set(page.nextCursor);
-    } catch {
-      this.failed.set(true);
-    } finally {
-      this.loading.set(false);
-    }
   }
 }

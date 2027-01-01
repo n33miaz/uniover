@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { problemOf } from '../../core/auth/api-problem';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
+import { durationText, timedModuleName } from '../../shared/usage/usage-text';
 import { ModuleUsage, PeopleApi, PersonTime } from './people-api';
 import { SettingsGlyph } from './settings-glyph';
 import {
@@ -11,7 +12,6 @@ import {
   WEEK,
   WeekDay,
   draftOf,
-  durationText,
   everyDay,
   limitsOf,
   limitsProblem,
@@ -22,7 +22,6 @@ import {
   weekDayName,
   withMinutes,
 } from './usage-limits';
-import { timedModuleName } from './usage-view';
 
 /**
  * O tempo de uso de uma pessoa num módulo: o que está em vigor numa linha, as escolhas prontas (que valem no toque) e, para
