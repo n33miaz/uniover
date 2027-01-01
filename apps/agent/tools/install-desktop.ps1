@@ -307,7 +307,7 @@ function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
 }
 
 function Install-PrelogonPart {
-    # Falso se falhou. Sem credencial nova nada entra, e uma peca que ja existia e refeita sem ela.
+    # Falso se falhou. Sem credencial nova nada entra, e uma peca que ja existia e refeita com a guardada.
     try {
         if ($PrelogonHandoff) { Invoke-PrelogonScript 'install' @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent } }
         elseif ($null -ne (Get-PrelogonEntry)) { Invoke-PrelogonScript 'install' }

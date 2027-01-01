@@ -116,7 +116,8 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.HasIndex(x => x.PresencePendingHash).IsUnique();
 
             // The credential of the network component of the sign-in screen (ADR 0046), found by the hash like the presence one.
-            e.Property(x => x.PrelogonCredentialHash).HasColumnType("bytea");
+            // Also a concurrency token: a credential is never issued over one that has just come into use.
+            e.Property(x => x.PrelogonCredentialHash).HasColumnType("bytea").IsConcurrencyToken();
             e.HasIndex(x => x.PrelogonCredentialHash).IsUnique();
             e.Property(x => x.PrelogonPendingHash).HasColumnType("bytea");
             e.HasIndex(x => x.PrelogonPendingHash).IsUnique();
