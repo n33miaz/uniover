@@ -20,7 +20,13 @@ import {
 import { TvPcOffer } from './data/tv-pc-offer';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import { linkLabel, powerWaitText, turnOnText } from './data/tv-status';
+import {
+  linkLabel,
+  powerWaitText,
+  turnOnText,
+  unconfirmedLabel,
+  unconfirmedText,
+} from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { offersTurnOn } from './ui/power-sheet';
 
@@ -89,6 +95,10 @@ export class TvPageClaims {
   /** This account may turn the TV on, the TV needs it and the request has a way out. */
   private readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
 
+  private readonly seemsOff = computed(
+    () => this.store.status() === 'tv-off' || this.store.unconfirmed() || this.turnsOn(),
+  );
+
   /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
   private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
     if (!this.access.view() || this.page.noPcEver() || this.page.unconfigured()) {
@@ -96,7 +106,7 @@ export class TvPageClaims {
       return null;
     }
     if (this.store.expectedPower()) return 'strip';
-    if (this.page.strip() || this.store.status() === 'tv-off' || this.turnsOn()) return 'strip';
+    if (this.page.strip() || this.seemsOff()) return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
       ? 'reason'
@@ -113,7 +123,8 @@ export class TvPageClaims {
     if (kind === null) return null;
     const expected = this.store.expectedPower();
     if (expected) return this.expectedContent(expected);
-    const detail = this.store.disabledReason() ?? this.page.strip() ?? '';
+    const unconfirmed = this.store.unconfirmed() ? unconfirmedText() : '';
+    const detail = this.store.disabledReason() ?? this.page.strip() ?? unconfirmed;
     if (kind === 'reason') return this.reasonContent(detail);
     if (this.store.pcOff()) {
       return {
@@ -124,7 +135,7 @@ export class TvPageClaims {
         button: { text: noticeButton('retry'), run: () => this.tries.press() },
       };
     }
-    if (this.store.status() === 'tv-off' || this.turnsOn()) return this.offContent(detail);
+    if (this.seemsOff()) return this.offContent(detail);
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
@@ -151,6 +162,7 @@ export class TvPageClaims {
   /** What is known of a TV to turn on: only a reading calls it off. */
   private offLabel(): string {
     const status = this.store.status();
+    if (this.store.unconfirmed()) return unconfirmedLabel();
     if (status === 'hot') return linkLabel('tv_standby');
     return status !== 'tv-off' || this.store.unanswered()
       ? noticeLabel('silent')

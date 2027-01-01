@@ -72,6 +72,16 @@ export function turnOnText(): string {
   return $localize`:@@tv.apps-why.fix-wake:Ligar a TV`;
 }
 
+/** The name of a TV that did not confirm that it turned on, on the notice line and in the panel of the status. */
+export function unconfirmedLabel(): string {
+  return $localize`:@@tv.status.unconfirmed:Sem Confirmação`;
+}
+
+/** What is known of a TV that answers and did not say that it turned on: nobody calls it on, nor off. */
+export function unconfirmedText(): string {
+  return $localize`:@@tv.reason.unconfirmed:A TV respondeu, mas não disse se está ligada. Os botões funcionam.`;
+}
+
 /**
  * The TV in use is off, in standby or silent, so the way ahead is to turn it on. The Sleep Mode is a TV that is on. Whether
  * a request has a way out is for `TvStore.canTurnOn` to say.
@@ -120,6 +130,7 @@ export function linkLabel(state: TvLinkState | null): string {
  *   `agent-off` · `pc-off` (o computador do agente, confirmado desligado) · `unresponsive` (a leitura passou do prazo
  *   sem resposta) · `offline` (o aparelho está sem rede);
  * - `tv-off`: a TV está desligada (ou não responde ao celular que a controla);
+ * - `unconfirmed`: the TV answers, but it did not say that the request to turn it on worked;
  * - `permission-needed`: o PC achou a TV, mas ninguém escolheu "Permitir" na tela dela;
  * - `not-configured` e `repair-failed` são os casos de **atenção**: pedem uma providência de quem cuida da casa.
  *   O store não tem uma fase de erro própria, então ela é derivada destes dois fatos concretos: nenhum agente foi
@@ -132,6 +143,7 @@ export type TvIndicator =
   | 'waking'
   | 'unresponsive'
   | 'tv-off'
+  | 'unconfirmed'
   | 'tv-unreachable'
   | 'permission-needed'
   | 'agent-off'
@@ -195,6 +207,7 @@ export function indicatorPhase(indicator: TvIndicator): TvPhase {
       return 'connecting';
     case 'unresponsive':
     case 'tv-off':
+    case 'unconfirmed':
     case 'tv-unreachable':
       return 'no-reply';
     case 'agent-off':
@@ -346,6 +359,14 @@ export function indicatorText(
           ? $localize`:@@tv.indicator.unresponsive.title:Sem Resposta`
           : linkLabel('tv_off'),
         meaning: unanswered ? silentTvFix() : tvOffText(),
+        action: canControl && canTurnOn ? 'wake' : 'retry',
+        actionLabel: canControl && canTurnOn ? turnOnText() : retry,
+        hints: NO_HINTS,
+      };
+    case 'unconfirmed':
+      return {
+        title: unconfirmedLabel(),
+        meaning: unconfirmedText(),
         action: canControl && canTurnOn ? 'wake' : 'retry',
         actionLabel: canControl && canTurnOn ? turnOnText() : retry,
         hints: NO_HINTS,

@@ -76,6 +76,25 @@ describe('TvPage with the TV off or changing', () => {
     expect(gray()).toBe(true);
   });
 
+  it('a TV that did not confirm it turned on is gray, offers to turn on and is never called off', async () => {
+    store.state.set({ ...HOT, power: 'unknown' });
+    await render();
+    expect(gray()).toBe(false);
+    store.unconfirmed.set(true);
+    await render();
+    expect(gray()).toBe(true);
+    expect(label()).toBe('Sem Confirmação');
+    expect(root.querySelector('.tv-notice')!.textContent).not.toMatch(/desligada/i);
+    expect(power().classList.contains('ringed')).toBe(true);
+    expect(power().getAttribute('aria-label')).toBe('Ligar a TV');
+    expect(root.querySelector('app-status-indicator .trigger')!.getAttribute('aria-label')).toBe(
+      'Estado do controle: Sem Confirmação',
+    );
+    expect(root.querySelector<HTMLButtonElement>('button[aria-label="Mudo"]')!.disabled).toBe(
+      false,
+    );
+  });
+
   it('never adds its gray to the one of a PC that is off', async () => {
     turnOffTv();
     store.pcOff.set(true);

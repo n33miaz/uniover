@@ -29,6 +29,7 @@ import {
   powerSilentText,
   poweredOnText,
 } from './tv-power';
+import { TvPowerDoubt } from './tv-power-doubt';
 import { TvPowerExpectation } from './tv-power-expect';
 import { wantsTurnOn } from './tv-status';
 import type { PhoneTurnOn } from './transport/phone-tvs';
@@ -261,6 +262,15 @@ export class TvStore {
   });
   /** "Turning on" or "turning off", expected and not confirmed: `state` and `status` stay the true ones. */
   readonly expectedPower = this.power.current;
+  /** A request to turn the TV on that nothing confirmed yet, although the TV answers. */
+  private readonly doubt = new TvPowerDoubt({
+    currentAccount: this.currentAccount,
+    status: () => this.status(),
+    state: () => this.state(),
+    link: () => this.linkState(),
+  });
+  /** The TV answers, but it did not say that the person's "turn on" worked: no screen may show it as on. */
+  readonly unconfirmed = this.doubt.current;
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = this.shortcutList.list;
   readonly watchdog = this.repair.entry;
@@ -370,10 +380,12 @@ export class TvStore {
       this.pcTurnsOn(),
   );
   readonly disabledReason = this.screen.disabledReason;
-  /** The TV in use is off, in standby or silent, and a request to turn it on has a way out. */
-  readonly turnsOn = computed(
-    () => wantsTurnOn(this.status(), this.linkState(), this.state()?.power) && this.canTurnOn(),
+  /** The TV in use is off, in standby, silent or did not confirm that it turned on. */
+  private readonly seemsOff = computed(
+    () => this.unconfirmed() || wantsTurnOn(this.status(), this.linkState(), this.state()?.power),
   );
+  /** It seems off, and a request to turn it on has a way out. */
+  readonly turnsOn = computed(() => this.seemsOff() && this.canTurnOn());
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
   readonly watchdogNote = this.repair.note;
@@ -802,6 +814,8 @@ export class TvStore {
     if (!power) return this.reach(epoch, false);
     if (this.power.waiting) return;
     if (this.turnsOn()) this.power.begin('on');
+    // The app and the agent read the power before they press the button, so asking again is no blind toggle.
+    if (this.seemsOff()) this.doubt.begin();
     const request = this.reach(epoch, true).finally(() => {
       if (this.turningOn === request) this.turningOn = null;
     });
@@ -842,7 +856,10 @@ export class TvStore {
   /** How the request the phone carried ended, for the person who made it. */
   private tellTurnOn(byPhone: PhoneTurnOn | null): void {
     if (!byPhone) return;
-    if (byPhone.result === 'on') this.notices.show('info', poweredOnText());
+    if (byPhone.result === 'on') {
+      this.doubt.end();
+      this.notices.show('info', poweredOnText());
+    }
     const tvId = this.selection.tvId() ?? '';
     const advice = powerOnAdvice(byPhone, this.settingShown.has(tvId));
     if (!advice) return;
@@ -863,6 +880,7 @@ export class TvStore {
       this._notConfigured.set(false);
       if (outcome === 'on' || outcome === 'already_on') {
         this.power.confirm('on');
+        this.doubt.end();
         void this.readState(epoch);
       } else if (outcome !== 'waking') this.power.end('on');
       if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
@@ -919,9 +937,13 @@ export class TvStore {
     this._sent.update((count) => count + 1);
     const done = this.slow.begin('tv');
     const asked = this.ticket();
+    const inDoubt = this.doubt.request;
     try {
       await this.api.sendKey(key);
-      if (this.live(epoch) && this.notices.current()?.kind === 'error') this.clearNotice();
+      if (this.live(epoch)) {
+        this.doubt.end(inDoubt);
+        if (this.notices.current()?.kind === 'error') this.clearNotice();
+      }
       return true;
     } catch (error) {
       if (this.live(epoch)) {
@@ -1003,6 +1025,7 @@ export class TvStore {
     }
     if (this.power.waiting) return null;
     this.power.begin('off');
+    this.doubt.end();
     const safe = this.safePowerOff();
     this._sent.update((count) => count + 1);
     // Desligar espera o agente confirmar: o aviso vem com o prazo longo, mas vem.
@@ -1370,6 +1393,7 @@ export class TvStore {
     this._inFlightKeys.set(0);
     this.turningOn = null;
     this.power.end();
+    this.doubt.end();
     this.clearNotice();
     // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
     this.help.close();
