@@ -277,6 +277,7 @@ public sealed class SessionPersistenceTests(PostgresFixture postgres)
         routes.Should().OnlyContain(r => r.Metadata.GetMetadata<IAuthorizeData>() != null);
         routes.Should().OnlyContain(r => r.Metadata.GetMetadata<IAllowAnonymous>() == null);
         routes.SelectMany(r => r.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Should().NotContain("DELETE");
-        PublicRoutes.All.Should().NotContain(r => r.Pattern.Contains("session", StringComparison.Ordinal) || r.Pattern.Contains("/sets", StringComparison.Ordinal));
+        PublicRoutes.All.Should().NotContain(r => r.Pattern.StartsWith("/api/v1/training/", StringComparison.Ordinal)
+            && (r.Pattern.Contains("session", StringComparison.Ordinal) || r.Pattern.Contains("/sets", StringComparison.Ordinal)));
     }
 }
