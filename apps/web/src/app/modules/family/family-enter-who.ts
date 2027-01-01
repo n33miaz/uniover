@@ -16,6 +16,9 @@ import { SessionState } from '../../core/session/session-state';
         <p i18n="@@family.who.family">
           A família vê o seu nome, e quem convidou pode mudar ou tirar o seu acesso.
         </p>
+        <p i18n="@@family.who.activity">
+          Quem convidou vê o tempo de uso e o que você faz nas TVs e PCs que compartilhar com você.
+        </p>
       }
       @if (managed()) {
         <p i18n="@@family.who.use">
