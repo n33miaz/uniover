@@ -726,6 +726,52 @@ async def test_the_connection_lasts_at_most_the_signed_window() -> None:
     assert unproven.end_reason == "proof"
 
 
+@pytest.mark.parametrize("end", ["accepted", "proof", "token"])
+async def test_no_credential_proof_or_token_is_in_the_log(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, end: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    credential, token = "credential-marker".ljust(43, "c"), "token-marker".ljust(43, "t")
+    _write(tmp_path, GOOD | {"credential": _seal(credential)})
+    lab = Lab()
+    lab.service.load = lambda: channel.load_settings(tmp_path, FakeGuard(), _unseal)
+    running = asyncio.create_task(lab.service.run(lab.stop))
+    await lab.api.expect("state", state="ready")
+    _, session = lab.offer(token=token)
+    code = (await lab.api.expect("challenge", sessionId=session))["body"]["code"]
+    phone = lab.phones[0]
+    opened = phone.session.authenticate(token[::-1] if end == "token" else token)
+    assert opened is (end != "token")
+    nonce, domain = bytes.fromhex(code), b"other\0" if end == "proof" else PRELOGON_DOMAIN
+    signature = KEY.sign(proof_message(AGENT, 1, nonce, 60, domain=domain))
+    proof = encode_proof(nonce, 60, signature)
+    if end == "token":
+        assert await ended(phone) == "auth"
+    lab.api.tell("prelogon.proof.v1", {"sessionId": session, "proof": proof.hex()})
+    await lab.api.expect("result", sessionId=session, accepted=end == "accepted")
+    if end == "accepted":
+        assert await phone.session.send(typed("a")) == "ok"
+        phone.session.end("peer")
+    await ended(phone)
+    lab.stop.set()
+    async with asyncio.timeout(5):
+        await running
+    assert session[:8] in caplog.text  # the session is there, without its secrets
+    written = caplog.text + "".join(repr(vars(record)) for record in caplog.records)
+    assert lab.service.load().credential == credential
+    for secret in (
+        credential,
+        _seal(credential),
+        token,
+        token[::-1],
+        proof.hex(),
+        repr(proof)[2:-1],
+        signature.hex(),
+        base64.b64encode(proof).decode(),
+    ):
+        assert secret not in written
+
+
 # --- waiting (credential, helper, network) ----------------------------------------------------
 
 

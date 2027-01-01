@@ -8,8 +8,10 @@ Manager, `sc.exe` and the Firewall, which keep their state in `pc.json` from one
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -46,6 +48,7 @@ if ($env:UNIOVER_TEST_HANDOFF) {
     }
 }
 . $env:UNIOVER_TEST_SCRIPT @given
+$LockWaitSeconds = [int]$env:UNIOVER_TEST_WAIT
 Assert-PrelogonPaths
 $ProgramFilesRoot = Join-Path $root 'pf'
 $ProgramDataRoot = Join-Path $root 'pd'
@@ -66,17 +69,26 @@ $Fail = $env:UNIOVER_TEST_FAIL
 $State = Join-Path $root 'pc.json'
 $Pc = [IO.File]::ReadAllText($State) | ConvertFrom-Json
 $Calls = New-Object System.Collections.Generic.List[string]
+$Held = ''
 $Python = Join-Path $ProgramRoot 'python\cpython\python.exe'
 $FullPython = Join-Path $ProgramRoot 'python\cpython-full\python.exe'
 
 function Test-Elevated { return $Fail -ne 'not-elevated' }
 function Add-Call([string]$Text) {
     $Calls.Add($Text)
+    # Who reaches the lock of the setup while a step runs.
+    $lock = Join-Path $ProgramParent 'prelogon-setup.lock'
+    if (Test-Path -LiteralPath $lock) {
+        $access = (Get-Item -LiteralPath $lock -Force).GetAccessControl('Access')
+        $script:Held = $access.GetSecurityDescriptorSddlForm('Access')
+    }
     # Only the first time, because undoing repeats some of the steps; with `!`, every time.
-    $step = $Fail.TrimStart('!')
-    if (-not $step -or -not $Text.StartsWith($step)) { return }
-    $seen = @($Calls | Where-Object { $_.StartsWith($step) }).Count
-    if ($seen -eq 1 -or $Fail -ne $step) { throw "failed on purpose: $step" }
+    foreach ($one in $Fail.Split('+')) {
+        $step = $one.TrimStart('!')
+        if (-not $step -or -not $Text.StartsWith($step)) { continue }
+        $seen = @($Calls | Where-Object { $_.StartsWith($step) }).Count
+        if ($seen -eq 1 -or $one -ne $step) { throw "failed on purpose: $step" }
+    }
 }
 function Get-CimInstance([string]$ClassName, [string]$Filter) {
     if ($Filter -eq "Name='UniOverDesktop'") {
@@ -100,6 +112,7 @@ function Invoke-CimMethod {
         if ($Arguments.Name -ne 'UniOverPrelogon') { throw 'unexpected service' }
         $Pc.service = [pscustomobject]@{
             binary = ''; start = ''; state = 'Stopped'; account = ''; settings = @()
+            access = ''
         }
     }
     if ($Arguments.ContainsKey('PathName')) { $Pc.service.binary = $Arguments.PathName }
@@ -140,6 +153,7 @@ function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
         switch ($Arguments[0]) {
             'config' { $Pc.service.start = $modes[$Arguments[3]] }
             'delete' { $Pc.service = $null }
+            'sdset' { $Pc.service.access = $Arguments[2] }
             default { $Pc.service.settings = @($Pc.service.settings) + ($Arguments -join ' ') }
         }
         return ''
@@ -241,6 +255,7 @@ try {
 } catch { $result = 'failed: ' + $_.Exception.Message }
 [IO.File]::WriteAllText($State, (ConvertTo-Json $Pc -Depth 5))
 foreach ($call in $Calls) { Write-Output "CALL $call" }
+Write-Output "HELD $Held"
 Write-Output "RESULT $result"
 """
 
@@ -249,6 +264,7 @@ Write-Output "RESULT $result"
 class Pc:
     root: Path
     calls: list[str] = field(default_factory=list)
+    held: str = ""
 
     @property
     def shared(self) -> Path:
@@ -269,6 +285,10 @@ class Pc:
     @property
     def lock(self) -> Path:
         return self.root / "pd" / "UniOver" / "desktop" / "unlock.json"
+
+    @property
+    def setup_lock(self) -> Path:
+        return self.shared.parent / "prelogon-setup.lock"
 
     @property
     def log(self) -> Path:
@@ -309,6 +329,7 @@ class Pc:
         api: str = "https://api.example.com",
         ranges: str = "",
         fail: str = "",
+        wait: int = 30,
     ) -> str:
         harness = self.root / "harness.ps1"
         harness.write_text(HARNESS, encoding="utf-8-sig")
@@ -323,6 +344,7 @@ class Pc:
                 "UNIOVER_TEST_API": api,
                 "UNIOVER_TEST_RANGES": ranges,
                 "UNIOVER_TEST_FAIL": fail,
+                "UNIOVER_TEST_WAIT": str(wait),
                 "UNIOVER_TEST_SRC": str(AGENT / "src"),
                 "UNIOVER_TEST_PYTHON": sys.executable,
             }
@@ -341,6 +363,7 @@ class Pc:
         results = [line.removeprefix("RESULT ") for line in lines if line.startswith("RESULT ")]
         assert results, f"the harness did not finish: {done.stdout}\n{done.stderr}"
         self.calls = [line.removeprefix("CALL ") for line in lines if line.startswith("CALL ")]
+        self.held = next(line.removeprefix("HELD ") for line in lines if line.startswith("HELD "))
         return results[-1]
 
 
@@ -446,7 +469,7 @@ def test_a_reinstall_turns_the_mode_off(on: Pc, credential: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "fail", ["cim Change", "sc sidtype", "sc privs", "rule rename", "rule new"]
+    "fail", ["sc sdset", "cim Change", "sc sidtype", "sc privs", "rule rename", "rule new"]
 )
 def test_a_failed_reinstall_restores_the_mode_and_the_credential(on: Pc, fail: str) -> None:
     before = on.snapshot
@@ -670,6 +693,100 @@ def test_a_failed_replacement_brings_the_earlier_credential_back(on: Pc, fail: s
     assert on.mode == ON
 
 
+def test_an_enable_that_cannot_finish_leaves_the_mode_off(pc: Pc) -> None:
+    assert pc.run("install", FIRST) == "ok"
+    said = pc.run("enable", SECOND, fail="rule remove")
+    assert "a copia anterior nao saiu: UniOver-Prelogon-UDP-In.previous" in said
+    assert "start" in pc.calls  # it had been turned on
+    assert pc.mode == OFF
+    assert pc.state["aside"] is not None  # what was not cleaned stays for the next run
+    assert pc.run("enable") == "ok"
+    assert pc.mode == ON
+    assert pc.state["aside"] is None
+
+
+def test_an_enable_that_cannot_finish_nor_close_says_what_is_on(pc: Pc) -> None:
+    assert pc.run("install", FIRST) == "ok"
+    said = pc.run("enable", fail="rule remove+!stop")
+    assert "a copia anterior nao saiu" in said
+    assert "o servico continua no ar" in said
+    assert pc.mode == ("Disabled", "Running", False)
+
+
+def test_a_replacement_that_cannot_finish_keeps_the_mode_on(on: Pc) -> None:
+    assert "a copia anterior nao saiu" in on.run("enable", SECOND, fail="rule remove")
+    assert on.mode == ON
+    assert on.credential == SECOND
+
+
+# --- One action at a time ---
+
+
+@pytest.mark.parametrize("action", ["install", "enable", "disable", "uninstall"])
+def test_an_action_does_not_start_while_another_runs(on: Pc, action: str) -> None:
+    before, log = on.snapshot, on.log.read_bytes()
+    with on.setup_lock.open("wb"):
+        said = on.run(action, SECOND if action in {"install", "enable"} else "", wait=1)
+    assert "outra instalacao, mudanca ou remocao" in said
+    assert (on.snapshot, on.log.read_bytes(), on.calls) == (before, log, [])
+
+
+def test_an_action_waits_for_the_one_that_runs(on: Pc) -> None:
+    held = on.setup_lock.open("wb")
+    release = threading.Timer(4, held.close)
+    release.start()
+    try:
+        assert on.run("disable") == "ok"
+        assert held.closed
+    finally:
+        release.join()
+    assert on.mode == OFF
+
+
+def test_a_lock_nobody_holds_does_not_block_and_leaves(on: Pc) -> None:
+    on.setup_lock.write_bytes(b"")
+    assert on.run("disable", wait=1) == "ok"
+    assert on.mode == OFF
+    assert not on.setup_lock.exists()
+
+
+def test_only_administrators_and_the_system_reach_the_lock(pc: Pc) -> None:
+    assert pc.run("install") == "ok"
+    me = presence_elevation._current_user_sid()
+    entries = re.findall(r"\(([^)]*)\)", pc.held)
+    assert {entry.split(";")[-1] for entry in entries} - {me} == {"BA", "SY"}
+    assert pc.held.startswith("D:P")
+    assert not pc.setup_lock.exists()
+
+
+def test_the_lock_leaves_no_folder_behind(pc: Pc) -> None:
+    pc.shared.parent.rename(pc.root / "elsewhere")
+    pc.change(desktop=False)
+    assert pc.run("disable") == "ok"
+    assert not pc.shared.parent.exists()
+
+
+# --- Who may change the service ---
+
+
+@pytest.mark.parametrize("action", ["install", "enable"])
+def test_an_existing_service_gets_its_own_permissions_back(on: Pc, action: str) -> None:
+    access = on.state["service"]["access"]
+    given = {
+        sid: {rights[i : i + 2] for i in range(0, len(rights), 2)}
+        for rights, sid in re.findall(r"\(A;;(\w+);;;(\w+)\)", access)
+    }
+    change = {"DC", "SD", "WD", "WO", "GA", "GW"}
+    assert access.startswith("D:(")
+    assert {sid for sid, rights in given.items() if rights & change} == {"BA"}
+    assert given["OW"] == {"RC"}  # an owner has no right of its own over the list
+    on.change(service=on.state["service"] | {"access": "D:(A;;DCWDWO;;;BU)"})
+    assert on.run(action) == "ok"
+    assert on.state["service"]["access"] == access
+    first = next(i for i, call in enumerate(on.calls) if call.startswith("cim Change"))
+    assert any(call.startswith("sc sdset") for call in on.calls[:first])
+
+
 # --- What a failure gives back ---
 
 
@@ -835,6 +952,7 @@ def test_disable_works_on_a_pc_without_the_component(pc: Pc) -> None:
 def test_the_removal_leaves_nothing_of_the_component(on: Pc) -> None:
     (on.data / "logs" / "prelogon.log").write_text("x")
     (on.data / "logs" / "prelogon.log.2").write_text("x")
+    (on.data / "logs" / "prelogon.log.rotating").write_text("x")
     assert on.run("uninstall") == "ok"
     assert (on.state["service"], on.state["rule"]) == (None, None)
     assert not on.data.exists()
@@ -866,6 +984,54 @@ def test_the_removal_names_what_it_leaves(on: Pc) -> None:
     assert str(kept) in said
     assert "a regra UniOver-Prelogon-UDP-In" in said
     assert on.log.exists()
+
+
+@pytest.mark.parametrize("fail", ["!sc config", "!stop", "!sc delete", "!rule remove"])
+def test_a_removal_that_fails_half_way_leaves_the_access_off(on: Pc, fail: str) -> None:
+    said = on.run("uninstall", fail=fail)
+    state = on.state
+    if fail == "!sc config":  # with the service gone, nothing is left of its startup
+        assert said == "ok"
+    else:
+        assert f"failed on purpose: {fail[1:]}" in said
+    if fail == "!sc delete":
+        assert (state["service"]["start"], state["service"]["state"]) == ("Disabled", "Stopped")
+        assert "o servico UniOverPrelogon" in said
+    else:
+        assert state["service"] is None
+    if fail == "!rule remove":
+        assert state["rule"]["enabled"] is False
+    else:
+        assert state["rule"] is None
+    assert not on.data.exists()
+    assert on.run("uninstall") == "ok"
+    assert (on.state["service"], on.state["rule"]) == (None, None)
+
+
+def test_the_startup_is_disabled_before_anything_is_removed(on: Pc) -> None:
+    assert on.run("uninstall") == "ok"
+    disabled = next(i for i, call in enumerate(on.calls) if call.startswith("sc config"))
+    assert on.calls[disabled].endswith("disabled")
+    assert disabled < min(on.calls.index(call) for call in ("stop", "rule remove"))
+
+
+def test_the_program_stays_while_its_service_is_registered(on: Pc) -> None:
+    on.change(desktop=False)
+    said = on.run("uninstall", fail="!sc delete")
+    assert on.python.exists()
+    assert str(on.shared) in said
+    assert not on.data.exists()
+    assert on.run("uninstall") == "ok"
+    assert not on.shared.exists()
+
+
+def test_the_removal_tells_about_a_log_it_could_not_open(on: Pc) -> None:
+    with on.log.open("rb"):  # held by another program, which does not let it be deleted
+        said = on.run("uninstall")
+    assert str(on.log) in said
+    assert on.state["service"] is None
+    assert on.run("uninstall") == "ok"
+    assert not on.log.exists()
 
 
 # --- The credential and the names ---

@@ -1934,10 +1934,20 @@ function Invoke-PinnedStep([string]$Data) {
             $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
         }
         $acl.SetOwner($sid)
-        foreach ($folder in $root, $parent, $base, $stage) {
+        $above = @(); $kind = [Security.Principal.SecurityIdentifier]
+        for ($up = $root; $up; $up = [IO.Path]::GetDirectoryName($up)) { $above += $up }
+        foreach ($folder in $above + $parent + $base + $stage) {
             if ($folder -eq $parent) { [void][IO.Directory]::CreateDirectory($folder) }
-            elseif ($folder -ne $root) { [void][IO.Directory]::CreateDirectory($folder, $acl) }
+            elseif ($above -notcontains $folder) { [void][IO.Directory]::CreateDirectory($folder, $acl) }
             if ([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint) { throw 'link' }
+            $now = [IO.Directory]::GetAccessControl($folder, 'Access, Owner')
+            $swap = if ([IO.Path]::GetDirectoryName($folder)) { 0x500D0040 } else { 0x500C0040 }
+            $who = @($now.GetOwner($kind).Value)
+            foreach ($rule in $now.GetAccessRules($true, $true, $kind)) {
+                if ($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band 2)) { continue }
+                if ([int]$rule.FileSystemRights -band $swap) { $who += $rule.IdentityReference.Value }
+            }
+            if (@($who | Where-Object { $_ -ne $sid.Value -and $_ -notmatch '^S-1-(3-4$|15-|5-(18|32-544|80-956008885-3418522649-1831038044-1853292631-2271478464)$)' })) { throw 'open' }
         }
         $entry = [IO.Path]::GetFileName($step.Script)
         $names = @($step.Hashes.PSObject.Properties | ForEach-Object { $_.Name })

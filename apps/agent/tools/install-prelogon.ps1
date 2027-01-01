@@ -17,7 +17,9 @@ param(
     [string]$AgentId = '',
     # Faixas de uma VPN roteada, separadas por virgula.
     [string]$ExtraRanges = '',
-    [int]$ServiceWaitSeconds = 30
+    [int]$ServiceWaitSeconds = 30,
+    # Quanto esperar por outra acao deste script que ja esteja rodando neste PC.
+    [int]$LockWaitSeconds = 60
 )
 
 # Antes de qualquer comando: so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
@@ -78,8 +80,13 @@ $SettingsAside = $SettingsName + $PreviousSuffix
 $SettingsStale = 'prelogon.json.stale'
 $KnownDataFiles = @(
     $SettingsName, $SettingsNew, $SettingsAside, $SettingsStale,
-    'logs\prelogon.log', 'logs\prelogon.log.1', 'logs\prelogon.log.2'
+    'logs\prelogon.log', 'logs\prelogon.log.1', 'logs\prelogon.log.2', 'logs\prelogon.log.rotating'
 )
+# Aberto do comeco ao fim de cada acao (Enter-Setup).
+$SetupLockName = 'prelogon-setup.lock'
+# As permissoes que o Windows da a um servico novo: so administradores mudam a configuracao. A ultima regra tira do dono do
+# servico o direito de trocar esta lista.
+$ServiceAccess = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;RC;;;OW)'
 $RuleName = 'UniOver-Prelogon-UDP-In'
 # A regra anterior, desativada e inteira, ate a troca terminar.
 $RuleAside = $RuleName + $PreviousSuffix
@@ -234,6 +241,10 @@ function Get-ServiceLine([string]$Python) { return '"' + $Python + '" -I -m unio
 
 function Get-PrelogonService { return Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" }
 
+function Reset-ServiceAccess {
+    Invoke-Checked 'permissoes do servico' (Join-Path ([Environment]::SystemDirectory) 'sc.exe') @('sdset', $ServiceName, $ServiceAccess) | Out-Null
+}
+
 function Register-PrelogonService([string]$Python) {
     # Como Register-PresenceService, mas o servico ja nasce desativado: nem uma queda no meio o deixa ligado.
     $arguments = @{ DisplayName = $DisplayName; PathName = (Get-ServiceLine $Python); StartMode = 'Disabled'; StartName = $ServiceAccount; StartPassword = '' }
@@ -243,9 +254,12 @@ function Register-PrelogonService([string]$Python) {
         $result = Invoke-CimMethod -ClassName Win32_Service -MethodName Create -Arguments $arguments
         $before.Created = $result.ReturnValue -eq 0
     } else {
+        # Antes da configuracao: depois daqui so um administrador a muda.
+        Reset-ServiceAccess
         $result = Invoke-CimMethod -InputObject $existing -MethodName Change -Arguments $arguments
     }
     if ($result.ReturnValue -ne 0) { throw "registro do servico falhou (codigo $($result.ReturnValue))" }
+    if ($before.Created) { Reset-ServiceAccess }
     $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
     Invoke-Checked 'descricao' $sc @('description', $ServiceName, $Description) | Out-Null
     Invoke-Checked 'SID do servico' $sc @('sidtype', $ServiceName, 'unrestricted') | Out-Null
@@ -307,7 +321,13 @@ function Invoke-PrelogonChange([scriptblock]$Change) {
         try { Invoke-FileStep $old { Remove-DataFile $old } } catch { $left += "$old ($($_.Exception.Message))" }
     }
     try { Remove-PrelogonRule $RuleAside } catch { $left += "$RuleAside ($($_.Exception.Message))" }
-    if ($left) { throw ('a acao terminou, mas a copia anterior nao saiu: ' + ($left -join '; ')) }
+    if (-not $left) { return }
+    $said = 'a copia anterior nao saiu: ' + ($left -join '; ')
+    # Quem estava desligado volta a ficar desligado. O que sobrou da copia fica para a proxima execucao.
+    if ($before.Rule -ne 'True' -or -not ($before.Running -or @('auto', 'demand') -contains $before.Start)) {
+        try { Disable-Prelogon; $said += '; o modo ficou desligado' } catch { $said += '; ' + $_.Exception.Message }
+    }
+    throw $said
 }
 
 function Install-Prelogon {
@@ -338,6 +358,7 @@ function Enable-Prelogon {
             $ranges = @(Write-NewSettings $python)
         } else { $ranges = @(Get-CheckedRanges $python $SettingsName) }
         Invoke-PrelogonChange {
+            Reset-ServiceAccess
             Stop-PresenceService
             if ($Handoff) { Switch-Settings }
             Set-ServiceBinary (Get-ServiceLine $python)
@@ -404,13 +425,28 @@ function Get-Leftovers([bool]$Shared) {
 }
 
 function Uninstall-Prelogon {
+    # Primeiro desliga: se algo daqui para baixo falhar, nem um reinicio do PC traz o acesso de volta. Depois, a falha de um
+    # passo nao segura os outros, e quem decide se deu certo e a conferencia do fim.
     $problems = @()
+    try { Disable-Prelogon } catch { Write-Log ('desligar antes de remover: ' + $_.Exception.Message) }
     foreach ($name in @($RuleName, $RuleAside)) { try { Remove-PrelogonRule $name } catch { $problems += $_.Exception.Message } }
     # A pasta do programa e do UniOverDesktop: so sai daqui se ele comprovadamente ja nao existe.
     $shared = $true
     try { $shared = Test-DesktopService } catch { $problems += "nao deu para consultar $DesktopService, e a pasta do programa ficou: " + $_.Exception.Message }
-    if ($shared) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
-    try { Uninstall-Presence } catch { $problems += $_.Exception.Message }
+    # A ordem de Uninstall-Presence.
+    $held = @()
+    foreach ($step in @({ Stop-PresenceService }, { Remove-PresenceServiceEntry }, { Stop-PresenceService })) {
+        try { & $step | Out-Null } catch { $held += $_.Exception.Message }
+    }
+    $problems += @($held | Select-Object -Unique)
+    try {
+        & {
+            # Um servico que nao saiu fica com o programa dele, para a remocao poder ser repetida.
+            if ($shared -or $held) { $ProgramRoot = Join-Path $ProgramParent $PrelogonFolder }
+            Remove-PresenceFiles
+        }
+    } catch { $problems += $_.Exception.Message }
+    $problems += @(Get-OpenParts)
     try { $left = @(Get-Leftovers $shared) } catch { $left = @('nao deu para conferir tudo: ' + $_.Exception.Message) }
     if ($left) { $problems += 'ainda neste PC: ' + ($left -join ', ') }
     if ($problems) { throw ($problems -join '; ') }
@@ -418,23 +454,57 @@ function Uninstall-Prelogon {
 
 function Remove-InstallLog {
     # So depois de uma remocao que deu certo: numa falha, o log e o que resta para entender.
-    if (-not $LogFile) { return }
-    Remove-DataFile $LogFile
+    # Vale tambem para um log que esta execucao nao conseguiu abrir.
+    $path = Join-Path $DataParent $InstallLogName
+    $trusted = Test-TrustedFolder $DataParent
+    if ($trusted) { try { Invoke-FileStep $path { Remove-DataFile $path } } catch { Write-Log $_.Exception.Message } }
+    if (Test-Path -LiteralPath $path) { throw "ainda neste PC: $path" }
     $script:LogFile = ''
-    Remove-EmptyFolder $DataParent
+    if ($trusted) { Remove-EmptyFolder $DataParent }
+}
+
+function Enter-Setup {
+    # Uma acao por vez neste PC. O arquivo fica numa pasta em que so administradores criam, so eles e o SYSTEM o abrem, e o
+    # Windows o apaga quando o processo termina, mesmo derrubado. Um que sobrou de uma queda de energia nao tem quem o segure.
+    $path = Join-Path $ProgramParent $SetupLockName
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            [IO.Directory]::CreateDirectory($ProgramParent) | Out-Null
+            return New-Object System.IO.FileStream($path, [IO.FileMode]::OpenOrCreate, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose, (New-UnlockSecurity))
+        } catch {
+            # Presa por outra acao, ou no instante em que ela sai.
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [IO.IOException] -and $cause -isnot [UnauthorizedAccessException]) { throw }
+            if ($clock.Elapsed.TotalSeconds -ge $LockWaitSeconds) {
+                throw "outra instalacao, mudanca ou remocao da tela de entrada esta em andamento neste PC; tente de novo quando ela terminar ($($cause.Message))"
+            }
+        }
+        Start-Sleep -Milliseconds $UnlockRetryMilliseconds
+    }
 }
 
 function Invoke-PrelogonAction {
     if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
-    Initialize-InstallLog
-    Write-Log "inicio: $PrelogonAction (tela de entrada)"
-    switch ($PrelogonAction) {
-        'install' { Install-Prelogon }
-        'enable' { Enable-Prelogon }
-        'disable' { Disable-Prelogon }
-        'uninstall' { Uninstall-Prelogon; Remove-InstallLog }
+    # Antes ate do log, que e da acao em andamento.
+    $setup = Enter-Setup
+    try {
+        Initialize-InstallLog
+        Write-Log "inicio: $PrelogonAction (tela de entrada)"
+        switch ($PrelogonAction) {
+            'install' { Install-Prelogon }
+            'enable' { Enable-Prelogon }
+            'disable' { Disable-Prelogon }
+            'uninstall' { Uninstall-Prelogon; Remove-InstallLog }
+        }
+        Write-Log "fim: $PrelogonAction (tela de entrada)"
+    } catch {
+        Write-Log ('falhou: ' + $_.Exception.Message)
+        throw
+    } finally {
+        $setup.Dispose()
+        try { Remove-EmptyFolder $ProgramParent } catch { Write-Log ('pasta vazia que ficou: ' + $_.Exception.Message) }
     }
-    Write-Log "fim: $PrelogonAction (tela de entrada)"
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }
@@ -444,6 +514,7 @@ try {
     Invoke-PrelogonAction
     exit 0
 } catch {
-    Write-Log ('falhou: ' + $_.Exception.Message)
+    # O log ja tem a falha, menos a de quem nao chegou a abri-lo.
+    [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }

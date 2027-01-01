@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_install_unlock_step import _icacls
 from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.elevated_inputs import BOOTSTRAP, COMMAND_LIMIT, InputsError
 from uniover_agent.adapters.presence_elevation import _current_user_sid, powershell_path
@@ -217,14 +218,22 @@ $said = @{ folder = $PSScriptRoot; source = $Source; insecure = [bool]$AllowInse
 [IO.File]::WriteAllText('MARKER', (ConvertTo-Json $said))
 exit 4
 """
+READ_ACCESS = r"""function Read-Access([string]$Folder) {
+    if (-not $Known.ContainsKey($Folder)) {
+        return [IO.Directory]::GetAccessControl($Folder, 'Access, Owner')
+    }
+    $read = New-Object Security.AccessControl.DirectorySecurity
+    $read.SetSecurityDescriptorSddlForm($Known[$Folder])
+    return $read
+}"""
 VALUE = "C:\\it's $(throw 'ran') \u00e7"
 
 
 class Step:
     """The first text over a test folder in place of `%ProgramFiles%`, owned by this account."""
 
-    def __init__(self, root: Path) -> None:
-        self.root, self.marker = root, root / "marker.json"
+    def __init__(self, root: Path, base: Path | None = None) -> None:
+        self.root, self.marker, self.base = root, root / "marker.json", base or root
         self.programs = root / "program files"
         self.tools = root / "tools"
         for folder in (self.programs, self.tools):
@@ -236,7 +245,9 @@ class Step:
         script = self.tools / "install-desktop.ps1"
         self.data = elevated_inputs.step_data(script, ["install-presence.ps1"], arguments)
 
-    def run(self) -> int:
+    def run(self, access: dict[Path, str] | None = None) -> int:
+        """`access`: what the access list of a folder says, instead of the one it has. Those above
+        the folder of the test belong to this PC: they answer as Windows delivers them."""
         encoded = elevated_inputs.pinned_parameters(self.data).split()[-1]
         text = b64decode(encoded).decode("utf-16-le")
         folder = f"$root = '{self.programs}'"
@@ -246,6 +257,13 @@ class Step:
         }.items():
             assert text.count(old) == 1
             text = text.replace(old, new)
+        answers = dict.fromkeys(self.base.parents, PROGRAM_FILES) | (access or {})
+        known = "; ".join(f"'{path}' = '{sddl}'" for path, sddl in answers.items())
+        read = "[IO.Directory]::GetAccessControl($folder, 'Access, Owner')"
+        assert text.count(read) == 1
+        text = f"$Known = @{{ {known} }}\n{READ_ACCESS}\n" + text.replace(
+            read, "(Read-Access $folder)"
+        )
         return _powershell(self.root, text).returncode
 
 
@@ -290,3 +308,99 @@ def test_a_link_where_the_copies_go_is_refused(step: Step) -> None:
     assert step.run() == 1
     assert not step.marker.exists()
     assert not list(outside.rglob("*.ps1"))
+
+
+INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+SOMEONE = "S-1-5-21-1-2-3-1001"
+USERS = "S-1-5-32-545"
+# The access lists Windows gives these folders, as `(Get-Acl <folder>).Sddl` shows them.
+DRIVE = (
+    f"O:{INSTALLER}G:{INSTALLER}D:PAI(A;;LC;;;AU)(A;OICIIO;SDGXGWGR;;;AU)(A;OICI;FA;;;SY)"
+    "(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+)
+PROGRAM_FILES = (
+    f"O:{INSTALLER}G:{INSTALLER}D:PAI(A;OICIIO;GA;;;CO)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;SY)"
+    "(A;OICIIO;GA;;;BA)(A;;0x1301bf;;;BA)(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;BU)"
+    f"(A;CIIO;GA;;;{INSTALLER})(A;;FA;;;{INSTALLER})(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)"
+    "(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)"
+)
+PROGRAM_DATA = (
+    "O:SYG:SYD:PAI(A;OICIIO;GA;;;CO)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+    "(A;CI;DCLCRPCR;;;BU)"
+)
+PROFILE = f"O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{SOMEONE})"
+# A drive formatted for data: everyone signed in may change what is in it.
+DATA_DRIVE = (
+    "O:SYG:SYD:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;AU)(A;OICI;0x1200a9;;;BU)"
+)
+
+
+@pytest.fixture
+def deep(tmp_path: Path) -> Step:
+    """The same step, two folders further from the root of the drive."""
+    root = tmp_path / "upper" / "middle"
+    root.mkdir(parents=True)
+    return Step(root, tmp_path)
+
+
+@on_windows
+@pytest.mark.parametrize("drive", [DRIVE, DATA_DRIVE], ids=["system", "data"])
+@pytest.mark.parametrize("middle", [PROGRAM_FILES, PROGRAM_DATA], ids=["programs", "data"])
+def test_the_usual_folders_of_windows_are_accepted(deep: Step, drive: str, middle: str) -> None:
+    access = {
+        Path(deep.root.anchor): drive,
+        deep.root: middle,
+        deep.programs: PROGRAM_FILES,
+        # Only copies run: who may change the folder they come from does not matter.
+        deep.tools: PROFILE,
+    }
+    assert deep.run(access) == elevated_inputs.EXIT_HELPER_LATE
+    assert deep.marker.exists()
+
+
+@on_windows
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        PROGRAM_FILES + "(A;;0x40;;;BU)",
+        PROGRAM_FILES + "(A;;SD;;;AU)",
+        PROGRAM_FILES + f"(A;;WD;;;{SOMEONE})",
+        PROGRAM_FILES + "(A;;WO;;;WD)",
+        PROGRAM_FILES + "(A;;GA;;;BU)",
+        PROGRAM_FILES.replace(f"O:{INSTALLER}", f"O:{SOMEONE}"),
+        PROFILE,
+        "O:BAG:BAD:NO_ACCESS_CONTROL",
+    ],
+    ids=["content", "itself", "access", "owner", "all", "owned", "profile", "no-list"],
+)
+def test_a_folder_others_may_replace_stops_the_step(deep: Step, unsafe: str) -> None:
+    assert deep.run({deep.root.parent: unsafe}) == 1
+    assert not deep.marker.exists()
+    assert list(deep.programs.iterdir()) == []  # refused before anything is created
+
+
+@on_windows
+def test_the_root_of_the_drive_is_checked_too(deep: Step) -> None:
+    assert deep.run({Path(deep.root.anchor): DRIVE + "(A;;0x40;;;AU)"}) == 1
+    assert not deep.marker.exists()
+
+
+@on_windows
+@pytest.mark.parametrize(("right", "runs"), [("AD,WD", True), ("DC", False), ("DE", False)])
+def test_the_real_access_list_of_a_middle_folder_counts(
+    deep: Step, right: str, *, runs: bool
+) -> None:
+    _icacls(deep.root.parent, "/grant", f"*{USERS}:({right})")
+    assert deep.run() == (elevated_inputs.EXIT_HELPER_LATE if runs else 1)
+    assert deep.marker.exists() is runs
+
+
+@on_windows
+def test_a_link_above_the_program_folder_is_refused(deep: Step) -> None:
+    import _winapi  # noqa: PLC0415
+
+    moved = deep.root.parent.with_name("moved")
+    deep.root.parent.rename(moved)
+    _winapi.CreateJunction(str(moved), str(deep.root.parent))
+    assert deep.run() == 1
+    assert not deep.marker.exists()

@@ -823,12 +823,7 @@ function Install-Presence {
     Remove-Saved $saved.ToArray()
 }
 
-function Uninstall-Presence {
-    Stop-PresenceService
-    Remove-PresenceServiceEntry
-    # O Windows pode ter religado, entre os dois passos, um servico que tinha caido. Apagado, ele nao sobe mais: parado
-    # aqui, nada roda sem os arquivos que saem abaixo.
-    Stop-PresenceService
+function Remove-PresenceFiles {
     # So apaga nos dados se as tres pastas forem de verdade (sem link) e de administrador: pastas que a instalacao nao
     # criou (outra conta pode cria-las em %ProgramData%) ficam como estao.
     $trusted = $true
@@ -854,6 +849,15 @@ function Uninstall-Presence {
     Remove-ProgramFolder $ProgramRoot
     Remove-EmptyFolder $ProgramParent
     if ($left.Count -gt 0) { throw ('dados que nao sairam: ' + ($left -join ', ') + '; rode a remocao de novo') }
+}
+
+function Uninstall-Presence {
+    Stop-PresenceService
+    Remove-PresenceServiceEntry
+    # O Windows pode ter religado, entre os dois passos, um servico que tinha caido. Apagado, ele nao sobe mais: parado
+    # aqui, nada roda sem os arquivos que saem abaixo.
+    Stop-PresenceService
+    Remove-PresenceFiles
 }
 
 # Carregado com `. install-presence.ps1` (os testes), so define as funcoes.
