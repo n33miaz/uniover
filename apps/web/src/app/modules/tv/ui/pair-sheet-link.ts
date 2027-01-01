@@ -10,7 +10,7 @@ import type { TvSummary } from '../data/tv-types';
 @Component({
   selector: 'app-tv-pair-link-sheet',
   templateUrl: './pair-sheet-link.html',
-  styleUrl: './pair-sheet.css',
+  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-cards.css', './pair-sheet.css'],
 })
 export class PairLinkSheet {
   readonly tvs = input.required<readonly TvSummary[]>();

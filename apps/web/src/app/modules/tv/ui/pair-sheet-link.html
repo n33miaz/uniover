@@ -9,13 +9,18 @@
   <p id="pair-link-text" class="text" i18n="@@tv.pair.link.text">
     Se for uma destas, escolha-a: o celular e o PC passam a controlar a mesma TV.
   </p>
-  <div class="choices">
-    @for (tv of tvs(); track tv.id) {
-      <button type="button" class="ui-btn secondary" (click)="choose(tv.id)">
-        {{ nameOf(tv) }}
-      </button>
-    }
-  </div>
+  @if (tvs().length > 0) {
+    <ul class="cards">
+      @for (tv of tvs(); track tv.id) {
+        <li>
+          <button type="button" class="card" (click)="choose(tv.id)">
+            <span class="tv" aria-hidden="true"></span>
+            <b>{{ nameOf(tv) }}</b>
+          </button>
+        </li>
+      }
+    </ul>
+  }
   <div class="footer sheet-buttons">
     <button type="button" class="ui-btn primary" (click)="choose(null)" i18n="@@tv.pair.link.none">
       É Outra TV

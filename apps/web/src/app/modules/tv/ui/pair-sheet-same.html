@@ -9,10 +9,16 @@
   <p id="pair-same-text" class="text" i18n="@@tv.pair.same.text">
     A TV pareada neste celular parece ser {{ name() }}, que já está na sua conta.
   </p>
-  <div class="choices">
-    <button type="button" class="ui-btn primary" (click)="choose('same')" i18n="@@tv.pair.same.yes">
-      Sim, É a Mesma
-    </button>
+  <ul class="cards">
+    <li>
+      <button type="button" class="card" (click)="choose('same')">
+        <span class="tv" aria-hidden="true"></span>
+        <b>{{ name() }}</b>
+        <span class="ui-btn primary" i18n="@@tv.pair.same.yes">Sim, É a Mesma</span>
+      </button>
+    </li>
+  </ul>
+  <div class="footer sheet-buttons">
     <button
       type="button"
       class="ui-btn secondary"
@@ -21,8 +27,6 @@
     >
       Não, É Outra TV
     </button>
-  </div>
-  <div class="footer sheet-buttons">
     <button
       type="button"
       class="ui-btn secondary"
