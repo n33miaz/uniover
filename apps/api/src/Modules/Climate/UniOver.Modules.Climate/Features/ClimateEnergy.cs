@@ -224,16 +224,27 @@ internal sealed class ClimateEnergy(
 }
 
 /// <summary>
-/// Uma conta removida não volta: a conexão dela sai, e com ela o token, os ids, o consumo e o preço. A pausa usa o mesmo aviso e não
-/// apaga nada, porque a conta pausada continua na lista de quem usa o módulo.
+/// Uma conta removida não volta, e quem perde o módulo não o usa mais: a conexão sai, e com ela o token, os ids, o consumo e o preço. A
+/// pausa usa o aviso da remoção e não apaga nada, porque a conta pausada continua na lista de quem usa o módulo.
 /// </summary>
+/// <remarks>
+/// The limits of use send <see cref="UserAccessChangeKind.ModuleRemoved"/> too, with the permission still stored, so it is read again. That
+/// reading also refuses a paused account, which is right here: a pause alone does not send the notice, and the limits do not cover this module.
+/// </remarks>
 internal sealed class ClimateAccountListener(ClimateService climate, IAccountRoleDirectory directory) : IUserAccessListener
 {
     public async Task ChangedAsync(UserAccessChange change, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (change.Kind == UserAccessChangeKind.AccountDisabled
-            && (await directory.ListWithModuleAsync(ClimateAccess.Module, cancellationToken)).All(a => a.UserId != change.UserId))
+        var gone = change.Kind switch
+        {
+            UserAccessChangeKind.AccountDisabled =>
+                (await directory.ListWithModuleAsync(ClimateAccess.Module, cancellationToken)).All(a => a.UserId != change.UserId),
+            UserAccessChangeKind.ModuleRemoved when change.Module == ClimateAccess.Module =>
+                !await directory.KeepsModuleAsync(change.UserId, ClimateAccess.Module, cancellationToken),
+            _ => false,
+        };
+        if (gone)
         {
             await climate.DisconnectAsync(change.UserId, cancellationToken);
         }
