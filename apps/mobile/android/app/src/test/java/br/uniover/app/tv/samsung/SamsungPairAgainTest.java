@@ -109,17 +109,46 @@ public class SamsungPairAgainTest {
         aTimeoutLeavesTheTokenInUse();
     }
 
+    private PairedTv renewed() throws TvError {
+        return bench.tvs.get(SamsungBench.ID);
+    }
+
+    @Test
+    public void aLongRestStoredByAnOlderVersionIsNotARefusal() throws Exception {
+        String certificate = renewed().data().get(PairedTv.CERTIFICATE);
+        String line = certificate + " " + bench.options.date.getAsLong() + " 0\n";
+        new SealedFile(new File(folder.getRoot(), "tv-samsung-pair-again"), bench.vault)
+            .write(line.getBytes(StandardCharsets.US_ASCII));
+        bench.restart();
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals("the rest goes on", 0, bench.openings());
+        assertTrue(bench.family.permission(renewed()).contains(FakeSamsungTv.TOKEN));
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void aTvInItsLongRestIsNotLookedForAtAnotherAddress() throws Exception {
+        aLongRestEnded();
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        // Nobody answers at this address, which alone would start a search.
+        PairedTv away = renewed().withAddress("192.0.2.1");
+        assertFalse(bench.family.mayHaveMoved(away));
+        SystemClock.sleep(bench.options.unansweredRestMs);
+        assertTrue(bench.family.mayHaveMoved(away));
+    }
+
     /** Nothing is tried before {@code rest}, also after a restart; then the token is tried exactly once. */
     private void assertOneTryAfter(long rest, FakeSamsungTv.Allow answer) throws Exception {
         int before = bench.openings();
         bench.restart();
         SystemClock.sleep(rest - 1_000);
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         assertEquals("nothing is asked during the rest", before, bench.openings());
         SystemClock.sleep(1_000);
         bench.answers(answer);
-        assertEquals(TvError.NOT_PAIRED, bench.result());
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         assertEquals("one try", before + 1, bench.openings());
     }
 
@@ -129,7 +158,7 @@ public class SamsungPairAgainTest {
         assertEquals(TvError.UNREACHABLE, bench.result());
         assertEquals(TvError.UNREACHABLE, bench.result());
         SystemClock.sleep(bench.options.silentRestMs[1]);
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         assertOneTryAfter(bench.options.unansweredRestMs, FakeSamsungTv.Allow.SILENCE);
         SystemClock.sleep(bench.options.unansweredRestMs);
         bench.accepts();
@@ -143,7 +172,7 @@ public class SamsungPairAgainTest {
             assertEquals(TvError.UNREACHABLE, bench.result());
             SystemClock.sleep(bench.options.gaveUpRestMs);
         }
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         assertOneTryAfter(bench.options.unansweredRestMs, FakeSamsungTv.Allow.GIVE_UP);
     }
 
@@ -151,7 +180,7 @@ public class SamsungPairAgainTest {
     private void aLongRestEnded() {
         bench.silence();
         bench.options.silentOpenings = 1;
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         SystemClock.sleep(bench.options.unansweredRestMs);
         bench.tv.openings.clear();
     }
@@ -184,7 +213,7 @@ public class SamsungPairAgainTest {
     @Test
     public void twoOpeningsAfterARestAskTheTvOnce() throws Exception {
         aLongRestEnded();
-        assertEquals(List.of(TvError.NOT_PAIRED, TvError.NOT_PAIRED), openTwice(() -> {}));
+        assertEquals(List.of(TvError.UNREACHABLE, TvError.UNREACHABLE), openTwice(() -> {}));
         assertEquals("the second one got the result of the first", 1, bench.openings());
     }
 
@@ -238,7 +267,7 @@ public class SamsungPairAgainTest {
             assertEquals(TvError.UNREACHABLE, bench.result());
             SystemClock.sleep(bench.options.gaveUpRestMs);
         }
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         bench.dateAhead = bench.options.unansweredRestMs;
         bench.accepts();
         assertEquals("open", bench.result());

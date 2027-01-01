@@ -298,10 +298,10 @@ public final class SamsungFamily implements TvFamily {
             throw new TvError(TvError.UNREACHABLE);
         }
         try {
-            if (pairAgain.has(certificate)) {
+            if (pairAgain.refused(certificate)) {
                 throw new TvError(TvError.NOT_PAIRED);
             }
-            if (pairAgain.rests(certificate)) {
+            if (pairAgain.has(certificate) || pairAgain.rests(certificate)) {
                 throw new TvError(TvError.UNREACHABLE);
             }
             RemoteChannel channel = channel(address, certificate, token, left);
@@ -330,8 +330,16 @@ public final class SamsungFamily implements TvFamily {
 
     @Override
     public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
-        boolean rests = pairAgain.rests(tv.data().get(PairedTv.CERTIFICATE));
-        return !rests && TvFamily.isGone(dialer, tv, options.remotePort, limits, left);
+        return !isLeftAlone(tv.data().get(PairedTv.CERTIFICATE))
+            && TvFamily.isGone(dialer, tv, options.remotePort, limits, left);
+    }
+
+    private boolean isLeftAlone(String certificate) {
+        try {
+            return pairAgain.rests(certificate) || pairAgain.has(certificate);
+        } catch (TvError e) {
+            return true;
+        }
     }
 
     /** The channel says nothing when the TV goes to standby. */
@@ -424,8 +432,8 @@ public final class SamsungFamily implements TvFamily {
     @Override
     public String permission(PairedTv tv) throws TvError {
         String content = PhonePermission.of(tv);
-        // A TV that stopped accepting the token would not accept it from a PC either.
-        if (pairAgain.has(tv.data().get(PairedTv.CERTIFICATE))) {
+        // A TV that refused the token would not accept it from a PC either. One that only said nothing refused nobody.
+        if (pairAgain.refused(tv.data().get(PairedTv.CERTIFICATE))) {
             throw new TvError(TvError.NOT_PAIRED);
         }
         return content;
@@ -435,9 +443,9 @@ public final class SamsungFamily implements TvFamily {
      * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, or give up,
      * without having asked anything. Any other that does not accept may have the question on the screen: the same
      * connection waits a little more. After a refusal the TV is not opened again before a new pairing. One that said
-     * nothing, or gave up its question, may only be slow: it is opened a few more times, with a rest between them, before
-     * a long rest, see {@link PairAgain}. A new pairing ends any rest. A TV that {@code left} gave no time to answer is not
-     * one that said nothing.
+     * nothing, or gave up its question, may only be slow and is still paired: it is opened a few more times, with a rest
+     * between them, before a long rest, see {@link PairAgain}. A new pairing ends any rest. A TV that {@code left} gave no
+     * time to answer is not one that said nothing.
      */
     private void waitAccept(RemoteChannel channel, InetAddress address, String id, TimeLeft left) throws TvError {
         long quick = Math.min(limits.connectMs, options.noticeDelayMs);
@@ -481,12 +489,14 @@ public final class SamsungFamily implements TvFamily {
                 pairAgain.add(channel.certificate());
                 throw new TvError(TvError.NOT_PAIRED);
             }
-            case GAVE_UP -> throw new TvError(
-                pairAgain.gaveUp(channel.certificate()) ? TvError.NOT_PAIRED : TvError.UNREACHABLE
-            );
-            case FAILED, CUT, SILENT -> throw new TvError(
-                pairAgain.silent(channel.certificate(), on) ? TvError.NOT_PAIRED : TvError.UNREACHABLE
-            );
+            case GAVE_UP -> {
+                pairAgain.gaveUp(channel.certificate());
+                throw new TvError(TvError.UNREACHABLE);
+            }
+            case FAILED, CUT, SILENT -> {
+                pairAgain.silent(channel.certificate(), on);
+                throw new TvError(TvError.UNREACHABLE);
+            }
         }
     }
 
