@@ -177,7 +177,8 @@ ones marked **kept** are already in the repository as known failures, and removi
 
 ## What is not proven here
 
-- **Safari.** The times above are of Chromium. The known failure of correction 5 is only expected there.
+- **Safari on a phone.** The times above are of Chromium. The same tests pass on WebKit for Linux, which did not send a command twice;
+  a real iPhone was not tried.
 - **The public address.** The double send was seen on HTTP/1.1, against a server of the test. A separate trial on HTTP/2 gave the same
   result when the connection ended, with or without a warning before. What the proxy of the host does in a deploy was not measured.
 - **The server itself.** No test here runs the real API. Its answers during a restart were copied from `AgentGateway.cs`,

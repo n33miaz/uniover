@@ -34,6 +34,11 @@ async function open(page: Page, path: string): Promise<void> {
   await page.goto(`${server.origin}${path}`);
   await uncovered(page);
   await expect(page.getByRole('button', { name: 'Mais opções', exact: true })).toBeVisible();
+  // What the first readings bring is not something said about the replacement.
+  if (path === '/tv/') {
+    await expect(page.getByText('22', { exact: true })).toBeVisible();
+    await expect(page.getByText('A TV ainda não informou os apps.')).toBeVisible();
+  } else await expect(page.locator('.pad')).toBeVisible();
   await markPage(page);
 }
 
