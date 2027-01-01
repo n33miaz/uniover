@@ -18,6 +18,7 @@ import { tvHardware, tvShortName } from '../data/tv-name';
 import { deriveIndicator, indicatorPhase, TvPhase } from '../data/tv-status';
 import { PhoneTvAccount } from '../data/transport/phone-tv-account';
 import { PhoneTvs } from '../data/transport/phone-tvs';
+import { oneOfEach, phoneRecord } from '../data/tv-same';
 import { TvAccess } from '../data/tv-access';
 import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TvStatus, TvStore } from '../data/tv-store';
@@ -76,7 +77,8 @@ export class TvSwitcher {
   /** The list, with what this phone tells of the TVs it controls and their PC does not reach. */
   private readonly list = computed(() => {
     const reached = this.phones.reached();
-    return (this.store.tvs() ?? []).map((tv) =>
+    const all = oneOfEach(this.store.tvs() ?? [], (phone, pc) => this.usesPhone(phone, pc));
+    return all.map((tv) =>
       controllableTv(tv) || tv.appOnly || !this.phones.controls(tv.id)
         ? tv
         : { ...tv, appOnly: true, ...reached[tv.id] },
@@ -190,9 +192,23 @@ export class TvSwitcher {
     (element ?? find('.ui-btn.add') ?? find('button.ui-row'))?.focus();
   }
 
+  /** Of two records of the same TV, the one in use; otherwise the phone goes first, unless only the PC reaches the TV. */
+  private usesPhone(phone: TvSummary, pc: TvSummary): boolean {
+    const current = this.currentId();
+    if (current === phone.id || current === pc.id) return current === phone.id;
+    const paired = this.phones.find(phone.id);
+    return !!paired && (!paired.tried || paired.status.reachable || !controllableTv(pc));
+  }
+
+  /** The name is the one of the record of the phone: what is typed here would not show. */
+  protected named(tv: TvSummary): boolean {
+    return phoneRecord(tv, this.store.tvs() ?? []) !== undefined;
+  }
+
   protected label(tv: TvSummary): string {
     // A regra do topo do controle em todas as linhas: o apelido de agora na TV em uso; nas outras, o guardado delas.
-    const nickname = tv.id === this.currentId() ? this.prefs.name() : this.prefs.nameOf(tv);
+    const inUse = tv.id === this.currentId() && !this.named(tv);
+    const nickname = inUse ? this.prefs.name() : this.prefs.nameOf(tv);
     const all = this.store.tvs() ?? [];
     const short = nickname || tvShortName(tv, all);
     // The short name only tells apart the TVs that can be controlled: two equal ones here use the standard name.

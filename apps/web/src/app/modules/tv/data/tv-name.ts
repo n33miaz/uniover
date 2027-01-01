@@ -1,4 +1,5 @@
 import { controllableTv } from './tv-hidden';
+import { oneOfEach } from './tv-same';
 import { TvSummary } from './tv-types';
 
 /** Separa a marca do que a distingue quando duas TVs disponíveis têm a mesma marca e nenhum apelido. */
@@ -9,7 +10,9 @@ export const TV_NAME_SEPARATOR = ' · ';
  * quando outra TV disponível (sem apelido) tem a mesma marca entra um complemento curto: o modelo, ou o nome padrão
  * (`TCL 2`) quando nem o modelo as separa. Uma API anterior aos nomes padrão (sem `standardName`) mantém o nome livre.
  */
-export function tvShortName(tv: TvSummary, choices: readonly TvSummary[]): string {
+export function tvShortName(tv: TvSummary, list: readonly TvSummary[]): string {
+  // The two records of the same TV are one, and do not tell each other apart.
+  const choices = oneOfEach(list, (_, pc) => pc.id !== tv.id);
   if (tv.nickname?.trim()) return tv.nickname.trim();
   const base = baseName(tv, choices);
   const key = base.toLowerCase();

@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject, linkedSignal, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import { noteTvsWithoutPc } from './transport/phone-tvs';
+import { oneOfEach } from './tv-same';
 import { TvSummary, parseTvs } from './tv-types';
 
 /** Onde fica, por conta, a TV em uso neste aparelho. */
@@ -74,7 +75,7 @@ export class TvSelection {
   readonly tvs = this._tvs.asReadonly();
 
   /** Há mais de uma TV: só então o título vira seletor. */
-  readonly multiple = computed(() => (this._tvs()?.length ?? 0) > 1);
+  readonly multiple = computed(() => oneOfEach(this._tvs() ?? [], () => false).length > 1);
 
   /** A TV em uso: a guardada, se ainda existe; senão a padrão, ou a primeira. `null` sem lista. */
   readonly selected = computed<TvSummary | null>(() => {
