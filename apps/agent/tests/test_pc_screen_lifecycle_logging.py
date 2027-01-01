@@ -15,6 +15,7 @@ from uniover_agent.ports.pc_direct import DirectUnavailable
 
 from .support_pc_direct import SESSION, TOKEN, Lab, _Approvals, settle
 from .support_pc_screen_lifecycle import _DEVICE, _SCREEN, FakeScreen, offer
+from .support_pc_screen_lifecycle import measurement as measurement  # noqa: PLC0414 - fixture
 
 _TICKET = "TICKET-SCREEN"
 _SECRET_ERROR = "v=0 a=fingerprint TOKEN-SCREEN 192.168.0.9"
