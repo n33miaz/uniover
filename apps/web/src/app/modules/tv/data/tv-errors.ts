@@ -51,7 +51,7 @@ export const TEXT_UNCONFIRMED_CODE = 'text_unconfirmed';
 /** Não há campo de texto aberto na TV. */
 export const TEXT_FIELD_CLOSED_CODE = 'text_field_closed';
 
-/** O código do agente (ex.: `TV_UNREACHABLE`) vem numa extensão do problema que o leitor comum do app descarta. */
+/** O código do agente (ex.: `tv_unreachable`) vem numa extensão do problema que o leitor comum do app descarta. */
 function agentErrorOf(error: unknown): string | null {
   if (error instanceof HttpErrorResponse && error.error && typeof error.error === 'object') {
     const code = (error.error as { agentError?: unknown }).agentError;
@@ -61,6 +61,12 @@ function agentErrorOf(error: unknown): string | null {
 }
 
 export const PERMISSION_NEEDED_CODE = 'tv_permission_needed';
+/** The TV did not answer and its address is on no network of the PC. */
+const OTHER_NETWORK_CODE = 'tv_other_network';
+/** The TV answers and does not take this PC: a matter of permission, never of network. */
+const NOT_ALLOWED_CODES: ReadonlySet<string> = new Set([PERMISSION_NEEDED_CODE, 'tv_not_paired']);
+/** `tv_unreachable` comes from the PC; the other is the one this page gives to what the phone answers. */
+const UNREACHABLE_CODES: ReadonlySet<string> = new Set(['tv_unreachable', 'TV_UNREACHABLE']);
 
 /** O agente recusou o comando porque a TV Samsung esqueceu o UniOver e ninguém escolheu "Permitir" nela ainda. */
 export function isPermissionNeeded(error: unknown): boolean {
@@ -159,10 +165,22 @@ function commandFailedMessage(
   if (powerOff) {
     return { message: powerOff, help: code === 'offline' ? 'tv-off' : 'unknown' };
   }
-  if (code === 'TV_UNREACHABLE') {
+  if (code !== null && UNREACHABLE_CODES.has(code)) {
     return {
       message: $localize`:@@tv.error.tv-unreachable:A TV não respondeu. Veja se está ligada.`,
       help: 'tv-off',
+    };
+  }
+  if (code === OTHER_NETWORK_CODE) {
+    return {
+      message: $localize`:@@tv.error.other-network:A TV está em outra rede, diferente da do PC.`,
+      help: 'tv-off',
+    };
+  }
+  if (code !== null && NOT_ALLOWED_CODES.has(code)) {
+    return {
+      message: $localize`:@@tv.error.not-allowed:A TV ainda não permitiu este PC.`,
+      help: 'unknown',
     };
   }
   if (code !== null && ADB_UNREACHABLE_CODES.has(code)) {

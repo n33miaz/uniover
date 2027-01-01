@@ -10,7 +10,8 @@ deste PC. Aqui só se lê a lista de placas do Windows (nada sai pela rede):
   de túnel/PPP, e os endereços que não são de rede privada (RFC 1918): nada disso leva a uma
   TV de casa;
 - cada rede vale no máximo um /24 (o ponto de acesso do iPhone é um /28: varre-se só ele), e
-  poucas redes entram na varredura.
+  poucas redes entram na varredura. Uma rede maior que /24 também dá os blocos vizinhos do PC
+  (`neighbour_blocks`), dentro do mesmo total.
 """
 
 import asyncio
@@ -31,6 +32,9 @@ MAX_SWEEP_NETWORKS = 4
 # Nunca se varre além de um /24 por placa; redes menores (o /28 do iPhone) são varridas inteiras.
 MIN_SWEEP_PREFIX = 24
 MAX_SWEEP_PREFIX = 30
+# The /24 blocks beside the one of the PC, in a network wider than that. With the block of the PC
+# they cover a whole /22, and they never raise `MAX_SWEEP_NETWORKS`.
+DEFAULT_NEIGHBOUR_BLOCKS = 3
 
 _IF_ETHERNET = 6
 _IF_WIFI = 71
@@ -178,7 +182,7 @@ def usable_interfaces(rows: Iterable[AdapterRow]) -> list[LocalInterface]:
             continue
         if address.is_multicast or address.is_reserved:
             continue
-        if not any(address in network for network in _PRIVATE_NETWORKS):
+        if not _is_private(address):
             continue  # CGNAT (100.64/10), IP público: rede de operadora, não a de casa
         interface = LocalInterface(row.address, row.prefix)
         if interface not in found:
@@ -327,17 +331,47 @@ def _clamped(interface: ipaddress.IPv4Interface) -> ipaddress.IPv4Interface:
     return ipaddress.IPv4Interface(f"{interface.ip}/{prefix}")
 
 
+def _is_private(address: ipaddress.IPv4Address) -> bool:
+    return any(address in network for network in _PRIVATE_NETWORKS)
+
+
+def neighbour_blocks(interface: LocalInterface, limit: int) -> list[ipaddress.IPv4Interface]:
+    """The other /24 blocks of the real network of a card, the nearest first, at most `limit`."""
+    real = ipaddress.IPv4Interface(f"{interface.address}/{interface.prefix}").network
+    if real.prefixlen >= MIN_SWEEP_PREFIX or limit <= 0:
+        return []
+    size = 2 ** (32 - MIN_SWEEP_PREFIX)
+    own = int(ipaddress.IPv4Address(interface.address)) // size
+    first, last = int(real.network_address) // size, int(real.broadcast_address) // size
+    found: list[ipaddress.IPv4Interface] = []
+    for distance in range(1, last - first + 1):
+        for block in (own - distance, own + distance):
+            if not first <= block <= last:
+                continue
+            address = ipaddress.IPv4Address(block * size)
+            if not _is_private(address):
+                continue
+            found.append(ipaddress.IPv4Interface(f"{address}/{MIN_SWEEP_PREFIX}"))
+            if len(found) >= limit:
+                return found
+    return found
+
+
 def sweep_networks(
     old_host: str | None,
     interfaces: Iterable[LocalInterface] | None,
     limit: int = MAX_SWEEP_NETWORKS,
+    *,
+    old_routed: bool = False,
+    neighbours: int = 0,
 ) -> list[ipaddress.IPv4Interface]:
-    """As redes a varrer: a de cada placa (no máximo /24 cada) e, por último, a do endereço velho.
+    """As redes a varrer: a de cada placa (no máximo /24 cada), a do endereço velho e as vizinhas.
 
-    Sem repetir rede e com no máximo `limit` redes. O /24 do endereço velho só entra se alguma
-    placa do PC está numa rede que o contém; senão os pacotes sairiam pela rota padrão (o roteador
-    de casa caiu), à toa. Só quando a leitura das placas **falhou** (`None`) ele entra como antes;
-    lista vazia (os filtros descartaram tudo) não varre rede nenhuma.
+    Sem repetir rede e com no máximo `limit` redes. O /24 do endereço velho entra se alguma placa do
+    PC está numa rede que o contém ou, sendo de rede privada, se há rota até ele por uma placa real
+    (`old_routed`: a TV no roteador de cima, por exemplo). Quando a leitura das placas **falhou**
+    (`None`) ele entra como antes; lista vazia (os filtros descartaram tudo) não varre rede nenhuma.
+    `neighbours`: quantos blocos vizinhos cada rede maior que /24 dá, por último.
     """
     chosen: list[ipaddress.IPv4Interface] = []
     seen: set[ipaddress.IPv4Network] = set()
@@ -350,8 +384,11 @@ def sweep_networks(
         except ValueError:
             _log.debug("o endereço velho da TV não é um IP; só as placas contam")
         else:
-            if interfaces is None or any(old.ip in item.network for item in real):
+            routed = old_routed and bool(listed) and _is_private(old.ip)
+            if interfaces is None or routed or any(old.ip in item.network for item in real):
                 candidates.append(old)
+    for item in listed:
+        candidates.extend(neighbour_blocks(item, neighbours))
     for candidate in candidates:
         if candidate.network in seen:
             continue
@@ -360,6 +397,21 @@ def sweep_networks(
         if len(chosen) >= limit:
             break
     return chosen
+
+
+def on_other_network(host: str) -> bool:
+    """Is `host` a private address on no network of this PC? False whenever that is not known."""
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    cards = local_interfaces()
+    if not cards or not _is_private(address):
+        return False
+    return not any(
+        address in ipaddress.IPv4Interface(f"{item.address}/{item.prefix}").network
+        for item in cards
+    )
 
 
 def same_network(first: str, second: str, prefix: int = MIN_SWEEP_PREFIX) -> bool | None:

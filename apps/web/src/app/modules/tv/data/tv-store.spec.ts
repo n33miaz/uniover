@@ -558,7 +558,7 @@ describe('TvStore', () => {
         await store.sendKey('OK');
         await vi.advanceTimersByTimeAsync(0);
         expect(permission.current()).toBeNull();
-        expect(help()).not.toBeNull();
+        expect(help()?.help.message).toBe('A TV ainda não permitiu este PC.');
       });
 
       it('nothing asks the TV by itself when the sheet opens', async () => {

@@ -961,6 +961,11 @@ TV (mesmo `duid`/MAC) em outro endereço, grava o `tv_host` novo no `agent.toml`
 (`run` devolve o código 4 e o `main` recomeça). TV desligada não aparece na varredura e nada muda. O log não traz
 endereço nem identificador.
 
+A varredura cobre até quatro blocos /24: o de cada placa real, o do endereço antigo da TV e, numa rede maior que /24, os
+vizinhos do bloco do PC (`DEFAULT_NEIGHBOUR_BLOCKS`). O bloco do endereço antigo vale também fora das redes do PC, se ele é
+privado e há rota por uma placa real (nunca por uma VPN). Se a TV não responde e o endereço dela não está em nenhuma rede do
+PC, o comando volta com `tv_other_network` em vez de `tv_unreachable`.
+
 **Auto-atualização com retorno.** A cada início e depois a cada 10 a 12 min, com no máximo uma troca automática por dia (`update_min_interval_seconds`; `0` desliga), o wrapper
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.

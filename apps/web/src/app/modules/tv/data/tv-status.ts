@@ -30,7 +30,7 @@ export function statusLabel(status: TvStatus): string {
     case 'unresponsive':
       return $localize`:@@tv.status.unresponsive:sem resposta`;
     case 'tv-unreachable':
-      return $localize`:@@tv.status.tv-unreachable:PC não alcança a TV`;
+      return $localize`:@@tv.status.tv-unreachable:TV fora de alcance`;
     case 'permission-needed':
       return $localize`:@@tv.status.permission-needed:falta a permissão na TV`;
     case 'app-unpaired':
@@ -373,10 +373,10 @@ export function indicatorText(
       };
     case 'tv-unreachable':
       return {
-        title: $localize`:@@tv.indicator.tv-unreachable.title:O PC não alcança a TV`,
+        title: $localize`:@@tv.indicator.tv-unreachable.title:TV Fora de Alcance`,
         meaning: canControl
-          ? $localize`:@@tv.indicator.tv-unreachable.meaning:O computador está ligado, mas não consegue falar com a TV. Ele procura a TV sozinho; tocar abaixo pede a procura agora.`
-          : $localize`:@@tv.indicator.tv-unreachable.meaning-view:O computador está ligado, mas não consegue falar com a TV. Ele procura a TV sozinho.`,
+          ? $localize`:@@tv.indicator.tv-unreachable.meaning:A TV está desligada ou fora de alcance. O PC procura a TV sozinho; tocar abaixo pede a procura agora.`
+          : $localize`:@@tv.indicator.tv-unreachable.meaning-view:A TV está desligada ou fora de alcance. O PC procura a TV sozinho.`,
         action: 'retry',
         actionLabel: $localize`:@@tv.indicator.tv-unreachable.action:Procurar a TV`,
         hints: tvUnreachableHints(),

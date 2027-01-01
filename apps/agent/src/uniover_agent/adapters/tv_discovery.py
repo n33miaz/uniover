@@ -26,7 +26,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from uniover_agent.adapters import local_networks
 from uniover_agent.adapters.arp import arp_mac
-from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, LocalInterface, local_ipv4
+from uniover_agent.adapters.local_networks import (
+    DEFAULT_NEIGHBOUR_BLOCKS,
+    MAX_SWEEP_NETWORKS,
+    MIN_SWEEP_PREFIX,
+    LocalInterface,
+    local_ipv4,
+    neighbour_blocks,
+)
 from uniover_agent.adapters.tv_bounded_json import MAX_JSON_BYTES, get_json_bounded
 from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
@@ -251,6 +258,18 @@ def targets_of(read: list[LocalInterface] | None) -> list[tuple[str, int]]:
     return found
 
 
+def _with_neighbours(targets: list[tuple[str, int]], neighbours: int) -> list[tuple[str, int]]:
+    """`targets` and, after them, the next blocks of each wide network, within the same total."""
+    blocks = list(targets)
+    for address, prefix in targets:
+        for block in neighbour_blocks(LocalInterface(address, prefix), neighbours):
+            if len(blocks) >= MAX_SWEEP_NETWORKS:
+                return blocks
+            if not any(ipaddress.IPv4Address(known) in block.network for known, _ in blocks):
+                blocks.append((str(block.ip), MIN_SWEEP_PREFIX))
+    return blocks
+
+
 def on_searched_network(
     host: str,
     targets: Iterable[tuple[str, int]],
@@ -470,12 +489,14 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
     fetch_json: FetchJson = http_json,
     lookup_mac: ArpLookup = arp_mac,
     discover_mdns: MdnsDiscovery | None = None,
+    neighbours: int = DEFAULT_NEIGHBOUR_BLOCKS,
 ) -> list[DiscoveredTv]:
     """Varre a rede local atrás de TVs (todas, ou só do `kind`). Sem rede, lista vazia.
 
     Sem `local`, varre a rede de cada placa real e ligada desta máquina (`scan_targets`): não só a
     da rota padrão, porque com várias placas a TV pode estar na outra. Uma TV só anunciada por mDNS
-    também precisa estar numa dessas redes (`on_searched_network`).
+    também precisa estar numa dessas redes (`on_searched_network`). Uma rede maior que /24 dá até
+    `neighbours` blocos vizinhos, e o total nunca passa de `MAX_SWEEP_NETWORKS` blocos.
     """
     cards = local_networks.local_interfaces()
     targets = [(local, 24)] if local else targets_of(cards)
@@ -484,7 +505,8 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
         return []
     addresses = [address for address, _ in targets]
     hosts: list[str] = []
-    for address, prefix in targets:
+    blocks = _with_neighbours(targets, neighbours)
+    for address, prefix in blocks:
         for host in subnet_hosts(address, prefix=prefix):
             if host not in hosts and host not in addresses:
                 hosts.append(host)
@@ -499,7 +521,7 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
             connect=connect,
             fetch_json=fetch_json,
             lookup_mac=lookup_mac,
-            deadline=SCAN_DEADLINE_SECONDS * len(targets),
+            deadline=SCAN_DEADLINE_SECONDS * len(blocks),
         )
         announced = await _mdns_or_nothing(mdns_task)
     except BaseException:
