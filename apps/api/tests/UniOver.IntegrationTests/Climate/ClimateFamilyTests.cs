@@ -405,7 +405,7 @@ public sealed class ClimateFamilyTests(PostgresFixture postgres)
     [Fact]
     public async Task With_the_module_off_there_is_nothing_to_give()
     {
-        await using var app = await TrainingApp.StartAsync(postgres);
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { Extra = TurnedOff });
         using var scope = app.Services.CreateScope();
 
         scope.ServiceProvider.GetServices<IShareableThings>().Should().NotContain(t => t.ModulePermission == Module);

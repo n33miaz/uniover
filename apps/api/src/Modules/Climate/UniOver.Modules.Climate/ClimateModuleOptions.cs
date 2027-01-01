@@ -16,7 +16,7 @@ public sealed class ClimateModuleOptions
 {
     public const string SectionName = "Modules:Climate";
 
-    /// <summary>Desligado por padrão: toda rota responde 404 (ver <c>docs/plans/air-conditioner.md</c>).</summary>
+    /// <summary>Desligado, toda rota responde 404. O <c>appsettings.json</c> do Host liga o módulo (ver <c>docs/plans/air-conditioner.md</c>).</summary>
     public bool Enabled { get; set; }
 
     public ClimateProviderKind Provider { get; set; }
@@ -24,7 +24,7 @@ public sealed class ClimateModuleOptions
     /// <summary>O valor do cabeçalho <c>x-api-key</c>. Em branco, vale o que o SDK público do fabricante distribui a todos.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>Chave própria do módulo que cifra os tokens: 32 bytes em base64. Sem ela ninguém conecta uma conta.</summary>
+    /// <summary>Chave que cifra os tokens: 32 bytes em base64. Em branco, o servidor cria uma e a guarda cifrada no schema do módulo.</summary>
     public string TokenKey { get; set; } = string.Empty;
 
     /// <summary>

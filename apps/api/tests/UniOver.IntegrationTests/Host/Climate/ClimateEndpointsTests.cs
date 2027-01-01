@@ -36,7 +36,7 @@ public sealed class ClimateEndpointsTests(PostgresFixture postgres)
     [Fact]
     public async Task With_the_module_off_every_route_answers_404()
     {
-        await using var app = await TrainingApp.StartAsync(postgres);
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { Extra = TurnedOff });
         var owner = await OwnerAsync(app);
 
         foreach (var (method, path) in Routes)

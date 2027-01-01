@@ -17,7 +17,7 @@ namespace UniOver.Modules.Climate;
 /// <summary>
 /// Clima: os aparelhos de ar-condicionado da própria pessoa e os que ela recebe da família, pela nuvem oficial do fabricante e com o
 /// token de quem os conectou. Sem serviço de fundo nem consulta periódica: uma chamada só sai quando alguém abre a tela ou manda um
-/// comando. Desligado por padrão.
+/// comando. Ligado no <c>appsettings.json</c> do Host.
 /// </summary>
 public static class ClimateModule
 {
