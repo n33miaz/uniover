@@ -1,6 +1,12 @@
 import { pairFailureOf } from '../tv-pair';
 import { nativeError } from './fake-tv-plugin';
-import { nothingSent, phoneCommandFailure, phoneErrorCode, phonePairFailure } from './phone-errors';
+import {
+  isAnotherTv,
+  nothingSent,
+  phoneCommandFailure,
+  phoneErrorCode,
+  phonePairFailure,
+} from './phone-errors';
 
 describe('phoneErrorCode', () => {
   it('reads the code the app rejected with', () => {
@@ -85,5 +91,11 @@ describe('phonePairFailure', () => {
     const failure = phonePairFailure(code);
     expect([failure.status, failure.error?.agentError]).toEqual([502, 'failed']);
     expect(pairFailureOf(failure)).toBe('failed');
+  });
+
+  it('keeps apart a TV that is not the one of the record', () => {
+    expect(isAnotherTv(phonePairFailure('another_tv'))).toBe(true);
+    expect(isAnotherTv(phonePairFailure('failed'))).toBe(false);
+    expect(isAnotherTv(new Error('another_tv'))).toBe(false);
   });
 });

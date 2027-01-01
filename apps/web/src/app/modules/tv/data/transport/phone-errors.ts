@@ -57,6 +57,13 @@ export function phoneCommandFailure(code: string): HttpErrorResponse {
   }
 }
 
+const ANOTHER_TV = 'another_tv';
+
+/** The app found out, before any question, that the TV is not the one whose pairing is renewed. */
+export function isAnotherTv(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && error.error?.agentError === ANOTHER_TV;
+}
+
 /** The same for a search or a pairing, with the codes the pairing screens read (`pairFailureOf`). */
 export function phonePairFailure(code: string): HttpErrorResponse {
   switch (code) {
@@ -73,6 +80,8 @@ export function phonePairFailure(code: string): HttpErrorResponse {
     case 'no_network':
     case 'permission':
       return refused('tv_unreachable');
+    case ANOTHER_TV:
+      return refused(ANOTHER_TV);
     default:
       return refused('failed');
   }

@@ -112,6 +112,14 @@ describe('PhonePairing', () => {
       expect(plugin.pairFinish).toHaveBeenCalledExactlyOnceWith({ id: 'f1', code: 'A3F09C' });
     });
 
+    it('tells the app which pairing it renews, and only then', async () => {
+      await setUp();
+      await pairing.start('f1', 'velha');
+      expect(plugin.pairStart).toHaveBeenLastCalledWith({ id: 'f1', of: 'velha' });
+      await pairing.start('f1');
+      expect(plugin.pairStart).toHaveBeenLastCalledWith({ id: 'f1' });
+    });
+
     it('is a plain failure when the app rejects without a code', async () => {
       await setUp();
       plugin.pairStart.mockRejectedValue(new Error('bridge gone'));

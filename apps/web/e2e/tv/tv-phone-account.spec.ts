@@ -229,6 +229,46 @@ test('another phone of the account pairs with the TV, with no second record', as
   expect(tv.keysSent()).toHaveLength(0);
 });
 
+test('pairing again never takes another TV by itself, and keeps the old pairing', async ({
+  context,
+  page,
+}) => {
+  listed.push(SALA);
+  await installApp(context, { n1: SALA.id });
+  await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+  await context.addInitScript(() => {
+    const { UniOverTv } = (
+      window as unknown as { Capacitor: { Plugins: { UniOverTv: Record<string, unknown> } } }
+    ).Capacitor.Plugins;
+    const started: object[] = [];
+    const forgotten: object[] = [];
+    Object.assign(window, { tvStarted: started, tvForgotten: forgotten });
+    const reject = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
+    UniOverTv['wake'] = () => reject('not_paired');
+    UniOverTv['discover'] = async () => ({
+      tvs: [{ id: 'f1', family: 'android', name: 'Quarto' }],
+    });
+    UniOverTv['pairStart'] = (options: object) => {
+      started.push(options);
+      return reject('another_tv');
+    };
+    UniOverTv['forget'] = async (options: object) => forgotten.push(options);
+  });
+  const kept = (name: 'tvStarted' | 'tvForgotten') =>
+    page.evaluate((key) => (window as unknown as Record<string, object[]>)[key], name);
+  await page.goto('/tv');
+  await page.getByRole('button', { name: 'Parear', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Parear a TV' });
+  await expect(sheet.getByRole('heading', { name: 'Qual É a TV?' })).toBeVisible();
+  expect(await kept('tvStarted')).toEqual([]);
+  await sheet.getByRole('button', { name: 'Quarto' }).click();
+  await expect(sheet.getByRole('heading', { name: 'É Outra TV da Sua Conta' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  expect(await kept('tvStarted')).toEqual([{ id: 'f1', of: 'n1' }]);
+  expect(await kept('tvForgotten')).toEqual([]);
+  expect(await linkOf(page)).toEqual({ n1: SALA.id });
+});
+
 test('in a browser the TV says where it works and nothing is sent to it', async ({
   context,
   page,

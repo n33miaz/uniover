@@ -144,7 +144,14 @@ export interface UniOverTvPlugin {
    */
   accountHash?(options: { id: string; account: string }): Promise<{ readonly hash: string }>;
   discover(options: { family?: string }): Promise<{ readonly tvs: readonly UniOverTvRef[] }>;
-  pairStart(options: { id: string }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
+  /**
+   * `of`: the paired TV whose pairing is renewed. Rejects with `another_tv`, before any question on the screen, when the TV
+   * found says it is another one. An older app ignores it.
+   */
+  pairStart(options: {
+    id: string;
+    of?: string;
+  }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
   pairFinish(options: { id: string; code: string }): Promise<{ readonly tv: UniOverTvRef }>;
   pairCancel(options: { id: string }): Promise<unknown>;
   /** `power`: the person asked to turn the TV on, and not only to open the remote. */
