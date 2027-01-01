@@ -18,7 +18,7 @@ from uniover_agent.config import Settings
 
 from .support import AGENT_ID, FakeApi, dump, envelope
 from .support_handover_run import next_frame, now_stamp, pc_input_patch, runtime, store
-from .test_pc_composition import FakeInput
+from .support_pc_composition import FakeInput
 
 # The program takes about 1 s to connect here; the limit only stops a hang.
 CONNECT_SECONDS = 30.0
