@@ -66,7 +66,9 @@ async function installApp(
         info: async () => ({
           version: 2,
           needsPermission: false,
-          families: [{ id: native.family, features: ['key', 'text', 'launch', 'powerOff', 'wake'] }],
+          families: [
+            { id: native.family, features: ['key', 'text', 'launch', 'powerOff', 'wake'] },
+          ],
         }),
         list: async () => ({
           tvs: [...paired].map((id) => ({ ...status, reachable: false, ...native, id })),
@@ -77,7 +79,12 @@ async function installApp(
             await new Promise<void>((resolve) => {
               Object.assign(window, { finishTvSearch: resolve });
             });
-            return { tvs: [{ ...native, id: 'f1' }, { ...native, id: 'f2', name: 'Quarto' }] };
+            return {
+              tvs: [
+                { ...native, id: 'f1' },
+                { ...native, id: 'f2', name: 'Quarto' },
+              ],
+            };
           }
           return { tvs: [{ ...native, id: 'f1' }] };
         },
