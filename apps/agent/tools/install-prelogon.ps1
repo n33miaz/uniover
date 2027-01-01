@@ -6,17 +6,20 @@
 #   - install: registra o servico e a regra do Firewall e termina sempre DESLIGADO. Sem -Handoff, nenhum prelogon.json fica.
 #   - enable: liga, com a credencial de -Handoff ou a guardada, e so com o unlock.json valido (a trava, ADR 0042).
 #   - disable: desliga e guarda a credencial. uninstall: tira servico, regra, credencial, arquivos e o log deste script.
+#   - restore: so para install-desktop.ps1, desfaz um disable que guardou o estado em -Previous.
 # DESLIGADO: servico parado e desativado, regra desativada. LIGADO: servico automatico e no ar, regra ativada.
 # O log deste script fica em %ProgramData%\UniOver\prelogon-install.log.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('install', 'enable', 'disable', 'uninstall')][string]$Action,
+    [Parameter(Mandatory = $true)][ValidateSet('install', 'enable', 'disable', 'restore', 'uninstall')][string]$Action,
     # O pipe com a credencial ja cifrada, como em install-presence.ps1. Os tres seguintes so valem com ele.
     [string]$Handoff = '',
     [string]$ApiUrl = '',
     [string]$AgentId = '',
     # Faixas de uma VPN roteada, separadas por virgula.
     [string]$ExtraRanges = '',
+    # Onde disable guarda o estado de antes (Get-PrelogonState) e de onde restore o le. So no mesmo processo.
+    [hashtable]$Previous,
     [int]$ServiceWaitSeconds = 30,
     # Quanto esperar por outra acao deste script que ja esteja rodando neste PC.
     [int]$LockWaitSeconds = 60
@@ -54,7 +57,7 @@ if ($MyInvocation.InvocationName -ne '.') {
 # Os scripts carregados tem parametros com estes nomes e os trocariam pelos padroes deles.
 $PrelogonAction = $Action
 $PrelogonGiven = @{ Handoff = $Handoff; ApiUrl = $ApiUrl; AgentId = $AgentId }
-$LoadAs = if (@('install', 'enable') -ccontains $Action) { 'install' } else { 'uninstall' }
+$LoadAs = if (@('install', 'enable', 'restore') -ccontains $Action) { 'install' } else { 'uninstall' }
 . (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action $LoadAs -ServiceWaitSeconds $ServiceWaitSeconds
 foreach ($name in $PrelogonGiven.Keys) { Set-Variable -Name $name -Value $PrelogonGiven[$name] }
 
@@ -283,8 +286,10 @@ function Get-PrelogonState {
 
 function Restore-Prelogon($Before) {
     # Cada item volta ao que era, e a falha de um nao segura os outros. So com todos de volta o modo religa; senao fica
-    # desligado.
+    # desligado. Devolve se tudo voltou.
     $failed = @()
+    # Um servico desativado nao sobe: este volta a ficar desativado depois de subir.
+    $disabledLater = $Before.Running -and $Before.Start -eq 'disabled'
     $steps = @(
         { Stop-PresenceService },
         { Restore-Files },
@@ -298,14 +303,16 @@ function Restore-Prelogon($Before) {
         },
         {
             if ($failed) { return }
-            if ($Before.Binary) { Set-ServiceStart $Before.Start }
+            if ($Before.Binary) { Set-ServiceStart $(if ($disabledLater) { 'demand' } else { $Before.Start }) }
             if ($Before.Running) { Start-PresenceService }
+            if ($disabledLater) { Set-ServiceStart 'disabled' }
             if ($Before.Rule -eq 'True') { Enable-NetFirewallRule -Name $RuleName -ErrorAction Stop }
         })
     foreach ($step in $steps) { try { & $step | Out-Null } catch { $failed += $_.Exception.Message } }
-    if (-not $failed) { Write-Log 'estado anterior de volta'; return }
+    if (-not $failed) { Write-Log 'estado anterior de volta'; return $true }
     Write-Log ('o estado anterior nao voltou por inteiro: ' + ($failed -join '; '))
     try { Disable-Prelogon } catch { Write-Log 'o modo pode ter ficado ligado; rode disable de novo' }
+    return $false
 }
 
 function Invoke-PrelogonChange([scriptblock]$Change) {
@@ -404,6 +411,22 @@ function Disable-Prelogon {
     if ($open) { throw (($open + $failed) -join '; ') }
 }
 
+function Save-PrelogonState {
+    # Antes de mudar qualquer coisa: se nao der para ler o estado, nada muda.
+    $state = Get-PrelogonState
+    foreach ($name in $state.Keys) { $Previous[$name] = $state[$name] }
+}
+
+function Undo-Disable {
+    # O que abre a rede, agora ou no proximo inicio do PC, passa antes pelas conferencias de Enable-Prelogon.
+    if ($null -eq $Previous -or -not $Previous.Count) { throw 'restore so desfaz um disable que guardou o estado' }
+    if ($Previous.Running -or $Previous.Start -eq 'auto' -or $Previous.Rule -eq 'True') {
+        Get-SharedPython | Out-Null
+        Assert-UnlockFile
+    }
+    if (-not (Restore-Prelogon $Previous)) { throw 'o estado anterior nao voltou por inteiro' }
+}
+
 function Test-DesktopService {
     # So "nao existe" vale como ausente; uma consulta que falhou e erro.
     try { return $null -ne (Get-Service -Name $DesktopService -ErrorAction Stop) } catch {
@@ -494,7 +517,11 @@ function Invoke-PrelogonAction {
         switch ($PrelogonAction) {
             'install' { Install-Prelogon }
             'enable' { Enable-Prelogon }
-            'disable' { Disable-Prelogon }
+            'disable' {
+                if ($null -ne $Previous) { Save-PrelogonState }
+                Disable-Prelogon
+            }
+            'restore' { Undo-Disable }
             'uninstall' { Uninstall-Prelogon; Remove-InstallLog }
         }
         Write-Log "fim: $PrelogonAction (tela de entrada)"
