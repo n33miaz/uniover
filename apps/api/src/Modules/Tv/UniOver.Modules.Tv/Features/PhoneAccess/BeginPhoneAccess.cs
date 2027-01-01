@@ -104,7 +104,7 @@ internal sealed class BeginPhoneAccessHandler(
         db.TvPhoneAccess.Add(delivery);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        worker.Watch();
+        worker.Given(delivery.TvId, delivery.AgentSlug);
         return (null, name);
     }
 
