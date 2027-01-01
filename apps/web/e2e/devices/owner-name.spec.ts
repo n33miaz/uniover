@@ -10,6 +10,8 @@ const WINDOWS_UA =
 const SCAN = '/ajustes/dispositivos?codigo=bcdf2345';
 const WIDTHS = [320, 360, 412, 1280];
 const SWITCH = 'Não é você? Troque de conta';
+// Cada passada de `expectFits` são 8 telas (assentar, axe e print): de 1 a 6 s cada uma, conforme a carga da máquina.
+const PASS_BUDGET = 30_000;
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -37,6 +39,7 @@ function seedGuest() {
 
 /** A mesma tela em cada largura, clara e escura: sem rolagem lateral e sem falha séria de contraste. */
 async function expectFits(page: Page, path: (name: string) => string, name: string) {
+  test.setTimeout(test.info().timeout + PASS_BUDGET);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     for (const colorScheme of ['light', 'dark'] as const) {
