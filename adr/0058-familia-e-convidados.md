@@ -23,15 +23,18 @@ nem módulo usa. O levantamento, as telas e os pedidos estão em [`docs/plans/fa
 3. **O fim é exato e não precisa de limpeza.** A hora do servidor é comparada a cada conferência, também com a resposta já em
    memória. O canal direto é oferecido só pelo tempo que resta. O cliente manda uma escolha ("um dia", "fim de semana"), nunca o
    instante do fim.
-4. **O que é recebido traz a permissão, e só para aquilo.** Para qualquer outra coisa vale a permissão gravada na conta, e conectar ou
+4. **O que é recebido traz a permissão, e só para aquilo.** Para qualquer outra coisa vale a permissão gravada na conta, e usar ou
    compartilhar algo próprio também depende dela. Nada recebido é dado adiante.
 5. **Cada conta tem uma família própria e pode estar em outras.** Quem compartilha dá só o que é seu. Transferir uma família deixa de
    existir. Pausar a conta de quem compartilha não tira nada de ninguém; remover a conta encerra a família.
 6. **Família e convidado.** A família recebe o que é da família, também o que for conectado depois. O convidado recebe só o que foi
    escolhido para ele, e não convida nem vê as outras pessoas. Os dois podem ter fim, ser pausados, removidos, e sair.
 7. **Um link, uma página para aceitar.** Uso único, 48 horas, segredo só na resposta da criação. Serve a quem tem conta e a quem não
-   tem. A conta nova nasce sem permissão própria e aparece em Pessoas; quem não é o dono nem administra pessoas cria no máximo 5, e uma
-   opção desliga isso.
+   tem. A conta nova nasce com a permissão de usar um PC e uma TV que ela mesma conectar (o PC com a tela; a TV com controle, energia e
+   abrir apps), porque toda conta ativa pode conectar o próprio computador. Isso não abre nada de outra pessoa; arquivos, vídeos e os
+   outros módulos ficam de fora, e uma opção troca a lista ou a esvazia. A permissão é dada só na criação da conta: dada ao conectar o
+   computador, devolveria o que o administrador tirou. A conta aparece em Pessoas; quem não é o dono nem administra pessoas cria no
+   máximo 5, e uma opção desliga isso.
 8. **Aumentar pede confirmação; diminuir, não.** A exceção é repetir o mesmo prazo de quem ainda está dentro, num toque, até dois
    prazos a partir de agora.
 9. **O [ADR 0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) continua valendo.** Os limites de uso fecham também o que veio pela
