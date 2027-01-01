@@ -17,7 +17,7 @@ import { PageTopBar } from './page-top-bar';
 })
 class HostWithActions {
   title = signal('Configurações');
-  backLabel = signal('Voltar');
+  backLabel = signal<string | null>('Voltar');
   backCount = 0;
 }
 
@@ -107,5 +107,42 @@ describe('PageTopBar', () => {
     const actions = (empty.nativeElement as HTMLElement).querySelector('.actions');
     expect(actions).not.toBeNull();
     expect(actions!.childElementCount).toBe(0);
+  });
+
+  it.each([null, ''])('removes the back button when the label becomes %j', (label) => {
+    fixture.componentInstance.backLabel.set(label);
+    fixture.detectChanges();
+    expect(el.querySelector('.back')).toBeNull();
+
+    fixture.componentInstance.backLabel.set('Retornar');
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('.back')!.click();
+
+    expect(fixture.componentInstance.backCount).toBe(1);
+  });
+
+  it('does not emit back when a projected action is pressed', () => {
+    el.querySelector<HTMLButtonElement>('[pageTopBarActions]')!.click();
+    expect(fixture.componentInstance.backCount).toBe(0);
+  });
+
+  it('does not submit a surrounding form from the back button', () => {
+    expect(el.querySelector<HTMLButtonElement>('.back')!.type).toBe('button');
+  });
+
+  it('leaves out content that is not marked as an action', () => {
+    @Component({
+      imports: [PageTopBar],
+      template: `<!-- eslint-disable @angular-eslint/template/i18n --><app-page-top-bar
+          title="Perfil"
+        >
+          <button type="button">Sem marca</button>
+        </app-page-top-bar>`,
+    })
+    class HostWithUnmarkedContent {}
+    const unmarked = TestBed.createComponent(HostWithUnmarkedContent);
+    unmarked.detectChanges();
+
+    expect((unmarked.nativeElement as HTMLElement).textContent?.trim()).toBe('Perfil');
   });
 });
