@@ -229,6 +229,9 @@ export class TvStore {
     presence: () => this.presence(true),
     sent: () => this._sent.update((count) => count + 1),
     notify: (message) => this.notices.show('info', message),
+    reachable: () => this.appsReachable(),
+    pcTellsApps: () => this.pcTellsApps(),
+    relist: () => this.relist(),
   });
   /** Status, whether a command can leave and why it cannot. */
   private readonly screen = new TvStoreStatus({
@@ -399,7 +402,9 @@ export class TvStore {
 
   /** Esconder a aba para o despertar; voltar é com a carência (abaixo), que junta os avisos da volta numa leitura só. */
   private readonly onVisibility = () => {
-    if (!this.visible()) this.disarmWake();
+    if (this.visible()) return;
+    this.disarmWake();
+    this.shortcutList.rest();
   };
   /**
    * A volta ao app (aba de novo à vista ou página restaurada do cache, o caso do Safari do iPhone, que nem sempre dispara
@@ -458,7 +463,10 @@ export class TvStore {
     });
     // Sem conexão o elo conhecido deixa de descrever o agora, e a volta dela, sozinha, não o confirma de novo.
     effect(() => {
-      if (this.link() !== 'offline') return;
+      if (this.link() !== 'offline') {
+        untracked(() => this.shortcutList.restart());
+        return;
+      }
       untracked(() => {
         this.linkVoidedAt = this.ticket();
         this._state.update((state) => (state?.link ? { ...state, link: null } : state));
@@ -523,7 +531,7 @@ export class TvStore {
       return;
     }
     if (this.listFirst()) {
-      void this.openAfterList();
+      this.shortcutList.follow(this.openAfterList());
       return;
     }
     this.open();
@@ -538,6 +546,7 @@ export class TvStore {
   private async openAfterList(): Promise<void> {
     this.listing = true;
     this.stateWatch.begin();
+    this.shortcutList.expect();
     const epoch = this.epoch;
     try {
       const known = await this.phone.knownTvs(this.link() === 'offline');
@@ -553,6 +562,7 @@ export class TvStore {
     this.listFirst.set(false);
     // O estado tem o prazo inteiro dele: o de antes era da lista.
     this.stateWatch.extend();
+    this.shortcutList.extendWait();
     this.resolvedId = this.selection.tvId();
     this.open();
   }
@@ -645,33 +655,21 @@ export class TvStore {
   async refresh(): Promise<void> {
     const epoch = this.begin();
     if (this.listFirst() && this.stateWatch.timedOut()) {
-      // A lista da conta nova não veio no prazo: é ela que falta, mesmo com o pedido anterior ainda mudo.
-      this.listing = false;
-      this.connect();
+      this.relist();
       return;
     }
-    if (
-      this.link() === 'offline' ||
-      !this.access.view() ||
-      this.account === null ||
-      this.listFirst()
-    ) {
-      return;
-    }
+    if (!this.access.view() || this.account === null || this.listFirst()) return;
+    // Sem rede a lista também tem prazo: a tela diz que ela não veio, e a volta da rede a busca.
+    this.shortcutList.expect();
+    if (this.link() === 'offline') return;
     // Só a PRIMEIRA leitura de cada coisa tem esqueleto e teto de espera: com dado já conhecido não há o que esconder, e a
     // leitura seguinte só o renova.
     if (this._state() === null) this.stateWatch.begin();
-    this.shortcutList.expect();
     // Cada resposta é aplicada assim que chega, protegida pela `epoch` (se a TV ou a conta mudou no meio, ela é
     // descartada): uma lista de TVs ou um relatório de limpeza lentos não seguram o estado nem os atalhos que já voltaram.
     // Se a lista de TVs mostrar que a TV pedida não é a certa, a troca esquece o que já tinha chegado e busca o da certa.
     const stateDone = this.readState(epoch);
-    const shortcutsDone = this.api.shortcuts().then(
-      (value) => {
-        if (this.live(epoch)) this.shortcutList.receive(value);
-      },
-      () => undefined,
-    );
+    const shortcutsDone = this.shortcutList.load();
     const tvsDone = this.fetchTvs().then((tvs) => {
       if (!this.live(epoch) || !tvs) return;
       this.selection.setTvs(tvs);
@@ -690,6 +688,36 @@ export class TvStore {
     // O agendamento de desligar mora no botão de energia do cabeçalho (o indicador de agendado): lê-se com o resto.
     const scheduleDone = this.refreshPowerSchedule();
     await Promise.all([stateDone, shortcutsDone, tvsDone, cleanupDone, scheduleDone]);
+  }
+
+  /** A lista da conta nova não veio: é ela que falta. Passado o prazo, pede-se outra mesmo com o pedido anterior ainda mudo. */
+  private relist(): void {
+    if (this.stateWatch.timedOut()) this.listing = false;
+    this.connect();
+  }
+
+  /** Há uma tela à vista e uma TV de quem ler os apps. Uma TV só do celular conta os dela quando o aceita. */
+  private appsReachable(): boolean {
+    return (
+      this.started &&
+      this.visible() &&
+      this.access.view() &&
+      this.account !== null &&
+      this.link() !== 'offline' &&
+      this.tvs()?.length !== 0 &&
+      !this.phone.only()
+    );
+  }
+
+  /** O PC está no ar com a TV ao alcance e sem permissão pendente: pedir os apps a ele não mostra nada na TV. */
+  private pcTellsApps(): boolean {
+    const state = this._state();
+    return (
+      state?.agentOnline === true &&
+      (state.connection === 'hot' || state.connection === 'hibernating') &&
+      state.adbPermission !== 'missing' &&
+      state.adbPermission !== 'pending'
+    );
   }
 
   private readState(epoch: number): Promise<void> {
@@ -1183,7 +1211,10 @@ export class TvStore {
     if (state.agentOnline) this._agentUnavailable.set(false);
     // O agente voltou: o que a TV oferece (as capacidades) só chega depois do `hello` dele, então a lista se renova.
     const previous = this._state();
-    if (previous && !previous.agentOnline && state.agentOnline) void this.refreshTvs();
+    if (previous && !previous.agentOnline && state.agentOnline) {
+      void this.refreshTvs();
+      this.shortcutList.restart();
+    }
     // O resto de uma resposta pedida antes da queda ainda serve; o elo dela, não.
     this._state.set(stamp < this.linkVoidedAt && state.link ? { ...state, link: null } : state);
     this._seenAt.set(Date.now());
@@ -1260,6 +1291,8 @@ export class TvStore {
       this.resolvedId = target;
       if (this.connected) this.openStream();
       if (this.connected && this.phone.any) void this.wake(false);
+      // The first TV of the account may have just been added, with nothing read for it yet.
+      this.shortcutList.restart();
       return;
     }
     if (target === this.resolvedId) return;

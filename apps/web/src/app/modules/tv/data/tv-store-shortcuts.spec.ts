@@ -117,6 +117,9 @@ function setup() {
     presence: vi.fn().mockResolvedValue(undefined),
     sent: vi.fn(),
     notify: vi.fn(),
+    reachable: () => false,
+    pcTellsApps: () => false,
+    relist: vi.fn(),
   } satisfies TvStoreShortcutsHost;
 
   const shortcuts = TestBed.runInInjectionContext(() => new TvStoreShortcuts(host));
@@ -384,6 +387,17 @@ describe('TvStoreShortcuts', () => {
       selected.mockReturnValue(null);
       await expect(shortcuts.refresh({ quiet: true })).resolves.toBe(true);
       expect(api.refreshShortcuts).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not count a quiet reading that failed', async () => {
+      const { shortcuts, api } = setup();
+      api.refreshShortcuts.mockRejectedValueOnce(new Error('down'));
+
+      await expect(shortcuts.refresh({ quiet: true })).resolves.toBe(false);
+      await expect(shortcuts.refresh({ quiet: true })).resolves.toBe(true);
+      await expect(shortcuts.refresh({ quiet: true })).resolves.toBe(false);
+
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
     });
 
     it('honours a custom quiet interval, including zero', async () => {
