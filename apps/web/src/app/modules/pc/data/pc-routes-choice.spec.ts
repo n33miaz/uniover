@@ -40,7 +40,7 @@ const CALLERS: Record<PcRoute, () => unknown> = {
   '/api/v1/pc/clipboard/read': () => api().readClipboard(),
   '/api/v1/pc/clipboard/write': () => api().writeClipboard('text'),
   '/api/v1/pc/files/access': () => files().access(),
-  '/api/v1/pc/files/access/off': () => files().accessOff(),
+  '/api/v1/pc/files/access/off': () => files().accessOff(null),
   '/api/v1/pc/files/cancel': () => files().cancel(FILE.transferId, null),
   '/api/v1/pc/files/change': () =>
     files().change({ changeId: FILE.transferId, kind: 'folder', folder: null, newName: 'a' }),

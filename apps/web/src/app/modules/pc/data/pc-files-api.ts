@@ -97,9 +97,9 @@ export class PcFilesApi {
     );
   }
 
-  /** Turns the files off at the PC. Nothing here turns them on. */
-  accessOff(): Promise<PcFilesAccessAnswer> {
-    return this.post('access/off', null);
+  /** Turns the files off at `pc`, the one the person confirmed. Nothing here turns them on. */
+  accessOff(pc: string | null): Promise<PcFilesAccessAnswer> {
+    return this.post('access/off', null, pc);
   }
 
   private post<T>(path: string, body: unknown, pc: string | null = null): Promise<T> {

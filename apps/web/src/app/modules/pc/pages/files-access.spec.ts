@@ -10,7 +10,7 @@ async function setup(initial: PcFilesAccessState | null) {
   const state = signal(initial);
   const turnOff = vi.fn<() => Promise<void>>(async () => state.set({ on: false, since: null }));
   TestBed.configureTestingModule({
-    providers: [{ provide: PcFilesAccess, useValue: { state, turnOff } }],
+    providers: [{ provide: PcFilesAccess, useValue: { state, pc: () => 'pc-1', turnOff } }],
   });
   const fixture = TestBed.createComponent(PcFilesAccessRow);
   await fixture.whenStable();

@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, type DestroyRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -42,6 +42,8 @@ async function setup(
   options: { allowed?: boolean; capable?: boolean; access?: PcFilesAccessState } = {},
 ) {
   const access = signal<PcFilesAccessState | null>(options.access ?? null);
+  const turnedOffHere = signal(false);
+  const visit = vi.fn<(destroy: DestroyRef) => void>();
   const pc = new FakeFolders();
   pc.items.set('docs', [folderItem('Fotos'), fileItem('a.txt', 3), fileItem('b.txt', 4)]);
   const files = createFakePcFiles();
@@ -64,7 +66,10 @@ async function setup(
         },
       },
       { provide: PcStore, useValue: store },
-      { provide: PcFilesAccess, useValue: { state: access } },
+      {
+        provide: PcFilesAccess,
+        useValue: { state: access, pc: () => 'pc-1', turnedOffHere, visit },
+      },
       { provide: PcFilesLeave, useValue: {} },
       { provide: PcAvailability, useValue: { inUse: () => 'pc-1' } },
       { provide: ConnectivityService, useValue: { serverState: signal('ok') } },
@@ -130,6 +135,9 @@ async function setup(
   return {
     pc,
     access,
+    turnedOffHere,
+    visit,
+    store,
     files,
     manager,
     harness,
@@ -183,6 +191,33 @@ describe('FilesPage', () => {
     await settled();
     expect(row('Documentos')).toBeUndefined();
     expect(root.textContent).toContain('Ligue os arquivos no programa do PC.');
+    expect(root.textContent).toContain('Os arquivos pelo celular estão desligados.');
+    expect(root.textContent).not.toContain('ainda não troca arquivos');
+    // On again at the PC: the page opens.
+    access.set({ on: true, since: null });
+    await settled();
+    expect(row('Documentos')).toBeDefined();
+  });
+
+  it('says that they are off also while the PC that stopped offering them is read again', async () => {
+    const { root, access, turnedOffHere, store, settled } = await setup({
+      access: { on: false, since: null },
+    });
+    turnedOffHere.set(true);
+    store.capabilities.set([]);
+    access.set(null);
+    await settled();
+    expect(root.textContent).toContain('Os arquivos pelo celular estão desligados.');
+    expect(root.textContent).not.toContain('ainda não troca arquivos');
+  });
+
+  it('asks whether the files are on each time it is entered', async () => {
+    const { visit } = await setup();
+    expect(visit).toHaveBeenCalledTimes(1);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/other');
+    await router.navigateByUrl(FILES_PAGE);
+    expect(visit).toHaveBeenCalledTimes(2);
   });
 
   it('opening a folder moves the focus to its place in the trail, which is a navigation', async () => {

@@ -92,7 +92,7 @@ export class PcFilesAccessRow {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.access.turnOff();
+      await this.access.turnOff(this.access.pc());
       this.sheet()?.close();
     } catch (error) {
       this.error.set(troubleOf(error).text);
