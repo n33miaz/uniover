@@ -1914,8 +1914,7 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
     # programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
     # Fechar a pergunta do Windows cria um bloqueio, que vence a permissao. Sai so o que o proprio Windows criou (o nome
     # comeca assim) para este programa e que vale em rede privada ou de dominio (4 = so redes publicas).
-    # Tela de bloqueio: 32 instalado, 64 arquivos mudaram, 128 instalado sem o ajudante confirmar, 160 instalado sem a peca
-    # da tela de entrada; nenhum: falhou.
+    # Tela de bloqueio: 32 instalado, 64 arquivos mudaram, 128 sem o ajudante confirmar, 160 sem o acesso antes do logon; nenhum: falhou.
     # Presenca: 256 instalado, 512 arquivos mudaram; nenhum: falhou.
     $elevated = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
@@ -2111,7 +2110,7 @@ function Get-DesktopPlan([string]$Uv, [bool]$Prelogon) {
     # alterar o script e as pastas dele; recusado, o pedido sai so com os ajustes do sistema. Vazio: sem o servico.
     # Do que ele responde so entram os valores desta lista. O script, os hashes e o resumo do codigo saem do pacote
     # (Get-ReleaseInputs): um arquivo instalado que mudou nao passa, mesmo com um hash que combine com ele.
-    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como o token em Get-PresencePlan. Sem ela, o resto segue.
+    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como em Get-PresencePlan. Sem ela, o resto segue.
     $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop }
     if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-DESKTOP=([A-Za-z0-9+/]+={0,2})\r?$') {
         try {
@@ -2164,18 +2163,18 @@ function Open-PresencePipe([byte[]]$Blob) {
 }
 
 function Send-PresenceHandoff {
-    # Entrega cada token assim que o passo de administrador se conecta. Verdadeiro quando nao ha mais nada a entregar.
-    $waiting = $false
-    foreach ($pipe in @($script:presencePipe | Where-Object { $_ -and -not $_.Sent })) {
-        if (-not $pipe.Wait.IsCompleted) { $waiting = $true; continue }
-        $pipe.Sent = $true
-        try {
-            $pipe.Server.EndWaitForConnection($pipe.Wait)
-            $pipe.Server.Write($pipe.Blob, 0, $pipe.Blob.Length)
-        }
-        catch { Write-InstallLog ('A passagem de um token falhou: ' + $_.Exception.GetBaseException().GetType().Name) }
+    # Entrega o token assim que o passo de administrador se conecta. Verdadeiro quando nao ha mais nada a entregar.
+    $waiting = @($script:presencePipe | Where-Object { $_ -and -not $_.Sent })
+    if (-not $waiting) { return $true }
+    $pipe = $waiting | Where-Object { $_.Wait.IsCompleted } | Select-Object -First 1
+    if (-not $pipe) { return $false }
+    $pipe.Sent = $true
+    try {
+        $pipe.Server.EndWaitForConnection($pipe.Wait)
+        $pipe.Server.Write($pipe.Blob, 0, $pipe.Blob.Length)
     }
-    return -not $waiting
+    catch { Write-InstallLog ('A passagem do token de presenca falhou: ' + $_.Exception.GetBaseException().GetType().Name) }
+    return $waiting.Count -eq 1
 }
 
 function Get-PresencePlan([string]$Uv) {
@@ -2201,7 +2200,7 @@ function Get-PresencePlan([string]$Uv) {
 }
 
 function Remove-PresenceHandoff {
-    # Um token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o pipe, o arquivo e a pasta dele saem aqui.
+    # O token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o pipe, o arquivo e a pasta dele saem aqui.
     foreach ($pipe in @($script:presencePipe | Where-Object { $_ })) { $pipe.Server.Dispose() }
     $script:presencePipe = @()
     foreach ($handoff in @($script:presenceHandoff | Where-Object { $_ })) {
@@ -2210,7 +2209,7 @@ function Remove-PresenceHandoff {
             [System.IO.File]::Delete($file)
             [System.IO.Directory]::Delete([System.IO.Path]::GetDirectoryName($file))
         }
-        catch { Write-InstallLog ('A passagem de um token nao saiu: ' + $_.Exception.GetBaseException().GetType().Name) }
+        catch { Write-InstallLog ('A passagem do token de presenca nao saiu: ' + $_.Exception.GetBaseException().GetType().Name) }
     }
 }
 
@@ -2408,7 +2407,6 @@ function Invoke-AutomaticInstall {
     Open-Page
     $off = @($(if ($Presence -ne 'on') { 'presence-service' }), $(if ($SecureDesktop -ne 'on') { 'secure-desktop-service' }))
     $grants = @(Read-WindowsGrants | Where-Object { $off -cnotcontains $_.Id })
-    # O acesso antes do logon roda o programa da tela de bloqueio: sem ela, tambem nao entra.
     if ($grants.Id -cnotcontains 'secure-desktop-service') { $grants = @($grants | Where-Object { $_.Id -cne 'prelogon-access' }) }
     $consent = Get-ConsentText $grants $true
     if ($consent) { $consent += '&Eacute; um aviso s&oacute;, depois que o seu celular aprovar este PC. ' }
@@ -2554,7 +2552,7 @@ $windowsGrants = [ordered]@{
     'start-menu-entry' = 'criar o atalho do UniOver no menu Iniciar'
     'tray-notices' = 'mostrar os avisos no &iacute;cone do UniOver, perto do rel&oacute;gio'
 }
-# Os servicos vao no pedido como passos conferidos (o de antes do logon, dentro do da tela de bloqueio). Os itens da conta sao sempre criados, sem administrador.
+# Os servicos vao no pedido como passos conferidos. Os itens da conta sao sempre criados, sem administrador.
 $serviceGrants = @('presence-service', 'secure-desktop-service', 'prelogon-access')
 $accountGrants = @('start-at-sign-in', 'start-menu-entry', 'tray-notices')
 

@@ -374,11 +374,11 @@ def _sealed_credential(folder: Path, name: str) -> list[str]:
 def _read_records(folder: Path, found: dict[str, Any]) -> None:
     for name in DESKTOP_CASES:
         record = folder / f"{name}.json"
-        desktop = json.loads(record.read_bytes()) if record.exists() else None
+        desktop: dict[str, Any] = json.loads(record.read_bytes()) if record.exists() else {}
         found[name]["prelogon"] = {
-            key: desktop.pop(key) for key in list(desktop or {}) if key.startswith("Prelogon")
+            key: desktop.pop(key) for key in list(desktop) if key.startswith("Prelogon")
         }
-        found[name]["desktop"] = desktop
+        found[name]["desktop"] = desktop or None
         found[name]["prelogon_left"] = _prelogon_handoff(folder, name).parent.exists()
         record = folder / f"{name}.json.presence"
         found[name]["presence"] = json.loads(record.read_bytes()) if record.exists() else None

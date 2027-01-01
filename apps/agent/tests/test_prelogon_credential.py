@@ -42,8 +42,9 @@ class Sealer:
         return b"sealed:" + token[::-1].encode()
 
 
-class Api:
+class Api(HttpPrelogonCredentialApi):
     def __init__(self, answer: str | Exception) -> None:
+        super().__init__(API, "sala-pc")
         self._answer = answer
 
     async def issue(self, device_token: str) -> str:
@@ -144,7 +145,7 @@ def _api(response: httpx.Response, seen: list[httpx.Request]) -> HttpPrelogonCre
         seen.append(request)
         return response
 
-    return HttpPrelogonCredentialApi("http://api.test/", httpx.MockTransport(answer))
+    return HttpPrelogonCredentialApi("http://api.test/", "sala-pc", httpx.MockTransport(answer))
 
 
 async def test_the_route_receives_the_token_of_the_agent_and_answers_once() -> None:
