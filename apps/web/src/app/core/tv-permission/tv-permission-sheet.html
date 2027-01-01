@@ -99,6 +99,17 @@
           Tentar de Novo
         </button>
       }
+      @case ('choose') {
+        <button
+          type="button"
+          class="primary ui-btn"
+          [disabled]="leaving()"
+          (click)="choose()"
+          i18n="@@tv.elsewhere.open"
+        >
+          Escolher Esta TV
+        </button>
+      }
       @case ('close') {
         <button
           type="button"

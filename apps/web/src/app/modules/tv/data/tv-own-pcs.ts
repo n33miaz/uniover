@@ -35,6 +35,14 @@ export class TvOwnPcs {
     return tvId !== undefined && (this.list() ?? []).some((pc) => !pc.shared && pc.tvId === tvId);
   }
 
+  /** The TV of a PC is chosen by the administrator, or by the account that paired that PC. */
+  async mayChoose(tvId: string): Promise<boolean> {
+    if (this.entry() === null) return false;
+    if (this.session.role() === 'owner') return true;
+    await this.load();
+    return this.drives(tvId);
+  }
+
   /** Reads the list again. The administrator does not need it. A failed read keeps what was known. */
   async load(): Promise<void> {
     if (this.session.role() !== 'guest' || !this.access.view()) return;

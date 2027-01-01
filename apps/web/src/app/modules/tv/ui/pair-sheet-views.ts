@@ -1,3 +1,4 @@
+import { tvElsewhereWords } from '../../../core/tv-permission/tv-choice';
 import type { TvSceneName } from '../../../shared/ui/tv-scene';
 import type { TvPairFailure } from '../data/tv-pair';
 
@@ -20,6 +21,9 @@ export type PairPhase =
   | 'expired'
   /** O aparelho achado já é outra TV da conta neste celular. */
   | 'another'
+  /** The PC drives another TV: for who may choose this one, and for who may not. */
+  | 'elsewhere'
+  | 'elsewhereLocked'
   | Exclude<TvPairFailure, 'code'>;
 
 /**
@@ -30,10 +34,11 @@ interface PairView {
   readonly scene: TvSceneName;
   readonly title: string;
   readonly text: string;
-  readonly main: 'leave' | 'ready' | 'code' | 'retry' | 'close';
+  readonly main: 'leave' | 'ready' | 'code' | 'retry' | 'choose' | 'close';
 }
 
 export function pairViews(): Record<PairPhase, PairView> {
+  const elsewhere = tvElsewhereWords();
   return {
     asking: {
       scene: 'code',
@@ -129,6 +134,18 @@ export function pairViews(): Record<PairPhase, PairView> {
       scene: 'locked',
       title: $localize`:@@tv.pair.forbidden.title:Só Quem Administra`,
       text: $localize`:@@tv.pair.forbidden.text:Peça a quem administra o app para parear a TV.`,
+      main: 'close',
+    },
+    elsewhere: {
+      scene: 'silent',
+      title: elsewhere.title,
+      text: elsewhere.choose,
+      main: 'choose',
+    },
+    elsewhereLocked: {
+      scene: 'locked',
+      title: elsewhere.title,
+      text: elsewhere.ask,
       main: 'close',
     },
   };

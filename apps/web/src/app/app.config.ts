@@ -30,6 +30,7 @@ import { PwaUpdateService } from './core/pwa/pwa-update.service';
 import { ScopePathLocationStrategy } from './core/pwa/scope-location.strategy';
 import { unsavedWorkInterceptor } from './core/pwa/unsaved-work';
 import { telemetryInterceptor } from './core/telemetry/telemetry.interceptor';
+import { TV_CHOICE_RIGHT } from './core/tv-permission/tv-choice';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -58,6 +59,17 @@ export const appConfig: ApplicationConfig = {
       ]),
     ),
     COUNTED_SESSION_FETCH,
+    // Who may choose the TV of a PC is a rule of the TV module, loaded only when a sheet needs it.
+    {
+      provide: TV_CHOICE_RIGHT,
+      useFactory: () => {
+        const injector = inject(Injector);
+        return async (tvId: string) => {
+          const { TvOwnPcs } = await import('./modules/tv/data/tv-own-pcs');
+          return injector.get(TvOwnPcs).mayChoose(tvId);
+        };
+      },
+    },
     // No app Android, completa as funções de celular que o WebView não faz (compartilhar, tela acesa, colar).
     provideAppInitializer(() => completePhoneFunctions(inject(DOCUMENT).defaultView)),
     // Registra o service worker sem segurar a primeira tela (só em produção).

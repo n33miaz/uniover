@@ -12,6 +12,12 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Router } from '@angular/router';
+import {
+  TV_CHOICE_RIGHT,
+  isTvNotSelected,
+  openTvChoice,
+} from '../../../core/tv-permission/tv-choice';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { StepTimeout, withDeadline } from '../data/tv-add-flow-switch';
@@ -90,6 +96,8 @@ export class PairSheet {
   private readonly pairing = inject(PhonePairing);
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
+  private readonly mayChoose = inject(TV_CHOICE_RIGHT);
+  private readonly router = inject(Router);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   private leaving = false;
@@ -200,7 +208,8 @@ export class PairSheet {
       if (this.leaving || lease.lost()) return;
       // O PC pode seguir esperando o código que nunca chegou: larga esse pareamento antes de pedir outro.
       if (error instanceof StepTimeout) this.letGo();
-      this.show(failurePhase(error));
+      const phase = isTvNotSelected(error) ? await this.elsewhere() : failurePhase(error);
+      if (!this.leaving) this.show(phase);
       return;
     }
     if (this.leaving) return;
@@ -209,6 +218,19 @@ export class PairSheet {
       return;
     }
     this.waitForCode();
+  }
+
+  /** The PC drives another TV: what the sheet says depends on who may choose this one. */
+  private async elsewhere(): Promise<PairPhase> {
+    const tvId = this.selection.tvId();
+    const may = tvId !== null && (await this.mayChoose(tvId).catch(() => false));
+    return may ? 'elsewhere' : 'elsewhereLocked';
+  }
+
+  /** "Escolher Esta TV": this sheet leaves, then "Conectar nova TV" opens: one modal at a time. */
+  protected chooseTvOfPc(): void {
+    const tvId = this.selection.tvId();
+    if (tvId !== null) this.leave(() => openTvChoice(this.router, tvId));
   }
 
   private within<T>(request: Promise<T>): Promise<T> {
@@ -368,7 +390,8 @@ export class PairSheet {
       await this.within(this.api.pair(this.code()));
     } catch (error) {
       this.dropLease();
-      if (!this.leaving) this.show(failurePhase(error));
+      const phase = isTvNotSelected(error) ? await this.elsewhere() : failurePhase(error);
+      if (!this.leaving) this.show(phase);
       return;
     } finally {
       // O código serviu ou não: de qualquer jeito não fica na folha.
@@ -411,13 +434,14 @@ export class PairSheet {
     this.leave();
   }
 
-  private leave(): void {
+  private leave(then?: () => void): void {
     if (!this.endPairing()) return;
     const dialog = this.dialog().nativeElement;
     leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.closed.emit();
+      then?.();
     });
   }
 

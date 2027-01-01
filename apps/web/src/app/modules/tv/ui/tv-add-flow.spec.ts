@@ -105,7 +105,7 @@ describe('TvAddFlow', () => {
     store.tvs.set([makeTv('casa', { isDefault: true })]);
   });
 
-  const mount = async (found?: AddFoundTv[], allowSeconds?: number) => {
+  const mount = async (found?: AddFoundTv[], allowSeconds?: number, forTv?: string) => {
     if (found) api.scan.mockResolvedValue({ status: 'ok', items: found });
     TestBed.configureTestingModule({
       providers: [
@@ -126,6 +126,7 @@ describe('TvAddFlow', () => {
     });
     fixture = TestBed.createComponent(TvAddFlow);
     if (allowSeconds !== undefined) fixture.componentRef.setInput('allowSeconds', allowSeconds);
+    if (forTv !== undefined) fixture.componentRef.setInput('forTv', forTv);
     finished = 0;
     fixture.componentInstance.finished.subscribe(() => finished++);
     fixture.detectChanges();
@@ -739,6 +740,21 @@ describe('TvAddFlow', () => {
     expect(text()).toContain('O PC está passando para esta TV');
     switched('not_found');
     await settle();
+  });
+
+  it('searches by the PC of the TV it was opened for, not by the best way', async () => {
+    store.tvs.set([makeTv('casa', { isDefault: true, agentSlug: 'agente-casa' })]);
+    await mount([OTHER], undefined, 'casa');
+    expect(api.scan).toHaveBeenCalledExactlyOnceWith('agente-casa');
+  });
+
+  it('reads the TVs first when they are not known yet, to find the PC of that TV', async () => {
+    store.tvs.set(null);
+    store.refreshTvs.mockImplementation(async () => {
+      store.tvs.set([makeTv('casa', { agentSlug: 'agente-casa' })]);
+    });
+    await mount([OTHER], undefined, 'casa');
+    expect(api.scan).toHaveBeenCalledExactlyOnceWith('agente-casa');
   });
 
   it('asks before the PC leaves the TV it controls, then switches and asks the new one', async () => {

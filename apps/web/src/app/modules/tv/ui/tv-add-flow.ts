@@ -2,6 +2,7 @@ import {
   Component,
   ElementRef,
   Injector,
+  OnInit,
   afterNextRender,
   computed,
   effect,
@@ -112,7 +113,7 @@ export class TvGetApp {
   styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-cards.css', './tv-add-flow.css'],
   host: { '[class.many]': 'many()' },
 })
-export class TvAddFlow {
+export class TvAddFlow implements OnInit {
   protected readonly flow = inject(TvAddFlowState);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -125,6 +126,8 @@ export class TvAddFlow {
   readonly allowSeconds = input(ALLOW_SECONDS);
   /** Quanto cada pedido do passo a passo espera antes de desistir (os testes encurtam). */
   readonly stepWaitMs = input(ADD_WAIT_MS);
+  /** The TV to choose again: the search starts by its PC. */
+  readonly forTv = input<string>();
   readonly finished = output<void>();
   readonly dismissed = output<void>();
 
@@ -252,7 +255,6 @@ export class TvAddFlow {
   constructor() {
     effect(() => (this.flow.allowSeconds = this.allowSeconds()));
     effect(() => (this.flow.waitMs = this.stepWaitMs()));
-    void this.flow.open();
     effect(() => {
       if (this.flow.step() === 'done' && this.session.role() === 'owner') {
         this.share.hasPeople().then(
@@ -290,6 +292,12 @@ export class TvAddFlow {
         injector: this.injector,
       });
     });
+  }
+
+  /** The search starts once the inputs are set. */
+  ngOnInit(): void {
+    this.flow.forTv = this.forTv();
+    void this.flow.open();
   }
 
   private acceptView(): AddView {

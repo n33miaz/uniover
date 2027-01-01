@@ -1,6 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { TvPermissionSheet } from './tv-permission-sheet';
+import { TV_CHOICE_RIGHT } from './tv-choice';
 import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { TvPromptLease } from './tv-prompt-lease';
 
@@ -563,5 +565,46 @@ describe('TvPermissionSheet', () => {
     await settle();
     expect(release).toHaveBeenCalled();
     expect(service.ask).toHaveBeenCalledOnce();
+  });
+
+  describe('a PC on another TV', () => {
+    const TITLE = 'O PC Está em Outra TV';
+
+    async function refused(mayChoose: boolean) {
+      const right = vi.fn().mockResolvedValue(mayChoose);
+      TestBed.overrideProvider(TV_CHOICE_RIGHT, { useValue: right });
+      service.ask.mockResolvedValue('elsewhere' satisfies PermissionAsk);
+      const view = await render();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      view.button('Pedir Agora').click();
+      await view.settle();
+      expect(view.el.querySelector('h2')?.textContent?.trim()).toBe(TITLE);
+      expect(right).toHaveBeenCalledWith('tv-2');
+      expect(service.waitForGrant).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalled();
+      const words = () => view.el.querySelector('#tv-permission-text')?.textContent?.trim();
+      return { ...view, navigate, words };
+    }
+
+    it('opens the choice of the TV only by a tap of who may choose it', async () => {
+      const { button, words, navigate, later, settle } = await refused(true);
+      expect(words()).toBe('Escolha esta TV e tente de novo.');
+      expect(navigate).not.toHaveBeenCalled();
+      button('Escolher Esta TV').click();
+      await settle();
+      await vi.waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith(['/tv'], { queryParams: { escolher: 'tv-2' } }),
+      );
+      // The sheet does not come back on top of the choice.
+      expect(later).toHaveLength(1);
+    });
+
+    it('tells who may not choose it to ask who takes care of the PC, with no button for it', async () => {
+      const { button, words } = await refused(false);
+      expect(words()).toBe('Peça a quem cuida do PC para escolher esta TV.');
+      expect(button('Escolher Esta TV')).toBeUndefined();
+      expect(button('Tentar de Novo')).toBeUndefined();
+      expect(button('Fechar')).toBeDefined();
+    });
   });
 });
