@@ -199,8 +199,9 @@ class DeviceApprovals:
             for _, task in self._asking.values():
                 task.cancel()
 
-    def forget_granted(self, before: float = math.inf) -> None:
-        """Takes back what the grant approved before this moment; the answers of the owner stay."""
+    def forget_granted(self, before: float = math.inf, *, save: bool = True) -> None:
+        """Takes back what the grant approved before this moment; the answers of the owner stay.
+        Without `save` only here: the file still belongs to another process."""
         kept = {
             key: record
             for key, record in self._records.items()
@@ -208,7 +209,8 @@ class DeviceApprovals:
         }
         if len(kept) != len(self._records):
             self._records = kept
-            self._save()
+            if save:
+                self._save()
 
     def ever_refused(self, device: str) -> bool:
         """Whether the owner refused this device (its summary), even if the refusal is over."""

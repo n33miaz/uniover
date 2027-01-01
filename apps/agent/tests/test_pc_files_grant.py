@@ -39,6 +39,7 @@ from uniover_agent.ports.pc import PcInputRefused
 from uniover_agent.ports.pc_devices import ORIGIN_ASKED, ORIGIN_GRANT, ApprovalScope, DeviceRecord
 
 from .support import AGENT_ID
+from .test_connection_startup_edges import Run
 from .test_pc_files_composition import DOCUMENTS, Agent, Desk, until
 
 API = "https://api.example.test"
@@ -61,11 +62,11 @@ class Pc:
     def asked(self) -> list[bool]:
         return self.desk.owner.asked
 
-    def start(self, **settings: Any) -> Agent:
+    def start(self, *, waits: bool = False, **settings: Any) -> Agent:
         agent = self.desk.start(**{"api_url": API, "agent_id": AGENT_ID} | settings)
         assert agent.built.files_access is not None
         agent.built.files_access._look_seconds = 0.01
-        agent.built.start()
+        agent.built.start(owner=not waits)
         self.runs.append(agent)
         return agent
 
@@ -627,3 +628,72 @@ def test_taking_the_devices_back_leaves_everything_else_in_the_file(pc: Pc) -> N
     pc.file.forget_devices()
     assert json.loads(path.read_text(encoding="utf-8")) == data | {"devices": {"b": kept, "c": odd}}
     assert ORIGIN_ASKED not in path.read_text(encoding="utf-8")
+
+
+# The handover: the process before this one still writes while this one starts
+
+
+async def take_over(agent: Agent) -> None:
+    run = Run()
+    await run.startup(pc=agent.built).take_over()
+    await asyncio.gather(*run.tasks)
+    assert run.owner.is_set()
+
+
+@pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE])
+async def test_a_refusal_written_during_the_handover_is_not_lost(pc: Pc, name: str) -> None:
+    agent = pc.start(waits=True)
+    key = device_key("phone")
+    # An old one: its hour is over, so only the record says that the device is not new.
+    refusal = DeviceRecord("denied", "A", 1.0)
+    JsonDeviceStore(pc.runtime / name).save({key: refusal})
+    await take_over(agent)
+    for one in lists(agent):
+        assert one.check("phone", "A") is DeviceDecision.PENDING
+        assert one.check("somebody-else", "B") is DeviceDecision.APPROVED
+    assert pc.records(name)[key] == refusal
+
+
+@pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE])
+async def test_a_key_written_during_the_handover_is_not_lost(pc: Pc, name: str) -> None:
+    agent = pc.start(waits=True)
+    key = device_key("phone")
+    grant = pc.file.read()
+    assert grant is not None
+    kept = DeviceRecord("approved", "A", grant.at + 1, ORIGIN_GRANT)
+    JsonDeviceStore(pc.runtime / name).save({key: kept, f"{key}@first": kept})
+    await take_over(agent)
+    one = lists(agent)[name == MANAGER_DEVICES_FILE]
+    assert one.check_known_peer("phone", "A", "first") is DeviceDecision.APPROVED
+    assert one.check_known_peer("phone", "A", None) is DeviceDecision.UNKNOWN
+    assert one.check_known_peer("phone", "A", "other") is DeviceDecision.PENDING
+    assert one.check("somebody-else", "B") is DeviceDecision.APPROVED
+    assert pc.records(name)[f"{key}@first"] == kept
+
+
+@pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE, GRANT_FILE])
+async def test_a_record_that_cannot_be_read_at_the_takeover_asks_again(pc: Pc, name: str) -> None:
+    agent = pc.start(waits=True)
+    (pc.runtime / name).write_text("{ torn", encoding="utf-8")
+    await take_over(agent)
+    for one in lists(agent):
+        assert one.check("phone", "A") is DeviceDecision.PENDING
+
+
+async def test_waiting_for_the_takeover_the_lists_of_the_other_process_are_not_written(
+    pc: Pc,
+) -> None:
+    granted = DeviceRecord("approved", "A", 6.0, ORIGIN_GRANT)
+    pc.file.write("on", "installation", api_url=API, agent_id=AGENT_ID, at=5.0)
+    store = JsonDeviceStore(pc.runtime / DEVICES_FILE)
+    store.save({"old": granted})
+    agent = pc.start(waits=True)
+    refusal = DeviceRecord("denied", "B", 7.0)
+    store.save({"old": granted, "refused": refusal})
+    # Another pairing meanwhile: what the grant before it approved leaves, and nothing else.
+    pc.file.write("ask", "pairing", api_url=API, agent_id=AGENT_ID)
+    files, _ = lists(agent)
+    await until_soon(lambda: not files.knows("old"))
+    assert pc.records() == {"old": granted, "refused": refusal}
+    await take_over(agent)
+    assert pc.records() == {"refused": refusal}

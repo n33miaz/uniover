@@ -130,6 +130,7 @@ def fake_pc(run: Run, *, orphans: bool = True, extras: bool = True) -> SimpleNam
         release_orphans=run.note("release_orphans") if orphans else None,
         resume_power=run.note("resume_power") if extras else None,
         approvals=approvals if extras else None,
+        files_access=SimpleNamespace(take_over=run.note("files")) if extras else None,
         on_lane=lambda call: call(),
     )
 
@@ -293,5 +294,5 @@ async def test_the_new_owner_is_announced_before_the_tv_and_the_background_jobs(
 
     assert seen == [True]
     assert run.log.index("resume_power") < run.log.index("diary")
-    assert run.log.index("api") < run.log.index("ready")
+    assert run.log.index("api") < run.log.index("files") < run.log.index("ready")
     assert run.log.index("hello tv_ready=True") < run.log.index("background")

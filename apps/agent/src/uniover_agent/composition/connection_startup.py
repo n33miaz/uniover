@@ -157,6 +157,8 @@ class ConnectionStartup:
         if pc is not None and pc.approvals is not None:
             pc.on_lane(pc.approvals.load_decisions)
             pc.on_lane(pc.approvals.note_api)
+        if pc is not None and pc.files_access is not None:
+            pc.on_lane(pc.files_access.take_over)
         # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
         # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
         self._owner.set()
