@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 
 namespace UniOver.Modules.Devices.Tests.PcControl;
@@ -30,6 +31,15 @@ public sealed class PcAgentResolverTests
 
         PcAgentResolver.Choose(all, Alice).Should().BeNull();
         PcAgentResolver.Choose([], Alice).Should().BeNull();
+    }
+
+    [Fact]
+    public void OnlyWhoPairedThePcIsItsOwner()
+    {
+        var pc = Pc("pc-alice", Alice, true);
+
+        PcAgentResolver.Choose([pc], Alice)!.IsOwner.Should().BeTrue();
+        PcAgentResolver.Choose([pc with { Shared = PcMemberScopes.All }], Owner)!.IsOwner.Should().BeFalse();
     }
 
     [Fact]

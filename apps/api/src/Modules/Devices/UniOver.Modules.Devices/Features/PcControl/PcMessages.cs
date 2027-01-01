@@ -50,6 +50,42 @@ internal static partial class PcMessages
         return message with { Body = JsonSerializer.SerializeToElement(body) };
     }
 
+    /// <summary>The commands that carry the <c>owner</c> mark: what moves the mouse or presses a key, and nothing else.</summary>
+    private static readonly FrozenSet<string> _ownerTypes = new[]
+    {
+        AgentMessageTypes.PcPointerV1, AgentMessageTypes.PcPointerZoomV1, AgentMessageTypes.PcClickV1, AgentMessageTypes.PcClickV2,
+        AgentMessageTypes.PcKeyV1, AgentMessageTypes.PcKeyV2, AgentMessageTypes.PcTextV1, AgentMessageTypes.PcTextV2, AgentMessageTypes.PcTextV3,
+        AgentMessageTypes.PcRtcOfferV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The same message with the <c>owner</c> mark, when the account that sends it paired this PC and the agent declared
+    /// <see cref="OwnerCapability"/> in the session of now. In any other case it goes as it came, which the agent reads as "not the owner".
+    /// </summary>
+    public static OutboundMessage WithOwner(OutboundMessage message, bool isOwner, DateTimeOffset? helloAt, IReadOnlyList<string> capabilities)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(capabilities);
+        return isOwner && helloAt is not null && _ownerTypes.Contains(message.Type) && capabilities.Contains(OwnerCapability, StringComparer.Ordinal)
+            ? Marked(message)
+            : message;
+    }
+
+    /// <summary>The release of what <paramref name="press"/> holds down, with the mark that the press had.</summary>
+    public static OutboundMessage WithOwnerOf(OutboundMessage release, OutboundMessage press)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        ArgumentNullException.ThrowIfNull(press);
+        return press.Body.TryGetProperty("owner", out _) ? Marked(release) : release;
+    }
+
+    private static OutboundMessage Marked(OutboundMessage message)
+    {
+        var body = JsonNode.Parse(message.Body.GetRawText())!.AsObject();
+        body["owner"] = true;
+        return message with { Body = JsonSerializer.SerializeToElement(body) };
+    }
+
     /// <summary>
     /// A mensagem com o código da operação e o aparelho de origem, só para o que o agente declarou: o envelope dele é fechado, e um campo a
     /// mais mataria o comando. O movimento do mouse (<paramref name="withOperation"/> falso) nunca leva operação: é alta taxa. Antes do

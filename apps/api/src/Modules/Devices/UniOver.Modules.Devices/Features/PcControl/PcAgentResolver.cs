@@ -128,7 +128,7 @@ internal sealed class PcAgentResolver(
     public async Task<PcTarget?> ReachBySlugAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>
         Candidates(await AgentsAsync(userId, cancellationToken, own => own.Slug == agentSlug), userId)
             .FirstOrDefault(c => string.Equals(c.Slug, agentSlug, StringComparison.Ordinal)) is { } found
-            ? TargetOf(found)
+            ? TargetOf(found, userId)
             : null;
 
     /// <summary>Os PCs que a pessoa pareou ou recebeu, com o controle ligado, do mais antigo ao mais novo (o cabeçalho do controle os lista).</summary>
@@ -335,9 +335,10 @@ internal sealed class PcAgentResolver(
             .ThenByDescending(c => c.OnCallerNetwork)
             .ThenBy(c => c.CreatedAt)
             .FirstOrDefault();
-        return chosen is null ? null : TargetOf(chosen);
+        return chosen is null ? null : TargetOf(chosen, userId);
     }
 
-    private static PcTarget TargetOf(PcCandidate pc) =>
-        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared, pc.Family, pc.StartupProtector);
+    private static PcTarget TargetOf(PcCandidate pc, Guid userId) =>
+        new(pc.AgentId, pc.Slug, pc.Connected, pc.Capabilities, pc.HelloAt, pc.Os, pc.Mouse, pc.Name, pc.Shared, pc.Family, pc.StartupProtector,
+            IsOwner: pc.PairedBy == userId);
 }

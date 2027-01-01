@@ -268,6 +268,24 @@ public sealed class PcMessagesTests
     }
 
     [Fact]
+    public void WithOwner_NeedsTheOwner_TheCapabilityAndTheHelloOfThisSession()
+    {
+        PcMessages.OwnerCapability.Should().Be("pc.owner.v1");
+        GetModuleInfoHandler.AgentFeatures.Should().Contain("pc.owner.v1");
+        var key = PcMessages.KeyFor(new PcKeyRequest("W", ["CTRL"]));
+        var hello = DateTimeOffset.UnixEpoch;
+        string[] declared = [PcMessages.OwnerCapability];
+
+        var marked = PcMessages.WithOwner(key, true, hello, declared);
+
+        marked.Body.GetProperty("owner").GetBoolean().Should().BeTrue();
+        IsValidForTheContract(marked).Should().BeTrue();
+        PcMessages.WithOwner(key, false, hello, declared).Should().BeSameAs(key, "another account sends it");
+        PcMessages.WithOwner(key, true, null, declared).Should().BeSameAs(key, "what was declared is not of this session");
+        PcMessages.WithOwner(key, true, hello, []).Should().BeSameAs(key, "the body of an earlier agent is closed");
+    }
+
+    [Fact]
     public void WithTarget_AddsTheProgramToTheBody_AndTheKeyAndTextMessagesStillMeetTheContract()
     {
         var messages = new[]

@@ -1505,6 +1505,10 @@ class PcDirectService:
 
     def _validate(self, message_type: str, body: dict[str, Any], age: float) -> Accepted | None:
         """Passa pelo portão da nuvem; `None` se o contrato recusa (corpo fora do registro)."""
+        if "owner" in body:
+            # Só a API diz quem é a conta que pareou o PC; aqui o corpo vem do celular.
+            _log.warning("mensagem do canal direto recusada (type=%s, motivo=owner)", message_type)
+            return None
         envelope = {
             "v": 1,
             "id": str(uuid.uuid7()),

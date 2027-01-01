@@ -39,4 +39,8 @@ export interface PcRtcOfferV1Body {
    * Bilhete opaco assinado pela API na oferta (HMAC sobre a sessão, quem abriu, a sessão de login, o aparelho, os escopos, a TV e o agente, com a validade do canal). O agente só o guarda e o devolve em pc.rtc.reconcile.v1; nunca o interpreta.
    */
   ticket?: string;
+  /**
+   * Só vai como `true`, com o escopo `pc`, e só a quem declara `pc.owner.v1`: o canal é da conta que pareou este PC, e o que chega por ele também. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o administrador).
+   */
+  owner?: true;
 }
