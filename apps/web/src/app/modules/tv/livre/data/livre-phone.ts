@@ -50,23 +50,33 @@ export class LivrePhoneStore {
     }
   }
 
-  /** The TV `from` is now `to`: what is kept goes along, and each thing `to` already has stays. */
-  join(from: string, to: string): void {
+  /**
+   * The TV `from` is now `to`: what is kept goes along, and each thing `to` already has stays. `false`: there was no room, and
+   * both are as they were.
+   */
+  join(from: string, to: string): boolean {
     const own = this.read(from);
-    if (Object.keys(own).length === 0) return;
+    if (Object.keys(own).length === 0) return true;
     const whole = { ...own, ...this.read(to) };
-    try {
-      this.keep(to, whole);
-    } catch {
-      // A photo may not fit twice.
+    if (this.put(to, whole)) {
       this.erase(from);
-      try {
-        this.keep(to, whole);
-      } catch {
-        // No room: TV Livre on the TV stays as it is, and this device starts from the usual settings.
-      }
+      return true;
     }
+    // A photo may not fit twice.
     this.erase(from);
+    if (this.put(to, whole)) return true;
+    // It fit where it was a moment ago.
+    this.put(from, own);
+    return false;
+  }
+
+  private put(tvId: string, kept: Kept): boolean {
+    try {
+      this.keep(tvId, kept);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private erase(tvId: string): void {
