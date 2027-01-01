@@ -1042,7 +1042,7 @@ def test_the_agent_declares_the_new_capabilities_only_as_it_can_honor_them() -> 
     from uniover_agent.config import Settings  # noqa: PLC0415
 
     from .support import FakeAudio  # noqa: PLC0415
-    from .test_pc_composition import FakeInput, FakeLauncher, FakePower  # noqa: PLC0415
+    from .support_pc_composition import FakeInput, FakeLauncher, FakePower  # noqa: PLC0415
 
     def build(devices: DeviceApprovals | None) -> list[str]:
         gate = EnvelopeGate(AGENT_ID)
@@ -1080,7 +1080,7 @@ async def test_the_device_state_reaches_the_api_through_either_loop_layout(
     from uniover_agent.config import Settings  # noqa: PLC0415
 
     from .support import FakeAudio  # noqa: PLC0415
-    from .test_pc_composition import FakeInput, FakeLauncher, FakePower  # noqa: PLC0415
+    from .support_pc_composition import FakeInput, FakeLauncher, FakePower  # noqa: PLC0415
 
     gate = EnvelopeGate(AGENT_ID)
     transport = FakeTransport()

@@ -33,7 +33,7 @@ from .support_handover_run import (
     tv_settings,
     wait_until,
 )
-from .test_pc_composition import FakeInput
+from .support_pc_composition import FakeInput
 from .test_tv_composition import TV_HOST, pair_fake_tv
 
 

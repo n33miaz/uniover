@@ -21,7 +21,7 @@ from uniover_agent.main import main
 
 from . import screen_drill as drill
 from .support import FakeAudio
-from .test_pc_composition import (
+from .support_pc_composition import (
     FakeClipboard,
     FakeInput,
     FakeLauncher,

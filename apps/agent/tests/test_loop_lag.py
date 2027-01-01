@@ -30,7 +30,7 @@ from uniover_agent.config import Settings
 from uniover_agent.core.diagnostics import DiagnosticsRecorder
 
 from .support import AGENT_ID, TOKEN, FakeApi, FakeAudio
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 
 
 def test_loop_lag_logs_only_when_the_threshold_was_exceeded(

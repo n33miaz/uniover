@@ -18,7 +18,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from websockets.asyncio.server import ServerConnection
 
-from tests.test_pc_composition import FakeInput, FakeLauncher, FakePower
+from tests.support_pc_composition import FakeInput, FakeLauncher, FakePower
 from tests.test_unlock_broker import DEVICE, OWNER_KEY, SESSION
 from tests.test_unlock_client import Helper, _prove
 from tests.test_unlock_pinned import FakeGuard, _encoded

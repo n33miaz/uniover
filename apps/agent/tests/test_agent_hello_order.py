@@ -31,7 +31,7 @@ from .support_handover_run import (
     store,
     tv_settings,
 )
-from .test_pc_composition import FakeInput
+from .support_pc_composition import FakeInput
 from .test_tv_composition import pair_fake_tv
 
 HELLO = "agent.hello.v1"

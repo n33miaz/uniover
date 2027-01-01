@@ -18,8 +18,8 @@ from uniover_agent.config import Settings
 
 from .support import AGENT_ID, FakeApi, dump, envelope
 from .support_handover_run import features_of, next_frame, pc_input_patch, store
+from .support_pc_composition import FakeInput
 from .support_tv_access import FIRST, FakeWindow
-from .test_pc_composition import FakeInput
 
 ADDRESS = "192.168.0.11"
 TV_ID = opaque_id(DiscoveredTv(ADDRESS, "samsung", ("synthetic-device-0001",)))

@@ -42,7 +42,7 @@ from uniover_agent.ports.pc_devices import ApprovalScope
 
 from .support import AGENT_ID, FakeAudio
 from .support_files import FolderDisk, FolderStore
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities
 from .test_pc_direct_composition import build
 
 OLDER_API = frozenset({"agent.diagnostics.v1", "pc.rtc.v1"})

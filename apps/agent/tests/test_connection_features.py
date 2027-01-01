@@ -26,7 +26,7 @@ from uniover_agent.core.tv.wake_settings import WakeSettingsCheck
 from uniover_agent.ports import WakeSettings
 
 from .support import AGENT_ID, FakeAudio
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 from .test_pc_devices import Memory, Prompt, settle
 
 LISTED = frozenset({PC_DEVICE_CAPABILITY, PC_POWER_OUTCOME_FEATURE, PC_VOLUME_CAPABILITY})
