@@ -24,6 +24,7 @@ async def request(
     *,
     api: HttpPresenceTokenApi | None = None,
     sealer: HandoffSealer | None = None,
+    intro: str = "O acesso antes de entrar no Windows segue desligado",
 ) -> tuple[str, ...]:
     """Os argumentos do passo; vazio, com o motivo na saída de erro, sem credencial."""
     try:
@@ -35,7 +36,7 @@ async def request(
         reason = f"não consegui preparar a passagem dele ({type(exc).__name__})"
     except (ConfigError, PresenceApiError) as exc:
         reason = str(exc)
-    print(f"O acesso antes de entrar no Windows segue desligado: {reason}.", file=sys.stderr)
+    print(f"{intro}: {reason}.", file=sys.stderr)
     return ()
 
 

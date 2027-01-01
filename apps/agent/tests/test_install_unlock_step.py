@@ -262,6 +262,13 @@ try {
     switch ($env:UNIOVER_TEST_STEP) {
         'set' { Set-UnlockFile $given.device @($given.keys) }
         'clear' { Clear-UnlockFile }
+        'access' {
+            Set-UnlockFile $given.device @($given.keys) {
+                $Calls.Add('access opens: ' + (Get-PresenceService).Status)
+                if ($Fail -eq 'access') { throw 'the access failed' }
+            }
+        }
+        'access-off' { Clear-PrelogonField }
         'install' { Install-Desktop }
         'uninstall' { Uninstall-Desktop }
         'none' { }
@@ -497,6 +504,44 @@ def test_a_failure_leaves_the_previous_state(pc: Pc, fail: str, previous: bool) 
         assert result.endswith("nenhum arquivo ficou")
         assert pc.names == {"logs"}
     assert pc.services[-2:] == ["stop", "start"]
+
+
+def test_the_sign_in_access_is_a_field_of_the_same_protected_file(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pc.run("access") == "ok"
+    lock = {"device": DEVICE, "keys": [KEY]}
+    assert json.loads(pc.file.read_bytes()) == {**lock, "prelogon": True}
+    assert "access opens: Running" in pc.calls
+    assert _refusal(pc, monkeypatch) is None
+    assert pc.run("access-off") == "ok"
+    assert json.loads(pc.file.read_bytes()) == lock
+    assert pc.services == ["stop", "start"]
+    assert _refusal(pc, monkeypatch) is None
+    assert {sid for sid, _mask in _security_as_admin(pc.file).grants} == {ADMINS, SYSTEM}
+    assert pc.run("access-off") == "ok"
+    assert pc.services == []
+    assert pc.names == {"logs", "unlock.json"}
+
+
+def test_an_access_that_fails_brings_back_the_very_same_file(pc: Pc) -> None:
+    assert pc.run("set") == "ok"
+    before = (pc.file.stat().st_ino, presence_elevation._read_security(pc.file))
+    result = pc.run("access", keys=(NEXT_KEY,), fail="access")
+    assert result.startswith("failed: o acesso antes do logon NAO foi ligado: the access failed")
+    assert json.loads(pc.file.read_bytes()) == {"device": DEVICE, "keys": [KEY]}
+    assert (pc.file.stat().st_ino, presence_elevation._read_security(pc.file)) == before
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == ["stop", "start", "stop", "start"]
+
+
+def test_the_field_never_leaves_a_file_that_others_can_change(pc: Pc) -> None:
+    _write_with_old_access(pc.file, users="M")
+    on = json.dumps({"device": DEVICE, "keys": [KEY], "prelogon": True})
+    pc.file.write_text(on, encoding="ascii")
+    assert pc.run("access-off").startswith("failed: ")
+    assert pc.file.read_text(encoding="ascii") == on
+    assert _users_masks(pc.file)
 
 
 def test_a_service_that_was_stopped_stays_stopped_after_a_failure(pc: Pc) -> None:
