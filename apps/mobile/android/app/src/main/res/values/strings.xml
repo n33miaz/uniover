@@ -11,7 +11,8 @@
     <string name="tv_permission_continue">Continuar</string>
     <string name="tv_permission_not_now">Agora não</string>
     <string name="tv_access_title">Usar esta TV pelo PC</string>
-    <string name="tv_access_code">Digite o código que aparece na tela do PC.</string>
+    <string name="tv_access_code">TV: %1$s\n\nDigite o código que aparece na tela do PC.</string>
+    <string name="tv_access_unnamed">TV sem nome</string>
     <string name="tv_access_wrong">Código incorreto. Confira na tela do PC.</string>
     <string name="tv_access_cancel">Cancelar</string>
     <string name="tv_access_confirm">Confirmar</string>

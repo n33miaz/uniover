@@ -12,6 +12,7 @@ import android.content.DialogInterface;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.EditText;
@@ -19,6 +20,7 @@ import androidx.webkit.WebMessageCompat;
 import br.uniover.app.MainActivity;
 import br.uniover.app.MainActivityPasskeysTest;
 import br.uniover.app.seal.KeySealTest;
+import br.uniover.app.seal.WrongCodes;
 import br.uniover.app.tv.core.UniOverTvTest.FakeCall;
 import br.uniover.app.tv.samsung.SamsungBench;
 import com.getcapacitor.Bridge;
@@ -85,6 +87,7 @@ public class UniOverTvPermissionTest {
     @Before
     public void setUp() throws Exception {
         UniOverTvTest.originBound = true;
+        UniOverTv.wrongCodes = new WrongCodes(SystemClock::elapsedRealtime);
         PackageInfo webView = new PackageInfo();
         webView.packageName = "com.google.android.webview";
         webView.versionName = "140.0.0.0";
