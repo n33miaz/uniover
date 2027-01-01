@@ -2110,8 +2110,9 @@ function Get-DesktopPlan([string]$Uv, [bool]$Prelogon) {
     # alterar o script e as pastas dele; recusado, o pedido sai so com os ajustes do sistema. Vazio: sem o servico.
     # Do que ele responde so entram os valores desta lista. O script, os hashes e o resumo do codigo saem do pacote
     # (Get-ReleaseInputs): um arquivo instalado que mudou nao passa, mesmo com um hash que combine com ele.
-    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como em Get-PresencePlan. Sem ela, o resto segue.
-    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop }
+    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como em Get-PresencePlan; sem ele, o agente nem a pede.
+    $choice = @(if ($Prelogon) { '--prelogon' })
+    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop @choice }
     if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-DESKTOP=([A-Za-z0-9+/]+={0,2})\r?$') {
         try {
             $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json

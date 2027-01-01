@@ -115,6 +115,8 @@ ELEVATED_SCRIPTS: Final = (*LOCK_SCRIPTS, "install-prelogon.ps1")
 UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
 PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
+# Pede a `plan` também a credencial do acesso antes do logon (ADR 0046).
+PRELOGON_SWITCH: Final = "--prelogon"
 SERVICE_NAME: Final = "UniOverDesktop"
 # `unlock-trust.ps1`: a pessoa desistiu ou errou o código, e nada mudou.
 LOCK_GAVE_UP: Final = 2
@@ -846,10 +848,10 @@ def _with_digest(step: ElevatedStep) -> ElevatedStep | None:
     return ElevatedStep(step.script, (*step.arguments, "-InputsDigest", digest))
 
 
-async def plan(*, load: LoadCandidates = load_candidates) -> int:
+async def plan(*, load: LoadCandidates = load_candidates, prelogon: bool = False) -> int:
     """O passo de `install` para o instalador automático, sem pedir elevação: uma linha com os
     valores em JSON e base64. As conferências de antes do UAC são feitas aqui; recusado, não há
-    linha."""
+    linha. Só com `prelogon` a API é consultada sobre o acesso antes do logon."""
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
@@ -870,7 +872,7 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
     from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
 
     store = TempHandoffStore()
-    given = await prelogon_credential.request(store)
+    given = await prelogon_credential.request(store) if prelogon else ()
     try:
         data = elevated_inputs.step_data(
             pinned.script, ELEVATED_SCRIPTS, (*pinned.arguments, *given)
@@ -1115,5 +1117,9 @@ def lock_watch(
         stop.set()
 
 
+def main(words: Sequence[str]) -> int:
+    return asyncio.run(plan(prelogon=PRELOGON_SWITCH in words))
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(plan()))
+    raise SystemExit(main(sys.argv[1:]))

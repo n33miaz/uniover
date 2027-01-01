@@ -87,8 +87,9 @@ function Write-InstallLog([string]$Message) {
 function Test-Uv {
     $line = $args -join ' '
     $global:LASTEXITCODE = 0
-    if ($line -like '*-m uniover_agent.composition.secure_desktop') {
+    if ($line -match '-m uniover_agent\.composition\.secure_desktop( --prelogon)?$') {
         $script:steps += 'plan'
+        if ($Matches[1]) { $script:steps += 'plan with the sign-in access' }
         if ($case.plan) { 'UNIOVER-DESKTOP=' + $case.plan } else {
             $global:LASTEXITCODE = 1
             'refused by the check'
@@ -978,6 +979,9 @@ def test_without_the_sign_in_access_the_desktop_service_is_installed(
         assert ALL_TEXTS[PRELOGON] not in html.unescape(result["shown"][0])
         assert f"  - {DESKTOP_OK}" in result["summary"]
     assert results["prelogon-off-in-the-list"]["log"] == [DESKTOP_DONE]
+    asked = "plan with the sign-in access"
+    assert asked not in results["prelogon-off-in-the-list"]["steps"]
+    assert asked in results["prelogon-refused"]["steps"]
     assert "tela de entrada" in results["prelogon-refused"]["log"][0]
     off = html.unescape(" ".join(results["desktop-off"]["pages"]))
     assert ALL_TEXTS[PRELOGON] not in off

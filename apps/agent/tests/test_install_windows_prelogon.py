@@ -30,7 +30,11 @@ foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.
 }
 $env:ProgramData = $root
 function Write-InstallLog([string]$Message) { $script:log += $Message }
-function Invoke-Native { @{ Code = 0; Output = $case.output } }
+function Test-Uv { $script:asked += $args -join ' ' }
+function Invoke-Native([scriptblock]$Run) {
+    [void](& $Run)
+    @{ Code = 0; Output = $case.output }
+}
 function Assert-InsideRoot([string]$Path) { return $Path }
 function Open-PresencePipe([byte[]]$Blob) {
     $script:opened += [Text.Encoding]::ASCII.GetString($Blob)
@@ -54,12 +58,13 @@ function Start-Process {
 }
 $results = @{}
 foreach ($case in $cases) {
+    $script:asked = @()
     $script:log = @(); $script:opened = @(); $script:given = @(); $script:gone = @()
     $script:presencePipe = @(); $script:presenceHandoff = @(); $script:prelogonReady = $false
     $script:desktopLine = ''; $script:releaseInputs = @{ InputsDigest = 'd' }
     $source = $root; $AdministratorWaitSeconds = 1; $step = ''; $order = @()
     if ($case.output) {
-        $plan = Get-DesktopPlan 'uv' ([bool]$case.wanted)
+        $plan = Get-DesktopPlan 'Test-Uv' ([bool]$case.wanted)
         $step = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($plan))
         Remove-PresenceHandoff
     } elseif ($case.pipes) {
@@ -77,7 +82,7 @@ foreach ($case in $cases) {
     $results[$case.name] = @{
         step = $step; log = @($script:log); opened = @($script:opened); given = @($script:given)
         gone = @($script:gone); order = @($order); line = $script:desktopLine
-        ready = $script:prelogonReady
+        ready = $script:prelogonReady; asked = @($script:asked)
     }
 }
 [IO.File]::WriteAllText((Join-Path $root 'results.json'), (ConvertTo-Json $results -Depth 4))
@@ -174,6 +179,13 @@ def test_without_the_credential_the_desktop_service_is_still_asked_for(
     if name == "no-credential":
         assert "HTTP 404" in result["log"][0]
         assert "UNIOVER-DESKTOP" not in result["log"][0]
+
+
+@needs_powershell
+def test_the_agent_is_told_whether_the_access_was_chosen(ran: dict[str, dict[str, Any]]) -> None:
+    for name, end in (("given", " --prelogon"), ("off-in-the-list", "")):
+        (command,) = ran[name]["asked"]
+        assert command.endswith(f"-m uniover_agent.composition.secure_desktop{end}")
 
 
 @needs_powershell
