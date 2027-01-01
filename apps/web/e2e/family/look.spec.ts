@@ -92,6 +92,7 @@ test.describe('every control of before is still there', () => {
   test('in A Família Usa', async ({ page }) => {
     await page.goto('/familia/mudar');
     await page.getByRole('switch', { name: 'Lista de compras' }).click();
+    await expect(page.getByRole('button', { name: 'Salvar' })).toBeVisible();
     expect(await controls(page)).toEqual([...SWITCHES, 'button Salvar']);
   });
 

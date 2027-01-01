@@ -56,7 +56,8 @@ describe('the time and the activities of a person', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const titles = (el: HTMLElement) => [...el.querySelectorAll(':is(header, section) h2')].map(words);
+  const titles = (el: HTMLElement) =>
+    [...el.querySelectorAll(':is(header, section) h2')].map(words);
   const time = (el: HTMLElement) => el.querySelector('app-family-time')!;
   const activity = (el: HTMLElement) => el.querySelector('app-family-activity')!;
   const rows = (el: HTMLElement) => activity(el).querySelectorAll<HTMLElement>('li');
