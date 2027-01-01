@@ -51,4 +51,23 @@ public sealed class ShortcutFamilyTests
         ShortcutFamily.KindOf(capabilities).Should().Be(kind);
         ShortcutFamily.KindOfPackage("roku.app.id837").Should().Be("roku");
     }
+
+    [Theory]
+    [InlineData("org.tizen.browser")]
+    [InlineData("Ab3dEf6hIj.VideoApp")]
+    public void ATizenIdWithADot_IsOfASamsung(string package)
+    {
+        var app = Shortcut.Create(package, "App", 1, DateTimeOffset.UnixEpoch);
+        app.MarkGone(DateTimeOffset.UnixEpoch);
+
+        ShortcutFamily.IsForeignUninstalled(app, ["tv.kind.samsung"]).Should().BeFalse("its row, with the place and the name, waits for it");
+        ShortcutFamily.IsForeignUninstalled(app, ["tv.kind.android"]).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("com.example.video")]
+    [InlineData("com.example")]
+    [InlineData("abcdefghij.android.app")]
+    public void AnAndroidPackage_IsStillOfAnotherKindForASamsung(string package) =>
+        ShortcutFamily.KindOfPackage(package).Should().Be("android");
 }
