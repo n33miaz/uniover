@@ -333,8 +333,7 @@ Files:
 - `Identity/Features/Households/`: the routes, and the check of head and member in the database. `IFamilyAccess` does not serve here: it
   leaves out who is paused.
 - `contracts/http/openapi.json` and the generated `schema.ts`. No migration.
-- `apps/web/src/app/core/telemetry/telemetry-routes.ts`: the two routes, which `scripts/check-registries.mjs` asks for. **Still
-  to add**: until then the telemetry of the web names them `:x`.
+- `apps/web/src/app/core/telemetry/telemetry-routes.ts`: names the two routes, as `scripts/check-registries.mjs` asks.
 
 Tests first: the head sees a member; a member of two families, each head with only their own things; the TV of the member never appears, also
 with the same name as one of the head; use before joining is left out; a paused member is seen; a former member, a guest whose access ended,
