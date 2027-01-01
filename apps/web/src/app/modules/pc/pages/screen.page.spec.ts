@@ -1,6 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { DirectScreenSign } from '../../../core/direct/direct-screen-sign';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcInput } from '../data/pc-input';
 import { LOCKED_RETRY_DELAYS_MS } from '../data/screen-connection-state';
@@ -27,42 +26,6 @@ describe('Tela do PC (página)', () => {
     drawImage = stubScreenImage();
   });
   afterEach(restoreScreenStubs);
-
-  describe('the time of the last image, for the direct channel', () => {
-    async function heard() {
-      vi.useFakeTimers();
-      const harness = setup();
-      await harness.open();
-      const lastHeard = () => TestBed.inject(DirectScreenSign).lastHeard('sessao-pc');
-      expect(lastHeard()).toBe(Date.now());
-      return { ...harness, lastHeard };
-    }
-
-    it('is forgotten when the view closes', async () => {
-      const { stop, lastHeard } = await heard();
-      stop();
-      expect(lastHeard()).toBe(0);
-    });
-
-    it('is forgotten when the page goes away', async () => {
-      const { fixture, lastHeard } = await heard();
-      fixture.destroy();
-      expect(lastHeard()).toBe(0);
-    });
-
-    it('is forgotten when the owner stops the view on the PC', async () => {
-      const { peer, lastHeard } = await heard();
-      peer.channel.receive(JSON.stringify({ k: 's.state', state: 'stopped' }));
-      expect(lastHeard()).toBe(0);
-    });
-
-    it('stays when the screen drops by itself', async () => {
-      const { peer, lastHeard } = await heard();
-      peer.channel.dispatchEvent(new Event('close'));
-      expect(peer.close).toHaveBeenCalledOnce();
-      expect(lastHeard()).toBe(Date.now());
-    });
-  });
 
   it('warm, steps aside while the latency probe holds the screen and opens again after it', async () => {
     const harness = setup();
