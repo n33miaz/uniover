@@ -232,8 +232,8 @@ public sealed record TvShortcut(
 public static class ShortcutCatalog
 {
     /// <summary>
-    /// Teto de ids numa lista de reordenação. A lista que o agente manda tem até 500 apps, mas os atalhos nunca são
-    /// apagados (um app que saiu da TV só fica fora de uso), então o total guardado pode passar de 500 com o tempo.
+    /// Teto de ids numa lista de reordenação. A lista que o agente manda tem até 500 apps, mas um app que saiu da TV
+    /// fica guardado fora de uso, então o total pode passar de 500 com o tempo, até o limite por TV (<see cref="Excess"/>).
     /// </summary>
     public const int MaxReorderIds = 2000;
 
@@ -273,6 +273,46 @@ public static class ShortcutCatalog
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// What a TV has to drop to fit in the limits. A shortcut that the person renamed, hid or uses elsewhere (<paramref name="inUse"/>)
+    /// never goes. Of the others, those that the last list does not report go first, and then the end of the order.
+    /// </summary>
+    public static IReadOnlyList<Shortcut> Excess(
+        IReadOnlyCollection<Shortcut> stored, IReadOnlySet<string> reported, IReadOnlySet<Guid> inUse, int maxRows, long maxIconBytes)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        ArgumentNullException.ThrowIfNull(reported);
+        ArgumentNullException.ThrowIfNull(inUse);
+
+        var rows = stored.Count;
+        var bytes = stored.Sum(s => (long)(s.IconData?.Length ?? 0));
+        var excess = new List<Shortcut>();
+        var candidates = stored
+            .Where(s => s.Enabled && s.CustomLabel is null && !inUse.Contains(s.Id))
+            .OrderBy(s => reported.Contains(s.Package))
+            .ThenByDescending(s => s.Position)
+            .ThenByDescending(s => s.Id);
+        foreach (var shortcut in candidates)
+        {
+            if (rows <= maxRows && bytes <= maxIconBytes)
+            {
+                break;
+            }
+
+            var size = shortcut.IconData?.Length ?? 0;
+            if (rows <= maxRows && size == 0)
+            {
+                continue;
+            }
+
+            excess.Add(shortcut);
+            rows--;
+            bytes -= size;
+        }
+
+        return excess;
     }
 
     /// <summary>

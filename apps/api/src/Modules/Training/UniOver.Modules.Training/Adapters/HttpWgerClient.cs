@@ -114,7 +114,7 @@ internal static class WgerResponseParser
             throw Unexpected();
         }
 
-        var total = root.TryGetProperty("count", out var count) && count.TryGetInt32(out var n) ? n : 0;
+        var total = root.TryGetProperty("count", out var count) && TryInt(count, out var n) ? n : 0;
         var hasNext = root.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String;
         var items = new List<WgerExercise>();
         foreach (var item in results.EnumerateArray())
@@ -142,7 +142,7 @@ internal static class WgerResponseParser
         foreach (var t in list.EnumerateArray())
         {
             if (t.ValueKind != JsonValueKind.Object
-                || !t.TryGetProperty("language", out var language) || !language.TryGetInt32(out var languageId))
+                || !t.TryGetProperty("language", out var language) || !TryInt(language, out var languageId))
             {
                 throw Unexpected();
             }
@@ -153,7 +153,7 @@ internal static class WgerResponseParser
                 continue;
             }
 
-            int? licenseId = t.TryGetProperty("license", out var license) && license.TryGetInt32(out var l) ? l : null;
+            int? licenseId = t.TryGetProperty("license", out var license) && TryInt(license, out var l) ? l : null;
             translations.Add(new WgerTranslation(languageId, name, Text(t, "description"), licenseId, Text(t, "license_author")));
         }
 
@@ -161,6 +161,13 @@ internal static class WgerResponseParser
     }
 
     private static WgerUnavailableException Unexpected() => new("O wger devolveu um corpo que não é o esperado.");
+
+    // TryGetInt32 throws on what is not a number.
+    private static bool TryInt(JsonElement element, out int number)
+    {
+        number = 0;
+        return element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out number);
+    }
 
     private static string? Text(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
@@ -172,7 +179,7 @@ internal static class WgerResponseParser
         {
             foreach (var entry in list.EnumerateArray())
             {
-                if (entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("id", out var id) && id.TryGetInt32(out var value))
+                if (entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("id", out var id) && TryInt(id, out var value))
                 {
                     ids.Add(value);
                 }
