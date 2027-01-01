@@ -3,15 +3,28 @@
 Registra, na ordem, cada comando recebido (`log`) para os testes conferirem a SEQUÊNCIA segura, e
 marca `black_screen` se algum passo deixar a TV sem nenhum launcher habilitado ou desinstalar a
 home que está em uso. Nenhum teste fala com uma TV de verdade.
+
+Também monta o `TvLivre` de teste, usado pelos arquivos de teste do TV Livre.
 """
 
 import io
 import os
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
-from uniover_agent.core.tv.livre import FILES_DIR, HOME_COMPONENT, PACKAGE, TCL_TV_PACKAGE
+from uniover_agent.adapters.fakes import FakeClock
+from uniover_agent.core.tv.livre import (
+    FILES_DIR,
+    HOME_COMPONENT,
+    PACKAGE,
+    TCL_TV_PACKAGE,
+    LivreError,
+    LivreStateFile,
+    PhotoStaging,
+    TvLivre,
+)
 from uniover_agent.ports import AdbTimeout, LaunchableApp
 from uniover_agent.ports.tv_livre import LauncherApk, LauncherApkError, ShellResult
 
@@ -311,3 +324,35 @@ def noisy_jpeg(side: int = 1200) -> bytes:
         buffer, "JPEG", quality=95
     )
     return buffer.getvalue()
+
+
+def make(
+    tmp_path: Path,
+    android: FakeAndroid | None = None,
+    error: LauncherApkError | None = None,
+    *,
+    extended: bool = False,
+) -> tuple[TvLivre, FakeAndroid, LivreStateFile, FakeApkSource]:
+    android = android or FakeAndroid()
+    state = LivreStateFile(tmp_path / "state" / "tv-livre.json")
+    apk = FakeApkSource(tmp_path, error)
+    livre = TvLivre(
+        android, apk, state, PhotoStaging(FakeClock()), FakeClock(), extended=lambda: extended
+    )
+    return livre, android, state, apk
+
+
+async def expect_error(livre: TvLivre, body: dict[str, object], code: str) -> LivreError:
+    with pytest.raises(LivreError) as raised:
+        await livre.run(body)
+    assert raised.value.code == code
+    return raised.value
+
+
+async def installed(
+    tmp_path: Path, android: FakeAndroid | None = None, *, extended: bool = False
+) -> tuple[TvLivre, FakeAndroid, LivreStateFile, FakeApkSource]:
+    livre, android, state, apk = make(tmp_path, android, extended=extended)
+    await livre.run({"action": "install"})
+    android.log.clear()
+    return livre, android, state, apk
