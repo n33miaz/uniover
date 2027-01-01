@@ -61,7 +61,7 @@ internal sealed partial class PrelogonChannel(
             {
                 // The limit comes first: a message over it is not even read.
                 using var permit = messages.AttemptAcquire();
-                if ((permit.IsAcquired ? Accept(session, frame) : "rate_limited") is { } refusal)
+                if ((permit.IsAcquired ? await AcceptAsync(session, frame) : "rate_limited") is { } refusal)
                 {
                     LogRefused(session.AgentId, refusal);
                     await session.CloseAsync(AgentCloseReason.PolicyViolation, CancellationToken.None);
@@ -104,7 +104,7 @@ internal sealed partial class PrelogonChannel(
     }
 
     /// <summary>Null when the frame was accepted; otherwise a fixed code, with nothing of the content.</summary>
-    private string? Accept(IAgentSession session, byte[] frame)
+    private async Task<string?> AcceptAsync(IAgentSession session, byte[] frame)
     {
         var validation = validator.Validate(frame);
         if (validation.IsFailure)
@@ -130,7 +130,7 @@ internal sealed partial class PrelogonChannel(
         }
 
         // A late answer, of a connection that already ended, is only dropped.
-        if (!Deliver(session, envelope))
+        if (!await DeliverAsync(session, envelope))
         {
             LogDropped(session.AgentId, envelope.Type);
         }
@@ -138,12 +138,19 @@ internal sealed partial class PrelogonChannel(
         return null;
     }
 
-    private bool Deliver(IAgentSession session, ValidatedEnvelope envelope)
+    private async Task<bool> DeliverAsync(IAgentSession session, ValidatedEnvelope envelope)
     {
         var body = envelope.Body;
         if (envelope.Type == AgentMessageTypes.PrelogonStateV1)
         {
-            connections.RecordState(session, body.GetProperty("state").GetString()!);
+            var state = body.GetProperty("state").GetString()!;
+            if (connections.RecordState(session, state) && state == PrelogonStates.Closed
+                && body.GetProperty("reason").GetString() == PrelogonStates.LockInvalid)
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<PrelogonAccessEnder>().EndAsync(session.AgentId, CancellationToken.None);
+            }
+
             return true;
         }
 
