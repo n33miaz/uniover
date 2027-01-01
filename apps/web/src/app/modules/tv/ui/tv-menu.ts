@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { AppHandover } from '../../../core/native/app-handover/app-handover.service';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from '../data/tv-access';
+import { TvPcOffer } from '../data/tv-pc-offer';
 import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TV_SETUP_ROUTE, TvHelpGuides } from '../data/tv-help-guides';
 import { TvPrefs } from '../data/tv-prefs';
@@ -20,7 +21,8 @@ import { TvPanel } from './tv-panel';
  * ou a de ajuda, ou uma ação na própria TV, que só roda por este toque (a tela de rede, as configurações ou a lista de
  * entradas).
  */
-export type TvMenuChoice = 'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'add';
+export type TvMenuChoice =
+  'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'add' | 'pc-access';
 
 /** Onde o administrador gerencia as TVs: quais existem, qual computador controla cada uma e quem usa (ajustes do sistema). */
 export const TV_BINDING_ROUTE = '/ajustes/sistema';
@@ -50,6 +52,7 @@ export class TvMenu {
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
   private readonly ownPcs = inject(TvOwnPcs);
+  protected readonly pcOffer = inject(TvPcOffer);
   protected readonly isGuest = this.session.isGuest;
 
   readonly choose = output<TvMenuChoice>();

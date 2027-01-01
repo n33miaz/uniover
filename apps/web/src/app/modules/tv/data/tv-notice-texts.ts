@@ -103,6 +103,15 @@ export function permissionOwnerDetail(): string {
   return $localize`:@@tv.notice.permission.owner:Peça a quem controla a TV para escolher Permitir na tela dela.`;
 }
 
+/** The name of the entry of the menu: the line is the same offer. */
+export function pcOfferLabel(): string {
+  return $localize`:@@tv.access.title:Usar Também pelo PC`;
+}
+
+export function pcOfferDetail(): string {
+  return $localize`:@@tv.notice.pc-offer:Um PC seu pode controlar esta TV, sem outra pergunta nela.`;
+}
+
 export function slowDetail(): string {
   return $localize`:@@tv.notice.slow.detail:A TV não está respondendo.`;
 }
