@@ -51,6 +51,28 @@ describe('describeFailure', () => {
     );
   });
 
+  it.each([
+    ['tv_unreachable', 'A TV não respondeu. Veja se está ligada.', 'tv-off'],
+    ['tv_other_network', 'A TV está em outra rede, diferente da do PC.', 'tv-off'],
+    ['tv_permission_needed', 'A TV ainda não permitiu este PC.', 'unknown'],
+    ['tv_not_paired', 'A TV ainda não permitiu este PC.', 'unknown'],
+  ])('tells the cause %s of the agent in one sentence', (agentError, message, help) => {
+    const failure = describeFailure(http(502, 'command-failed', { agentError }));
+    expect(failure).toMatchObject({ kind: 'command-failed', code: agentError, message, help });
+    // Also when turning it off, where other codes have their own texts.
+    const off = describeFailure(http(502, 'command-failed', { agentError }), 'power-off');
+    expect(off.message).toBe(message);
+  });
+
+  it.each(['tv_permission_needed', 'tv_not_paired'])(
+    'never tells %s as a matter of network',
+    (agentError) => {
+      const { help, message } = describeFailure(http(502, 'command-failed', { agentError }));
+      const sheet = failureHelpFor(help, message);
+      expect(`${sheet.title} ${sheet.message} ${sheet.fix}`).not.toMatch(/rede|wi-fi|internet/i);
+    },
+  );
+
   it('gives the codes of the safe power off their own message, and only for that request', () => {
     const unsafe = http(502, 'command-failed', { agentError: 'power_off_unsafe' });
     expect(describeFailure(unsafe, 'power-off').message).toBe('Atualize a TV antes de desligar.');

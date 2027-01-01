@@ -12,6 +12,7 @@ from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.cleanup_day_file import CleanupDayFile
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.local_config import update_config
+from uniover_agent.adapters.local_networks import on_other_network
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
 from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
@@ -147,8 +148,10 @@ from uniover_agent.core import (
     unsupported_handler,
     user_initiated,
 )
+from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbFailures, AdbPermissionTracker
+from uniover_agent.core.tv.failure_cause import name_other_network
 from uniover_agent.core.tv.handlers import POWER_ON_CAPABILITY
 from uniover_agent.core.tv.inputs import (
     INPUTS_CAPABILITY,
@@ -219,6 +222,7 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     if setup is not None:
         attach_discovery(setup, settings)
         attach_tv_access(setup, settings, clock)
+        attach_failure_cause(setup.handlers, settings)
         if has_shared_light_file(installation_base()):
 
             async def claim() -> None:
@@ -227,6 +231,35 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
             # Whatever the TV is: one chosen later is not the one configured at the first start.
             setup.prepare.insert(0, claim)
     return setup
+
+
+# The commands of the remote. Pairing and permission answer with a closed list of their own codes.
+_REMOTE_COMMANDS = frozenset(
+    {
+        "tv.key.v1",
+        "tv.key.v2",
+        "tv.key.v3",
+        "tv.text.v1",
+        "tv.app.launch.v1",
+        "tv.input.select.v1",
+        "tv.power.on.v1",
+        "tv.power.off.v1",
+        "tv.settings.open.v1",
+    }
+)
+
+
+def attach_failure_cause(handlers: dict[str, Handler], settings: Settings) -> None:
+    """A TV out of reach whose address is on no network of this PC is told as such."""
+    host = settings.tv_host
+    if not host:
+        return
+
+    async def elsewhere() -> bool:
+        return await asyncio.to_thread(on_other_network, host)
+
+    for name in _REMOTE_COMMANDS & handlers.keys():
+        handlers[name] = name_other_network(handlers[name], elsewhere)
 
 
 def build_driver_setup(  # noqa: PLR0913, PLR0917 - idem `build_tv`

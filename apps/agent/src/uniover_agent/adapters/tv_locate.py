@@ -7,9 +7,9 @@ O SSDP e o Wake-on-LAN precisam sair pela placa certa: com Wi-Fi, cabo sem rede 
 virtuais, o multicast segue a rota padrão, que pode não ser a da TV. Por isso o socket é preso ao
 endereço desta máquina **na rede da TV** (`local_address_for`).
 
-A varredura cobre as redes de cada placa real deste PC (até um /24 por placa) e a do endereço
-velho da TV: com a TV no ponto de acesso do celular, ela está numa faixa que o endereço velho
-não diz.
+A varredura cobre as redes de cada placa real deste PC (até um /24 por placa), a do endereço
+velho da TV (também fora das placas, se há rota até ela) e os blocos vizinhos de uma rede maior que
+/24: com a TV no ponto de acesso do celular, ela está numa faixa que o endereço velho não diz.
 """
 
 import asyncio
@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable
 
 from uniover_agent.adapters.arp import arp_mac, arp_table
 from uniover_agent.adapters.local_networks import (
+    DEFAULT_NEIGHBOUR_BLOCKS,
     LocalInterface,
     local_interfaces,
     local_ipv4,
@@ -205,6 +206,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
     authenticate: Authenticate | None = None,
     empty_searches_limit: int = DEFAULT_EMPTY_SEARCHES_LIMIT,
     slow_search_seconds: float = DEFAULT_SLOW_SEARCH_SECONDS,
+    neighbours: int = DEFAULT_NEIGHBOUR_BLOCKS,
 ) -> TvLocator:
     """O `TvLocator` ligado à rede real: as redes das placas do PC e o /24 do `tv_host`."""
     port = SERVICE_PORTS[kind]
@@ -256,7 +258,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
         return await tcp_open(host, port, wait=PROBE_TIMEOUT_SECONDS)
 
     def hosts() -> list[str]:
-        # A rede de cada placa real do PC (até um /24 cada) e, por último, o /24 da TV; se o
+        # A rede de cada placa real do PC (até um /24 cada), o /24 da TV e os blocos vizinhos; se o
         # `tv_host` é um nome (e não um IP), vale o da placa que leva à rede.
         try:
             base: str | None = str(ipaddress.IPv4Address(tv_host))
@@ -268,12 +270,17 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
             fallback = local_ipv4()
             interfaces = [LocalInterface(fallback)] if fallback else []
         mine = {item.address for item in interfaces}
+        # Only a route by a real card counts: one by a VPN would search the network behind it.
+        routed = base is not None and local_address_for(base) in mine
         own = interface()
         if own:
             mine.add(own)
         found: dict[str, None] = {}
         for network in sweep_networks(
-            base, None if read is None and not interfaces else interfaces
+            base,
+            None if read is None and not interfaces else interfaces,
+            old_routed=routed,
+            neighbours=neighbours,
         ):
             for host in subnet_hosts(
                 str(network.ip), exclude=own, prefix=network.network.prefixlen
