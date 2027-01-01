@@ -87,3 +87,8 @@ ul {
 .more {
   margin-top: var(--space-3);
 }
+
+/* The longest button of the card. Its words are centred: the widest system fonts need the whole button at 320 px. */
+.sign-in {
+  padding-inline: 0;
+}
