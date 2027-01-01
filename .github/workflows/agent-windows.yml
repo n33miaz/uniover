@@ -131,6 +131,10 @@ jobs:
           $requiredModules = @(
             'test_launcher_recovery'
             'test_run_agent_state'
+            'test_run_agent_state_processes'
+            'test_run_agent_state_rollback'
+            'test_run_agent_state_update'
+            'test_run_agent_state_writes'
             'test_run_agent_sync'
             'test_installer_swap'
             'test_windows_installer'
