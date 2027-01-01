@@ -5221,6 +5221,72 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/identity/guest-invites/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          'application/json': null | components['schemas']['PreviewGuestInviteRequest'];
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['GuestInvitePreviewResponse'];
+          };
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Gone */
+        410: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/identity/guests': {
     parameters: {
       query?: never;
@@ -23696,6 +23762,10 @@ export interface components {
       /** Format: uuid */
       ownerUserId: string;
     };
+    GuestInvitePreviewResponse: {
+      /** Format: date-time */
+      expiresAt: string;
+    };
     GuestInviteSummary: {
       /** Format: date-time */
       createdAt: string;
@@ -24650,6 +24720,9 @@ export interface components {
     };
     PresenceTokenResponse: {
       token: string;
+    };
+    PreviewGuestInviteRequest: {
+      token: null | string;
     };
     ProblemDetails: {
       detail?: null | string;
