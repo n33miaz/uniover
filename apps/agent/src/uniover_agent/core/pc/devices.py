@@ -174,6 +174,7 @@ class DeviceApprovals:
 
     def load_decisions(self) -> None:
         """Read the previous process's final decisions before taking over PC control."""
+        self._lost = False
         try:
             self._seen_saved |= self._store.api_seen()
             self._api_seen |= self._seen_saved
@@ -184,13 +185,24 @@ class DeviceApprovals:
         except Exception:
             self._records = {}
             _log.warning("não consegui ler os aparelhos aprovados; recomeçando sem eles")
-            if self._grant is not None:
-                self._grant.distrust()
+            self._distrust_loaded()
         else:
             # A store that cannot say so is not trusted to know who is new.
             whole = isinstance(self._store, CheckedDeviceStore) and self._store.intact()
-            if self._grant is not None and not whole:
-                self._grant.distrust()
+            if not whole:
+                self._distrust_loaded()
+
+    def _distrust_loaded(self) -> None:
+        if self._grant is not None:
+            self._lost = True
+            self._grant.distrust()
+
+    def _may_write(self) -> bool:
+        """A damaged file is the only lasting sign of a loss: it stays until the grant says so."""
+        if self._lost and self._grant is not None and not self._grant.loss_saved():
+            return False
+        self._lost = False
+        return True
 
     def suspend(self, suspended: bool) -> None:
         """Turns the whole permission off or on again. Off, an open question closes unanswered."""
@@ -242,7 +254,7 @@ class DeviceApprovals:
         # Em memória na hora (a segurança não espera o disco); o arquivo é tentado de novo a cada
         # nota enquanto a gravação não der certo.
         self._api_seen = True
-        if self._seen_saved:
+        if self._seen_saved or not self._may_write():
             return
         try:
             self._store.mark_api_seen()
@@ -491,6 +503,9 @@ class DeviceApprovals:
             self._grant.approved(key, name)
 
     def _save(self) -> None:
+        if not self._may_write():
+            _log.warning("decisão sobre o aparelho guardada só na memória por enquanto")
+            return
         try:
             self._store.save(dict(self._records))
         except Exception:

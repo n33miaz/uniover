@@ -739,3 +739,55 @@ async def test_waiting_for_the_takeover_the_lists_of_the_other_process_are_not_w
     assert pc.records() == {"old": granted, "refused": refusal}
     await take_over(agent)
     assert pc.records() == {"refused": refusal}
+
+
+# A refusal or a loss that the disk does not show in full
+
+
+def test_a_record_that_cannot_be_read_may_be_a_refusal_at_a_new_pairing(pc: Pc) -> None:
+    pc.runtime.mkdir(parents=True)
+    (pc.runtime / GRANT_FILE).write_text("{ torn", encoding="utf-8")
+    reset_after_pairing(Settings(api_url=API, agent_id=AGENT_ID), API, OTHER_PC)
+    assert pc.state() == ("off", "pairing")
+
+
+@pytest.mark.parametrize("trigger", ["api", "answer"])
+async def test_a_damaged_list_stays_until_the_fall_back_is_saved(
+    pc: Pc, trigger: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc.start()
+    await pc.stop()
+    path = pc.runtime / DEVICES_FILE
+    path.write_text("{ torn", encoding="utf-8")
+
+    def refuse(*_: object, **__: object) -> None:
+        raise PermissionError("held")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FilesGrantFile, "write", refuse)
+        pc.desk.owner.answers = {False: True, True: True}
+        agent = pc.start()
+        files, _ = lists(agent)
+        if trigger == "api":
+            files.bind_api(answered=lambda: True, supports=lambda: True, announce=lambda *_: None)
+            files.note_api()
+        else:
+            assert await agent.ask("roots.query") == "device_pending"
+            await until(lambda: files.knows(device_key("device")))
+        assert path.read_text(encoding="utf-8") == "{ torn"
+    if trigger == "api":
+        # The disk takes writes again: the fall back goes first, then the list.
+        files.note_api()
+        assert pc.state() == ("ask", "lost")
+        assert JsonDeviceStore(path).api_seen()
+    else:
+        await pc.again()
+        assert pc.state() == ("ask", "lost")
+
+
+async def test_before_the_start_says_who_owns_the_pc_the_lists_are_not_written(pc: Pc) -> None:
+    pc.file.write("off", "phone", api_url=API, agent_id=AGENT_ID)
+    granted = DeviceRecord("approved", "A", 6.0, ORIGIN_GRANT)
+    JsonDeviceStore(pc.runtime / DEVICES_FILE).save({"old": granted})
+    pc.start(waits=True)
+    assert pc.records() == {"old": granted}
