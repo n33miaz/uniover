@@ -99,6 +99,8 @@ export class DownloadHelp {
   readonly from = input.required<'browser' | 'windows'>();
   readonly kind = input.required<InstallerKind>();
   readonly browser = input.required<BrowserName>();
+  /** Ao lado do download, antes do clique: o aviso do Windows ainda pode vir. */
+  readonly ahead = input(false);
 
   /** Só o programa tem desenho. */
   protected readonly drawnFile = 'uniover.exe';
