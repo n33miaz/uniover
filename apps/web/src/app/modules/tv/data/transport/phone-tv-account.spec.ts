@@ -120,6 +120,72 @@ describe('PhoneTvAccount', () => {
     expect(livre.photo('conta')).toBe('AQID');
   });
 
+  it('a known TV keeps its own things of TV Livre, and gets what it did not have', async () => {
+    register.mockResolvedValue({ outcome: 'known', tvId: 'conta' });
+    ask.mockResolvedValue('same');
+    await mount([REGISTERED]);
+    const livre = TestBed.inject(LivrePhoneStore);
+    livre.keep('phone:n1', { photo: 'AQID', changed: true });
+    livre.keep('conta', { photo: 'BAUG' });
+    await account.register();
+    expect([livre.photo('conta'), livre.changed('conta')]).toEqual(['BAUG', true]);
+  });
+
+  describe('without room for TV Livre of the other record', () => {
+    let full: boolean;
+
+    beforeEach(() => {
+      full = true;
+      const write = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (full && key.startsWith('uniover.tv.livre.') && key.endsWith('.conta')) {
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        write.call(this, key, value);
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('a record joined on the server is whole, and the next list tries again', async () => {
+      await mount();
+      const livre = TestBed.inject(LivrePhoneStore);
+      livre.keep('celular', { photo: 'AQID', changed: true });
+      const list = [{ ...REGISTERED, joinedFrom: ['celular'] }];
+      account.followJoined(list);
+      expect([livre.photo('celular'), livre.changed('celular')]).toEqual(['AQID', true]);
+      full = false;
+      account.followJoined(list);
+      expect([livre.photo('conta'), livre.changed('conta')]).toEqual(['AQID', true]);
+      expect(livre.photo('celular')).toBeNull();
+      // Handled: the same answer in another list does nothing more.
+      prefs.move.mockClear();
+      account.followJoined(list);
+      expect(prefs.move).not.toHaveBeenCalled();
+    });
+
+    it('a TV that entered the account is whole, and another opening tries again', async () => {
+      await mount();
+      const livre = TestBed.inject(LivrePhoneStore);
+      livre.keep('phone:n1', { photo: 'AQID', changed: true });
+      await account.register();
+      expect(phones.linkedTo('n1')).toBe('conta');
+      expect([livre.photo('phone:n1'), livre.changed('phone:n1')]).toEqual(['AQID', true]);
+      full = false;
+      const opening = createEnvironmentInjector(
+        [PhoneTvAccount],
+        TestBed.inject(EnvironmentInjector),
+      );
+      opening.get(PhoneTvAccount).followJoined([REGISTERED]);
+      expect([livre.photo('conta'), livre.changed('conta')]).toEqual(['AQID', true]);
+      expect(livre.photo('phone:n1')).toBeNull();
+      opening.destroy();
+    });
+  });
+
   it('the choice of another TV is not touched', async () => {
     await mount();
     selection.select('casa');
