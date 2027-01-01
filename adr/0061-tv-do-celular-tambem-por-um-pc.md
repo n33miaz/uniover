@@ -57,11 +57,18 @@ ou num compartilhado e livre ([ADR 0043](0043-de-quem-e-a-tv.md)).
 
 ## Um registro só
 
-A é o registro sem PC, e B, o do PC, que fica.
+A é o registro sem PC, e B, o do PC, que fica. O dono escolhe qual dos dois nomes fica (`nameFrom`); sem a escolha, fica o de B.
+
+- **A junção não apaga nada.** A sai das listas de quem segue a junção e continua guardado:
+  - Um app antigo do dono ainda recebe A na lista e o lê, renomeia e apaga. Pessoas, links, um PC e outra junção vão para B.
+  - O pedido com o id de A não diz qual app o fez. Enquanto um app antigo do dono usou A nos últimos 14 dias, A responde a
+    qualquer app do dono. O app que segue passa para B na lista seguinte.
+  - A limpeza diária `tv_joined` apaga A quando nenhum app antigo o recebeu por 14 dias e B já respondeu a um comando.
+  - Apagar B apaga A. As chaves da Siri e o tempo de uso de A aparecem com o nome de B.
 
 - **Para onde foi.** `tv.tv_joins` guarda A, B e o nome que A tinha, na mesma transação da junção, e some com B. `GET /tvs`
-  traz em `joined` os registros que viraram uma TV da lista. Uma rota pedida com o id de A continua em 404, agora com o tipo
-  `tv-joined` e o id de B. Quem não vê B recebe o mesmo 404 de um id que nunca existiu.
+  traz em `joined` os registros que viraram uma TV da lista. Fora do caso acima, uma rota pedida com o id de A responde 404,
+  com o tipo `tv-joined` e o id de B. Quem não vê B recebe o mesmo 404 de um id que nunca existiu.
 - **Quem usa.** Ninguém perde nem ganha acesso à TV:
 
   | Quem | Antes | Depois |
@@ -83,8 +90,10 @@ A é o registro sem PC, e B, o do PC, que fica.
   - Um 404 `tv-joined` faz o app ler a lista de novo, uma vez, no lugar de mostrar erro.
 - **App que não segue.** O servidor não sabe quais celulares se ligaram a uma TV. O app que segue diz `followsJoined=true` ao
   registrar e ao listar. De cada TV sem PC fica a última vez em que um app que não disse isso a registrou ou a recebeu numa
-  lista (`forgetting_app_at`). Enquanto não passam 14 dias dela (`Modules__Tv__ForgettingAppDays`), a junção é recusada
-  (`phone-outdated`). Um celular em dia não responde por outro.
+  lista (`forgetting_app_at`), e à parte a última vez em que esse app era de outra conta (`shared_forgetting_app_at`). Enquanto
+  não passam 14 dias desta (`Modules__Tv__ForgettingAppDays`) e outra pessoa alcança a TV, a junção é recusada
+  (`phone-outdated`). O app antigo do dono não recusa. Um celular em dia não responde por outro.
+  - Das TVs que já existiam não se sabe de quem era o app: a coluna nova começa com a hora da outra.
   - As TVs que já existiam começam com a hora da migração.
   - A coluna `phones_follow` fica no banco, sempre falsa, para a versão anterior da API, que assim recusa a junção. Ela sai
     numa versão seguinte.
