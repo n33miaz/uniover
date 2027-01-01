@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
@@ -152,6 +153,68 @@ internal sealed partial class PcFilesHandler(
         }
 
         return await SendAsync(caller, family, command, target, origin, opening, cancellationToken);
+    }
+
+    /// <summary>
+    /// Diz se os arquivos estão ativos no PC ou os desliga. Nenhum dos dois dá acesso a um arquivo: por isso não pedem a passkey, não abrem a
+    /// sessão de arquivos e valem também com os arquivos desligados no PC (o agente deixa de declarar <c>pc.files.v1</c>).
+    /// </summary>
+    public async Task<IResult> AccessAsync(Guid userId, bool turnOff, CancellationToken cancellationToken)
+    {
+        if (!options.Value.PcFiles)
+        {
+            return PcFilesProblems.Disabled();
+        }
+
+        var target = await resolver.ResolveAsync(userId, cancellationToken);
+        if (target is null)
+        {
+            return resolver.Missing();
+        }
+
+        if (target.IsShared)
+        {
+            return PcProblems.NotShared();
+        }
+
+        if (!target.Connected)
+        {
+            return RemoteCareProblems.Offline();
+        }
+
+        if (PcControlHandler.CapabilityProblem(target.HelloAt, target.Capabilities, PcMessages.FilesAccessCapability, time.GetUtcNow()) is { } problem)
+        {
+            return problem;
+        }
+
+        var message = turnOff ? PcMessages.FilesAccessOff() : PcMessages.FilesAccessQuery();
+        var origin = origins.Read();
+        using var pending = inbox.Expect(target.Slug, message.RequestId!.Value, AgentMessageTypes.PcFilesAccessV1);
+        var started = time.GetTimestamp();
+
+        // Desligar segue até o fim mesmo que o app largue o pedido: o PC age assim mesmo.
+        var reply = await gateway.RequestAsync(
+            target.Slug,
+            PcMessages.WithOrigin(message, target.Capabilities, origin, withOperation: true),
+            RequestTimeout,
+            turnOff ? lifetime.ApplicationStopping : cancellationToken);
+        var elapsedMs = (long)time.GetElapsedTime(started).TotalMilliseconds;
+        var code = reply.IsFailure ? reply.Error.Code : reply.Value.Error?.Code;
+        var outcome = OutcomeOf(reply.IsSuccess, code);
+        LogOperation(origin.OperationId, message.Type, elapsedMs, outcome);
+        if (reply.IsFailure)
+        {
+            return PcProblems.FromGateway(reply.Error);
+        }
+
+        if (PcProblems.IsDeviceRefusal(code))
+        {
+            return PcProblems.DeviceRefused(code!);
+        }
+
+        return reply.Value.Ok && pending.Take() is { } body
+            ? TypedResults.Ok(body.Deserialize<PcFilesAccess>(JsonSerializerOptions.Web))
+            : RemoteCareProblems.CommandFailed(null);
     }
 
     private async Task<IResult> SendAsync(

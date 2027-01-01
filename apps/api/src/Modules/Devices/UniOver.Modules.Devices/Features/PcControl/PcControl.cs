@@ -315,7 +315,7 @@ internal sealed partial class PcControlHandler(
 
     private static bool ReachesCapability(PcTarget target, string capability) => capability switch
     {
-        PcMessages.FilesCapability or PcMessages.LidCapability or PcUnlockCapability => !target.IsShared,
+        PcMessages.FilesCapability or PcMessages.FilesAccessCapability or PcMessages.LidCapability or PcUnlockCapability => !target.IsShared,
         PcMessages.ScreenRtcCapability => target.Allows(PcMemberScopes.Screen),
         _ when capability.StartsWith("pc.power.", StringComparison.Ordinal) => target.Allows(PcMemberScopes.Power),
         _ => true,

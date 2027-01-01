@@ -42,6 +42,8 @@ public sealed partial class PcMemberAccessTests(PostgresFixture postgres)
         ["POST /api/v1/pc/files/put"] = (Owner, new { }),
         ["POST /api/v1/pc/files/get"] = (Owner, new { }),
         ["POST /api/v1/pc/files/cancel"] = (Owner, new { }),
+        ["GET /api/v1/pc/files/access"] = (Owner, null),
+        ["POST /api/v1/pc/files/access/off"] = (Owner, null),
         ["POST /api/v1/pc/rtc/ice"] = (Owner, null),
         ["POST /api/v1/pc/rtc/offer"] = ("control", new { sdp = PcSharingApp.FakeSdp }),
         ["POST /api/v1/pc/rtc/{sessionId:guid}/candidates"] = ("control", new { }),

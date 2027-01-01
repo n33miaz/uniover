@@ -101,6 +101,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/pc/files/put",
         "/api/v1/pc/files/get",
         "/api/v1/pc/files/cancel",
+        "/api/v1/pc/files/access",
+        "/api/v1/pc/files/access/off",
         "/api/v1/pc/rtc/ice",
         "/api/v1/pc/rtc/offer",
         "/api/v1/pc/rtc/{sessionId:guid}/candidates",
