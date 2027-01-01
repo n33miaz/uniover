@@ -161,7 +161,8 @@ public class PresenceTests
             new NoStream(),
             TimeProvider.System,
             NullLogger<TvCommandRunner>.Instance);
-        return (new PresenceHandler(runner, new Agents("tv.presence.v1"), new PresenceThrottle(TimeProvider.System)), sender);
+        return (new PresenceHandler(runner, new Agents("tv.presence.v1"), new PresenceThrottle(TimeProvider.System),
+            new TvPageTouches(TimeProvider.System, Options.Create(new TvModuleOptions()))), sender);
     }
 
     private static readonly TvCommandOrigin Origin = new(Guid.NewGuid(), new ClientInfo("203.0.113.1", "teste"));

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
@@ -69,12 +70,34 @@ internal sealed class PresenceThrottle(TimeProvider time)
 }
 
 /// <summary>
+/// Who touched the page of each TV a short time ago (<see cref="TvModuleOptions.InUseSeconds"/>). Only in this process: what was sent to
+/// the TV by another instance is in the trail of commands.
+/// </summary>
+internal sealed class TvPageTouches(TimeProvider time, IOptions<TvModuleOptions> options)
+{
+    private readonly ConcurrentDictionary<(Guid TvId, Guid UserId), DateTimeOffset> _last = new();
+
+    public void Note(Guid tvId, Guid userId)
+    {
+        var now = time.GetUtcNow();
+        _last[(tvId, userId)] = now;
+        foreach (var old in _last.Where(touch => now - touch.Value > options.Value.InUse))
+        {
+            _last.TryRemove(old);
+        }
+    }
+
+    public bool AnyByOthers(Guid tvId, Guid userId, DateTimeOffset since) =>
+        _last.Any(touch => touch.Key.TvId == tvId && touch.Key.UserId != userId && touch.Value >= since);
+}
+
+/// <summary>
 /// A tela da TV, enquanto está visível, avisa que há alguém diante dela. É o único sinal que deixa o agente abrir uma
 /// conexão ADB nova por conta própria: o tipo do comando não prova ninguém (o atalho do iPhone e o desligamento agendado
 /// mandam teclas e abrem apps sem pessoa na tela). Por isso este é um aviso à parte, sem corpo, sem resposta e sem
 /// auditoria, que só segue a agentes que declaram <c>tv.presence.v1</c> e no máximo um a cada 10 s por agente.
 /// </summary>
-internal sealed class PresenceHandler(TvCommandRunner runner, IAgentPresenceReader presence, PresenceThrottle throttle)
+internal sealed class PresenceHandler(TvCommandRunner runner, IAgentPresenceReader presence, PresenceThrottle throttle, TvPageTouches touches)
 {
     // Só para o executor: o sinal não é comando para a TV e nunca vai à trilha (por isso não está em `TvCommandNames`).
     private const string CommandName = "tv.presence";
@@ -84,6 +107,8 @@ internal sealed class PresenceHandler(TvCommandRunner runner, IAgentPresenceRead
         ArgumentNullException.ThrowIfNull(origin);
 
         var target = await runner.ResolveTargetAsync(cancellationToken);
+        // Whatever the PC makes of it, the person is there.
+        touches.Note(target.Id, origin.UserId);
         var agentId = target.AgentSlug;
         if (string.IsNullOrWhiteSpace(agentId)
             || presence.Get(agentId) is not { } info

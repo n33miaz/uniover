@@ -391,4 +391,13 @@ public class ConfiguredTvTests
         tv.ParkedOn.Should().BeNull();
         tv.OwnerId.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    [InlineData(300, true)]
+    [InlineData(3600, true)]
+    [InlineData(3601, false)]
+    public void TheTimeInUse_HasLimits(int seconds, bool valid) =>
+        TvModuleOptions.IsValid(new TvModuleOptions { InUseSeconds = seconds }).Should().Be(valid);
 }
