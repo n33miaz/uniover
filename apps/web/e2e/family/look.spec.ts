@@ -345,6 +345,26 @@ for (const [screen, path] of [
   });
 }
 
+test('the PC is a notebook: its base is wider than its screen, unlike the TV', async ({ page }) => {
+  await page.goto('/familia/convidar');
+  await expect(page.getByRole('switch', { name: 'Todos os PCs' })).toBeVisible();
+  const icon = (name: string) =>
+    page
+      .locator('label.ui-row')
+      .filter({ hasText: name })
+      .locator('path')
+      .evaluateAll((paths: SVGPathElement[]) => ({
+        layers: paths.map((path) => path.getAttribute('class')),
+        widths: paths.map((path) => path.getBBox().width),
+      }));
+  const [pc, tv] = [await icon('Todos os PCs'), await icon('Todas as TVs')];
+  expect(pc.layers).toEqual(['fill', 'line', 'solid']);
+  expect(pc.layers).toEqual(tv.layers);
+  // The first layer is the screen; the outline also has what holds it.
+  expect(pc.widths[1]).toBeGreaterThan(pc.widths[0] + 2);
+  expect(tv.widths[1]).toBe(tv.widths[0]);
+});
+
 test('the focus goes to the next row when one leaves', async ({ page }) => {
   await page.goto('/familia');
   const links = group(page, 'Links esperando');

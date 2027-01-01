@@ -4,13 +4,15 @@ import { Component, computed, input } from '@angular/core';
 type Layers = readonly (readonly ['fill' | 'line' | 'solid', string])[];
 
 const SCREEN = 'M5 5h14a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z';
-const DESKTOP =
-  'M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V6A1.5 1.5 0 0 1 4 4.5z';
+const NOTEBOOK = 'M6 5h12a1.5 1.5 0 0 1 1.5 1.5v9h-15v-9A1.5 1.5 0 0 1 6 5z';
 const UNIT =
   'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z';
 const BAG = 'M5.6 9h12.8l-.9 10.2a1.4 1.4 0 0 1-1.4 1.3H7.9a1.4 1.4 0 0 1-1.4-1.3z';
 
-/** The drawings of the Início, where each module has the same one. */
+/**
+ * In the style of the ones of the Início: the same layers, weight and size. The PC is a notebook here, because in a small size
+ * a screen on a foot is taken for the TV.
+ */
 const DRAWINGS: Record<string, Layers> = {
   'module:tv': [
     ['fill', SCREEN],
@@ -18,9 +20,9 @@ const DRAWINGS: Record<string, Layers> = {
     ['solid', 'M10.4 8.6l4.2 2.4-4.2 2.4z'],
   ],
   'module:pc': [
-    ['fill', DESKTOP],
-    ['line', `${DESKTOP} M9.5 20.5h5 M12 16.5v4`],
-    ['solid', 'M9 6.4l5.2 2.4-2.2.8-.9 2.2z'],
+    ['fill', NOTEBOOK],
+    ['line', `${NOTEBOOK} M2 15.5h20v1a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5z`],
+    ['solid', 'M9.4 7.6l5.2 2.4-2.2.8-.9 2.2z'],
   ],
   'module:climate': [
     ['fill', UNIT],
