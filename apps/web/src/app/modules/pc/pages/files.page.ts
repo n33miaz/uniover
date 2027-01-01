@@ -64,6 +64,17 @@ type Sheet =
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- Out of the blocks below: both use it. -->
+    <input
+      #picker
+      type="file"
+      multiple
+      hidden
+      [attr.data-live-work]="'off'"
+      aria-label="Arquivos para o PC"
+      i18n-aria-label="@@pc.files.picker"
+      (change)="picked(picker)"
+    />
     @if (closedText(); as text) {
       <p class="ui-notice">{{ text }}</p>
     } @else {
@@ -184,16 +195,9 @@ type Sheet =
         </app-loading-frame>
       }
 
-      <input
-        #picker
-        type="file"
-        multiple
-        hidden
-        [attr.data-live-work]="'off'"
-        aria-label="Arquivos para o PC"
-        i18n-aria-label="@@pc.files.picker"
-        (change)="picked(picker)"
-      />
+    }
+    <app-pc-files-access />
+    @if (!closedText()) {
       <app-pc-files-bar (renaming)="renameSelected()" />
 
       @switch (sheet()?.kind) {
@@ -295,7 +299,6 @@ type Sheet =
         }
       }
     }
-    <app-pc-files-access />
   `,
   styleUrls: ['../../../shared/ui/edge-fade.css', './files.page.css'],
 })

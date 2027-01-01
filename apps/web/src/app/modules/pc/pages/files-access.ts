@@ -68,6 +68,10 @@ import { PcConfirmSheet } from '../ui/confirm-sheet';
       flex-direction: column;
       gap: var(--space-3);
     }
+    /* With nothing to say it takes no gap of the page. */
+    :host(:empty) {
+      display: none;
+    }
     p {
       margin: 0;
     }
