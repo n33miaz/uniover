@@ -71,27 +71,30 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
         @switch (drawing()) {
           @case ('home') {
             <div class="bs-variant bs-page bs-home bs-draw" aria-hidden="true">
-              <span class="bone ui-skeleton bs-brand"></span>
-              <div class="bs-home-hero ui-hero">
-                <span class="bs-hero-actions">
-                  <span class="bone ui-skeleton bs-gear"></span>
-                  <span class="bone ui-skeleton bs-dot"></span>
-                </span>
-                <span class="bs-home-hero-text">
-                  <span class="bone ui-skeleton bs-line bs-w40"></span>
-                  <span class="bone ui-skeleton bs-line bs-big bs-w80"></span>
-                </span>
+              <div class="bs-home-top">
+                <span class="bone ui-skeleton bs-gear"></span>
+                <span class="bone ui-skeleton bs-brand"></span>
+                <span class="bone ui-skeleton bs-dot"></span>
               </div>
-              <div class="bs-section-head">
-                <span class="bone ui-skeleton bs-line bs-big bs-w30"></span>
+              <div class="bs-home-hero">
+                <span class="bone ui-skeleton bs-line bs-w40"></span>
+                <span class="bone ui-skeleton bs-line bs-big bs-w60"></span>
+              </div>
+              <div class="bs-home-deck">
+                <div class="bs-home-card">
+                  <span class="bone ui-skeleton bs-app"></span>
+                  <span class="bone ui-skeleton bs-line bs-big"></span>
+                  <span class="bone ui-skeleton bs-home-open"></span>
+                </div>
+                <div class="bs-home-card"></div>
+              </div>
+              <div class="bs-home-hint">
+                <span class="bone ui-skeleton bs-line bs-w40"></span>
                 <span class="bone ui-skeleton bs-line bs-w20"></span>
               </div>
-              <div class="bs-modules">
-                @for (module of modules; track module) {
-                  <div class="bs-module">
-                    <span class="bone ui-skeleton bs-app"></span>
-                    <span class="bone ui-skeleton bs-line bs-w60"></span>
-                  </div>
+              <div class="bs-home-bar">
+                @for (icon of icons; track icon) {
+                  <span class="bone ui-skeleton bs-home-icon"></span>
                 }
               </div>
             </div>
@@ -700,7 +703,7 @@ export class UpdateSkeleton {
   });
   /** Variações da mesma casca usam o desenho de base correspondente; o atributo conserva a rota exata para CSS e testes. */
   protected readonly drawing = computed(() => drawingFor(this.variant()));
-  protected readonly modules = [1, 2, 3, 4, 5, 6, 7, 8];
+  protected readonly icons = [1, 2, 3, 4, 5];
   protected readonly cards = [1, 2, 3, 4];
   protected readonly rows = [1, 2, 3, 4];
   protected readonly tabs = [1, 2, 3, 4];

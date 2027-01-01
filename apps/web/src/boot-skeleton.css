@@ -1429,92 +1429,154 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 }
 
 /* ---- Início ---- */
+/* As medidas são as de home-page.css, home-hero.css, home-deck.css e home-module-bar.css: na troca nada muda de lugar. */
 .bs-page.bs-home {
-  max-width: calc(46rem + 2 * var(--gutter));
+  flex: 1 0 auto;
+  justify-content: center;
+  gap: 0;
+  height: 100%;
+  min-height: calc(31rem + var(--module-top) + var(--gutter) + var(--safe-bottom));
+  max-width: calc(26rem + 2 * var(--gutter));
   padding-top: var(--module-top);
   padding-bottom: calc(var(--gutter) + var(--safe-bottom));
 }
-.bs-home-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: end;
-  gap: var(--space-3);
-  min-height: clamp(136px, 21vw, 172px);
-  padding: clamp(var(--space-5), 3vw, var(--space-6));
-}
-.bs-home-hero-text {
+.bs-home-top {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-/* Uma linha de 44 px como a do cabeçalho de verdade; sem `flex-shrink: 0` o contêiner, cheio, a esmagava a zero. */
-.bs-brand {
-  flex-shrink: 0;
-  align-self: center;
-  width: 4.75rem;
-  height: 17px;
-  margin: 13.5px var(--space-1);
-}
-.bs-hero-actions {
-  position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.bs-gear {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-pill);
-}
-.bs-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-}
-.bs-section-head {
-  display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
   min-height: var(--tap);
-  margin-top: var(--space-1);
+  padding-inline: 2px;
+}
+.bs-brand {
+  width: 8rem;
+  height: 24px;
+}
+.bs-gear,
+.bs-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+}
+.bs-home-hero {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 52px;
+  margin-top: var(--space-2);
   padding-inline: var(--space-1);
 }
-.bs-section-head .bs-big {
-  width: 7rem;
-  height: 22px;
-}
-.bs-section-head .bs-w20 {
-  width: 3.5rem;
-}
-.bs-modules {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-.bs-module {
+.bs-home-deck {
   display: flex;
+  flex: 1 1 0;
+  gap: var(--space-3);
+  min-height: 0;
+  max-height: 36rem;
+  margin-top: var(--space-3);
+  clip-path: inset(-3rem calc(var(--gutter) * -1));
+}
+.bs-home-card {
+  display: flex;
+  flex: 0 0 calc(100% - 52px);
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  min-height: clamp(160px, 42vw, 176px);
-  padding: var(--space-4) var(--space-3);
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  border: 2px solid transparent;
+  border-radius: 32px;
+  background:
+    var(--a-hero) padding-box,
+    var(--a-rim) border-box;
+}
+.bs-home-card .bs-app {
+  flex: 0 1 138px;
+  min-height: 48px;
+  margin-top: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-xl);
+}
+/* A folga de baixo é metade da linha de estado, que só alguns cartões têm: nos dois casos o ícone quase não se move. */
+.bs-home-card .bs-line {
+  flex: none;
+  width: 40%;
+  margin-block: var(--space-4);
+}
+.bs-home-open {
+  flex: none;
+  width: 100%;
+  height: var(--key);
+  margin-top: auto;
+  border-radius: 18px;
+}
+.bs-home-hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
+}
+/* A última margem guarda o lugar da linha da versão. */
+.bs-home-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-evenly;
+  box-sizing: border-box;
+  height: 72px;
+  margin: 2px calc(var(--space-2) * -1) 23px;
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: 24px;
   background: var(--a-surface);
-  box-shadow: var(--shadow-1);
 }
-.bs-module .bs-line {
-  width: 60%;
+.bs-home-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xs);
 }
-.bs-app {
-  width: clamp(72px, 19vw, 80px);
-  height: clamp(72px, 19vw, 80px);
-  border-radius: var(--radius-sm);
+@media (max-height: 480px) and (orientation: landscape) {
+  .bs-page.bs-home {
+    min-height: calc(21rem + var(--module-top) + var(--gutter) + var(--safe-bottom));
+    max-width: calc(40rem + 2 * var(--gutter));
+  }
+  .bs-home-hero {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-items: center;
+    min-height: 1.5rem;
+    margin-top: 0;
+  }
+  .bs-home-deck {
+    margin-top: var(--space-1);
+  }
+  .bs-home-card {
+    flex-direction: row;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-5);
+  }
+  .bs-home-card .bs-app {
+    flex: none;
+    width: clamp(64px, 24vh, 96px);
+    margin-top: 0;
+    border-radius: var(--radius-lg);
+  }
+  .bs-home-card .bs-line {
+    width: 20%;
+    margin-block: 0;
+  }
+  .bs-home-open {
+    width: 10rem;
+    margin: 0 0 0 auto;
+  }
+  .bs-home-hint {
+    margin-top: 0;
+  }
+  .bs-home-bar {
+    margin-bottom: 19px;
+  }
 }
 
 /* ---- Controle da TV ---- */
@@ -2090,11 +2152,6 @@ html[data-pc-switch='off'] .bs-pc-switch {
   box-sizing: border-box;
 }
 
-@media (min-width: 600px) {
-  .bs-modules {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 @media (min-width: 640px) {
   .bs-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
