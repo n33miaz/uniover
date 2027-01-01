@@ -294,8 +294,11 @@ export class PowerSheet {
         return $localize`:@@tv.power.schedule.result-permission:Cancelado: acesso retirado`;
       case 'agent_revoked':
         return $localize`:@@tv.power.schedule.result-agent-revoked:Cancelado: computador removido`;
-      default:
+      case 'cancelled':
         return $localize`:@@tv.power.schedule.result-cancelled:Agendamento cancelado`;
+      // A newer server may end it in a way this version does not know: only that it ended is certain.
+      default:
+        return $localize`:@@tv.power.schedule.result-ended:Agendamento encerrado`;
     }
   }
 

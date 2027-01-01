@@ -265,6 +265,16 @@ describe('TvStore with a TV the phone carries', () => {
       expect(advice()).toContain('A TV não respondeu.');
     });
 
+    it('speaks of the TV, not of the PC, when an old PC answers without a result', async () => {
+      plugin.wake.mockRejectedValue(nativeError('unreachable'));
+      await start('casa', AGENT_HOT);
+      api.powerOn.mockResolvedValue(null);
+      await store.wake();
+      expect(api.powerOn).toHaveBeenCalledTimes(1);
+      expect(advice()).toContain('A TV não respondeu.');
+      expect(store.notice()).toBeNull();
+    });
+
     it('leaves the answer to the PC when it turned the TV on', async () => {
       plugin.wake.mockRejectedValue(nativeError('unreachable'));
       await start('casa', AGENT_HOT);

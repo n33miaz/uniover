@@ -59,7 +59,8 @@ export class AdbPermissionNotice {
     if (phase === 'notfound') {
       return { level: 'action', label: noticeLabel('owner'), detail, dismiss };
     }
-    const broken = phase === 'noanswer' || phase === 'unreachable' || phase === 'failed';
+    const broken =
+      phase === 'noanswer' || phase === 'unreachable' || phase === 'failed' || phase === 'outdated';
     return {
       level: 'action',
       label: adbEndLabel(phase),

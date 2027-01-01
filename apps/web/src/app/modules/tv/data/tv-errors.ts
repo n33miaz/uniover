@@ -9,6 +9,7 @@ export type TvFailureKind =
   | 'forbidden'
   | 'agent-offline'
   | 'agent-reconnecting'
+  | 'agent-outdated'
   | 'not-configured'
   | 'timeout'
   | 'command-failed'
@@ -22,6 +23,7 @@ export type TvFailureKind =
   | 'not-found'
   | 'joined'
   | 'invalid'
+  | 'refused'
   | 'unknown';
 
 export interface TvFailure {
@@ -132,6 +134,19 @@ export function adbDeviceChangedMessage(): string {
 
 /** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
 export const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
+/** The new program of the PC is taking over and refused the command before the TV: nothing was sent. */
+const AGENT_STARTING_CODE = 'agent_starting';
+/** The `type` (suffix) of the 409 of a PC whose program is older than what was asked. The TV has no part in it. */
+const AGENT_OUTDATED_KINDS: ReadonlySet<string> = new Set([
+  'adb-rebind-unsupported',
+  'inputs-unsupported',
+]);
+
+/** The program of the PC is older than what was asked. */
+export function agentOutdatedMessage(): string {
+  return $localize`:@@pc.error.key-unsupported:Este computador precisa de uma atualização para fazer isso.`;
+}
+
 /** The TV itself lacks the function only on this exact code; other `*_unsupported` codes refuse something else. */
 export const TV_UNSUPPORTED_CODE = 'unsupported';
 
@@ -316,19 +331,27 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
           'unknown',
         );
       }
-      return problem.kind === 'cleanup-in-progress'
-        ? make(
-            'cleanup-busy',
-            $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
-            null,
-            'busy',
-          )
-        : make(
-            'shortcut-disabled',
-            $localize`:@@tv.error.shortcut-disabled:Este app não está mais instalado na TV. Atualize a lista.`,
-            null,
-            'stale',
-          );
+      if (problem.kind === 'cleanup-in-progress') {
+        return make(
+          'cleanup-busy',
+          $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
+          null,
+          'busy',
+        );
+      }
+      if (problem.kind === 'shortcut-disabled') {
+        return make(
+          'shortcut-disabled',
+          $localize`:@@tv.error.shortcut-disabled:Este app não está mais instalado na TV. Atualize a lista.`,
+          null,
+          'stale',
+        );
+      }
+      if (AGENT_OUTDATED_KINDS.has(problem.kind)) {
+        return make('agent-outdated', agentOutdatedMessage(), null, 'unknown');
+      }
+      // A kind this version does not know: the reason of another refusal would be a wrong one.
+      return make('refused', $localize`:@@help.unknown.message:Não deu certo.`, null, 'unknown');
     case 429: {
       const seconds = problem.retryAfterSeconds;
       return make(
@@ -345,6 +368,17 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         return make('adb-permission', adbPermissionMessage(), null, 'unknown');
       if (code === 'adb_device_changed') {
         return make('adb-device-changed', adbDeviceChangedMessage(), null, 'unknown');
+      }
+      if (code === AGENT_STARTING_CODE) {
+        return {
+          ...make(
+            'agent-reconnecting',
+            $localize`:@@tv.error.agent-starting:O PC está iniciando. Tente de novo em instantes.`,
+            null,
+            'timeout',
+          ),
+          code,
+        };
       }
       const failed = commandFailedMessage(code, context);
       return {

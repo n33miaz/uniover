@@ -7,6 +7,7 @@ describe('adb permission texts', () => {
     ['noanswer', 'Sem Resposta'],
     ['unreachable', 'TV sem Resposta'],
     ['failed', 'Falha ao Conectar'],
+    ['outdated', 'Atualize o PC'],
     ['expired', 'Ninguém Aceitou'],
     ['intro', 'Aceite na TV'],
     ['asking', 'Aceite na TV'],
@@ -21,6 +22,7 @@ describe('adb permission texts', () => {
   it.each<[AdbSheetPhase, string]>([
     ['noanswer', 'O pedido ficou sem resposta. Tente de novo.'],
     ['unreachable', 'A TV está desligada ou em outra rede. Ligue a TV e tente de novo.'],
+    ['outdated', 'Este computador precisa de uma atualização para fazer isso.'],
     [
       'noprompt',
       'A TV não mostrou o pedido. Nela, abra Configurações > Sistema > Opções do desenvolvedor, ligue a Depuração USB e tente de novo.',

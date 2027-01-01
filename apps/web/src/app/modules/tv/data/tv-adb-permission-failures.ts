@@ -7,6 +7,8 @@ export function failurePhase(failure: TvFailure): AdbSheetPhase {
   switch (failure.kind) {
     case 'adb-device-changed':
       return 'notfound';
+    case 'agent-outdated':
+      return 'outdated';
     case 'network':
     case 'agent-offline':
     case 'agent-reconnecting':

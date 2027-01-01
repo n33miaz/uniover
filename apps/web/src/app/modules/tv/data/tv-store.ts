@@ -17,7 +17,13 @@ import { TvPresence } from './tv-presence';
 import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
-import { TEXT_UNCONFIRMED_CODE, TvFailure, describeFailure, isExpiredInput } from './tv-errors';
+import {
+  TEXT_UNCONFIRMED_CODE,
+  TvFailure,
+  agentOutdatedMessage,
+  describeFailure,
+  isExpiredInput,
+} from './tv-errors';
 import { TvJoined } from './tv-joined';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
@@ -866,6 +872,11 @@ export class TvStore {
         void this.readState(epoch);
       } else if (outcome !== 'waking') this.power.end('on');
       if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
+      // No result: the PC is older than the request. With the TV on the phone, what the person reads is about the TV.
+      if (outcome === null) {
+        if (byPhone && this.phone.paired()) this.tellTurnOn(byPhone);
+        else this.notices.show('error', agentOutdatedMessage());
+      }
     } catch (error) {
       if (!this.live(epoch)) return;
       this.power.end('on');

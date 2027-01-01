@@ -2,7 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { problemOf } from '../../../../core/auth/api-problem';
 import { describeFailure } from '../../data/tv-errors';
 
-/** `type` (último trecho) do 409 com que a API recusa uma TV cujo agente não declara o TV Livre. */
+/**
+ * `type` (último trecho) do 409 com que a API recusa o TV Livre: o agente do PC é anterior a ele ou, com o código
+ * `unsupported` do próprio agente, a TV não é compatível.
+ */
 export const UNSUPPORTED_PROBLEM = 'tv-livre-unsupported';
 
 /** `type` do 409 com que a API recusa o Modo Dormir de um convidado quando falta o TV Livre na TV: instalar é do dono. */
@@ -154,7 +157,10 @@ export function describeLivreFailure(error: unknown): LivreFailure {
   const problem = problemOf(error);
   const code = livreCodeOf(error);
   if (problem?.status === 409 && problem.kind === UNSUPPORTED_PROBLEM) {
-    return { message: livreCodeMessage('unsupported')!, code: 'unsupported' };
+    // Only a PC that knows the TV Livre can look at the TV and say that it does not fit; without its word, the PC is too old.
+    return code === 'unsupported'
+      ? { message: livreCodeMessage(code)!, code }
+      : { message: livreCodeMessage('unknown_action')!, code: 'agent_outdated' };
   }
   if (problem?.status === 409 && problem.kind === OWNER_REQUIRED_PROBLEM) {
     return {

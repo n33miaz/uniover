@@ -35,6 +35,27 @@ describe('pcFailureOf', () => {
     ).toBe('unavailable');
   });
 
+  it('only the PC without the control says that no PC has it', () => {
+    const none = pcFailureOf(http(409, { type: 'https://uniover.dev/problems/pc-unavailable' }));
+    expect(none.message).toBe('Nenhum PC com o controle ligado.');
+  });
+
+  it.each([{ type: 'https://uniover.dev/problems/a-kind-of-the-future' }, null])(
+    'an unknown kind of 409 gets a general text, never the one of another refusal: %o',
+    (body) => {
+      const failure = pcFailureOf(http(409, body));
+      // `unavailable` makes the store read the PC again, as with any refusal of its state.
+      expect(failure.kind).toBe('unavailable');
+      expect(failure.message).toBe('Não deu certo. Tente de novo.');
+    },
+  );
+
+  it('agent_starting says that the PC is starting and to try again', () => {
+    const failure = pcFailureOf(http(502, { agentError: 'agent_starting' }));
+    expect(failure.kind).toBe('reconnecting');
+    expect(failure.message).toBe('O PC está iniciando. Tente de novo em instantes.');
+  });
+
   it('tells the cancel of a countdown that already ended', () => {
     const gone = pcFailureOf(
       http(409, { type: 'https://uniover.dev/problems/pc-power-countdown-gone', title: 'x' }),
