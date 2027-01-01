@@ -138,7 +138,7 @@ for place in "on the screen" "in the background"; do
     adb shell input keyevent KEYCODE_HOME
     sleep 1
   fi
-  before="$(adb shell pidof "$app")"
+  before="$(adb shell pidof "$app" || true)"
   adb install -r "$apks/app-device.apk"
   # A process that is there again is the one of a notice of Android, not the one that had the page.
   [ "$(adb shell pidof "$app" || true)" != "$before" ] || { echo "::error::the update did not end the app."; tests=failed; }

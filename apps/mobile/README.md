@@ -31,10 +31,13 @@ reviewing that.
 
 ## Opening again where the person was
 
-Android may end the app in the background, or only the renderer of its WebView. Both open again the page the person was on.
+Android may end the app in the background or to update it, or only the renderer of its WebView. All open again the page the
+person was on.
 
 - **What is saved** is the address of the last page of the site, in `onSaveInstanceState`: never its query, its fragment or
   another origin. It is checked again before it opens. A link, a shortcut, a share or the notice of a rest that arrives new wins.
+- **After an update of the app** Android has no saved state, so `PageBeforeUpdate` keeps the same address on disk. Only the first
+  opening by the icon after the update uses it, and not when the activity had finished before it.
 - **When the renderer ends**, `MainActivity` destroys the dead WebView and rebuilds the activity, at once on the screen and
   otherwise on the return. What the site keeps on the device, as a workout in progress, is still there; a field that was typed
   and not saved is lost, and so are the pages before.
@@ -518,15 +521,19 @@ before the build and fails when none ran.
 
 `android/app/src/androidTest` has the tests that need a real Android system: the keys and the encrypted files of the Android
 Keystore, the TLS handshake with those keys, one pairing and one key press per TV family, the first opening without
-network, the back button, and a 30 MB file saved in pieces. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback
+network, the back button, a 30 MB file saved in pieces, and an update: the app installed over itself with the remote open. The
+TVs are the fake ones of `src/test`, compiled from the same files, on loopback
 inside the app. The workflow `app-device.yml` runs them on the oldest supported API level and on a recent one; it is a check
 of its own.
 
 - **The build.** The tests run on the release build, signed with the debug key. The shrinker does not see the tests, so
   `-PdeviceTests` adds `src/androidTest/keep.pro`, which keeps only the classes they name; one that is missing there fails as
   a class or method not found. The run ends by opening the APK that ships, built without that file.
-- **By hand**, with an emulator running. Put the APKs in one folder and call the script, which refuses a real phone because it
-  removes the installed app:
+- **The update.** Android ends the process, so `run.sh` drives it from outside: `remote-page.mjs` asks the page by DevTools, which
+  only the images of the emulator open, and `AppUpdateDeviceTest` has one test for each side. Without network, the page is the
+  packaged one, which tells the address that did not open.
+- **By hand**, with an emulator running and Node 22 or newer. Put the APKs in one folder and call the script, which refuses a
+  real phone because it removes the installed app:
 
 ```sh
 cd android

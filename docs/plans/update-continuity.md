@@ -17,7 +17,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 - **Server:** the page reconnects alone in about 0.3 s when the next server already answers. A command in that instant arrives, or fails
   with a notice. A command is done once (defect 5, closed), with an agent that declares `command.once.v1`.
 - **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen up to about 5 s more.
-- **Android app:** the remote closes while Android replaces it. Read, not exercised.
+- **Android app:** the remote closes while Android replaces it. Opened again, it is on the same page and the TV is still paired (correction 14, closed).
 
 ## The table
 
@@ -54,7 +54,8 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 - **A1 to A5** `agent-restart.spec.ts`, with 12 s without the program. A3 and A4 measured about 2.9 s after the program.
   The page asks again 5 s and 14.8 s after the fall and the server holds each try for up to 5 s, so the picture returned at once after
   6, 9 and 16 s without the program.
-- **D1** Android ends the process of an app that it replaces. What the app does when it is closed: `UniOverTv.handleOnDestroy`.
+- **D1** Android ends the process of an app that it replaces. Exercised on the emulator by `run.sh` of `androidTest`, which installs the app
+  over itself: the next opening returns to the page. What the app does when it is closed: `UniOverTv.handleOnDestroy`.
 - **D2** `apps/mobile/README.md`, "Saving files".
 - **D3** `apps/mobile/README.md`, "Updating the app"; `TimersTest.anUpdateOfTheAppSetsTheTimersAgain` covers the timers.
 
@@ -173,7 +174,7 @@ ones marked **kept** are already in the repository as known failures, and removi
 | 11 | "Falhou" without the reason, for an old agent | `adb-rebind-unsupported`, `inputs-unsupported` and `tv-livre-unsupported` are unknown or blame the TV | `tv-adb-permission-failures.ts`, `tv-errors.ts`, `livre-errors.ts` | New: each kind says that the PC needs an update | Small |
 | 12 | A command right after a deploy waits for the PC to change servers | The swap of servers is ready on both sides and nothing starts it: `NotifySwapAsync` has no caller and `transport.swap.v1` is not among the features | `AgentHub.Shutdown.cs`, its caller, `GetModuleInfo.cs` | New: with two instances, the agent is on the new one before the old one leaves | Medium |
 | 13 | Nothing today; it avoids the next one | No check compares the contract with the previous release | `contracts/scripts` | New: removing a field of an answer fails | Small |
-| 14 | Unknown: the remote while the Android app updates | Never exercised | `androidTest`, in the emulator job | New: install the same app over itself with the remote open; the page and the TV come back | Medium |
+| 14 (closed) | After an update of the Android app, it opened the start page and not the remote. The pairing was not lost | Android drops the saved state of the activity that it replaces, and the page was only there | `PageBeforeUpdate.java`, `MainActivity.java` | Passes: `run.sh` of `androidTest` with `remote-page.mjs` and `AppUpdateDeviceTest`, in the emulator job; `MainActivityReopenTest.reopensThePageAfterAnUpdateOfTheApp` | Small |
 
 ## What is not proven here
 
