@@ -12,9 +12,9 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, throwError } from 'rxjs';
 import { delay } from 'rxjs/operators';
 import type { components } from '../../core/api/generated/schema';
-import { AuthApi } from '../../core/auth/auth-api';
+import { AuthApi, type GuestInviteSummary, type GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
-import { SessionState } from '../../core/session/session-state';
+import { type AccountRole, SessionState } from '../../core/session/session-state';
 import { FAMILY_ROUTES } from './family.routes';
 
 type Schemas = components['schemas'];
@@ -150,8 +150,12 @@ export class FakeServer {
 @Component({ template: '' })
 class Blank {}
 
-/** The confirmation with the password: a test puts a spy in it. */
+/** The routes of the identity: the confirmation with the password and the accounts. A test puts a spy in it. */
 export const stepUp = {
+  guests: (): Promise<readonly GuestSummary[]> => Promise.resolve([]),
+  guestInvites: (): Promise<readonly GuestInviteSummary[]> => Promise.resolve([]),
+  revokeGuestInvite: (token: string, id: string): Promise<unknown> =>
+    Promise.resolve({ token, id }),
   stepUpWithPassword: (token: string, action: string): Promise<unknown> =>
     Promise.resolve({ token, action }),
 };
@@ -161,8 +165,16 @@ export interface Screen {
   readonly fixture: ComponentFixture<unknown>;
 }
 
-/** Opens an address of the family with the server and the account of a guest, who confirms with the password. */
-export async function open(server: FakeServer, url = '/familia', permissions: string[] = []) {
+/**
+ * Opens an address of the family with the server and the account of a guest, who confirms with the password. `account` says
+ * what is different in it: the role, or what it administers.
+ */
+export async function open(
+  server: FakeServer,
+  url = '/familia',
+  permissions: string[] = [],
+  account: { role?: AccountRole; manages?: string[] } = {},
+) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([
@@ -187,6 +199,7 @@ export async function open(server: FakeServer, url = '/familia', permissions: st
     role: 'guest',
     displayNameConfirmed: true,
     permissions,
+    ...account,
   });
   const harness = await RouterTestingHarness.create();
   await harness.navigateByUrl(url);

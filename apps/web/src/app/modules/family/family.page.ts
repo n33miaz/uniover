@@ -15,6 +15,7 @@ import { untilText } from '../../shared/ui/received-from';
 import { ModuleIcon } from '../../shared/usage/module-icon';
 import { FamilyApi, familyError, type Household } from './family-api';
 import type { Member, Offer } from './family-api';
+import { FamilyAccounts } from './family-accounts';
 import { FamilyAsk } from './family-ask';
 import { FamilyBefore } from './family-before';
 import { FamilyConfirm } from './family-confirm';
@@ -27,10 +28,14 @@ import { FAMILY_MODULES, initialOf } from './family-words';
 
 const DAY = 24 * 60 * 60_000;
 
-/** "Família": inviting, each person and until when, what the family uses, the links that wait, the families of others. */
+/**
+ * "Família": inviting, each person and until when, what the family uses, the links that wait, the families of others,
+ * and, for who administers people, the other accounts.
+ */
 @Component({
   selector: 'app-family-page',
   imports: [
+    FamilyAccounts,
     FamilyAsk,
     FamilyBefore,
     FamilyConfirm,
@@ -81,6 +86,10 @@ export class FamilyPage {
         end: member.until ? untilText(member.until, this.now()) : null,
         extend: this.canExtend(member) ? extendLabel(member.length!) : null,
       })),
+  );
+  /** Who is already on the page, for the accounts below not to say it again. */
+  protected readonly inFamily = computed(
+    () => new Set((this.own()?.members ?? []).map(({ userId }) => userId)),
   );
   protected readonly alsoIn = computed(() =>
     this.others().map(({ id, name, members }) => {
