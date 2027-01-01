@@ -50,6 +50,9 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
     public Task<HttpResponseMessage> PutAsync(Guid transferId, string? text = null, string? bearer = null) =>
         App.PostAsync(PutUrl, new { transferId, @sealed = text ?? Sealed }, bearer ?? Owner.Login.AccessToken);
 
+    public Task<HttpResponseMessage> DropAsync(string? slug = null, string? bearer = null) =>
+        App.SendAsync(HttpMethod.Delete, $"{BeginUrl}/{slug ?? Pc.Slug}", bearer: bearer ?? Owner.Login.AccessToken);
+
     /// <summary>The PC lists the TV it drives and the <c>begin</c> that follows is returned unanswered.</summary>
     public static async Task<JsonElement> ReceiveBeginAsync(FakeAgent agent)
     {
@@ -114,10 +117,13 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
         return await db.TvPhoneAccess.AsNoTracking().OrderBy(a => a.BegunAt).ToListAsync(Ct);
     }
 
-    public async Task<TvPhoneAccess> AddRowAsync(bool mayHold, bool dropping = false)
+    /// <summary>What a former delivery of this TV left, or of a TV of somebody else with <paramref name="ofSomebodyElse"/>.</summary>
+    public async Task<TvPhoneAccess> AddRowAsync(
+        bool mayHold, bool dropping = false, string nearbyId = TvSharedPc.FoundTv, bool ofSomebodyElse = false)
     {
         var now = App.Time.GetUtcNow();
-        var row = TvPhoneAccess.Begin(Guid.NewGuid(), Guid.NewGuid(), Pc.Slug, TvSharedPc.FoundTv, Guid.NewGuid(), now);
+        var row = TvPhoneAccess.Begin(
+            ofSomebodyElse ? Guid.NewGuid() : Tv, ofSomebodyElse ? Guid.NewGuid() : Owner.UserId, Pc.Slug, nearbyId, Guid.NewGuid(), now);
         await using var db = App.Db();
         db.TvPhoneAccess.Add(row);
         await db.SaveChangesAsync(Ct);
@@ -232,8 +238,8 @@ public sealed class TvPhoneAccessTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var scene = await TvPhoneAccessScene.SetAsync(app);
-        var dropping = await scene.AddRowAsync(mayHold: true, dropping: true);
         await using var agent = await scene.ConnectAsync();
+        var dropping = await scene.AddRowAsync(mayHold: true, dropping: true);
 
         var request = scene.BeginAsync();
         await TvSharedPc.AnswerSearchAsync(agent, controlled: true, kind: "samsung");

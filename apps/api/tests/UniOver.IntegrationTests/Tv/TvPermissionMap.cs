@@ -111,6 +111,7 @@ internal static class TvPermissionMap
         new("PUT", "/api/v1/tv/tvs/{id:guid}/default", "module:tv"),
         new("POST", "/api/v1/tv/tvs/{id:guid}/phone-access", "module:tv", new { }),
         new("POST", "/api/v1/tv/tvs/{id:guid}/phone-access/put", "module:tv", new { }),
+        new("DELETE", "/api/v1/tv/tvs/{id:guid}/phone-access/{agentSlug}", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/members", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/cleanup-reports", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/apps", "module:tv"),

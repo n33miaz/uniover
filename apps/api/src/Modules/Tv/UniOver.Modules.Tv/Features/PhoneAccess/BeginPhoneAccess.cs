@@ -27,7 +27,7 @@ internal sealed record BeginPhoneAccessResponse(
 /// </summary>
 internal sealed class BeginPhoneAccessHandler(
     TvDbContext db, NearbyTvsHandler nearby, ITvCommandSender sender, TvAccessOffers offers, IAgentPresenceReader presence,
-    ITvCommandAudit audit, TimeProvider time)
+    ITvCommandAudit audit, PhoneAccessWorker worker, TimeProvider time)
 {
     public static readonly TimeSpan BeginTimeout = TimeSpan.FromSeconds(30);
 
@@ -104,6 +104,7 @@ internal sealed class BeginPhoneAccessHandler(
         db.TvPhoneAccess.Add(delivery);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        worker.Watch();
         return (null, name);
     }
 
