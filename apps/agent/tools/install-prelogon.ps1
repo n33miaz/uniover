@@ -90,9 +90,9 @@ $SetupLockName = 'prelogon-setup.lock'
 # As permissoes que o Windows da a um servico novo: so administradores mudam a configuracao. A ultima regra tira do dono do
 # servico o direito de trocar esta lista.
 $ServiceAccess = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;RC;;;OW)'
-$RuleName = 'UniOver-Prelogon-UDP-In'
-# A regra anterior, desativada e inteira, ate a troca terminar.
-$RuleAside = $RuleName + $PreviousSuffix
+# $PrelogonRules e de install-desktop.ps1, que tambem confere as duas.
+$RuleName = $PrelogonRules[0]
+$RuleAside = $PrelogonRules[1]
 # So o prelogon.json.new que esta execucao criou sai numa falha.
 $SettingsCreated = $false
 # O carregador da propria peca, com a conferencia de permissoes e o formato que ela exige; devolve as faixas que aceitou. Sem
@@ -215,13 +215,6 @@ function Restore-Files {
     if ($before.Stale) { Move-Entry (Join-Path $DataRoot $SettingsStale) $aside }
     if ($SettingsCreated) { Remove-DataFile (Join-Path $DataRoot $SettingsNew) }
     if (-not $before.Data) { foreach ($folder in @($DataLogs, $DataRoot)) { Remove-EmptyFolder $folder } }
-}
-
-function Get-PrelogonRule([string]$Name) {
-    # So "nao existe" vale como sem regra: uma falha ao ler o Firewall nunca passa por desligado.
-    try { return Get-NetFirewallRule -Name $Name -ErrorAction Stop } catch {
-        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
-    }
 }
 
 function Remove-PrelogonRule([string]$Name) {
@@ -378,10 +371,12 @@ function Enable-Prelogon {
 
 function Get-OpenParts {
     # O que ainda esta ligado, ou que nao deu para conferir.
-    try {
-        $rule = Get-PrelogonRule $RuleName
-        if ($rule -and [string]$rule.Enabled -ne 'False') { 'a regra do Firewall continua ativada' }
-    } catch { 'nao deu para conferir a regra do Firewall' }
+    foreach ($name in $PrelogonRules) {
+        try {
+            $rule = Get-PrelogonRule $name
+            if ($rule -and [string]$rule.Enabled -ne 'False') { "a regra do Firewall continua ativada ($name)" }
+        } catch { "nao deu para conferir a regra do Firewall ($name)" }
+    }
     try {
         $service = Get-PrelogonService
         if ($service -and $service.State -ne 'Stopped') { 'o servico continua no ar' }
@@ -389,16 +384,19 @@ function Get-OpenParts {
     } catch { 'nao deu para conferir o servico' }
 }
 
+function Close-PrelogonRule([string]$Name) {
+    try { Disable-NetFirewallRule -Name $Name -ErrorAction Stop } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+    }
+}
+
 function Disable-Prelogon {
     # Uma falha nao segura os outros passos, e nada e desfeito: fechar em parte e melhor do que reabrir. Cada passo tem uma
-    # segunda chance, e quem decide e o estado no fim. A regra vai pelo nome: nao depende de conseguir le-la.
+    # segunda chance, e quem decide e o estado no fim. As regras vao pelo nome: nao depende de conseguir le-las.
     $failed = @()
     foreach ($step in @(
-            {
-                try { Disable-NetFirewallRule -Name $RuleName -ErrorAction Stop } catch {
-                    if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
-                }
-            },
+            { Close-PrelogonRule $RuleName },
+            { Close-PrelogonRule $RuleAside },
             { if ($null -ne (Get-PrelogonService)) { Set-ServiceStart 'disabled' } },
             { Stop-PresenceService })) {
         try { & $step | Out-Null } catch {

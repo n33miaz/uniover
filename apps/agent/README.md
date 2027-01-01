@@ -1772,9 +1772,10 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
 
 - **`-Action install`:** termina sempre desligado, também numa reinstalação. Sem credencial, nenhum `prelogon.json` fica.
 - **`-Action enable`:** liga o serviço e a regra. Recusa, sem mudar nada, sem uma credencial (nova ou guardada) ou sem a
-  trava da tela ligada (`unlock.json` válido e protegido).
-- **`-Action disable`:** para e desativa o serviço, desativa a regra e guarda a credencial. Repete uma vez o passo que
-  falhar, confere o estado no fim e diz o que continua ligado.
+  trava da tela ligada (`unlock.json` válido e protegido). É um passo interno: para ligar, use
+  `uniover-agent secure-desktop prelogon-on`, que sempre pede uma credencial nova.
+- **`-Action disable`:** para e desativa o serviço, desativa a regra e a cópia dela que uma troca interrompida deixou, e
+  guarda a credencial. Repete uma vez o passo que falhar, confere o estado no fim e diz o que continua ligado.
 - **`-Action uninstall`:** tira o serviço, a regra, a credencial, os arquivos e o log. A pasta do programa só sai se o
   `UniOverDesktop` comprovadamente já não existe. No fim confere o que restou e diz o nome de cada item.
 - **Antes de rodar o código:** os arquivos que serão carregados e os scripts vizinhos passam pela mesma conferência de
@@ -1793,6 +1794,8 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
   como `unavailable`, porque o serviço não pode lê-lo.
 - **Remoção:** `secure-desktop uninstall` e o desinstalador tiram esta peça antes do serviço da tela de bloqueio. Se ela
   não sair, a remoção para ali e pode ser repetida.
+- **Repetir:** fechar e remover olham o serviço e as duas regras, e o que não dá para ler conta como aberto. Repetir
+  termina o que a primeira vez deixou.
 
 **Ligar e desligar.** Só no terminal, sem ser como administrador. A bandeja, a instalação e o app não oferecem o modo.
 

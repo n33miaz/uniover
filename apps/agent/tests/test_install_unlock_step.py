@@ -167,6 +167,10 @@ function Get-CimInstance([string]$ClassName) {
     $user = if ($env:UNIOVER_TEST_CONSOLE -ne 'none') { 'PC\someone' }
     return [pscustomobject]@{ UserName = $user }
 }
+function Get-NetFirewallRule {
+    [CmdletBinding()] param([string]$Name)
+    Write-Error "no rule named $Name" -Category ObjectNotFound
+}
 function Get-ServiceBinary {
     if ($Service.Registered -and $Fail -ne 'no-service') { return $Binary }
 }

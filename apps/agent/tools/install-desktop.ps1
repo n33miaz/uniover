@@ -60,6 +60,8 @@ $DataParts = @()
 # O que a janela da trava carrega: unlock-trust.ps1 usa este script, que usa o da presenca.
 $ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1', 'install-prelogon.ps1')
 $PrelogonFailedExit = 5  # EXIT_PRELOGON_FAILED em elevated_inputs.py
+# As regras do Firewall da tela de entrada: a que vale e a anterior, desativada e inteira, ate uma troca terminar.
+$PrelogonRules = @('UniOver-Prelogon-UDP-In', ('UniOver-Prelogon-UDP-In' + $PreviousSuffix))
 
 function Get-SessionKeyNames([string]$Folder) {
     # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
@@ -259,9 +261,40 @@ function Get-PrelogonEntry {
     }
 }
 
+function Get-PrelogonRule([string]$Name) {
+    # So "nao existe" vale como sem regra: uma falha ao ler o Firewall nunca passa por desligado.
+    try { return Get-NetFirewallRule -Name $Name -ErrorAction Stop } catch {
+        if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+    }
+}
+
 function Test-PrelogonOn {
-    $entry = Get-PrelogonEntry
-    return $null -ne $entry -and ($entry.Status -ne 'Stopped' -or $entry.StartType -ne 'Disabled')
+    # Ha alguma parte aberta, no servico ou nas regras? O que nao da para ler conta como aberto.
+    try {
+        $entry = Get-PrelogonEntry
+        if ($null -ne $entry -and ($entry.Status -ne 'Stopped' -or $entry.StartType -ne 'Disabled')) { return $true }
+        foreach ($name in $PrelogonRules) {
+            $rule = Get-PrelogonRule $name
+            if ($rule -and [string]$rule.Enabled -ne 'False') { return $true }
+        }
+        return $false
+    } catch {
+        Write-Log ('tela de entrada, estado ilegivel: ' + $_.Exception.Message)
+        return $true
+    }
+}
+
+function Test-PrelogonLeft {
+    # Resta algo para a remocao, mesmo desligado? O que nao da para ler conta como resto.
+    foreach ($name in @('prelogon', 'prelogon-install.log')) { if (Test-Path -LiteralPath (Join-Path $DataParent $name)) { return $true } }
+    try {
+        if ($null -ne (Get-PrelogonEntry)) { return $true }
+        foreach ($name in $PrelogonRules) { if (Get-PrelogonRule $name) { return $true } }
+        return $false
+    } catch {
+        Write-Log ('tela de entrada, estado ilegivel: ' + $_.Exception.Message)
+        return $true
+    }
 }
 
 function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
@@ -296,8 +329,7 @@ function Close-Prelogon {
 
 function Uninstall-Desktop {
     # A peca da tela de entrada sai primeiro. Se ela nao sair, nada mais sai, e a remocao pode ser repetida.
-    $traces = @('prelogon', 'prelogon-install.log' | ForEach-Object { Join-Path $DataParent $_ } | Where-Object { Test-Path -LiteralPath $_ })
-    if ($traces -or $null -ne (Get-PrelogonEntry)) { Invoke-PrelogonScript 'uninstall' }
+    if (Test-PrelogonLeft) { Invoke-PrelogonScript 'uninstall' }
     Uninstall-Presence
 }
 
@@ -309,7 +341,9 @@ function Install-Desktop {
     # O servico e a regra da tela de entrada como estavam. Vazio: nada mudou neles.
     $prelogonState = @{}
     try {
-        if (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' @{ Previous = $prelogonState } }
+        # Sem o servico, uma regra que sobrou so fecha: nao ha estado a devolver, e uma falha nela nao para a instalacao.
+        if ($null -eq (Get-PrelogonEntry)) { Close-Prelogon | Out-Null }
+        elseif (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' @{ Previous = $prelogonState } }
         Install-Presence
     } catch {
         $failure = $_

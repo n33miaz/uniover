@@ -30,8 +30,9 @@ $root = $env:UNIOVER_TEST_ROOT
 $cases = [IO.File]::ReadAllText((Join-Path $root 'cases.json')) | ConvertFrom-Json
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
 $wanted = @{
-    'install-desktop.ps1' = @('Get-PrelogonEntry', 'Test-PrelogonOn', 'Invoke-PrelogonScript',
-        'Install-PrelogonPart', 'Close-Prelogon', 'Uninstall-Desktop', 'Install-Desktop')
+    'install-desktop.ps1' = @('Get-PrelogonEntry', 'Get-PrelogonRule', 'Test-PrelogonOn',
+        'Test-PrelogonLeft', 'Invoke-PrelogonScript', 'Install-PrelogonPart', 'Close-Prelogon',
+        'Uninstall-Desktop', 'Install-Desktop')
     'unlock-trust.ps1' = @('Invoke-UnlockTrust', 'Expand-UnlockText')
 }
 $text = foreach ($name in $wanted.Keys) {
@@ -47,7 +48,7 @@ $loaded = Join-Path $root 'functions.ps1'
 . $loaded
 
 $WriteRights = 0; $TrustedOwners = @(); $ServiceWaitSeconds = 7; $HelperLateExit = 4
-$PrelogonFailedExit = 5; $UnlockMaxWrong = 5
+$PrelogonFailedExit = 5; $UnlockMaxWrong = 5; $PrelogonRules = @('rule', 'aside')
 $HelperLog = Join-Path $root 'no-helper.log'
 $Calls = New-Object System.Collections.Generic.List[string]
 function Test-ReparsePoint([string]$Path) { return [bool]$case.link }
@@ -65,6 +66,10 @@ function Get-Service {
         }
     }
     Write-Error "no service named $Name" -Category ObjectNotFound
+}
+function Get-NetFirewallRule {
+    [CmdletBinding()] param([string]$Name)
+    Write-Error "no rule named $Name" -Category ObjectNotFound
 }
 function Restore-UnlockPrevious { }
 function Get-ServiceBinary { if (-not $case.first) { 'python.exe' } }
