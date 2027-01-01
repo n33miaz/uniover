@@ -85,11 +85,9 @@ an old side made up by the test. None runs a real older build.
 
 - **Proved:** code files that are gone (`stale-shell.spec.ts`), a version that arrives broken (`silent-update.spec.ts`), the files of the
   last versions kept in the image (`retained-assets.test.mjs`, `retain-live-assets.test.mjs`), unknown values of the TV (`tv-types.spec.ts`).
-- **Missing:** a check that the new `contracts/http/openapi.json` still serves the previous one. `contracts-sync` only compares the
-  file with the code of the same commit. Also missing: an unknown 409 in the TV and in the PC.
+- **Proved:** the contract of the newest release is compared in pull requests (`contracts/scripts/compat.test.mjs`).
+- **Missing:** a real older build served by the compatibility check.
 - **Fails without a clear notice:**
-  - Any TV route with a 409 of a new kind says "Este app não está mais instalado na TV." (`tv-errors.ts`).
-  - Any PC route with a 409 of a new kind says "Nenhum PC com o controle ligado." (`pc-failure.ts`).
   - `GET /tv/power/schedule` with a new result may say that the schedule was cancelled (`power-sheet.ts`, `lastResult`).
 
 ### Old agent, new server
@@ -120,12 +118,10 @@ The app loads the site, so the real pair is an old bridge with a new web.
 - **Proved:** functions the PC did not declare are not offered: `pc-key-v2.spec.ts`, `pc-store.spec.ts`, `pc-failure.spec.ts`,
   `shortcut-grid.spec.ts`, `screen.page.touch.spec.ts`, `tv-inputs.spec.ts`, `pair-sheet.spec.ts`. A refusal says "Este computador precisa
   de uma atualização para fazer isso."
-- **Missing:** the texts of the refusals below.
+- **Proved:** unknown 409 refusals, `agent_starting`, `adb-rebind-unsupported`, `inputs-unsupported` and `tv-livre-unsupported` have
+  specific text (`tv-errors.spec.ts`, `pc-failure.spec.ts`, `livre-errors.spec.ts`).
 - **Fails without a clear notice:**
-  - `adb-rebind-unsupported` and `inputs-unsupported` are unknown to the web: a general failure, and the text about an app that is gone.
-  - `tv-livre-unsupported` blames the TV when the cause may be the agent (`livre-errors.ts`).
   - Zoom, now playing and the slide number only disappear; nothing says that an update brings them.
-  - `agent_starting`, only with the swap on: "A TV não fez isso." and "O PC não executou o comando."
 
 ## The criterion of `update_handover`
 
@@ -146,13 +142,12 @@ being the owner, no `update.handover_forced` or `update.handover_failed`, and no
 **Smallest plan**
 
 1. Print `connected_to_ready_s` in the line of phase C2 and refuse above 3 s. One file, `upgrade_drill.py`, and its test.
-2. Give `agent_starting` its own text in the web (correction 9): with the swap on, a person can see it.
-3. On one real PC, set `update_handover = true` in `agent.toml` and let five versions enter. Hold Alt by the phone in one of them.
-4. Read the five `update.window` lines and look for the two diagnostics. All five pass: propose the new default, in its own pull
+2. On one real PC, set `update_handover = true` in `agent.toml` and let five versions enter. Hold Alt by the phone in one of them.
+3. Read the five `update.window` lines and look for the two diagnostics. All five pass: propose the new default, in its own pull
    request. One fails: the count starts again after the correction.
-5. Going back is the same key with `false`. For every PC at once, `Agent__Handover__Enabled=false` and a restart of the API.
+4. Going back is the same key with `false`. For every PC at once, `Agent__Handover__Enabled=false` and a restart of the API.
 
-The limitations the README lists are not all part of the criterion. The one to look at before step 3 is the old program being
+The limitations the README lists are not all part of the criterion. The one to look at before step 2 is the old program being
 ended before it releases the keys: its 10 s may be shorter than the sum of its closing steps.
 
 ## Corrections
@@ -169,12 +164,12 @@ ones marked **kept** are already in the repository as known failures, and removi
 | 5 (closed) | One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
 | 6 (closed) | When the PC returned between two tries, the PC screen stayed away for some seconds more | The direct channel waited 5, 15 and 60 s between tries and did not hear that the PC returned. At 22 s the 20 s timer of the screen already had a try on its way; the late returns were near 12 and 26 s | `pc-arrival.ts`, `direct-backoff.ts`, `direct-channel.ts` | Passes: `agent-restart.spec.ts`, "told that the PC is back", two tests; `direct-channel-arrival.spec.ts` | Small |
 | 7 | After an update, Alt or a mouse button may stay pressed on the PC | The supervisor ends the program by force, and only the swap without downtime releases what it held. Rare: the swap waits for 60 s without use, 10 minutes at most | `composition/connection_startup.py`, `connection.py` | **Kept:** `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held` | Small |
-| 8 | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | New: an unknown kind gives a general text, in the specs of the three files | Small |
-| 9 | "A TV não fez isso" while the new program takes over | `agent_starting` has no text. Only with the swap on | `tv-errors.ts`, `pc-failure.ts` | New: the code says that the PC is starting | Small |
-| 10 | Turning the TV on does nothing and says nothing, with an old agent | The 202 without a result is ignored | `tv-store.ts` | New: an empty answer says that the PC needs an update | Small |
-| 11 | "Falhou" without the reason, for an old agent | `adb-rebind-unsupported`, `inputs-unsupported` and `tv-livre-unsupported` are unknown or blame the TV | `tv-adb-permission-failures.ts`, `tv-errors.ts`, `livre-errors.ts` | New: each kind says that the PC needs an update | Small |
+| 8 (closed) | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | Passes: `tv-errors.spec.ts`, `pc-failure.spec.ts`, `tv-store.spec.ts` | Small |
+| 9 (closed) | "A TV não fez isso" while the new program takes over | `agent_starting` has no text. Only with the swap on | `tv-errors.ts`, `pc-failure.ts` | Passes: `tv-errors.spec.ts`, `pc-failure.spec.ts`, `livre-errors.spec.ts` | Small |
+| 10 (closed) | Turning the TV on does nothing and says nothing, with an old agent | The 202 without a result is ignored | `tv-store.ts` | Passes: `tv-store-power-on.spec.ts`, "an answer without a result says that the PC needs an update" | Small |
+| 11 (closed) | "Falhou" without the reason, for an old agent | `adb-rebind-unsupported`, `inputs-unsupported` and `tv-livre-unsupported` are unknown or blame the TV | `tv-adb-permission-failures.ts`, `tv-errors.ts`, `livre-errors.ts` | Passes: `tv-errors.spec.ts`, `livre-errors.spec.ts`, `tv-adb-permission-failures.spec.ts` | Small |
 | 12 (closed) | A command right after a deploy waited for the PC to change servers | Nothing started the swap of servers. The server that leaves now tells the PC on its shutdown and closes the old connection only after the PC is on the new one, or after 3 s (`SwapWaitSeconds`) | `AgentHub.Shutdown.cs`, `AgentConnections.Grace.cs`, `GetModuleInfo.cs` | Passes: `ServerSwapTests.cs`, "AShutdown_TellsTheAgentThatDeclaresTheSwap" | Done |
-| 13 | Nothing today; it avoids the next one | No check compares the contract with the previous release | `contracts/scripts` | New: removing a field of an answer fails | Small |
+| 13 (closed) | Nothing today; it avoids the next one | No check compares the contract with the previous release | `contracts/scripts` | Passes: `contracts/scripts/compat.test.mjs`, "is the newest one in a pull request, whatever VERSION says" | Small |
 | 14 | Unknown: the remote while the Android app updates | Never exercised | `androidTest`, in the emulator job | New: install the same app over itself with the remote open; the page and the TV come back | Medium |
 
 ## What is not proven here
