@@ -87,7 +87,9 @@ export class PcApi {
     if (scrollX !== 0) body['scrollX'] = scrollX;
     if (scrollY !== 0) body['scrollY'] = scrollY;
     if (seq !== undefined) body['seq'] = seq;
-    await this.cloud(this.http.post('pointer', body));
+    // The scroll is a touch too: sent again by the browser, it must not roll twice. A move is high rate and goes without.
+    const scrolls = scrollX !== 0 || scrollY !== 0;
+    await this.cloud(scrolls ? this.commandPost('pointer', body) : this.http.post('pointer', body));
   }
 
   /**
@@ -332,9 +334,10 @@ export class PcApi {
   }
 
   /**
-   * O pedido de comando pela nuvem (tudo menos o movimento do mouse) leva o código da operação em `X-Operation-Id`: a API o
-   * repassa ao agente e os dois registram o mesmo código (só tipo, caminho e durações, nunca o conteúdo), para seguir um toque
-   * perdido do celular até o PC. O movimento é de alta taxa e fica de fora.
+   * O pedido de comando pela nuvem (tudo menos o movimento do mouse) leva o código da operação em `X-Operation-Id`, um por toque:
+   * a API o repassa ao agente, os dois registram o mesmo código (só tipo, caminho e durações, nunca o conteúdo) e o agente faz uma
+   * vez só o pedido que o navegador repete sozinho (com o mesmo código) quando a conexão acaba sem resposta. O movimento é de alta
+   * taxa e fica de fora.
    */
   private commandPost(
     path: string,

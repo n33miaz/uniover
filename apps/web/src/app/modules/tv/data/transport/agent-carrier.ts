@@ -8,6 +8,7 @@ import { TvJoined } from '../tv-joined';
 import { TvSelection } from '../tv-selection';
 import { parsePowerOffOutcome, type TvPowerOffOutcome } from '../tv-types';
 import type { TvCarrier, TvCommand } from './tv-carrier';
+import { touchHeaders } from './tv-operation';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -74,9 +75,10 @@ export class AgentCarrier implements TvCarrier {
 
   private post(path: string, body: unknown, tvId: string | null): Promise<unknown> {
     return this.joined.send(
-      this.injector
-        .get(HttpClient)
-        .post<unknown>(`${BASE}/${path}`, body, tvId ? { params: { tvId } } : {}),
+      this.injector.get(HttpClient).post<unknown>(`${BASE}/${path}`, body, {
+        headers: touchHeaders(),
+        ...(tvId ? { params: { tvId } } : {}),
+      }),
     );
   }
 }

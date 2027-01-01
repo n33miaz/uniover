@@ -22,6 +22,8 @@ interface ServerState {
   readonly streams: number;
   readonly streamsOpened: number;
   readonly delivered: readonly Delivered[];
+  /** Commands that the device had already done and only answered again. */
+  readonly repeated: number;
 }
 
 export interface RestartServer {

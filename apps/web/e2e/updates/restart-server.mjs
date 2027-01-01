@@ -12,7 +12,8 @@
 //   GET /set?release=1       lets a held command go on
 //   GET /reset               back to the start: version `a`, the first instance, nothing delivered
 //   GET /replace?down=0|1    ends every connection, and the next instance answers: at once, or after `DOWN_MS` without any
-// `delivered` lists what reached the PC or the TV: the path, the body and the instance that carried it.
+// `delivered` lists what the PC or the TV did: the path, the body and the instance that carried it. The PC outlives the server
+// and does one operation (`X-Operation-Id`) once, as the agent does; `repeated` counts what it only answered again.
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -39,9 +40,11 @@ const fresh = () => ({
   streams: 0,
   streamsOpened: 0,
   delivered: [],
+  repeated: 0,
 });
 let state = fresh();
 let letGo = [];
+const operations = new Set();
 const sockets = new Set();
 const streams = new Set();
 
@@ -73,7 +76,10 @@ async function command(req, res, path) {
     req.socket.destroy();
     return;
   }
-  state.delivered.push({ path, body, instance });
+  const operation = req.headers['x-operation-id'];
+  if (operation !== undefined && operations.has(operation)) state.repeated++;
+  else state.delivered.push({ path, body, instance });
+  if (operation !== undefined) operations.add(operation);
   if (fate === 'delivered') req.socket.destroy();
   else if (fate === 'bad-gateway')
     res
@@ -149,6 +155,7 @@ const control = createServer((req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://x');
   if (pathname === '/reset') {
     for (const go of letGo.splice(0)) go();
+    operations.clear();
     state = fresh();
   }
   if (pathname === '/replace') replace(searchParams.get('down') === '1');

@@ -76,6 +76,28 @@ describe('AgentCarrier', () => {
   });
 
   it.each([
+    ['keys', KEY],
+    ['text', TEXT],
+    ['shortcuts/a1/launch', LAUNCH],
+    ['settings/open', SETTINGS],
+    ['power/off', POWER_OFF],
+  ])(
+    'gives each touch sent to %s its own id, also when it repeats the last one',
+    async (path, command) => {
+      const ids = new Set<string | null>();
+      for (let touch = 0; touch < 3; touch++) {
+        const sent = carrier.send(command, 'casa');
+        const asked = request(path);
+        expect(asked.request.headers.get('X-Operation-Id')).toMatch(/^[0-9a-f]{16}$/);
+        ids.add(asked.request.headers.get('X-Operation-Id'));
+        asked.flush(null);
+        await sent;
+      }
+      expect(ids.size).toBe(3);
+    },
+  );
+
+  it.each([
     ['shortcuts/a1/launch', LAUNCH],
     ['settings/open', SETTINGS],
   ])('returns no outcome for %s, whatever the API answers', async (path, command) => {
