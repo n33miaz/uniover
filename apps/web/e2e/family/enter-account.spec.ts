@@ -72,6 +72,10 @@ for (const width of [320, 360, 412, 1280]) {
     };
     await open(link(), 'Criar Conta');
     await check('account');
+    await page.locator('summary').press('Enter');
+    await expect(page.getByText('Quem administra vê o seu uso')).toBeVisible();
+    await title(page, 'Criar Conta').focus();
+    await check('account-open');
     await open(FAMILY_LINK, 'Convite de Família');
     await check('family-new');
 

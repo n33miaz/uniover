@@ -34,7 +34,7 @@ const person = (id: string, more = {}) => ({
   ...more,
 });
 
-/** The account that is open in this browser when an invite arrives. */
+/** The account that is open in this browser when an invite arrives, and who will see the new one. */
 describe('FamilyEnterPage and the accounts', () => {
   const api = {
     refresh: vi.fn(),
@@ -88,6 +88,7 @@ describe('FamilyEnterPage and the accounts', () => {
   const words = (el: Element | null | undefined) =>
     el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const title = () => words(screen().querySelector('h1'));
+  const seen = () => [...screen().querySelectorAll('app-family-enter-who p')].map(words);
 
   async function settle() {
     for (let i = 0; i < 5; i++) {
@@ -267,6 +268,48 @@ describe('FamilyEnterPage and the accounts', () => {
       expect(api.acceptFamilyInvite).not.toHaveBeenCalled();
       await preview();
       expect(words(screen().querySelector('.account'))).toBe('Ana ana@exemplo.com');
+    });
+  });
+
+  describe('who sees what', () => {
+    const USE =
+      'Quem administra vê o seu uso e as suas atividades, e pode limitar o tempo de TV e PC, pausar ou remover a conta. Você vê o seu uso em Perfil.';
+    const COMPUTER =
+      'De um computador seu, o administrador vê se está ligado e o registro técnico do programa (horários, erros e comandos). Pode ligar o computador, reiniciar ou atualizar o programa e remover a conexão. Sem você compartilhar, não vê a tela, os arquivos nem o que você digita.';
+    const FAMILY_SEES =
+      'A família vê o seu nome, e quem convidou pode mudar ou tirar o seu acesso.';
+
+    it('comes before the form of a new account', async () => {
+      anonymous();
+      await render(ACCOUNT);
+      expect(words(screen().querySelector('app-family-enter-who h2'))).toBe('Quem Vê o Quê');
+      expect(seen()).toEqual([USE, COMPUTER]);
+      expect(screen().querySelector('details')!.open).toBe(false);
+      const block = screen().querySelector('app-family-enter-who')!;
+      expect(
+        block.compareDocumentPosition(screen().querySelector('.submit')!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('also says what the family sees, in the link of a family', async () => {
+      anonymous();
+      await render(FAMILY);
+      expect(seen()).toEqual([FAMILY_SEES, USE, COMPUTER]);
+      expect(screen().querySelector('details')!.open).toBe(true);
+    });
+
+    it('tells the administrator only about the family', async () => {
+      api.me.mockResolvedValue(person(ANA, { role: 'owner' }));
+      await render(FAMILY);
+      await preview();
+      expect(seen()).toEqual([FAMILY_SEES]);
+    });
+
+    it('uses no dash nor emoji', async () => {
+      anonymous();
+      await render(ACCOUNT);
+      expect(words(screen())).not.toMatch(/[–—]|\p{Extended_Pictographic}/u);
     });
   });
 });

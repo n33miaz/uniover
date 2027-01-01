@@ -52,6 +52,7 @@ import {
   refusalOf,
   thingRefusalOf,
 } from './family-enter-refusal';
+import { FamilyEnterWho } from './family-enter-who';
 import { FAMILY_MODULES, listOf, moduleName } from './family-words';
 
 /** How long the last step stays when it has nothing to read ("Continuar" goes at once). */
@@ -75,6 +76,7 @@ type EnterScene = EnterView | 'signed-in';
     AuthLayout,
     AuthMessages,
     AuthState,
+    FamilyEnterWho,
     InviteForm,
     InviteReady,
     NgTemplateOutlet,

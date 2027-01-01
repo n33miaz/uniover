@@ -76,6 +76,7 @@
       @case ('new') {
         @if (forAccount) {
           <p class="text lead">{{ lead() }}</p>
+          <app-family-enter-who />
           <app-invite-form [create]="create" />
         } @else {
           <p class="text" i18n="@@family.enter.lead">Para usar as coisas de uma família.</p>
@@ -87,6 +88,7 @@
             >Já tem conta? Entre nela.</a
           >
           <h2 class="text" i18n="@@family.enter.create">Não tem? Crie aqui.</h2>
+          <app-family-enter-who [family]="true" />
           <app-invite-form [asks]="'name'" [create]="create" />
         }
       }
@@ -111,6 +113,7 @@
           <p class="text end">{{ until() }}</p>
           <p class="text" i18n="@@family.enter.as">Você entra com a conta</p>
           <ng-container [ngTemplateOutlet]="openOne" />
+          <app-family-enter-who [family]="true" />
         }
         <app-auth-messages [banner]="banner()" [countdown]="account.countdown()" />
         <button
