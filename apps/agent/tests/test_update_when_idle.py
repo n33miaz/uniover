@@ -17,7 +17,7 @@ from uniover_agent.adapters.update_status import BUSY_REASON, FileUpdateStatus, 
 from uniover_agent.config import Settings
 from uniover_agent.core import TvSessionManager
 
-from .test_self_update import NEW, OLD, Installation
+from .support_self_update import NEW, OLD, Installation
 
 GIB = 1024**3
 NOW = 1_800_000_000.0

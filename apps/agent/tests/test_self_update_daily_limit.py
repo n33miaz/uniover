@@ -15,7 +15,7 @@ from uniover_agent.adapters.self_update import SelfUpdateError, apply_prepared
 from uniover_agent.adapters.update_basics import DRILL_ENV, UpdateResult
 from uniover_agent.adapters.update_status import FileUpdateStatus, record_result
 
-from .test_self_update import patch_http
+from .support_self_update import patch_http
 from .test_self_update_staged import NEW, NEXT, OLD, Pc
 
 NOW = 1_800_000_000.0
