@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace UniOver.Modules.Identity.Security;
 
@@ -15,6 +16,26 @@ internal sealed class RecoveryEmailQueue
 
     public IAsyncEnumerable<(string Email, string Token)> ReadAllAsync(CancellationToken cancellationToken) =>
         channel.Reader.ReadAllAsync(cancellationToken);
+}
+
+/// <summary>Says once, at the start, whether recovery e-mail is on and with which provider. Only fixed names are written, never a setting.</summary>
+internal sealed partial class RecoveryEmailStartupNotice(
+    IOptions<PasswordRecoveryEmailOptions> options, ILogger<RecoveryEmailStartupNotice> logger) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (options.Value.Enabled) LogOn(options.Value.UsesGmail ? "Gmail" : "Resend");
+        else LogOff();
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Recovery e-mail is on, provider {Provider}.")]
+    private partial void LogOn(string provider);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "Recovery e-mail is off.")]
+    private partial void LogOff();
 }
 
 /// <summary>Entrega o link fora da requisição. Uma queda perde só o envio pendente; o link nunca é persistido em claro.</summary>

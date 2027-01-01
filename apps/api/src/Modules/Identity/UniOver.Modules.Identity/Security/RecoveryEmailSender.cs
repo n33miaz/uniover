@@ -14,6 +14,27 @@ internal interface IRecoveryEmailSender
 {
     bool Available { get; }
     Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken);
+
+    /// <summary>Sends a message with no link, to prove that the configured provider delivers.</summary>
+    Task<RecoveryEmailResult> SendTestAsync(string email, CancellationToken cancellationToken);
+}
+
+/// <summary>How a send ended: <c>Refused</c> is any answer that is not an acceptance, <c>Unreachable</c> is no answer.</summary>
+internal enum RecoveryEmailResult { Sent, Disabled, Refused, Unreachable }
+
+/// <summary>The text of the messages, the same for every provider.</summary>
+internal static class RecoveryEmailMessages
+{
+    public const string ResetSubject = "Redefinir a senha do UniOver";
+    public const string TestSubject = "Teste de envio do UniOver";
+    public const string TestHtml =
+        "<p>O envio de e-mails de recuperação de senha está funcionando.</p><p>Esta mensagem é só um teste: não há nada a fazer.</p>";
+
+    public static string ResetHtml(PasswordRecoveryEmailOptions settings, string token)
+    {
+        var url = settings.AppBaseUrl!.TrimEnd('/') + "/redefinir-senha#token=" + Uri.EscapeDataString(token);
+        return $"<p>Recebemos um pedido de nova senha. O link vale por 20 minutos.</p><p><a href=\"{HtmlEncoder.Default.Encode(url)}\">Escolher outra senha</a></p><p>Se não foi você, ignore este e-mail.</p>";
+    }
 }
 
 /// <summary>Envio por API HTTP; o serviço permanece desativado até chave, remetente e domínio verificados.</summary>
@@ -25,37 +46,45 @@ internal sealed partial class ResendRecoveryEmailSender(
 
     public bool Available => settings.Enabled;
 
-    public async Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken)
+    public async Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken) =>
+        Available && await SendAsync(
+            email, RecoveryEmailMessages.ResetSubject, RecoveryEmailMessages.ResetHtml(settings, token), cancellationToken)
+            == RecoveryEmailResult.Sent;
+
+    public async Task<RecoveryEmailResult> SendTestAsync(string email, CancellationToken cancellationToken) =>
+        Available
+            ? await SendAsync(email, RecoveryEmailMessages.TestSubject, RecoveryEmailMessages.TestHtml, cancellationToken)
+            : RecoveryEmailResult.Disabled;
+
+    private async Task<RecoveryEmailResult> SendAsync(string email, string subject, string html, CancellationToken cancellationToken)
     {
-        if (!Available || !PasswordRecoveryEmailOptions.ValidAddress(email)) return false;
-        var url = settings.AppBaseUrl!.TrimEnd('/') + "/redefinir-senha#token=" + Uri.EscapeDataString(token);
-        var safeUrl = HtmlEncoder.Default.Encode(url);
+        if (!PasswordRecoveryEmailOptions.ValidAddress(email)) return RecoveryEmailResult.Refused;
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey!.Trim());
         request.Content = JsonContent.Create(new
         {
             from = settings.From,
             to = new[] { email },
-            subject = "Redefinir a senha do UniOver",
-            html = $"<p>Recebemos um pedido de nova senha. O link vale por 20 minutos.</p><p><a href=\"{safeUrl}\">Escolher outra senha</a></p><p>Se não foi você, ignore este e-mail.</p>",
+            subject,
+            html,
         });
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
-            if (response.IsSuccessStatusCode) return true;
+            if (response.IsSuccessStatusCode) return RecoveryEmailResult.Sent;
 
             LogRefused((int)response.StatusCode);
-            return false;
+            return RecoveryEmailResult.Refused;
         }
         catch (HttpRequestException error)
         {
             LogFailed(error.GetType().Name);
-            return false;
+            return RecoveryEmailResult.Unreachable;
         }
         catch (TaskCanceledException error) when (!cancellationToken.IsCancellationRequested)
         {
             LogFailed(error.GetType().Name);
-            return false;
+            return RecoveryEmailResult.Unreachable;
         }
     }
 
@@ -107,17 +136,26 @@ internal sealed partial class GmailRecoveryEmailSender(
 
     public bool Available => settings.Enabled;
 
-    public async Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken)
+    public async Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken) =>
+        Available && await SendAsync(
+            email, RecoveryEmailMessages.ResetSubject, RecoveryEmailMessages.ResetHtml(settings, token), cancellationToken)
+            == RecoveryEmailResult.Sent;
+
+    public async Task<RecoveryEmailResult> SendTestAsync(string email, CancellationToken cancellationToken) =>
+        Available
+            ? await SendAsync(email, RecoveryEmailMessages.TestSubject, RecoveryEmailMessages.TestHtml, cancellationToken)
+            : RecoveryEmailResult.Disabled;
+
+    // The subject goes to the MIME header as it is: keep it ASCII.
+    private async Task<RecoveryEmailResult> SendAsync(string email, string subject, string html, CancellationToken cancellationToken)
     {
-        if (!Available || !PasswordRecoveryEmailOptions.ValidAddress(email)) return false;
+        if (!PasswordRecoveryEmailOptions.ValidAddress(email)) return RecoveryEmailResult.Refused;
         try
         {
             var accessToken = await tokens.GetAsync(RefreshAsync, cancellationToken);
-            if (accessToken is null) return false;
+            if (accessToken is null) return RecoveryEmailResult.Refused;
 
-            var url = settings.AppBaseUrl!.TrimEnd('/') + "/redefinir-senha#token=" + Uri.EscapeDataString(token);
-            var html = $"<p>Recebemos um pedido de nova senha. O link vale por 20 minutos.</p><p><a href=\"{HtmlEncoder.Default.Encode(url)}\">Escolher outra senha</a></p><p>Se não foi você, ignore este e-mail.</p>";
-            var mime = $"From: {settings.From}\r\nTo: {email}\r\nSubject: Redefinir a senha do UniOver\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(html))}\r\n";
+            var mime = $"From: {settings.From}\r\nTo: {email}\r\nSubject: {subject}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(html))}\r\n";
             var raw = Convert.ToBase64String(Encoding.UTF8.GetBytes(mime)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
             var status = await PostAsync(raw, accessToken, cancellationToken);
             if (status == 401)
@@ -125,22 +163,22 @@ internal sealed partial class GmailRecoveryEmailSender(
                 // O Google pode invalidar o access token antes do vencimento anunciado: renova e tenta uma vez.
                 tokens.Invalidate();
                 accessToken = await tokens.GetAsync(RefreshAsync, cancellationToken);
-                if (accessToken is null) return false;
+                if (accessToken is null) return RecoveryEmailResult.Refused;
                 status = await PostAsync(raw, accessToken, cancellationToken);
                 if (status == 401) tokens.Invalidate();
             }
-            if (status is >= 200 and < 300) return true;
+            if (status is >= 200 and < 300) return RecoveryEmailResult.Sent;
 
             if (status is 403 or 429)
                 LogQuota(status);
             else
                 LogSendFailed(status);
-            return false;
+            return RecoveryEmailResult.Refused;
         }
-        catch (HttpRequestException) { LogNetwork(); return false; }
+        catch (HttpRequestException) { LogNetwork(); return RecoveryEmailResult.Unreachable; }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        { LogTimeout(); return false; }
-        catch (JsonException) { LogUnreadable(); return false; }
+        { LogTimeout(); return RecoveryEmailResult.Unreachable; }
+        catch (JsonException) { LogUnreadable(); return RecoveryEmailResult.Refused; }
     }
 
     private async Task<int> PostAsync(string raw, string accessToken, CancellationToken cancellationToken)

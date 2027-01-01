@@ -10803,6 +10803,17 @@
         ],
         "type": "object"
       },
+      "TestRecoveryEmailResponse": {
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
       "TotpStatusResponse": {
         "properties": {
           "active": {
@@ -17287,6 +17298,53 @@
         },
         "tags": [
           "UniOver.Host"
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestRecoveryEmailResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "TestRecoveryEmailEndpoint"
         ]
       }
     },
@@ -36766,6 +36824,9 @@
     },
     {
       "name": "ChangePasswordEndpoint"
+    },
+    {
+      "name": "TestRecoveryEmailEndpoint"
     },
     {
       "name": "RequestPasswordRecoveryEndpoint"
