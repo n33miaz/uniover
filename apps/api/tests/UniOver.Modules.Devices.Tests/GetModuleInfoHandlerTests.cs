@@ -34,6 +34,7 @@ public class GetModuleInfoHandlerTests
         info.Features.Should().Contain("tv.state.wake_hints", "o agente só conta os avisos de ligar pela rede depois de a API aceitar o campo");
         info.Features.Should().Contain("tv.adb.rebind.v1", "o agente só declara o refazer do registro do ADB depois de a API o listar");
         info.Features.Should().Contain("transport.restart.v1", "o agente só declara que entende o fechamento 4411 depois de a API o listar");
+        info.Features.Should().Contain("transport.swap.v1", "the agent only declares that it moves before the server leaves once the API lists it");
         info.Features.Should().Contain("command.once.v1", "the agent only declares that it does a touch once after the API lists it");
         info.Features.Should().Contain("agent.handover.v1", "a passagem continua disponível por padrão");
         info.Features.Should().Contain("agent.keepalive.loop_lag", "o agente só manda o atraso do laço no batimento depois de a API aceitar o campo");
@@ -66,7 +67,7 @@ public class GetModuleInfoHandlerTests
     {
         var info = new GetModuleInfoHandler("1.2.3", handoverEnabled: false).Handle();
 
-        info.Features.Should().NotContain("agent.handover.v1");
+        info.Features.Should().NotContain("agent.handover.v1").And.NotContain("transport.swap.v1", "the swap enters by the same route");
         info.Features.Should().Contain("pc.rtc.v1");
     }
 }
