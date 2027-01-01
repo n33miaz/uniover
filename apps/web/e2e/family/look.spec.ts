@@ -11,6 +11,7 @@ import {
   controls,
   fillFamily,
   groupBoxes,
+  heightsAfterTap,
   motionSeen,
   recordMotion,
 } from './look-checks';
@@ -175,25 +176,18 @@ test.describe('a fold opens', () => {
     await settle(page);
     const before = await top(page, '#family-length');
     // The second tap comes in the middle of the opening; from there the height only goes back.
-    const heights = await choose.evaluate(async (button: HTMLElement) => {
-      const frame = () => new Promise(requestAnimationFrame);
-      const height = () => document.querySelector('.fold')?.getBoundingClientRect().height ?? 0;
-      button.click();
-      const start = performance.now();
-      while (performance.now() - start < 70) await frame();
-      const half = height();
-      button.click();
-      const after: number[] = [];
-      while (document.querySelector('.fold')) {
-        await frame();
-        after.push(height());
-      }
-      return { half, tallest: Math.max(...after) };
+    const opening = await heightsAfterTap(choose, '.fold', 70);
+    const half = opening.at(-1)!;
+    const closing = await heightsAfterTap(choose, '.fold');
+    test.info().annotations.push({
+      type: 'heights',
+      description: JSON.stringify({ opening, closing }),
     });
-    expect(heights.half).toBeGreaterThan(0);
-    expect(heights.half).toBeLessThan(120);
-    // One more frame of the opening may be drawn before the tap is answered.
-    expect(heights.tallest).toBeLessThan(120);
+    expect(half).toBeGreaterThan(0);
+    expect(half).toBeLessThan(120);
+    expect(closing[0]).toBeLessThanOrEqual(half);
+    expect(closing).toEqual([...closing].sort((a, b) => b - a));
+    expect(closing.at(-1)).toBeLessThan(half);
     await expect(choose).toHaveAttribute('aria-expanded', 'false');
     await expect(rooms(page)).toHaveCount(0);
     expect(await top(page, '#family-length')).toBeCloseTo(before, 0);
