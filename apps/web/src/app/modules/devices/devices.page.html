@@ -16,17 +16,21 @@
       <ng-container [ngTemplateOutlet]="unlockNotice" />
     </app-own-pcs>
     @if (message(); as text) {
-      <p
-        class="message ui-notice ui-rise"
-        [class.bad]="messageIsError()"
-        [class.ok]="!messageIsError()"
-        [attr.role]="messageIsError() ? 'alert' : 'status'"
-      >
-        {{ text }}
-      </p>
-      @if (justPaired()) {
-        <app-pc-owner [state]="'is'" />
-      }
+      <div class="ui-collapse" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <p
+            class="message ui-notice"
+            [class.bad]="messageIsError()"
+            [class.ok]="!messageIsError()"
+            [attr.role]="messageIsError() ? 'alert' : 'status'"
+          >
+            {{ text }}
+          </p>
+          @if (justPaired()) {
+            <app-pc-owner [state]="'is'" />
+          }
+        </div>
+      </div>
     }
     <button
       type="button"
@@ -69,12 +73,15 @@
     @if (alerts().length > 0) {
       <section
         class="alerts ui-stagger"
+        [animate.leave]="'row-leaving'"
         aria-label="Avisos"
         i18n-aria-label="@@devices.alerts-label"
       >
         @for (alert of alerts(); track alert.id) {
           <div
-            class="alert ui-notice ui-rise"
+            class="alert ui-notice"
+            [animate.enter]="settled() ? 'row-entering' : 'ui-rise'"
+            [animate.leave]="'row-leaving'"
             [class.warn]="!alert.recoveredAt"
             [class.ok]="alert.recoveredAt"
             role="status"
@@ -111,30 +118,20 @@
           <ng-container [ngTemplateOutlet]="unlockNotice" />
           <ul class="list ui-plain ui-stagger">
             @for (agent of list; track agent.id) {
-              <li class="item ui-card ui-rise">
+              <li
+                class="item ui-card"
+                [animate.enter]="settled() ? 'row-entering' : 'ui-rise'"
+                [animate.leave]="'row-leaving'"
+              >
                 <div class="info">
                   <div class="head">
-                    <div class="title">
-                      <strong class="name">{{ agent.name }}</strong>
-                      <span class="meta">{{ platform(agent) }}</span>
-                    </div>
+                    <strong class="name">{{ agent.name }}</strong>
                     @if (agent.revoked) {
                       <span class="chip revoked ui-chip bad" i18n="@@devices.state.revoked"
                         >Sem acesso</span
                       >
                     }
                   </div>
-                  @if (agent.own && !agent.revoked) {
-                    <div class="own actions">
-                      <app-own-pc-name
-                        [pcId]="agent.id"
-                        [name]="agent.name"
-                        (renamed)="onRenamed(agent, $event)"
-                        (gone)="load()"
-                      />
-                      <app-pc-share [pcId]="agent.id" [name]="agent.name" />
-                    </div>
-                  }
                   @if (!agent.revoked) {
                     <dl
                       class="status-summary"
@@ -177,22 +174,35 @@
                       </p>
                     }
                   }
-                  @if (version(agent); as text) {
-                    <span class="meta version">{{ text }}</span>
-                  }
-                  <span class="meta">{{ pairedAt(agent) }}</span>
-                  @if (showsLastSeen(agent)) {
-                    <span class="meta last-seen">{{ lastSeen(agent) }}</span>
-                  }
-                  @if (uptime(agent); as text) {
-                    <span class="meta uptime">{{ text }}</span>
-                  }
-                  @if (!agent.revoked) {
-                    <app-agent-update-status [agent]="agent" />
+                  @if (updateWarning(agent); as warning) {
+                    <p
+                      class="attention ui-chip"
+                      [class.bad]="warning.tone === 'bad'"
+                      [class.warn]="warning.tone === 'warn'"
+                    >
+                      {{ warning.text }}
+                    </p>
                   }
                 </div>
-                @if (!agent.revoked) {
+                @if (agent.revoked) {
+                  <details class="about">
+                    <summary i18n="@@devices.details">Detalhes</summary>
+                    <ng-container
+                      [ngTemplateOutlet]="facts"
+                      [ngTemplateOutletContext]="{ $implicit: agent }"
+                    />
+                  </details>
+                } @else {
                   @if (agent.own) {
+                    <div class="own actions">
+                      <app-own-pc-name
+                        [pcId]="agent.id"
+                        [name]="agent.name"
+                        (renamed)="onRenamed(agent, $event)"
+                        (gone)="load()"
+                      />
+                      <app-pc-share [pcId]="agent.id" [name]="agent.name" />
+                    </div>
                     <app-prelogon-access
                       [agentId]="agent.id"
                       [name]="agent.name"
@@ -271,10 +281,14 @@
                     <details
                       class="maintenance"
                       [open]="maintenanceOpen().has(agent.id)"
-                      (toggle)="toggleMaintenance(agent, $event)"
+                      (toggle)="noteFold(agent, $event)"
                     >
                       <summary i18n="@@devices.maintenance.summary">Mais Ações</summary>
                       <div class="maintenance-body">
+                        <ng-container
+                          [ngTemplateOutlet]="facts"
+                          [ngTemplateOutletContext]="{ $implicit: agent }"
+                        />
                         <div class="actions main">
                           <button
                             type="button"
@@ -463,6 +477,25 @@
     }
   }
 </div>
+
+<ng-template #facts let-agent>
+  <div class="facts">
+    <span class="meta">{{ platform(agent) }}</span>
+    @if (version(agent); as text) {
+      <span class="meta version">{{ text }}</span>
+    }
+    <span class="meta">{{ pairedAt(agent) }}</span>
+    @if (showsLastSeen(agent)) {
+      <span class="meta last-seen">{{ lastSeen(agent) }}</span>
+    }
+    @if (uptime(agent); as text) {
+      <span class="meta uptime">{{ text }}</span>
+    }
+    @if (!agent.revoked) {
+      <app-agent-update-status [agent]="agent" />
+    }
+  </div>
+</ng-template>
 
 <ng-template #unlockNotice>
   @if (unlockGate() === 'needs-passkey' && hasActivePc()) {
