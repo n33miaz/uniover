@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { FamilyIcon } from './family-icon';
+import { ModuleIcon } from '../../shared/usage/module-icon';
 
 describe('the icon of a module', () => {
   const layers = (module: string) => {
-    const fixture = TestBed.createComponent(FamilyIcon);
+    const fixture = TestBed.createComponent(ModuleIcon);
     fixture.componentRef.setInput('module', module);
     fixture.detectChanges();
     const paths = (fixture.nativeElement as HTMLElement).querySelectorAll('path');
