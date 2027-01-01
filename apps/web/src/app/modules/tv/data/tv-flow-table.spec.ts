@@ -33,7 +33,7 @@ import {
   SAMSUNG,
 } from './tv-flow-harness';
 
-const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
+const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}` | `pc:${string}`>, Row>> = {
   // The TV in use: ready, lost, in another network, refused.
   'status:hot': {
     shows: 'Conectada',

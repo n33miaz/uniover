@@ -52,6 +52,19 @@
         </span>
       </button>
     }
+    @if (pcOffer.ready()) {
+      <button
+        type="button"
+        class="ui-row"
+        [attr.aria-haspopup]="'dialog'"
+        (click)="choose.emit('pc-access')"
+      >
+        <span class="ui-tile"><app-tv-icon name="input" /></span>
+        <span class="ui-row-text">
+          <span class="ui-row-title whole" i18n="@@tv.access.title">Usar Também pelo PC</span>
+        </span>
+      </button>
+    }
     <!-- Quem edita atalhos mas não controla não tem Personalizar, onde as sugestões dispensadas voltam. -->
     @if (canRestoreHere()) {
       <button type="button" class="ui-row" (click)="restoreSuggestions()">

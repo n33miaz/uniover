@@ -19,6 +19,12 @@
   padding-block: 4px;
 }
 
+/* The longest name of a row, on one line also at 320 px. */
+.whole {
+  font-size: min(1em, 4.4vw);
+  white-space: nowrap;
+}
+
 /* Título de um bloco e o que vem embaixo dele ficam juntos. */
 .on-tv,
 .for-all {
