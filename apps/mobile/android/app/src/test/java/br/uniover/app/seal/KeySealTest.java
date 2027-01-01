@@ -214,6 +214,25 @@ public class KeySealTest {
         refused(4, null);
     }
 
+    /** What the thread allocates is the only sign of a copy. The bean is read by name: Android does not have its class. */
+    private static long allocated() throws Exception {
+        Object bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null);
+        Class<?> shape = Class.forName("com.sun.management.ThreadMXBean");
+        return (long) shape.getMethod("getThreadAllocatedBytes", long.class).invoke(bean, Thread.currentThread().getId());
+    }
+
+    @Test
+    public void refusesAKeyOfAnotherLengthBeforeCopyingIt() throws Exception {
+        JSONArray values = vector(0).getJSONArray("values");
+        String[] ids = { values.getString(1), values.getString(2), values.getString(3) };
+        String key = "A".repeat(4_000_000);
+        long before = allocated();
+        TvError error = assertThrows(TvError.class, () -> new KeySeal(TV, ids[0], ids[1], ids[2], key));
+        long used = allocated() - before;
+        assertEquals(TvError.INVALID, error.code);
+        assertTrue(used + " bytes", used < 1_000_000);
+    }
+
     @Test
     public void refusesAnIdInAnotherForm() throws Exception {
         for (String agent : new String[] { null, "", "agent:pc-casa", "PC-casa", "-pc", "pc\ncasa", "pc-casa\n" }) {

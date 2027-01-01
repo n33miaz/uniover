@@ -64,6 +64,10 @@ import org.robolectric.shadows.ShadowWebView;
 public class UniOverTvTest {
 
     static boolean originBound;
+    /** The listener of the bridge cannot be registered; any other one can. */
+    static boolean listenerRefused;
+    /** What receives the messages of the page. */
+    static WebViewCompat.WebMessageListener fromPage;
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -82,6 +86,7 @@ public class UniOverTvTest {
     @Before
     public void setUp() {
         originBound = true;
+        listenerRefused = false;
         PackageInfo webView = new PackageInfo();
         webView.packageName = "com.google.android.webview";
         webView.versionName = "140.0.0.0";
@@ -133,6 +138,7 @@ public class UniOverTvTest {
     @After
     public void tearDown() {
         UniOverTv.parts = realParts;
+        listenerRefused = false;
     }
 
     private FakeCall call(Consumer<PluginCall> method, String name, Object... pairs) {
@@ -457,6 +463,26 @@ public class UniOverTvTest {
         String tv = paired();
         FakeCall states = listen(UniOverTv.STATE_EVENT);
         originBound = false;
+        refusesEveryMethod(tv);
+        assertTrue(family.sent.isEmpty());
+        plugin.state(tv, new TvStatus(true, false, TvState.UNKNOWN, null));
+        idle();
+        assertNull(states.answers.poll());
+    }
+
+    /** The WebView has the feature, and Capacitor still could not tie the bridge to the site. */
+    @Test
+    public void refusesEveryMethodWhenTheListenerOfTheBridgeIsNotRegistered() throws Exception {
+        listenerRefused = true;
+        controller = Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        bridge = controller.get().getBridge();
+        plugin = (UniOverTv) bridge.getPlugin(UniOverTv.NAME).getInstance();
+        refusesEveryMethod("tv");
+        assertFalse(TvPluginCalls.isOriginBound(bridge));
+        assertFalse("the other plugins", otherPluginsAreBound());
+    }
+
+    private void refusesEveryMethod(String tv) throws Exception {
         List<String> refused = new ArrayList<>();
         for (Method method : UniOverTv.class.getMethods()) {
             if (method.getAnnotation(PluginMethod.class) == null || method.getName().startsWith("remove")) {
@@ -464,24 +490,23 @@ public class UniOverTvTest {
             }
             FakeCall call = new FakeCall(method.getName(), new JSObject().put("id", tv).put("key", "OK"));
             method.invoke(plugin, call);
-            String expected = method.getName().equals("requestPermissions") ? TvError.UNSUPPORTED : TvError.ORIGIN;
-            assertEquals(method.getName(), expected, call.outcome());
+            assertEquals(method.getName(), TvError.ORIGIN, call.outcome());
             refused.add(method.getName());
         }
-        assertTrue(refused.contains("givePermission"));
-        assertTrue(family.sent.isEmpty());
-        plugin.state(tv, new TvStatus(true, false, TvState.UNKNOWN, null));
-        idle();
-        assertNull(states.answers.poll());
+        assertTrue(refused.containsAll(List.of("givePermission", "forget", "list", "wake")));
+    }
+
+    private boolean otherPluginsAreBound() throws Exception {
+        Method rule = Class.forName("br.uniover.app.FilesPlugin").getDeclaredMethod("isOriginBound", Bridge.class);
+        rule.setAccessible(true);
+        return (boolean) rule.invoke(null, bridge);
     }
 
     @Test
     public void theOriginRuleIsTheOneOfTheOtherPlugins() throws Exception {
-        Method rule = Class.forName("br.uniover.app.FilesPlugin").getDeclaredMethod("isOriginBound", Bridge.class);
-        rule.setAccessible(true);
         for (boolean bound : new boolean[] { true, false }) {
             originBound = bound;
-            assertEquals(rule.invoke(null, bridge), TvPluginCalls.isOriginBound(bridge));
+            assertEquals(otherPluginsAreBound(), TvPluginCalls.isOriginBound(bridge));
         }
     }
 
@@ -676,6 +701,13 @@ public class UniOverTvTest {
             String name,
             Set<String> origins,
             WebViewCompat.WebMessageListener listener
-        ) {}
+        ) {
+            if ("androidBridge".equals(name)) {
+                if (listenerRefused) {
+                    throw new IllegalArgumentException("not registered");
+                }
+                fromPage = listener;
+            }
+        }
     }
 }
