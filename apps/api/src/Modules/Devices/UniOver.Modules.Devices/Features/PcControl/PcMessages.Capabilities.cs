@@ -149,4 +149,11 @@ internal static partial class PcMessages
     /// agente que não confere a janela volta como "atualize o agente", e não como uma tecla sem proteção.
     /// </summary>
     public const string TargetCapability = "pc.target.v1";
+
+    /// <summary>
+    /// The agent takes the <c>owner</c> mark in the mouse and keyboard commands and in the offer of the control channel: what goes with it is
+    /// from the account that paired the PC. Without the capability the field never leaves (the body of an earlier agent is closed), and an
+    /// agent that declared it takes a command without the mark as one from another account.
+    /// </summary>
+    public const string OwnerCapability = "pc.owner.v1";
 }

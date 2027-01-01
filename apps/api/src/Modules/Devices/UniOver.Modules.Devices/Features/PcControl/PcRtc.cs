@@ -271,6 +271,9 @@ internal sealed partial class PcRtcHandler(
             ticket,
             session.ParentSessionId);
 
+        // Only the control channel carries input: the ones of the screen, of the files and of the TV alone go without the mark.
+        message = PcMessages.WithOwner(message, target.IsOwner && check.Granted.HasFlag(PcRtcScopes.Pc), target.HelloAt, target.Capabilities);
+
         // A oferta leva o aparelho (a aprovação no PC); o canal herda a decisão. Sem a capacidade, ou sem o escopo do PC, o campo nem sai.
         return check.WithPc
             ? PcMessages.WithOrigin(message, target.Capabilities, origin, withOperation: false)

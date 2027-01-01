@@ -103,6 +103,16 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonPropertyName("epoch")]
         public string? Epoch { get; set; }
 
+        /// <summary>
+        /// Só vai como `true`, e só a quem declara `pc.owner.v1`: o comando é da conta que pareou
+        /// este PC. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o
+        /// administrador). Só vale o que vem da API: o canal direto recusa o campo num comando do
+        /// celular.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("owner")]
+        public bool? Owner { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("seq")]
         public long? Seq { get; set; }

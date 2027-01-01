@@ -146,6 +146,17 @@ public sealed class PcSharingUnitTests
         held.Take(User, SharedPc).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheReleaseSaysWhoPressed(bool isOwner)
+    {
+        var held = new PcHeldInputs();
+        held.Observe(User, OwnPc, "pc", PcMessages.WithOwner(Key("ALT", "DOWN"), isOwner, T0, [PcMessages.OwnerCapability]));
+
+        held.Take(User, OwnPc).Should().ContainSingle().Which.Release.Body.TryGetProperty("owner", out _).Should().Be(isOwner);
+    }
+
     [Fact]
     public void WhatWasHeldInAPcThatDropped_IsForgotten()
     {

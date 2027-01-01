@@ -100,4 +100,8 @@ export interface PcKeyV1Body {
   seq?: number;
   epoch?: string;
   target?: PcKeyV1BodyTarget;
+  /**
+   * Só vai como `true`, e só a quem declara `pc.owner.v1`: o comando é da conta que pareou este PC. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o administrador). Só vale o que vem da API: o canal direto recusa o campo num comando do celular.
+   */
+  owner?: true;
 }

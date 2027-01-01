@@ -29,8 +29,8 @@ internal sealed class PcHeldInputs : IAgentPresenceListener
             : PcMessages.ClickFor(new PcClickRequest(input, "UP"));
         lock (_gate)
         {
-            // From the same device that pressed: the PC only listens to a device its owner allowed.
-            _held[(userId, agentId, input)] = new(slug, release with { DeviceId = message.DeviceId, DeviceName = message.DeviceName });
+            // From the same device that pressed: the PC only listens to a device its owner allowed. And from the same account, for the PC.
+            _held[(userId, agentId, input)] = new(slug, PcMessages.WithOwnerOf(release, message) with { DeviceId = message.DeviceId, DeviceName = message.DeviceName });
         }
 
         return true;

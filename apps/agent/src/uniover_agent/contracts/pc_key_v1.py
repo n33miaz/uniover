@@ -42,6 +42,12 @@ class PcKeyV1Body(BaseModel):
     seq: Annotated[int | None, Field(ge=0, le=2147483647)] = None
     epoch: Annotated[str | None, Field(pattern='^[0-9a-f]{16}$')] = None
     target: Annotated[PcKeyV1BodyTarget | None, Field(title='PcKeyV1BodyTarget')] = None
+    owner: Annotated[
+        Literal[True] | None,
+        Field(
+            description='Só vai como `true`, e só a quem declara `pc.owner.v1`: o comando é da conta que pareou este PC. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o administrador). Só vale o que vem da API: o canal direto recusa o campo num comando do celular.'
+        ),
+    ] = None
 
 
 class PcKeyV1Message(BaseModel):

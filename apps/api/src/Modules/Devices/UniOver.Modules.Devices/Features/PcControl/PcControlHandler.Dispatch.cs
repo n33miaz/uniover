@@ -61,6 +61,7 @@ internal sealed partial class PcControlHandler
         var focused = focus is null ? message : PcMessages.WithTarget(message, focus);
         // Campo que só um agente que o declarou entende (o corpo de um anterior é fechado): quem chama decide pelas capacidades dele.
         focused = adapt is null ? focused : adapt(target.Capabilities, focused);
+        focused = PcMessages.WithOwner(focused, target.IsOwner, target.HelloAt, target.Capabilities);
         var origin = origins.Read();
         var outbound = PcMessages.WithOrigin(NumberedFor(target, focused, seq, epoch), target.Capabilities, origin, withOperation: true);
         using var clipboardRead = message.RequestId is { } requestId

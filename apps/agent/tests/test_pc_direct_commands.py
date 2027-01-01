@@ -85,6 +85,14 @@ async def test_commands_keep_their_order_with_the_pointer(lab: Lab) -> None:
             "invalid_message",
         ),
         ("pc.click.v2", {"button": "LEFT", "gapMs": 401}, "invalid_message"),
+        ("pc.click.v1", {"button": "LEFT", "owner": True}, "invalid_message"),
+        ("pc.click.v2", {"button": "LEFT", "gapMs": 1, "owner": True}, "invalid_message"),
+        ("pc.key.v1", {"key": "A", "owner": True}, "invalid_message"),
+        ("pc.key.v2", {"key": "TAB", "repeat": 2, "owner": True}, "invalid_message"),
+        ("pc.text.v1", {"text": "a", "owner": True}, "invalid_message"),
+        ("pc.text.v2", {"text": "a", "owner": True}, "invalid_message"),
+        ("pc.text.v3", {"text": "a", "owner": True}, "invalid_message"),
+        ("pc.pointer.zoom.v1", {"steps": 1, "owner": True}, "invalid_message"),
     ],
 )
 async def test_what_the_cloud_would_refuse_is_refused_here_too(

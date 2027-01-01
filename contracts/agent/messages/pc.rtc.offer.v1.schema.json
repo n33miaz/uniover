@@ -105,6 +105,10 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{16,900}\\.[A-Za-z0-9_-]{43}$",
           "maxLength": 1024
+        },
+        "owner": {
+          "description": "Só vai como `true`, com o escopo `pc`, e só a quem declara `pc.owner.v1`: o canal é da conta que pareou este PC, e o que chega por ele também. Sem o campo, o agente o trata como de outra conta (quem recebeu o PC, mesmo o administrador).",
+          "const": true
         }
       },
       "if": {
@@ -113,7 +117,7 @@
       },
       "then": {
         "required": ["parentSessionId"],
-        "properties": { "scopes": { "type": "array", "maxItems": 1 }, "ticket": false, "parentSessionId": true }
+        "properties": { "scopes": { "type": "array", "maxItems": 1 }, "ticket": false, "owner": false, "parentSessionId": true }
       },
       "else": {
         "properties": { "parentSessionId": false }

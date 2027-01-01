@@ -11,10 +11,13 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// presença é lida a cada pedido: a lista acompanha uma atualização do agente sem esperar nada). <c>HelloAt</c> é quando
 /// chegou o <c>hello</c> da sessão de agora; nulo = as capacidades não são desta sessão (agente "esperado de volta" depois de
 /// uma queda ou de a API reiniciar guarda as de antes), e nada se decide por elas.
+/// <c>IsOwner</c>: the account that asks paired this PC. Not the opposite of <see cref="IsShared"/>: the PC reached by its TV may be of an account
+/// that shared nothing, and then both are false.
 /// </summary>
 internal sealed record PcTarget(
     Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null,
-    string Name = "", PcMemberScopes? Shared = null, PcFamilyShare? Family = null, string StartupProtector = AgentHostInfo.UnknownProtector)
+    string Name = "", PcMemberScopes? Shared = null, PcFamilyShare? Family = null, string StartupProtector = AgentHostInfo.UnknownProtector,
+    bool IsOwner = false)
 {
     /// <summary>O PC foi compartilhado com quem pede (ADR 0050); falso para o próprio.</summary>
     public bool IsShared => Shared is not null;
