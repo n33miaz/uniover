@@ -526,7 +526,7 @@ def test_the_elevated_part_only_applies_system_settings() -> None:
     assert "Public" not in block
     assert "-RemoteAddress LocalSubnet" in block
     assert "Remove-NetFirewallRule" in block  # idempotente: recria a regra em vez de empilhar
-    after = installer[installer.index("function Set-SystemSettings") :]
+    after = installer[installer.index("function Get-AdministratorCommand") :]
     assert "-EncodedCommand" in after
     assert "-Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru" in after
     assert (
