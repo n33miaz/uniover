@@ -139,9 +139,9 @@ jobs:
             'test_installer_swap'
             'test_windows_installer'
             'test_scheduled_task'
-            'test_update_path'
+            'test_update_path_tasks'
           )
-          $schedulerModule = 'test_update_path'
+          $schedulerModule = 'test_update_path_tasks'
           $schedulerTests = @(
             'test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failure'
             'test_task_rename_keeps_the_old_task_until_the_new_one_is_verified'
