@@ -28,6 +28,15 @@ from uniover_agent.adapters.presence_elevation import powershell_path
 from uniover_agent.adapters.presence_files import seal, unseal
 from uniover_agent.core.pc.prelogon import PRELOGON_SERVICE, PRELOGON_SID
 
+_BUILTIN_ADMIN_SID = re.compile(r"S-1-5-21(?:-\d+){3}-500")
+
+
+def _expected_ace_sids(user_sid: str) -> set[str]:
+    """Os SIDs esperados nos ACEs; o Windows abrevia o Administrador embutido (-500) como LA."""
+    user = "LA" if _BUILTIN_ADMIN_SID.fullmatch(user_sid) else user_sid
+    return {user, "BA", "SY"}
+
+
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell only")
 
 AGENT = Path(__file__).resolve().parents[1]
@@ -754,9 +763,25 @@ def test_only_administrators_and_the_system_reach_the_lock(pc: Pc) -> None:
     assert pc.run("install") == "ok"
     me = presence_elevation._current_user_sid()
     entries = re.findall(r"\(([^)]*)\)", pc.held)
-    assert {entry.split(";")[-1] for entry in entries} - {me} == {"BA", "SY"}
+    found = {entry.split(";")[-1] for entry in entries}
+    expected = _expected_ace_sids(me)
+    assert found == expected
     assert pc.held.startswith("D:P")
     assert not pc.setup_lock.exists()
+
+
+@pytest.mark.parametrize(
+    "sid,expected",
+    [
+        (
+            "S-1-5-21-3844424287-2097225502-1594716964-1001",
+            {"S-1-5-21-3844424287-2097225502-1594716964-1001", "BA", "SY"},
+        ),
+        ("S-1-5-21-3844424287-2097225502-1594716964-500", {"LA", "BA", "SY"}),
+    ],
+)
+def test_expected_ace_sids_handles_both_spellings(sid: str, expected: set[str]) -> None:
+    assert _expected_ace_sids(sid) == expected
 
 
 def test_the_lock_leaves_no_folder_behind(pc: Pc) -> None:
