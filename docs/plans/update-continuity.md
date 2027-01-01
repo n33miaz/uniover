@@ -17,7 +17,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 - **Server:** the page reconnects alone in about 0.3 s when the next server already answers. A command in that instant arrives, or fails
   with a notice. A command is done once (defect 5, closed), with an agent that declares `command.once.v1`.
 - **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen up to about 5 s more.
-- **Android app:** the remote closes while Android replaces it. Opened again, it is on the same page and the TV is still paired (correction 14, closed).
+- **Android app:** the remote closes while Android replaces it. Read, not exercised.
 
 ## The table
 
@@ -54,8 +54,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 - **A1 to A5** `agent-restart.spec.ts`, with 12 s without the program. A3 and A4 measured about 2.9 s after the program.
   The page asks again 5 s and 14.8 s after the fall and the server holds each try for up to 5 s, so the picture returned at once after
   6, 9 and 16 s without the program.
-- **D1** Android ends the process of an app that it replaces. Exercised on the emulator by `run.sh` of `androidTest`, which installs the app
-  over itself: the next opening returns to the page. What the app does when it is closed: `UniOverTv.handleOnDestroy`.
+- **D1** Android ends the process of an app that it replaces. What the app does when it is closed: `UniOverTv.handleOnDestroy`.
 - **D2** `apps/mobile/README.md`, "Saving files".
 - **D3** `apps/mobile/README.md`, "Updating the app"; `TimersTest.anUpdateOfTheAppSetsTheTimersAgain` covers the timers.
 

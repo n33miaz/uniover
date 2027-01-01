@@ -106,6 +106,7 @@ from uniover_agent.composition.system import (
     agent_version,
     build_version,
     describe_os,
+    sibling_log,
 )
 from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.composition.tv_lane import MainLoopTransport, TvLaneHop, build_tv_lane
@@ -239,7 +240,7 @@ def build_remote_care(
         log_file_path(settings),
         fallback=installation_base() / "agent.log",
         supervisor=installation_base() / "logs" / "supervisor.log",
-        update=log_file_path(settings).with_name(UPDATE_LOG_NAME),
+        update=sibling_log(log_file_path(settings), UPDATE_LOG_NAME),
     )
 
     def known_secrets() -> list[str]:

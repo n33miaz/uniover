@@ -1,12 +1,15 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Tvs;
+using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Nearby;
@@ -27,8 +30,8 @@ internal sealed record SelectNearbyTvResponse(string Status);
 /// endereço passa por aqui.
 /// </summary>
 internal sealed class SelectNearbyTvHandler(
-    ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit,
-    NearbyTvChoices choices, NearbyTvIds ids, TimeProvider time)
+    TvDbContext db, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, ITvStateStore states, ManageTvsHandler tvs,
+    TvLinkedAgents linked, SharedPcHolds holds, NearbyTvChoices choices, NearbyTvIds ids, TimeProvider time)
 {
     /// <summary>O agente procura de novo na rede (até uns 8 s por placa) antes de trocar.</summary>
     public static readonly TimeSpan SelectTimeout = TimeSpan.FromSeconds(30);
@@ -49,13 +52,17 @@ internal sealed class SelectNearbyTvHandler(
             return new SelectNearbyTvResponse("unsupported");
         }
 
-        var outcome = await SwitchAsync(origin.UserId, agentSlug, tvId, cancellationToken);
+        if (await SwitchAsync(origin.UserId, agentSlug, tvId, ShortcutFamily.KindOf(info.Capabilities), cancellationToken) is not { } outcome)
+        {
+            return new SelectNearbyTvResponse("failed");
+        }
+
         await audit.RecordAsync(
             CommandAuditEntry.Create(
                 origin.UserId, agentSlug, TvCommandNames.Select, null, outcome.IsDelivered,
                 outcome.IsDelivered ? null : outcome.ErrorCode ?? outcome.Status.ToString(),
                 (int)outcome.Latency.TotalMilliseconds, origin.Client, time.GetUtcNow(), Guid.Empty),
-            cancellationToken);
+            CancellationToken.None);
         if (outcome.IsDelivered)
         {
             return new SelectNearbyTvResponse("ok");
@@ -64,21 +71,63 @@ internal sealed class SelectNearbyTvHandler(
         return new SelectNearbyTvResponse(IsNotFound(outcome) ? "not_found" : "failed");
     }
 
-    /// <summary>Only a confirmed switch, or the certainty that there was none, leaves an id on the TV of the PC.</summary>
-    private async Task<TvSendOutcome> SwitchAsync(Guid userId, string agentSlug, string tvId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The TV that the PC has is parked before the order leaves and takes the PC back only when the PC surely stayed, as in
+    /// <see cref="OpenTvHandler"/>: the one chosen was not shared with who uses the former one. From then on whoever asked may leave.
+    /// Null: nothing was sent.
+    /// </summary>
+    private async Task<TvSendOutcome?> SwitchAsync(
+        Guid userId, string agentSlug, string tvId, string? formerKind, CancellationToken cancellationToken)
     {
+        var (former, mayTake) = await FormerAsync(userId, agentSlug, cancellationToken);
+        if (!mayTake)
+        {
+            return null;
+        }
+
+        var pc = new PcHandover(agentSlug, tvId, former, formerKind);
         var attempt = choices.Begin(agentSlug, userId);
+        bool IsCurrent() => choices.IsCurrent(attempt);
         try
         {
-            var former = await ids.ForgetAsync(agentSlug, cancellationToken);
-            var outcome = await sender.RequestAsync(agentSlug, TvMessages.Select(tvId), SelectTimeout, cancellationToken);
-            if (outcome.IsDelivered)
+            if (!await tvs.LeaveAsync(null, pc, userId, IsCurrent))
             {
-                await ids.SwitchedAsync(attempt, former, tvId);
+                choices.Stayed(attempt);
+                return null;
             }
-            else if (IsNotFound(outcome))
+
+            if (pc.Leaves is { } leaves)
             {
-                await ids.StayedAsync(attempt, former);
+                choices.Leaves(attempt, leaves.Id);
+            }
+
+            var outcome = await sender.RequestAsync(agentSlug, TvMessages.Select(tvId), SelectTimeout, CancellationToken.None);
+            if (SurelyStayed(outcome))
+            {
+                if (pc.Leaves is { } left)
+                {
+                    await tvs.TakePcAsync(left.Id, agentSlug, left.NearbyId, userId, IsCurrent);
+                }
+
+                choices.Stayed(attempt);
+            }
+            else
+            {
+                if (pc.Leaves is not null || former is null)
+                {
+                    // What the PC said may be about the TV it left.
+                    states.Forget(agentSlug);
+                }
+
+                if (outcome.IsDelivered && !await ReturnedAsync(pc, userId, attempt))
+                {
+                    await ids.SwitchedAsync(attempt, former is not null && pc.Leaves is null ? former.Id : null, tvId);
+                }
+            }
+
+            if (pc.Leaves is not null)
+            {
+                await tvs.AlignAfterSwitchAsync(agentSlug);
             }
 
             return outcome;
@@ -89,7 +138,66 @@ internal sealed class SelectNearbyTvHandler(
         }
     }
 
+    /// <summary>
+    /// The saved TV of the PC, with the id that the last search of the account gave to it when the record has none. Not <c>MayTake</c>: it
+    /// was registered after the PC was found free, and only the account that paired a PC takes it from its TV.
+    /// </summary>
+    private async Task<(FormerTv? Former, bool MayTake)> FormerAsync(Guid userId, string agentSlug, CancellationToken cancellationToken)
+    {
+        if (await ReadAsync() is not { } former)
+        {
+            return (null, true);
+        }
+
+        if (!await linked.IsLinkedAsync(userId, agentSlug, cancellationToken))
+        {
+            return (null, false);
+        }
+
+        if (former.NearbyId is null && choices.Of(agentSlug, userId) is not null)
+        {
+            await ids.RegisteredAsync(former.Id, agentSlug, userId);
+            former = await ReadAsync();
+        }
+
+        return (former, true);
+
+        Task<FormerTv?> ReadAsync() => db.Tvs.AsNoTracking().Where(t => t.AgentSlug == agentSlug)
+            .Select(t => new FormerTv(t.Id, t.NearbyId)).SingleOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>The PC had no TV, or one that was parked meanwhile, and confirmed that it is on a TV that it left before: that one has it again.</summary>
+    private async Task<bool> ReturnedAsync(PcHandover pc, Guid userId, NearbyTvChoices.Attempt attempt)
+    {
+        if (pc.Leaves is not null)
+        {
+            return false;
+        }
+
+        var parked = await db.Tvs.AsNoTracking()
+            .Where(t => t.AgentSlug == null && t.ParkedOn == pc.AgentSlug && t.NearbyId == pc.NearbyId && t.OwnerId == userId)
+            .OrderByDescending(t => t.UpdatedAt).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(CancellationToken.None);
+        if (parked is not { } id || !await tvs.TakePcAsync(id, pc.AgentSlug, pc.NearbyId, userId, () => choices.IsCurrent(attempt)))
+        {
+            return false;
+        }
+
+        choices.Switched(attempt, pc.NearbyId);
+        choices.Settle(pc.AgentSlug);
+        holds.End(pc.AgentSlug);
+        await tvs.AlignAfterSwitchAsync(pc.AgentSlug);
+        return true;
+    }
+
     internal static bool IsNotFound(TvSendOutcome outcome) => string.Equals(outcome.ErrorCode, NotFoundCode, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The PC said that it did not find the TV, or the gateway refused the order before it left. Not <c>agent_offline</c>, which is also
+    /// the code of a connection lost after the order left. A code of the gateway does not count when it comes from the PC.
+    /// </summary>
+    internal static bool SurelyStayed(TvSendOutcome outcome) => outcome.Status == TvSendStatus.CommandFailed
+        ? IsNotFound(outcome)
+        : outcome.ErrorCode is AgentErrors.StalledCode or AgentErrors.InvalidMessageCode;
 }
 
 internal static class SelectNearbyTvEndpoint
@@ -141,9 +249,10 @@ internal static class SelectNearbyTvEndpoint
         }
 
         // Marcado antes de sair: se a resposta se perder, o agente pode ter trocado de TV mesmo assim.
-        holds.Choose(slug, origin.UserId);
+        var chosen = holds.Choose(slug, origin.UserId);
         var result = await handler.SelectAsync(origin, slug, request.TvId, cancellationToken);
-        if (result.Status is "offline" or "unsupported" or "not_found")
+        // Not over a later choice: in doubt no saved TV has the PC, and the hold is what says that it is in use.
+        if (result.Status is "offline" or "unsupported" or "not_found" && ReferenceEquals(holds.Of(slug), chosen))
         {
             holds.Restore(slug, origin.UserId, before);
         }

@@ -17,6 +17,7 @@ from uniover_agent.composition.samsung_tokens import (
     find_phone_permission,
     forget_phone_permission,
     keep_phone_permission,
+    phone_permission_ids,
     samsung_identity_of,
 )
 from uniover_agent.composition.tv_identity import remember_tv_identity
@@ -68,10 +69,8 @@ class SamsungPhone:
 
     def choose(self) -> PhonePermission | None:
         """The permission to use instead of the PC's, which does not work; `None` without one."""
-        names = samsung_identity_of(self._known.hint, self._known.mac)
-        ids = sorted(driven_ids(self._host, "samsung", self._known))
         try:
-            found = find_phone_permission(self._secrets, ids, names)
+            found = find_phone_permission(self._secrets, *self._own_tv())
         except Exception as exc:
             _log.warning("não consegui ler a permissão do celular (%s)", type(exc).__name__)
             return None
@@ -79,6 +78,11 @@ class SamsungPhone:
             return None
         self._used_id = found[0]
         return found[1]
+
+    def _own_tv(self) -> tuple[list[str], tuple[str, ...]]:
+        """The ids and the names of the TV this PC drives."""
+        ids = sorted(driven_ids(self._host, "samsung", self._known))
+        return ids, samsung_identity_of(self._known.hint, self._known.mac)
 
     def renew(self, token: str) -> None:
         """The TV gave another token for the same name."""
@@ -129,10 +133,18 @@ class SamsungPhone:
         return proof.code
 
     async def forget(self, tv_id: str) -> None:
+        """Of the TV driven now, under every id it has; of another TV, only that id."""
+        used = {self._used_id} if self._used_id is not None else set()
+        this_tv = tv_id in used or self.is_this_tv(tv_id)
+        doomed = {tv_id} | used if this_tv else {tv_id}
         try:
-            forget_phone_permission(self._secrets, tv_id)
+            own = phone_permission_ids(self._secrets, *self._own_tv())
+            if this_tv or tv_id in own:
+                doomed |= used.union(own)
+            for each in sorted(doomed):
+                forget_phone_permission(self._secrets, each)
         finally:
-            if self._used_id == tv_id:
+            if self._used_id in doomed:
                 await self._manager.while_closed(self._stop_using)
 
     async def _stop_using(self) -> None:

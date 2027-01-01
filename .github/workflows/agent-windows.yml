@@ -26,8 +26,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit cancels the run of the older one in a pull request only. Develop pushes share one group: one run in
+# progress and at most one waiting, which a newer push replaces (every push run tests the whole suite, so it covers them).
+# Release commits, main and manual runs keep a group per run.
 concurrency:
-  group: agent-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: >-
+    agent-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && 'develop' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

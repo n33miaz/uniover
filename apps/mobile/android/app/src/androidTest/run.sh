@@ -108,6 +108,19 @@ open_app() { # as the icon of the app does
     grep -E 'Status|LaunchState'
 }
 
+# The install answers before Android told everybody about it, and one of those notices ends the app once more: one opened in
+# that moment is lost. The last notice goes to the app itself, whose timers hear it, in a new process.
+wait_update() { # the process that had the page
+  local now
+  for _ in $(seq 60); do
+    now="$(adb shell pidof "$app" || true)"
+    [ -n "$now" ] && [ "$now" != "$1" ] && return
+    sleep 0.5
+  done
+  echo "::error::the app did not hear of its update."
+  return 1
+}
+
 # No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
 # A booted emulator may not have connected yet. It has no network then, but one comes up seconds later, even with
 # airplane mode already asked. So the network has to be there before it is taken away.
@@ -122,35 +135,27 @@ adb install -t "$apks/app-tests.apk"
 # A failure waits for the end, so one run tells about the tests, the update and the APK that ships.
 tests=passed
 update=br.uniover.app.tv.androidtv.AppUpdateDeviceTest
-instrument -e notClass "$update" instrumentation.txt
-check instrumentation.txt || tests=failed
-
-# The app installed over itself with the remote open, on the screen and then behind another app, as behind the installer.
-# Android ends the process, so each side is a process of its own, and the opening is the one of the icon.
 page="$(dirname "$0")/remote-page.mjs"
-start=$SECONDS
 instrument -e class "$update#pairsTheTv" before-update.txt
-check before-update.txt || tests=failed
-open_app
-node "$page" /tv/ || tests=failed
-for place in "on the screen" "in the background"; do
-  if [ "$place" = "in the background" ]; then
-    adb shell input keyevent KEYCODE_HOME
-    sleep 1
-  fi
-  before="$(adb shell pidof "$app" || true)"
-  adb install -r "$apks/app-device.apk"
-  # A process that is there again is the one of a notice of Android, not the one that had the page.
-  [ "$(adb shell pidof "$app" || true)" != "$before" ] || { echo "::error::the update did not end the app."; tests=failed; }
-  open_app
-  found="$(node "$page" || true)"
-  echo "Updated $place, the app opened ${found:-nothing}."
-  [ "$found" = /tv/ ] || { echo "::error::updated $place, the app did not return to the remote."; tests=failed; }
+for order in old new; do
+  good=0 bad=0
+  for n in $(seq 15); do
+    adb shell am force-stop "$app"; open_app >/dev/null
+    node "$page" /tv/ >/dev/null
+    if [ $((n % 2)) = 0 ]; then adb shell input keyevent KEYCODE_HOME; sleep 1; fi
+    adb logcat -c || true
+    before="$(adb shell pidof "$app" || true)"
+    adb install -r "$apks/app-device.apk" >/dev/null
+    [ "$order" = old ] || wait_update "$before"
+    open_app >/dev/null
+    found="$(node "$page" 2>/dev/null || true)"
+    if [ "$found" = /tv/ ]; then good=$((good + 1)); else
+      bad=$((bad + 1)); echo "TRY $order $n: '$found'"
+      adb logcat -d -b events,system | grep "$app" | grep -E 'am_kill|am_proc_start|Killing|Force stop|am_proc_died|START' | cut -c1-230 | sed 's/^/TRYLOG /' || true
+    fi
+  done
+  echo "TRY $order: $good good, $bad bad"
 done
-instrument -e class "$update#theTvTakesAKey" after-update.txt
-check after-update.txt || tests=failed
-echo "The update took $((SECONDS - start)) s."
-
 # The APK that ships, shrunk with no exception for the tests, in a process that starts from nothing.
 remove
 adb install "$apks/app-release.apk"

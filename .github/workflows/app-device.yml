@@ -67,10 +67,13 @@ jobs:
           cp "$outputs/release/app-release.apk" "$RUNNER_TEMP/apks/app-device.apk"
           cp "$outputs/androidTest/release/app-release-androidTest.apk" "$RUNNER_TEMP/apks/app-tests.apk"
           ./gradlew --stop
-      - name: TRY jvm tests
+      - name: TRY jvm tests without the fix
         continue-on-error: true
         working-directory: apps/mobile/android
-        run: ./gradlew testReleaseUnitTest --tests '*MainActivity*' || { python3 -c "import glob,re;[print(re.sub(r'\n\tat (?!br).*','',open(f).read())[:9000]) for f in glob.glob('app/build/test-results/testReleaseUnitTest/*Reopen*.xml')]"; exit 1; }
+        run: |
+          sed -i '/beforeUpdate.keep(found);/d' app/src/main/java/br/uniover/app/MainActivity.java
+          for n in 1 2 3 4 5 6; do ./gradlew robolectricRuntime >/dev/null 2>&1 && break; sleep 45; done
+          ./gradlew testReleaseUnitTest --tests '*MainActivityReopenTest*'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-device-apks

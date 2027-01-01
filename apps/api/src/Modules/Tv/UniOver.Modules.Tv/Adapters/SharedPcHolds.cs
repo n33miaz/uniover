@@ -40,11 +40,11 @@ internal sealed class SharedPcHolds(TimeProvider time)
     }
 
     /// <summary>The account is about to point the PC at a TV. Its owner takes it from whoever holds it.</summary>
-    public void Choose(string slug, Guid userId)
+    public Hold Choose(string slug, Guid userId)
     {
         lock (_gate)
         {
-            _holds[slug] = new Hold(userId, ChoseTv: true, time.GetUtcNow() + Lifetime);
+            return _holds[slug] = new Hold(userId, ChoseTv: true, time.GetUtcNow() + Lifetime);
         }
     }
 

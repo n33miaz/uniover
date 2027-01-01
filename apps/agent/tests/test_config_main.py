@@ -13,6 +13,7 @@ from websockets.asyncio.server import ServerConnection
 from uniover_agent import main as main_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.adapters.local_config import save_agent_config
+from uniover_agent.composition import maintenance, system
 from uniover_agent.composition import pairing as pairing_module
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.pairing import pairing_info
@@ -276,6 +277,24 @@ def test_run_refuses_an_unreadable_config_without_quoting_it_and_recovers_once_f
 
     assert main(["run"], secrets=FakeSecretStore()) == EXIT_NOT_PAIRED
     assert "agent.toml ilegível" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("configured", [".", Path.cwd().anchor])
+def test_self_update_starts_with_a_log_file_without_a_name(
+    configured: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(system, "installation_base", lambda: tmp_path)
+    # The layout migration overwrites the variable; without it the configured value gets through.
+    monkeypatch.setattr(main_module, "migrate_layout", lambda: None)
+    monkeypatch.setattr(maintenance, "update_agent", lambda **_: 0)
+    monkeypatch.setenv("UNIOVER_LOG_FILE", configured)
+    monkeypatch.setenv("UNIOVER_SELF_CARE", "false")
+    try:
+        assert main(["self-update"], secrets=FakeSecretStore()) == 0
+    finally:
+        system.configure_logging("WARNING")
+
+    assert (tmp_path / "logs" / "update.log").is_file()
 
 
 def test_pairing_info_fits_what_the_api_accepts() -> None:

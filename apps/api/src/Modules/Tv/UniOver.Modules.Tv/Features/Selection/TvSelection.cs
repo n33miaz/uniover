@@ -13,6 +13,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Nearby;
 using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
@@ -357,6 +358,19 @@ internal static class TvSelectionEndpointFilter
         if (await RefusalAsync(context.HttpContext, endpoint, selections, userId, selected) is { } refusal)
         {
             return refusal;
+        }
+
+        if (selected.IsAppOnly && selected.IsAway && endpoint?.Metadata.GetMetadata<ConnectsChosenTvAttribute>() is not null)
+        {
+            await context.HttpContext.RequestServices.GetRequiredService<NearbyTvReplacement>()
+                .TakeAsync(userId, selected.Id, context.HttpContext.RequestAborted);
+            // Read again whatever happened: another request of the same person may have done it.
+            if (await selections.ResolveAsync(userId, selected.Id, context.HttpContext.RequestAborted) is not { } replaced)
+            {
+                return TvProblems.NotFound(null);
+            }
+
+            selected = replaced;
         }
 
         // Decided once, for every route: reading is free, and what changes something goes to the PC unless the route says otherwise.

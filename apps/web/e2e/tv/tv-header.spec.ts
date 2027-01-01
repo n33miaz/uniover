@@ -11,9 +11,28 @@ import {
 import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
+import {
+  openTvWith,
+  header,
+  backLink,
+  menuButton,
+  menuDialog,
+  powerButton,
+  titleButton,
+  statusDot,
+  customizeDialog,
+  powerDialog,
+  keyButton,
+  box,
+  expectNoVerticalScroll,
+  expectTitleCentered,
+  choose,
+  closeCustomize,
+  PREFS_KEY,
+} from './tv-header-helpers';
+
 test.use({ serviceWorkers: 'block' });
 
-const PREFS_KEY = 'uniover.tv.prefs.v2.u1';
 /** O apelido mais longo que o cabeçalho comporta (20 letras), um nome de verdade e com espaços. */
 const LONG_NAME = 'Casa da praia - sala';
 /**
@@ -65,30 +84,7 @@ test('keeps the old unscoped TV preferences inert instead of assigning them to t
   expect(await page.evaluate(() => localStorage.getItem('uniover.tv.prefs.v2.u1'))).toBeNull();
 });
 
-async function signIn(page: Page) {
-  await page.goto('/entrar');
-  await page.getByLabel('E-mail').fill(OWNER.email);
-  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
-/** Entra e abre /tv; `prefs` já deixa escolhas guardadas, como se a pessoa tivesse personalizado antes. */
-async function openTv(page: Page, prefs?: Record<string, unknown>) {
-  await signIn(page);
-  if (prefs) {
-    await page.evaluate(
-      ([key, value]) => localStorage.setItem(key as string, JSON.stringify(value)),
-      [PREFS_KEY, prefs] as const,
-    );
-  }
-  await page.goto('/tv');
-  await waitForTvStream(page, tv);
-  await emitSse(page, 'tv.state', tv.state);
-  await emitSse(page, 'tv.shortcuts', tv.shortcuts);
-  await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
-  await settle(page);
-}
+const openTv = (page: Page, prefs?: Record<string, unknown>) => openTvWith(page, tv, prefs);
 
 /** Troca as escolhas guardadas e recarrega a tela, sem entrar de novo (a sessão já está aberta). */
 async function reloadWith(
@@ -133,85 +129,12 @@ async function pendingAnimations(page: Page) {
   );
 }
 
-const header = (page: Page) => page.locator('.tv > header.head');
-const backLink = (page: Page) => header(page).getByRole('link', { name: 'Voltar ao Início' });
-const menuButton = (page: Page) => header(page).getByRole('button', { name: 'Mais opções' });
-const menuDialog = (page: Page) => page.getByRole('dialog', { name: 'Mais opções' });
-
 /** Abre o painel Apps pelo caminho de quem usa a tela: os três pontos e, no menu, a linha dos apps. */
 async function openAppsFromMenu(page: Page) {
   await menuButton(page).click();
   await expect(menuDialog(page)).toBeVisible();
   await menuDialog(page).getByRole('button', { name: 'Apps da TV' }).click();
 }
-const powerButton = (page: Page) => header(page).getByRole('button', { name: 'Desligar a TV' });
-const titleButton = (page: Page) => header(page).getByRole('button', { name: /, personalizar$/ });
-const statusDot = (page: Page) =>
-  header(page).getByRole('button', { name: /^Estado do controle:/ });
-const customizeDialog = (page: Page) => page.getByRole('dialog', { name: 'Personalizar' });
-const powerDialog = (page: Page) =>
-  page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
-const keyButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  expect(found, 'elemento sem caixa na tela').not.toBeNull();
-  return found!;
-}
-
-async function expectNoVerticalScroll(page: Page) {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollHeight - window.innerHeight,
-  );
-  expect(overflow, 'a tela não pode rolar na vertical').toBeLessThanOrEqual(0);
-}
-
-/**
- * O centro do nome (o texto, e também o <h1>) tem de coincidir com o centro da TELA, com ou sem a seta do seletor de TV. À
- * esquerda ficam a seta de voltar e os três pontos; à direita, o ponto de estado, colado à esquerda do desligar, e o
- * desligar. O ponto fica longe do nome.
- */
-async function expectTitleCentered(page: Page) {
-  const viewport = await page.evaluate(() => window.innerWidth);
-  const title = await box(header(page).locator('h1'));
-  expect(Math.abs(title.x + title.width / 2 - viewport / 2), 'centro do nome').toBeLessThanOrEqual(
-    2,
-  );
-  const text = await box(header(page).locator('.title-text'));
-  expect(
-    Math.abs(text.x + text.width / 2 - viewport / 2),
-    'centro do texto do nome, seja qual for o que há ao lado',
-  ).toBeLessThanOrEqual(2);
-
-  const head = await box(header(page));
-  const back = await box(backLink(page));
-  const menu = await box(menuButton(page));
-  const dot = await box(statusDot(page));
-  const power = await box(powerButton(page));
-  expect(Math.abs(back.x - head.x), 'a seta na ponta esquerda').toBeLessThanOrEqual(1);
-  expect(Math.abs(menu.y - back.y), 'o menu na mesma linha da seta').toBeLessThanOrEqual(1);
-  // Os alvos encostam, como o ponto e o desligar à direita; o desenho dos pontos é que guarda a folga (ver `headerGaps`).
-  expect(menu.x - (back.x + back.width), 'o menu logo depois da seta').toBeGreaterThanOrEqual(-0.5);
-  expect(menu.x - (back.x + back.width), 'e encostado nela').toBeLessThanOrEqual(1);
-  expect(menu.x + menu.width, 'o menu não encosta no nome').toBeLessThanOrEqual(title.x + 0.5);
-  expect(dot.x, 'o ponto fica depois do nome').toBeGreaterThanOrEqual(title.x + title.width - 0.5);
-  expect(
-    power.x - (dot.x + dot.width),
-    'o ponto colado à esquerda do desligar',
-  ).toBeGreaterThanOrEqual(-0.5);
-  expect(power.x - (dot.x + dot.width), 'e perto dele').toBeLessThanOrEqual(8);
-  expect(
-    Math.abs(dot.y + dot.height / 2 - (power.y + power.height / 2)),
-    'o ponto e o desligar no mesmo eixo',
-  ).toBeLessThanOrEqual(1);
-  expect(
-    Math.abs(power.x + power.width - (head.x + head.width)),
-    'o desligar na ponta direita',
-  ).toBeLessThanOrEqual(1);
-  expect(dot.x + dot.width, 'o ponto cabe na tela').toBeLessThanOrEqual(viewport);
-  await expect(statusDot(page)).toBeVisible();
-}
-
 /** O painelzinho do ponto tem de ficar por cima do controle (ali o toque cai nele, e não no anel que vem depois). */
 async function expectStatusPanelOnTop(page: Page) {
   const panel = page.locator('app-status-indicator .panel');
@@ -266,15 +189,6 @@ async function expectTitleWhole(page: Page) {
   const found = await expectTitleContained(page);
   expect(found.lines, 'o nome cabe em até duas linhas, sem reticências').toBeLessThanOrEqual(2);
   return found;
-}
-
-async function choose(page: Page, label: string) {
-  await customizeDialog(page).getByRole('button', { name: label, exact: true }).click();
-}
-
-async function closeCustomize(page: Page) {
-  await customizeDialog(page).getByRole('button', { name: 'Concluir' }).click();
-  await expect(customizeDialog(page)).toHaveCount(0);
 }
 
 test.describe('cabeçalho: voltar, energia, nome e menu', () => {
@@ -592,118 +506,6 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
   });
 });
 
-test.describe('Personalizar', () => {
-  test('tocar no título abre a folha, que não tem mais o apelido; a escolha visual vale na hora e fica', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await titleButton(page).click();
-    const sheet = customizeDialog(page);
-    await expect(sheet).toBeVisible();
-    // O foco não cai em campo nenhum: o teclado do aparelho não pode abrir sozinho.
-    await expect(sheet.getByRole('button', { name: 'Concluir' })).toBeFocused();
-
-    // Renomear saiu da folha (o apelido vem do nome guardado): não há campo de texto e o título segue "TV".
-    await expect(sheet.getByLabel('Nome da TV')).toHaveCount(0);
-    await expect(sheet.locator('input[type="text"]')).toHaveCount(0);
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
-    await expectTitleCentered(page);
-
-    // Uma escolha visual vale na hora, com a folha ainda aberta.
-    await sheet.getByRole('switch', { name: 'Mídia' }).uncheck();
-    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
-
-    await closeCustomize(page);
-    await expect(titleButton(page)).toBeFocused();
-
-    // E fica depois de recarregar; "Restaurar Padrão" a devolve, sem mexer em nenhum apelido.
-    await page.reload();
-    await waitForTvStream(page, tv);
-    await emitSse(page, 'tv.state', tv.state);
-    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
-
-    await titleButton(page).click();
-    await expect(sheet.getByRole('button', { name: 'Restaurar Padrão' })).toBeEnabled();
-    await sheet.getByRole('button', { name: 'Restaurar Padrão' }).click();
-    await expect(sheet.getByRole('switch', { name: 'Mídia' })).toBeChecked();
-    await expect(sheet.getByRole('button', { name: 'Restaurar Padrão' })).toBeDisabled();
-    await closeCustomize(page);
-    await expect(keyButton(page, 'Anterior')).toBeVisible();
-  });
-
-  test('desligar os grupos de teclas esconde as teclas de mídia e o canal, e a escolha fica', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await expect(keyButton(page, 'Mudo')).toBeVisible();
-    await expect(keyButton(page, 'Próximo canal')).toBeVisible();
-
-    await titleButton(page).click();
-    const sheet = customizeDialog(page);
-    await sheet.getByRole('switch', { name: 'Mídia' }).uncheck();
-    await sheet.getByRole('switch', { name: 'Canal' }).uncheck();
-    await closeCustomize(page);
-    for (const name of ['Anterior', 'Pausar', 'Próxima', 'Próximo canal']) {
-      await expect(keyButton(page, name)).toHaveCount(0);
-    }
-    // O mudo acompanha o volume, não a mídia: fica.
-    await expect(keyButton(page, 'Mudo')).toBeVisible();
-    await expect(keyButton(page, 'Teclado')).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Volume' })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Canal' })).toHaveCount(0);
-    await expectNoVerticalScroll(page);
-    await expectNoHorizontalScroll(page);
-    expect(await smallTargets(page)).toEqual([]);
-
-    await page.reload();
-    await waitForTvStream(page, tv);
-    await emitSse(page, 'tv.state', tv.state);
-    await expect(keyButton(page, 'Voltar')).toBeVisible();
-    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
-    await expect(page.getByRole('group', { name: 'Canal' })).toHaveCount(0);
-  });
-
-  test('a página inicial do palco escolhida vale ao abrir, e "última usada" lembra a da aba', async ({
-    page,
-  }) => {
-    // Números e touchpad são opcionais (Personalizar); ligados, o palco tem três páginas e nenhum ponto de página.
-    const current = () => page.locator('.pager .panel:not([inert])').getAttribute('data-page');
-    const turnLeft = async () => {
-      await page.locator('.pager').focus();
-      await page.keyboard.press('ArrowLeft');
-    };
-
-    await openTv(page, { startPage: 'touchpad', showNumbers: true, showTouchpad: true });
-    await expect.poll(current).toBe('touchpad');
-    await expect(page.locator('app-page-dots')).toHaveCount(0);
-
-    await turnLeft();
-    await expect.poll(current).toBe('numbers');
-    await page.reload();
-    await waitForTvStream(page, tv);
-    // Escolhida a página fixa, a que a aba lembra não manda.
-    await expect.poll(current).toBe('touchpad');
-
-    await titleButton(page).click();
-    await choose(page, 'Última usada');
-    await closeCustomize(page);
-    await turnLeft();
-    await expect.poll(current).toBe('numbers');
-    await page.reload();
-    await waitForTvStream(page, tv);
-    await expect.poll(current).toBe('numbers');
-  });
-
-  test('por padrão o palco é só o direcional: números e touchpad só aparecem ligados em Personalizar', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await expect(page.locator('.pager .panel')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Número 1', exact: true })).toHaveCount(0);
-    await expect(page.locator('app-page-dots')).toHaveCount(0);
-  });
-});
-
 /** O que o controle de baixo mede em cada tamanho; é o que o relatório da rodada cita. */
 async function bottomMetrics(page: Page) {
   return page.evaluate(() => {
@@ -820,7 +622,9 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
     // At 390 px the round buttons of "Grande" are bound by the width: with the 2 px side edge the cell is
     // (358 - 4 - 2 x 69 - 24) / 3 = 64 px, the comfortable size. Only the wider phone has room for bigger ones.
     if (narrow) {
-      expect(measured['grande'].rounds[0].width).toBeGreaterThanOrEqual(comfortable.rounds[0].width);
+      expect(measured['grande'].rounds[0].width).toBeGreaterThanOrEqual(
+        comfortable.rounds[0].width,
+      );
     } else {
       expect(measured['grande'].rounds[0].width).toBeGreaterThan(comfortable.rounds[0].width);
     }

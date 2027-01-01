@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Final
 
 # What the service and the helper run, and the scripts that later run elevated from the same copy.
-# A test follows the imports from `run_service` and `run_helper` and fails when a module is missing.
+# Tests follow the calls from `run_service` and `run_helper`, and the imports of the listed modules,
+# and fail when a module is missing.
 HELPER_CODE: Final = (
     "uniover_agent/adapters/bitlocker.py",
     "uniover_agent/adapters/file_guard_windows.py",
@@ -24,6 +25,7 @@ HELPER_CODE: Final = (
     "uniover_agent/adapters/pc_inputs.py",
     "uniover_agent/adapters/pc_native_inputs.py",
     "uniover_agent/adapters/pc_window_probes.py",
+    "uniover_agent/adapters/pc_window_targets.py",
     "uniover_agent/adapters/pc_windows.py",
     "uniover_agent/adapters/presence_elevation.py",
     "uniover_agent/adapters/process.py",

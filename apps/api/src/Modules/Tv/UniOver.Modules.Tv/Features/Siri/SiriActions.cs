@@ -93,6 +93,43 @@ internal static class SiriActions
         return null;
     }
 
+    /// <summary>
+    /// A key keeps, besides its actions, <c>was:{old code}={new code}</c> for each code that was replaced: the shortcut on the iPhone
+    /// goes on sending the old one. These entries are not actions.
+    /// </summary>
+    private const string ReplacedPrefix = "was:";
+
+    public static IEnumerable<string> Replace(IReadOnlyList<string> stored, IReadOnlyDictionary<string, string> codes)
+    {
+        foreach (var entry in stored)
+        {
+            if (entry.StartsWith(ReplacedPrefix, StringComparison.Ordinal))
+            {
+                var parts = entry.Split('=');
+                yield return $"{parts[0]}={codes.GetValueOrDefault(parts[1], parts[1])}";
+            }
+            else if (codes.TryGetValue(entry, out var code))
+            {
+                yield return code;
+                yield return $"{ReplacedPrefix}{entry}={code}";
+            }
+            else
+            {
+                yield return entry;
+            }
+        }
+    }
+
+    /// <summary>The code a key has now for the one asked; the same one when it was not replaced.</summary>
+    public static string CurrentOf(IReadOnlyList<string> stored, string code)
+    {
+        var prefix = $"{ReplacedPrefix}{code}=";
+        return stored.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..] ?? code;
+    }
+
+    public static string[] ActionsIn(IReadOnlyList<string> stored) =>
+        [.. stored.Where(e => !e.StartsWith(ReplacedPrefix, StringComparison.Ordinal))];
+
     /// <summary>O id do atalho de uma ação <c>app:{id}</c>; nulo para as demais.</summary>
     public static Guid? AppIdOf(string code) =>
         code.StartsWith(AppPrefix, StringComparison.Ordinal) && Guid.TryParse(code[AppPrefix.Length..], out var id) ? id : null;

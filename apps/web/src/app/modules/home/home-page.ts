@@ -22,6 +22,7 @@ import { SessionState } from '../../core/session/session-state';
 import { HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
 import { BrandGear } from '../../shared/ui/brand-gear';
+import { TvIcon } from '../../shared/ui/tv-icon';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
 import { HOME_CARD_CONTROLS } from './home-card-controls';
@@ -87,6 +88,7 @@ export function greetingFor(hour: number): string {
     VersionLine,
     RouterLink,
     BrandGear,
+    TvIcon,
     BrandStateMark,
     HomeDeck,
     HomeGlyph,
@@ -192,16 +194,25 @@ export class HomePage {
   });
 
   /** Os ícones da barra. Os prontos vêm sempre antes dos "em breve", então cada um só troca de lugar dentro do grupo. */
-  protected readonly barItems = computed<readonly HomeBarItem[]>(() =>
-    this.cards().map(({ id, title, icon, path, state }) => ({
+  protected readonly barItems = computed<readonly HomeBarItem[]>(() => {
+    const items = this.cards().map(({ id, title, icon, path, state }) => ({
       id,
       title,
       icon,
       planned: !path,
       state,
       group: id === CONNECT_PC ? null : this.isActive(id) ? 'active' : 'planned',
-    })),
-  );
+    }));
+    // The PC before its first answer: no icon yet, but its place is kept, so the others do not move when it comes.
+    const visible = this.prefs.visible().map(({ definition }) => definition);
+    const at = visible.findIndex((module) => this.stateOf(module) === 'pending');
+    if (at < 0) return items;
+    const { id, title, icon } = visible[at];
+    const before = new Set(visible.slice(0, at).map((module) => module.id));
+    const place = items.filter((item) => item.group === 'active' && before.has(item.id)).length;
+    const room = { id, title, icon, planned: false, state: null, group: 'active', waiting: true };
+    return [...items.slice(0, place), room, ...items.slice(place)];
+  });
 
   /** Há dois módulos que podem trocar de lugar: só então a dica de segurar diz a verdade. */
   protected readonly canOrder = computed(() => {
