@@ -135,6 +135,16 @@ describe('TvHistoryPage', () => {
     expect(el.querySelector('button.retry')).toBeNull();
   });
 
+  it('says the TV is gone when the route has no id, without calling the API', async () => {
+    setup('owner', null);
+    const { el } = await render();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Essa TV não existe mais.');
+    expect(el.querySelector('button.retry')).toBeNull();
+    expect(api.tvs).not.toHaveBeenCalled();
+    expect(api.tvHistory).not.toHaveBeenCalled();
+    expect(authApi.guests).not.toHaveBeenCalled();
+  });
+
   it('says the TV is gone when the API answers 404 for it', async () => {
     api.tvHistory.mockRejectedValue(new HttpErrorResponse({ status: 404 }));
     setup();
