@@ -148,7 +148,24 @@ async def test_who_was_refused_in_one_list_gets_no_grant_in_the_other(
     for one in both:
         assert one.check("phone", "A") is DeviceDecision.PENDING
     assert both[1 - refused_in].knows(key) is False
-    assert both[1 - refused_in].check("somebody-else", "B") is DeviceDecision.APPROVED
+
+
+@pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE])
+async def test_new_session_needs_local_approval_after_a_refusal(pc: Pc, name: str) -> None:
+    JsonDeviceStore(pc.runtime / name).save(
+        {device_key("previous-session"): DeviceRecord("denied", "Phone", 1.0)}
+    )
+    agent = pc.start()
+    for one in lists(agent):
+        assert one.check("new-session", "Phone") is DeviceDecision.PENDING
+
+
+async def test_manager_refusal_still_requires_approval_with_manager_off(pc: Pc) -> None:
+    JsonDeviceStore(pc.runtime / MANAGER_DEVICES_FILE).save(
+        {device_key("previous-session"): DeviceRecord("denied", "Phone", 1.0)}
+    )
+    agent = pc.start(pc_files_manager=False)
+    assert agent.files.approvals.check("new-session", "Phone") is DeviceDecision.PENDING
 
 
 @pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE])
@@ -195,7 +212,7 @@ async def test_a_record_that_cannot_be_read_is_no_grant_and_counts_as_used(
     pc.runtime.mkdir(parents=True)
     (pc.runtime / GRANT_FILE).write_text(text, encoding="utf-8")
     agent = pc.start()
-    assert await agent.ask("roots.query") == "device_pending"
+    assert await agent.ask("roots.query") == "device_unknown"
     assert (pc.runtime / GRANT_FILE).read_text(encoding="utf-8") == text
     assert main(["pc-files", "grant"]) == EXIT_OK
     assert (pc.runtime / GRANT_FILE).read_text(encoding="utf-8") == text
@@ -355,6 +372,30 @@ async def until_soon(condition: Callable[[], bool]) -> None:
     async with asyncio.timeout(10):
         while not condition():  # noqa: ASYNC110 - another task of the agent looks at the disk
             await asyncio.sleep(0.005)
+
+
+async def test_unreadable_revocation_suspends_both_lists_and_retries(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = pc.start()
+    both = lists(agent)
+    for one in both:
+        assert one.check("phone", "Phone") is DeviceDecision.APPROVED
+    access = agent.built.files_access
+    assert access is not None
+    pc.file.write("off", "pc", api_url=API, agent_id=AGENT_ID)
+    stamp = pc.file.stamp()
+    with monkeypatch.context() as locked:
+        locked.setattr(access._file, "read", lambda: None)
+        access._follow()
+        for one in both:
+            assert one.check("phone", "Phone") is DeviceDecision.UNKNOWN
+            assert one.approved_name("phone") is None
+            assert one.knows(device_key("phone"))
+    await until_soon(lambda: all(not one.knows(device_key("phone")) for one in both))
+    assert pc.file.stamp() == stamp
+    assert not access.enabled
+    assert pc.asked == []
 
 
 async def test_off_reaches_the_running_agent_without_a_restart(
@@ -650,7 +691,7 @@ async def test_a_refusal_written_during_the_handover_is_not_lost(pc: Pc, name: s
     await take_over(agent)
     for one in lists(agent):
         assert one.check("phone", "A") is DeviceDecision.PENDING
-        assert one.check("somebody-else", "B") is DeviceDecision.APPROVED
+        assert one.check("somebody-else", "B") is DeviceDecision.PENDING
     assert pc.records(name)[key] == refusal
 
 
@@ -672,12 +713,13 @@ async def test_a_key_written_during_the_handover_is_not_lost(pc: Pc, name: str) 
 
 
 @pytest.mark.parametrize("name", [DEVICES_FILE, MANAGER_DEVICES_FILE, GRANT_FILE])
-async def test_a_record_that_cannot_be_read_at_the_takeover_asks_again(pc: Pc, name: str) -> None:
+async def test_unreadable_takeover_record_prevents_automatic_approval(pc: Pc, name: str) -> None:
     agent = pc.start(waits=True)
     (pc.runtime / name).write_text("{ torn", encoding="utf-8")
     await take_over(agent)
+    expected = DeviceDecision.UNKNOWN if name == GRANT_FILE else DeviceDecision.PENDING
     for one in lists(agent):
-        assert one.check("phone", "A") is DeviceDecision.PENDING
+        assert one.check("phone", "A") is expected
 
 
 async def test_waiting_for_the_takeover_the_lists_of_the_other_process_are_not_written(

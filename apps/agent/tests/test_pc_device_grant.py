@@ -253,7 +253,7 @@ async def test_trimming_never_makes_a_refused_or_bound_device_new(
     assert device_key("other-0") not in lab.records()
     assert again.check("refused", "A") is PENDING
     assert again.check("bound", "B") is PENDING
-    assert again.ever_refused(device_key("refused"))
+    assert again.has_refusal()
     await again.aclose()
 
 

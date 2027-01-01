@@ -168,6 +168,7 @@ class FilesAccess:
         # Decisions of the past were lost at this moment: only a later yes of the owner counts.
         self._lost_at: float | None = None
         self._seen: tuple[int, int] | None = None
+        self._retry_read = False
         self._grant: FilesGrant | None = None
         self.enabled = settings.pc_files
         self.on_change: Callable[[], None] = lambda: None
@@ -191,11 +192,10 @@ class FilesAccess:
         )
 
     def allows(self, device: str) -> bool:
-        """The record is read each time, so another pairing or a switch off counts at once. Who was
-        refused in one of the lists is not new in the other."""
+        """A session ID changes at sign-in, so either list's refusal requires local approval."""
         return (
             self.enabled
-            and not any(one.ever_refused(device) for one in self._lists)
+            and not any(one.has_refusal() for one in self._lists)
             and self._in_force(self._file.read())
         )
 
@@ -222,20 +222,23 @@ class FilesAccess:
 
     def _read_record(self) -> None:
         """Brings the lists to what the record says. In the loop of the lane."""
-        self._seen = self._file.stamp()
+        stamp = self._file.stamp()
         grant = self._file.read()
-        known = grant is not None or not self._file.used()
+        known = grant is not None or (stamp is None and not self._file.used())
+        self._retry_read = not known
         if grant is not None:
             self.enabled = grant.state != "off"
         in_force = self._in_force(grant)
         self._grant = grant if in_force else None
         for one in self._lists:
-            one.suspend(not self.enabled)
+            one.suspend(not known or not self.enabled)
             if in_force and grant is not None:
                 # What is older came from another yes, maybe of another account.
                 one.forget_granted(before=grant.at, save=self._owner)
             elif known:
                 one.forget_granted(save=self._owner)
+        if known:
+            self._seen = stamp
 
     def _settle(self) -> None:
         """What a start decides once. The record stays from then on, so no later update, nor the
@@ -287,7 +290,7 @@ class FilesAccess:
         while True:
             await asyncio.sleep(self._look_seconds)
             try:
-                if self._file.stamp() != self._seen:
+                if self._retry_read or self._file.stamp() != self._seen:
                     self._on_lane(self._follow)
                 if self._file.take_ask() and (self._asking is None or self._asking.done()):
                     self._asking = asyncio.create_task(self._ask_to_turn_on())
