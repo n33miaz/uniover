@@ -6,6 +6,7 @@ import { ConnectivityService } from '../../../core/connectivity/connectivity.ser
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_FILES_LIMITS, PcFiles } from '../data/pc-files';
+import { PcFilesAccess, type PcFilesAccessState } from '../data/pc-files-access';
 import { FILES_PAGE, PcFilesApi } from '../data/pc-files-api';
 import { PcFilesManager, type PcPlaceRow } from '../data/pc-files-manager';
 import {
@@ -37,7 +38,10 @@ const fails = (error: unknown) => () => Promise.reject(error);
 const tidy = (element: Element | null | undefined) =>
   element?.textContent?.replace(/\s+/g, ' ').trim();
 
-async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
+async function setup(
+  options: { allowed?: boolean; capable?: boolean; access?: PcFilesAccessState } = {},
+) {
+  const access = signal<PcFilesAccessState | null>(options.access ?? null);
   const pc = new FakeFolders();
   pc.items.set('docs', [folderItem('Fotos'), fileItem('a.txt', 3), fileItem('b.txt', 4)]);
   const files = createFakePcFiles();
@@ -60,6 +64,7 @@ async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
         },
       },
       { provide: PcStore, useValue: store },
+      { provide: PcFilesAccess, useValue: { state: access } },
       { provide: PcFilesLeave, useValue: {} },
       { provide: PcAvailability, useValue: { inUse: () => 'pc-1' } },
       { provide: ConnectivityService, useValue: { serverState: signal('ok') } },
@@ -124,6 +129,7 @@ async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
   await settled();
   return {
     pc,
+    access,
     files,
     manager,
     harness,
@@ -161,6 +167,22 @@ describe('FilesPage', () => {
     const { pc, root } = await setup(options);
     expect(root.textContent).toContain(text);
     expect(pc.api.roots).not.toHaveBeenCalled();
+  });
+
+  it('a PC with the files turned off says so, and how to turn them on', async () => {
+    const { root, pc } = await setup({ capable: false, access: { on: false, since: null } });
+    expect(root.textContent).toContain('Ligue os arquivos no programa do PC.');
+    expect(root.textContent).toContain('Arquivos pelo celular: desligado');
+    expect(pc.api.roots).not.toHaveBeenCalled();
+  });
+
+  it('the folders leave as soon as the files are turned off', async () => {
+    const { root, row, access, settled } = await setup({ access: { on: true, since: null } });
+    expect(row('Documentos')).toBeDefined();
+    access.set({ on: false, since: null });
+    await settled();
+    expect(row('Documentos')).toBeUndefined();
+    expect(root.textContent).toContain('Ligue os arquivos no programa do PC.');
   });
 
   it('opening a folder moves the focus to its place in the trail, which is a navigation', async () => {
