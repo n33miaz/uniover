@@ -419,7 +419,12 @@ export class PcLiveKeyboard {
     this.recordEcho((echo) => echo.failed());
     if (failure.kind === 'cancelled' || (droppedEdits && kind === 'key')) {
       this.failed.emit(this.notSent);
-    } else if (kind === 'edit' && UNCERTAIN_FAILURES.has(failure.kind)) {
+    } else if (
+      kind === 'edit' &&
+      UNCERTAIN_FAILURES.has(failure.kind) &&
+      // Refused before anything was typed: what the person must read is "Aceite no PC", which this would cover.
+      !failure.acceptOnPc
+    ) {
       this.failed.emit(this.maybeLost);
     } else if (!NOTED_FAILURES.has(failure.kind)) this.failed.emit(failure.message);
   }

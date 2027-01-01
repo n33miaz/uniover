@@ -48,6 +48,8 @@ export interface PcFailure {
   readonly kind: PcFailureKind;
   /** Texto curto, pronto para a tela, em pt-BR. */
   readonly message: string;
+  /** O PC tem uma pergunta de permissão aberta e espera o dono responder nele (ver {@link acceptOnPc}). */
+  readonly acceptOnPc?: true;
 }
 
 /**
@@ -66,6 +68,21 @@ export const DEVICE_UNKNOWN_PROBLEM = 'pc-device-unknown';
  */
 export const SESSION_LOCKED_CODE = 'session_locked';
 export const ELEVATED_WINDOW_CODE = 'elevated_window';
+
+/**
+ * Código do agente para a entrada recusada com uma pergunta de permissão aberta na tela do PC: enquanto o dono não responde
+ * lá, nenhum toque nem tecla do celular passa (senão o próprio celular clicaria em "Permitir").
+ */
+export const ACCEPT_ON_PC_CODE = 'accept_on_pc';
+
+/** O PC espera o dono responder a uma pergunta na tela dele: é do mesmo tipo da tela bloqueada, e nada do pedido passou. */
+export function acceptOnPc(): PcFailure {
+  return {
+    kind: 'locked',
+    message: $localize`:@@pc.error.accept-on-pc:Aceite no PC`,
+    acceptOnPc: true,
+  };
+}
 
 /** Código do agente para a hibernação desligada neste PC (o Windows não tem o arquivo de hibernação). */
 export const HIBERNATION_UNAVAILABLE_CODE = 'hibernation_unavailable';
@@ -225,6 +242,7 @@ export function pcFailureOf(error: unknown): PcFailure {
       message: $localize`:@@pc.error.elevated:Há uma janela de administrador na frente.`,
     };
   }
+  if (code === ACCEPT_ON_PC_CODE) return acceptOnPc();
   if (code === HIBERNATION_UNAVAILABLE_CODE) {
     return {
       kind: 'failed',

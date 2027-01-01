@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { PcChoice } from '../../../core/direct/pc-choice';
@@ -31,6 +32,7 @@ describe('PcStoreNotices', () => {
   let canSend: boolean;
   let offline: boolean;
   let direct: boolean;
+  const waitsForAccept = signal(false);
   const reread = vi.fn();
   const record = vi.fn();
   const retryNow = vi.fn();
@@ -50,10 +52,11 @@ describe('PcStoreNotices', () => {
     canSend = true;
     offline = false;
     direct = false;
+    waitsForAccept.set(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: PcApi, useValue: { power, pointer } },
-        { provide: PcDirect, useValue: { canUse: () => direct, retryNow } },
+        { provide: PcDirect, useValue: { canUse: () => direct, retryNow, waitsForAccept } },
         { provide: PcChoice, useValue: { scope: () => scope, id: () => chosen } },
         { provide: SlowCommandWatch, useValue: { begin } },
         { provide: ClientTelemetry, useValue: { record } },
@@ -204,6 +207,68 @@ describe('PcStoreNotices', () => {
       notices.noteFailure(failure('timeout'));
 
       expect(reread).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('accept on the PC', () => {
+    const ACCEPT = { kind: 'locked', message: 'Aceite no PC', acceptOnPc: true };
+    const refused = () =>
+      new HttpErrorResponse({ status: 502, error: { agentError: 'accept_on_pc' } });
+
+    it('shows while the channel says the PC waits, whatever the pointer does', () => {
+      waitsForAccept.set(true);
+      expect(notices.notice()).toEqual(ACCEPT);
+
+      notices.moved();
+      expect(notices.notice()).toEqual(ACCEPT);
+
+      waitsForAccept.set(false);
+      expect(notices.notice()).toBeNull();
+    });
+
+    it('takes the refused command away with it when the PC no longer waits', async () => {
+      waitsForAccept.set(true);
+      TestBed.tick();
+      await notices.run(fail(refused()));
+
+      waitsForAccept.set(false);
+      TestBed.tick();
+
+      expect(notices.notice()).toBeNull();
+    });
+
+    it('leaves another failure on screen when the PC no longer waits', () => {
+      waitsForAccept.set(true);
+      TestBed.tick();
+      const other = failure('offline');
+      notices.noteFailure(other);
+      expect(notices.notice()).toEqual(ACCEPT);
+
+      waitsForAccept.set(false);
+      TestBed.tick();
+
+      expect(notices.notice()).toBe(other);
+    });
+
+    it('with the code alone stays through movements until a command works', async () => {
+      expect(await notices.run(fail(refused()))).toEqual(ACCEPT);
+      expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'accept-on-pc' }));
+      TestBed.tick();
+      notices.moved();
+      expect(notices.notice()).toEqual(ACCEPT);
+
+      await notices.run(ok);
+
+      expect(notices.notice()).toBeNull();
+    });
+
+    it('does not cover the approval of this phone, which has its own way to ask again', () => {
+      const approval = failure('device-pending');
+      notices.noteFailure(approval);
+
+      waitsForAccept.set(true);
+
+      expect(notices.notice()).toBe(approval);
     });
   });
 

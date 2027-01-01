@@ -21,6 +21,7 @@ function setup() {
     start: vi.fn(() => calls.push('direct.start')),
     stop: vi.fn(() => calls.push('direct.stop')),
     setBusyProbe: vi.fn(),
+    waitsForAccept: signal(false),
     onLost: vi.fn((listener: () => void) => {
       lost.push(listener);
       return () => {
@@ -69,6 +70,21 @@ const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 describe('PcStore with the direct channel', () => {
   /** Um pedido de movimento que nunca termina: o HTTP preso de uma nuvem lenta (ou um agente que engasgou). */
   const stuckPointer = () => new Promise<void>(() => undefined);
+
+  it('says "Aceite no PC" while only the pointer moves, and stops when the PC was answered', async () => {
+    const { store, api, direct, usable } = setup();
+    usable.value = true;
+    direct.waitsForAccept.set(true);
+    store.movePointer(30, 0, 16);
+    store.endGesture();
+    await flush();
+
+    expect(api.pointer).toHaveBeenCalled();
+    expect(store.notice()).toEqual({ kind: 'locked', message: 'Aceite no PC', acceptOnPc: true });
+
+    direct.waitsForAccept.set(false);
+    expect(store.notice()).toBeNull();
+  });
 
   it('over the cloud a click still waits for the moves already sent (and is abandoned if they never finish)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

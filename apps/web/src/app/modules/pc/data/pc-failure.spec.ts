@@ -103,6 +103,14 @@ describe('pcFailureOf', () => {
     expect(failure.message).toBe('Esse atalho não existe mais neste PC.');
   });
 
+  it('a permission prompt open on the PC asks to accept it there', () => {
+    expect(pcFailureOf(http(502, { agentError: 'accept_on_pc' }))).toEqual({
+      kind: 'locked',
+      message: 'Aceite no PC',
+      acceptOnPc: true,
+    });
+  });
+
   it('any other failure from the PC is generic and never shows a code', () => {
     const failure = pcFailureOf(http(502, { agentError: 'failed' }));
     expect(failure.message).toBe('O PC não executou o comando.');
