@@ -61,7 +61,7 @@ const shares = (queue, one, other) => queue.of(one).group === queue.of(other).gr
 
 describe('concurrency groups', () => {
   // One run in progress and at most one waiting: the shared group drops the older waiting run.
-  for (const file of ['ci.yml', 'codeql.yml', 'scorecard.yml']) {
+  for (const file of ['ci.yml', 'codeql.yml', 'scorecard.yml', 'agent-windows.yml']) {
     test(`${file}: a newer develop push replaces the waiting run and never cancels the one in progress`, () => {
       const queue = concurrency(file);
       assert.ok(shares(queue, push('develop'), push('develop')));
@@ -84,7 +84,7 @@ describe('concurrency groups', () => {
     }
   });
 
-  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml']) {
+  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml', 'agent-windows.yml']) {
     test(`${file}: a newer commit cancels the run of its own pull request only`, () => {
       const queue = concurrency(file);
       assert.ok(replaces(queue, pull(7), pull(7)));
@@ -105,6 +105,15 @@ describe('concurrency groups', () => {
 
   test('codeql.yml: pushes to main share their group with nothing', () => {
     assert.ok(!shares(concurrency('codeql.yml'), push('main'), push('main')));
+  });
+
+  test('agent-windows.yml: pushes to main and manual runs share their group with nothing', () => {
+    const queue = concurrency('agent-windows.yml');
+    const manual = () => run('workflow_dispatch', 'refs/heads/develop');
+    assert.ok(!shares(queue, push('main'), push('main')));
+    assert.ok(!queue.of(manual()).cancels);
+    assert.ok(!shares(queue, manual(), manual()));
+    assert.ok(!shares(queue, manual(), push('develop')));
   });
 
   test('scorecard.yml: the branch protection event shares its group with nothing', () => {
