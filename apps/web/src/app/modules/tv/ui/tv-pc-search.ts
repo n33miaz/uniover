@@ -58,9 +58,10 @@ interface Answer {
     }
   `,
   styles: `
+    /* Its share of the height does not depend on what it says: what is above stays put when the answer comes. */
     :host {
       display: flex;
-      flex: 1 1 auto;
+      flex: 1 1 0;
       flex-direction: column;
       align-items: center;
       justify-content: center;
