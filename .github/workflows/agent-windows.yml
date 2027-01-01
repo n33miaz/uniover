@@ -36,7 +36,8 @@ jobs:
     runs-on: windows-latest
     # A suíte inteira num job só levava de 16 a 23 minutos (15.259 testes em 23 min numa execução de 2027-01-01) e parou no
     # teto de 25. Por isso roda em 3 partes ao mesmo tempo, cada
-    # uma em 4 processos (o runner tem 4 vCPUs); o teto existe para um teste travado não prender o runner.
+    # uma em 4 processos (o runner tem 4 vCPUs); na execução 53096006949 as
+    # partes levaram 8,0, 9,7 e 10,8 minutos. O teto existe para um teste travado não prender o runner.
     timeout-minutes: 25
     strategy:
       fail-fast: false
