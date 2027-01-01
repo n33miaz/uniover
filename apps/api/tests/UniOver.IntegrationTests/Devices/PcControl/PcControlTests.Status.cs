@@ -64,12 +64,6 @@ public sealed partial class PcControlTests
         pc.GetProperty("current").GetBoolean().Should().BeTrue();
     }
 
-    private static async Task<int> StatusAppsAsync(TransportApp app)
-    {
-        using var response = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: app.Login.AccessToken);
-        return (await DevicesApp.JsonAsync(response)).GetProperty("apps").GetArrayLength();
-    }
-
     [Fact]
     public async Task Status_OfAPcThatWentOffline_IsStillAvailableButNotOnline()
     {
