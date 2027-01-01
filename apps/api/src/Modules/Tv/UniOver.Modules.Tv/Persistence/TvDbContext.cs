@@ -137,6 +137,7 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.Family).HasMaxLength(ConfiguredTv.FamilyMax);
             e.Property(x => x.DeviceHash).HasMaxLength(ConfiguredTv.DeviceHashLength);
             e.Property(x => x.NearbyId).HasMaxLength(ConfiguredTv.NearbyIdMax);
+            e.Property(x => x.ParkedOn).HasMaxLength(ConfiguredTv.AgentSlugMax);
             e.Property(x => x.AllowBackgroundAppClosing).HasDefaultValue(false);
             e.Property(x => x.FocusModeEnabled).HasDefaultValue(false);
             e.Property(x => x.ShortAnimationsEnabled).HasDefaultValue(false);
