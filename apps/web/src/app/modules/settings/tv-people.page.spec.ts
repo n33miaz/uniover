@@ -177,6 +177,18 @@ describe('TvPeoplePage', () => {
     expect(el.textContent).not.toContain('Antiga');
   });
 
+  it('says there is no TV, not no access, for who has the TV module and sees none', async () => {
+    api.tvAccess.mockResolvedValue([{ userId: 'g1', tvIds: [] }]);
+    signIn();
+    const { person, tvsOf } = await render();
+    // Bruno vem com a lista vazia; Bia nem vem na resposta.
+    for (const name of ['Bruno', 'Bia']) {
+      expect(tvsOf(name)).toEqual([]);
+      expect(person(name).textContent).toContain('Nenhuma TV.');
+      expect(person(name).textContent).not.toContain('Sem acesso à TV');
+    }
+  });
+
   it('leaves a TV that is only shared with the account out of every person', async () => {
     api.tvs.mockResolvedValue([SALA, { ...QUARTO, agentSlug: null }]);
     signIn();
