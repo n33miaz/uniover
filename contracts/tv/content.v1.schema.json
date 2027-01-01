@@ -25,12 +25,14 @@
     "device": {
       "description": "O id que a TV informa, em minúsculas e sem `uuid:`.",
       "type": "string",
-      "pattern": "^[0-9a-z-]{8,64}$"
+      "pattern": "^[0-9a-z-]{8,64}$",
+      "not": { "pattern": "\\n" }
     },
     "certificate": {
       "description": "O SHA-256 do certificado da TV.",
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[0-9a-f]{64}$",
+      "not": { "pattern": "\\n" }
     }
   }
 }

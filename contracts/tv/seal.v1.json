@@ -105,8 +105,13 @@
       "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"uuid:synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
     },
     {
+      "case": "device with a line break at the end",
+      "rule": "/device not; /device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\\n\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
       "case": "device that is not text",
-      "rule": "/device type",
+      "rule": "/device not; /device type",
       "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":null,\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
     },
     {
@@ -128,6 +133,11 @@
       "case": "certificate in upper case",
       "rule": "/certificate pattern",
       "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"E49EF4BA0969C3C0E610390F44AF3A59B9009654181D3BB439923CB3C76A9047\"}"
+    },
+    {
+      "case": "certificate with a line break at the end",
+      "rule": "/certificate not; /certificate pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\\n\"}"
     },
     {
       "case": "no name",
