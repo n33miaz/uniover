@@ -105,5 +105,29 @@ describe('StatusDot', () => {
       expect(noReply.querySelector('.spin')).toBeNull();
       expect(noReply.querySelectorAll('.glyph')).toHaveLength(2);
     });
+
+    it('replaces the drawing when one dot moves between the SVG and PC-off phases', () => {
+      const fixture = TestBed.createComponent(StatusDot);
+      const root = fixture.nativeElement as HTMLElement;
+      const show = (phase: TvPhase) => {
+        fixture.componentRef.setInput('phase', phase);
+        fixture.detectChanges();
+      };
+
+      show('connecting');
+      expect(root.querySelector('svg.dot[data-phase="connecting"] .spin')).not.toBeNull();
+      expect(root.querySelector('app-pc-off-icon')).toBeNull();
+
+      show('pc-off');
+      expect(root.querySelector('app-pc-off-icon[data-phase="pc-off"]')).not.toBeNull();
+      expect(root.querySelector('svg.dot')).toBeNull();
+
+      show('no-reply');
+      expect(root.querySelector('app-pc-off-icon')).toBeNull();
+      const svg = root.querySelector('svg.dot')!;
+      expect(svg.getAttribute('data-phase')).toBe('no-reply');
+      expect(svg.querySelectorAll('.glyph')).toHaveLength(2);
+      expect(svg.querySelector('.spin')).toBeNull();
+    });
   });
 });
