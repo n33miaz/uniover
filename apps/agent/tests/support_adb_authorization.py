@@ -8,8 +8,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from uniover_agent.adapters.adb_authorization import (
     GRANTED,
     KEY_FILE,
@@ -55,11 +53,6 @@ class Setup:
 
 def make_setup(root: Path) -> Setup:
     return Setup(root)
-
-
-@pytest.fixture
-def setup(tmp_path: Path) -> Setup:
-    return make_setup(tmp_path)
 
 
 def granted_record(setup: Setup, **overrides: Any) -> AdbAuthorization:
