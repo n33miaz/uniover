@@ -6,6 +6,7 @@
 // field removed from an open request (the server ignores what it does not know).
 // An intentional break goes in compat-breaks.json, and leaves it after the next release:
 //   { "break": "<the line this script prints>", "reason": "<why>", "since": "<x.y.z since which nobody needs it>" }
+// In a pull request the release is the newest one. Anywhere else it is the newest one up to VERSION.
 // Usage: node contracts/scripts/compat.mjs
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
@@ -194,14 +195,18 @@ const order = (a, b) => {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 };
 
-/** The highest release tag up to the version of the checkout: an older commit is never compared with a later release. */
+/** The highest release tag, up to `version` when there is one. */
 export function lastRelease(tags, version) {
-  const versions = tags.map((tag) => tag.replace(/^v/, "")).filter((tag) => VERSION.test(tag) && order(tag, version) <= 0);
+  const versions = tags.map((tag) => tag.replace(/^v/, "")).filter((tag) => VERSION.test(tag) && (!version || order(tag, version) <= 0));
   return versions.length ? `v${versions.sort(order).at(-1)}` : undefined;
 }
 
-/** The contract files of the last release. Brings the tag when the clone does not have it. */
-export function readRelease(repo) {
+/**
+ * The contract files of the last release. Brings the tag when the clone does not have it.
+ * A pull request goes into what comes after the newest release, whatever its VERSION says. Any other run may be of an older
+ * commit, which is never compared with a later release. `event` is the one GitHub Actions gives to every step.
+ */
+export function readRelease(repo, event = process.env.GITHUB_EVENT_NAME) {
   const git = (...args) => {
     try {
       return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 28 });
@@ -209,10 +214,10 @@ export function readRelease(repo) {
       throw new Error(`cannot read the tag of the last release: \`git ${args.join(" ")}\` failed.\n${error.stderr || error.message}`);
     }
   };
-  const version = readFileSync(join(repo, "VERSION"), "utf8").trim();
+  const version = event === "pull_request" ? undefined : readFileSync(join(repo, "VERSION"), "utf8").trim();
   const remote = git("ls-remote", "--tags", "--refs", "origin", "v*").split("\n").map((line) => line.split("refs/tags/")[1] ?? "");
   const tag = lastRelease(remote, version);
-  if (!tag) throw new Error(`no release tag (vX.Y.Z) up to ${version} in origin.`);
+  if (!tag) throw new Error(`no release tag (vX.Y.Z)${version ? ` up to ${version}` : ""} in origin.`);
 
   const ref = `refs/tags/${tag}`;
   if (!git("tag", "--list", tag).trim()) {
@@ -221,6 +226,7 @@ export function readRelease(repo) {
     git("fetch", "--quiet", "--no-tags", ...depth, "origin", `${ref}:${ref}`);
   }
   const names = git("ls-tree", "-r", "-z", "--name-only", ref, "contracts/").split("\0").filter(isContract);
+  if (!names.includes(OPENAPI)) throw new Error(`the release ${tag} has no ${OPENAPI}, so there is nothing to compare with.`);
   return { tag, files: new Map(names.map((name) => [name, JSON.parse(git("show", `${ref}:${name}`))])) };
 }
 
