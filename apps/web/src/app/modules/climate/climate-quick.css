@@ -41,11 +41,17 @@
   background: var(--a-accent-soft);
   color: var(--a-accent-ink);
 }
+/* Blocked: as the keys below it when the unit is off, flat and in the quiet ink. */
 .quick-key[aria-disabled] {
-  border-style: dashed;
+  border-color: var(--a-line);
   background: none;
   box-shadow: none;
+  color: var(--a-ink3);
   cursor: default;
+}
+.quick-key.on[aria-disabled] {
+  background: var(--a-elev);
+  color: var(--a-ink2);
 }
 .quick-key:focus-visible {
   outline: 2px solid var(--a-accent);

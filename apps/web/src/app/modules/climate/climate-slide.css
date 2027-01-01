@@ -4,6 +4,14 @@
 .winds.off {
   pointer-events: none;
 }
+/* Off: as the other keys of the page, flat and in the quiet ink. */
+.winds.off {
+  background: none;
+}
+.winds.off::before {
+  background: var(--a-elev);
+  box-shadow: none;
+}
 .winds.unknown::before {
   opacity: 0;
 }
@@ -27,8 +35,11 @@
   color: var(--a-accent-ink);
 }
 .wind:disabled {
-  opacity: 0.4;
+  color: var(--a-ink3);
   cursor: default;
+}
+.wind:disabled[aria-pressed='true'] {
+  color: var(--a-ink2);
 }
 @media (hover: hover) {
   .wind:not(:disabled):hover {

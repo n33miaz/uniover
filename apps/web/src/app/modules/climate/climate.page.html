@@ -120,10 +120,12 @@
           }
           <div class="says" [class.ui-visually-hidden]="notice()">
             <p role="status">
-              @if (told(); as reason) {
-                <span class="told">{{ reason }}</span>
-              } @else {
-                {{ progress() }}
+              @if (said()) {
+                <span class="line" [animate.leave]="'gone'">
+                  @for (text of [said()]; track text) {
+                    <span class="said" [class.told]="told()">{{ text }}</span>
+                  }
+                </span>
               }
             </p>
             @if (timeLeft(); as left) {
@@ -182,6 +184,7 @@
           @if (hasDegrees()) {
             <div
               class="pill"
+              [class.off]="!unit.state.power"
               role="group"
               aria-label="Temperatura"
               i18n-aria-label="@@climate.pill"
