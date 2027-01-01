@@ -23,6 +23,10 @@ b {
   border-color: var(--a-accent);
 }
 
+:host(.wrong) b {
+  border-color: var(--a-bad);
+}
+
 .in {
   background: var(--a-accent-soft);
 }

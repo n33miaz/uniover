@@ -84,6 +84,8 @@
 /* What only some scenes show. */
 .lit,
 .ask,
+.code,
+.beam,
 .mark,
 .light,
 .time,
@@ -103,6 +105,8 @@
 :host([data-scene='done']) .lit,
 :host([data-scene='off']) .light,
 :host([data-scene='allow']) :is(.ask, .time, .remote),
+:host([data-scene='code']) :is(.code, .time),
+:host([data-scene='link']) .beam,
 .mark.on {
   opacity: 1;
   transform: none;
@@ -152,6 +156,36 @@
   border-radius: 13px;
   content: '';
   opacity: 0;
+}
+
+/* The code is only on the real TV: here, six places for it. */
+.code {
+  display: flex;
+  gap: 12px;
+}
+
+.code i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.beam {
+  width: 120px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--tv-edge);
+}
+
+.beam::after {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--tv-ink);
+  content: '';
 }
 
 .mark {
@@ -288,6 +322,8 @@
   .lit,
   .light,
   .time,
+  .code,
+  .beam,
   .piece {
     transition: opacity var(--dur-slow) var(--ease-out);
   }
@@ -298,6 +334,15 @@
 
   :host([data-scene='off']) .light {
     animation: tv-scene-blink 1.8s ease-in-out infinite;
+  }
+
+  /* Small, the TV leaves the eyes to what is under it. */
+  :host([data-scene='search'][data-pose='middle']) .mark.on {
+    animation: tv-scene-blink 1.8s ease-in-out infinite;
+  }
+
+  :host([data-scene='link']) .beam::after {
+    animation: tv-scene-run 1s ease-in-out infinite alternate;
   }
 
   :host([data-scene='allow']) .yes::after {
@@ -326,6 +371,12 @@
 @keyframes tv-scene-blink {
   50% {
     opacity: 0.25;
+  }
+}
+
+@keyframes tv-scene-run {
+  to {
+    transform: translateX(150%);
   }
 }
 

@@ -9,6 +9,8 @@
           ><span i18n="@@tv.add.allow.drawn-no">Negar</span>
         </div>
       </div>
+      <div class="code"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="beam"></div>
       @for (mark of marks; track mark.scene) {
         <svg class="mark" [class.on]="scene() === mark.scene" viewBox="0 0 24 24">
           <path [attr.d]="mark.path" />

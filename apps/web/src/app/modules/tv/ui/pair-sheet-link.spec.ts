@@ -16,7 +16,7 @@ describe('PairLinkSheet', () => {
       answers,
       dialog: root.querySelector('dialog')!,
       buttons: [...root.querySelectorAll('button')],
-      names: () => [...root.querySelectorAll('.choices button')].map((b) => b.textContent!.trim()),
+      names: () => [...root.querySelectorAll('.cards button')].map((b) => b.textContent!.trim()),
     };
   };
   const tcl = (id: string, model: string) =>

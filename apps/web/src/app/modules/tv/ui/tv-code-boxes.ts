@@ -29,11 +29,14 @@ import { Component, input, output } from '@angular/core';
     }
   `,
   styleUrl: './tv-code-boxes.css',
+  host: { '[class.wrong]': 'wrong()' },
 })
 export class TvCodeBoxes {
   readonly code = input.required<string>();
   /** The TV waits for the code: the field is there and the current box is marked. */
   readonly open = input(false);
+  /** The code was no good: the boxes say so until another one is asked for. */
+  readonly wrong = input(false);
   readonly fieldId = input.required<string>();
   readonly label = input.required<string>();
   readonly typed = output<Event>();

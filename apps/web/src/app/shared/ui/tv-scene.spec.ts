@@ -24,7 +24,9 @@ describe('TvScene', () => {
   it('keeps every part in place when the scene changes', async () => {
     const { host, set } = await render({ scene: 'allow', pose: 'top' });
     const parts = () =>
-      ['.big', '.ask', '.time', '.remote'].map((part) => host.querySelector(part));
+      ['.big', '.ask', '.code', '.beam', '.time', '.remote'].map((part) =>
+        host.querySelector(part),
+      );
     const before = parts();
     expect(before).not.toContain(null);
     await set({ scene: 'done', pose: 'middle' });
@@ -36,6 +38,10 @@ describe('TvScene', () => {
     ['preview', 0],
     ['allow', 0],
     ['off', 0],
+    ['code', 0],
+    ['link', 0],
+    ['search', 1],
+    ['locked', 1],
     ['done', 1],
     ['silent', 1],
     ['update', 1],

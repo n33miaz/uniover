@@ -1,8 +1,8 @@
 import { BrowserContext, Page } from '@playwright/test';
 import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
-import { expectNoA11yViolations } from '../screens/screen-helpers';
-import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
+import { afterFrames, expectNoA11yViolations } from '../screens/screen-helpers';
+import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 import { TV_LIST_URL } from '../tv-list-url';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
@@ -266,6 +266,58 @@ test('the guide of an account with no TV connects one without a computer', async
   await expect.poll(() => linkOf(page)).toEqual({ n1: SALA.id });
   expect(tv.keysSent()).toHaveLength(0);
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const width of [320, 390]) {
+    const setupLook = async (page: Page) => {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    };
+    const capture = async (page: Page, phase: string) => {
+      await afterFrames(page);
+      await expectNoHorizontalScroll(page);
+      if (process.env['TV_PAIR_SCREENSHOTS']) {
+        await page.screenshot({
+          path: `${process.env['TV_PAIR_SCREENSHOTS']}/${width}-${colorScheme}-${phase}.jpg`,
+          type: 'jpeg',
+          quality: 88,
+        });
+      }
+    };
+
+    test(`the same-TV question fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {
+      await setupLook(page);
+      listed.push(SALA);
+      await installApp(context, { n1: null });
+      await choose(context, { id: 'phone:n1', isDefault: false });
+      await page.goto('/tv');
+      const sheet = page.getByRole('dialog', { name: 'É a mesma TV?' });
+      await expect(sheet.getByRole('button', { name: 'Sim, É a Mesma' })).toBeVisible({
+        timeout: 15_000,
+      });
+      await capture(page, 'same-question');
+    });
+
+    test(`the account question fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {
+      await setupLook(page);
+      await installApp(context, {});
+      await page.goto('/tv');
+      await waitForTvStream(page, tv);
+      await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+      await page
+        .getByRole('dialog', { name: 'Mais opções' })
+        .getByRole('button', { name: 'Conectar nova TV', exact: true })
+        .click();
+      const add = page.getByRole('dialog', { name: 'Conectar nova TV' });
+      await add.getByRole('button', { name: 'Sala', exact: true }).click();
+      await add.getByLabel('Código da TV (0-9 e A-F)').fill('A3F09C');
+      await add.getByRole('button', { name: 'Abrir o controle' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Esta TV já está na sua conta?' });
+      await expect(sheet.getByRole('button', { name: 'Casa' })).toBeVisible();
+      await capture(page, 'account-question');
+    });
+  }
+}
 
 test('an account with no TV and no computer connects one from the empty screen', async ({
   context,

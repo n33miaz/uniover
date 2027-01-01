@@ -21,7 +21,7 @@ import type { TvSummary } from '../data/tv-types';
 @Component({
   selector: 'app-tv-pair-same-sheet',
   templateUrl: './pair-sheet-same.html',
-  styleUrl: './pair-sheet.css',
+  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-cards.css', './pair-sheet.css'],
 })
 export class PairSameSheet {
   private readonly prefs = inject(TvPrefs);
