@@ -532,6 +532,26 @@ test('at 360 px the bar ends with the screen and no action takes three lines', a
   }
 });
 
+test('at 360 px the row of the access stays above the bar', async ({ page }) => {
+  pc.status = {
+    ...pc.status,
+    capabilities: [...pc.status.capabilities!, 'pc.files.access.v1'],
+  };
+  const answer = pc.files!;
+  pc.files = async (request) =>
+    request.path === '/files/access' ? { state: 'on', at: '2026-12-01T12:00:00Z' } : answer(request);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 'Documentos');
+  const access = page.locator('app-pc-files-access .ui-group');
+  await expect(access).toBeVisible();
+  await select(page, 'lista.txt');
+  const box = (await bar(page).locator('.bar').boundingBox())!;
+  expect(Math.round(box.y + box.height)).toBe(740);
+  const above = (await access.boundingBox())!;
+  expect(above.y + above.height).toBeLessThanOrEqual(box.y);
+});
+
 test('the way that does not fit fades at the edge instead of being cut', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page, 'Documentos');
