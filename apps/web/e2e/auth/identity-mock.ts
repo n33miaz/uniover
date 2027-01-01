@@ -502,6 +502,17 @@ export async function mockIdentityApi(
       return json(route, 200, { ...tokenBody(), deviceKeyAccepted: false });
     }
 
+    // The question before the form: the same refusal as the acceptance, and nothing is used.
+    if (method === 'POST' && path === '/guest-invites/preview') {
+      if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
+      const invite = mock.invites.find(
+        (i) => i.token === body?.['token'] && i.status === 'pending',
+      );
+      return invite
+        ? json(route, 200, { expiresAt: invite.expiresAt })
+        : problem(route, 410, 'invite-invalid', 'Este convite não vale mais.');
+    }
+
     // Rota pública: quem recebeu o link ainda não tem sessão. O segredo vai no corpo, nunca na URL.
     if (method === 'POST' && path === '/guest-invites/accept') {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');

@@ -41,6 +41,7 @@ describe('FamilyEnterPage and the accounts', () => {
     me: vi.fn(),
     logout: vi.fn(),
     acceptInvite: vi.fn(),
+    previewInvite: vi.fn(),
     acceptFamilyInvite: vi.fn(),
   };
   let harness: RouterTestingHarness;
@@ -54,6 +55,7 @@ describe('FamilyEnterPage and the accounts', () => {
       person(token === tokenOf(BIA).accessToken ? BIA : ANA),
     );
     api.acceptInvite.mockResolvedValue(tokenOf(BIA));
+    api.previewInvite.mockResolvedValue({ expiresAt: '2030-01-01T00:00:00Z' });
     api.acceptFamilyInvite.mockResolvedValue(tokenOf(BIA));
     TestBed.configureTestingModule({
       providers: [

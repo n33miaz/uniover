@@ -12,7 +12,7 @@ import {
   networkProblem,
   problemOf,
 } from './api-problem';
-import { AuthApi, TokenResponse } from './auth-api';
+import { AuthApi, GuestInvitePreview, TokenResponse } from './auth-api';
 import { AUTH_CONFIG } from './auth-config';
 import { AccountReads, UserRefreshTrigger } from './auth.service-account-reads';
 import { RenewalTimers } from './auth.service-renewal-timers';
@@ -190,6 +190,11 @@ export class AuthService {
         ? await this.api.login(email, password)
         : await this.api.login(email, password, factor);
     await this.signInWithTokens(tokens);
+  }
+
+  /** Asks if the invite of an account can still be used, before anything is typed. */
+  previewInvite(token: string): Promise<GuestInvitePreview> {
+    return this.api.previewInvite(token);
   }
 
   /** Aceita o convite do dono e já abre a sessão do convidado (mesmo caminho do login depois da resposta). */

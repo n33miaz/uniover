@@ -403,10 +403,6 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     page,
   }) => {
     await page.goto('/convite#' + 'a'.repeat(43));
-    await page.getByLabel('E-mail').fill(GUEST.email);
-    await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
-    await page.getByLabel('Repita a senha').fill(GUEST.password);
-    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Este convite não vale mais');
     await expect(page).toHaveURL(/\/convite$/);
 
