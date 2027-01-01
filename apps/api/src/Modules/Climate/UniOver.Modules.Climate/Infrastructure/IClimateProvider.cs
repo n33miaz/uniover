@@ -33,7 +33,7 @@ internal sealed record ListedUnit(string MakerId, string Name);
 /// <summary>Quem fala com os aparelhos. Nenhuma falha vira exceção nem carrega a mensagem do fabricante: só um estado.</summary>
 internal interface IClimateProvider
 {
-    /// <summary>Se a configuração do servidor permite falar com o fabricante, e se ele atende o país.</summary>
+    /// <summary>Se o fabricante atende o país.</summary>
     bool CanServe(string country);
 
     Task<ClimateFetch<IReadOnlyList<ListedUnit>>> ListAsync(ClimateAccount account, CancellationToken cancellationToken);
