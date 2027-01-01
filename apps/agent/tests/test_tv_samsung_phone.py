@@ -40,6 +40,7 @@ from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, CommandResult, EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.tv.access import ACCESS_CAPABILITY, PhonePermission
+from uniover_agent.ports import TvPermissionNeeded
 
 from .support_tv_access import AGENT, CONTENT, FIRST, SECOND, TOKEN, FakeWindow, seal
 from .test_tv_samsung_pin import LocalTv, Network
@@ -59,8 +60,13 @@ class ScriptedTv(LocalTv):
     def __init__(self, folder: Path, name: str = "scripted") -> None:
         self.event: str | None = "ms.channel.connect"
         self.handshake_delay = 0.0
-        self.asked = threading.Event()
+        self.upgrades = False  # a silent TV that still takes the WebSocket upgrade
+        self._asked: dict[int, threading.Event] = {}
         super().__init__(folder, name)
+
+    def asked(self, client_port: int) -> threading.Event:
+        """Set once the silent TV has what that one connection sent."""
+        return self._asked.setdefault(client_port, threading.Event())
 
     def _attend(self, raw: socket.socket) -> None:
         time.sleep(self.handshake_delay)
@@ -71,8 +77,11 @@ class ScriptedTv(LocalTv):
             super()._talk(connection)
             return
         with contextlib.suppress(OSError):
-            self.received.append(connection.recv(8192))
-            self.asked.set()
+            request = connection.recv(8192)
+            self.received.append(request)
+            if self.upgrades:
+                connection.sendall(super()._accept(request).split(b"\x81", 1)[0])
+            self.asked(connection.getpeername()[1]).set()
             connection.recv(8192)  # ends when the client leaves
 
     def _accept(self, request: bytes) -> bytes:
@@ -103,6 +112,7 @@ class Home:
         self.sent: list[dict[str, Any]] = []
         self.restarts = 0
         self.reads = 0
+        self.silences = 0  # reads that ran out while a silent TV had the token
         self.info: dict[str, Any] | None = {
             "device": {"type": "Samsung SmartTV", "duid": f"uuid:{DEVICE}", "PowerState": "on"}
         }
@@ -124,19 +134,30 @@ class Home:
         keep_phone_permission(self.store, tv_id, (name,), self.permission(), refused=refused)
 
     def open(self, host: str, *args: Any, **kwargs: Any) -> tuple[ssl.SSLSocket, str]:
-        """Waits little for a silent TV, and only once it has the token.
+        """Waits little for a silent TV, once for each connection and only after it has the token.
 
-        Everything before keeps the limits of the product: a slow machine is not a silent TV.
+        Everything else keeps the limits of the product: a slow machine is not a silent TV. Nothing
+        here raises: the product would take that for the silence of the TV. Tests count `silences`.
         """
         secure, certificate = self.network.open(host, *args, **kwargs)
         tv = self.network.at[host]
         if isinstance(tv, ScriptedTv) and tv.event is None:
             receive = secure.recv
+            asked = tv.asked(secure.getsockname()[1])
+            silent = False
 
             def recv(*values: Any) -> bytes:
-                assert tv.asked.wait(5)
-                secure.settimeout(SILENCE_SECONDS)
-                return receive(*values)
+                nonlocal silent
+                short = not silent and asked.wait(5)
+                if short:
+                    secure.settimeout(SILENCE_SECONDS)
+                try:
+                    return receive(*values)
+                except TimeoutError:
+                    if short:
+                        silent = True
+                        self.silences += 1
+                    raise
 
             self.monkeypatch.setattr(secure, "recv", recv)
         return secure, certificate
@@ -250,6 +271,7 @@ async def test_a_slow_tls_handshake_does_not_change_the_answer(
     home.start()
     assert await home.deliver() == code
     assert home.tv.tokens == [TOKEN]
+    assert home.silences == (event is None)
 
 
 async def test_an_accepted_permission_is_kept_and_the_agent_restarts_to_use_it(home: Home) -> None:
@@ -316,6 +338,7 @@ async def test_no_clear_answer_after_the_token_keeps_nothing(
     home.start()
     before = home.secrets()
     assert await home.deliver() == "failed"
+    assert home.silences == (how == "silent")
     assert len(tv.received) == 1
     assert home.secrets() == before
     assert home.restarts == 0
@@ -554,15 +577,33 @@ async def test_drop_reaches_a_tv_that_is_not_driven_now(home: Home) -> None:
 async def test_drop_ends_an_opening_that_waits_for_the_tv(home: Home) -> None:
     # The TV took the connection and is silent: it stays open, waiting, outside the session.
     home.keep()
-    home.tv.event = None
+    home.tv.event, home.tv.upgrades = None, True
     home.start()
-    answer = asyncio.create_task(home.driver.connect())
-    assert await asyncio.to_thread(home.tv.asked.wait, 5)
+    with pytest.raises(TvPermissionNeeded):
+        await home.driver.connect()
+    assert home.silences == 1
+    waiting = home.driver._prompt_task
+    assert home.driver._prompted is not None
+    assert waiting is not None
+    # Nothing but the close ends it here: its own limit is the long wait of the product.
+    assert not (await asyncio.wait({waiting}, timeout=SILENCE_SECONDS * 3))[0]
     assert (await home.command("drop", tvId=TV_ID)).code == ""
-    await asyncio.gather(answer, return_exceptions=True)
+    assert waiting.done()
+    await asyncio.to_thread(home.tv.wait_connection_end)
     assert home.driver._prompted is None
     assert not home.driver.connected
     assert not any(_is_slot(key) for key in home.secrets())
+
+
+async def test_each_connection_to_a_silent_tv_confirms_its_own_token(home: Home) -> None:
+    home.tv.event = None
+    first, _ = await asyncio.to_thread(home.open, ADDRESS, 8002, 5)
+    with first:
+        first.sendall(b"first")
+        assert await asyncio.to_thread(home.tv.asked(first.getsockname()[1]).wait, 5)
+        second, _ = await asyncio.to_thread(home.open, ADDRESS, 8002, 5)
+        with second:
+            assert not home.tv.asked(second.getsockname()[1]).is_set()
 
 
 async def test_a_vault_that_fails_to_delete_answers_failed_and_stops_using_it(home: Home) -> None:
@@ -638,6 +679,7 @@ async def test_the_log_of_a_whole_delivery_has_nothing_secret(
     home.tv.hands_out = "renewed-by-the-tv" if outcome == "accepted" else None
     home.start()
     await home.deliver(**({"certificate": "0" * 64} if outcome == "certificate" else {}))
+    assert home.silences == (outcome == "silent")
     if outcome == "accepted":
         await home.close()
         home.start()
