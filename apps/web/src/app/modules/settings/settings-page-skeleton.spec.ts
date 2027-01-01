@@ -34,14 +34,22 @@ describe('SettingsPageSkeleton', () => {
     expect(fixture.nativeElement.querySelector('.themes')).toBeNull();
   });
 
-  it('draws the identity, form, abilities and session areas for the profile', () => {
+  it('draws the form, usage, abilities, identity and session areas for the profile, in this order', () => {
     fixture.componentRef.setInput('kind', 'profile');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.field')).toHaveLength(1);
     expect(fixture.nativeElement.querySelector('.identity .avatar')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.identity-who')).not.toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('.profile > .label')).toHaveLength(4);
-    expect(fixture.nativeElement.querySelectorAll('.card')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelectorAll('.profile > .label')).toHaveLength(5);
+    expect(fixture.nativeElement.querySelectorAll('.card')).toHaveLength(3);
+    const blocks = fixture.nativeElement.querySelectorAll('.profile > :not(.label)');
+    expect([...blocks].map((block: Element) => block.classList[0])).toEqual([
+      'panel',
+      'card',
+      'card',
+      'identity',
+      'card',
+    ]);
   });
 
   it('draws three theme choices and the installation line for appearance', () => {

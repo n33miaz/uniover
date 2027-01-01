@@ -403,6 +403,18 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                   </div>
                 </div>
                 <div class="bs-settings-profile-content bs-form">
+                  <span class="bone ui-skeleton bs-section-label"></span
+                  ><span class="bone ui-skeleton bs-input"></span
+                  ><span class="bone ui-skeleton bs-cta"></span
+                  ><span class="bone ui-skeleton bs-section-label"></span>
+                  <div class="bs-card">
+                    <span class="bone ui-skeleton bs-line bs-w60"></span>
+                  </div>
+                  <span class="bone ui-skeleton bs-section-label"></span>
+                  <div class="bs-card">
+                    <span class="bone ui-skeleton bs-line bs-w60"></span
+                    ><span class="bone ui-skeleton bs-line bs-w40"></span>
+                  </div>
                   <span class="bone ui-skeleton bs-section-label"></span>
                   <div class="bs-identity">
                     <div class="bs-identity-who">
@@ -413,14 +425,6 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                       ></span>
                     </div>
                     <span class="bone ui-skeleton bs-chip"></span>
-                  </div>
-                  <span class="bone ui-skeleton bs-section-label"></span
-                  ><span class="bone ui-skeleton bs-input"></span
-                  ><span class="bone ui-skeleton bs-cta"></span
-                  ><span class="bone ui-skeleton bs-section-label"></span>
-                  <div class="bs-card">
-                    <span class="bone ui-skeleton bs-line bs-w60"></span
-                    ><span class="bone ui-skeleton bs-line bs-w40"></span>
                   </div>
                   <span class="bone ui-skeleton bs-section-label"></span>
                   <div class="bs-card">
