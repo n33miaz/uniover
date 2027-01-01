@@ -340,8 +340,9 @@ export class FilesPage {
     }
     // Turned off a moment ago: the PC may still be about to say it no longer offers them.
     const off = this.access.state()?.on === false;
-    return !off && this.store.capabilities().includes(PC_FILES_CAPABILITY)
-      ? null
+    if (!off && this.store.capabilities().includes(PC_FILES_CAPABILITY)) return null;
+    return off || this.access.turnedOffHere()
+      ? $localize`:@@pc.files.access.closed:Os arquivos pelo celular estão desligados. Ligue os arquivos no programa do PC.`
       : $localize`:@@pc.files.unsupported:Este PC ainda não troca arquivos. Ligue os arquivos no programa do PC.`;
   });
   protected readonly here = computed(() => this.manager.trail().at(-1) ?? '');
@@ -382,7 +383,9 @@ export class FilesPage {
   constructor() {
     inject(PcFilesLeave);
     // What this visit told was seen; what happens later waits for the next one.
-    inject(DestroyRef).onDestroy(() => this.files.clear());
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => this.files.clear());
+    this.access.visit(destroy);
     // The first answer of the shell may still be on its way with the permissions, or with what the PC declares.
     let entered = false;
     effect(() => {
