@@ -2,9 +2,6 @@
 
 from collections.abc import Callable, Sequence
 
-import pytest
-
-from uniover_agent.adapters import pc_windows
 from uniover_agent.adapters.pc_inputs import (
     KEY_UNICODE,
     KEY_UP,

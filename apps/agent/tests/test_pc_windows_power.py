@@ -2,7 +2,7 @@
 
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import NoReturn
 
 import pytest
@@ -294,7 +294,7 @@ def test_launcher_hands_the_target_over() -> None:
 
 
 def test_outside_windows_everything_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse_input(inputs) -> NoReturn:
+    def refuse_input(inputs: Sequence[RawInput]) -> NoReturn:
         raise AssertionError("um teste tentou enviar entrada de verdade")
 
     monkeypatch.setattr(sys, "platform", "linux")

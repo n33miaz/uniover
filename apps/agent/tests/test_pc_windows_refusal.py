@@ -1,6 +1,7 @@
 """Testes de tratamento de recusa do Windows (SendInput, classify_refusal, release_orphans)."""
 
 import sys
+from collections.abc import Sequence
 
 import pytest
 
@@ -61,7 +62,7 @@ def test_a_partial_send_carries_the_cause_and_the_facts_up_to_the_handler() -> N
 
 
 def test_a_refused_batch_leaves_the_adapter_with_the_cause_intact() -> None:
-    def refuse(inputs) -> None:
+    def refuse(inputs: Sequence[RawInput]) -> None:
         raise PartialSendError(0, len(inputs), "elevated_window", "primeiro plano alto")
 
     pc = WindowsPcInput(refuse, start_timer=Timers())
