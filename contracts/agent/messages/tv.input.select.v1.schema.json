@@ -44,6 +44,7 @@
         }
       ]
     },
+    "operationId": { "$ref": "../envelope.schema.json#/$defs/operationId" },
     "body": {
       "type": "object",
       "additionalProperties": false,

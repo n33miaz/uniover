@@ -14,6 +14,7 @@
     "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
     "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
     "correlationId": { "oneOf": [{ "$ref": "../envelope.schema.json#/$defs/uuid" }, { "type": "null" }] },
+    "operationId": { "$ref": "../envelope.schema.json#/$defs/operationId" },
     "body": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
   }
 }
