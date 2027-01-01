@@ -330,7 +330,11 @@ test.describe('Configurações > Sistema > TVs', () => {
         page,
       }, info) => {
         seed();
-        tv.tvs = [{ ...CASA }, { ...RAPHAEL, name: 'Samsung 3', nickname: null }, { ...DO_CELULAR }];
+        tv.tvs = [
+          { ...CASA },
+          { ...RAPHAEL, name: 'Samsung 3', nickname: null },
+          { ...DO_CELULAR },
+        ];
         await page.setViewportSize({ width, height: 844 });
         await open(page, scheme);
         await row(page, 'Quarto do Raphael').click();
