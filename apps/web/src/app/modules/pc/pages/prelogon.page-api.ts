@@ -2,24 +2,19 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../../core/api/generated/schema';
-import type { PrelogonResultV1Body } from '../../../core/api/generated/agent/prelogon_result_v1';
 import { problemOf } from '../../../core/auth/api-problem';
 import { APP_CONFIG } from '../../../core/config/app-config';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/devices/agents`;
 
 type OwnPc = components['schemas']['OwnAgentSummary'];
+type Availability = components['schemas']['PrelogonAvailabilityResponse'];
 
-/** Local types: the generated HTTP client does not have these routes yet. */
-export interface PrelogonSession {
-  readonly sessionId: string;
-  readonly sdp: string;
-  /** What the first message of each channel presents (`prelogon.offer.v1`). */
-  readonly token: string;
-}
+/** `token` is what the first message of each channel presents (`prelogon.offer.v1`). */
+export type PrelogonSession = components['schemas']['PrelogonSessionResponse'];
 
 /** The answer of the PC to the proof, as in `prelogon.result.v1`. */
-export type PrelogonResult = Pick<PrelogonResultV1Body, 'accepted' | 'reason'>;
+export type PrelogonResult = components['schemas']['PrelogonApprovalResponse'];
 
 /** The connection setup before the first sign-in (ADR 0046). No call here has a place for typed text. */
 @Injectable({ providedIn: 'root' })
@@ -36,7 +31,7 @@ export class PrelogonApi {
   async available(id: string): Promise<boolean> {
     try {
       const dto = await firstValueFrom(
-        this.http.get<{ available?: unknown } | null>(this.url(id, '')),
+        this.http.get<Partial<Availability> | null>(this.url(id, '')),
       );
       return dto?.available === true;
     } catch (error) {
