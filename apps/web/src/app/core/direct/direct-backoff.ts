@@ -1,6 +1,7 @@
 import {
   AT_ONCE_RETRY_GAP_MS,
   DIRECT_BACKOFF_MS,
+  RETURN_RETRY_GAP_MS,
   STABLE_MS,
   STALLED_FIRST_RETRY_MS,
 } from './direct-channel-timing';
@@ -9,9 +10,13 @@ import {
 export class DirectBackoff {
   private attempts = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** When the scheduled try goes. */
+  private dueAt = 0;
   /** Quando foi a última reabertura rápida depois de um canal parado (para não repeti-la em laço). */
   private lastStalledRetryAt = Number.NEGATIVE_INFINITY;
   private lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
+  /** When the last try brought forward by a return of the PC went, or goes. */
+  private lastReturnRetryAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly retry: () => void) {}
 
@@ -36,6 +41,22 @@ export class DirectBackoff {
       wait = DIRECT_BACKOFF_MS[Math.min(this.attempts, DIRECT_BACKOFF_MS.length - 1)] ?? 60_000;
       this.attempts++;
     }
+    this.arm(wait);
+  }
+
+  /** The PC is back: the scheduled try goes now, or as soon as {@link RETURN_RETRY_GAP_MS} allows. Never later than it would. */
+  hurry(): void {
+    if (this.timer === null) return;
+    const now = Date.now();
+    const at = Math.max(now, this.lastReturnRetryAt + RETURN_RETRY_GAP_MS);
+    if (at >= this.dueAt) return;
+    this.clear();
+    this.lastReturnRetryAt = at;
+    this.arm(at - now);
+  }
+
+  private arm(wait: number): void {
+    this.dueAt = Date.now() + wait;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.retry();
@@ -59,5 +80,6 @@ export class DirectBackoff {
     this.restart();
     this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
     this.lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
+    this.lastReturnRetryAt = Number.NEGATIVE_INFINITY;
   }
 }

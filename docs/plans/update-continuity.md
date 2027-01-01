@@ -16,7 +16,8 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 - **Web:** a new version waits for the person, also while a finger holds a key or the touchpad of the TV remote, up to 60 s for each press.
 - **Server:** the page reconnects alone in about 0.3 s when the next server already answers. A command in that instant arrives, or fails
   with a notice. A command is done once (defect 5, closed), with an agent that declares `command.once.v1`.
-- **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen up to about 5 s more.
+- **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen comes back with the program
+  (for a guest, up to about 5 s later).
 - **Android app:** the remote closes while Android replaces it. Read, not exercised.
 
 ## The table
@@ -26,7 +27,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 | **TV through the PC**: keys, text, apps | Keeps working [W1] | Stream back in about 0.3 s; commands [S1] | Stops for the restart and comes back; a key pressed meanwhile fails with a notice that leaves when the PC is back [A1] | Closes with the app [D1] |
 | **TV straight from the phone** | Same page, same rule [W1] | Keeps working; exercised with no network, not with a server that answers 502 [S2] | Keeps working; does not use the PC. Read, not exercised | Closes with the app; the pairing stays [D1] |
 | **PC control**: mouse, keys, text | Keeps working: the page on show is never reloaded [W2] | Keeps working on the direct channel for 40 s without a server [S3]; by the cloud, as the TV [S1] | Stops for the restart; a touch waits up to 5 s for it and then says "O PC está reconectando." [A2] | Closes with the app [D1] |
-| **PC screen** | Keeps working [W3] | Keeps working for 40 s without a server [S3] | Lost at once; the picture comes back alone, up to about 5 s after the program [A3] | Closes with the app [D1] |
+| **PC screen** | Keeps working [W3] | Keeps working for 40 s without a server [S3] | Lost at once; the picture comes back alone, with the program; for a guest, up to about 5 s after it [A3] | Closes with the app [D1] |
 | **PC files** | A file on the way holds the version. Read, not exercised [W4] | The bytes do not pass through the server; starting one does. Read, not exercised | Stops and goes on from the last block alone [A4] | The piece in progress is lost and its rest is removed. Read, not exercised [D2] |
 | **Air conditioner** | Keeps working [W5] | Stops while nobody answers, and nothing is sent later. Read, not exercised | Keeps working [A5] | Closes with the app [D1] |
 | **Vacuum** | Keeps working [W5] | Keeps working: the phone talks to it. Read, not exercised | Keeps working [A5] | Closes with the app [D1] |
@@ -52,8 +53,9 @@ without a source beside it is not a measure. Tests without a folder are in `apps
   `DeliveryAcrossDropAndShutdownTests.cs` and `GracefulStopTests.cs`.
 - **S4** `apps/web/e2e/offline-queue/offline-queue.spec.ts`, including an answer that is lost.
 - **A1 to A5** `agent-restart.spec.ts`, with 12 s without the program. A3 and A4 measured about 2.9 s after the program.
-  The page asks again 5 s and 14.8 s after the fall and the server holds each try for up to 5 s, so the picture returned at once after
-  6, 9 and 16 s without the program.
+  Told by the live connection that the PC is back, the page asks for the screen in about 20 ms, after 12 and 26 s without the program.
+  A guest does not have that connection. Without it, the page asks again 5 s and 14.8 s after the fall and the server holds each try for
+  up to 5 s, so the picture returned at once after 6, 9 and 16 s without the program.
 - **D1** Android ends the process of an app that it replaces. What the app does when it is closed: `UniOverTv.handleOnDestroy`.
 - **D2** `apps/mobile/README.md`, "Saving files".
 - **D3** `apps/mobile/README.md`, "Updating the app"; `TimersTest.anUpdateOfTheAppSetsTheTimersAgain` covers the timers.
@@ -64,7 +66,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 |---|---|---|
 | Live connection back, next server ready | 264 to 312 ms in 3 runs | `npx playwright test e2e/updates --project s23-fe`, Chromium, note of the test |
 | Live connection back, 2.5 s with no server | 3.3 to 3.5 s in 3 runs | same |
-| PC screen back after the program | 2.7 to 2.8 s | same; 12 s without the program, simulated PC |
+| PC screen back after the program | 72 to 77 ms; 2.7 to 2.8 s for a guest | same; 12 and 26 s without the program (guest: 12 s), simulated PC |
 | File whole after the program is back | 2.9 s | same; 3 MB, simulated PC |
 | Program killed until the next one connects | 0.56 to 0.66 s in 3 runs | `uv run pytest tests/test_update_continuity.py --no-cov -s`, Linux, no supervisor |
 | Swap seen until the new program and icon are up, Windows | 6.2 s and 4.1 s | job `agent-update-drill` of run 53151951481, phases B and C; time between two lines of the log, so it is not the gap of the connection |
@@ -165,7 +167,7 @@ ones marked **kept** are already in the repository as known failures, and removi
 | 3 (closed) | During a deploy, the TV says "Sem Internet" and "Confira a internet do celular." | A 502 of the proxy counts as no answer (`isUnanswered`), and no answer opens the sheet of the network | `api-problem.ts`, `tv-errors.ts`, `failure-help.ts` | Passes: `server-replaced.spec.ts`, "whose answer the proxy lost", and `tv-errors.spec.ts` | Small |
 | 4 (closed) | Holding volume for more than about 10 s, the page reloads under the finger | Between two sends nothing says that the finger is down; the last use is the first touch | `finger-down.ts`, used by `key-button.ts` and `touchpad-surface.ts` | Passes: `new-version-in-use.spec.ts`, "a key held on the TV" | Small |
 | 5 (closed) | One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
-| 6 | When a restart passes 20 s, the PC screen stays away for up to 15 s more | The direct channel waits 5, 15 and 60 s between tries and does not hear that the PC returned | `direct-backoff.ts`, `direct-channel.ts`, `pc-return.ts` | New: in `agent-restart.spec.ts`, with 22 s without the program, the screen asks again within 2 s of the return | Small |
+| 6 (closed) | When the PC returned between two tries, the PC screen stayed away for some seconds more | The direct channel waited 5, 15 and 60 s between tries and did not hear that the PC returned. At 22 s the 20 s timer of the screen already had a try on its way; the late returns were near 12 and 26 s | `pc-arrival.ts`, `direct-backoff.ts`, `direct-channel.ts` | Passes: `agent-restart.spec.ts`, "told that the PC is back", two tests; `direct-channel-arrival.spec.ts` | Small |
 | 7 | After an update, Alt or a mouse button may stay pressed on the PC | The supervisor ends the program by force, and only the swap without downtime releases what it held. Rare: the swap waits for 60 s without use, 10 minutes at most | `composition/connection_startup.py`, `connection.py` | **Kept:** `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held` | Small |
 | 8 | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | New: an unknown kind gives a general text, in the specs of the three files | Small |
 | 9 | "A TV não fez isso" while the new program takes over | `agent_starting` has no text. Only with the swap on | `tv-errors.ts`, `pc-failure.ts` | New: the code says that the PC is starting | Small |
