@@ -71,8 +71,8 @@ async def test_the_time_of_the_probe_counts_in_the_interval_and_in_the_limit(
     rig = Rig(probe_seconds=(probe_seconds,))
     sent = await rig.turn_on()
     gaps = [after - before for before, after in pairwise(sent)]
-    # Só o primeiro intervalo ainda não sabe quanto o teste de vida demora.
-    assert gaps == pytest.approx([1 + probe_seconds] + [gap] * (len(gaps) - 1))
+    # O primeiro teste de vida sai junto do pacote, então todos os intervalos são iguais.
+    assert gaps == pytest.approx([gap] * len(gaps))
     assert 40 - gap <= sent[-1] < 40
     assert rig.failed[0] <= 40 + probe_seconds
 
