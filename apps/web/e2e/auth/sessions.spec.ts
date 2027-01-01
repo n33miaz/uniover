@@ -41,9 +41,25 @@ test('the owner reviews and ends another session in Security', async ({ page, co
   await expectNoHorizontalScroll(page);
   // Os detalhes (e o Encerrar de cada sessão) vêm dobrados: o Chromium não dá caixa ao que está fechado, então abre-se tudo
   // para medir o alvo de toque que a pessoa de fato alcança.
+  // The details rise in with a translation. While it moves, a 44px button can measure 43.99994px, so the entrance is
+  // held at such an instant: measuring without ending it first fails on s23-fe. The sheet is constructed because the
+  // content security policy refuses an added <style>.
+  await page.evaluate(() => {
+    const hold = new CSSStyleSheet();
+    hold.replaceSync(
+      'app-sessions-section details[open] > summary ~ * { animation-delay: -4ms !important; animation-play-state: paused !important; }',
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, hold];
+  });
   const summaries = page.locator('app-sessions-section summary');
   for (const summary of await summaries.all()) await summary.click();
   await expect(page.locator('app-sessions-section details:not([open])')).toHaveCount(0);
+  // Sizes are read at rest: every entrance in the section goes to its final state first.
+  await page
+    .locator('app-sessions-section')
+    .evaluate((section) =>
+      section.getAnimations({ subtree: true }).forEach((animation) => animation.finish()),
+    );
   const smallTargets = await page.locator('app-sessions-section button').evaluateAll(
     (buttons) =>
       buttons.filter((button) => {
