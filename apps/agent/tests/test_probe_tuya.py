@@ -16,7 +16,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -621,4 +621,38 @@ def test_stopping_by_hand_leaves_no_question_behind(
     code, out, err = run("--seconds", "60")
 
     assert (code, out, err) == (2, "", "probe_tuya: stopped before the end\n")
+    assert asyncio.all_tasks(mdns.opened[-1].loop) == set()
+
+
+def test_a_question_still_being_noted_when_stopped_is_not_left_behind(
+    run: Run, mdns: Mdns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The question leaves from the thread of the browser, which notes it only after that: here it
+    # is held in between until the browser is told to end.
+    ending = threading.Event()
+    submit, remove = asyncio.run_coroutine_threadsafe, tool.Zeroconf.remove_service_listener
+
+    def submitted(*arguments: Any) -> Any:
+        request = submit(*arguments)
+        assert ending.wait(10)
+        return request
+
+    def removed(zeroconf: Any, relays: Any) -> None:
+        if relays in zeroconf.browsers:  # it is also called before the browser begins
+            ending.set()
+        remove(zeroconf, relays)
+
+    def interrupted(*_: Any) -> None:
+        mdns.deliver()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tool, "asyncio", SimpleNamespace(run_coroutine_threadsafe=submitted))
+    monkeypatch.setattr(tool.Zeroconf, "remove_service_listener", removed)
+    monkeypatch.setattr(tool, "listen", interrupted)
+    mdns.arrivals = [dns_answer(pointer())]
+    mdns.answers = {dns_name(f"eWeLink_{RELAY_ID}")[:-1]: b""}
+
+    code, _, _ = run("--seconds", "60")
+
+    assert code == 2
     assert asyncio.all_tasks(mdns.opened[-1].loop) == set()
