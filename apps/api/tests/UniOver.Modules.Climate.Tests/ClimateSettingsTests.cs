@@ -3,7 +3,6 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using UniOver.Modules.Climate.Infrastructure;
 
 namespace UniOver.Modules.Climate.Tests;
@@ -15,8 +14,6 @@ public class ClimateSettingsTests
     private static readonly Guid Alice = Guid.NewGuid();
 
     private static string NewKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-
-    private static ClimateTokenProtector Protector(string key) => new(Options.Create(new ClimateModuleOptions { TokenKey = key }));
 
     private sealed class Host(string name) : IHostEnvironment
     {
@@ -30,11 +27,11 @@ public class ClimateSettingsTests
         ClimateModuleOptions.IsValid(options, new Host(environment));
 
     [Fact]
-    public void The_module_is_off_by_default_and_the_default_is_valid()
+    public void The_module_is_off_in_the_code_and_the_default_is_valid()
     {
         new ClimateModuleOptions().Enabled.Should().BeFalse();
         Valid(new ClimateModuleOptions()).Should().BeTrue();
-        Protector(string.Empty).Available.Should().BeFalse();
+        new ClimateModuleOptions().ReplaceUnreadableKey.Should().BeFalse();
     }
 
     [Theory]
@@ -60,21 +57,23 @@ public class ClimateSettingsTests
     [Fact]
     public void The_token_opens_only_for_its_account_with_its_key_and_untouched()
     {
-        var key = NewKey();
-        var encrypted = Protector(key).Protect(Alice, Token);
+        var key = RandomNumberGenerator.GetBytes(32);
+        var encrypted = ClimateTokenKeys.Protect(key, Alice, Token);
 
         Encoding.UTF8.GetString(encrypted).Should().NotContain(Token);
-        Protector(key).Unprotect(Alice, encrypted).Should().Be(Token);
-        Protector(key).Protect(Alice, Token).Should().NotEqual(encrypted, "cada cifra tem o seu nonce");
-        Protector(key).Unprotect(Guid.NewGuid(), encrypted).Should().BeNull("a cifra é vinculada à conta");
-        Protector(NewKey()).Unprotect(Alice, encrypted).Should().BeNull();
-        Protector(string.Empty).Unprotect(Alice, encrypted).Should().BeNull();
-        Protector(key).Unprotect(Alice, encrypted[..10]).Should().BeNull();
+        Open(key, Alice, encrypted).Should().Be(Token);
+        ClimateTokenKeys.Protect(key, Alice, Token).Should().NotEqual(encrypted, "cada cifra tem o seu nonce");
+        Open(key, Guid.NewGuid(), encrypted).Should().BeNull("a cifra é vinculada à conta");
+        Open(RandomNumberGenerator.GetBytes(32), Alice, encrypted).Should().BeNull();
+        Open(key, Alice, encrypted[..10]).Should().BeNull();
         for (var i = 0; i < encrypted.Length; i++)
         {
             var changed = (byte[])encrypted.Clone();
             changed[i] ^= 1;
-            Protector(key).Unprotect(Alice, changed).Should().BeNull($"byte {i}");
+            Open(key, Alice, changed).Should().BeNull($"byte {i}");
         }
     }
+
+    private static string? Open(byte[] key, Guid userId, byte[] encrypted) =>
+        ClimateCipher.Open(key, userId.ToByteArray(), encrypted) is { } plain ? Encoding.UTF8.GetString(plain) : null;
 }

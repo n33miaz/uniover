@@ -42,7 +42,8 @@ internal static class ClimateEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
-            .ProducesProblem(StatusCodes.Status502BadGateway);
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         group.MapDelete("/connection", DisconnectAsync)
             .RequireAuthorization(ClimateAccess.Policy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
@@ -192,6 +193,8 @@ internal static class ClimateProblems
             ClimateOutcome.NotFound => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Aparelho não encontrado."),
             ClimateOutcome.TokenRefused => Problem(
                 StatusCodes.Status422UnprocessableEntity, "climate-token-refused", "Não foi possível conectar com este token e este país."),
+            ClimateOutcome.KeyUnavailable => Problem(
+                StatusCodes.Status503ServiceUnavailable, "climate-key-unavailable", "O servidor não consegue guardar um token agora."),
             ClimateOutcome.Offline => Problem(StatusCodes.Status409Conflict, "climate-unit-offline", "O aparelho está sem conexão."),
             ClimateOutcome.NotSupported => Problem(
                 StatusCodes.Status422UnprocessableEntity, "climate-not-supported", "O aparelho não aceita este comando agora."),

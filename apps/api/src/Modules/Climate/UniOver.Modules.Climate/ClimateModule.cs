@@ -48,7 +48,8 @@ public static class ClimateModule
             sp.GetRequiredService<IOptions<ClimateModuleOptions>>().Value.Provider == ClimateProviderKind.Simulated
                 ? sp.GetRequiredService<SimulatedClimateProvider>()
                 : sp.GetRequiredService<ThinqClimateProvider>());
-        services.AddSingleton<ClimateTokenProtector>();
+        services.AddSingleton<ClimateKeyMemory>();
+        services.AddScoped<ClimateTokenKeys>();
         services.AddSingleton<ClimateAccounts>();
         services.AddScoped<ClimateFamily>();
         services.AddScoped<ClimateService>();

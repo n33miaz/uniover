@@ -43,7 +43,7 @@ internal sealed class ClimateEnergy(
     ClimateService climate,
     ClimateFamily family,
     ClimateAccounts accounts,
-    ClimateTokenProtector protector,
+    ClimateTokenKeys keys,
     IOptions<ClimateModuleOptions> options,
     TimeProvider time)
 {
@@ -87,7 +87,7 @@ internal sealed class ClimateEnergy(
         var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromMinutes(options.Value.DayOffsetMinutes)).DateTime);
         var pending = units.Where(u => u.EnergySupported != false && (u.EnergyReadUntil is not { } until || until < today.AddDays(-1))).ToList();
         if (pending.Count > 0 && now >= memory.BusyUntil && now >= memory.EnergyAfter
-            && protector.Unprotect(holderId, connection.Token) is { } token)
+            && await keys.OpenAsync(connection, cancellationToken) is { } token)
         {
             await AskAsync(memory, holderId, new ClimateAccount(token, connection.Country, connection.ClientId), pending, today, cancellationToken);
         }
