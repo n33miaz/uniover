@@ -32,9 +32,11 @@ SHIPPED: dict[str, Any] = json.loads(MANIFEST.read_text(encoding="utf-8"))
 # Each service has its own switch; the items of the account need no administrator.
 PRESENCE, DESKTOP = "presence-service", "secure-desktop-service"
 SERVICES = [PRESENCE, DESKTOP]
+# It goes inside the step of the lock screen service and arrives turned off.
+PRELOGON = "prelogon-access"
 ALL_TEXTS = {grant["id"]: grant["text"] for grant in SHIPPED["grants"]}
 ACCOUNT = [grant["id"] for grant in SHIPPED["grants"] if not grant["administrator"]]
-IDS = [i for i in ALL_TEXTS if i not in {*SERVICES, *ACCOUNT}]
+IDS = [i for i in ALL_TEXTS if i not in {*SERVICES, PRELOGON, *ACCOUNT}]
 TEXTS = {i: ALL_TEXTS[i] for i in IDS}
 # What each grant does to the (recorded) system.
 CALLS = {
@@ -196,8 +198,21 @@ $results | ConvertTo-Json -Depth 4 -Compress
 # Stands in for `install-desktop.ps1`: records what it received and ends as the case says.
 DESKTOP_STAND_IN = r"""
 param([string]$Action, [string]$Source, [string]$Uv, [string]$RequesterSid, [string]$UnlockDevice,
-    [string]$UnlockKeys, [string]$InputsDigest)
-$text = ConvertTo-Json -InputObject $PSBoundParameters -Compress
+    [string]$UnlockKeys, [string]$InputsDigest, [string]$PrelogonHandoff, [string]$PrelogonApi,
+    [string]$PrelogonAgent)
+$said = @{}
+foreach ($name in $PSBoundParameters.Keys) { $said[$name] = [string]$PSBoundParameters[$name] }
+if ($PrelogonHandoff) {
+    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', ($PrelogonHandoff -split '\\')[-1], 'In')
+    $pipe.Connect(5000)
+    $script:presencePipe = $presencePipe
+    $buffer = New-Object byte[] 64
+    $reading = $pipe.ReadAsync($buffer, 0, 64)
+    for ($i = 0; $i -lt 250 -and -not $reading.Wait(20); $i++) { [void](Send-PresenceHandoff) }
+    $said.PrelogonToken = [Text.Encoding]::ASCII.GetString($buffer, 0, $reading.Result)
+    $pipe.Dispose()
+}
+$text = ConvertTo-Json -InputObject $said -Compress
 [IO.File]::WriteAllText($env:UNIOVER_TEST_RECORD, $text)
 if ($env:UNIOVER_TEST_ENDS -eq 'throws') { throw 'broken' }
 exit [int]$env:UNIOVER_TEST_ENDS
@@ -212,9 +227,10 @@ $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', $name, 'In')
 $pipe.Connect(5000)
 # The function looks in the scope of the running script: this one.
 $script:presencePipe = $presencePipe
-for ($i = 0; $i -lt 100 -and -not (Send-PresenceHandoff); $i++) { Start-Sleep -Milliseconds 20 }
 $buffer = New-Object byte[] 64
-$said = @{ token = [Text.Encoding]::ASCII.GetString($buffer, 0, $pipe.Read($buffer, 0, 64)) }
+$reading = $pipe.ReadAsync($buffer, 0, 64)
+for ($i = 0; $i -lt 250 -and -not $reading.Wait(20); $i++) { [void](Send-PresenceHandoff) }
+$said = @{ token = [Text.Encoding]::ASCII.GetString($buffer, 0, $reading.Result) }
 $said.rights = @($pipe.GetAccessControl().GetAccessRules($true, $true,
         [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value })
 $said.me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -231,6 +247,10 @@ PRESENCE_VALUES = {
     "ApiUrl": "https://api.example.test/'; throw 'ran'; '",
     "AgentId": "pc-sala",
     "InputsDigest": "f" * 64,
+}
+PRELOGON_VALUES = {
+    "PrelogonApi": "https://api.example.test/'; throw 'ran'; '",
+    "PrelogonAgent": "pc",
 }
 PRESENCE_OK = "O app mostra este PC ligado mesmo antes de alguem entrar no Windows."
 PRESENCE_DONE = "Servico de presenca instalado."
@@ -327,6 +347,9 @@ DESKTOP_CASES: dict[str, dict[str, Any]] = {
     "presence-insecure": {"presence": True, "insecure": True},
     "presence-elsewhere": {"presence": True},
     "desktop-fails-with-presence": {"presence": True, "ends": "1"},
+    "prelogon-off-in-the-list": {"grants": "no-prelogon"},
+    "prelogon-refused": {"credential": False},
+    "prelogon-fails": {"ends": "5"},
 }
 
 
@@ -334,6 +357,32 @@ def _handoff(folder: Path, name: str) -> Path:
     # The agent writes it in the temporary folder; the installer deletes nothing elsewhere.
     root = folder if name == "presence-elsewhere" else folder / "temp"
     return root / f"{name} handoff" / "handoff.bin"
+
+
+def _prelogon_handoff(folder: Path, name: str) -> Path:
+    return folder / "temp" / f"{name} prelogon" / "handoff.bin"
+
+
+def _sealed_credential(folder: Path, name: str) -> list[str]:
+    sealed = _prelogon_handoff(folder, name)
+    sealed.parent.mkdir(parents=True)
+    sealed.write_text("other", encoding="ascii")
+    values = {"PrelogonHandoff": str(sealed), **PRELOGON_VALUES}
+    return [part for key, value in values.items() for part in (f"-{key}", value)]
+
+
+def _read_records(folder: Path, found: dict[str, Any]) -> None:
+    for name in DESKTOP_CASES:
+        record = folder / f"{name}.json"
+        desktop = json.loads(record.read_bytes()) if record.exists() else None
+        found[name]["prelogon"] = {
+            key: desktop.pop(key) for key in list(desktop or {}) if key.startswith("Prelogon")
+        }
+        found[name]["desktop"] = desktop
+        found[name]["prelogon_left"] = _prelogon_handoff(folder, name).parent.exists()
+        record = folder / f"{name}.json.presence"
+        found[name]["presence"] = json.loads(record.read_bytes()) if record.exists() else None
+        found[name]["handoff"] = _handoff(folder, name).parent.exists()
 
 
 @pytest.fixture(scope="module")
@@ -369,7 +418,8 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     arguments += ["-Unexpected", "x"]
     both = ("install-desktop.ps1", "install-presence.ps1")
     (tools / both[1]).write_text(PRESENCE_STAND_IN, encoding="ascii")
-    plan = step_data(tools / both[0], both, ["-Action", "install", *arguments])
+    desktop_arguments = arguments
+    plan = step_data(tools / both[0], both, ["-Action", "install", *desktop_arguments])
     hashes = json.loads(base64.b64decode(plan))["Hashes"]
     programs = folder / "programs"
     programs.mkdir()
@@ -377,6 +427,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         manifest = {
             "off": MANIFESTS["all-off"],
             "no-presence": _manifest(presence_service={"enabled": False}),
+            "no-prelogon": _manifest(prelogon_access={"enabled": False}),
         }.get(changes.get("grants", ""), SHIPPED)
         handoff = _handoff(folder, name)
         handoff.parent.mkdir(parents=True)
@@ -384,12 +435,15 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         values = {**PRESENCE_VALUES, "Handoff": str(handoff), "Unexpected": "x"}
         arguments = [part for key, value in values.items() for part in (f"-{key}", value)]
         arguments += ["-AllowInsecure"] if changes.get("insecure") else []
+        given = ["-Action", "install", *desktop_arguments]
+        if changes.get("credential", True):
+            given += _sealed_credential(folder, name)
         case = {
             "name": name,
             "manifest": json.dumps(manifest),
             "rounds": 1,
             "desktop": True,
-            "plan": plan,
+            "plan": step_data(tools / both[0], both, given),
             "presencePlan": step_data(tools / both[1], (), ["-Action", "install", *arguments]),
             "presenceEnds": "0",
             "source": str(app),
@@ -426,12 +480,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     assert done.returncode == 0, done.stderr
     assert list(programs.iterdir()) == []
     found: dict[str, Any] = json.loads(done.stdout)
-    for name in DESKTOP_CASES:
-        record = folder / f"{name}.json"
-        found[name]["desktop"] = json.loads(record.read_bytes()) if record.exists() else None
-        record = folder / f"{name}.json.presence"
-        found[name]["presence"] = json.loads(record.read_bytes()) if record.exists() else None
-        found[name]["handoff"] = _handoff(folder, name).parent.exists()
+    _read_records(folder, found)
     return found
 
 
@@ -457,7 +506,7 @@ def test_the_manifest_and_every_closed_list_have_the_same_grants() -> None:
     assert re.findall(quoted, known[1]) == IDS
     fallback = dict(re.findall(quoted + " = " + quoted, texts[1]))
     assert {key: html.unescape(value) for key, value in fallback.items()} == ALL_TEXTS
-    assert _names(script, "serviceGrants") == SERVICES
+    assert _names(script, "serviceGrants") == [*SERVICES, PRELOGON]
     assert _names(script, "accountGrants") == ACCOUNT
     elevated = script[script.index("$elevated = @'") : script.index("\nexit $failed")]
     assert re.findall(r"\$grants -ccontains " + quoted, elevated) == IDS
@@ -485,7 +534,8 @@ def test_every_elevated_action_has_a_line_in_the_manifest_and_the_reverse() -> N
         if "$grants.Count" not in action
     ]
     assert listed == [*IDS, *SERVICES]
-    assert [i for i, g in ALL_TEXTS.items() if i not in ACCOUNT] == listed
+    # The sign-in access has no step of its own: `install-desktop.ps1` installs it.
+    assert [i for i, g in ALL_TEXTS.items() if i not in {PRELOGON, *ACCOUNT}] == listed
     for step in steps:
         assert block.count(f"Invoke-PinnedStep {step}") == 1
     assert block.count("Invoke-PinnedStep") == len(steps)
@@ -779,7 +829,7 @@ def test_one_request_also_carries_the_presence_service_and_names_it(
     _asked_once(result, desktop=True)
     _check(result, IDS)
     page = html.unescape(result["shown"][0])
-    assert all(ALL_TEXTS[i] in page for i in (*IDS, *SERVICES))
+    assert all(ALL_TEXTS[i] in page for i in (*IDS, *SERVICES, PRELOGON))
     assert not any(ALL_TEXTS[i] in page for i in ACCOUNT)
     sent = dict(result["presence"])
     assert sent.pop("token") == "sealed"
@@ -801,11 +851,18 @@ def test_the_longest_request_with_both_services_fits_in_a_command_line() -> None
     start = script.index("$elevated = @'\n") + len("$elevated = @'\n")
     text = script[start : script.index("\n'@", start)].replace("\n", "\r\n")
     path, sid = "C:\\" + "a" * 257, "S-1-5-21-" + "-".join(["4294967295"] * 4)
-    names = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+    names = (
+        "install-desktop.ps1",
+        "install-prelogon.ps1",
+        "install-presence.ps1",
+        "unlock-trust.ps1",
+    )
     common = {"Hashes": dict.fromkeys(names, "f" * 64), "InputsDigest": "f" * 64}
     common |= {"Action": "install", "Source": path, "Uv": path, "Script": path}
     keys = ",".join(["K" * 44] * 2)
     desktop = {**common, "RequesterSid": sid, "UnlockDevice": "p" * 64, "UnlockKeys": keys}
+    pipe = "\\\\.\\pipe\\uniover-presence-" + "f" * 32
+    desktop |= {"PrelogonHandoff": pipe, "PrelogonApi": "h" * 100, "PrelogonAgent": "p" * 40}
     presence = {**common, "ApiUrl": "h" * 100, "AgentId": "p" * 64, "Handoff": path}
     for mark, value in {
         "__DESKTOP__": base64.b64encode(json.dumps(desktop).encode()).decode(),
@@ -886,6 +943,51 @@ def test_a_failure_of_one_service_keeps_the_other_parts(results: dict[str, Any])
     assert result["said"] == [SYSTEM_OK]
     assert f"  - {PRESENCE_OK}" in result["summary"]
     assert f"  - {DESKTOP_OK}" not in result["summary"]
+
+
+@needs_windows
+def test_the_sign_in_access_goes_in_the_step_of_the_desktop_service(
+    results: dict[str, Any],
+) -> None:
+    for name in ("both", "all-parts"):
+        sent = dict(results[name]["prelogon"])
+        assert sent.pop("PrelogonToken") == "other"
+        handoff = sent.pop("PrelogonHandoff")
+        assert re.fullmatch(r"\\\\\.\\pipe\\uniover-presence-[0-9a-f]{32}", handoff)
+        assert sent == PRELOGON_VALUES
+        assert ALL_TEXTS[PRELOGON] in html.unescape(results[name]["shown"][0])
+        assert results[name]["prompts"] == 1
+    assert "desligado" in ALL_TEXTS[PRELOGON]
+    for name in DESKTOP_CASES:
+        if "plan" in results[name]["steps"] and name not in {
+            "check-refused",
+            "check-refused-alone",
+        }:
+            assert not results[name]["prelogon_left"]
+            assert not any("handoff.bin" in text for text in results[name]["elevated"])
+
+
+@needs_windows
+def test_without_the_sign_in_access_the_desktop_service_is_installed(
+    results: dict[str, Any],
+) -> None:
+    for name in ("prelogon-off-in-the-list", "prelogon-refused"):
+        result = results[name]
+        _asked_once(result, desktop=True)
+        assert result["prelogon"] == {}
+        assert ALL_TEXTS[PRELOGON] not in html.unescape(result["shown"][0])
+        assert f"  - {DESKTOP_OK}" in result["summary"]
+    assert results["prelogon-off-in-the-list"]["log"] == [DESKTOP_DONE]
+    assert "tela de entrada" in results["prelogon-refused"]["log"][0]
+    off = html.unescape(" ".join(results["desktop-off"]["pages"]))
+    assert ALL_TEXTS[PRELOGON] not in off
+    (line,) = [line for line in results["prelogon-fails"]["summary"] if DESKTOP_TEXT in line]
+    assert "segue desligado" in line
+
+
+def test_the_desktop_script_takes_the_values_of_the_sign_in_access() -> None:
+    head = (AGENT / "tools" / "install-desktop.ps1").read_text(encoding="ascii").split("\n)\n")[0]
+    assert all(f"[string]${name} = ''" in head for name in (*PRELOGON_VALUES, "PrelogonHandoff"))
 
 
 @needs_windows
