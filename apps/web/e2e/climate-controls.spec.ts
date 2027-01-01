@@ -11,7 +11,7 @@ import type { ClimateUnit } from '../src/app/modules/climate/climate-types';
 import { type IdentityMock, mockIdentityApi } from './auth/identity-mock';
 import { ClimateMock, mockClimateApi } from './climate-mock';
 import { HOLDER, mockFamilyApi, person } from './family/family-mock';
-import { expect, expectNoHorizontalScroll, test } from './fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource } from './tv/tv-mock';
 
@@ -211,9 +211,12 @@ for (const [width, height] of SIZES) {
 
 /** How much each line of pixels of `target` changes, from 0 to 255, when `change` runs. */
 async function linesChanged(page: Page, target: Locator, change: () => Promise<unknown>) {
-  const before = (await target.screenshot()).toString('base64');
+  // The page is shot and cut to the target: a direct screenshot makes WebKit report the sheet the tool injects.
+  const clip = await box(target);
+  const shoot = async () => (await screenshot(page, undefined, { clip })).toString('base64');
+  const before = await shoot();
   await change();
-  const after = (await target.screenshot()).toString('base64');
+  const after = await shoot();
   return page.evaluate(
     async (shots) => {
       const [was, is] = await Promise.all(
