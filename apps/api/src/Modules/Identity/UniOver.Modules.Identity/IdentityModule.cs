@@ -30,6 +30,7 @@ using UniOver.Modules.Identity.Features.PeopleUsage;
 using UniOver.Modules.Identity.Features.PasswordRecovery;
 using UniOver.Modules.Identity.Features.InstallHint;
 using UniOver.Modules.Identity.Features.Preferences;
+using UniOver.Modules.Identity.Features.PreviewGuestInvite;
 using UniOver.Modules.Identity.Features.ListPasskeys;
 using UniOver.Modules.Identity.Features.Login;
 using UniOver.Modules.Identity.Features.Logout;
@@ -175,6 +176,7 @@ public static class IdentityModule
         services.AddScoped<CreateGuestInviteHandler>();
         services.AddScoped<ListGuestInvitesHandler>();
         services.AddScoped<RevokeGuestInviteHandler>();
+        services.AddScoped<PreviewGuestInviteHandler>();
         services.AddScoped<AcceptGuestInviteHandler>();
         services.AddScoped<ListGuestsHandler>();
         services.AddScoped<PeopleUsageHandler>();
@@ -257,6 +259,7 @@ public static class IdentityModule
         group.MapCreateGuestInvite();
         group.MapListGuestInvites();
         group.MapRevokeGuestInvite();
+        group.MapPreviewGuestInvite();
         group.MapAcceptGuestInvite();
         group.MapHouseholds();
         group.MapListGuests();

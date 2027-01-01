@@ -163,6 +163,7 @@ export const API_ROUTES: readonly string[] = [
   'identity/guest-invites',
   'identity/guest-invites/:id/revoke',
   'identity/guest-invites/accept',
+  'identity/guest-invites/preview',
   'identity/guests',
   'identity/guests/:id/extra-minutes',
   'identity/guests/:id/limits',
