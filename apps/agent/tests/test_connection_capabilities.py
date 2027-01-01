@@ -57,6 +57,7 @@ async def test_the_hello_follows_what_the_api_lists_each_time_it_is_built(tmp_pa
         "transport.keepalive.v1",
         "transport.restart.v1",
         "transport.swap.v1",
+        "command.once.v1",
         "agent.handover.v1",
         "agent.logs.v1",
         "agent.maintenance.v1",
