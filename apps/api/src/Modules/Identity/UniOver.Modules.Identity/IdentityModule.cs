@@ -40,6 +40,7 @@ using UniOver.Modules.Identity.Features.RemovePasskey;
 using UniOver.Modules.Identity.Features.PauseGuest;
 using UniOver.Modules.Identity.Features.RevokeGuest;
 using UniOver.Modules.Identity.Features.RevokeGuestInvite;
+using UniOver.Modules.Identity.Features.SessionEnds;
 using UniOver.Modules.Identity.Features.Sessions;
 using UniOver.Modules.Identity.Features.RenamePasskey;
 using UniOver.Modules.Identity.Features.RequestStepUp;
@@ -111,6 +112,7 @@ public static class IdentityModule
         services.AddSingleton<AccessTokenIssuer>();
         services.AddSingleton<AuthCookieWriter>();
         services.AddSingleton<SessionEndLog>();
+        services.AddSessionEnds();
         services.AddScoped<LoginAuditWriter>();
         services.AddScoped<UserAccessNotifier>();
 
@@ -273,6 +275,7 @@ public static class IdentityModule
         group.MapMyUsage();
         group.MapSystemSettings();
         group.MapCapacity();
+        group.MapSessionEnds();
         group.MapSessions();
         group.MapBeginPasskeyRegistration();
         group.MapCompletePasskeyRegistration();

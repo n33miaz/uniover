@@ -1,0 +1,90 @@
+<section class="section ui-rise" aria-labelledby="session-ends-title">
+  <div class="section-head">
+    <h2
+      id="session-ends-title"
+      class="ui-section-label"
+      i18n="@@settings.system.session-ends.title"
+    >
+      Por Que as Sessões Acabam
+    </h2>
+    @if (ends()) {
+      <button
+        type="button"
+        class="secondary ui-btn"
+        (click)="load()"
+        i18n="@@settings.system.session-ends.refresh"
+      >
+        Atualizar
+      </button>
+    }
+  </div>
+
+  @if (period(); as now) {
+    <div class="periods" role="group" aria-labelledby="session-ends-title">
+      @for (item of ends()!.windows; track item.days) {
+        <button
+          type="button"
+          class="secondary ui-btn"
+          [class.on]="item === now"
+          [attr.aria-pressed]="item === now"
+          (click)="days.set(item.days)"
+        >
+          <span i18n="@@settings.system.session-ends.period">{{ item.days }} Dias</span>
+        </button>
+      }
+    </div>
+    @if (now.reasons.length === 0) {
+      <p class="hint" i18n="@@settings.system.session-ends.empty">
+        Nenhum motivo contado nos últimos {{ now.days }} dias.
+      </p>
+    } @else {
+      <ol class="ranking ui-group">
+        @for (rank of now.reasons; track rank.reason) {
+          <li class="ui-row">
+            <span class="ui-row-text">
+              <span class="ui-row-title">{{ reason(rank.reason) }}</span>
+              <span class="ui-row-sub">{{ device(rank.top) }}</span>
+              <span class="ui-row-sub code">{{ rank.reason }}</span>
+            </span>
+            <span class="amount">{{ amount(rank) }}</span>
+          </li>
+        }
+      </ol>
+    }
+    <dl class="apart ui-group">
+      <div class="ui-row">
+        <dt i18n="@@settings.system.session-ends.sign-outs">Saídas pedidas pela pessoa</dt>
+        <dd>{{ number(now.signOuts) }}</dd>
+      </div>
+      <div class="ui-row">
+        <dt i18n="@@settings.system.session-ends.no-cookie">
+          Visitas sem sessão (inclui quem nunca entrou)
+        </dt>
+        <dd>{{ number(now.noCookie) }}</dd>
+      </div>
+      <div class="ui-row">
+        <dt i18n="@@settings.system.session-ends.repeated">Repetições de uma sessão já contada</dt>
+        <dd>{{ number(now.repeated) }}</dd>
+      </div>
+    </dl>
+  } @else if (failed()) {
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.system.session-ends.failed"
+        >Não foi possível carregar os motivos agora.</span
+      >
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
+  } @else {
+    <app-loading-skeleton
+      [kind]="'group'"
+      [count]="2"
+      i18n-label="@@settings.system.session-ends.loading"
+      label="Carregando os motivos…"
+      [reload]="false"
+      (retried)="load()"
+    />
+  }
+</section>

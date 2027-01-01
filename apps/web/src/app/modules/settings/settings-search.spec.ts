@@ -165,6 +165,11 @@ const FOUND_BEFORE: readonly (readonly [place: string, who: 'guest' | 'owner', w
     'owner',
     'Erros dos Computadores Sistema problema falha pc',
   ],
+  [
+    '/ajustes/sistema#session-ends-title',
+    'owner',
+    'Por Que as Sessões Acabam Sistema entrar de novo saiu sozinho login motivo',
+  ],
   ['/ajustes/sistema#capacity-title', 'owner', 'Capacidade Sistema espaço memória cheio dados'],
   [
     '/ajustes/sistema#system-devices-title',
