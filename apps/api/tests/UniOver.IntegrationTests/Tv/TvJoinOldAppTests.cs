@@ -214,7 +214,7 @@ public sealed class TvJoinOldAppTests(PostgresFixture postgres)
         (await ListAsync(app, person, listing)).GetProperty("items").EnumerateArray()
             .Single(t => t.GetProperty("isAccountDefault").GetBoolean()).GetProperty("id").GetGuid();
 
-    private static async Task AnswerAsync(TvApp app, GuestSession person, Guid tv, bool ok)
+    internal static async Task AnswerAsync(TvApp app, GuestSession person, Guid tv, bool ok)
     {
         await using var db = app.Db();
         var slug = await db.Tvs.Where(t => t.Id == tv).Select(t => t.AgentSlug).SingleAsync(Ct);
@@ -224,7 +224,7 @@ public sealed class TvJoinOldAppTests(PostgresFixture postgres)
         await db.SaveChangesAsync(Ct);
     }
 
-    private static async Task PurgeAsync(TvApp app) =>
+    internal static async Task PurgeAsync(TvApp app) =>
         // Only the module of the TV has its tables here, so the jobs of the others fail.
         (await app.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct))
             .Should().ContainSingle(r => r.Name == "tv_joined").Which.Succeeded.Should().BeTrue();
