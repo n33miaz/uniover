@@ -54,6 +54,17 @@ wait_network() { # up or none, then the error
   exit 1
 }
 
+instrument() { # the options of the runner, then the file of the result
+  local result="${!#}"
+  timeout 600 adb shell am instrument -w -r "${@:1:$#-1}" "$app.test/androidx.test.runner.AndroidJUnitRunner" |
+    tr -d '\r' > "$report/$result" || echo "the instrumentation did not end by itself"
+}
+
+open_app() { # as the icon of the app does
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$app/.MainActivity" |
+    grep -E 'Status|LaunchState'
+}
+
 # No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
 # A booted emulator may not have connected yet. It has no network then, but one comes up seconds later, even with
 # airplane mode already asked. So the network has to be there before it is taken away.
@@ -65,8 +76,34 @@ wait_network none "the emulator still has a network with airplane mode on."
 remove
 adb install "$apks/app-device.apk"
 adb install -t "$apks/app-tests.apk"
-timeout 600 adb shell am instrument -w -r "$app.test/androidx.test.runner.AndroidJUnitRunner" |
-  tr -d '\r' > "$report/instrumentation.txt" || echo "the instrumentation did not end by itself"
+update=br.uniover.app.tv.androidtv.AppUpdateDeviceTest
+instrument -e notClass "$update" instrumentation.txt
+
+# DIAGNOSIS
+node --version
+here="$(dirname "$0")"
+date +%T
+instrument -e class "$update#pairsTheTv" before.txt
+cat "$report/before.txt"
+for where in front back front; do
+  echo "== $where"; date +%T
+  adb shell am force-stop "$app"
+  open_app
+  node "$here/remote-page.mjs" /tv/ || true
+  [ "$where" = front ] || { adb shell input keyevent KEYCODE_HOME; sleep 2; }
+  adb shell dumpsys activity activities | grep -E "ActivityRecord.*$app|mHaveState|mIcicle" | head || true
+  adb shell pidof "$app" || true
+  adb install -r "$apks/app-device.apk"
+  echo "pid after: $(adb shell pidof "$app" || true)"
+  adb shell dumpsys activity activities | grep -E "$app|mHaveState|mIcicle" | head || true
+  open_app
+  node "$here/remote-page.mjs" || true
+done
+adb logcat -d -b events | grep -E "$app" | grep -E 'am_kill|finish|destroy|am_proc|force' | tail -60 || true
+date +%T
+instrument -e class "$update#theTvTakesAKey" after.txt
+cat "$report/after.txt"
+date +%T
 
 # "am instrument" succeeds even when a test fails or the app crashes, so the result comes from what it wrote.
 # A failure waits for the end, so one run tells about the tests and about the APK that ships.
