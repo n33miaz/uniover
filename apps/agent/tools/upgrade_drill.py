@@ -384,6 +384,8 @@ def build_env(  # noqa: PLR0913 - cada argumento é um caminho do ambiente isola
         PYTHON_KEYRING_BACKEND="drill_keyring.DrillKeyring",
         UNIOVER_SUPERVISOR_CONFIRM_SECONDS="75",
         UNIOVER_UPDATE_DRILL="1",
+        # Many swaps in minutes: the daily limit must not decide any phase.
+        UNIOVER_UPDATE_MIN_INTERVAL_SECONDS="0",
         UNIOVER_UPDATE_SOURCE_URL=f"http://127.0.0.1:{port}",
         NO_PROXY="127.0.0.1,localhost",
         no_proxy="127.0.0.1,localhost",

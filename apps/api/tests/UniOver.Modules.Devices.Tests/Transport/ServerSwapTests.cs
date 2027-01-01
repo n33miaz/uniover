@@ -5,6 +5,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.Presence;
+using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.Modules.Devices.Tests.Transport;
 
@@ -16,6 +17,7 @@ public sealed class ServerSwapTests
 {
     private const string Pc = "pc-casa";
     private const string Swap = "transport.swap.v1";
+    private const string Restart = "transport.restart.v1";
     private const string KeepAlive = "transport.keepalive.v1";
     private static readonly JsonElement Empty = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -37,6 +39,26 @@ public sealed class ServerSwapTests
         }
     }
 
+    /// <summary>What the shared database tells the server that leaves: the connections of the next one.</summary>
+    private sealed class AgentsOf(RestartRig next) : INewerConnections
+    {
+        public Task<bool> HasNewerThanAsync(string agentId, DateTimeOffset since, CancellationToken cancellationToken) =>
+            Task.FromResult(next.Presence.Get(agentId)?.ConnectedSince > since);
+    }
+
+    /// <summary>Lets the fake time pass in small steps, as the waits of the shutdown look again from time to time.</summary>
+    private static async Task PassAsync(RestartRig rig, TimeSpan span)
+    {
+        var step = TimeSpan.FromMilliseconds(100);
+        for (var passed = TimeSpan.Zero; passed < span; passed += step)
+        {
+            await RestartRig.SettleAsync();
+            rig.Time.Advance(step);
+        }
+
+        await RestartRig.SettleAsync();
+    }
+
     [Fact]
     public async Task OnlyAgentsThatDeclaredTheSwapAreTold_WithTheIdOfThisServer_AndNobodyIsClosed()
     {
@@ -52,6 +74,73 @@ public sealed class ServerSwapTests
         old.Sent.Should().BeEmpty("quem não declarou a troca não conhece o aviso");
         modern.Closes.Concat(old.Closes).Should().BeEmpty();
         new RestartRig().Hub.InstanceId.Should().NotBe(rig.Hub.InstanceId);
+    }
+
+    [Fact]
+    public async Task AShutdown_TellsTheAgentThatDeclaresTheSwap_AndClosesItOnlyAfterItReachedTheNewServer()
+    {
+        var next = new RestartRig();
+        var old = new RestartRig(newer: new AgentsOf(next));
+        var link = old.Connect(Pc, Swap, Restart);
+
+        var stopping = old.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(old, TimeSpan.FromSeconds(1));
+
+        var notice = JsonDocument.Parse(link.Sent.Should().ContainSingle().Subject).RootElement;
+        notice.GetProperty("type").GetString().Should().Be("api.restart.v1");
+        notice.GetProperty("body").GetProperty("serverInstance").GetString().Should().Be(old.Hub.InstanceId);
+        link.Closes.Should().BeEmpty("the agent has not reached the new server yet");
+
+        next.Time.Advance(TimeSpan.FromSeconds(1));
+        next.Connect(Pc, Swap, Restart);
+        await PassAsync(old, TimeSpan.FromMilliseconds(500));
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+    }
+
+    [Fact]
+    public async Task AShutdown_ClosesTheAgentThatNeverMoved_WhenTheSwapWaitEnds()
+    {
+        var rig = new RestartRig(o => o.SwapWaitSeconds = 2, new Elsewhere(moved: false));
+        var link = rig.Connect(Pc, Swap, Restart);
+
+        var stopping = rig.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(rig, TimeSpan.FromSeconds(1.5));
+        link.Closes.Should().BeEmpty();
+        await PassAsync(rig, TimeSpan.FromSeconds(1));
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+    }
+
+    [Fact]
+    public async Task AShutdown_DoesNotHoldTheAgentWithoutTheSwap_WhileAnotherOneMoves()
+    {
+        var rig = new RestartRig(newer: new Elsewhere(moved: false));
+        var moving = rig.Connect("pc-novo", Swap, Restart);
+        var old = rig.Connect("pc-velho", Restart);
+
+        var stopping = rig.Hub.NotifyServerRestartAsync(Ct);
+        await RestartRig.SettleAsync();
+
+        old.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+        old.Sent.Should().BeEmpty();
+        moving.Closes.Should().BeEmpty();
+        await PassAsync(rig, rig.Options.Value.SwapWait + TimeSpan.FromSeconds(1));
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+    }
+
+    [Fact]
+    public async Task ZeroSwapWait_KeepsTheShutdownWithoutTheNotice()
+    {
+        var rig = new RestartRig(o => o.SwapWaitSeconds = 0, new Elsewhere(moved: false));
+        var link = rig.Connect(Pc, Swap, Restart);
+
+        await rig.Hub.NotifyServerRestartAsync(Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        link.Sent.Should().BeEmpty();
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
     }
 
     [Fact]
@@ -166,4 +255,11 @@ public sealed class ServerSwapTests
         DevicesTransportOptions.IsValid(new DevicesTransportOptions()).Should().BeTrue();
         DevicesTransportOptions.IsValid(new DevicesTransportOptions { StartWindowSeconds = window, StartWaitSeconds = wait }).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(61, false)]
+    public void ASwapWaitThatWouldHoldTheShutdown_IsRefused(int seconds, bool valid) =>
+        DevicesTransportOptions.IsValid(new DevicesTransportOptions { SwapWaitSeconds = seconds }).Should().Be(valid);
 }

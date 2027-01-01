@@ -455,6 +455,8 @@ def test_the_child_environment_points_everything_at_the_temporary_folder(tmp_pat
         "1",
         "http://127.0.0.1:4321",
     )
+    # The phases swap many times in minutes: the daily limit must not decide any of them.
+    assert env["UNIOVER_UPDATE_MIN_INTERVAL_SECONDS"] == "0"
     assert env["UV_CACHE_DIR"] == r"C:\cache"
     assert env["PATH"].split(os.pathsep) == [r"C:\uv", r"C:\Windows"]
     assert base["LOCALAPPDATA"] == r"C:\real\Local"  # o ambiente de quem chama não é alterado

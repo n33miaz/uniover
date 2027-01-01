@@ -12,11 +12,18 @@ internal sealed partial class AgentHub
     private const string RestartCapability = "transport.restart.v1";
     private const string SwapCapability = "transport.swap.v1";
 
+    // How often the shutdown looks for the new connection of an agent that was told to move.
+    private static readonly TimeSpan SwapPoll = TimeSpan.FromMilliseconds(250);
+
     /// <summary>
     /// Chamado no <c>ApplicationStopping</c> (SIGTERM da troca de instância): as sessões que declararam
     /// <c>transport.restart.v1</c> são fechadas com o 4411 "reconecte agora", depois de esperar (por pouco) os comandos em curso
     /// terminarem, porque o resultado de um comando só chega pela conexão que o enviou. Quem não declarou a capacidade segue
     /// como sempre: recebe o 1012 quando o serviço de fato parar. Daqui em diante a instância recusa sessões novas.
+    /// <para>
+    /// Who declared <c>transport.swap.v1</c> is told first (<see cref="NotifySwapAsync"/>) and closed only once its connection on the
+    /// new instance is up, or when <see cref="DevicesTransportOptions.SwapWait"/> ends.
+    /// </para>
     /// </summary>
     public async Task NotifyServerRestartAsync(CancellationToken cancellationToken)
     {
@@ -30,6 +37,14 @@ internal sealed partial class AgentHub
             sessions.Select(session => persistedPresence.RecordSeenAsync(session.AgentId, seenAt, CancellationToken.None))),
             CancellationToken.None);
 
+        var swapWait = options.Value.SwapWait;
+        using var swapDeadline = new CancellationTokenSource(swapWait, time);
+        using var swapping = CancellationTokenSource.CreateLinkedTokenSource(swapDeadline.Token, cancellationToken);
+        if (swapWait > TimeSpan.Zero)
+        {
+            await TellToSwapAsync(swapping.Token);
+        }
+
         var wait = options.Value.DrainWait;
         if (wait > TimeSpan.Zero && !await WaitForPendingRepliesAsync(wait, cancellationToken))
         {
@@ -41,7 +56,9 @@ internal sealed partial class AgentHub
         {
             if (connections.Supports(session, RestartCapability))
             {
-                closing.Add(CloseQuietlyAsync(session, AgentCloseReason.ServerRestart));
+                closing.Add(connections.Supports(session, SwapCapability)
+                    ? CloseOnceMovedAsync(session, swapping.Token)
+                    : CloseQuietlyAsync(session, AgentCloseReason.ServerRestart));
             }
         }
 
@@ -80,6 +97,37 @@ internal sealed partial class AgentHub
         return told;
     }
 
+    /// <summary>A notice that fails never costs the close that makes every agent reconnect.</summary>
+    private async Task TellToSwapAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await NotifySwapAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            LogSwapNoticeFailed(ex.GetType().Name);
+        }
+    }
+
+    /// <summary>Closes the session when its agent is on another instance, or when the wait ends, whichever comes first.</summary>
+    private async Task CloseOnceMovedAsync(IAgentSession session, CancellationToken waiting)
+    {
+        try
+        {
+            while (connections.IsCurrent(session) && !await connections.HasMovedAsync(session, waiting))
+            {
+                await Task.Delay(SwapPoll, time, waiting);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // It did not move in time: the close tells it to reconnect at once, as before the notice existed.
+        }
+
+        await CloseQuietlyAsync(session, AgentCloseReason.ServerRestart);
+    }
+
     private async Task<bool> WaitForPendingRepliesAsync(TimeSpan wait, CancellationToken cancellationToken)
     {
         try
@@ -95,6 +143,9 @@ internal sealed partial class AgentHub
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Desligamento: ainda havia comandos esperando resposta; os agentes foram avisados mesmo assim.")]
     private partial void LogDrainTimedOut();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível avisar os agentes da troca de instância ({ErrorType}).")]
+    private partial void LogSwapNoticeFailed(string errorType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Troca de instância: {Count} agente(s) avisado(s) para conectar na nova.")]
     private partial void LogSwapNotified(int count);
