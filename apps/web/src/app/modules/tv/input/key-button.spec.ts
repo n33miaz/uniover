@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { KeyButton, vibrate } from './key-button';
@@ -26,7 +27,7 @@ describe('KeyButton', () => {
 
   function pointer(
     element: Element,
-    type: 'pointerdown' | 'pointerup' | 'pointercancel',
+    type: 'pointerdown' | 'pointerup' | 'pointercancel' | 'lostpointercapture',
     init: { pointerType?: string; button?: number } = {},
   ) {
     const event = new MouseEvent(type, {
@@ -174,6 +175,62 @@ describe('KeyButton', () => {
     fixture.destroy();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sendKey).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a new version of the app', () => {
+    const waits = () => TestBed.inject(UnsavedWork).reasons().includes('live');
+
+    beforeEach(() => vi.useFakeTimers());
+
+    it('waits while the finger is down, however long the key repeats', async () => {
+      expect(waits()).toBe(false);
+      pointer(up(), 'pointerdown');
+      expect(waits()).toBe(true);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(waits()).toBe(true);
+    });
+
+    it.each(['pointerup', 'pointercancel', 'lostpointercapture'] as const)(
+      'is let go on %s',
+      (end) => {
+        pointer(up(), 'pointerdown');
+        expect(waits()).toBe(true);
+        pointer(up(), end);
+        expect(waits()).toBe(false);
+      },
+    );
+
+    it('is let go when the component is destroyed', () => {
+      pointer(up(), 'pointerdown');
+      expect(waits()).toBe(true);
+      fixture.destroy();
+      expect(waits()).toBe(false);
+    });
+
+    it('is let go when the page is hidden', () => {
+      for (const hide of [
+        () => window.dispatchEvent(new Event('pagehide')),
+        () => {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        },
+      ]) {
+        pointer(up(), 'pointerdown');
+        expect(waits()).toBe(true);
+        hide();
+        expect(waits()).toBe(false);
+        pointer(up(), 'pointerup');
+      }
+      vi.restoreAllMocks();
+    });
+
+    it('does not wait forever for a press that never ends', async () => {
+      pointer(up(), 'pointerdown');
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(waits()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(waits()).toBe(false);
+    });
   });
 });
 
