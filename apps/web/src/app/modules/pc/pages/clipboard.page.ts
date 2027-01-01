@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import type { PcFailure, PcFailureKind } from '../data/pc-failure';
+import type { PcFailureKind } from '../data/pc-failure';
 import { PcInput } from '../data/pc-input';
 import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_MAX, PC_FILES_CAPABILITY, clipboardTextFits } from '../data/pc-types';
@@ -34,8 +34,8 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
 
 /**
  * Transferência com o PC, nos dois sentidos e sempre a pedido, num cartão só: a leitura mostra o texto copiado no PC
- * (com o botão de copiar para o celular), "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar, e "Colar no
- * PC" cola lá, num toque, o que foi copiado no celular. Os arquivos ficam num cartão próprio (`PcFilesSection`), só com um PC que declara a troca deles.
+ * (com o botão de copiar para o celular), e "Colar no PC" cola lá, num toque, o texto escrito aqui ou, com a caixa vazia, o que
+ * foi copiado no celular. Os arquivos ficam num cartão próprio (`PcFilesSection`), só com um PC que declara a troca deles.
  * O texto que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
  * "Limpar". O texto compartilhado de outro app só enche a caixa: quem envia é o toque da pessoa. Só existe para um PC que declarou `pc.clipboard.v1`.
  */
@@ -63,11 +63,11 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             type="button"
             class="ui-btn primary"
             appPressFx
-            [attr.data-action]="'write'"
-            [disabled]="!store.canSend() || busy() || !draftFits()"
-            (click)="write()"
+            [attr.data-action]="'paste'"
+            [disabled]="!store.canSend() || busy() || input.held() || !hasText()"
+            (click)="paste()"
           >
-            <span i18n="@@pc.clipboard.write">Enviar ao PC</span>
+            <span i18n="@@pc.clipboard.paste-send">Colar no PC</span>
           </button>
           @if (canRead()) {
             <button
@@ -82,18 +82,6 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             </button>
           }
         </div>
-        @if (canPaste) {
-          <button
-            type="button"
-            class="ui-btn"
-            appPressFx
-            [attr.data-action]="'paste'"
-            [disabled]="!store.canSend() || busy() || input.held()"
-            (click)="pasteAndSend()"
-          >
-            <span i18n="@@pc.clipboard.paste-send">Colar no PC</span>
-          </button>
-        }
         @if (!canRead()) {
           <p class="hint" i18n="@@pc.clipboard.read-unavailable">
             A leitura da área de transferência do PC está indisponível.
@@ -184,8 +172,8 @@ export class ClipboardPage {
   readonly tellsFailures = true;
   protected readonly store = inject(PcStore);
   protected readonly input = inject(PcInput);
+  private readonly phoneReads = canReadPhoneText();
   protected readonly max = PC_CLIPBOARD_MAX;
-  protected readonly canPaste = canReadPhoneText();
   protected readonly hasFiles = computed(() =>
     this.store.capabilities().includes(PC_FILES_CAPABILITY),
   );
@@ -198,7 +186,10 @@ export class ClipboardPage {
   /** A última leitura veio vazia (sem texto copiado no PC). */
   protected readonly emptyOnPc = signal(false);
   protected readonly draft = signal('');
-  protected readonly draftFits = computed(() => clipboardTextFits(this.draft()));
+  /** There is a text to paste: the one of the box, or the one copied on a phone that can be read. */
+  protected readonly hasText = computed(() =>
+    this.draft() === '' ? this.phoneReads : clipboardTextFits(this.draft()),
+  );
   protected readonly notice = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
 
@@ -227,23 +218,15 @@ export class ClipboardPage {
     this.emptyOnPc.set(read.value === '');
   }
 
-  protected async write(): Promise<void> {
-    const text = this.draft();
-    if (!clipboardTextFits(text)) return;
-    tick();
-    this.start();
-    const failure = await this.send(text);
-    if (!failure && this.draft() === text) this.draft.set('');
-  }
-
   /**
-   * Lê o que foi copiado neste aparelho e cola no PC, onde o cursor está. A leitura vem antes de qualquer espera: o navegador e
-   * o app só deixam ler dentro do toque.
+   * Cola no PC, onde o cursor está, o texto da caixa ou, com ela vazia, o que foi copiado neste aparelho. A leitura vem antes de
+   * qualquer espera: o navegador e o app só deixam ler dentro do toque.
    */
-  protected async pasteAndSend(): Promise<void> {
+  protected async paste(): Promise<void> {
     tick();
     this.start();
-    const text = await readPhoneText();
+    const typed = this.draft();
+    const text = typed === '' ? await readPhoneText() : typed;
     if (text === null) {
       this.busy.set(false);
       this.error.set(
@@ -264,13 +247,15 @@ export class ClipboardPage {
     }
     const { failure, written } = await this.input.pasteText(text);
     this.busy.set(false);
+    // The keys were sent, but only the program in front knows if it pasted.
+    const there = $localize`:@@pc.clipboard.paste-by-hand:O texto já está no PC. Se não apareceu, é só colar lá.`;
     if (!failure) {
-      this.notice.set($localize`:@@pc.clipboard.pasted:Colado no PC.`);
+      this.notice.set(there);
+      if (typed !== '' && this.draft() === typed) this.draft.set('');
       return;
     }
     this.error.set(failure.message);
     if (written && failure.kind !== 'cancelled') {
-      const there = $localize`:@@pc.clipboard.paste-by-hand:O texto já está no PC. Se não apareceu, é só colar lá.`;
       this.error.update((message) => `${message} ${there}`);
       return;
     }
@@ -283,17 +268,6 @@ export class ClipboardPage {
     } else if (!kept) {
       this.addNothingSent();
     }
-  }
-
-  private async send(text: string): Promise<PcFailure | null> {
-    const failure = await this.store.writeClipboard(text);
-    this.busy.set(false);
-    if (failure) {
-      this.error.set(failure.message);
-    } else {
-      this.notice.set($localize`:@@pc.clipboard.sent:Enviado. É só colar no PC.`);
-    }
-    return failure;
   }
 
   /** O texto colado que não saiu vai para a caixa vazia (`true`); o que já estava digitado fica como está. */
