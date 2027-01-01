@@ -8,6 +8,8 @@ import android.os.Build;
 import android.os.SystemClock;
 import androidx.core.content.pm.PackageInfoCompat;
 import br.uniover.app.R;
+import br.uniover.app.seal.CodeWindow;
+import br.uniover.app.seal.KeySeal;
 import br.uniover.app.tv.adb.AdbTools;
 import br.uniover.app.tv.adb.AdbTvs;
 import com.getcapacitor.Bridge;
@@ -23,6 +25,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static br.uniover.app.tv.core.TvPluginCalls.answer;
 import static br.uniover.app.tv.core.TvPluginCalls.isOriginBound;
@@ -30,7 +33,8 @@ import static br.uniover.app.tv.core.TvPluginCalls.reject;
 
 /**
  * Lets the site control the TVs of the current network. The page asks by opaque ids and closed lists; it never gives or
- * receives an address, a port, a key or raw bytes. Every refusal is a code of {@link TvError}.
+ * receives an address, a port, a key or raw bytes, except a permission sealed to a PC, which it cannot open. Every refusal is
+ * a code of {@link TvError}.
  */
 @CapacitorPlugin(
     name = UniOverTv.NAME,
@@ -48,10 +52,16 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final int LOCAL_NETWORK_SDK = 37;
     /** Goes up when the page needs to know that a method changed. */
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     /** The limits the agent contract gives to the memory of a cleanup. */
     private static final int LIGHT_MIN_MB = 64;
     private static final int LIGHT_MAX_MB = 512;
+
+    /** The form that {@code contracts} gives to the id of a TV. */
+    private static final KeySeal.Purpose ACCESS = new KeySeal.Purpose(
+        "uniover-tv-access-v1",
+        Pattern.compile("[0-9A-Za-z_-]{8,64}")
+    );
 
     /** What the tests replace: the family and the network. */
     interface Parts {
@@ -74,6 +84,16 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     private final TvLimits limits = new TvLimits();
     private final Supplier<Activity> screen = this::getActivity;
+    private final CodeWindow codeWindow = new CodeWindow(
+        this::getActivity,
+        new CodeWindow.Words(
+            R.string.tv_access_title,
+            R.string.tv_access_code,
+            R.string.tv_access_wrong,
+            R.string.tv_access_cancel,
+            R.string.tv_access_confirm
+        )
+    );
     private TvStack stack;
     AndroidNetwork network;
     private AndroidNetwork.Watch watch;
@@ -475,6 +495,33 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         answer(call, sessions.forget(call.getString("id")), done -> new JSObject());
     }
 
+    /**
+     * Seals to one PC the permission that the TV {@code id} gave to this phone: {@code sealed}, which only that PC opens, and only
+     * for this delivery. The person types the code of the PC in a window of the app, which the page neither fills nor reads.
+     * {@code tvId}: the one of the API. The network is not used. A second call cancels the first.
+     */
+    @PluginMethod
+    public void givePermission(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        CodeWindow.Request window = codeWindow.next();
+        KeySeal seal;
+        try {
+            seal = new KeySeal(
+                ACCESS,
+                call.getString("agentId"),
+                call.getString("tvId"),
+                call.getString("transferId"),
+                call.getString("publicKey")
+            );
+        } catch (TvError e) {
+            reject(call, e.code);
+            return;
+        }
+        answer(call, sessions.givePermission(call.getString("id"), seal, window), sealed -> new JSObject().put("sealed", sealed));
+    }
+
     @Override
     @PluginMethod(returnType = PluginMethod.RETURN_NONE)
     public void addListener(PluginCall call) {
@@ -610,6 +657,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     @Override
     public void removeAllListeners() {
         super.removeAllListeners();
+        codeWindow.cancel();
         if (sessions != null) {
             sessions.cancelPending();
         }
@@ -623,6 +671,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     @Override
     protected void handleOnStop() {
         sessions.setVisible(false);
+        codeWindow.cancel();
     }
 
     @Override

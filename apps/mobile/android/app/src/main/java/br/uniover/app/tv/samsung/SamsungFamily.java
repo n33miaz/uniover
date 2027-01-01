@@ -421,6 +421,16 @@ public final class SamsungFamily implements TvFamily {
         return tv.data().get(DEVICE);
     }
 
+    @Override
+    public String permission(PairedTv tv) throws TvError {
+        String content = PhonePermission.of(tv);
+        // A TV that stopped accepting the token would not accept it from a PC either.
+        if (pairAgain.has(tv.data().get(PairedTv.CERTIFICATE))) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        return content;
+    }
+
     /**
      * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, or give up,
      * without having asked anything. Any other that does not accept may have the question on the screen: the same

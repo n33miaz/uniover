@@ -165,6 +165,19 @@ the hash, the person says once whether it is the same TV. Another phone pairs wi
 Commands never go to the server for these TVs. A TV without an identity, and an app without the method, keep the TV only on
 the phone, as before.
 
+### The permission of a TV for a PC
+
+`givePermission({ id, agentId, tvId, transferId, publicKey })` gives to one PC the "Allow" that a Samsung TV gave to this phone
+(ADR 0062), so the TV does not ask again. It answers `{ sealed }`, which only that PC opens. What is sealed is the name of the
+phone on the TV, the token, the device id and the SHA-256 of the certificate, all of them already stored; the TV is not asked and
+the pairing does not change.
+
+The person types the code of the PC in a window of the app (`seal.CodeWindow`), and the app compares it with the one it computes
+from the values of the call (`seal.KeySeal`). The page gets neither. The fifth wrong code ends in `code_refused`. Closing the
+window, leaving the app, another page or a second call end in `cancelled`. Before the window: `invalid` (a value out of its form,
+or a key that is not a point of P-256), `unknown_tv`, `unsupported` (not a Samsung), `not_paired` (the TV does not accept this
+phone now), `no_identity` (the TV did not tell its id yet: the next session stores it) and `hidden`.
+
 ### ADB, a helper of the paired Android TV
 
 ADB (TCP 5555) is not a family: it is never searched or listed as a TV. It adds to an Android TV already paired by code:
@@ -193,7 +206,7 @@ How it is allowed:
 
 ### Bridge
 
-The bridge is at version 2 (`version` in `info`). TVs are opaque ids. A TV of a search gets a new one that expires, or the id
+The bridge is at version 3 (`version` in `info`). TVs are opaque ids. A TV of a search gets a new one that expires, or the id
 it has in `list` when it proved to be a TV this phone paired. Keys, link schemes and settings screens are closed lists;
 `tests/tv-rules.test.mjs` compares the keys and the link schemes with the agent's. Every refusal is one of the codes in
 `TvError`, and nothing is logged.

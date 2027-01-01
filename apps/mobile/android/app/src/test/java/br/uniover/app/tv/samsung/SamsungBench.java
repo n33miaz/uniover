@@ -10,6 +10,7 @@ import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamilies;
+import br.uniover.app.tv.core.TvFamily;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvPairing;
@@ -127,6 +128,14 @@ public final class SamsungBench implements AutoCloseable {
     /** How many times the channel was opened since the TV was paired. */
     public int openings() {
         return tv.openings.size();
+    }
+
+    public TvFamily family() {
+        return family;
+    }
+
+    public PairedTvs tvs() {
+        return tvs;
     }
 
     public PairedPower power() {

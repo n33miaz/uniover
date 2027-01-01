@@ -23,6 +23,7 @@ import java.io.File;
 import java.lang.reflect.Method;
 import java.net.DatagramSocket;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,7 +63,7 @@ import org.robolectric.shadows.ShadowWebView;
 )
 public class UniOverTvTest {
 
-    private static boolean originBound;
+    static boolean originBound;
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -194,7 +195,7 @@ public class UniOverTvTest {
     @Test
     public void saysWhatTheAppCanDo() throws Exception {
         JSObject info = call(plugin::info, "info").done().value;
-        assertEquals(2, info.getInt("version"));
+        assertEquals(3, info.getInt("version"));
         assertEquals(1, info.getJSONArray("families").length());
         assertEquals("android", info.getJSONArray("families").getJSONObject(0).getString("id"));
         assertFalse(info.getBoolean("needsPermission"));
@@ -456,6 +457,7 @@ public class UniOverTvTest {
         String tv = paired();
         FakeCall states = listen(UniOverTv.STATE_EVENT);
         originBound = false;
+        List<String> refused = new ArrayList<>();
         for (Method method : UniOverTv.class.getMethods()) {
             if (method.getAnnotation(PluginMethod.class) == null || method.getName().startsWith("remove")) {
                 continue;
@@ -464,7 +466,9 @@ public class UniOverTvTest {
             method.invoke(plugin, call);
             String expected = method.getName().equals("requestPermissions") ? TvError.UNSUPPORTED : TvError.ORIGIN;
             assertEquals(method.getName(), expected, call.outcome());
+            refused.add(method.getName());
         }
+        assertTrue(refused.contains("givePermission"));
         assertTrue(family.sent.isEmpty());
         plugin.state(tv, new TvStatus(true, false, TvState.UNKNOWN, null));
         idle();
@@ -606,7 +610,7 @@ public class UniOverTvTest {
     }
 
     /** Keeps the answers, which may come from another thread. */
-    private static class FakeCall extends PluginCall {
+    static class FakeCall extends PluginCall {
 
         private static final JSObject NOTHING = new JSObject();
 

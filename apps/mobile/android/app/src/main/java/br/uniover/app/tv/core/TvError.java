@@ -32,6 +32,8 @@ public final class TvError extends Exception {
     public static final String ADB_UNREACHABLE = "adb_unreachable";
     /** The TV has not told this phone which device it is. */
     public static final String NO_IDENTITY = "no_identity";
+    /** The person typed too many codes that are not the one of the PC. Nothing was sealed. */
+    public static final String CODE_REFUSED = "code_refused";
     public static final String TEXT_CHANGED = "text_changed";
     public static final String FAILED = "failed";
 
