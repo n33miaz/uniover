@@ -41,6 +41,8 @@ const found = (id: string, controlled = false) => ({
   name: 'TV encontrada',
   controlled,
 });
+/** The page asks for the PC of the TV of the test. */
+const OPEN = { path: `/tvs/${VARANDA.id}/open`, body: {} };
 
 let identity: IdentityMock;
 let tv: TvMock;
@@ -49,6 +51,11 @@ let pcs: object[];
 /** Path of every request to the TV API, by method. */
 let reads: string[];
 let writes: string[];
+/** The requests to open a TV through its PC, apart from `writes`: the ones sent and the ones expected. */
+let opens: object[];
+let expectedOpens: object[];
+/** How the API answers them; by default there is no way by this route, and the page looks for the TV. */
+let openAnswer: object;
 
 test.beforeEach(async ({ context, page }) => {
   identity = await mockIdentityApi(context);
@@ -58,11 +65,18 @@ test.beforeEach(async ({ context, page }) => {
   pcs = [PC];
   reads = [];
   writes = [];
+  opens = [];
+  expectedOpens = [OPEN];
+  openAnswer = { status: 'unlinked', tvId: null, pc: null, inUseTv: null };
   context.on('request', (request) => {
     const { pathname } = new URL(request.url());
     if (!pathname.startsWith('/api/v1/tv/')) return;
-    (request.method() === 'GET' ? reads : writes).push(pathname.replace('/api/v1/tv', ''));
+    const path = pathname.replace('/api/v1/tv', '');
+    if (request.method() === 'POST' && /^\/tvs\/[^/]+\/open$/.test(path)) {
+      opens.push({ path, body: request.postDataJSON() });
+    } else (request.method() === 'GET' ? reads : writes).push(path);
   });
+  await context.route('**/api/v1/tv/tvs/*/open', (route) => route.fulfill({ json: openAnswer }));
   await context.route(TV_LIST_URL, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: { items: listed } })
@@ -110,30 +124,33 @@ async function picture(page: Page, info: TestInfo, state: string) {
   await page.emulateMedia({ colorScheme: null });
 }
 
-/** What holds in every state: the line, the button, nothing sent, and a page that fits and reads well. */
+/** Nothing was sent but the expected requests to open the TV. */
+function expectSent() {
+  expect(opens).toEqual(expectedOpens);
+  expect(writes).toEqual([]);
+}
+
+/** What holds in every state: the line, the buttons, nothing else sent, and a page that fits and reads well. */
 async function expectState(
   page: Page,
   info: TestInfo,
   state: string,
   text: string,
-  button: string | null,
+  ...buttons: string[]
 ) {
   await expect(line(page)).toHaveText(text);
-  if (button === null) {
-    await expect(act(page)).toHaveCount(0);
-  } else {
-    await expect(act(page)).toHaveText(button);
-  }
+  await expect(act(page)).toHaveText(buttons);
   await settle(page);
-  if (button !== null) {
+  for (const name of buttons) {
+    const button = search(page).getByRole('button', { name, exact: true });
     // Whole on the screen and on top of everything, the bottom bar included.
-    await expect(act(page)).toBeInViewport({ ratio: 1 });
-    await act(page).click({ trial: true });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.click({ trial: true });
   }
   await expectNoHorizontalScroll(page);
   await expectNoA11yViolations(page);
   await picture(page, info, state);
-  expect(writes).toEqual([]);
+  expectSent();
 }
 
 /** "Tentar de Novo" asks `path` again. */
@@ -142,7 +159,7 @@ async function expectSearchAgain(page: Page, path: string) {
   await act(page).click();
   await expect.poll(() => readsOf(path)).toBeGreaterThan(before);
   await expect(act(page)).toHaveText('Tentar de Novo');
-  expect(writes).toEqual([]);
+  expectSent();
 }
 
 test('one calm line while the PC looks', async ({ context, page }, info) => {
@@ -150,7 +167,7 @@ test('one calm line while the PC looks', async ({ context, page }, info) => {
   tv.nearbyGate = new Promise((done) => (release = done));
   await openVaranda(context, page);
   await expect.poll(() => readsOf('/tvs/nearby')).toBe(1);
-  await expectState(page, info, 'looking', 'Procurando esta TV pelo PC…', null);
+  await expectState(page, info, 'looking', 'Procurando esta TV pelo PC…');
   release();
   await expect(act(page)).toHaveText('Tentar de Novo');
 });
@@ -167,6 +184,7 @@ test('the explanation above stays in place when the answer comes', async ({ cont
   await expect(act(page)).toBeVisible();
   await settle(page);
   expect((await title.boundingBox())!.y).toBeCloseTo(before, 0);
+  expectSent();
 });
 
 test('names the PC that did not find the TV', async ({ context, page }, info) => {
@@ -235,6 +253,8 @@ test('a shared PC in use is not asked to look', async ({ context, page }, info) 
   tv.members[CASA.id] = [GUEST_ID];
   listed = [CASA, { ...VARANDA, isOwner: false }];
   pcs = [{ ...PC, shared: true, inUse: true }];
+  // Only the owner of the TV may bring its PC.
+  expectedOpens = [];
   await openVaranda(context, page, GUEST_ID);
   await expectState(
     page,
@@ -281,7 +301,7 @@ for (const { state, items, text } of [
     await expectState(page, info, state, text, 'Escolher a TV');
     await act(page).click();
     await expect(addDialog(page)).toBeVisible();
-    expect(writes).toEqual([]);
+    expectSent();
   });
 }
 
@@ -306,5 +326,58 @@ test('leads to the TV the PC already controls, with no second record', async ({
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
   await expect(search(page)).toHaveCount(0);
   await expect(addDialog(page)).toHaveCount(0);
+  expect(opens).toEqual(expectedOpens);
   expect(writes.filter((path) => path.startsWith('/tvs'))).toEqual([]);
 });
+
+test.describe('the PC is on a TV that somebody uses', () => {
+  const ABSENT = 'O PC Notebook da Sala não encontrou esta TV agora. A TV pode estar desligada.';
+
+  test.beforeEach(async ({ context, page }, info) => {
+    openAnswer = { status: 'in_use', tvId: null, pc: null, inUseTv: 'Sala' };
+    await openVaranda(context, page);
+    await expectState(
+      page,
+      info,
+      'in-use',
+      'Outra pessoa está usando a TV Sala por este PC.',
+      'Usar Mesmo Assim',
+      'Deixar Como Está',
+    );
+  });
+
+  test('takes the PC only after the person says so', async ({ page }) => {
+    openAnswer = { status: 'not_found', tvId: null, pc: PC.name, inUseTv: null };
+    await search(page).getByRole('button', { name: 'Usar Mesmo Assim', exact: true }).click();
+    await expect(line(page)).toHaveText(ABSENT);
+    expectedOpens.push({ ...OPEN, body: { evenIfInUse: true } });
+    expectSent();
+    expect(readsOf('/tvs/nearby')).toBe(0);
+  });
+
+  test('leaves the PC where it is', async ({ page }, info) => {
+    await search(page).getByRole('button', { name: 'Deixar Como Está', exact: true }).click();
+    await expectState(page, info, 'left', 'O PC desta TV está em outra TV agora.', 'Trazer o PC');
+    expect(readsOf('/tvs/nearby')).toBe(0);
+  });
+});
+
+for (const { status, pc, text } of [
+  {
+    status: 'not_found',
+    pc: PC.name,
+    text: 'O PC Notebook da Sala não encontrou esta TV agora. A TV pode estar desligada.',
+  },
+  { status: 'failed', pc: null, text: 'Não deu para abrir esta TV pelo PC agora.' },
+]) {
+  test(`${status}: the person asks for the PC again`, async ({ context, page }, info) => {
+    openAnswer = { status, tvId: null, pc, inUseTv: null };
+    await openVaranda(context, page);
+    await expectState(page, info, `open-${status}`, text, 'Tentar de Novo');
+    await act(page).click();
+    await expect.poll(() => opens.length).toBe(2);
+    expectedOpens.push(OPEN);
+    await expectState(page, info, `open-${status}-again`, text, 'Tentar de Novo');
+    expect(readsOf('/tvs/nearby')).toBe(0);
+  });
+}
