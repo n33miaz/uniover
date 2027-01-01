@@ -71,6 +71,8 @@ const TV_ACTIONS = [
   'tv.adb.rebind',
   'tv.discover',
   'tv.select',
+  'tv.access.begin',
+  'tv.access.put',
   'tv.apps.refresh',
   'tv.shortcuts.reorder',
   'tv.shortcut.update',
