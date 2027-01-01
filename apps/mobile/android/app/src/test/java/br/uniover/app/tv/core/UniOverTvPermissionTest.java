@@ -7,24 +7,35 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.AlertDialog;
+import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
 import android.os.Looper;
+import android.view.WindowManager;
+import android.webkit.WebView;
 import android.widget.EditText;
+import androidx.webkit.WebMessageCompat;
 import br.uniover.app.MainActivity;
 import br.uniover.app.MainActivityPasskeysTest;
 import br.uniover.app.seal.KeySealTest;
 import br.uniover.app.tv.core.UniOverTvTest.FakeCall;
 import br.uniover.app.tv.samsung.SamsungBench;
 import com.getcapacitor.Bridge;
+import com.getcapacitor.CapConfig;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.Logger;
 import java.io.File;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.file.Files;
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -42,6 +53,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowLog;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowWebView;
 
 /** The permission of a TV given to a PC: the window of the code, and what the page and the log get. */
@@ -58,11 +70,14 @@ import org.robolectric.shadows.ShadowWebView;
 public class UniOverTvPermissionTest {
 
     private static final InetAddress HERE = InetAddress.getLoopbackAddress();
+    private static final String OTHER = "tv-do-quarto";
+    private static final Duration LIFE = Duration.ofMinutes(5);
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 
     private final UniOverTv.Parts realParts = UniOverTv.parts;
+    private final CapConfig realLog = Logger.config;
     private SamsungBench bench;
     private ActivityController<MainActivity> controller;
     private UniOverTv plugin;
@@ -105,6 +120,10 @@ public class UniOverTvPermissionTest {
                 return false;
             }
         };
+        open();
+    }
+
+    private void open() {
         controller = Robolectric.buildActivity(MainActivity.class).create().start().resume();
         plugin = (UniOverTv) controller.get().getBridge().getPlugin(UniOverTv.NAME).getInstance();
     }
@@ -112,6 +131,7 @@ public class UniOverTvPermissionTest {
     @After
     public void tearDown() throws Exception {
         UniOverTv.parts = realParts;
+        Logger.config = realLog;
         bench.close();
     }
 
@@ -125,6 +145,20 @@ public class UniOverTvPermissionTest {
 
     /** The delivery of the first vector of the contract, whose code and private key are known, with one value changed. */
     private FakeCall give(String id, String field, Object value) throws Exception {
+        FakeCall call = delivery(id, field, value);
+        queueIsEmpty();
+        plugin.givePermission(call);
+        return call;
+    }
+
+    /** The calls of the page run after what is already in the queue of the plugins. */
+    private void queueIsEmpty() throws Exception {
+        CountDownLatch empty = new CountDownLatch(1);
+        plugin.getBridge().execute(empty::countDown);
+        assertTrue(empty.await(10, TimeUnit.SECONDS));
+    }
+
+    private static FakeCall delivery(String id, String field, Object value) throws Exception {
         JSONArray values = KeySealTest.vector(0).getJSONArray("values");
         JSObject data = new JSObject()
             .put("id", id)
@@ -133,9 +167,7 @@ public class UniOverTvPermissionTest {
             .put("transferId", values.getString(3))
             .put("publicKey", values.getString(4));
         data.put(field, value);
-        FakeCall call = new FakeCall("givePermission", data);
-        plugin.givePermission(call);
-        return call;
+        return new FakeCall("givePermission", data);
     }
 
     /** With a field that the method does not have: the page cannot type the code. */
@@ -159,6 +191,24 @@ public class UniOverTvPermissionTest {
 
     private static EditText field(AlertDialog window) {
         return window.findViewById(android.R.id.edit);
+    }
+
+    private static String message(AlertDialog window) {
+        return Shadows.shadowOf(window).getMessage().toString();
+    }
+
+    private static void pass(Duration time) {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(time);
+    }
+
+    /** A second TV, with another name and everything of its permission different. */
+    private PairedTv other() throws Exception {
+        PairedTv tv = bench.tvs().get(SamsungBench.ID);
+        Map<String, String> data = new HashMap<>(tv.data());
+        data.put("token", "87654321");
+        data.put("device", "11111111-2222-3333-4444-555555555555");
+        data.put("certificate", "ab".repeat(32));
+        return new PairedTv(OTHER, tv.family(), "TV do quarto", tv.address(), tv.mac(), data);
     }
 
     private static void type(AlertDialog window, String code) {
@@ -189,7 +239,7 @@ public class UniOverTvPermissionTest {
         AlertDialog window = window(null);
         var shown = Shadows.shadowOf(window);
         assertEquals("Usar esta TV pelo PC", shown.getTitle().toString());
-        assertEquals("Digite o código que aparece na tela do PC.", shown.getMessage().toString());
+        assertTrue(shown.getMessage().toString().endsWith("Digite o código que aparece na tela do PC."));
         assertEquals("Cancelar", window.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
         assertEquals("Confirmar", window.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
         assertEquals("the page does not fill it", "", field(window).getText().toString());
@@ -329,5 +379,233 @@ public class UniOverTvPermissionTest {
         assertEquals("ok", forget.outcome());
         type(window, code(0));
         assertEquals(TvError.UNKNOWN_TV, give.outcome());
+    }
+
+    // --- which TV -------------------------------------------------------------------------------------
+
+    @Test
+    public void theWindowNamesTheStoredTvAndSealsItsPermission() throws Exception {
+        PairedTv first = bench.tvs().get(SamsungBench.ID);
+        PairedTv other = other();
+        bench.tvs().put(other);
+        AlertDialog window = null;
+        for (PairedTv tv : List.of(first, other)) {
+            FakeCall give = give(tv.id(), "name", "TV da página");
+            window = window(window);
+            assertTrue(message(window), message(window).contains(tv.name()));
+            assertFalse(message(window), message(window).contains((tv == first ? other : first).name()));
+            assertFalse(message(window), message(window).contains("TV da página"));
+            type(window, code(0));
+            String sealed = give.done().value.getString("sealed");
+            JSONObject content = new JSONObject(KeySealTest.open(KeySealTest.vector(0), sealed));
+            for (String field : List.of("token", "device", "certificate")) {
+                assertEquals(tv.data().get(field), content.getString(field));
+            }
+        }
+    }
+
+    @Test
+    public void aTvWithoutANameIsNotShownAsAnother() throws Exception {
+        PairedTv tv = bench.tvs().get(SamsungBench.ID);
+        bench.tvs().put(new PairedTv(tv.id(), tv.family(), null, tv.address(), tv.mac(), tv.data()));
+        give(SamsungBench.ID);
+        assertTrue(message(window(null)).contains("TV sem nome"));
+    }
+
+    @Test
+    public void onlyThePairingThatWasShownIsSealed() throws Exception {
+        PairedTv shown = bench.tvs().get(SamsungBench.ID);
+        PairedTv other = other();
+        PairedTv sameName = new PairedTv(shown.id(), shown.family(), shown.name(), shown.address(), shown.mac(), other.data());
+        PairedTv sameData = new PairedTv(shown.id(), shown.family(), other.name(), shown.address(), shown.mac(), shown.data());
+        AlertDialog window = null;
+        for (PairedTv now : List.of(sameName, sameData)) {
+            bench.tvs().put(shown);
+            FakeCall give = give(SamsungBench.ID);
+            window = window(window);
+            bench.tvs().put(now);
+            type(window, code(0));
+            assertEquals(TvError.NOT_PAIRED, give.outcome());
+        }
+    }
+
+    @Test
+    public void aNewAddressOfTheSameTvIsStillTheSamePairing() throws Exception {
+        FakeCall give = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        bench.tvs().change(SamsungBench.ID, tv -> tv.withAddress("127.0.0.2"));
+        type(window, code(0));
+        assertEquals("ok", give.outcome());
+    }
+
+    // --- the tries ------------------------------------------------------------------------------------
+
+    @Test
+    public void theTriesAreOfTheDeliveryAndNotOfTheWindow() throws Exception {
+        AlertDialog window = null;
+        for (int i = 0; i < 4; i++) {
+            FakeCall give = give(SamsungBench.ID);
+            window = window(window);
+            type(window, code(1));
+            assertTrue(window.isShowing());
+            window.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            assertEquals(TvError.CANCELLED, give.outcome());
+        }
+        // Another activity of the same run of the app goes on with the same count.
+        controller.pause().stop().destroy();
+        open();
+        FakeCall fifth = give(SamsungBench.ID);
+        window = window(window);
+        type(window, code(1));
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CODE_REFUSED, fifth.outcome());
+        assertEquals("it stays refused", TvError.CODE_REFUSED, give(SamsungBench.ID).outcome());
+        idle();
+        assertEquals("no other window", window, ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void anotherDeliveryHasItsOwnTries() throws Exception {
+        FakeCall refused = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        for (int i = 0; i < 5; i++) {
+            type(window, code(1));
+        }
+        assertEquals(TvError.CODE_REFUSED, refused.outcome());
+        FakeCall next = give(SamsungBench.ID, "transferId", "00000000-0000-4000-8000-000000000001");
+        window = window(window);
+        for (int i = 0; i < 4; i++) {
+            type(window, code(1));
+        }
+        assertTrue(window.isShowing());
+        type(window, code(1));
+        assertEquals(TvError.CODE_REFUSED, next.outcome());
+    }
+
+    // --- the page, the screen and the time --------------------------------------------------------------
+
+    @Test
+    public void aCallThatWaitedInTheQueueWhileThePageReloadedOpensNothing() throws Exception {
+        Bridge bridge = controller.get().getBridge();
+        CountDownLatch paused = new CountDownLatch(1);
+        bridge.execute(() -> {
+            try {
+                paused.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        FakeCall waiting = delivery(SamsungBench.ID, "code", code(0));
+        bridge.callPluginMethod(UniOverTv.NAME, "givePermission", waiting);
+        bridge.getWebViewClient().onPageStarted(bridge.getWebView(), bridge.getServerUrl(), null);
+        paused.countDown();
+        assertEquals(TvError.CANCELLED, waiting.outcome());
+        idle();
+        assertNull(ShadowAlertDialog.getLatestAlertDialog());
+        FakeCall next = give(SamsungBench.ID);
+        type(window(null), code(0));
+        assertEquals("the new page is heard", "ok", next.outcome());
+    }
+
+    @Test
+    public void anotherScreenOfTheSiteClosesTheWindow() throws Exception {
+        Bridge bridge = controller.get().getBridge();
+        WebView page = bridge.getWebView();
+        String site = bridge.getServerUrl();
+        bridge.getWebViewClient().doUpdateVisitedHistory(page, site + "/tv/", false);
+        FakeCall give = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        bridge.getWebViewClient().doUpdateVisitedHistory(page, site + "/tv/?aba=pc#codigo", false);
+        idle();
+        assertTrue("the same screen", window.isShowing());
+        bridge.getWebViewClient().doUpdateVisitedHistory(page, site + "/pc/", false);
+        idle();
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CANCELLED, give.outcome());
+    }
+
+    @Test
+    public void theWindowLastsAsLongAsADelivery() throws Exception {
+        FakeCall give = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        pass(LIFE.minusSeconds(1));
+        assertTrue(window.isShowing());
+        pass(Duration.ofSeconds(1));
+        assertFalse(window.isShowing());
+        assertEquals(TvError.CANCELLED, give.outcome());
+    }
+
+    @Test
+    public void theTimeThatThePhoneSleepsCounts() throws Exception {
+        FakeCall give = give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        ShadowSystemClock.simulateDeepSleep(LIFE);
+        type(window, code(0));
+        assertEquals(TvError.CANCELLED, give.outcome());
+    }
+
+    // --- what leaves the window -------------------------------------------------------------------------
+
+    @Test
+    public void theWindowIsNotCapturedAndWhatIsTypedIsNotCopied() throws Exception {
+        give(SamsungBench.ID);
+        AlertDialog window = window(null);
+        int flags = window.getWindow().getAttributes().flags;
+        assertEquals(WindowManager.LayoutParams.FLAG_SECURE, flags & WindowManager.LayoutParams.FLAG_SECURE);
+        ClipboardManager clipboard = controller.get().getSystemService(ClipboardManager.class);
+        EditText field = field(window);
+        for (int action : new int[] { android.R.id.copy, android.R.id.cut }) {
+            field.setText("AB12");
+            field.selectAll();
+            field.onTextContextMenuItem(action);
+            assertFalse(clipboard.hasPrimaryClip());
+            assertEquals("AB12", field.getText().toString());
+        }
+        assertFalse("nor dragged to another app", field.isLongClickable());
+    }
+
+    /** As the page does it: the message, the queue of the plugins and the answer, with the log of Capacitor on. */
+    @Test
+    public void theLogOfTheBridgeHasNothingOfADelivery() throws Exception {
+        Logger.config = new CapConfig.Builder(controller.get()).setLoggingEnabled(true).create();
+        // The answer waits for a page that is on the screen.
+        controller.visible();
+        WebView page = controller.get().getBridge().getWebView();
+        ShadowLog.clear();
+        send(page, "list", new JSObject().put("note", "an argument in the log"));
+        JSObject values = delivery(SamsungBench.ID, "code", code(0)).getData();
+        send(page, "givePermission", values);
+        AlertDialog window = window(null);
+        type(window, code(0));
+        String answer = "";
+        for (int i = 0; i < 1_000 && !answer.contains("sealed"); i++) {
+            idle();
+            answer = String.valueOf(Shadows.shadowOf(page).getLastEvaluatedJavascript());
+            LockSupport.parkNanos(5_000_000);
+        }
+        assertTrue("the page got it", answer.contains("sealed"));
+        send(page, "list", new JSObject().put("note", "the log goes on"));
+        StringBuilder log = new StringBuilder();
+        for (ShadowLog.LogItem item : ShadowLog.getLogs()) {
+            log.append(item.msg).append(item.throwable);
+        }
+        assertTrue("the log is on", log.toString().contains("an argument in the log"));
+        assertTrue("and on again", log.toString().contains("the log goes on"));
+        for (String field : List.of("agentId", "tvId", "transferId", "publicKey", "code")) {
+            String value = values.getString(field);
+            assertFalse(field, log.toString().contains(value));
+            // JSON writes the slash of a key in another way.
+            assertFalse(field, log.toString().contains(JSONObject.quote(value)));
+        }
+    }
+
+    private static void send(WebView page, String method, JSObject options) {
+        JSObject message = new JSObject()
+            .put("type", "message")
+            .put("callbackId", "7")
+            .put("pluginId", UniOverTv.NAME)
+            .put("methodName", method)
+            .put("options", options);
+        UniOverTvTest.fromPage.onPostMessage(page, new WebMessageCompat(message.toString()), Uri.parse("https://site.test"), true, null);
     }
 }
