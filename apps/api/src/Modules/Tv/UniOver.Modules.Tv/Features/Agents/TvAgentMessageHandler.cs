@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.Modules.Devices.Contracts.Agents;
@@ -39,6 +40,7 @@ internal sealed partial class TvAgentMessageHandler(
     TvDbContext db,
     IEventBus events,
     TimeProvider time,
+    IOptions<TvModuleOptions> options,
     ILogger<TvAgentMessageHandler> logger) : IAgentMessageHandler
 {
     public const int WatchdogMaxRows = 500;
@@ -343,9 +345,16 @@ internal sealed partial class TvAgentMessageHandler(
         var incoming = message.Body.GetProperty("apps").EnumerateArray()
             .Select(a => new IncomingApp(a.GetProperty("package").GetString()!, a.GetProperty("label").GetString(), ReadIcon(a, message.AgentId)))
             .ToList();
+        if (incoming.Count == 0)
+        {
+            // A TV that turns off or starts answers with no app at all: that is no answer.
+            return;
+        }
 
+        // Only a TV that is on can tell that an app left it. Without a state (the API just started) nobody knows.
+        var on = state.Last(message.AgentId) is { IsOn: true };
         var existing = await db.Shortcuts.Where(s => s.TvId == tv.Id).ToListAsync(cancellationToken);
-        var (added, changed) = ShortcutCatalog.Merge(existing, incoming, time.GetUtcNow(), tv.Id);
+        var (added, changed) = ShortcutCatalog.Merge(existing, incoming, time.GetUtcNow(), tv.Id, on ? options.Value.AppGone : null);
         db.Shortcuts.AddRange(added);
         var owner = await icons.OwnerOfAsync(tv.AgentSlug, tv.OwnerId, cancellationToken);
         var lacking = existing.Concat(added).Where(s => s.IconData is null).ToList();
@@ -358,7 +367,7 @@ internal sealed partial class TvAgentMessageHandler(
             }
         }
 
-        IReadOnlyList<string> capabilities = presence.Get(message.AgentId)?.Capabilities ?? [];
+        IReadOnlyList<string> capabilities = on ? presence.Get(message.AgentId)?.Capabilities ?? [] : [];
         var foreign = existing.Where(shortcut => ShortcutFamily.IsForeignUninstalled(shortcut, capabilities)).ToList();
         db.Shortcuts.RemoveRange(foreign);
         if (changed || foreign.Count > 0)

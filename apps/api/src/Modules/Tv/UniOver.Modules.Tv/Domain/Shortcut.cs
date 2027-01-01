@@ -43,7 +43,7 @@ public sealed class Shortcut
     public bool Enabled { get; private set; } = true;
 
     /// <summary>
-    /// <c>false</c> quando o pacote sumiu da última lista da TV. É separado de <see cref="Enabled"/> para que um app
+    /// <c>false</c> quando o pacote sumiu das listas da TV (<see cref="AppGoneRule"/>). É separado de <see cref="Enabled"/> para que um app
     /// que o dono escondeu não reapareça sozinho na próxima atualização, e um que voltou a ser instalado reapareça.
     /// </summary>
     public bool Installed { get; private set; } = true;
@@ -56,6 +56,12 @@ public sealed class Shortcut
 
     /// <summary>SHA-256 (hexadecimal) da imagem: permite regravar o ícone só quando ele mudou.</summary>
     public string? IconSha256 { get; private set; }
+
+    /// <summary>
+    /// When each list in a row came without this app, as <see cref="AppGoneRule"/> counts them; null while the last list that counts
+    /// had it, and once it is gone.
+    /// </summary>
+    public DateTimeOffset[]? MissedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -80,6 +86,7 @@ public sealed class Shortcut
         copy.Id = IdGenerator.NewId();
         copy.TvId = tvId;
         copy.Position = position;
+        copy.MissedAt = null;
         return copy;
     }
 
@@ -91,9 +98,11 @@ public sealed class Shortcut
     internal bool ApplyFromTv(string? tvLabel, DateTimeOffset now)
     {
         var label = Clip(tvLabel, TvLabelMax);
+        var missed = MissedAt is not null;
+        MissedAt = null;
         if (string.Equals(TvLabel, label, StringComparison.Ordinal) && Installed)
         {
-            return false;
+            return missed;
         }
 
         TvLabel = label;
@@ -123,6 +132,19 @@ public sealed class Shortcut
         return true;
     }
 
+    /// <summary>A list that counts came without this app. Returns whether anything changed.</summary>
+    internal bool NoteMissing(AppGoneRule rule, DateTimeOffset now)
+    {
+        if (!Installed || (MissedAt is [.., var last] && now - last < rule.MinimumGap))
+        {
+            return false;
+        }
+
+        // A new array: EF compares the one it loaded with this.
+        MissedAt = [.. MissedAt ?? [], now];
+        return MissedAt.Length < rule.Lists || MarkGone(now);
+    }
+
     internal bool MarkGone(DateTimeOffset now)
     {
         if (!Installed)
@@ -131,6 +153,7 @@ public sealed class Shortcut
         }
 
         Installed = false;
+        MissedAt = null;
         UpdatedAt = now;
         return true;
     }
@@ -178,6 +201,9 @@ public sealed class Shortcut
 
 /// <summary>Um app que o agente informou (<c>tv.apps.v1</c> ou <c>tv.apps.v2</c>); sem <see cref="Icon"/>, o ícone guardado fica.</summary>
 public sealed record IncomingApp(string Package, string? Label, ShortcutIcon? Icon = null);
+
+/// <summary>How many lists in a row, and how far apart, have to come without an app before it is gone from the TV.</summary>
+public sealed record AppGoneRule(int Lists, TimeSpan MinimumGap);
 
 /// <summary>
 /// Atalho como a tela o recebe. <see cref="Enabled"/> é "no controle" (escolhido pelo dono e instalado); <see cref="Installed"/>
@@ -251,12 +277,13 @@ public static class ShortcutCatalog
 
     /// <summary>
     /// Funde por <c>package</c>: quem já existe mantém rótulo próprio e posição (só o rótulo da TV é atualizado);
-    /// quem sumiu da lista fica fora de uso mas não é apagado (se voltar, volta na mesma posição); quem é novo entra
-    /// no fim, na ordem em que a TV informou. O ícone só é gravado quando a lista traz um (e muda); app sem ícone na
+    /// quem sumiu das listas, pela regra <paramref name="gone"/>, fica fora de uso mas não é apagado (se voltar, volta na
+    /// mesma posição); sem a regra, ou com a lista vazia, ninguém sai. Quem é novo entra no fim, na ordem em que a TV informou. O ícone só é gravado quando a lista traz um (e muda); app sem ícone na
     /// lista mantém o que já tem. Devolve os atalhos novos (o chamador os persiste) e se algo mudou.
     /// </summary>
     public static (IReadOnlyList<Shortcut> Added, bool Changed) Merge(
-        IReadOnlyCollection<Shortcut> existing, IReadOnlyList<IncomingApp> incoming, DateTimeOffset now, Guid? tvId = null)
+        IReadOnlyCollection<Shortcut> existing, IReadOnlyList<IncomingApp> incoming, DateTimeOffset now, Guid? tvId = null,
+        AppGoneRule? gone = null)
     {
         ArgumentNullException.ThrowIfNull(existing);
         ArgumentNullException.ThrowIfNull(incoming);
@@ -297,9 +324,12 @@ public static class ShortcutCatalog
             }
         }
 
-        foreach (var shortcut in existing.Where(s => !seen.Contains(s.Package)))
+        if (gone is not null && seen.Count > 0)
         {
-            changed |= shortcut.MarkGone(now);
+            foreach (var shortcut in existing.Where(s => !seen.Contains(s.Package)))
+            {
+                changed |= shortcut.NoteMissing(gone, now);
+            }
         }
 
         return (added, changed);

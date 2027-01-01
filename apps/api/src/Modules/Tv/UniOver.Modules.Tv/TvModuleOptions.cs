@@ -1,5 +1,6 @@
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.PcControl;
+using UniOver.Modules.Tv.Domain;
 
 namespace UniOver.Modules.Tv;
 
@@ -143,7 +144,18 @@ public sealed class TvModuleOptions
     /// </summary>
     public bool Family { get; set; } = true;
 
+    /// <summary>
+    /// How many lists in a row, all from a TV that is on, have to come without an app before it leaves the remote. A TV that is starting
+    /// or turning off answers with a part of its apps.
+    /// </summary>
+    public int AppGoneAfterLists { get; set; } = 2;
+
+    /// <summary>How far apart two of those lists have to be: two asked for in a row find the TV in the same moment.</summary>
+    public int AppGoneMinimumGapMinutes { get; set; } = 10;
+
     public SseStreamOptions Sse { get; set; } = new();
+
+    public AppGoneRule AppGone => new(AppGoneAfterLists, TimeSpan.FromMinutes(AppGoneMinimumGapMinutes));
 
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
 
@@ -211,6 +223,8 @@ public sealed class TvModuleOptions
             && options.DirectOverlapSeconds is >= 1 and <= 60
             && options.PhoneAccessCheckMinutes is >= 10 and <= 24 * 60
             && options.InUseSeconds is >= 10 and <= 3600
+            && options.AppGoneAfterLists is >= 1 and <= 10
+            && options.AppGoneMinimumGapMinutes is >= 0 and <= 24 * 60
             && options.Sse.IsValid();
     }
 }

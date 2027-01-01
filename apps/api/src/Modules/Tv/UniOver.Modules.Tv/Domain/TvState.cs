@@ -144,6 +144,13 @@ public sealed record TvStateSnapshot(
     IReadOnlyList<string>? WakeHints = null, string? Mode = null)
 {
     /// <summary>
+    /// The TV said that it is on and nothing says otherwise: not starting, not in standby, not out of reach. Unknown is not on.
+    /// </summary>
+    public bool IsOn =>
+        string.Equals(Power, TvStateText.PowerOn, StringComparison.Ordinal)
+        && TvLink.Derive(this, agentOnline: true, reportFresh: true).State == TvLinkText.Ready;
+
+    /// <summary>
     /// Só <c>power</c>, <c>app</c> e <c>connection</c> valem gravação e evento: mudar apenas o volume não escreve nada
     /// (o volume muda várias vezes por segundo quando alguém segura a tecla).
     /// </summary>

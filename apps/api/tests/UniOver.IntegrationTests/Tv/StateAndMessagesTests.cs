@@ -420,8 +420,7 @@ public sealed class StateAndMessagesTests(PostgresFixture postgres)
         (await TvApp.JsonAsync(patch)).GetProperty("customLabel").GetString().Should().Be("Meu streaming");
 
         // A TV manda a lista de novo, em outra ordem, sem o terceiro app e com um novo.
-        await agent.SendTextAsync(agent.Envelope(
-            "tv.apps.v1", TvApp.AppsBody(("com.b.dois", "Dois novo"), ("com.a.um", "Um"), ("com.d.quatro", "Quatro"))));
+        await app.SendUntilGoneAsync(agent, ("com.b.dois", "Dois novo"), ("com.a.um", "Um"), ("com.d.quatro", "Quatro"));
         var again = await WaitShortcutsAsync(app, 4);
 
         again.Select(s => s.GetProperty("package").GetString()).Should().Equal("com.a.um", "com.b.dois", "com.c.tres", "com.d.quatro");
@@ -461,7 +460,7 @@ public sealed class StateAndMessagesTests(PostgresFixture postgres)
         await LaunchAndExpectPackageAsync(app, agent, second, "com.b.dois");
 
         // O terceiro some da lista da TV: fica desinstalado e o lançamento é recusado, sem nada ir ao agente.
-        await agent.SendTextAsync(agent.Envelope("tv.apps.v1", TvApp.AppsBody(("com.a.um", "Um"), ("com.b.dois", "Dois"))));
+        await app.SendUntilGoneAsync(agent, ("com.a.um", "Um"), ("com.b.dois", "Dois"));
         await TvApp.WaitUntilAsync(async () =>
         {
             using var response = await app.GetAsync("/api/v1/tv/shortcuts");
