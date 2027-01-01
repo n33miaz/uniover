@@ -26,8 +26,11 @@ import {
   powerOnAdvice,
   powerOnFailureCode,
   powerOnUncertainText,
+  powerSilentText,
   poweredOnText,
 } from './tv-power';
+import { TvPowerExpectation } from './tv-power-expect';
+import { wantsTurnOn } from './tv-status';
 import type { PhoneTurnOn } from './transport/phone-tvs';
 import { TvSelection } from './tv-selection';
 import { TvStoreFailures } from './tv-store-failures';
@@ -84,8 +87,8 @@ export {
  * Estado da tela da TV (signals). Um só para as três abas; a tela chama `start` ao nascer (abre o fluxo SSE, busca o
  * estado e os atalhos e, enquanto a página está visível, "aquece" a sessão com a TV a cada poucos minutos) e `stop`
  * ao ser destruída. Nenhum botão do controle altera o estado de forma otimista: quem muda o estado é o que o servidor
- * informa. A única exceção é a ordem dos atalhos (`reorder`): ela só mexe numa lista da tela, não na TV, e volta ao que
- * era se o servidor recusar.
+ * informa, e o que um toque de energia espera fica à parte (`expectedPower`). A única exceção é a ordem dos atalhos
+ * (`reorder`): ela só mexe numa lista da tela, não na TV, e volta ao que era se o servidor recusar.
  *
  * Só faz o que a conta pode (`TvAccess`): sem `module:tv` não abre o fluxo nem busca nada, sem `tv:control` não aquece a
  * sessão e cada comando confere a própria permissão antes de ir ao servidor. Assim nenhuma chamada que a API recusaria
@@ -247,6 +250,17 @@ export class TvStore {
     seenAtText: () => this.seenAtText(),
     phone: this.phone,
   });
+  /** What a power tap asked for and the TV did not show yet. */
+  private readonly power = new TvPowerExpectation({
+    currentAccount: this.currentAccount,
+    status: () => this.status(),
+    state: () => this.state(),
+    phoneTurningOn: () => this.phone.turningOn(),
+    reread: () => void this.rereadState(),
+    unanswered: () => this.notices.show('error', powerSilentText()),
+  });
+  /** "Turning on" or "turning off", expected and not confirmed: `state` and `status` stay the true ones. */
+  readonly expectedPower = this.power.current;
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = this.shortcutList.list;
   readonly watchdog = this.repair.entry;
@@ -356,6 +370,10 @@ export class TvStore {
       this.pcTurnsOn(),
   );
   readonly disabledReason = this.screen.disabledReason;
+  /** The TV in use is off, in standby or silent, and a request to turn it on has a way out. */
+  readonly turnsOn = computed(
+    () => wantsTurnOn(this.status(), this.linkState(), this.state()?.power) && this.canTurnOn(),
+  );
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
   readonly watchdogNote = this.repair.note;
@@ -499,6 +517,7 @@ export class TvStore {
     this.started = false;
     this.direct.stop();
     this.disconnect();
+    this.power.end();
     this.doc.removeEventListener('visibilitychange', this.onVisibility);
     this.doc.defaultView?.removeEventListener('online', this.onOnline);
     this.offResume?.();
@@ -778,6 +797,8 @@ export class TvStore {
     }
     if (this.turningOn) return this.turningOn;
     if (!power) return this.reach(epoch, false);
+    if (this.power.waiting) return;
+    if (this.turnsOn()) this.power.begin('on');
     const request = this.reach(epoch, true).finally(() => {
       if (this.turningOn === request) this.turningOn = null;
     });
@@ -788,6 +809,10 @@ export class TvStore {
   private async reach(epoch: number, power: boolean): Promise<void> {
     if (power && this.wakingWatch.timedOut()) this.wakingWatch.begin();
     let byPhone: PhoneTurnOn | null = null;
+    const tell = () => {
+      if (power) this.power.end('on');
+      this.tellTurnOn(byPhone);
+    };
     if (this.phone.present) {
       const { handled, turnOn } = await this.phone.open(power, () => this.live(epoch));
       // Um pedido de ligar que começou no meio desta espera já cuida da TV.
@@ -795,12 +820,12 @@ export class TvStore {
       byPhone = turnOn;
       const code = byPhone && powerOnFailureCode(byPhone);
       if (code) this.telemetry.record({ kind: 'command-failure', module: 'tv', code });
-      if (handled) return this.tellTurnOn(byPhone);
+      if (handled) return tell();
     }
-    if (this.link() !== 'ok' || this.phone.only()) return this.tellTurnOn(byPhone);
+    if (this.link() !== 'ok' || this.phone.only()) return tell();
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
-    if (this._state()?.agentOnline === false) return this.tellTurnOn(byPhone);
+    if (this._state()?.agentOnline === false) return tell();
     if (power) return this.turnOn(epoch, byPhone);
     const asked = this.ticket();
     try {
@@ -827,15 +852,20 @@ export class TvStore {
     // Ligar espera a TV confirmar, como desligar: o aviso de demora vem com o prazo longo.
     const done = this.slow.begin('tv', 'long');
     const asked = this.ticket();
+    // The phone may have used up the time of the tap: the computer gets its own.
+    if (this.turnsOn()) this.power.begin('on');
     try {
       const outcome = await this.api.powerOn();
       if (!this.live(epoch)) return;
       this._notConfigured.set(false);
-      if (outcome === 'on' || outcome === 'already_on') void this.readState(epoch);
-      else if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
-      else if (outcome === 'waking') this.showWaking(asked);
+      if (outcome === 'on' || outcome === 'already_on') {
+        this.power.confirm('on');
+        void this.readState(epoch);
+      } else if (outcome !== 'waking') this.power.end('on');
+      if (outcome === 'uncertain') this.notices.show('error', powerOnUncertainText());
     } catch (error) {
       if (!this.live(epoch)) return;
+      this.power.end('on');
       if (byPhone && this.phone.paired()) {
         // The phone controls this TV: what the person reads is about the TV, not about the PC that could not help.
         this.absorb(describeFailure(error), asked);
@@ -846,16 +876,6 @@ export class TvStore {
     } finally {
       done();
     }
-  }
-
-  /** O sinal de ligar saiu: a tela mostra a TV ligando, salvo se um estado mais novo que o pedido `asked` já chegou. */
-  private showWaking(asked: number): void {
-    const state = this._state();
-    if (!state || asked <= this.stateStamp) return;
-    this.applyState(
-      { ...state, connection: 'waking', power: 'unknown', link: null },
-      this.ticket(),
-    );
   }
 
   /**
@@ -978,6 +998,8 @@ export class TvStore {
         help: this.byPhone() ? 'unknown' : 'pc-off',
       };
     }
+    if (this.power.waiting) return null;
+    this.power.begin('off');
     const safe = this.safePowerOff();
     this._sent.update((count) => count + 1);
     // Desligar espera o agente confirmar: o aviso vem com o prazo longo, mas vem.
@@ -985,12 +1007,20 @@ export class TvStore {
     const asked = this.ticket();
     try {
       const outcome = await this.api.powerOff(safe);
-      if (this.live(epoch)) this.notices.show('info', powerOffNotice(outcome));
+      if (!this.live(epoch)) return null;
+      this.notices.show('info', powerOffNotice(outcome));
+      if (outcome !== 'sent') {
+        this.power.confirm('off');
+        void this.rereadState();
+      }
       return null;
     } catch (error) {
       const failure = describeFailure(error, safe ? 'power-off' : undefined);
       this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
-      if (this.live(epoch)) this.absorb(failure, asked);
+      if (this.live(epoch)) {
+        this.power.end('off');
+        this.absorb(failure, asked);
+      }
       return failure;
     } finally {
       done();
@@ -1332,6 +1362,7 @@ export class TvStore {
     this.schedule.forget();
     this._inFlightKeys.set(0);
     this.turningOn = null;
+    this.power.end();
     this.clearNotice();
     // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
     this.help.close();

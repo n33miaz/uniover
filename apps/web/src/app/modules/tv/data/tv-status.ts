@@ -60,6 +60,13 @@ export function stripText(status: TvStatus, seenAt: string | null): string | nul
   }
 }
 
+/** What the power button is waiting for. */
+export function powerWaitText(expected: 'on' | 'off'): string {
+  return expected === 'on'
+    ? $localize`:@@tv.power.label-turning-on:Ligando a TV`
+    : $localize`:@@tv.power.label-turning-off:Desligando a TV`;
+}
+
 /** What the button that turns the TV on does. */
 export function turnOnText(): string {
   return $localize`:@@tv.apps-why.fix-wake:Ligar a TV`;

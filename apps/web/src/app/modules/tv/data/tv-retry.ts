@@ -34,8 +34,12 @@ export class TvRetry {
     // Sem resposta no prazo o botão volta; o que chegar depois ainda vale.
     const limit = setTimeout(end, this.config.retryMaxMs);
     try {
-      await this.store.refresh();
-      await this.store.wake();
+      // A TV to turn on needs no reading first: the agent reads its power before it presses anything.
+      if (this.store.turnsOn()) await Promise.all([this.store.wake(), this.store.refresh()]);
+      else {
+        await this.store.refresh();
+        await this.store.wake();
+      }
     } finally {
       clearTimeout(limit);
       end();
@@ -44,7 +48,7 @@ export class TvRetry {
 
   /** Um toque com o PC desligado (uma tecla, o OK ou o "Tentar de Novo" da faixa). */
   press(): void {
-    if (this._spinning()) return;
+    if (this._spinning() || this.store.expectedPower() !== null) return;
     this._spinning.set(true);
     // Sem anel na tela, ou com menos movimento, não há fim de animação: o tempo fecha a volta.
     this.timer = setTimeout(() => this.spinEnded(), this.config.retrySpinMs + SPIN_GRACE_MS);

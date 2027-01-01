@@ -176,6 +176,23 @@ describe('TvStore with a TV the phone carries', () => {
     expect(api.wake).not.toHaveBeenCalled();
   });
 
+  // Both the app and the agent may press POWER, a toggle: two at once could turn the TV off again.
+  it('asks the PC to turn the TV on only after the phone gave up, and waits for it from then on', async () => {
+    plugin.wake.mockRejectedValue(nativeError('unreachable'));
+    await start('casa', { ...AGENT_HOT, power: 'off', link: 'tv_off' });
+    let giveUp!: (error: unknown) => void;
+    plugin.wake.mockReturnValue(new Promise((_, fail) => (giveUp = fail)));
+    api.powerOn.mockReturnValue(new Promise(() => undefined));
+    void store.wake();
+    await settle();
+    expect(store.expectedPower()).toBe('on');
+    expect(api.powerOn).not.toHaveBeenCalled();
+    giveUp(nativeError('unreachable'));
+    await settle();
+    expect(api.powerOn).toHaveBeenCalledTimes(1);
+    expect(store.expectedPower()).toBe('on');
+  });
+
   describe('turning the TV on', () => {
     const advice = () => TestBed.inject(FailureHelpService).view()?.help.message ?? null;
     const recorded = () => {
