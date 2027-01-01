@@ -59,7 +59,7 @@ $wanted = @('Set-SystemSettings', 'Get-AdministratorCommand', 'Limit-Administrat
     'Get-DesktopPlan', 'Get-PresencePlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState',
     'Invoke-Native', 'Invoke-NativeLive', 'Invoke-AutomaticInstall', 'Remove-PresenceHandoff',
     'Get-FullPath', 'Test-InsideRoot', 'Assert-InsideRoot', 'Get-FolderAccounts',
-    'Open-PresencePipe', 'Send-PresenceHandoff')
+    'Open-PresencePipe', 'Send-PresenceHandoff', 'Grant-PhoneFiles')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -552,12 +552,39 @@ def test_every_elevated_action_has_a_line_in_the_manifest_and_the_reverse() -> N
 def test_every_item_of_the_account_is_created_by_the_installer() -> None:
     flow = _body(INSTALLER.read_text(encoding="ascii"), "Invoke-AutomaticInstall")
     made = {
+        "phone-files": "Grant-PhoneFiles $uv $grants",
         "start-at-sign-in": "Register-AgentTask",
         "start-menu-entry": "Write-StartMenuShortcut",
         "tray-notices": "Start-AgentTask",  # the supervisor it starts opens the icon
     }
     assert list(made) == ACCOUNT
     assert all(f"\n    {step}\n" in flow for step in made.values())
+
+
+def test_the_files_are_told_with_both_powers_and_every_folder() -> None:
+    text = ALL_TEXTS["phone-files"]
+    for word in ("ver", "trazer", "enviar", "organizar", "renomear", "copiar", "mover", "Lixeira"):
+        assert word in text
+    for folder in ("uniover", "\u00c1rea de trabalho", "Documentos", "Downloads", "Imagens"):
+        assert folder in text
+    assert "M\u00fasicas e V\u00eddeos" in text
+    assert "sem perguntar de novo" in text
+
+
+@needs_windows
+def test_the_files_are_given_after_the_accepted_request_and_never_after_a_refused_one(
+    results: dict[str, Any],
+) -> None:
+    given = "pc-files grant"
+    for name in ("shipped", "all-off"):
+        steps = results[name]["steps"]
+        assert steps.count(given) == 1
+        pair = next(step for step in steps if step.startswith("pair "))
+        assert steps.index(pair) < steps.index(given)
+        if "request" in steps:
+            assert steps.index("request") < steps.index(given)
+    for name in ("declined", "desktop-only-declined"):
+        assert given not in results[name]["steps"]
 
 
 def test_the_presence_service_is_on_by_default_and_has_its_switch() -> None:

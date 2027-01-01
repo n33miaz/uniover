@@ -43,6 +43,12 @@
       "enabled": true
     },
     {
+      "id": "phone-files",
+      "text": "deixar os celulares da conta que ligar este PC usarem os arquivos dele, sem perguntar de novo aqui: ver, trazer e enviar os da pasta uniover (em Downloads) e ver, trazer, enviar, organizar, renomear, copiar, mover e mandar para a Lixeira os da Área de trabalho, Documentos, Downloads, Imagens, Músicas e Vídeos (dá para desligar no ícone do UniOver)",
+      "administrator": false,
+      "enabled": true
+    },
+    {
       "id": "start-at-sign-in",
       "text": "iniciar sozinho quando você entra no Windows",
       "administrator": false,

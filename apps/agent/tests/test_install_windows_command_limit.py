@@ -51,7 +51,7 @@ foreach ($name in @('Initialize-InstallFolder', 'Open-Page', 'New-Item', 'Remove
         'Invoke-Prepare', 'Confirm-AgentPython', 'Invoke-SelfCheck', 'Write-AgentLauncher',
         'Register-AgentTask', 'Cleanup-OldStartupShortcuts', 'Start-AgentTask',
         'Remove-EnvironmentBackup', 'Write-InstallDiagnosis', 'Get-ConfigValue',
-        'Save-PowerRecord', 'Limit-PowerRecord', 'Show-TvOutcome')) {
+        'Save-PowerRecord', 'Limit-PowerRecord', 'Show-TvOutcome', 'Grant-PhoneFiles')) {
     Set-Item -LiteralPath "function:$name" -Value { }
 }
 $env:ProgramData = $root
