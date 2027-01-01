@@ -16,10 +16,16 @@ describe('the drawing of a screen that loads', () => {
     expect(groups('home')).toEqual([[true, true, true], [false]]);
   });
 
-  it.each(['invite', 'family', 'person'] as const)(
+  const given = [true, false, true, false, true, true];
+
+  it.each(['invite', 'family'] as const)(
     'has the six rows of what is given, two of them without a tile: %s',
     (screen) => {
-      expect(groups(screen)).toEqual([[true, false, true, false, true, true]]);
+      expect(groups(screen)).toEqual([given]);
     },
   );
+
+  it('has the three activity rows before what is given on the page of a person', () => {
+    expect(groups('person')).toEqual([[false, false, false], given]);
+  });
 });
