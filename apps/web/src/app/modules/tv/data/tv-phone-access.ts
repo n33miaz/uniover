@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import { phoneErrorCode } from './transport/phone-errors';
 import { PhoneTvs } from './transport/phone-tvs';
@@ -45,10 +45,43 @@ type End = AccessEnd | null;
 const worked = (phase: AccessPhase | null) =>
   phase === 'put:ok' || phase === 'begin:already_allowed';
 
+const NO_NAMES: AccessNames = { pc: '', tv: '' };
+const NONE_FOUND: readonly AddFoundTv[] = [];
+
+/** What the sheet of one TV shows to one account, and how far its delivery went. */
+class Delivery {
+  readonly phase = signal<AccessPhase>('choose');
+  readonly names = signal(NO_NAMES);
+  readonly found = signal(NONE_FOUND);
+  readonly stuck = signal(false);
+  readonly codeUntil = signal<number | null>(null);
+  pc: AddPc | null = null;
+  left = false;
+  reply: ((value: AddFoundTv | true | null) => void) | null = null;
+  /** The TV a PC was taken from, until the delivery works or the PC is back on it. */
+  former: string | null = null;
+
+  constructor(
+    readonly account: string | null,
+    readonly tv: TvSummary,
+  ) {}
+
+  /** The answer of the person to what the phase asks; only the first one counts. */
+  answer(value: AddFoundTv | true | null): void {
+    const { reply } = this;
+    this.reply = null;
+    reply?.(value);
+  }
+
+  ask(): Promise<AddFoundTv | true | null> {
+    return new Promise((reply) => (this.reply = reply));
+  }
+}
+
 /**
  * Gives to one PC the permission that a Samsung TV gave to this phone (ADR 0062), one delivery at a time. It outlives the
- * sheet: what was already sent, or a PC taken from its TV, is followed to the end. The offer and the sealed text are only
- * in the variables of the delivery that uses them.
+ * sheet: what was already sent, or a PC taken from its TV, is followed to the end. What is shown is only of the account and the
+ * TV of the open sheet. The offer and the sealed text are only in the variables of the delivery that uses them.
  */
 @Injectable({ providedIn: 'root' })
 export class TvPhoneAccess {
@@ -60,119 +93,144 @@ export class TvPhoneAccess {
   private readonly offer = inject(TvPcOffer);
   private readonly prefs = inject(TvPrefs);
 
-  private readonly _phase = signal<AccessPhase>('choose');
-  readonly phase = this._phase.asReadonly();
+  /** Another account, or nobody, starts with nothing on the screen. */
+  private readonly shown = linkedSignal<string | null, Delivery | null>({
+    source: () => this.session.accountId(),
+    computation: () => null,
+  });
+  readonly phase = computed<AccessPhase>(() => this.shown()?.phase() ?? 'choose');
   /** The PC of the delivery, and the TV it leaves. */
-  readonly names = signal<AccessNames>({ pc: '', tv: '' });
+  readonly names = computed(() => this.shown()?.names() ?? NO_NAMES);
   /** The TVs the PC found, when the person has to say which is this one. */
-  readonly found = signal<readonly AddFoundTv[]>([]);
+  readonly found = computed(() => this.shown()?.found() ?? NONE_FOUND);
   /** The PC did not go back to the TV it had. */
-  readonly stuck = signal(false);
+  readonly stuck = computed(() => this.shown()?.stuck() ?? false);
   /** When the code stops being worth. */
-  readonly codeUntil = signal<number | null>(null);
+  readonly codeUntil = computed(() => this.shown()?.codeUntil() ?? null);
   /** The PC has the permission. */
   readonly done = computed(() => worked(this.phase()));
 
-  private tv: TvSummary | null = null;
-  private pc: AddPc | null = null;
-  private account: string | null = null;
-  private running = false;
-  private left = false;
-  private reply: ((value: AddFoundTv | true | null) => void) | null = null;
-  /** The TV a PC was taken from, until the delivery works or the PC is back on it. */
-  private former: string | null = null;
+  /** The delivery of the last sheet, which may be of an account that already left. */
+  private last: Delivery | null = null;
+  /** The ones that run or wait for their turn. */
+  private readonly running = new Set<Delivery>();
+  /** Ends with the last delivery that asked for a turn. */
+  private turn: Promise<void> = Promise.resolve();
 
-  /** The sheet opened. A delivery under way goes on; with one PC there is nothing to choose. */
+  /** The sheet opened. Its delivery under way goes on; with one PC there is nothing to choose. */
   open(tv: TvSummary, pcs: readonly AddPc[]): void {
-    this.left = false;
-    if (this.running) return;
-    this.tv = tv;
-    this._phase.set('choose');
+    const account = this.session.accountId();
+    const under = [...this.running].find((one) => one.account === account && one.tv.id === tv.id);
+    // One that waits for an answer would hold the turn of the next.
+    if (this.last !== under) this.leave();
+    const delivery = under ?? new Delivery(account, tv);
+    delivery.left = false;
+    this.last = delivery;
+    this.shown.set(delivery);
+    if (under) return;
     // A name from the start, so the height of the sheet is already the one of the next steps.
-    this.names.set({ pc: pcs[0]?.name ?? '', tv: '' });
+    delivery.names.set({ pc: pcs[0]?.name ?? '', tv: '' });
     if (pcs.length === 1) this.give(pcs[0]);
   }
 
   /** "Tentar de Novo". */
   retry(): void {
-    if (this.pc) this.give(this.pc);
+    const pc = this.shown()?.pc;
+    if (pc) this.give(pc);
   }
 
-  /** Starts a delivery by a tap, unless one is under way. */
+  /** Starts a delivery by a tap, unless the one of this sheet is under way. */
   give(pc: AddPc): void {
-    const tv = this.tv;
-    if (this.running || !tv) return;
-    this.pc = pc;
-    this.account = this.session.accountId();
-    this.stuck.set(false);
-    if (!this.former) this.names.set({ pc: pc.name, tv: '' });
-    void this.follow(() => this.deliver(tv, pc));
+    const delivery = this.shown();
+    if (!delivery || this.running.has(delivery)) return;
+    delivery.pc = pc;
+    delivery.stuck.set(false);
+    if (!delivery.former) delivery.names.set({ pc: pc.name, tv: '' });
+    const before = delivery.phase();
+    delivery.phase.set('finding');
+    void this.follow(delivery, before, () => this.deliver(delivery, pc));
   }
 
   /** The answer of the person to what the phase asks; only the first one counts. */
   answer(value: AddFoundTv | true | null): void {
-    const reply = this.reply;
-    this.reply = null;
-    reply?.(value);
+    this.shown()?.answer(value);
   }
 
   /** The sheet closed: nothing else starts, and a PC that waited for another try goes back to its TV. */
   leave(): void {
-    this.left = true;
-    this.answer(null);
-    if (!this.running && this.former) void this.follow(async () => null);
+    const delivery = this.last;
+    if (!delivery) return;
+    delivery.left = true;
+    delivery.answer(null);
+    if (!this.running.has(delivery) && delivery.former) {
+      void this.follow(delivery, delivery.phase(), async () => null);
+    }
   }
 
-  private async follow(run: () => Promise<End>): Promise<void> {
-    const before = this._phase();
-    this.running = true;
+  /** `before`: the phase to go back to when the person gives up. */
+  private async follow(
+    delivery: Delivery,
+    before: AccessPhase,
+    run: () => Promise<End>,
+  ): Promise<void> {
+    this.running.add(delivery);
+    const turn = this.turn;
+    let pass!: () => void;
+    this.turn = new Promise((done) => (pass = done));
     try {
+      await turn;
       const end = await run();
-      if (worked(end)) this.former = null;
+      if (worked(end)) delivery.former = null;
       // The PC may have the permission, and only the next begin tells: it stays where the answer will be true.
-      else if (end !== 'put:unknown' || this.left) await this.putBack();
-      this._phase.set(end ?? (before.includes(':') ? before : 'put:expired'));
-      if (this.account !== this.session.accountId()) return;
+      else if (end !== 'put:unknown' || delivery.left) await this.putBack(delivery);
+      delivery.phase.set(end ?? (before.includes(':') ? before : 'put:expired'));
+      if (delivery.account !== this.session.accountId()) return;
       if (worked(end)) {
-        if (this.tv) this.offer.settle(this.tv.id);
+        this.offer.settle(delivery.tv.id);
         void this.store.refreshTvs();
       }
-      if (this.left) this.tell(end);
+      if (delivery.left) this.tell(delivery, end);
     } finally {
-      this.running = false;
+      this.running.delete(delivery);
+      pass();
     }
   }
 
   /** The sheet is gone: how what was already sent ended is told on the remote. */
-  private tell(end: End): void {
-    const names = this.names();
+  private tell(delivery: Delivery, end: End): void {
+    const names = delivery.names();
     const said = end?.startsWith('put:') ? [accessViews(names)[end].text] : [];
-    if (this.stuck()) said.push(accessStuckText(names));
+    if (delivery.stuck()) said.push(accessStuckText(names));
     if (said.length > 0) this.store.tell(worked(end) ? 'info' : 'error', said.join(' '));
   }
 
   /** The person is still here, in the same account. */
-  private current(): boolean {
-    return !this.left && this.account === this.session.accountId();
+  private current({ left, account }: Delivery): boolean {
+    return !left && account === this.session.accountId();
   }
 
-  private async deliver(tv: TvSummary, pc: AddPc): Promise<End> {
-    const end = await this.once(tv, pc);
+  private async deliver(delivery: Delivery, pc: AddPc): Promise<End> {
+    // It may have waited for the one before.
+    if (!this.current(delivery)) return null;
+    const end = await this.once(delivery, pc);
     const elsewhere = end === 'begin:tv_not_selected' || end === 'put:tv_not_selected';
-    if (!elsewhere || this.former) return end;
-    return (await this.move(pc)) ?? (this.current() ? this.once(tv, pc) : null);
+    if (!elsewhere || delivery.former) return end;
+    return (
+      (await this.move(delivery, pc)) ?? (this.current(delivery) ? this.once(delivery, pc) : null)
+    );
   }
 
   /** One begin, one sealed text and one put. */
-  private async once(tv: TvSummary, pc: AddPc): Promise<End> {
-    this._phase.set('finding');
+  private async once(delivery: Delivery, pc: AddPc): Promise<End> {
+    const { tv } = delivery;
+    delivery.phase.set('finding');
     const offer = await this.routes.begin(tv.id, pc.slug);
     if (typeof offer === 'string') return `begin:${offer}`;
-    if (!this.current()) return null;
-    const given = await this.seal(tv, offer);
+    if (!this.current(delivery)) return null;
+    const given = await this.seal(delivery, offer);
     if (given === null || typeof given === 'string') return given;
-    if (!this.current()) return null;
-    this._phase.set('sending');
+    if (!this.current(delivery)) return null;
+    delivery.phase.set('sending');
     return `put:${await this.routes.put(tv.id, offer.transferId, given.sealed)}`;
   }
 
@@ -180,18 +238,18 @@ export class TvPhoneAccess {
    * The window of the app opens by a tap, with the app surely on the screen. Closed before the end, it may open again for the
    * same delivery: the PC still shows the code.
    */
-  private async seal(tv: TvSummary, offer: AccessOffer): Promise<{ sealed: string } | End> {
+  private async seal(delivery: Delivery, offer: AccessOffer): Promise<{ sealed: string } | End> {
     const until = Date.now() + DELIVERY_MS;
-    this.codeUntil.set(until);
+    delivery.codeUntil.set(until);
     for (let phase: AccessPhase = 'code'; ;) {
-      this._phase.set(phase);
-      const late = setTimeout(() => this.answer(null), until - Date.now());
-      const typing = await this.ask();
+      delivery.phase.set(phase);
+      const late = setTimeout(() => delivery.answer(null), until - Date.now());
+      const typing = await delivery.ask();
       clearTimeout(late);
-      if (!typing) return this.current() ? 'put:expired' : null;
-      this._phase.set('window');
+      if (!typing) return this.current(delivery) ? 'put:expired' : null;
+      delivery.phase.set('window');
       try {
-        const id = this.phones.find(tv.id)?.nativeId;
+        const id = this.phones.find(delivery.tv.id)?.nativeId;
         if (!id) return 'app:unknown_tv';
         const { sealed } = await this.phones.plugin()!.givePermission!({ id, ...offer });
         return typeof sealed === 'string' ? { sealed } : 'app:failed';
@@ -199,19 +257,15 @@ export class TvPhoneAccess {
         const code = phoneErrorCode(error);
         const end = ACCESS_APP_ENDS.find((known) => known === code) ?? 'failed';
         if (end !== 'cancelled' && end !== 'hidden') return `app:${end}`;
-        if (!this.current()) return null;
+        if (!this.current(delivery)) return null;
         phase = `app:${end}`;
       }
     }
   }
 
-  private ask(): Promise<AddFoundTv | true | null> {
-    return new Promise((reply) => (this.reply = reply));
-  }
-
   /** The PC drives another TV: it passes to this one only after the person says so. `null`: it did, or the person left. */
-  private async move(pc: AddPc): Promise<End> {
-    this._phase.set('looking');
+  private async move(delivery: Delivery, pc: AddPc): Promise<End> {
+    delivery.phase.set('looking');
     let items: readonly AddFoundTv[];
     try {
       const seen = await this.api.scan(pc.slug);
@@ -222,7 +276,7 @@ export class TvPhoneAccess {
       const refusal = refusalOf(error);
       return refusal === 'refused' ? 'begin:failed' : `begin:${refusal ?? 'no_answer'}`;
     }
-    if (!this.current()) return null;
+    if (!this.current(delivery)) return null;
     const others = items.filter((item) => item.kind === 'samsung' && !item.controlled);
     if (others.length === 0) return 'move:absent';
 
@@ -235,36 +289,36 @@ export class TvPhoneAccess {
         ? ownName(driven)
         : '';
     // "a TV Sala", and not "a TV TV Sala".
-    this.names.set({ pc: pc.name, tv: name.replace(/^TV\s+/i, '') });
+    delivery.names.set({ pc: pc.name, tv: name.replace(/^TV\s+/i, '') });
     // Without the id of its TV there is no way back to it.
     if (own && !driven) return 'move:held';
 
     let to = others[0];
     if (others.length > 1) {
-      this.found.set(others);
-      this._phase.set('which');
-      const chosen = await this.ask();
+      delivery.found.set(others);
+      delivery.phase.set('which');
+      const chosen = await delivery.ask();
       if (!chosen || chosen === true) return null;
       to = chosen;
     }
-    this._phase.set('move');
-    if (!(await this.ask())) return null;
+    delivery.phase.set('move');
+    if (!(await delivery.ask())) return null;
 
-    this._phase.set('moving');
-    this.former = driven?.id ?? null;
+    delivery.phase.set('moving');
+    delivery.former = driven?.id ?? null;
     const ended = await this.switchTo(pc, to.id);
     if (ended === 'done') return null;
     // The PC said that it did not change: there is nothing to undo.
-    if (['offline', 'unsupported', 'not_found'].includes(ended)) this.former = null;
+    if (['offline', 'unsupported', 'not_found'].includes(ended)) delivery.former = null;
     return 'move:not_moved';
   }
 
-  private async putBack(): Promise<void> {
-    const former = this.former;
-    this.former = null;
-    if (!former || !this.pc || this.account !== this.session.accountId()) return;
-    this._phase.set('back');
-    this.stuck.set((await this.switchTo(this.pc, former)) !== 'done');
+  private async putBack(delivery: Delivery): Promise<void> {
+    const { former, pc } = delivery;
+    delivery.former = null;
+    if (!former || !pc || delivery.account !== this.session.accountId()) return;
+    delivery.phase.set('back');
+    delivery.stuck.set((await this.switchTo(pc, former)) !== 'done');
   }
 
   /** Followed to the end even without the sheet: the PC has to be on one TV or on the other. */
