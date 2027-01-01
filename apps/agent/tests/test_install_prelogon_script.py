@@ -44,6 +44,7 @@ SCRIPT = AGENT / "tools" / "install-prelogon.ps1"
 ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
 FIRST, SECOND = "first-" + "a" * 32, "second-" + "b" * 32
 VPN = "100.64.0.0/10"
+RULE = "UniOver-Prelogon-UDP-In"
 
 HARNESS = r"""
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -187,7 +188,8 @@ function Get-NetFirewallRule {
         return [pscustomobject]@{ Name = $Name; Enabled = $enabled }
     }
     if ($Pc.aside -and $Pc.aside.name -eq $Name) {
-        return [pscustomobject]@{ Name = $Name; Enabled = 'False' }
+        $enabled = if ($Pc.aside.enabled) { 'True' } else { 'False' }
+        return [pscustomobject]@{ Name = $Name; Enabled = $enabled }
     }
     Write-Error "no rule named $Name" -Category ObjectNotFound
 }
@@ -230,8 +232,9 @@ function Remove-NetFirewallRule {
 function Disable-NetFirewallRule {
     [CmdletBinding()] param([string]$Name)
     Add-Call 'rule disable'
-    if (-not $Pc.rule) { Write-Error "no rule named $Name" -Category ObjectNotFound; return }
-    $Pc.rule.enabled = $false
+    $found = @($Pc.rule, $Pc.aside | Where-Object { $_ -and $_.name -eq $Name })
+    if (-not $found) { Write-Error "no rule named $Name" -Category ObjectNotFound; return }
+    $found[0].enabled = $false
 }
 function New-NetFirewallRule {
     [CmdletBinding()]
@@ -1054,6 +1057,29 @@ def test_a_failed_disable_closes_the_rest_and_names_what_is_on(
 def test_disable_closes_a_rule_it_cannot_read_and_says_so(on: Pc) -> None:
     assert "nao deu para conferir a regra" in on.run("disable", fail="rule read")
     assert on.mode == OFF
+
+
+def _leave_aside(pc: Pc, enabled: bool = True) -> None:
+    """The earlier rule, as a change that stopped half way leaves it."""
+    pc.change(aside=pc.state["rule"] | {"name": f"{RULE}.previous", "enabled": enabled})
+
+
+def test_disable_closes_the_rule_put_aside_or_names_it(on: Pc) -> None:
+    assert on.run("disable") == "ok"
+    _leave_aside(on)
+    assert f"({RULE}.previous)" in on.run("disable", fail="!rule disable")
+    assert on.run("disable") == "ok"
+    assert on.state["aside"]["enabled"] is False
+    assert on.mode == OFF
+
+
+def test_a_failed_desktop_setup_does_not_open_the_rule_put_aside(on: Pc) -> None:
+    assert on.run("disable") == "ok"
+    _leave_aside(on)
+    assert on.run("desktop update") == "failed: the desktop failed"
+    assert on.state["aside"]["enabled"] is False
+    assert on.mode == OFF
+    assert not {"start", "rule enable"} & set(on.calls)
 
 
 def test_disable_works_on_a_pc_without_the_component(pc: Pc) -> None:
