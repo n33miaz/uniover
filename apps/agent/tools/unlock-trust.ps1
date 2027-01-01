@@ -263,14 +263,12 @@ function Invoke-UnlockTrust {
         return 0
     }
     if (-not $attempt.Accepted) { throw 'o codigo nao foi conferido' }
-    if ($prelogon) {
-        Set-UnlockFile $attempt.Device $attempt.Keys {
+    $open = if ($prelogon) { {
             Invoke-PrelogonScript 'install' @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent; ExtraRanges = $PrelogonRanges }
             Invoke-PrelogonScript 'enable'
-        } | Out-Null
-        return 0
-    }
-    Set-UnlockFile $attempt.Device $attempt.Keys | Out-Null
+        } }
+    Set-UnlockFile $attempt.Device $attempt.Keys $open | Out-Null
+    if ($prelogon) { return 0 }
     $left = Close-Prelogon
     Show-UnlockMessage (Expand-UnlockText ('A prote\u00e7\u00e3o da tela de bloqueio est\u00e1 ligada.' + $left))
     return 0
