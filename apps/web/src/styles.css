@@ -43,6 +43,7 @@
   --radius-xs: 8px;
   --radius-sm: 12px;
   --radius-lg: 20px;
+  --radius-frame: 24px; /* a moldura: a tela do PC e o cartão do tema */
   --radius-xl: 28px;
   --radius-pill: 999px;
 
@@ -880,6 +881,7 @@ html:has(> body > #boot-skeleton) {
   }
 
   .ui-btn,
+  .ui-input,
   a.ui-row,
   button.ui-row {
     transition: none;
@@ -1076,6 +1078,70 @@ html:has(> body > #boot-skeleton) {
   .ui-sweep.sweep-still::before {
     opacity: 0.8;
     transform: rotate(var(--ring-sweep-end, 374deg));
+  }
+}
+/*
+ * Theme change (`AppearanceService.choose`): while the root has `theme-fade`, the colours themselves go from one theme to the
+ * other, so everything that uses them changes together and no layer covers the page. Each colour is registered to be able to
+ * change little by little; a browser that does not know `@property` changes at once.
+ */
+@property --a-bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f2f5f1;
+}
+@property --a-surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --a-surface-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f6f8f5;
+}
+@property --a-elev {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e5ebe4;
+}
+@property --a-ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #17201a;
+}
+@property --a-ink2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #46544a;
+}
+@property --a-ink3 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #5c6c60;
+}
+@property --a-line {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #d0dad0;
+}
+@property --a-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #3b6b4b;
+}
+@property --a-accent-soft {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #dcebdf;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root.theme-fade {
+    transition-property:
+      --a-bg, --a-surface, --a-surface-2, --a-elev, --a-ink, --a-ink2, --a-ink3, --a-line,
+      --a-accent, --a-accent-soft;
+    transition-duration: var(--dur-slow);
+    transition-timing-function: linear;
   }
 }
 /* Teclas da TV com o PC desligado: tracejadas, para se ver que esperam o PC. O foco do teclado mantém o contorno dele. */

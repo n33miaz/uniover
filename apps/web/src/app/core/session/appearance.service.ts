@@ -17,6 +17,10 @@ export function themePreferenceStorageKey(accountId: string): string {
   return `${THEME_PREFERENCE_KEY}.${encodeURIComponent(accountId)}`;
 }
 
+/** Enquanto está na raiz, as cores do tema mudam aos poucos; sai pouco depois do fim da troca (`--dur-slow`, 360 ms). */
+export const THEME_FADE_CLASS = 'theme-fade';
+export const THEME_FADE_MS = 450;
+
 const PREFERENCES: readonly ThemePreference[] = ['auto', 'light', 'dark'];
 
 /** Cor da barra do sistema em cada tema: o fundo (`--a-bg` do styles.css), para a barra emendar na tela. */
@@ -34,6 +38,7 @@ export class AppearanceService {
   private readonly session = inject(SessionState);
   private readonly media = this.doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)');
   private readonly storage = this.openStorage();
+  private fadeTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly preference = linkedSignal({
     // A segunda leitura acontece quando /me define se esta conta é a dona da preferência antiga.
@@ -64,6 +69,19 @@ export class AppearanceService {
       // sem espaço ou bloqueado: a escolha vale só até recarregar
     }
     this.apply(preference);
+  }
+
+  /**
+   * A escolha feita na tela: o tema muda na hora e as cores da página vão até ele aos poucos (`theme-fade`, no styles.css).
+   * Sem a View Transitions API de propósito: enquanto ela esmaece, o navegador não entrega nenhum toque à página. Uma escolha
+   * no meio da troca parte das cores do momento, e vale sempre a última.
+   */
+  choose(preference: ThemePreference): void {
+    const root = this.doc.documentElement;
+    root.classList.add(THEME_FADE_CLASS);
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = setTimeout(() => root.classList.remove(THEME_FADE_CLASS), THEME_FADE_MS);
+    this.set(preference);
   }
 
   private apply(preference: ThemePreference): void {
