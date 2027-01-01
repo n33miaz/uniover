@@ -57,6 +57,7 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.prelogon",
     "uniover_agent.composition.presence",
     "uniover_agent.composition.secure_desktop",
+    "uniover_agent.composition.secure_desktop_prelogon",
     "uniover_agent.composition.tv",
 )
 # As bibliotecas que o `run` só carrega no uso (foto da TV Livre, QR do pareamento, procura por
@@ -167,7 +168,10 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         from uniover_agent.composition import prelogon  # noqa: PLC0415
 
         return prelogon.main(words[1:])
-    args = _parser().parse_args(words)
+    parser = _parser()
+    args = parser.parse_args(words)
+    if getattr(args, "extra_range", None) and args.action != "prelogon-on":
+        parser.error("--extra-range só vale com prelogon-on")
     command = args.command or "run"
     if command == "run":
         _hurry_start()
@@ -192,6 +196,11 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             return asyncio.run(secure_desktop.uninstall())
         if args.action in {"lock-on", "lock-off"}:
             return asyncio.run(secure_desktop.lock("on" if args.action == "lock-on" else "off"))
+        if args.action in {"prelogon-on", "prelogon-off"}:
+            from uniover_agent.composition import secure_desktop_prelogon  # noqa: PLC0415
+
+            switch = secure_desktop_prelogon.switch
+            return asyncio.run(switch(args.action == "prelogon-on", args.extra_range))
         return secure_desktop.status()
     if command == "presence" and args.action == "status":
         # Só pergunta ao Gerenciador de Serviços: não depende da pasta do usuário nem da

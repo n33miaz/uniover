@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import elevated_inputs, presence_elevation
+from uniover_agent.adapters import elevated_inputs, prelogon_state, presence_elevation
 from uniover_agent.adapters.unlock_candidates import UnlockCandidates, UnlockCandidatesError
 from uniover_agent.composition import prelogon_credential, presence, secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -88,6 +88,7 @@ def checked(monkeypatch: pytest.MonkeyPatch, folder: Path) -> list[str]:
 
     monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: Guard(installed))
     monkeypatch.setattr(secure_desktop, "_service_state", lambda: "not_installed")
+    monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: "off")
     monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
     monkeypatch.setattr(secure_desktop, "_default_elevator", lambda: pytest.fail("elevated"))
     monkeypatch.setattr(secure_desktop, "agent_source_dir", lambda: folder)

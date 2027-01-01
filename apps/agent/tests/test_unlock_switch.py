@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from uniover_agent.adapters import prelogon_state
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -208,6 +209,7 @@ class Service:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, state: str = "not_installed") -> None:
         self.state = state
         monkeypatch.setattr(secure_desktop, "_service_state", lambda: self.state)
+        monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: "off")
         monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
         app = agent_source_dir()
         for name in ("uv.exe", "pyproject.toml", "uv.lock", "src/uniover_agent/main.py"):

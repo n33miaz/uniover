@@ -120,9 +120,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     secure_parser.add_argument(
         "action",
-        choices=("install", "uninstall", "status", "lock-on", "lock-off"),
+        choices=(
+            *("install", "uninstall", "status", "lock-on", "lock-off"),
+            *("prelogon-on", "prelogon-off"),
+        ),
         help="`install` instala, `uninstall` tira, `status` mostra; `lock-on` liga ou atualiza e "
-        "`lock-off` desliga a trava da tela de bloqueio",
+        "`lock-off` desliga a trava da tela de bloqueio; `prelogon-on` liga e `prelogon-off` "
+        "desliga o acesso antes de entrar no Windows",
+    )
+    secure_parser.add_argument(
+        "--extra-range",
+        action="append",
+        default=[],
+        metavar="FAIXA",
+        help="só com `prelogon-on`: faixa de uma VPN roteada (CIDR); repita ou separe por vírgula",
     )
     desktop_service = sub.add_parser("desktop-service", help=argparse.SUPPRESS)
     desktop_service.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
