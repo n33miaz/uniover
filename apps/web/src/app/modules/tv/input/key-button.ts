@@ -4,6 +4,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { TvKey } from '../data/tv-types';
 import { HoldRepeater } from '../../../shared/input/hold-repeater';
+import { FingerDown } from './finger-down';
 
 /** Tempo depois do fim do toque em que um clique ainda é "o mesmo toque" (e não uma tecla do teclado). */
 const CLICK_ECHO_MS = 500;
@@ -53,6 +54,7 @@ export class KeyButton {
     // Comandos demais sem resposta: a rodada passa, a repetição não para.
     () => this.store.inFlightKeys() >= this.config.maxKeysInFlight,
   );
+  private readonly finger = new FingerDown();
   private repeated = false;
   private echoTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -69,6 +71,7 @@ export class KeyButton {
     clearTimeout(this.echoTimer);
     this.repeated = false;
     this.pressed.set(true);
+    this.finger.begin();
     try {
       (event.currentTarget as Element).setPointerCapture(event.pointerId);
     } catch {
@@ -80,6 +83,7 @@ export class KeyButton {
   protected onPointerEnd(): void {
     this.repeater.stop();
     this.pressed.set(false);
+    this.finger.end();
     clearTimeout(this.echoTimer);
     // Se o toque virou repetição e o clique não chegar, o aviso de "já repetiu" não pode vazar para o próximo toque.
     this.echoTimer = setTimeout(() => (this.repeated = false), CLICK_ECHO_MS);

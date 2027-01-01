@@ -117,8 +117,6 @@ for (const [name, path, key] of [
     const repeated = (await server.ask()).delivered.length - before;
     await page.mouse.up();
     expect(repeated, 'the key was repeating').toBeGreaterThan(5);
-    // Known defect: between two sends of a held key the TV remote counts as idle, and the page reloads under the finger.
-    if (path === '/tv/') test.fail();
     expect(held, 'no reload under the finger').toBe(true);
     if (path === '/pc/') await leaveThePc(page);
     await newVersionEnters(page);

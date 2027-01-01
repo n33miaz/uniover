@@ -3,6 +3,7 @@ import { TV_CONFIG } from '../data/tv-config';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { HoldRepeater } from '../../../shared/input/hold-repeater';
+import { FingerDown } from './finger-down';
 import {
   DEFAULT_GESTURE,
   GestureConfig,
@@ -55,6 +56,7 @@ export class TouchpadSurface {
 
   /** O dedo do gesto em curso: os eventos dos outros não contam. */
   private pointerId: number | null = null;
+  private readonly finger = new FingerDown();
   private readonly gesture = new TouchGesture(this.liveGesture());
   private readonly repeater = new HoldRepeater(
     () => this.repeatHeld(),
@@ -72,6 +74,7 @@ export class TouchpadSurface {
     this.pointerId = event.pointerId;
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
     this.active.set(true);
+    this.finger.begin();
     this.gesture.start(event.clientX, event.clientY, event.timeStamp);
   }
 
@@ -131,6 +134,7 @@ export class TouchpadSurface {
   private finish(): void {
     this.repeater.stop();
     this.active.set(false);
+    this.finger.end();
     this.pointerId = null;
   }
 
