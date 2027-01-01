@@ -85,6 +85,15 @@ export class PcFilesApi {
     return { offset: Number(ready.offset), size: Number(ready.size) };
   }
 
+  /**
+   * Tells `pc` that the phone has the whole file: the same beginning with nothing missing. A PC that no longer knows the
+   * transfer would send it again from the start, so that one is called off.
+   */
+  async confirm(file: Omit<PcFilesGet, 'offset'>, size: number, pc: string | null): Promise<void> {
+    const ready = await this.post<Schemas['PcFilesGetReady']>('get', { ...file, offset: size }, pc);
+    if (Number(ready.offset) !== size) await this.cancel(file.transferId, pc);
+  }
+
   /** `pc` names the PC of the transfer: the person may have moved to another one. */
   async cancel(targetId: string, pc: string | null): Promise<void> {
     await this.post('cancel', { targetId }, pc);

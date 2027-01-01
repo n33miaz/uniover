@@ -66,6 +66,7 @@ from uniover_agent.core.pc.files.transfer import (
     FileStore,
     Job,
     Root,
+    SentFiles,
     finish,
 )
 from uniover_agent.core.pc.peer_proof import proven_peer
@@ -92,6 +93,7 @@ class PcFilesService:
         settings: FilesSettings | None = None,
         manager_approvals: DeviceApprovals | None = None,
         open_manager: Callable[[], Manager] | None = None,
+        sent: SentFiles | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._open_store = open_store
@@ -104,6 +106,7 @@ class PcFilesService:
         self._monotonic = monotonic
         self._manager_approvals = manager_approvals
         self._open_manager = open_manager
+        self._sent = sent
         self._manager: Manager | None = None
         self._changes = Changes()
         self._current: _Current | None = None
@@ -133,6 +136,12 @@ class PcFilesService:
                 CLOSE_TYPE: self._closings(handlers[CLOSE_TYPE]),
             }
         )
+
+    def start(self) -> None:
+        """Once, in the loop of the lane: looks at the copies already downloaded from time to time,
+        also at the ones a previous run of the agent left."""
+        if self._sent is not None:
+            self._spawn(self._expire_sent(self._sent))
 
     async def aclose(self) -> None:
         """The agent is ending."""
@@ -296,12 +305,20 @@ class PcFilesService:
         path, root = (*body["folder"]["path"], body["name"]), body["folder"]["root"]
         store = await self._store(root, command)
         async with self._turn:
-            await self._take_turn(transfer, command.device_id)
+            known, current = self._fetched.get(transfer), self._current
+            # The phone has it all: there is nothing to send, so it takes the turn of nobody.
+            ended = known is not None and offset == known[2]
+            if not ended or (current is not None and current.job.transfer == transfer):
+                await self._take_turn(transfer, command.device_id)
             size, stamp = await asyncio.to_thread(store.state, path)
-            same = self._fetched.get(transfer) == (root, path, size, stamp)
+            same = known == (root, path, size, stamp)
             whole = offset == size or (offset < size and offset % BLOCK_BYTES == 0)
             if not (same and whole):
                 offset = 0
+                if ended:
+                    await self._take_turn(transfer, command.device_id)
+            elif offset == size:
+                await self._downloaded(store, path)
             self._fetched.note(transfer, (root, path, size, stamp))
             if offset < size:
                 job = Job(transfer, "get", path, size, offset, stamp=stamp, root=root)
@@ -353,10 +370,34 @@ class PcFilesService:
         if current is None:
             return
         if current.job.transfer != transfer or current.device != device:
-            waiting = self._monotonic() - current.since < self._settings.pick_up_seconds
-            if self._channel is not None or waiting:
+            if self._moving(current):
                 raise FileRefusedError("busy")
         await self._forget_current()
+
+    def _moving(self, current: _Current) -> bool:
+        """Whether a transfer uses the channel or may still open it."""
+        waiting = self._monotonic() - current.since < self._settings.pick_up_seconds
+        return self._channel is not None or waiting
+
+    async def _downloaded(self, store: FileStore, path: tuple[str, ...]) -> None:
+        """The phone confirmed the whole file; a record that fails only keeps the copy."""
+        if self._sent is None:
+            return
+        try:
+            await asyncio.to_thread(self._sent.downloaded, store, path)
+        except (FileRefusedError, OSError) as error:
+            _log.warning("confirmação do celular não registrada (%s)", type(error).__name__)
+
+    async def _expire_sent(self, sent: SentFiles) -> None:
+        while True:
+            try:
+                async with self._turn:
+                    if self._current is None or not self._moving(self._current):
+                        await asyncio.to_thread(sent.expire)
+            except Exception as error:
+                # Only the type: the text may hold a path.
+                _log.warning("limpeza dos arquivos entregues falhou (%s)", type(error).__name__)
+            await asyncio.sleep(self._settings.sent_tick_seconds)
 
     async def _forget_current(self) -> None:
         """The transfer leaves the channel; only then may its part be read or removed here."""

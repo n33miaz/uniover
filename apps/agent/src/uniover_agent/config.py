@@ -327,6 +327,9 @@ class Settings(BaseSettings):
     pc_files_part_hours: float = Field(default=24.0, gt=0, le=720)
     # Quantas partes de envios cortados cada pasta guarda; um envio novo tira antes a mais antiga.
     pc_files_max_parts: int = Field(default=32, ge=1, le=1000)
+    # A cópia que o agente pôs na pasta de entrada para o celular é apagada tanto tempo depois de o
+    # celular confirmar que a tem inteira. Um arquivo da pessoa nunca é.
+    pc_files_sent_hours: float = Field(default=24.0, gt=0, le=720)
     # Quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca já
     # aceita guarda a vez à espera do canal.
     pc_files_idle_seconds: float = Field(default=40.0, ge=5, le=300)

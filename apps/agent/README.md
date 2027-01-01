@@ -162,6 +162,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `pc_files_page_items`, `pc_files_max_path` | `100`, `240` | itens por página da lista (até 100) e o caminho inteiro mais longo (até 240) |
 | `pc_files_part_hours` | `24` | depois de tanto tempo sem mexer, a parte de um envio cortado é apagada |
 | `pc_files_max_parts` | `32` | quantas partes de envios cortados cada pasta guarda; um envio novo apaga antes a mais antiga |
+| `pc_files_sent_hours` | `24` | quanto tempo depois de o celular confirmar que tem o arquivo inteiro a cópia que o agente pôs na pasta de entrada é apagada |
 | `pc_files_idle_seconds`, `pc_files_pick_up_seconds` | `40`, `30` | quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca aceita guarda a vez à espera do canal |
 | `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
 | `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
@@ -555,6 +556,12 @@ também usa e organiza as pastas do usuário. A API só leva os pedidos (listar,
 - **Um corte não deixa arquivo pela metade.** Cada bloco de 1 MiB só é gravado com o SHA-256 conferido, numa parte escondida; o
   nome final só aparece com o arquivo inteiro, e o envio continua do último bloco. Cancelar apaga a parte na hora; a que ficou
   parada é apagada na próxima troca (ou partida do agente) depois do prazo.
+- **A cópia entregue ao celular sai sozinha.** O arquivo que o próprio agente põe na pasta de entrada para o celular buscar fica
+  anotado em `runtime\pc-files-sent` (`adapters/pc_files_sent.py`, `SentCopies.note`) com a identidade dele: o item no disco, o
+  tamanho e a hora da mudança. Quando o celular confirma que guardou o arquivo inteiro, o prazo (`pc_files_sent_hours`) começa;
+  depois dele a cópia é apagada de vez, sem passar pela Lixeira. Sem a confirmação, com a busca cortada ou com um arquivo sem
+  anotação, nada é apagado. Uma cópia editada, trocada, renomeada ou movida passa a ser da pessoa. O original nunca é tocado: o
+  agente só conhece a cópia. Quem põe a cópia anota depois da última escrita, também a da marca da internet.
 - **Memória constante.** No máximo um bloco sendo montado e outro sendo gravado, ou um sendo enviado. O disco lento segura o canal.
 - **Quando é oferecido.** `pc.files.v1` só vai ao `hello` com a opção ligada, o canal direto disponível, a pasta de entrada
   aberta, o agente sem privilégio e a API listando a capacidade (`PcSetup.bind_files_api`; sem essa ligação ela nunca é declarada).

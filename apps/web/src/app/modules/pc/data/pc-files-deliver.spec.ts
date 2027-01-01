@@ -42,23 +42,23 @@ describe('PcFilesDelivery', () => {
 
   it('opens the share sheet with the file when the system accepts it', async () => {
     const { delivery, run, save } = setup({ can: true });
-    expect(await delivery.deliver(FILE)).toBe(true);
+    expect(await delivery.deliver(FILE)).toBe('kept');
     expect(run).toHaveBeenCalledWith({ files: [FILE] });
     expect(save).not.toHaveBeenCalled();
   });
 
   it('downloads a file the share sheet does not take', async () => {
     const { delivery, run, save } = setup({ can: false });
-    expect(await delivery.deliver(FILE)).toBe(true);
+    expect(await delivery.deliver(FILE)).toBe('kept');
     expect(run).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledWith(FILE, 'a.pdf', undefined);
   });
 
   it.each([
-    ['NotAllowedError', false, 0],
-    ['AbortError', true, 0],
-    ['DataError', true, 1],
-  ])('after %s the file is handed over: %s, downloads: %i', async (name, done, downloads) => {
+    ['NotAllowedError', 'tap', 0],
+    ['AbortError', 'closed', 0],
+    ['DataError', 'kept', 1],
+  ])('after %s the end is: %s, downloads: %i', async (name, done, downloads) => {
     const { delivery, save } = setup({ can: true, run: failing(name) });
     expect(await delivery.deliver(FILE)).toBe(done);
     expect(save).toHaveBeenCalledTimes(downloads);
@@ -81,7 +81,7 @@ describe('PcFilesDelivery', () => {
     const { delivery, run, save } = setup({ can: true }, true);
     const text = new File(['a'], 'a.txt', { type: typeOfName('a.txt') });
     const options = { progress: vi.fn() };
-    expect(await delivery.deliver(text, options)).toBe(true);
+    expect(await delivery.deliver(text, options)).toBe('kept');
     expect(save).toHaveBeenCalledExactlyOnceWith(text, 'a.txt', options);
     expect(run).not.toHaveBeenCalled();
   });
@@ -89,7 +89,7 @@ describe('PcFilesDelivery', () => {
   it('an older app shares first, then saves', async () => {
     installApp(OLDER);
     const { delivery, run, save } = setup({ can: true, run: failing('DataError') }, true);
-    expect(await delivery.deliver(FILE)).toBe(true);
+    expect(await delivery.deliver(FILE)).toBe('kept');
     expect(run).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledOnce();
   });

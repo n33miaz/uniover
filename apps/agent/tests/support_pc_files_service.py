@@ -16,7 +16,7 @@ from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.files.changes import Manager
 from uniover_agent.core.pc.files.messages import FilesEnvelopes
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
-from uniover_agent.core.pc.files.transfer import Job, OnEnd, Root
+from uniover_agent.core.pc.files.transfer import Job, OnEnd, Root, SentFiles
 from uniover_agent.core.pc.lane import PcLane
 from uniover_agent.ports.pc_devices import ApprovalScope, DeviceRecord
 
@@ -101,7 +101,14 @@ class Channel:
 
 
 class Lab:
-    def __init__(self, root: Path, *, managed: bool = False, approvals: bool = True) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        managed: bool = False,
+        approvals: bool = True,
+        sent: SentFiles | None = None,
+    ) -> None:
         self.store = FolderStore(root)
         self.documents = FolderStore(root.with_name("documents"))
         self.disk = FolderDisk(
@@ -134,7 +141,10 @@ class Lab:
             approvals=self.approvals,
             sender=self.transport,
             envelopes=self.envelopes,
-            settings=FilesSettings(tick_seconds=0.01, max_lifetime_seconds=900),
+            settings=FilesSettings(
+                tick_seconds=0.01, max_lifetime_seconds=900, sent_tick_seconds=0.01
+            ),
+            sent=sent,
             manager_approvals=self.manager_approvals if managed and approvals else None,
             open_manager=(lambda: manager) if managed else None,
             monotonic=lambda: self.now,

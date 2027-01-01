@@ -6,7 +6,8 @@ from functools import partial
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
 from uniover_agent.adapters.pc_files_changes import open_manager
 from uniover_agent.adapters.pc_files_grant import DEVICES_FILE, MANAGER_DEVICES_FILE
-from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits
+from uniover_agent.adapters.pc_files_sent import SENT_FOLDER, SentCopies
+from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits, PcFilesStore
 from uniover_agent.adapters.pc_files_worker import (
     FilesProcess,
     open_own_inbox,
@@ -25,6 +26,7 @@ from uniover_agent.core.pc.files.messages import (
     PC_FILES_CAPABILITY,
     FilesEnvelopes,
 )
+from uniover_agent.core.pc.files.paths import FileRefusedError
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
 from uniover_agent.core.pc.files.transfer import INBOX
 from uniover_agent.ports import Clock
@@ -78,6 +80,14 @@ def _open_own_manager(limits: Limits) -> Manager:
     return open_manager(limits, own_folders())
 
 
+def _open_unprivileged_inbox(limits: Limits) -> PcFilesStore:
+    """A pasta de entrada para a limpeza das cópias: nunca num agente com privilégio, que também não
+    troca arquivos."""
+    if runs_privileged():
+        raise FileRefusedError("denied")
+    return open_own_inbox(limits)
+
+
 def _attach_files(  # noqa: PLR0913 - dependências da montagem
     *,
     settings: Settings,
@@ -120,6 +130,11 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         approvals=approvals,
         manager_approvals=manager_approvals,
         open_manager=partial(_open_own_manager, limits) if managed else None,
+        sent=SentCopies(
+            access.runtime / SENT_FOLDER,
+            partial(_open_unprivileged_inbox, limits),
+            settings.pc_files_sent_hours * 3600,
+        ),
         sender=iso.sender,
         envelopes=FilesEnvelopes(agent_id, iso.lane_gate, clock_now),
         settings=FilesSettings(

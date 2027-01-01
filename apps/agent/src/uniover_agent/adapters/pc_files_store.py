@@ -22,6 +22,7 @@ from uniover_agent.adapters.pc_files_open import (
     _NEW_PART_FILE,
     _OLD_PART_FILE,
     _PART_FILE,
+    _SENT_COPY,
     _create,
     _reached,
 )
@@ -288,6 +289,13 @@ def set_modified(descriptor: int, stamp: int) -> None:
         raise FileRefusedError("denied")
 
 
+def _identity(descriptor: int) -> str:
+    """The very file that is open: the item on the disk, and its content by size and time."""
+    info = os.fstat(descriptor)
+    item = f"{info.st_dev:x}-{info.st_ino:x}-{info.st_birthtime_ns:x}"
+    return f"{item}-{info.st_size:x}-{info.st_mtime_ns:x}"
+
+
 def _touched(item: os.DirEntry[str]) -> float:
     return item.stat(follow_symlinks=False).st_mtime
 
@@ -389,6 +397,33 @@ class PcFilesStore:
         """The size and the time of change of a file that can be read."""
         with self.read(path) as file:
             return file.size, file.stamp
+
+    def identity(self, path: Sequence[str]) -> str:
+        """Which very file is there now; another one, or the same one changed, has another."""
+        if not path:
+            raise FileRefusedError("name")
+        self.check(path)
+        with (
+            self.folder(path[:-1]) as folder,
+            confined(f"{folder}\\{path[-1]}", FILE) as descriptor,
+        ):
+            return _identity(descriptor)
+
+    def discard(self, path: Sequence[str], identity: str) -> bool:
+        """Removes for good the file with this `identity`, a copy the agent placed; any other one
+        stays, and so does one that somebody is writing to (`busy`)."""
+        if not path:
+            raise FileRefusedError("name")
+        self.check(path)
+        with (
+            self.folder(path[:-1]) as folder,
+            confined(f"{folder}\\{path[-1]}", _SENT_COPY) as descriptor,
+        ):
+            if _identity(descriptor) != identity:
+                return False
+            if not _discard(descriptor):
+                raise FileRefusedError("denied")
+            return True
 
     def taken(self, path: Sequence[str]) -> bool:
         """Whether something in the folder, even hidden, already has this name."""
@@ -549,7 +584,7 @@ class PcFilesStore:
     def _remove_parts(
         self, chosen: Callable[[os.DirEntry[str]], bool], new: str | None = None
     ) -> int:
-        """The only removal of the store: single files that the agent itself made and recorded. One
+        """Removes single files that the agent itself made and recorded, as `discard` does. One
         in use is held open and stays, so the next oldest leaves to make room for `new`."""
         removed = 0
         try:
