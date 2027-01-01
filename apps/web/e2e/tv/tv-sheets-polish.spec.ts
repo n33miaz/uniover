@@ -137,7 +137,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   });
 }
 
-for (const width of [360, 412]) {
+for (const width of [320, 360, 412]) {
   test(`the row of shortcuts keeps its height without any app at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 740 });
     await openTv(page);

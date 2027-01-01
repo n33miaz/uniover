@@ -35,16 +35,19 @@
   flex: 1 1 12rem;
   font-size: var(--fs-small);
 }
-/* A frase curta divide a linha com o botão: a fileira fica com a altura de um azulejo e o controle não desce. */
+/*
+ * A frase curta divide a linha com o botão: a fileira fica com a altura de um azulejo e o controle não desce. A base em
+ * `rem` cresce com a letra: com letra grande, o botão desce para a linha de baixo e a frase ganha a largura toda.
+ */
 :host(.compact.short) .why {
-  flex-wrap: nowrap;
+  column-gap: var(--space-2);
 }
 :host(.compact.short) .text {
-  flex-basis: 0;
+  flex-basis: 6rem;
   line-height: 1.2;
 }
 :host(.compact.short) .fix {
   flex: none;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-2);
   font-size: var(--fs-small);
 }

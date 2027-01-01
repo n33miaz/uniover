@@ -254,6 +254,10 @@ app-tv-apps-unavailable {
   display: flex;
   align-items: center;
 }
+/* Com o botão ao lado, a folga menor dos lados deixa a frase caber na altura do azulejo. */
+app-tv-apps-unavailable.short {
+  padding-inline: var(--space-2);
+}
 
 /* Paisagem: o controle vira grade de duas colunas e esta fileira fica à direita, em cima, colada no bloco de baixo. */
 @media (min-aspect-ratio: 6/5) {
