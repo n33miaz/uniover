@@ -304,3 +304,44 @@ Tests first: `GET /tv/tvs/access`, the list of PCs and the open list of every ac
 nothing; removed after the conversion and back to the previous version, the person stays out.
 Risk: high, real access of real people. Undo: the previous version, with `Modules__Identity__Households__Convert=false` if the new one
 returns; it reads the old rows. The tables are dropped in a later version.
+
+## The use of a member, for the head of the family
+
+Decided in [ADR 0064](../../adr/0064-uso-de-um-membro-para-a-cabeca-da-familia.md). **Nothing of it is built yet.** Two requests, in order,
+outside the seven above. "Head" is the account that holds the family.
+
+**A. The reading.** Medium.
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /identity/household/members/{userId}/usage` | The head of that family | Time by day and module, devices and last activity, only of the things of the head |
+| `GET /identity/household/members/{userId}/activity?cursor=&limit=` | The head of that family | `AuditPage`, without address and browser; 50 lines, 200 at most |
+| `GET /identity/me/usage` | The account itself | What it has today, and a new list `families` with the numbers each head sees |
+
+Files:
+
+- `UniOver.SharedKernel/Usage/IUsageTimeSource.cs` and `Audit/AuditRecord.cs`: both readings receive the ids of the things; null = all, as
+  today. An empty list gives nothing and makes no query.
+- `Tv/Audit/TvUsageTimeSource.cs`: the filter goes after the channels are joined with their openings and the joined records are translated.
+  `IShareableThings` also returns the id of a joined record, so the ids asked for are translated in the same way.
+- `Devices/Audit/PcUsageTimeSource.cs`: the filter goes on the memory and on the table.
+- `Tv/Audit/TvAuditSource.cs` and `Devices/Audit/DevicesAuditSource.cs`: the filter goes in the query, before the limit, and only for lines
+  where the person acted. A removed TV is no longer of the head, so its
+  lines, the permanent one of the removal included, are left out.
+- `Identity/Features/UsageTime/UsageTimeReader.cs`: the part that turns stretches into days is used by both panels. One reader for a family
+  and a member serves the route of the head and `/me/usage`, so the numbers cannot differ.
+- `Identity/Features/Households/`: the routes, and the check of head and member in the database. `IFamilyAccess` does not serve here: it
+  leaves out who is paused.
+- `contracts/http/openapi.json`, the generated `schema.ts` and the list of routes of the telemetry. No migration.
+
+Tests first: the head sees a member; a member of two families, each head with only their own things; the TV of the member never appears, also
+with the same name as one of the head; use before joining is left out; a paused member is seen; a former member, a guest whose access ended,
+another member and a people manager without the family get the same 404 as an unknown id; an anonymous call gets 401; the numbers are the ones of
+`/me/usage`; the limits of the page, and no empty page before the last line; no address, no browser, and no field of the limits of the account.
+Risk: medium, it shows what a person does to another. Undo: take out the two routes; nothing is stored.
+
+**B. Limits and extra minutes.** Large, after A. One table in Identity for the limit and one for the extra minutes, by family, member and
+module. The check goes where `IFamilyAccess` answers, and closing warns what is open by `IUserAccessListener` with `ThingsChanged`.
+Tests first: the limit of a family leaves the things of the member and of another family open; the stricter of two limits wins; extra minutes do
+not pass the limit of the account, and end with the day.
+Risk: high, it closes access. Undo: an option that stops reading the limits of the families.
