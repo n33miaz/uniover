@@ -21,6 +21,23 @@ describe('isOwnerOnly', () => {
   it('returns true when canMatch includes ownerOnlyGuard', () => {
     expect(isOwnerOnly({ path: 'admin', canMatch: [ownerOnlyGuard] })).toBe(true);
   });
+
+  it('returns false when canMatch is empty', () => {
+    expect(isOwnerOnly({ path: 'public', canMatch: [] })).toBe(false);
+  });
+
+  it('finds ownerOnlyGuard after another guard', () => {
+    const unrelatedGuard: NonNullable<Route['canMatch']>[number] = () => true;
+    expect(isOwnerOnly({ path: 'admin', canMatch: [unrelatedGuard, ownerOnlyGuard] })).toBe(true);
+  });
+
+  it('does not take the guard of a child route as its own', () => {
+    const route: Route = {
+      path: 'parent',
+      children: [{ path: 'admin', canMatch: [ownerOnlyGuard] }],
+    };
+    expect(isOwnerOnly(route)).toBe(false);
+  });
 });
 
 describe('AdminMark', () => {
@@ -45,6 +62,35 @@ describe('AdminMark', () => {
     expect(el.querySelector('.ui-visually-hidden')?.textContent?.trim()).toBe(
       'só o administrador vê',
     );
+    expect(el.querySelector('.ui-visually-hidden')?.closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it.each([
+    ['owner', 'Admin'],
+    ['guest', ''],
+    ['admin', ''],
+  ])('before the user loads, follows the stored role hint %s', (hint, shown) => {
+    localStorage.setItem('uniover.account-role', hint);
+    const el = render(null);
+    expect(el.querySelector('[aria-hidden="true"]')?.textContent?.trim() ?? '').toBe(shown);
+  });
+
+  it('shows the mark for a user sent without a role', () => {
+    TestBed.inject(SessionState).setUser({ id: '1', email: 'a@b.c', displayName: 'A' });
+    expect(render(null).querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Admin');
+  });
+
+  it('removes the mark and its sentence when the owner becomes a guest', () => {
+    const session = TestBed.inject(SessionState);
+    session.setUser({ id: '1', email: 'a@b.c', displayName: 'A', role: 'owner' });
+    const fixture = TestBed.createComponent(AdminMark);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.children.length).toBe(2);
+
+    session.setUser({ id: '1', email: 'a@b.c', displayName: 'A', role: 'guest' });
+    fixture.detectChanges();
+    expect(el.children.length).toBe(0);
   });
 
   it.each([['guest'], [null]] as const)('draws nothing when the role is %s', (role) => {
@@ -65,7 +111,9 @@ describe('AdminMark', () => {
     session.setToken('t', 600);
     session.setUser({ id: '1', email: 'a@b.c', displayName: 'A', role: 'owner' });
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Admin');
+    expect(fixture.nativeElement.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe(
+      'Admin',
+    );
 
     session.clear();
     fixture.detectChanges();
