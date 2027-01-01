@@ -20,7 +20,7 @@ for (const width of [280, 320]) {
     page,
     context,
   }, info) => {
-    await mockIdentityApi(context);
+    const identity = await mockIdentityApi(context);
     await page.setViewportSize({ width, height: 568 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
@@ -32,14 +32,14 @@ for (const width of [280, 320]) {
     expect((await forgot.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await screenshot(page, info.outputPath(`login-${width}.png`), { fullPage: true });
 
-    await page.goto(`/convite#${'a'.repeat(43)}`);
+    await page.goto(`/convite#${identity.seedInvite().token}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Criar Conta' })).toBeVisible();
     await expectUsableCard(page, 'Continuar');
     await screenshot(page, info.outputPath(`invite-${width}.png`), { fullPage: true });
 
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ reducedMotion: 'reduce', colorScheme });
-      await page.goto(`/convite?m=tv#${'a'.repeat(43)}`);
+      await page.goto(`/convite?m=tv#${identity.seedInvite().token}`);
       await expect(page.locator('.lead')).toContainText('convite para usar TV');
       await expectUsableCard(page, 'Continuar');
       await screenshot(page, info.outputPath(`invite-tv-${colorScheme}-${width}.png`), {

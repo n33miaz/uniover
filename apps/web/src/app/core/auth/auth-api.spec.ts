@@ -269,6 +269,19 @@ describe('AuthApi', () => {
     for (const [called] of fetchFn.mock.calls) expect(called).not.toContain('segredo');
   });
 
+  it('asks about an invite with a public POST with the client header, the secret only in the body', async () => {
+    fetchFn.mockResolvedValue(reply(200, { expiresAt: '2030-01-01T00:00:00Z' }));
+    await expect(api().previewInvite('segredo')).resolves.toEqual({
+      expiresAt: '2030-01-01T00:00:00Z',
+    });
+    const { url, init, headers } = lastCall();
+    expect(url).toBe('/api/v1/identity/guest-invites/preview');
+    expect(init.method).toBe('POST');
+    expect(headers['X-UniOver-Client']).toBe('web');
+    expect(headers['Authorization']).toBeUndefined();
+    expect(JSON.parse(init.body as string)).toEqual({ token: 'segredo' });
+  });
+
   it('creates an account by the link of a family with the client header, the secret only in the body', async () => {
     fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
     await api().acceptFamilyInvite('segredo', 'Ana', 'ana@exemplo.com', 'uma-senha-longa');

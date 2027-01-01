@@ -57,6 +57,8 @@ import { FAMILY_MODULES, listOf, moduleName } from './family-words';
 
 /** How long the last step stays when it has nothing to read ("Continuar" goes at once). */
 const READY_MS = 1_200;
+/** How long the form of an invite waits for the server to say that the link is good; after it, the form opens. */
+export const PREVIEW_WAIT_MS = 2_000;
 
 /** `new`: there is no session, and the account is chosen or created · `ask`: what the link gives, before the touch. */
 type EnterView = 'opening' | 'new' | 'ask' | 'stopped' | 'ready';
@@ -237,8 +239,9 @@ export class FamilyEnterPage {
     else void this.start(forgotten, malformed);
   }
 
-  /** The form needs nothing from the server, so it does not wait for it, unless this browser remembers an account. */
+  /** With a link, the server says first whether it is over (`askAccount`). */
   private startAccount(malformed: boolean): void {
+    const attempt = ++this.#attempt;
     this.refusal.set(null);
     this.leavingAccount.set(null);
     this.creating.set(false);
@@ -248,10 +251,32 @@ export class FamilyEnterPage {
     const done = link || malformed ? null : inviteProgress.read(this.win);
     this.invited.set(this.findModule(link ? link.about : done));
     this.path.set(this.invited()?.path ?? null);
-    if (link) return this.view.set('new');
+    if (link) return void this.askAccount(link.secret, attempt);
     if (this.withoutApp) this.handover.cameBack();
     if (done !== null) return this.view.set('ready');
     this.stop(malformed ? CUT_INVITE : NO_INVITE);
+  }
+
+  /** Only a refusal closes the invite: without an answer, or after the wait, the form opens and the acceptance decides. */
+  private async askAccount(secret: string, attempt: number): Promise<void> {
+    this.view.set('opening');
+    this.#timer = setTimeout(() => this.view.set('new'), PREVIEW_WAIT_MS);
+    const over = await this.auth.previewInvite(secret).then(
+      () => false,
+      (error: unknown) => problemOf(error)?.status === 410,
+    );
+    if (attempt !== this.#attempt) return;
+    if (this.view() === 'opening') {
+      clearTimeout(this.#timer);
+      if (!over) return this.view.set('new');
+    } else if (!over || this.view() !== 'new' || this.touched()) return;
+    this.stop(OVER_INVITE);
+  }
+
+  /** Something was typed in the form, or it is being sent. */
+  private touched(): boolean {
+    const { busy, email, password, confirmation } = this.account;
+    return busy() || [email, password, confirmation].some((field) => field() !== '');
   }
 
   protected async start(forgotten?: Promise<unknown>, malformed = false): Promise<void> {
