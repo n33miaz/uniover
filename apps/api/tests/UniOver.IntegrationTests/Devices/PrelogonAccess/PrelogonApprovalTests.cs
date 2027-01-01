@@ -156,7 +156,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheAnswersToTheApp_HaveTheShapeOfTheSharedFile_AndTheTokenStaysOutOfTheAudit()
+    public async Task TheAnswersToTheApp_HaveTheShapeOfTheSharedFile_AndTheTokenStaysOutOfTheAuditAndTheLogs()
     {
         var seed = NewSeed();
         await using var app = await StartAsync(postgres, seed);
@@ -192,6 +192,8 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         var lines = await db.PairingAudit.AsNoTracking().ToListAsync(Ct);
         lines.Should().Contain(line => line.Event == "pc_prelogon_approved");
         JsonSerializer.Serialize(lines).Should().NotContain(token);
+        app.App.Logs.Lines.Should().NotBeEmpty()
+            .And.NotContain(l => l.Contains(token, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

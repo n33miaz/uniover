@@ -19,6 +19,7 @@ test.use({ serviceWorkers: 'block' });
 const PC = '00000000-0000-4000-8000-000000000001';
 const SESSION = '00000000-0000-4000-8000-0000000000aa';
 const SECRET = 'Marca-9f3';
+const TOKEN = 'a'.repeat(32);
 
 let devices: DevicesMock;
 let pc: PcMock;
@@ -85,7 +86,7 @@ test.beforeEach(async ({ context, page }) => {
       status: 200,
       json: path.endsWith('/approval')
         ? { accepted: true }
-        : { sessionId: SESSION, sdp: 'v=0', token: 'a'.repeat(32) },
+        : { sessionId: SESSION, sdp: 'v=0', token: TOKEN },
     });
   });
 });
@@ -113,6 +114,10 @@ async function confirmAndShow(page: Page) {
 test('from the list of computers to the remote: one action, one passkey, typing, and the sign-in', async ({
   page,
 }) => {
+  const outgoing: string[] = [];
+  page.on('request', (request) =>
+    outgoing.push(JSON.stringify([request.url(), request.headers(), request.postData()])),
+  );
   await page.goto('/ajustes/dispositivos');
   await page.getByRole('button', { name: 'Entrar no Windows de PC de casa' }).click();
   await confirmAndShow(page);
@@ -140,6 +145,11 @@ test('from the list of computers to the remote: one action, one passkey, typing,
   devices.agents[0].connected = true;
   await expect(page).toHaveURL(/\/pc\/?$/);
   await expect(page.locator('app-pc-page')).toBeVisible();
+
+  // The token goes to the PC on the direct channel and in no HTTP request.
+  expect(JSON.stringify((await rtcLog(page))!.input)).toContain(TOKEN);
+  expect(outgoing.join('\n')).toContain(`/sessions/${SESSION}/approval`);
+  expect(outgoing.join('\n')).not.toContain(TOKEN);
 });
 
 test('a computer that does not wait for a sign-in has no action', async ({ page }) => {

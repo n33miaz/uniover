@@ -251,6 +251,8 @@ async def test_what_was_typed_is_in_no_log_error_or_message_to_the_api(
     assert [each["ok"] for each in heard] == [True, False, False]
     assert caplog.records
     assert WRITTEN not in caplog.text + json.dumps(house.api.sent) + json.dumps(heard)
+    # The phone presents the token on the direct channel; the PC repeats it nowhere.
+    assert TOKEN not in caplog.text + json.dumps(house.api.sent) + json.dumps(heard)
 
 
 async def test_a_revoked_pc_loses_the_open_connection_and_its_channel(house: House) -> None:
