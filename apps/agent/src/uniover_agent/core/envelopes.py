@@ -327,6 +327,13 @@ class EnvelopeFactory:
         """`tv.permission.v1`: a TV Samsung reconhece o UniOver (`granted`) ou não (`needed`)."""
         return self._build("tv.permission.v1", {"state": state, "at": self._utc_now()}, None)
 
+    def tv_access_offer(
+        self, transfer_id: str, public_key: str, correlation_id: str
+    ) -> dict[str, Any]:
+        """`tv.access.offer.v1`: the public key of this delivery; the code never goes with it."""
+        body = {"transferId": transfer_id, "publicKey": public_key}
+        return self._build("tv.access.offer.v1", body, correlation_id)
+
     def tv_discovery(
         self, request_id: str, correlation_id: str, tvs: Sequence[dict[str, Any]]
     ) -> dict[str, Any]:
