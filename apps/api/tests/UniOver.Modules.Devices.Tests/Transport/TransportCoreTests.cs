@@ -353,6 +353,17 @@ public sealed class ProtocolDirectionTests
         }
     }
 
+    [Theory]
+    [InlineData(AgentMessageTypes.TvAccessBeginV1, false)]
+    [InlineData(AgentMessageTypes.TvAccessOfferV1, true)]
+    [InlineData(AgentMessageTypes.TvAccessPutV1, false)]
+    [InlineData(AgentMessageTypes.TvAccessDropV1, false)]
+    public void TvAccessMessage_OnlyTheOfferComesFromTheAgent(string type, bool fromAgent)
+    {
+        AgentMessageDirections.FromAgent.Contains(type).Should().Be(fromAgent);
+        AgentMessageDirections.ToAgent.Contains(type).Should().Be(!fromAgent);
+    }
+
     [Fact]
     public void TransportOptions_Defaults_AreValid_AndZeroLimitsAreNot()
     {

@@ -77,6 +77,10 @@ from .prelogon_proof_v1 import PrelogonProofV1Message
 from .prelogon_result_v1 import PrelogonResultV1Message
 from .prelogon_state_v1 import PrelogonStateV1Message
 from .presence_state_v1 import PresenceStateV1Message
+from .tv_access_begin_v1 import TvAccessBeginV1Message
+from .tv_access_drop_v1 import TvAccessDropV1Message
+from .tv_access_offer_v1 import TvAccessOfferV1Message
+from .tv_access_put_v1 import TvAccessPutV1Message
 from .tv_adb_rebind_v1 import TvAdbRebindV1Message
 from .tv_app_launch_v1 import TvAppLaunchV1Message
 from .tv_apps_refresh_v1 import TvAppsRefreshV1Message
@@ -189,6 +193,10 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "prelogon.result.v1": PrelogonResultV1Message,
     "prelogon.state.v1": PrelogonStateV1Message,
     "presence.state.v1": PresenceStateV1Message,
+    "tv.access.begin.v1": TvAccessBeginV1Message,
+    "tv.access.drop.v1": TvAccessDropV1Message,
+    "tv.access.offer.v1": TvAccessOfferV1Message,
+    "tv.access.put.v1": TvAccessPutV1Message,
     "tv.adb.rebind.v1": TvAdbRebindV1Message,
     "tv.app.launch.v1": TvAppLaunchV1Message,
     "tv.apps.refresh.v1": TvAppsRefreshV1Message,

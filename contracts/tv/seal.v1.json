@@ -1,0 +1,39 @@
+{
+  "description": "Vetores da entrega da permissão de uma TV, do celular ao PC (ADR 0062), para o app e o agente. SÓ PARA TESTE: as chaves privadas, os tokens, os aparelhos e os certificados deste arquivo foram inventados para ele e não abrem nada. Chaves, nonce e texto selado em base64; as chaves privadas são o número de 32 bytes, do byte mais significativo ao menos. `values` são os cinco valores do texto, na ordem. A seção \"A permissão do celular no PC\" de contracts/README.md dá os parâmetros.",
+  "vectors": [
+    {
+      "agentPrivateKey": "TO2qrPLuymOHESTgyV2hN7c0pHDPwMXD6vHgARJVHcE=",
+      "agentPublicKey": "BJ8Zmk+e3sc0yVJU0ud5Q6dgTZObSatwg72/wJDwllA3rKCVwYSmeXZdme9lZLKn4iLVZwgmW1ZvFFm/Taq1CaU=",
+      "ephemeralPrivateKey": "ljuZ06ePFmJv5F5qEmCgE2YQy/t5lvx8uEuRKWRMdtk=",
+      "ephemeralPublicKey": "BIR3HY511rOMbXWUBtVP1/trWph4X9SVUXv2GfvGbN9R8YZU2R8H0rrZOPJ5ZoXD6DsuvJ46AuNUDw1cqMEggt0=",
+      "nonce": "Ht5FYEvxtkFJi8TJ",
+      "values": [
+        "uniover-tv-access-v1",
+        "pc-casa",
+        "3f9a1c0b7d2e4a68",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02",
+        "BJ8Zmk+e3sc0yVJU0ud5Q6dgTZObSatwg72/wJDwllA3rKCVwYSmeXZdme9lZLKn4iLVZwgmW1ZvFFm/Taq1CaU="
+      ],
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000001\",\"device\":\"synthetic-device-0001\",\"certificate\":\"77d728dc3ad9ac2475366d2932a039b65919cae6b8320f5b6b5f87f09971a205\"}",
+      "sealed": "BIR3HY511rOMbXWUBtVP1/trWph4X9SVUXv2GfvGbN9R8YZU2R8H0rrZOPJ5ZoXD6DsuvJ46AuNUDw1cqMEggt0e3kVgS/G2QUmLxMnQTVXz0Vol9IdcHyQTfSFo5S2pmw0+r3gdD3CY7zPr1kczE70NjSWxwXp1/TYZwqCm/Rm+i2GNY16jODr0w0e8EuH5ZQge+UMn2vkfyM5/WxMDiawi0WiX1WKsnWZDHrAhkh6yQImgP2dFi0W0X5wziNQUYeed+gEfqWa6TJB1523ScRiv4XHd28ZHtho08O+C0+BEIIHHnnK3csZk8l8eNOVxxWH3aDnC+6QMWw==",
+      "code": "V213-HX9Q-KTCE-B81H"
+    },
+    {
+      "agentPrivateKey": "c0h8LfptiIU6G+9oG9fFfxOelLQLQwld8bkzCEqGXsQ=",
+      "agentPublicKey": "BEgKO/6KVyL0jya1cZdlxyrCzYrT60oNgkqB6z5p7NlsmYgjKIHhKpMDGroPooZGrEbdQCzuJPJJMxOLJnXk+hw=",
+      "ephemeralPrivateKey": "SXjds76N0RnYfK+yejOQbfLf4UII3yezt4q1bkm6XCE=",
+      "ephemeralPublicKey": "BB/10bIDoBtGQ8Yv4ar9itoJ45rvUJIB3WEvmsJya/NiY1omHiVKK1tKdTi08wnhYd0J/sdZeYGcj3Q7rSb7gcE=",
+      "nonce": "G1jCYekB5BzdJmBS",
+      "values": [
+        "uniover-tv-access-v1",
+        "notebook-do-quarto-2",
+        "00000000000000a2",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e04",
+        "BEgKO/6KVyL0jya1cZdlxyrCzYrT60oNgkqB6z5p7NlsmYgjKIHhKpMDGroPooZGrEbdQCzuJPJJMxOLJnXk+hw="
+      ],
+      "content": "{\"certificate\":\"c4288511e675c7d39e65beabe91fc7a56c5ddea2fa9932f966ae2149811fb545\",\"device\":\"synthetic-device-0002\",\"token\":\"Another\\\"Token\\\\#</2\",\"name\":\"UniOver Phone\"}",
+      "sealed": "BB/10bIDoBtGQ8Yv4ar9itoJ45rvUJIB3WEvmsJya/NiY1omHiVKK1tKdTi08wnhYd0J/sdZeYGcj3Q7rSb7gcEbWMJh6QHkHN0mYFJK8k0mZEfYg0y7kdhV9LDku73mdb+ZlEWanPimIefBUNlZWWLnCH8Jj+fMhy1w8tyEc7sePB/09V7JDnXIhsaxlytAzvBZGf7eMS3tkR1zy8NA649Hj3bxc2ELfyw22wr6CLiTQRuUFP/dZoawpQII4cqTxVizaiZu5paI6Q6FxnzscMKvpCA1XO8yR70grNDVCewIhLM1/xrzOLcRFSa7Vzb+FySBhdCBGc9w6NVF6kcz4CrvtOLDMA==",
+      "code": "VZ83-0982-CSD8-ZJHX"
+    }
+  ]
+}

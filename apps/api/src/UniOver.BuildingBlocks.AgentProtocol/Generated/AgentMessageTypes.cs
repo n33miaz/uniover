@@ -214,6 +214,18 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>presence.state.v1</c>.</summary>
     public const string PresenceStateV1 = "presence.state.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.access.begin.v1</c>.</summary>
+    public const string TvAccessBeginV1 = "tv.access.begin.v1";
+
+    /// <summary>Tipo de mensagem <c>tv.access.drop.v1</c>.</summary>
+    public const string TvAccessDropV1 = "tv.access.drop.v1";
+
+    /// <summary>Tipo de mensagem <c>tv.access.offer.v1</c>.</summary>
+    public const string TvAccessOfferV1 = "tv.access.offer.v1";
+
+    /// <summary>Tipo de mensagem <c>tv.access.put.v1</c>.</summary>
+    public const string TvAccessPutV1 = "tv.access.put.v1";
+
     /// <summary>Tipo de mensagem <c>tv.adb.rebind.v1</c>.</summary>
     public const string TvAdbRebindV1 = "tv.adb.rebind.v1";
 
@@ -403,6 +415,10 @@ public static class AgentMessageTypes
         PrelogonResultV1,
         PrelogonStateV1,
         PresenceStateV1,
+        TvAccessBeginV1,
+        TvAccessDropV1,
+        TvAccessOfferV1,
+        TvAccessPutV1,
         TvAdbRebindV1,
         TvAppLaunchV1,
         TvAppsRefreshV1,
