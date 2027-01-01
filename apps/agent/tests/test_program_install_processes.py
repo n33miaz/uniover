@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from .support_uninstall_windows import UNINSTALL, Pc
 from .test_installer_swap import INSTALLER, POWERSHELL
-from .test_uninstall_windows import UNINSTALL, Pc
 
 LAUNCHER = INSTALLER.with_name("launcher.ps1")
 

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from .test_uninstall_windows import (
+from .support_uninstall_windows import (
     DESKTOP,
     OTHER,
     OWN,
