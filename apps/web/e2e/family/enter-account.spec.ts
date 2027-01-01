@@ -54,45 +54,47 @@ test('who is not signed in goes straight to the form', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+/** Who opens the link is signed in with a guest account. */
+function signIn() {
+  identity.guests.push({
+    id: '00000000-0000-4000-8000-000000000081',
+    displayName: GUEST.displayName,
+    email: GUEST.email,
+    password: GUEST.password,
+    createdAt: '2026-10-19T15:00:00Z',
+    disabledAt: null,
+    permissions: [],
+  });
+  identity.role = 'guest';
+  identity.loggedIn = true;
+}
+
+const STATES = [
+  { state: 'account', address: link, name: 'Criar Conta' },
+  { state: 'account-open', address: link, name: 'Criar Conta', details: true },
+  { state: 'family-new', address: () => FAMILY_LINK, name: 'Convite de Família' },
+  { state: 'signed-in', address: link, name: 'Você Já Entrou', signedIn: true },
+  { state: 'family-ask', address: () => FAMILY_LINK, name: 'Família da Avó', signedIn: true },
+];
+
+// One test for each state: the checks of a state, in both themes, take a browser that paints slowly several seconds.
 for (const width of [320, 360, 412, 1280]) {
-  test(`every state fits in ${width} px, in both themes`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const check = async (state: string) => {
+  for (const { state, address, name, details, signedIn } of STATES) {
+    test(`every state fits in ${width} px, in both themes: ${state}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      if (signedIn) signIn();
+      await page.goto(address());
+      await expect(title(page, name)).toBeVisible();
+      if (details) {
+        await page.locator('summary').press('Enter');
+        await expect(page.getByText('Quem administra vê o seu uso')).toBeVisible();
+        await title(page, name).focus();
+      }
       await expect(page.locator('h1')).toBeFocused();
       await expectSound(page);
       await expectWhole(page);
       await screenshot(page, info.outputPath(`${state}-${width}.png`), { fullPage: true });
-    };
-    // The address of another page in the middle: the link of the same one would only change the fragment.
-    const open = async (address: string, name: string) => {
-      await page.goto('/conhecer');
-      await page.goto(address);
-      await expect(title(page, name)).toBeVisible();
-    };
-    await open(link(), 'Criar Conta');
-    await check('account');
-    await page.locator('summary').press('Enter');
-    await expect(page.getByText('Quem administra vê o seu uso')).toBeVisible();
-    await title(page, 'Criar Conta').focus();
-    await check('account-open');
-    await open(FAMILY_LINK, 'Convite de Família');
-    await check('family-new');
-
-    identity.guests.push({
-      id: '00000000-0000-4000-8000-000000000081',
-      displayName: GUEST.displayName,
-      email: GUEST.email,
-      password: GUEST.password,
-      createdAt: '2026-10-19T15:00:00Z',
-      disabledAt: null,
-      permissions: [],
     });
-    identity.role = 'guest';
-    identity.loggedIn = true;
-    await open(link(), 'Você Já Entrou');
-    await check('signed-in');
-    await open(FAMILY_LINK, 'Família da Avó');
-    await check('family-ask');
-  });
+  }
 }
