@@ -32,6 +32,7 @@ from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.composition import prelogon as composition
 from uniover_agent.composition import system
+from uniover_agent.composition.secure_desktop import UNLOCK_FILE
 from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.core.pc.prelogon import (
     PRELOGON_SID,
@@ -955,6 +956,53 @@ def test_why_the_screen_is_closed() -> None:
     assert channel.HelperClient(windows.open, failing).look() == "unknown"
     assert channel.HelperClient(windows.open, lambda: None).look() == "unknown"
     client.close()
+
+
+def test_without_the_lock_the_screen_is_closed_because_of_it() -> None:
+    windows, missing = Windows(), [True]
+    client = channel.HelperClient(windows.open, windows.sessions, lock_missing=lambda: missing[0])
+    assert client.look() is None  # the helper is the authority while it answers
+    windows.up = False
+    assert client.look() == "lock_invalid"
+    windows.alone = False  # the lock comes before the sessions
+    assert client.look() == "lock_invalid"
+    missing[0] = False
+    assert client.look() == "signed_in"
+    windows.alone = True
+    assert client.look() == "unavailable"
+    client.close()
+
+
+def test_only_an_absent_lock_file_counts_as_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(win, "data_dir", lambda: tmp_path)
+    lock = tmp_path / UNLOCK_FILE
+    assert composition.lock_missing()
+    lock.write_text("not a lock", encoding="utf-8")  # the service cannot read it
+    assert not composition.lock_missing()
+
+    def denied(_path: Path) -> os.stat_result:
+        raise PermissionError(5, "denied")
+
+    monkeypatch.setattr(os, "lstat", denied)
+    assert not composition.lock_missing()
+
+
+def test_the_service_tells_the_api_that_the_lock_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[dict[str, Any]] = []
+
+    class Service:
+        def __init__(self, **parts: Any) -> None:
+            given.append(parts)
+
+        async def run(self, _stop: asyncio.Event) -> None:
+            return
+
+    monkeypatch.setattr(composition, "PrelogonService", Service)
+    monkeypatch.setattr(composition, "lock_missing", lambda: True)
+    asyncio.run(composition._serve(Path(), threading.Event(), StartLog(lambda: 0.0)))
+    assert given[0]["helper"]._why() == "lock_invalid"
 
 
 def test_a_passing_refusal_of_the_helper_does_not_close_the_screen_at_once() -> None:

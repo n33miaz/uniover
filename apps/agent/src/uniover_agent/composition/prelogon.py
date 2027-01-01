@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import threading
 from collections.abc import Sequence
 from functools import partial
@@ -45,6 +46,8 @@ _log = logging.getLogger(__name__)
 
 LOG_DIR: Final = "logs"
 LOG_FILE: Final = "prelogon.log"
+# Como em `secure_desktop.py`, que este serviço não carrega.
+LOCK_FILE: Final = "unlock.json"
 
 
 def main(argv: Sequence[str]) -> int:
@@ -108,6 +111,18 @@ class _Links:
         return ApiLink(PrelogonTransport(settings), envelopes, gate, peer)
 
 
+def lock_missing() -> bool:
+    """A trava foi desligada? O serviço só vê se o arquivo existe: o conteúdo é dos administradores
+    e do SYSTEM, então um arquivo presente e inválido não aparece aqui."""
+    try:
+        os.lstat(win.data_dir() / LOCK_FILE)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _version() -> str:
     from uniover_agent.composition.presence import service_version  # noqa: PLC0415
 
@@ -129,7 +144,10 @@ async def _serve(data: Path, stop_signal: threading.Event, start: StartLog) -> N
     service = PrelogonService(
         load=partial(load_settings, data),
         connect=_Links(),
-        helper=HelperClient(on_ready=partial(start.step, "ajudante da tela de entrada encontrado")),
+        helper=HelperClient(
+            on_ready=partial(start.step, "ajudante da tela de entrada encontrado"),
+            lock_missing=lock_missing,
+        ),
         version=_version(),
         start=start,
     )
