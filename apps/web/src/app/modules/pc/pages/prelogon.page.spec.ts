@@ -155,6 +155,9 @@ describe('PrelogonPage', () => {
     return (ok: boolean) => answer(ok);
   }
 
+  /** What cancels the confirmation the page asked for. */
+  const request = () => confirm.mock.lastCall![2] as AbortSignal;
+
   it('asks for the passkey of this connection, and approves and shows nothing before it', async () => {
     const answer = holdPasskey();
     const { action, settle, field, el } = await render();
@@ -162,7 +165,11 @@ describe('PrelogonPage', () => {
 
     action()!.click();
     await settle();
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('devices.pc-prelogon', SESSION.sessionId);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'devices.pc-prelogon',
+      SESSION.sessionId,
+      expect.any(AbortSignal),
+    );
     expect(steps).toEqual(['connection', 'offer']);
     expect(api.approve).not.toHaveBeenCalled();
     expect(field()).toBeNull();
@@ -184,7 +191,7 @@ describe('PrelogonPage', () => {
     api.open.mockResolvedValue({ ...SESSION, sessionId: 's2' });
     action()!.click();
     await settle();
-    expect(confirm.mock.calls).toEqual([
+    expect(confirm.mock.calls.map((call) => call.slice(0, 2))).toEqual([
       ['devices.pc-prelogon', SESSION.sessionId],
       ['devices.pc-prelogon', 's2'],
     ]);
@@ -213,10 +220,11 @@ describe('PrelogonPage', () => {
     const { action, settle, channel, text } = await render();
     action()!.click();
     await settle();
-    expect(cancel).not.toHaveBeenCalled();
+    expect(request().aborted).toBe(false);
     channel().close();
     await settle();
-    expect(cancel).toHaveBeenCalledOnce();
+    expect(request().aborted).toBe(true);
+    expect(cancel).not.toHaveBeenCalled();
     expect(text()).toContain('Não foi possível abrir a tela de entrada.');
 
     answer(true);
@@ -224,13 +232,16 @@ describe('PrelogonPage', () => {
     expect(api.approve).not.toHaveBeenCalled();
   });
 
-  it('closes the passkey dialog and the connection when the person leaves', async () => {
+  it('cancels only its own confirmation, and the connection, when the person leaves', async () => {
     holdPasskey();
     const { action, settle, router } = await render();
     action()!.click();
     await settle();
+    expect(request().aborted).toBe(false);
     await router.navigateByUrl('/fim');
-    expect(cancel).toHaveBeenCalledOnce();
+    expect(request().aborted).toBe(true);
+    // Another confirmation may be the one on the screen.
+    expect(cancel).not.toHaveBeenCalled();
     expect(connections[0].closed).toBe(true);
   });
 
