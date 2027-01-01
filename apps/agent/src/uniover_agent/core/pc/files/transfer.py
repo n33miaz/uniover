@@ -64,11 +64,29 @@ class FileStore(Protocol):
         refuse: bool = False,
     ) -> str: ...
 
+    def identity(self, path: Sequence[str]) -> str:
+        """Which very file is there now; another one, or the same one changed, has another."""
+        ...
+
+    def discard(self, path: Sequence[str], identity: str) -> bool:
+        """Removes for good the file with this `identity`; `False` leaves any other one there."""
+        ...
+
     def cancel(self, transfer: str) -> None: ...
 
     def clean_parts(self, transfer: str | None = None) -> int:
         """Removes the parts left behind; with `transfer`, also makes room for its new one."""
         ...
+
+
+class SentFiles(Protocol):
+    """The copies the agent placed in the inbox for the phone (always in another thread)."""
+
+    def downloaded(self, store: FileStore, path: Sequence[str]) -> None:
+        """The phone has the whole file. One that the agent did not place is left alone."""
+        ...
+
+    def expire(self) -> int: ...
 
 
 @dataclass(frozen=True, slots=True)

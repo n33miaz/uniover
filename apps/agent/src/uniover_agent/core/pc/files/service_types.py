@@ -22,6 +22,8 @@ class FilesSettings:
     max_lifetime_seconds: float = 900.0
     accept_timeout_seconds: float = 12.0
     tick_seconds: float = 0.5
+    # How often the copies the phone already downloaded are looked at.
+    sent_tick_seconds: float = 300.0
     # On: every offer has to prove its key, as in the control. Off: an app that never proved one is
     # still accepted by its device id; after the first proof, only that key is.
     bind_to_key: bool = False

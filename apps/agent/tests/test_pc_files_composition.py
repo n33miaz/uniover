@@ -66,6 +66,7 @@ def test_the_files_are_on_by_default_with_the_limits_of_the_design() -> None:
     assert settings.pc_files_max_path == 240
     assert settings.pc_files_part_hours == 24
     assert settings.pc_files_max_parts == 32
+    assert settings.pc_files_sent_hours == 24
     assert settings.pc_files_idle_seconds == 40
     assert settings.pc_files_pick_up_seconds == 30
 

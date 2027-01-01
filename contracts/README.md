@@ -263,11 +263,13 @@ Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agent
 | `pc.files.put.begin.v1` | API para agente | `transferId` (do app; repetido, retoma), `folder`, `name`, `size` e `conflict` opcional: enviar um arquivo ao PC. |
 | `pc.files.put.ready.v1` | agente para API | `transferId`, `offset` (o que já está guardado e conferido) e `at`. `offset` igual ao tamanho: não falta nada, o arquivo já tem o nome final. `missingBytes` só quando não cabe no disco, junto do erro `no_space`. |
 | `pc.files.get.begin.v1` | API para agente | `transferId`, `folder`, `name` e `offset` (o que o app já tem conferido): trazer um arquivo do PC. |
-| `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. |
+| `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. `offset` igual ao tamanho: não falta nada. |
 | `pc.files.cancel.v1` | API para agente | `targetId`: o `transferId` ou o `changeId` do que está em andamento. |
 | `pc.files.access.query.v1` | API para agente | Sem corpo: pergunta se os arquivos estão ativos. Só ao agente que declarou `pc.files.access.v1`, com os arquivos ligados ou não. |
 | `pc.files.access.off.v1` | API para agente | Sem corpo: desliga os arquivos neste PC, na hora. Nenhuma mensagem os liga de novo: isso só se faz no PC. |
 | `pc.files.access.v1` | agente para API | `state` (`on` ou `off`), `since` opcional (desde quando valem para todos os aparelhos da conta que pareou o PC; ausente com `on`, cada aparelho novo ainda é perguntado no PC) e `at`. |
+
+**Confirmação de que o celular guardou o arquivo.** Depois de salvar um arquivo de `inbox`, o app repete `pc.files.get.begin.v1` com o mesmo `transferId` e `offset` igual ao tamanho. O agente responde o mesmo `offset`, não abre o canal e não ocupa a vez de outra troca. Se ele mesmo pôs ali aquela cópia para o celular, o prazo para apagá-la começa (`pc_files_sent_hours`, 24 horas por padrão); nenhum outro arquivo é apagado. O último `ACK` do canal não vale como confirmação: os bytes chegaram, mas o celular ainda pode não os ter salvo. Por isso o app não repete o pedido com o arquivo já inteiro antes de salvá-lo. Se a resposta vier com outro `offset` (o agente reiniciou ou o arquivo mudou), o app manda `pc.files.cancel.v1`, e a cópia fica.
 
 `conflict` decide o nome repetido: `rename` (padrão, vira `nome (2).ext`), `replace` (só depois de a pessoa responder) ou `refuse` (nada muda e o erro é `exists`). Os códigos de recusa são os de `RefusalReason` do agente (`core/pc/files/paths.py`), mais `exists` e os gerais (`unsupported`, `failed`). Nomes, caminhos e conteúdo nunca vão para registro nem trilha de auditoria.
 

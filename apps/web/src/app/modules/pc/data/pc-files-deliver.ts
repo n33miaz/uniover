@@ -33,6 +33,12 @@ export function typeOfName(name: string): string {
   return TYPES[extension] ?? 'application/octet-stream';
 }
 
+/**
+ * How a handing over ended: the phone has the file; the person closed the share sheet, so it is only on the PC; or the
+ * system only opens the share sheet from a tap, and the one of the person is too old by now.
+ */
+export type Delivered = 'kept' | 'closed' | 'tap';
+
 /** The file is here and the phone did not keep it: only the person knows when it is worth trying again. */
 export function saveTrouble(error: unknown): PcFilesTrouble {
   const full = (error as { code?: string } | null)?.code === 'full';
@@ -72,24 +78,20 @@ export class PcFilesDelivery {
     return $localize`:@@pc.files.old-app:Atualize o app para trazer arquivos.`;
   }
 
-  /**
-   * `false`: the system only opens the share sheet from a tap, and the one of the person is too old by now. Rejects when the
-   * app did not save the file.
-   */
-  async deliver(file: File, options?: SaveOptions): Promise<boolean> {
+  /** Rejects when the app did not save the file. */
+  async deliver(file: File, options?: SaveOptions): Promise<Delivered> {
     if (!this.inPieces() && this.shares(file)) {
       try {
         await this.win!.navigator.share({ files: [file] });
-        return true;
+        return 'kept';
       } catch (error) {
         const { name } = error as { name?: string };
-        // The person saw the sheet and closed it; the file is still on the PC.
-        if (name === 'AbortError') return true;
-        if (name === 'NotAllowedError') return false;
+        if (name === 'AbortError') return 'closed';
+        if (name === 'NotAllowedError') return 'tap';
       }
     }
     await this.downloads.saveAndWait(file, file.name, options);
-    return true;
+    return 'kept';
   }
 
   private shares(file: File): boolean {

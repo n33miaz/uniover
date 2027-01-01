@@ -14,6 +14,7 @@ import {
 import { FilesCut, type FilesPipe } from '../../../core/direct/files-transfer';
 import type { PcFilesProgress, PcInboxFile } from './pc-files';
 import type {
+  PcFilesApi,
   PcFilesChange,
   PcFilesFolder,
   PcFilesGet,
@@ -102,6 +103,7 @@ export class FakeFilesPc {
       this.current = { kind: 'get', id };
       return { offset, size: data.length };
     }),
+    confirm: vi.fn<PcFilesApi['confirm']>(() => Promise.resolve()),
     cancel: vi.fn(async (id: string, pc: string | null) => {
       this.calls.push(`cancel ${this.parts.get(id)?.name} ${pc}`);
       this.parts.delete(id);

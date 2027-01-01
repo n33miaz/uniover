@@ -230,9 +230,13 @@ class PcSetup:
         dona do PC."""
         if self.files_access is not None:
             self.files_access.start(self.on_lane, owner=owner)
+        if self.host is not None:
+            self.host.start()
+        if self.files is not None:
+            # No laço da faixa do PC, que com uma thread própria só existe depois da subida dela.
+            self.on_lane(self.files.service.start)
         if self.host is None:
             return
-        self.host.start()
         if self.working_set_min_mb > 0:
             protect = self.protect_memory or windows_scheduling.protect_working_set
             if protect(self.working_set_min_mb):

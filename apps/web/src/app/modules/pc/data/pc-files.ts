@@ -134,6 +134,8 @@ export class PcFiles {
   private readonly moving = signal<PcFilesProgress | null>(null);
   private readonly trouble = signal<PcFilesTrouble | null>(null);
   private resume: (() => void) | null = null;
+  /** What to confirm to the PC once the phone has each of these files. */
+  private readonly origins = new WeakMap<File, { readonly run: Run; readonly item: Item }>();
   /** On their way to the phone from a tap: a second one does not save them twice. */
   private readonly saving = new Set<File>();
   /** The list was refused: asking again reads it. */
@@ -237,9 +239,9 @@ export class PcFiles {
     const line = failureLine(file.name, saveTrouble(null).text);
     this.failures.update((lines) => lines.filter((other) => other !== line));
     try {
-      if (await this.delivery.deliver(file)) {
-        this.ready.update((files) => files.filter((other) => other !== file));
-      }
+      const end = await this.delivery.deliver(file);
+      if (end !== 'tap') this.ready.update((files) => files.filter((other) => other !== file));
+      if (end === 'kept') this.confirm(file);
     } catch {
       // It stays in the list, with its button.
       this.failures.update((lines) => [...lines, line]);
@@ -415,6 +417,8 @@ export class PcFiles {
   }
 
   private async attempt(run: Run, item: Item): Promise<void> {
+    // All here since before the cut: asking again would tell the PC that the phone kept it.
+    if (!item.source && item.size > 0 && item.done >= item.size) return;
     const parent = await this.controlChannel(run);
     const { signal: gone } = run.abort;
     const check = () => {
@@ -468,6 +472,7 @@ export class PcFiles {
   /** The bytes stay here until the phone has the file: trying again asks nothing of the PC. */
   private async arrived(run: Run, item: Item): Promise<void> {
     const file = new File(item.received, item.name, { type: typeOfName(item.name) });
+    this.origins.set(file, { run, item });
     item.received = [];
     item.begun = false;
     const { signal } = run.abort;
@@ -477,8 +482,9 @@ export class PcFiles {
     };
     for (;;) {
       try {
-        const saved = await this.delivery.deliver(file, { signal, progress });
-        if (!saved) this.ready.update((files) => [...files, file]);
+        const end = await this.delivery.deliver(file, { signal, progress });
+        if (end === 'tap') this.ready.update((files) => [...files, file]);
+        else if (end === 'kept') this.confirm(file);
         return;
       } catch (error) {
         if (signal.aborted) throw error;
@@ -487,10 +493,26 @@ export class PcFiles {
     }
   }
 
+  /**
+   * The phone has the file. The PC removes, some time later, the copy it had placed in the folder of the exchange for this
+   * phone, and nothing else. A PC that does not hear it only keeps the copy.
+   */
+  private confirm(file: File): void {
+    const origin = this.origins.get(file);
+    if (!origin || origin.item.folder.root !== PC_INBOX.root || !this.answers(origin.run)) return;
+    const { id: transferId, folder, name, size } = origin.item;
+    void this.api.confirm({ transferId, folder, name }, size, origin.run.pc).catch(() => undefined);
+  }
+
+  /** The account of the run is still here, and a request now would not ask for the passkey. */
+  private answers(run: Run): boolean {
+    if (this.session.accountId() !== run.account) return false;
+    return Date.now() - this.lastControlAt < PC_FILES_SESSION_MS;
+  }
+
   /** The PC throws away what it has of a transfer that nobody will finish. */
   private dropOnPc(run: Run, item: Item): void {
-    if (!item.begun || this.session.accountId() !== run.account) return;
-    if (Date.now() - this.lastControlAt >= PC_FILES_SESSION_MS) return;
+    if (!item.begun || !this.answers(run)) return;
     void this.api.cancel(item.id, run.pc).catch(() => undefined);
   }
 
