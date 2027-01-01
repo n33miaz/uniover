@@ -37,8 +37,13 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
     private sealed record DirectLine(Guid TvId, string? AgentId, string? Detail, DateTimeOffset At);
 
     public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
-        Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
+        Guid userId, DateTimeOffset since, DateTimeOffset until, IReadOnlyCollection<Guid>? things, CancellationToken cancellationToken)
     {
+        if (things is { Count: 0 })
+        {
+            return [];
+        }
+
         var commands = TvUsageSource.Commands;
         var minutes = await db.Database.SqlQuery<Minute>(
             $"""
@@ -64,8 +69,15 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
             .Concat(Channels(direct, openings, access.Longest, options.Value.DirectOverlap).Where(c => c.To >= since))
             .ToList();
         // What was done on a record that was joined counts under the name of the TV that stayed.
-        var joined = await db.JoinedAmongAsync(stretches.Select(s => s.TvId), cancellationToken);
+        var joined = await db.JoinedAmongAsync(stretches.Select(s => s.TvId).Concat(things ?? []), cancellationToken);
         stretches = [.. stretches.Select(s => s with { TvId = joined.GetValueOrDefault(s.TvId, s.TvId) })];
+        if (things is not null)
+        {
+            // Only here: before the channels are joined with their openings, it would change how long they lasted.
+            var asked = things.Select(id => joined.GetValueOrDefault(id, id)).ToHashSet();
+            stretches.RemoveAll(s => !asked.Contains(s.TvId));
+        }
+
         var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
         var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);

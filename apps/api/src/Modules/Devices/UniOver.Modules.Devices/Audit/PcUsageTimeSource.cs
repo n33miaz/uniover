@@ -17,12 +17,17 @@ internal sealed class PcUsageTimeSource(DevicesDbContext db, PcUsageLedger ledge
     public string ModulePermission => AccessPermissions.PcModule;
 
     public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
-        Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
+        Guid userId, DateTimeOffset since, DateTimeOffset until, IReadOnlyCollection<Guid>? things, CancellationToken cancellationToken)
     {
+        if (things is { Count: 0 })
+        {
+            return [];
+        }
+
         // The memory first: what is written between the two readings is then in both, and never in none.
-        var uses = ledger.Pending().Where(u => u.UserId == userId && u.To >= since && u.From < until).ToDictionary(u => u.Id);
+        var uses = ledger.Pending().Where(u => u.UserId == userId && u.To >= since && u.From < until && things?.Contains(u.AgentId) != false).ToDictionary(u => u.Id);
         var saved = await db.PcUsage.AsNoTracking()
-            .Where(u => u.UserId == userId && u.LastAt >= since && u.StartedAt < until)
+            .Where(u => u.UserId == userId && u.LastAt >= since && u.StartedAt < until && (things == null || things.Contains(u.AgentId)))
             .Select(u => new PcUse(u.Id, u.UserId, u.AgentId, u.StartedAt, u.LastAt, u.Actions, false))
             .ToListAsync(cancellationToken);
         foreach (var use in saved)

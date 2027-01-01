@@ -409,7 +409,7 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
     {
         await using var scope = app.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetServices<IUsageTimeSource>()
-            .Single(s => s.ModulePermission == AccessPermissions.TvModule).ReadAsync(person, since, app.Time.GetUtcNow(), Ct);
+            .Single(s => s.ModulePermission == AccessPermissions.TvModule).ReadAsync(person, since, app.Time.GetUtcNow(), things: null, Ct);
     }
 
     [Fact]

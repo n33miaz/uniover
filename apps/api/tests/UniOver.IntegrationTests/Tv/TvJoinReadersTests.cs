@@ -144,7 +144,7 @@ public sealed class TvJoinReadersTests(PostgresFixture postgres)
 
         await using var scope = app.Services.CreateAsyncScope();
         var source = scope.ServiceProvider.GetServices<IUsageTimeSource>().Single(s => s.ModulePermission == "module:tv");
-        (await source.ReadAsync(owner.UserId, now.AddHours(-1), now.AddMinutes(1), Ct)).Select(s => s.DeviceName)
+        (await source.ReadAsync(owner.UserId, now.AddHours(-1), now.AddMinutes(1), things: null, Ct)).Select(s => s.DeviceName)
             .Should().Equal("TV do PC", "TV do PC");
     }
 

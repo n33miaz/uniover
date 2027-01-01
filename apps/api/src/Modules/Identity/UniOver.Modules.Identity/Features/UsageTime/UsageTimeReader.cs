@@ -170,7 +170,7 @@ internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTi
         // One action just before the period may still be worth some minutes inside it.
         foreach (var source in sources.Where(s => s.ModulePermission == module))
         {
-            stretches.AddRange(await source.ReadAsync(userId, since - Settings.ActivityWindow, now.AddTicks(1), cancellationToken));
+            stretches.AddRange(await source.ReadAsync(userId, since - Settings.ActivityWindow, now.AddTicks(1), things: null, cancellationToken));
         }
 
         return stretches;

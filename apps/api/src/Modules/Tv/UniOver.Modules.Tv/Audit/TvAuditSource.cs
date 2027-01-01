@@ -108,6 +108,10 @@ internal sealed class TvAuditSource(TvDbContext db) : IAuditSource
     public async Task<IReadOnlyList<AuditRecord>> ReadAsync(AuditQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (query.Things is { Count: 0 })
+        {
+            return [];
+        }
 
         IQueryable<CommandAuditEntry> commandRows = db.CommandAudit.AsNoTracking()
             .Where(r => r.Command != TvCommandNames.Remove);
@@ -154,6 +158,18 @@ internal sealed class TvAuditSource(TvDbContext db) : IAuditSource
                 || ((r.Command == TvCommandNames.MemberAdd || r.Command == TvCommandNames.MemberRemove)
                     && r.Detail != null && r.Detail.StartsWith(about)));
             removalRows = removalRows.Where(r => r.UserId == person);
+        }
+
+        if (query.Things is { } things)
+        {
+            // A TV that was removed is nobody's, so its removal is not here. The note of the daily limit counts the whole account.
+            var tvs = await db.WithJoinedAsync(things, cancellationToken);
+            commandRows = commandRows.Where(r => tvs.Contains(r.TvId) && r.Command != TvCommandNames.AuditLimit);
+            removalRows = removalRows.Where(_ => false);
+            if (query.PersonId is { } actor)
+            {
+                commandRows = commandRows.Where(r => r.UserId == actor);
+            }
         }
 
         if (query.After is { } cursor)
