@@ -53,36 +53,21 @@ internal sealed class AcceptGuestInviteHandler(
         var settings = options.Value;
 
         // O convite é conferido ANTES do hash da senha (caro): quem chuta segredos não faz o servidor gastar CPU de PBKDF2.
-        var tokenHash = SecretTokens.Hash(command.Token);
-        if (tokenHash is null)
+        if (await UsableGuestInvite.FindAsync(db, command.Token, time, cancellationToken) is not { } usable)
         {
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
 
-        var invite = await db.GuestInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == tokenHash, cancellationToken);
-        if (invite is null || invite.StatusAt(time.GetUtcNow()) != InviteStatus.Pending)
-        {
-            return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
-        }
-
-        // As permissões do convite entram na conta como estão, mas só se ainda passam nas regras (uma lista adulterada no
-        // banco, ou com permissão que já saiu do catálogo, não vira conta). Falha fechada, igual a um convite inválido.
-        var permissions = PermissionRules.Validate(invite.Permissions);
-        if (!permissions.IsValid)
-        {
-            return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
-        }
+        var (invite, permissions) = usable;
 
         // Before the transaction, so no row is held meanwhile.
         var (userId, passwordHash) = (IdGenerator.NewId(), passwords.Hash(command.Password));
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        // An administrator who lost the power, or a permission of the list, gives nothing any more: their link dies with it. The
-        // owner always may, and an account that no longer exists keeps what it left, as before. Before the invite is claimed: whoever
-        // takes the power away locks the account and then the invites, and the lock taken here keeps the answer true until the commit.
-        if (await db.Users.AnyAsync(u => u.Id == invite.CreatedBy, cancellationToken)
-            && !await PeopleAuthority.MayGiveAsync(db, invite.CreatedBy, permissions.Permissions, cancellationToken))
+        // Before the invite is claimed: whoever takes the power away locks the account and then the invites, and the lock taken here
+        // keeps the answer true until the commit.
+        if (!await usable.CreatorMayStillGiveAsync(db, cancellationToken))
         {
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
@@ -115,14 +100,14 @@ internal sealed class AcceptGuestInviteHandler(
 
         // As concessões nascem na MESMA transação da conta e da marca de uso do convite: nunca existe uma conta sem as
         // permissões que o convite prometia, nem permissões sem a conta.
-        db.UserGrants.AddRange(permissions.Permissions.Select(p => UserGrant.Create(user.Id, p, invite.CreatedBy, now)));
+        db.UserGrants.AddRange(permissions.Select(p => UserGrant.Create(user.Id, p, invite.CreatedBy, now)));
         var session = await NewSession.AddAsync(db, tokens, settings, user, command.Client, now, cancellationToken);
         audit.Add(user.Id, AuditEvents.GuestInviteAccepted, command.Client, inviteId.ToString("N"));
         audit.Add(user.Id, AuditEvents.LoginSucceeded, command.Client);
 
         // Os módulos do convite saem na outbox, na MESMA transação da conta: cada módulo decide o vínculo (a TV passa a seguir a TV
         // padrão). Uma conta nova não herda nada compartilhado sem esse aviso, então ele não pode se perder.
-        var modules = permissions.Permissions.Where(p => p.StartsWith("module:", StringComparison.Ordinal)).ToList();
+        var modules = permissions.Where(p => p.StartsWith("module:", StringComparison.Ordinal)).ToList();
         if (modules.Count > 0)
         {
             await events.PublishAsync(new GuestModulesGranted(IdGenerator.NewId(), now, user.Id, modules), cancellationToken);
@@ -130,7 +115,7 @@ internal sealed class AcceptGuestInviteHandler(
 
         // The TVs of the invite leave the same way: the account never exists without the notice, and the TV module, which checks
         // again whose they are, gets it repeated until it works.
-        if (invite.TvIds.Length > 0 && GuestInvite.GrantsTvModule(permissions.Permissions))
+        if (invite.TvIds.Length > 0 && GuestInvite.GrantsTvModule(permissions))
         {
             await events.PublishAsync(
                 new GuestInviteTvsShared(IdGenerator.NewId(), now, user.Id, invite.CreatedBy, invite.TvIds), cancellationToken);
