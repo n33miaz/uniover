@@ -24,10 +24,7 @@ describe('ClimateIcon', () => {
       'heat',
       'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2.5v2.5 M12 19v2.5 M2.5 12H5 M19 12h2.5 M5.3 5.3L7 7 M17 17l1.7 1.7 M18.7 5.3L17 7 M7 17l-1.7 1.7',
     ],
-    [
-      'dry',
-      'M12 3.5c3.6 4.2 5.8 7 5.8 10.2a5.8 5.8 0 0 1-11.6 0C6.2 10.5 8.4 7.7 12 3.5z',
-    ],
+    ['dry', 'M12 3.5c3.6 4.2 5.8 7 5.8 10.2a5.8 5.8 0 0 1-11.6 0C6.2 10.5 8.4 7.7 12 3.5z'],
     [
       'fan',
       'M3 9h11a2.7 2.7 0 1 0-2.6-3.5 M3 13h15.3a2.6 2.6 0 1 1-2.5 3.4 M3 17h7.5a2 2 0 1 1-1.9 2.6',
@@ -40,12 +37,36 @@ describe('ClimateIcon', () => {
       null,
       'M5 5h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 10h10 M8 16v3 M12 16v3 M16 16v3',
     ],
-  ] as const satisfies readonly (readonly [ClimateMode | null, string])[])('renders the %s path', (mode, expectedPath) => {
-    const fixture = TestBed.createComponent(ClimateIcon);
-    fixture.componentRef.setInput('mode', mode);
-    fixture.detectChanges();
+  ] as const satisfies readonly (readonly [ClimateMode | null, string])[])(
+    'renders the %s path',
+    (mode, expectedPath) => {
+      const fixture = TestBed.createComponent(ClimateIcon);
+      fixture.componentRef.setInput('mode', mode);
+      fixture.detectChanges();
 
-    const path: SVGPathElement | null = fixture.nativeElement.querySelector('svg path');
-    expect(path?.getAttribute('d')).toBe(expectedPath);
+      const path: SVGPathElement | null = fixture.nativeElement.querySelector('svg path');
+      expect(path?.getAttribute('d')).toBe(expectedPath);
+    },
+  );
+
+  it('redraws in place and stays decorative when the mode changes', () => {
+    const fixture = TestBed.createComponent(ClimateIcon);
+    const host = fixture.nativeElement as HTMLElement;
+    const draw = (mode: ClimateMode | null) => {
+      fixture.componentRef.setInput('mode', mode);
+      fixture.detectChanges();
+      return host.querySelector('svg path')?.getAttribute('d');
+    };
+
+    const cool = draw('cool');
+    const svg = host.querySelector('svg');
+    const heat = draw('heat');
+    const unit = draw(null);
+
+    expect(new Set([cool, heat, unit]).size).toBe(3);
+    expect(draw('cool')).toBe(cool);
+    expect(host.querySelector('svg')).toBe(svg);
+    expect(host.querySelectorAll('svg path')).toHaveLength(1);
+    expect(host.getAttribute('aria-hidden')).toBe('true');
   });
 });
