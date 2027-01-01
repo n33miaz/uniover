@@ -2,7 +2,14 @@ import { BrowserContext, Page } from '@playwright/test';
 import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { afterFrames, expectNoA11yViolations } from '../screens/screen-helpers';
-import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
+import {
+  HOT_STATE,
+  MockTv,
+  TvMock,
+  installFakeEventSource,
+  mockTvApi,
+  waitForTvStream,
+} from './tv-mock';
 import { TV_LIST_URL } from '../tv-list-url';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
