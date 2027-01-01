@@ -14,17 +14,24 @@ from uniover_agent.core.tv.livre_types import LivreError
 from uniover_agent.ports.tv_livre import TvLivreAdb
 
 
+async def _read(adb: TvLivreAdb, command: str) -> str:
+    result = await adb.shell(command)
+    if not result.ok:
+        raise LivreError(
+            "livre_failed", "A TV não disse quais apps está usando. Nada foi desativado."
+        )
+    return result.text
+
+
 async def _live_protected(adb: TvLivreAdb, state: LivreStateFile) -> frozenset[str]:
     """Pacotes que a TV usa agora e que nunca se desativam (lidos; falha de leitura recusa)."""
     protected = {PACKAGE}
     stored = state.load()
     if isinstance(stored.get("factory"), str):
         protected.add(_package_of(stored["factory"]))
-    protected.update(_package_of(c) for c in _components((await adb.shell(_QUERY_HOME)).text))
-    ime = (await adb.shell("settings get secure default_input_method")).text.strip()
-    accessibility = (
-        await adb.shell("settings get secure enabled_accessibility_services")
-    ).text.strip()
+    protected.update(_package_of(c) for c in _components(await _read(adb, _QUERY_HOME)))
+    ime = (await _read(adb, "settings get secure default_input_method")).strip()
+    accessibility = (await _read(adb, "settings get secure enabled_accessibility_services")).strip()
     protected.update(_OWNER_OF_COMPONENT.findall(f"{ime}\n{accessibility}"))
     return frozenset(protected)
 
@@ -47,15 +54,17 @@ async def set_apps(
                 rejected=True,
             )
     for package in disable:
-        if package not in disabled:
+        added = package not in disabled
+        if added:
             disabled.append(package)
             stored["disabled"] = disabled
             state.save(stored)  # antes: se cair no meio, a volta ainda reativa
         result = await adb.shell(f"pm disable-user --user 0 {package}")
         if not result.ok or "disabled" not in result.text:
-            disabled.remove(package)
-            stored["disabled"] = disabled
-            state.save(stored)
+            if added:  # o que já estava desativado segue na lista, para a volta reativar
+                disabled.remove(package)
+                stored["disabled"] = disabled
+                state.save(stored)
             raise LivreError("disable_failed", "A TV não deixou desativar o app.")
     for package in enable:
         result = await adb.shell(f"pm enable --user 0 {package}")
