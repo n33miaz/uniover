@@ -57,7 +57,8 @@
         },
         "tvId": {
           "type": "string",
-          "pattern": "^[0-9a-f]{16}$"
+          "pattern": "^[0-9a-f]{16}$",
+          "not": { "pattern": "\\n" }
         }
       }
     }

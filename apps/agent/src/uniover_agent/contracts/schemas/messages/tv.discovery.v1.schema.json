@@ -64,7 +64,8 @@
             "properties": {
               "id": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{8,64}$"
+                "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                "not": { "pattern": "\\n" }
               },
               "kind": {
                 "enum": [
