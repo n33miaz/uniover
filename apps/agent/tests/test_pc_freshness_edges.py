@@ -8,7 +8,7 @@ from uniover_agent.core import Command, CommandResult, ResultStatus
 from uniover_agent.core.pc.clock_offset import POINTER_DROP_WARNING
 from uniover_agent.core.pc.freshness import EXPIRED, fresh_only
 
-from .test_pc_freshness import Lab
+from .support_pc_freshness import Lab
 
 
 @pytest.mark.parametrize(
