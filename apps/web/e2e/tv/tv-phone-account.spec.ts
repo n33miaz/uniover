@@ -42,9 +42,13 @@ interface PluginBag {
 }
 
 /** The plugin of the app: it finds one TV, pairs by code and keeps every key in `window.tvKeys`. */
-async function installApp(context: BrowserContext, links: Record<string, string | null>) {
+async function installApp(
+  context: BrowserContext,
+  links: Record<string, string | null>,
+  method: 'code' | 'allow' = 'code',
+) {
   await context.addInitScript(
-    ({ account, stored, hash }) => {
+    ({ account, stored, hash, method }) => {
       const key = `uniover.tv.phone.${account}`;
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(stored));
       const status = {
@@ -55,21 +59,29 @@ async function installApp(context: BrowserContext, links: Record<string, string 
         app: null,
         volume: 22,
       };
-      const native = { id: 'n1', family: 'android', name: 'Sala' };
+      const native = { id: 'n1', family: method === 'allow' ? 'samsung' : 'android', name: 'Sala' };
       const paired = new Set(Object.keys(JSON.parse(localStorage.getItem(key)!)));
       const keys: string[] = [];
       const UniOverTv = {
         info: async () => ({
           version: 2,
           needsPermission: false,
-          families: [{ id: 'android', features: ['key', 'text', 'launch', 'powerOff', 'wake'] }],
+          families: [{ id: native.family, features: ['key', 'text', 'launch', 'powerOff', 'wake'] }],
         }),
         list: async () => ({
           tvs: [...paired].map((id) => ({ ...status, reachable: false, ...native, id })),
         }),
         accountHash: async () => ({ hash }),
-        discover: async () => ({ tvs: [{ ...native, id: 'f1' }] }),
-        pairStart: async () => ({ method: 'code' }),
+        discover: async () => {
+          if (method === 'allow') {
+            await new Promise<void>((resolve) => {
+              Object.assign(window, { finishTvSearch: resolve });
+            });
+            return { tvs: [{ ...native, id: 'f1' }, { ...native, id: 'f2', name: 'Quarto' }] };
+          }
+          return { tvs: [{ ...native, id: 'f1' }] };
+        },
+        pairStart: async () => ({ method }),
         pairFinish: async () => {
           paired.add('n1');
           return { tv: native };
@@ -81,11 +93,21 @@ async function installApp(context: BrowserContext, links: Record<string, string 
           return {};
         },
         forget: async () => ({}),
-        addListener: () => ({ remove: () => undefined }),
+        addListener: (name: string, callback: (event: object) => void) => {
+          if (name === 'tvPairing') {
+            Object.assign(window, {
+              expireTvPairing: () => callback({ id: 'f1', phase: 'expired' }),
+            });
+          }
+          return { remove: () => undefined };
+        },
       };
-      Object.assign(window, { tvKeys: keys, Capacitor: { Plugins: { UniOverTv } } });
+      Object.assign(window, {
+        tvKeys: keys,
+        Capacitor: { Plugins: { UniOverTv } },
+      });
     },
-    { account: OWNER_ID, stored: links, hash: HASH },
+    { account: OWNER_ID, stored: links, hash: HASH, method },
   );
 }
 
@@ -190,9 +212,8 @@ test('another phone of the account pairs with the TV, with no second record', as
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Parear este celular' }).click();
   const sheet = page.getByRole('dialog', { name: 'Parear este celular' });
-  await sheet.getByRole('button', { name: 'Procurar a TV' }).click();
   await sheet.getByRole('textbox').fill('A3F09C');
-  await expect(sheet).toContainText('TV pareada');
+  await expect(sheet.getByRole('heading', { name: 'TV Pareada' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Pronto' }).click();
   await okButton(page).click();
   await expect.poll(() => keysOf(page)).toEqual(['OK']);
@@ -292,6 +313,42 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     };
 
+    test(`phone pairing fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {
+      await setupLook(page);
+      listed.push({ ...SALA, kind: 'samsung' });
+      await installApp(context, {}, 'allow');
+      await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+      await page.goto('/tv');
+      await page.getByRole('button', { name: 'Parear este celular' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Parear este celular' });
+      const height = async () => (await sheet.boundingBox())?.height;
+      await expect(sheet.getByRole('heading', { name: 'Procurando a TV' })).toBeVisible();
+      await capture(page, 'searching');
+      const initialHeight = await height();
+      await page.waitForFunction(() => 'finishTvSearch' in window);
+      await page.evaluate(() => {
+        (window as unknown as { finishTvSearch: () => void }).finishTvSearch();
+      });
+      await expect(sheet.getByRole('heading', { name: 'Qual É a TV?' })).toBeVisible();
+      await capture(page, 'choose');
+      expect(await height()).toBe(initialHeight);
+      await sheet.getByRole('button', { name: 'Sala' }).click();
+      await expect(sheet.getByRole('heading', { name: 'Aceite na TV' })).toBeVisible();
+      await capture(page, 'allow');
+      expect(await height()).toBe(initialHeight);
+      const remote = (await sheet.locator('.below').boundingBox())!;
+      const name = (await sheet.locator('.tv-name').boundingBox())!;
+      expect(name.y - remote.y - remote.height).toBeGreaterThanOrEqual(8);
+      await expectNoA11yViolations(page);
+      await page.waitForFunction(() => 'expireTvPairing' in window);
+      await page.evaluate(() => {
+        (window as unknown as { expireTvPairing: () => void }).expireTvPairing();
+      });
+      await expect(sheet.getByRole('heading', { name: 'Ninguém Aceitou na TV' })).toBeVisible();
+      await capture(page, 'expired');
+      expect(await height()).toBe(initialHeight);
+    });
+
     test(`the same-TV question fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {
       await setupLook(page);
       listed.push(SALA);
@@ -311,6 +368,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }),
       );
       expect(lines).toEqual([1, 1]);
+    });
+
+    test(`an already linked TV is shown at ${width}px in ${colorScheme}`, async ({
+      page,
+      context,
+    }) => {
+      await setupLook(page);
+      listed.push(SALA);
+      await installApp(context, { n1: CASA.id });
+      await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+      await page.goto('/tv');
+      await page.getByRole('button', { name: 'Parear este celular' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Parear este celular' });
+      await sheet.getByRole('textbox').fill('A3F09C');
+      await expect(sheet.getByRole('heading', { name: 'É Outra TV da Sua Conta' })).toBeVisible();
+      await capture(page, 'another');
     });
 
     test(`the account question fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {

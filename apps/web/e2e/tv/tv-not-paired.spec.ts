@@ -62,18 +62,17 @@ test.describe('TV não pareada', () => {
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('heading', { name: 'Parear a TV' })).toBeVisible();
-    // A folha só explica: o código só sai da TV quando o dono toca em "Mostrar Código".
-    expect(tv.count('/pair')).toBe(0);
+    await expect.poll(() => tv.pairBodies()).toEqual([{}]);
+    await expect(sheet(page).getByRole('heading', { name: 'Digite o Código' })).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 
-  test('pareia em dois passos, tira o aviso da tela e o código nunca vai para a URL', async ({
+  test('pede o código em um toque, tira o aviso da tela e o código nunca vai para a URL', async ({
     page,
   }) => {
     await openUnpairedTv(page);
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
 
-    await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     const field = sheet(page).getByLabel('Digite o código que aparece na TV.');
     await expect(field).toBeVisible();
     // A pessoa olha a TV e digita: o campo já vem com o foco.
@@ -96,9 +95,8 @@ test.describe('TV não pareada', () => {
 
     // O agente reabre a sessão e a API manda o estado novo: só então a TV conta como pareada.
     await emitSse(page, 'tv.state', { ...HOT_STATE });
-    await expect(sheet(page).getByText('TV pareada. O controle volta em instantes.')).toBeVisible();
+    await expect(sheet(page).getByRole('heading', { name: 'TV Pareada' })).toBeVisible();
     await expect(section(page)).toHaveCount(0);
-    await sheet(page).getByRole('button', { name: 'Pronto' }).click();
     await expect(sheet(page)).toHaveCount(0);
   });
 
@@ -107,7 +105,6 @@ test.describe('TV não pareada', () => {
   }) => {
     await openUnpairedTv(page);
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
-    await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     await expect(sheet(page).getByLabel('Digite o código que aparece na TV.')).toBeVisible();
 
     await sheet(page).getByRole('button', { name: 'Cancelar' }).click();
@@ -117,29 +114,18 @@ test.describe('TV não pareada', () => {
     await expect(section(page)).toBeVisible();
   });
 
-  test('fechar a folha sem pedir o código não manda nada ao computador', async ({ page }) => {
-    await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
-    await sheet(page).getByRole('button', { name: 'Cancelar' }).click();
-    await expect(sheet(page)).toHaveCount(0);
-    expect(tv.count('/pair')).toBe(0);
-  });
-
   test('um código recusado pede outro e só recomeça por um novo toque', async ({ page }) => {
     tv.pairAnswer = 'refused';
     await openUnpairedTv(page);
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
-    await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     await sheet(page).getByLabel('Digite o código que aparece na TV.').fill(CODE);
 
-    await expect(
-      sheet(page).getByText('O código não serviu ou venceu. Peça outro à TV.'),
-    ).toBeVisible();
+    await expect(sheet(page).getByRole('heading', { name: 'Peça Outro Código' })).toBeVisible();
     // A TV segue não pareada e nada recomeçou sozinho: dois pedidos até aqui (o código e a entrega).
     expect(tv.pairBodies()).toEqual([{}, { code: CODE }]);
     await expect(section(page)).toBeVisible();
 
-    await sheet(page).getByRole('button', { name: 'Tentar de Novo' }).click();
+    await sheet(page).getByRole('button', { name: 'Mostrar Outro Código' }).click();
     await expect(sheet(page).getByLabel('Digite o código que aparece na TV.')).toBeVisible();
     expect(tv.pairBodies()).toEqual([{}, { code: CODE }, {}]);
   });
@@ -148,11 +134,7 @@ test.describe('TV não pareada', () => {
     tv.pairAnswer = 'unreachable';
     await openUnpairedTv(page);
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
-    await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
-
-    await expect(
-      sheet(page).getByText('A TV não respondeu. Ligue-a e tente de novo.'),
-    ).toBeVisible();
+    await expect(sheet(page).getByRole('heading', { name: 'A TV Não Respondeu' })).toBeVisible();
     await expect(sheet(page).getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
     await sheet(page).getByRole('button', { name: 'Fechar' }).click();
     await expect(sheet(page)).toHaveCount(0);

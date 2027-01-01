@@ -549,8 +549,8 @@ describe('TvPage', () => {
       const sheet = root.querySelector<HTMLDialogElement>('app-tv-pair-sheet dialog')!;
       expect(sheet.hasAttribute('open')).toBe(true);
       expect(sheet.querySelector('h2')?.textContent).toBe('Parear a TV');
-      // Abrir a folha ainda não pede nada à TV: o código só sai no "Mostrar Código".
-      expect(pairApi.pair).not.toHaveBeenCalled();
+      // The tap on "Parear" is the request: one code, with no second button to tap.
+      await vi.waitFor(() => expect(pairApi.pair).toHaveBeenCalledTimes(1));
     });
 
     it('keeps the pairing sheet open when the TV comes back, so the person sees it finish', async () => {

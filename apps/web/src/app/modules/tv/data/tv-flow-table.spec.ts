@@ -707,11 +707,6 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
   },
 
   // Pairing again a TV that refuses the PC or the phone.
-  'pair:intro': {
-    shows: 'A TV vai mostrar um código de 6 caracteres',
-    tap: 'Mostrar Código',
-    ways: [{ how: 'the sheet opens', given: unpaired(), reach: (tv) => tv.toPair() }],
-  },
   'pair:asking': {
     shows: 'A TV vai mostrar um código na tela.',
     ways: [
@@ -730,7 +725,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:searching': {
-    shows: 'Procurando a TV na rede do celular…',
+    shows: 'Procurando a TV',
     ways: [
       {
         how: 'the phone does not end the search',
@@ -741,7 +736,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:choose': {
-    shows: 'Qual é a TV que você quer parear?',
+    shows: 'Qual É a TV?',
     tap: 'Quarto',
     ways: [
       {
@@ -819,7 +814,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:done': {
-    shows: 'TV pareada.',
+    shows: 'TV Pareada',
     tap: 'Pronto',
     ways: [
       {
@@ -832,11 +827,12 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
           await tv.told(HOT);
           await tv.pass(SECOND);
         },
+        wait: waits(2 * SECOND, 'closed'),
       },
     ],
   },
   'pair:expired': {
-    shows: 'Ninguém aceitou na TV.',
+    shows: 'Ninguém Aceitou na TV',
     tap: 'Tentar de Novo',
     ways: [
       {
@@ -850,7 +846,7 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:another': {
-    shows: 'Este aparelho já é outra TV da sua conta.',
+    shows: 'É Outra TV da Sua Conta',
     tap: 'Tentar de Novo',
     ways: [
       {
@@ -869,18 +865,18 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:unreachable': {
-    shows: 'A TV não respondeu.',
+    shows: 'A TV Não Respondeu',
     tap: 'Tentar de Novo',
     ways: [pairSheetRefuses('the PC is off', problem(503, 'agent-offline'))],
   },
   'pair:refused': {
     shows: 'O código não serviu ou venceu.',
-    tap: 'Tentar de Novo',
+    tap: 'Mostrar Outro Código',
     ways: [pairSheetRefuses('the TV closed the pairing', agentError('pair_closed'))],
   },
   'pair:unconfirmed': {
-    shows: 'A TV não aceitou o pareamento.',
-    tap: 'Tentar de Novo',
+    shows: 'A TV Não Aceitou',
+    tap: 'Mostrar Outro Código',
     ways: [
       {
         how: 'the TV stayed not paired',
@@ -894,22 +890,22 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     ],
   },
   'pair:wait': {
-    shows: 'Espere alguns segundos',
-    tap: 'Tentar de Novo',
+    shows: 'Espere um Instante',
+    tap: 'Mostrar Outro Código',
     ways: [pairSheetRefuses('two codes were asked too fast', problem(429))],
   },
   'pair:failed': {
-    shows: 'Não consegui parear agora.',
+    shows: 'Não Deu Certo',
     tap: 'Tentar de Novo',
     ways: [pairSheetRefuses('the API fails', problem(500))],
   },
   'pair:unsupported': {
-    shows: 'O pareamento pelo app está indisponível nesta versão.',
+    shows: 'Pareamento Indisponível',
     leave: 'Fechar',
     ways: [pairSheetRefuses('the PC is old', problem(409, 'pair-unsupported'))],
   },
   'pair:forbidden': {
-    shows: 'Só quem administra o app pode parear a TV.',
+    shows: 'Só Quem Administra',
     leave: 'Fechar',
     ways: [pairSheetRefuses('the account may not pair', problem(403, 'forbidden'))],
   },
