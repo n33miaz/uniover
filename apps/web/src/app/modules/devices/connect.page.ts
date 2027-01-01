@@ -10,23 +10,27 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
+import { AccountSwitch } from './account-switch';
 import { ConnectLink } from './connect-link';
 import { ConnectProgress } from './connect-progress';
 import { ConnectSteps } from './connect-steps';
 import { ConnectVisit } from './connect-visit';
 import { ConnectHandOver } from './connect.page.hand-over';
 import type { ApprovedPc } from './devices-api';
+import { DownloadHelp } from './download-help';
 import { GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
 import { pairApprover } from './pair-approver';
 import { type PairOutcome, PairSheet } from './pair-sheet';
+import { PcOwner } from './pc-owner';
 import { TransientNotice } from './transient-notice';
-import { type DesktopSystem, browserName, desktopSystem, isPhone } from './windows-pc';
+import { type DesktopSystem, browserName, desktopSystem, isPhone, isWindowsPc } from './windows-pc';
 
 /** Caminho desta página, para o endereço que a pessoa leva do celular (ou de outro computador) ao PC. */
 const PAGE_PATH = '/conectar';
@@ -58,8 +62,10 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
     NgTemplateOutlet,
     ConnectProgress,
     ConnectSteps,
+    DownloadHelp,
     GuestPairSheet,
     PairSheet,
+    PcOwner,
     TransientNotice,
   ],
   providers: [ConnectVisit, ConnectHandOver],
@@ -72,6 +78,7 @@ export class ConnectPage {
   private readonly visit = inject(ConnectVisit);
   private readonly link = inject(ConnectLink);
   private readonly delivery = inject(ConnectHandOver);
+  private readonly accounts = inject(AccountSwitch);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
@@ -81,6 +88,8 @@ export class ConnectPage {
   /** Celular ou TV: nada se instala aqui, a página manda abrir no computador. */
   protected readonly notDesktop = desktopSystem(navigator) === null;
   protected readonly phone = isPhone(navigator);
+  /** Só o Windows mostra o aviso dele, mesmo com o arquivo do Windows à vista em outro sistema. */
+  protected readonly windowsPc = isWindowsPc(navigator);
   protected readonly browser = browserName(navigator);
   protected readonly phase = this.visit.phase;
   protected readonly pc = this.visit.pc;
@@ -163,6 +172,9 @@ export class ConnectPage {
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
   protected readonly approving = signal(false);
+  /** O código digitado antes de trocar de conta; vazio na folha aberta pelo botão. */
+  protected readonly keptCode = signal('');
+  private readonly ownerSheet = viewChild(PairSheet);
   protected readonly withTv = computed(() => hasTvModule(this.session));
   /** Para onde voltar depois de entrar, com o programa que espera. */
   protected readonly returnTo = computed(() => {
@@ -195,6 +207,12 @@ export class ConnectPage {
       if (user || this.session.status() === 'anonymous') {
         untracked(() => this.onAccount(user));
       }
+    });
+
+    effect(() => {
+      const sheet = this.ownerSheet();
+      const code = this.keptCode();
+      if (sheet && code) untracked(() => sheet.prefill(code));
     });
 
     this.delivery.takeProgram();
@@ -275,6 +293,22 @@ export class ConnectPage {
     this.move(() => this.visit.restart(), 'back');
   }
 
+  protected openApproval(): void {
+    this.keptCode.set('');
+    this.approving.set(true);
+  }
+
+  /** Sai desta conta e volta a este passo; com `code`, volta também à folha do código. */
+  protected switchAccount(code?: string): void {
+    if (this.accounts.leaving()) return;
+    this.visit.release();
+    void this.accounts.leave({
+      path: PAGE_PATH,
+      returnTo: this.returnTo(),
+      ...(code === undefined ? {} : { sheet: 'pair', code }),
+    });
+  }
+
   protected onPaired(outcome: PairOutcome): void {
     this.approving.set(false);
     if (outcome.kind === 'approved') this.onApproved(outcome.pc);
@@ -340,7 +374,15 @@ export class ConnectPage {
     this.delivery.reset();
     this.approving.set(false);
     this.notice.set(null);
-    if (!this.visit.belongsTo(user)) return;
+    const restarted = this.visit.belongsTo(user);
+    const kept = user ? this.accounts.resume(PAGE_PATH) : null;
+    if (!restarted) {
+      if (kept && this.phase() === 'approve') {
+        this.keptCode.set(kept.code);
+        this.approving.set(true);
+      }
+      return;
+    }
     this.system.set(desktopSystem(navigator) ?? 'windows');
     this.downloaded.set(null);
     this.moved.set(null);

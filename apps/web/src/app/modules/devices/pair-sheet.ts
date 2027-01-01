@@ -21,15 +21,18 @@ import {
   restoreDialogFocus,
 } from '../../shared/ui/dialog-motion';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
+import { AccountSwitch } from './account-switch';
 import { type ApprovedPc, DevicesApi } from './devices-api';
 import {
   MAX_DEVICE_NAME,
   MAX_TV_NICKNAME,
+  deadCodeText,
   formatCodeInput,
   isValidDeviceName,
   isValidTvNickname,
   normalizeCode,
 } from './pairing-code';
+import { PcOwner } from './pc-owner';
 
 /** O que a folha avisa à página quando termina. */
 export type PairOutcome =
@@ -44,7 +47,7 @@ export type PairOutcome =
  */
 @Component({
   selector: 'app-pair-sheet',
-  imports: [LoadingSkeleton],
+  imports: [LoadingSkeleton, PcOwner],
   templateUrl: './pair-sheet.html',
   styleUrl: './pair-sheet.css',
 })
@@ -53,6 +56,8 @@ export class PairSheet {
   private readonly auth = inject(AuthService);
   private readonly authApi = inject(AuthApi);
   private readonly connectivity = inject(ConnectivityService);
+  private readonly leavingAccount = inject(AccountSwitch).leaving;
+  private readonly codeField = viewChild.required<ElementRef<HTMLInputElement>>('codeField');
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
 
@@ -60,6 +65,8 @@ export class PairSheet {
   readonly initialCode = input('');
   readonly done = output<PairOutcome>();
   readonly closed = output<void>();
+  /** A conta aberta não é a da pessoa: leva o código digitado até aqui, para a folha voltar com ele. */
+  readonly switchAccount = output<string>();
 
   protected readonly maxName = MAX_DEVICE_NAME;
   protected readonly maxNickname = MAX_TV_NICKNAME;
@@ -79,6 +86,8 @@ export class PairSheet {
   /** A folha já está descendo: nada mais vale (nem aprovar, nem recusar, nem cancelar de novo). */
   protected readonly leaving = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A API não aceita mais este código: a única saída é outro. */
+  protected readonly deadCode = signal(false);
 
   protected readonly online = this.connectivity.online;
   protected readonly normalized = computed(() => normalizeCode(this.code()));
@@ -88,6 +97,8 @@ export class PairSheet {
   protected readonly canApprove = computed(
     () =>
       this.online() &&
+      !this.leavingAccount() &&
+      !this.deadCode() &&
       !this.busy() &&
       !this.leaving() &&
       this.normalized() !== null &&
@@ -95,7 +106,12 @@ export class PairSheet {
       (!this.showTvFields() || (this.people() !== null && this.nicknameValid())),
   );
   protected readonly canDeny = computed(
-    () => this.online() && !this.busy() && !this.leaving() && this.normalized() !== null,
+    () =>
+      this.online() &&
+      !this.leavingAccount() &&
+      !this.busy() &&
+      !this.leaving() &&
+      this.normalized() !== null,
   );
 
   constructor() {
@@ -104,6 +120,8 @@ export class PairSheet {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
       dialog.showModal();
+      // O primeiro foco é o código, e não a troca de conta que vem antes dele.
+      this.codeField().nativeElement.focus();
       // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
       onDialogBackdropClick(dialog, () => this.cancel());
     });
@@ -127,7 +145,21 @@ export class PairSheet {
     const formatted = formatCodeInput(input.value);
     input.value = formatted;
     this.code.set(formatted);
+    this.deadCode.set(false);
     this.error.set(null);
+  }
+
+  /** O código que voltou com a pessoa depois de trocar de conta. */
+  prefill(code: string): void {
+    this.code.set(formatCodeInput(code));
+  }
+
+  /** Começa de novo com o código que está agora na tela do computador. */
+  protected otherCode(): void {
+    this.code.set('');
+    this.deadCode.set(false);
+    this.error.set(null);
+    this.codeField().nativeElement.focus();
   }
 
   protected onNameInput(event: Event): void {
@@ -165,6 +197,7 @@ export class PairSheet {
         : await this.api.approve(code, name, null, [], false);
       this.leave(() => this.done.emit({ kind: 'approved', name, pc }));
     } catch (error) {
+      this.noteCode(error);
       this.error.set(this.approveError(error));
     } finally {
       this.busy.set(false);
@@ -180,6 +213,7 @@ export class PairSheet {
       await this.api.deny(code);
       this.leave(() => this.done.emit({ kind: 'denied' }));
     } catch (error) {
+      this.noteCode(error);
       this.error.set(this.denyError(error));
     } finally {
       this.busy.set(false);
@@ -212,6 +246,10 @@ export class PairSheet {
     }
   }
 
+  private noteCode(error: unknown): void {
+    this.deadCode.set(problemOf(error)?.status === 404);
+  }
+
   private approveError(error: unknown): string {
     const problem = problemOf(error);
     if (problem && isStepUpRequired(problem)) {
@@ -232,7 +270,7 @@ export class PairSheet {
 
   private commonError(problem: ApiProblem | null, fallback: string): string {
     if (problem?.status === 404) {
-      return $localize`:@@devices.pair.error.not-found:Código inválido ou vencido. Confira o que o PC mostra e tente de novo.`;
+      return deadCodeText();
     }
     if (problem?.status === 429) {
       const seconds = problem.retryAfterSeconds;

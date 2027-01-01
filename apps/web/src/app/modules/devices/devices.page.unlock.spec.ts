@@ -119,7 +119,7 @@ describe('DevicesPage', () => {
           useValue: { ...api, ...unlock, listOwn, currentPc },
         });
         TestBed.overrideProvider(SessionState, {
-          useValue: { isGuest: () => true, knownPermissions: () => permissions },
+          useValue: { isGuest: () => true, knownPermissions: () => permissions, user: () => null },
         });
       }
 
