@@ -31,6 +31,15 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       } @else if (kind() === 'profile') {
         <div class="profile">
           <span appSkeleton class="label"></span>
+          <div class="panel">
+            <span appSkeleton class="field"></span><span appSkeleton class="hint"></span
+            ><span appSkeleton class="button"></span>
+          </div>
+          <span appSkeleton class="label"></span>
+          <div class="card"><span appSkeleton></span></div>
+          <span appSkeleton class="label"></span>
+          <div class="card"><span appSkeleton></span><span appSkeleton class="short"></span></div>
+          <span appSkeleton class="label"></span>
           <div class="identity">
             <div class="identity-who">
               <span appSkeleton class="avatar"></span
@@ -40,13 +49,6 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
             </div>
             <span appSkeleton class="chip"></span>
           </div>
-          <span appSkeleton class="label"></span>
-          <div class="panel">
-            <span appSkeleton class="field"></span><span appSkeleton class="hint"></span
-            ><span appSkeleton class="button"></span>
-          </div>
-          <span appSkeleton class="label"></span>
-          <div class="card"><span appSkeleton></span><span appSkeleton class="short"></span></div>
           <span appSkeleton class="label"></span>
           <div class="card">
             <span appSkeleton class="notice"></span><span appSkeleton class="button"></span>

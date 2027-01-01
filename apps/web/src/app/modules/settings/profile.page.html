@@ -7,33 +7,6 @@
   />
 } @else {
   <div class="profile ui-stagger" [attr.data-screen-ready]="'settings-profile'">
-    <section class="section ui-rise" aria-labelledby="identity-title">
-      <h2 id="identity-title" class="ui-section-label" i18n="@@settings.profile.identity">Conta</h2>
-      <div class="identity ui-card">
-        <div class="who">
-          <span class="avatar" aria-hidden="true">{{ initial() }}</span>
-          <dl class="facts">
-            <div>
-              <dt class="ui-visually-hidden" i18n="@@settings.account.name">Nome</dt>
-              <dd class="person">{{ user()?.displayName }}</dd>
-            </div>
-            <div>
-              <dt class="ui-visually-hidden" i18n="@@settings.account.email">E-mail</dt>
-              <dd class="mail">{{ user()?.email }}</dd>
-            </div>
-          </dl>
-        </div>
-        @if (roleText(); as text) {
-          <p class="role">
-            <span class="ui-chip accent role-chip">
-              <app-settings-glyph [name]="isGuest() ? 'user' : 'shield'" />
-              <span class="role-text">{{ text }}</span>
-            </span>
-          </p>
-        }
-      </div>
-    </section>
-
     <section class="section ui-rise" aria-labelledby="name-title">
       <h2 id="name-title" class="ui-section-label" i18n="@@settings.profile.name-title">
         Seu Nome
@@ -94,10 +67,14 @@
         <!-- Sempre no lugar, para o leitor de tela anunciar o resultado quando ele chega. -->
         <div class="result" role="status">
           @if (saved()) {
-            <p class="ui-notice ok saved">
-              <app-settings-glyph name="checkCircle" />
-              <span i18n="@@settings.profile.saved">Nome salvo.</span>
-            </p>
+            <div class="ui-collapse" [animate.leave]="'leaving'">
+              <div class="ui-collapse-inner">
+                <p class="ui-notice ok saved">
+                  <app-settings-glyph name="checkCircle" />
+                  <span i18n="@@settings.profile.saved">Nome salvo.</span>
+                </p>
+              </div>
+            </div>
           }
         </div>
 
@@ -111,6 +88,8 @@
         </button>
       </form>
     </section>
+
+    <app-my-usage-section class="ui-rise" />
 
     <section class="section ui-rise" aria-labelledby="abilities-title">
       <h2 id="abilities-title" class="ui-section-label" i18n="@@settings.profile.abilities-title">
@@ -136,7 +115,32 @@
       </div>
     </section>
 
-    <app-my-usage-section class="ui-rise" />
+    <section class="section ui-rise" aria-labelledby="identity-title">
+      <h2 id="identity-title" class="ui-section-label" i18n="@@settings.profile.identity">Conta</h2>
+      <div class="identity ui-card">
+        <div class="who">
+          <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+          <dl class="facts">
+            <div>
+              <dt class="ui-visually-hidden" i18n="@@settings.account.name">Nome</dt>
+              <dd class="person">{{ user()?.displayName }}</dd>
+            </div>
+            <div>
+              <dt class="ui-visually-hidden" i18n="@@settings.account.email">E-mail</dt>
+              <dd class="mail">{{ user()?.email }}</dd>
+            </div>
+          </dl>
+        </div>
+        @if (roleText(); as text) {
+          <p class="role">
+            <span class="ui-chip accent role-chip">
+              <app-settings-glyph [name]="isGuest() ? 'user' : 'shield'" />
+              <span class="role-text">{{ text }}</span>
+            </span>
+          </p>
+        }
+      </div>
+    </section>
 
     <section class="section ui-rise" aria-labelledby="session-title">
       <h2 id="session-title" class="ui-section-label" i18n="@@settings.profile.session-title">
