@@ -120,11 +120,18 @@ public sealed class PrelogonAccessOptions
     /// </summary>
     public int MessagesPerMinute { get; set; } = 120;
 
+    /// <summary>
+    /// The longest, in seconds, that an accepted proof keeps the PC busy when nothing else is heard from it. By default, the longest life
+    /// of a connection.
+    /// </summary>
+    public int BusyAfterApprovalSeconds { get; set; } = 900;
+
     internal static bool IsValid(PrelogonAccessOptions o) =>
         o.ProofSeconds is >= 1 and <= Features.UnlockApproval.UnlockProof.MaxSeconds
         && o.AttemptsPerMinutePerPerson >= 1
         && o.AttemptsPerMinutePerPc >= 1
-        && o.MessagesPerMinute >= 1;
+        && o.MessagesPerMinute >= 1
+        && o.BusyAfterApprovalSeconds >= 1;
 }
 
 /// <summary>Tudo que é ajustável do módulo, em <c>Modules:Devices</c>.</summary>

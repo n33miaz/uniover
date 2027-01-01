@@ -31,17 +31,17 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<HttpResponseMessage> Within(Task<HttpResponseMessage> task) => await task.WaitAsync(FakeAgent.Patience, Ct);
+    internal static async Task<HttpResponseMessage> Within(Task<HttpResponseMessage> task) => await task.WaitAsync(FakeAgent.Patience, Ct);
 
-    private static Task<HttpResponseMessage> OpenAsync(TransportApp app, Guid? agentId = null, string? bearer = null, object? body = null) =>
+    internal static Task<HttpResponseMessage> OpenAsync(TransportApp app, Guid? agentId = null, string? bearer = null, object? body = null) =>
         app.App.SendAsync(
             HttpMethod.Post, Url(agentId ?? app.Agent.Id, "/sessions"), body ?? new { sdp = OfferSdp }, bearer ?? app.Login.AccessToken);
 
-    private static Task<HttpResponseMessage> ApproveAsync(TransportApp app, Guid sessionId, Guid? agentId = null, string? bearer = null) =>
+    internal static Task<HttpResponseMessage> ApproveAsync(TransportApp app, Guid sessionId, Guid? agentId = null, string? bearer = null) =>
         app.App.SendAsync(
             HttpMethod.Post, Url(agentId ?? app.Agent.Id, $"/sessions/{sessionId}/approval"), bearer: bearer ?? app.Login.AccessToken);
 
-    private static async Task<VirtualAuthenticator> PasskeyAsync(TransportApp app)
+    internal static async Task<VirtualAuthenticator> PasskeyAsync(TransportApp app)
     {
         var authenticator = new VirtualAuthenticator();
         await app.App.RegisterPasskeyAsync(app.Login, authenticator);
@@ -49,11 +49,11 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     /// <summary>One touch of the passkey, for one connection.</summary>
-    private static Task ConfirmAsync(TransportApp app, VirtualAuthenticator authenticator, Guid sessionId, LoggedIn? login = null) =>
+    internal static Task ConfirmAsync(TransportApp app, VirtualAuthenticator authenticator, Guid sessionId, LoggedIn? login = null) =>
         app.App.ConfirmStepUpAsync(login ?? app.Login, authenticator, StepUpAction, sessionId);
 
     /// <summary>The PC accepts the proof of this connection.</summary>
-    private static async Task ApprovedAsync(TransportApp app, FakePrelogonService service, Guid sessionId, Guid? agentId = null)
+    internal static async Task ApprovedAsync(TransportApp app, FakePrelogonService service, Guid sessionId, Guid? agentId = null)
     {
         var http = ApproveAsync(app, sessionId, agentId);
         var proof = await service.ReceiveAsync("prelogon.proof.v1");
@@ -75,7 +75,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     /// <summary>A connection set up and waiting for the approval.</summary>
-    private static async Task<(Guid SessionId, JsonElement Offer, string Code)> SetUpAsync(
+    internal static async Task<(Guid SessionId, JsonElement Offer, string Code)> SetUpAsync(
         TransportApp app, FakePrelogonService service, string seed, Guid? agentId = null)
     {
         var http = OpenAsync(app, agentId);
@@ -94,7 +94,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
     }
 
     /// <summary>What the PC reports when the phone of a connection leaves.</summary>
-    private static async Task PhoneLeavesAsync(TransportApp app, FakePrelogonService service)
+    internal static async Task PhoneLeavesAsync(TransportApp app, FakePrelogonService service)
     {
         await service.SendStateAsync("connected");
         await TransportApp.WaitUntilAsync(async () => !await AvailableAsync(app), "the phone is connected");
@@ -102,7 +102,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the phone left");
     }
 
-    private static async Task<string> TypeAsync(HttpResponseMessage response) =>
+    internal static async Task<string> TypeAsync(HttpResponseMessage response) =>
         (await DevicesApp.JsonAsync(response)).GetProperty("type").GetString()!.Split('/')[^1];
 
     /// <summary>The PC received nothing in between: the next message is the offer of a new connection.</summary>
@@ -173,6 +173,7 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
         // The same connection does not get a second proof, and a new one needs another touch.
         using var repeated = await ApproveAsync(app, first);
         repeated.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await PhoneLeavesAsync(app, service);
         var (second, _, _) = await SetUpAsync(app, service, seed);
         await NeedsATouchAsync(app, second);
         (await AuditAsync(app)).Should().BeEquivalentTo(
