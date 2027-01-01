@@ -16,6 +16,8 @@ editados à mão.
   `apps/agent/tests/test_secure_desktop_contract.py` prende o parser ao esquema. Os exemplos ficam em `agent/secure-desktop/examples/`.
 - `agent/secure-desktop/vectors/*.json`: valores fixos que duas linguagens calculam igual: a prova de desbloqueio, a prova de
   acesso à tela de entrada e o código de confiança da trava.
+- `agent/prelogon/vectors/phone.v1.json`: o que o celular troca no acesso antes do primeiro logon, fora das mensagens
+  `prelogon.*`. Sem esquema: os testes da API, do PC e da página leem o mesmo arquivo.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar). O válido se chama
   `<type>.json`; outros do mesmo tipo, `<type>--<caso>.json`.
@@ -355,7 +357,7 @@ uma rota própria, `/api/v1/devices/agents/<agentId>/presence`, e não o canal d
 ## Acesso antes do primeiro logon
 
 As mensagens `prelogon.*` (ADR 0046) ligam a API ao serviço da tela de entrada, que tem credencial e rota próprias:
-`/api/v1/devices/agents/<agentId>/prelogon`. Por enquanto existe só o contrato: nenhuma parte as envia nem as aceita.
+`/api/v1/devices/agents/<agentId>/prelogon`. As duas pontas existem e vêm desligadas.
 
 - **Rota:** elas não passam pelo canal do agente nem pelo de presença. `source` e `target` usam `agent:<agentId>`, o
   agente pareado a que o serviço pertence.
@@ -376,6 +378,18 @@ A prova tem o mesmo formato da de desbloqueio, com outro domínio na assinatura:
 não serve no lugar da outra. A janela assinada vai de 1 a 120 segundos. Os bytes estão em
 `agent/secure-desktop/vectors/prelogon-proof.v1.json`; `lockScreenProof` é a prova da tela de bloqueio para os mesmos
 dados e a mesma chave, que precisa ser recusada aqui.
+
+**O lado do celular** está em `agent/prelogon/vectors/phone.v1.json`, o mesmo arquivo nos testes da API, do PC e da
+página: as duas respostas HTTP (a da conexão, com `sessionId`, `sdp` e `token`, e a do resultado da prova) e as mensagens
+do canal direto.
+
+- **Dois canais de dados**, `input` e `screen`, ordenados e confiáveis. A primeira mensagem de cada um apresenta o `token`
+  da oferta: no `input` o campo é `tok`, no `screen` é `token`.
+- **`ready`** responde ao `auth` do `input`, com o tempo que resta (`life`, em segundos) e os comandos aceitos (`caps`):
+  `pc.text.v2`, `pc.text.v3`, `pc.key.v2` e `pc.tap.v1`. Qualquer outro recebe `unsupported`, e segurar tecla ou botão
+  também.
+- **Antes da prova aceita**, um comando recebe `unlock_required` e não é guardado para depois; nenhuma imagem sai.
+- **`bye`** diz por que a conexão acabou. Com `signed_in`, alguém entrou no Windows.
 
 ## Robô aspirador
 

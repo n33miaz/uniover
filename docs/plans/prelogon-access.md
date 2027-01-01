@@ -139,15 +139,17 @@ anybody else only after that check: the helper on a real lock screen (ADR 0036),
   the sign-in screen and types. The page says what the connection reaches, recommends a password on every Windows
   account, and says when the connection ended because someone signed in. Typed text is never kept on the phone.
 - **Proof:** `prelogon.page.spec.ts`: nothing connects before the confirmation, only screen and typing are offered,
-  and a sign-in ends the page with a clear message. Checked at 390 and 320 px, light and dark, with reduced motion and
-  screen reader names.
+  and a sign-in ends the page with a clear message. The page answers and speaks what
+  `contracts/agent/prelogon/vectors/phone.v1.json` holds, the file the API and the PC are tested with. Checked at 390
+  and 320 px, light and dark, with reduced motion and screen reader names.
 
 ### 10. Tests across the parts
 
-- **Files:** `apps/agent/tests/test_prelogon_end_to_end.py`, `apps/agent/tools/test-prelogon.ps1` (new),
-  `apps/agent/README.md`, `docs/security/prelogon-access.md`.
+- **Files:** `apps/agent/tests/test_prelogon_end_to_end.py`, `contracts/agent/prelogon/vectors/phone.v1.json`,
+  `apps/agent/tools/test-prelogon.ps1` (still to come), `apps/agent/README.md`, `docs/security/prelogon-access.md`.
 - **Delivers:** the abuse cases run through the real network component and helper code together, with stand-ins only for
-  Windows and the API; and a script for the check on a real PC. Each earlier part still ships its own tests.
+  Windows and the API; and a script for the check on a real PC. Each earlier part still ships its own tests. The
+  end-to-end test covers required tests 1, 3, 5, 9 and 10 of the ADR.
 - **Proof:** the end-to-end test passes, and on a real PC, after a restart and after a power cut: sign in from the phone,
   see the mode end and see the agent take over. The feature is not offered in a release before this passes.
 
