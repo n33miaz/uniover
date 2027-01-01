@@ -51,8 +51,13 @@ export function reportedFiles(xml, files) {
   });
 }
 
+/** Whether a file has a test of its own. A file named like a test can hold only shared helpers, and no report names it. */
+export function definesTests(source) {
+  return /^\s*(async\s+)?def test|^\s*class Test|^test_\w+\s*=|^from \S+ import .*\btest_/m.test(source);
+}
+
 /** Problems of a run: `parts` holds each manifest with the text of its report, or `null` when the part sent none. */
-export function problems(files, parts) {
+export function problems(files, parts, helpers = new Set()) {
   const found = [];
   const total = parts[0]?.total;
   const numbers = parts.map((part) => part.part).sort((a, b) => a - b);
@@ -70,7 +75,7 @@ export function problems(files, parts) {
       continue;
     }
     const ran = new Set(reportedFiles(report, files));
-    for (const file of planned) if (!ran.has(file)) found.push(`part ${part} reported no test of ${file}`);
+    for (const file of planned) if (!ran.has(file) && !helpers.has(file)) found.push(`part ${part} reported no test of ${file}`);
     for (const file of ran) if (!planned.includes(file)) found.push(`part ${part} reported a test outside its files: ${file}`);
   }
   for (const [file, in_] of owners) {
@@ -109,7 +114,8 @@ function main([command, ...rest]) {
     console.log(`part ${part} of ${total}: ${planned.length} of ${files.length} test files`);
   } else if (command === 'check') {
     const parts = readParts(option('dir'));
-    const found = problems(files, parts);
+    const helpers = new Set(files.filter((file) => !definesTests(readFileSync(file, 'utf8'))));
+    const found = problems(files, parts, helpers);
     if (found.length) throw new Error(`the parts did not run every test file exactly once:\n${found.join('\n')}`);
     console.log(`${files.length} test files, each in exactly one of ${parts.length} parts`);
   } else {

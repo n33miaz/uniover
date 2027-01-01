@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { problems, reportedFiles, split, testFiles } from './agent-windows-parts.mjs';
+import { definesTests, problems, reportedFiles, split, testFiles } from './agent-windows-parts.mjs';
 
 const script = fileURLToPath(new URL('./agent-windows-parts.mjs', import.meta.url));
 const agentDir = fileURLToPath(new URL('../../apps/agent', import.meta.url));
@@ -72,11 +72,23 @@ describe('problems of a run', () => {
   });
 });
 
+describe('helper files', () => {
+  test('are the ones with no test, and only they may be missing from the reports', () => {
+    for (const source of ['def test_a():\n    pass', '    async def test_a(self):', 'class TestThing:', 'from tests.support import test_a']) {
+      assert.ok(definesTests(source), source);
+    }
+    assert.ok(!definesTests('"""Shared helpers."""\nimport pytest\n\ndef make_test_desktop():\n    pass\n'));
+    const parts = good();
+    parts[1].report = reportOf(files[2]);
+    assert.deepEqual(problems(files, parts, new Set([files[3]])), []);
+  });
+});
+
 describe('command line', () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-parts-'));
   after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'tests', 'nested'), { recursive: true });
-  for (const name of ['test_a.py', 'nested/test_b.py', 'helper_test.py', 'support.py']) writeFileSync(join(root, 'tests', name), '');
+  for (const name of ['test_a.py', 'nested/test_b.py', 'helper_test.py', 'support.py']) writeFileSync(join(root, 'tests', name), name === 'support.py' ? '' : 'def test_x():\n    pass\n');
 
   test('plans the parts and checks their reports', () => {
     const out = join(root, 'parts');
