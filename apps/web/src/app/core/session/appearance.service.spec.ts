@@ -6,6 +6,8 @@ import {
   AppearanceService,
   PRE_SESSION_THEME_PREFERENCE_KEY,
   THEME_BAR_COLORS,
+  THEME_FADE_CLASS,
+  THEME_FADE_MS,
   THEME_PREFERENCE_KEY,
   themePreferenceStorageKey,
 } from './appearance.service';
@@ -59,6 +61,45 @@ describe('AppearanceService', () => {
     service().set('light');
     expect(attr()).toBe('light');
     expect(localStorage.getItem(PRE_SESSION_THEME_PREFERENCE_KEY)).toBe('light');
+  });
+
+  describe('a soft choice', () => {
+    const fading = () => document.documentElement.classList.contains(THEME_FADE_CLASS);
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      document.documentElement.classList.remove(THEME_FADE_CLASS);
+    });
+
+    it('applies and keeps the choice at once, and lets the colors fade only for a moment', () => {
+      service().restore();
+      service().choose('dark');
+      expect(attr()).toBe('dark');
+      expect(localStorage.getItem(PRE_SESSION_THEME_PREFERENCE_KEY)).toBe('dark');
+      expect(fading()).toBe(true);
+      vi.advanceTimersByTime(THEME_FADE_MS);
+      expect(fading()).toBe(false);
+      expect(attr()).toBe('dark');
+    });
+
+    it('three fast choices of theme end in the last one, and the fade lasts until after it', () => {
+      for (const choice of ['dark', 'light', 'dark'] as const) {
+        service().choose(choice);
+        vi.advanceTimersByTime(THEME_FADE_MS - 1);
+        expect(fading()).toBe(true);
+      }
+      vi.advanceTimersByTime(1);
+      TestBed.tick();
+      expect(fading()).toBe(false);
+      expect(attr()).toBe('dark');
+      expect(service().preference()).toBe('dark');
+    });
+
+    it('a choice that is not of this screen does not fade', () => {
+      service().set('dark');
+      expect(attr()).toBe('dark');
+      expect(fading()).toBe(false);
+    });
   });
 
   describe('system bar color', () => {
