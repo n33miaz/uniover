@@ -88,7 +88,7 @@ describe('PairSheet for a TV the phone has to pair again', () => {
 
   it('searches, asks for the code and stays the same TV of the account, all by the phone', async () => {
     await open();
-    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1' });
+    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1', of: 'velha' });
     await type('a3f09c');
     expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C' });
     expect(title()).toBe('TV Pareada');
@@ -112,7 +112,80 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     expect(plugin.pairStart).not.toHaveBeenCalled();
     expect(root.querySelectorAll('.cards button')).toHaveLength(2);
     await tap('Quarto');
-    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f2' });
+    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f2', of: 'velha' });
+  });
+
+  const finds = (...tvs: { id: string; name: string | null }[]) =>
+    plugin.discover.mockResolvedValue({ tvs: tvs.map((tv) => ({ family: 'android', ...tv })) });
+  /** The record `casa` still has its old pairing, and the app was not told to forget it. */
+  const keepsTheOld = () => {
+    expect(phones.find('casa')?.nativeId).toBe('velha');
+    expect(plugin.forget).not.toHaveBeenCalled();
+    expect(store.selectTv).not.toHaveBeenCalled();
+  };
+
+  it('with one other TV of the same kind on, no question is asked on it', async () => {
+    plugin.pairStart.mockRejectedValue(nativeError('another_tv'));
+    await open();
+    expect(title()).toBe('É Outra TV da Sua Conta');
+    keepsTheOld();
+    plugin.pairStart.mockResolvedValue({ method: 'code' });
+    await tap('Tentar de Novo');
+    expect(title()).toBe('Digite o Código');
+  });
+
+  it.each(['Quarto', null])(
+    'an older app, one found TV with another name (%s): the list is shown',
+    async (name) => {
+      finds({ id: 'f1', name });
+      await open();
+      expect(title()).toBe('Qual É a TV?');
+      expect(plugin.pairStart).not.toHaveBeenCalled();
+      await tap(name ?? 'Android TV');
+      expect(plugin.pairStart).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('a TV the app knows as the one of the record is asked, whatever its name is now', async () => {
+    finds({ id: 'velha', name: 'Sala Nova' });
+    await open();
+    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'velha', of: 'velha' });
+  });
+
+  it.each([
+    ['another record', 'quarto'],
+    ['a TV only of this phone', null],
+  ])(
+    'a TV that belongs to another record never replaces this one, and the old token stays: %s',
+    async (_, record) => {
+      plugin.has('n1');
+      await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, record);
+      plugin.state('velha', { reachable: false, needsPairing: true });
+      const before = phones.linked();
+      await open();
+      await type('A3F09C');
+      expect(title()).toBe('É Outra TV da Sua Conta');
+      expect(phones.linked()).toEqual(before);
+      keepsTheOld();
+    },
+  );
+
+  it('a found TV the app knows as another record is not asked', async () => {
+    plugin.has('n1');
+    await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, 'quarto');
+    plugin.state('velha', { reachable: false, needsPairing: true });
+    finds({ id: 'n1', name: 'Sala' });
+    await open();
+    expect(title()).toBe('É Outra TV da Sua Conta');
+    expect(plugin.pairStart).not.toHaveBeenCalled();
+    keepsTheOld();
+  });
+
+  it('the same TV with a new certificate is paired again', async () => {
+    await open();
+    await type('A3F09C');
+    expect(title()).toBe('TV Pareada');
+    expect(phones.linked()).toEqual({ n1: 'casa' });
   });
 
   it('waits for "Allow" on the TV', async () => {

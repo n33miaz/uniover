@@ -55,11 +55,15 @@ export class PhonePairing {
     };
   }
 
-  /** The TV shows its code or its question. `foundId` is the one of the search. */
-  async start(foundId: string): Promise<PhonePairMethod> {
+  /**
+   * The TV shows its code or its question. `foundId` is the one of the search, and `of` the id the app has for the pairing
+   * being renewed: another TV is not asked, and the failure is the one of `isAnotherTv`.
+   */
+  async start(foundId: string, of?: string): Promise<PhonePairMethod> {
     this.listen();
     this.ended.delete(foundId);
-    return (await this.asked(this.plugin().pairStart({ id: foundId }))).method;
+    const options = of === undefined ? { id: foundId } : { id: foundId, of };
+    return (await this.asked(this.plugin().pairStart(options))).method;
   }
 
   async finish(foundId: string, code: string): Promise<UniOverTvRef> {

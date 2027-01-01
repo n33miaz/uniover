@@ -329,6 +329,20 @@ export class PhoneTvs {
     return this.links()[nativeId] ?? null;
   }
 
+  /** The id, in the list, of the TV that a TV of the app is, also when it is only of this phone; `null` for none. */
+  recordOf(nativeId: string): string | null {
+    const link = this.links()[nativeId];
+    return link === undefined ? null : (link ?? phoneTvId(nativeId));
+  }
+
+  /**
+   * A TV of a search looks like the paired TV `old`: the app knows it is the same, or both have the same name. An older app
+   * does not compare them, so only such a TV may be asked without the person choosing it.
+   */
+  looksLike(old: PhoneTv, found: UniOverTvRef): boolean {
+    return found.id === old.nativeId || (found.name || KIND_NAMES[old.kind]) === old.name;
+  }
+
   /** The app of this phone can pair a TV of this kind. */
   pairs(kind: TvKind | null): boolean {
     return [...this.families().keys()].some((family) => familyKind(family) === kind);
