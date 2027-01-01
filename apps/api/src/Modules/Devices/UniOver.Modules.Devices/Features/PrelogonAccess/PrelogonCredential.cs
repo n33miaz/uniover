@@ -9,6 +9,7 @@ using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 
@@ -38,12 +39,13 @@ internal static class PrelogonCredentialEndpoint
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> IssueAsync(
-        HttpContext http, DevicesDbContext db, PairingAuditWriter audit, CancellationToken cancellationToken)
+        HttpContext http, DevicesDbContext db, PairingAuditWriter audit, IAccountRoleDirectory accounts, PrelogonAccessEnder ender,
+        CancellationToken cancellationToken)
     {
         var agent = Guid.TryParse(http.User.FindFirstValue(DeviceAuth.KeyClaim), out var key)
             ? await db.Agents.SingleOrDefaultAsync(a => a.Id == key, cancellationToken)
             : null;
-        if (agent is null || agent.IsRevoked)
+        if (agent is null || agent.IsRevoked || !await HasAccountAsync(cancellationToken))
         {
             return Refused();
         }
@@ -61,8 +63,19 @@ internal static class PrelogonCredentialEndpoint
             return Refused();
         }
 
+        // The account may have been blocked between the check and the write.
+        if (!await HasAccountAsync(CancellationToken.None))
+        {
+            await ender.EndAsync(agent.Slug, CancellationToken.None);
+            return Refused();
+        }
+
         http.Response.Headers.CacheControl = "no-store";
         return TypedResults.Ok(new PrelogonCredentialResponse(credential));
+
+        // The account that paired the PC is the only one that uses this access: blocked, or without the module, the PC gets no credential.
+        Task<bool> HasAccountAsync(CancellationToken token) =>
+            accounts.KeepsModuleAsync(agent!.PairedBy, AccessPermissions.PcModule, token);
     }
 
     private static IResult Refused() => Results.Problem(

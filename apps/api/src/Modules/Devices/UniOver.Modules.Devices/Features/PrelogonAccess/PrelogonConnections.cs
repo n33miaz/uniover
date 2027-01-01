@@ -125,13 +125,14 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         }
     }
 
-    public void RecordState(IAgentSession session, string state)
+    /// <summary>Keeps what the PC said; false when the channel is no longer the current one of the PC.</summary>
+    public bool RecordState(IAgentSession session, string state)
     {
         lock (_gate)
         {
             if (Of(session) is not { } live)
             {
-                return;
+                return false;
             }
 
             live.State = state;
@@ -141,6 +142,8 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
             {
                 End(live);
             }
+
+            return true;
         }
     }
 
@@ -326,4 +329,7 @@ internal static class PrelogonStates
     public const string Ready = "ready";
     public const string Connected = "connected";
     public const string Closed = "closed";
+
+    /// <summary>The <c>reason</c> of a closed PC whose lock is missing or not valid: the only one that ends the access.</summary>
+    public const string LockInvalid = "lock_invalid";
 }

@@ -251,7 +251,7 @@ public sealed class PrelogonChannelTests(PostgresFixture postgres)
     }
 
     /// <summary>Holds the result of one read of the credential, counted from <see cref="Arm"/>.</summary>
-    private sealed class HeldCredentialRead(int position) : DbCommandInterceptor
+    internal sealed class HeldCredentialRead(int position) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);

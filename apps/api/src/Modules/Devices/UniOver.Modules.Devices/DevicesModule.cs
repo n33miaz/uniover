@@ -146,6 +146,8 @@ public static class DevicesModule
         services.AddSingleton<PrelogonAttempts>();
         services.AddScoped<PrelogonCredentialValidator>();
         services.AddScoped<PrelogonHandler>();
+        services.AddScoped<PrelogonAccessEnder>();
+        services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, PrelogonAccountListener>();
 
         // Controle do PC: os favoritos que cada agente anunciou ficam em memória (o agente os manda a cada conexão).
         services.AddSingleton<PcAppsStore>();
