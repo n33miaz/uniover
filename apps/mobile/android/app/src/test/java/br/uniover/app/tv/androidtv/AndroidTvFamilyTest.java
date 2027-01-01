@@ -461,6 +461,21 @@ public class AndroidTvFamilyTest {
         assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
     }
 
+    /** Only a certificate that the TV refuses counts, so a TV that starts or has a bad network keeps its pairing. */
+    @Test
+    public void silentOpeningsNeverAskForAPairing() throws Exception {
+        limits.connectMs = 300;
+        PairedTv paired = pair(family);
+        tv.silent = true;
+        for (int i = 0; i <= TvMemory.REFUSALS; i++) {
+            assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+            now.addAndGet(TvMemory.REFUSAL_GAP_MS);
+        }
+        tv.silent = false;
+        limits.connectMs = 5_000;
+        family.open(paired, listener).close();
+    }
+
     @Test
     public void aSilentTvIsALostConnection() throws Exception {
         limits.silenceMs = 200;

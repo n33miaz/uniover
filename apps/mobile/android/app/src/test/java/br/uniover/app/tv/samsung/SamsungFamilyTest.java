@@ -342,12 +342,14 @@ public class SamsungFamilyTest {
             tv.allow = answer;
             limits.connectMs = 200;
             options.acceptMs = 400;
-            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            // Only a refusal says that the phone is not paired.
+            String told = answer == FakeSamsungTv.Allow.REFUSE ? TvError.NOT_PAIRED : TvError.UNREACHABLE;
+            assertEquals(told, code(() -> family.open(paired, listener)));
             next(tv.openings);
-            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            assertEquals(told, code(() -> family.open(paired, listener)));
             // Also after the app starts again.
             family = family(InetAddress::isLoopbackAddress);
-            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            assertEquals(told, code(() -> family.open(paired, listener)));
             assertNull(answer.name(), tv.openings.poll(100, TimeUnit.MILLISECONDS));
 
             limits.connectMs = 5_000;
@@ -420,8 +422,10 @@ public class SamsungFamilyTest {
         assertEquals(TvError.UNREACHABLE, cutOpening(paired));
         assertEquals(TvError.UNREACHABLE, cutOpening(paired));
         // Three in a row: the question may be on the screen, and it is not shown again by itself.
-        assertEquals(TvError.NOT_PAIRED, cutOpening(paired));
-        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+        assertEquals(TvError.UNREACHABLE, cutOpening(paired));
+        tv.openings.clear();
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertTrue(tv.openings.isEmpty());
     }
 
     @Test

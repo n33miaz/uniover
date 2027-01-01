@@ -147,8 +147,9 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
 - **Android TV.** The phone has its own key and shows up on the TV as `UniOver Phone`. The code proves the certificate of
   the TV, and every session has to show that same one.
 - **Samsung.** The TV shows the same name, `UniOver Phone`. It gives a token, which goes only to the certificate seen at the
-  "Allow". A TV that stops accepting the token is not opened again until somebody pairs it, so the question does not come
-  back by itself.
+  "Allow". A TV on which somebody refused is not opened again until somebody pairs it, so the question does not come back by
+  itself, and only that refusal, or another certificate, is `not_paired`. One that says nothing or gives up is `unreachable`:
+  it rests longer after each opening, up to 30 minutes, and then the token is tried once more.
 - **Roku.** The serial number says which one it is. When the Roku does not accept control by apps, the app shows where to
   enable it. It does not tell its power or its volume, and a player that says it cannot change the TV volume gets no volume
   keys.

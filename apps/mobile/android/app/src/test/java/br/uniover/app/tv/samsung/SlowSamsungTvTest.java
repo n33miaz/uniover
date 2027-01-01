@@ -64,15 +64,27 @@ public class SlowSamsungTvTest {
     }
 
     @Test
-    public void theThirdSilenceInARowNeedsAPairing() {
+    public void threeSilentOpeningsOfATvThatIsOnDoNotAskForAcceptance() {
         bench.silence();
         assertEquals(TvError.UNREACHABLE, bench.result());
         assertEquals(TvError.UNREACHABLE, bench.result());
         SystemClock.sleep(REST);
-        assertEquals(TvError.NOT_PAIRED, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
         bench.accepts();
         bench.restart();
         SystemClock.sleep(REST);
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals("the long rest opens nothing", 3, bench.openings());
+    }
+
+    @Test
+    public void aRefusalStillDoes() {
+        bench.silence();
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        assertEquals(TvError.UNREACHABLE, bench.result());
+        SystemClock.sleep(REST);
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
         assertEquals(TvError.NOT_PAIRED, bench.result());
         assertEquals(3, bench.openings());
     }
