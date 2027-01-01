@@ -18,14 +18,17 @@ CAUSE_SESSION_LOCKED = "session_locked"
 CAUSE_ELEVATED_WINDOW = "elevated_window"
 # A tela de bloqueio com a trava de confirmação ligada (ADR 0041), à espera do dono.
 CAUSE_UNLOCK_REQUIRED = "unlock_required"
+# Uma pergunta de permissão aberta na tela do PC: a entrada remota espera o dono responder lá.
+CAUSE_ACCEPT_ON_PC = "accept_on_pc"
 CAUSE_UNKNOWN = "failed"
 
 
 class PcInputRefused(OSError):  # noqa: N818 - o nome diz o que aconteceu
     """O sistema recusou a entrada (mouse ou teclado). `cause` é o código estável da causa:
     `session_locked` (tela de bloqueio ou desktop seguro na frente), `elevated_window` (uma janela
-    com mais privilégio no primeiro plano) ou `failed` (não deu para saber). `detail` são os fatos
-    medidos, sem título de janela nem endereço, para o registro."""
+    com mais privilégio no primeiro plano), `accept_on_pc` (uma pergunta de permissão espera o dono
+    no PC) ou `failed` (não deu para saber). `detail` são os fatos medidos, sem título de janela nem
+    endereço, para o registro."""
 
     def __init__(self, message: str, cause: str = CAUSE_UNKNOWN, detail: str = "") -> None:
         super().__init__(message)
