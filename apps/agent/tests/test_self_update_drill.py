@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.test_self_update import NEW, OLD, Installation, make_zip, patch_http, repo_files
+from tests.support_self_update import NEW, OLD, Installation, make_zip, patch_http, repo_files
 from uniover_agent.adapters import self_update as module
 from uniover_agent.adapters.self_update import (
     SelfUpdateError,

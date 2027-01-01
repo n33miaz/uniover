@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from tests.test_self_update import NEW as RELEASE
+from tests.support_self_update import NEW as RELEASE
 from tests.test_self_update_signed_target import SignedPc
 from tests.test_sign_agent_manifest import AGENT, COMMIT, load_tool, verify
 from uniover_agent.adapters import self_update as module
