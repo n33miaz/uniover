@@ -49,9 +49,11 @@ label.day,
   cursor: pointer;
 }
 
+/* Over the bar, so that the whole day is the target. */
 .day input {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   margin: 0;
