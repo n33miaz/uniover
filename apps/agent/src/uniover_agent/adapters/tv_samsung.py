@@ -198,6 +198,8 @@ class SamsungTvDriver(SamsungRestApps):
         # A TV foi vista desligada ou acordando desde a última abertura boa.
         self._slept = False
         self._volume_task: asyncio.Task[None] | None = None
+        # The permission in use is the one the TV gave to the phone (ADR 0062).
+        self._lent = False
         self._reopen = SamsungReopen(monotonic)
         self._record: PermissionRecorder | None = None
         self._permission_wait_seconds = permission_wait_seconds
@@ -313,6 +315,20 @@ class SamsungTvDriver(SamsungRestApps):
         """Avisa quando a permissão passa a ser necessária (`True`) ou volta a valer (`False`)."""
         self._permission.append(callback)
 
+    def lend(self, name: str, pin: SamsungPin) -> None:
+        """The token is the phone's: it goes with the name and the certificate that came with it."""
+        self._name, self._pin, self._lent = name, pin, True
+
+    def use_own(self, token: str | None, name: str, pin: SamsungPin | None) -> None:
+        """The phone's permission is over: this PC's own is back, and waits for an accept."""
+        self._token = self._access.token = token
+        self._name, self._pin, self._lent = name, pin, False
+        self._proven_token = None
+        self._access.needed = True
+
+    def tell_permission(self) -> None:
+        self._tell_permission(self._access.needed)
+
     def _set_permission_needed(self, needed: bool) -> None:
         if self._access.needed == needed:
             return
@@ -360,7 +376,10 @@ class SamsungTvDriver(SamsungRestApps):
             except TvPairingFailed as exc:
                 # The TV answered that it does not know this PC: without the mark the session would
                 # open again by itself, and the TV would ask with nobody waiting.
-                if exc.reason == PERMISSION_REFUSED:
+                # What was asked is the PC's own: the phone's permission is as it was.
+                if self._lent:
+                    pass
+                elif exc.reason == PERMISSION_REFUSED:
                     self._mark("refused", None)
                 elif exc.reason == PAIR_TIMEOUT:
                     self._mark("timeout", None)

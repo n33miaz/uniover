@@ -22,6 +22,9 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
             ("adapters/tv_samsung_pairing.py", "pair_samsung_tv"),
             # O canal das entradas: só com o controle já aceito, e uma recusa nunca é repetida.
             ("adapters/tv_samsung_inputs.py", "SamsungInputs._exchange"),
+            # A permissão do celular (ADR 0062): uma abertura só, por entrega que a pessoa digitou,
+            # fechada se a TV não aceita na hora. Nada a repete.
+            ("adapters/tv_samsung_proof.py", "prove_phone_permission"),
         }
     ),
     BUILD_SAMSUNG: frozenset(
@@ -29,6 +32,7 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
             ("adapters/tv_samsung.py", "_default_factory"),
             ("adapters/tv_samsung_pairing.py", "_pairing_factory"),
             ("adapters/tv_samsung_inputs.py", "SamsungInputs._exchange"),
+            ("adapters/tv_samsung_proof.py", "prove_phone_permission"),
         }
     ),
     # O `tv-pair` digitado no terminal é a exceção declarada: passa por `PromptGuard.at_terminal()`.
@@ -36,7 +40,7 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
     ADB_CONNECT: frozenset({("adapters/tv_adb.py", "AdbTv._handshake_locked")}),
 }
 
-SAMSUNG_BUILDERS = {"_InputsWs", "_PairingWs", "_SamsungTvWs", "SamsungTVWS"}
+SAMSUNG_BUILDERS = {"_InputsWs", "_PairingWs", "_ProofWs", "_SamsungTvWs", "SamsungTVWS"}
 
 
 class _Scanner(ast.NodeVisitor):

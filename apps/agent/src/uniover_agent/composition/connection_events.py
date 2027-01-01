@@ -48,6 +48,7 @@ class ConnectionEvents:
         background: list[asyncio.Task[None]],
         start_refresh: Callable[[Callable[[], None] | None], None],
         handover: bool,
+        link_lost: Callable[[], None] = lambda: None,
     ) -> None:
         self.first_connection = asyncio.Event()
         self._features = features
@@ -64,10 +65,13 @@ class ConnectionEvents:
         self._background = background
         self._start_refresh = start_refresh
         self._handover = handover
+        # What belongs to this one connection: also run when another takes its place.
+        self.link_lost = link_lost
         self._deferred_announce: list[asyncio.Task[None]] = []
         self._webrtc_warmup: asyncio.Task[None] | None = None
 
     def on_disconnected(self) -> None:
+        self.link_lost()
         self._features.connection_lost()
         self._loop_lag_gate.connection_lost(
             refused=self._transport.last_close_code == POLICY_VIOLATION_CODE

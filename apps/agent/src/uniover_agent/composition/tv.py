@@ -42,6 +42,7 @@ from uniover_agent.adapters.tv_samsung import (
 )
 from uniover_agent.adapters.tv_samsung_inputs import SamsungInputs
 from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
+from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_state_files import (
     claim_shared_light_file,
@@ -62,6 +63,7 @@ from uniover_agent.composition.samsung_inputs import (
     attach_samsung_inputs,
     forget_samsung_inputs_refusal,
 )
+from uniover_agent.composition.samsung_phone import SamsungPhone
 from uniover_agent.composition.samsung_tokens import (
     SavedToken,
     keep_samsung_token_names,
@@ -76,6 +78,7 @@ from uniover_agent.composition.samsung_tokens import (
     select_samsung_token,
     set_aside_samsung_token,
 )
+from uniover_agent.composition.tv_access import attach_tv_access
 from uniover_agent.composition.tv_controls import (
     input_handlers,
     key_capabilities,
@@ -212,6 +215,7 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     )
     if setup is not None:
         attach_discovery(setup, settings)
+        attach_tv_access(setup, settings, clock)
         if has_shared_light_file(installation_base()):
 
             async def claim() -> None:
@@ -421,7 +425,13 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
     marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
     access.needed = access.token is None or marked
-    if access.token is None:
+    own_token, own_mine = access.token, access.mine
+    phone = SamsungPhone(secrets, host, known, access)
+    # The PC's own permission first. The phone's is only for a PC without one that works.
+    lent = phone.choose() if access.needed else None
+    if lent is not None:
+        access.token, access.mine, access.needed = lent.token, False, False
+    elif access.token is None:
         _log.warning(
             "TV Samsung configurada, mas ainda sem permissão. "
             "Peça pelo app ou rode `uniover-agent tv-pair --kind samsung`."
@@ -434,9 +444,12 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     inputs: SamsungInputs | None = None
 
     async def request_token(current: str | None, asked: Callable[[], None]) -> str:
+        if phone.in_use:
+            current = own_token
         value = await pair_samsung_tv(
             host, client_name, token=current, guard=guard, pin=pin, asked=asked
         )
+        phone.leave()  # the PC has its own now, and it comes first
         ids = samsung_identity_of(known.hint, known.mac)
         forget_samsung_inputs_refusal(secrets, settings.tv_name, ids)
         if inputs is not None:
@@ -448,6 +461,10 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
 
     def keep_token(value: str) -> None:
         nonlocal displaced
+        if phone.in_use:
+            access.token = value
+            phone.renew(value)
+            return
         ids = samsung_identity_of(known.hint, known.mac)
         # Without a name yet, the token still has to be recorded once the TV says who it is.
         access.token, access.mine = value, bool(ids)
@@ -457,6 +474,9 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
 
     def learn_identity(found: TvIdentity) -> None:
         nonlocal displaced
+        if phone.in_use:
+            remember_tv_identity(known, found)
+            return
         if access.token is not None and displaced and known.conflicts(found):
             # The address is of another TV: its token was just saved under the configured TV.
             names = samsung_identity_of(*found.ids, found.mac)
@@ -488,8 +508,20 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         pin=pin,
         monotonic=clock.monotonic,
     )
+    if lent is not None:
+        remote.lend(lent.name, SamsungPin(lent.certificate))
+
+    def use_own() -> None:
+        access.mine = own_mine
+        remote.use_own(own_token, client_name, pin)
+        if inputs is not None:
+            inputs.use(client_name, pin)
 
     def remember_permission(needed: bool) -> None:
+        if phone.in_use:
+            if needed:
+                phone.refused()
+            return
         ids = samsung_identity_of(known.hint, known.mac)
         mark_samsung_permission(secrets, settings.tv_name, ids, needed)
 
@@ -523,6 +555,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     )
     manager.subscribe(announcer.on_state)
     permission = TvPermission(remote, manager, transport, envelopes, leases=leases)
+    phone.connect(remote, manager, permission, use_own)
     reopening: set[asyncio.Task[None]] = set()
 
     def reopen_when_granted(needed: bool) -> None:
@@ -610,6 +643,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         cleanup_scheduler=maintenance_scheduler,
         record_permission_with=remote.record_with,
         closers=[timings.aclose, permission.aclose, remote.aclose, stop_reopening],
+        phone=phone,
     )
     attach_leases(setup, leases)
     if settings.tv_samsung_inputs:
@@ -619,9 +653,9 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
             remote,
             host=host,
             tv_name=settings.tv_name,
-            client_name=client_name,
+            client_name=lent.name if lent else client_name,
             token=lambda: access.token,
-            pin=pin,
+            pin=SamsungPin(lent.certificate) if lent else pin,
         )
         setup.handlers |= input_handlers(manager, inputs, transport, envelopes)
     return setup

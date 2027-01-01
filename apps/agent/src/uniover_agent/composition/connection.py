@@ -916,6 +916,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         background=background,
         start_refresh=start_refresh,
         handover=handover,
+        # In the loop of the TV, behind the commands that arrived before.
+        link_lost=tv_hop.to_tv(tv.connection_lost) if tv is not None else lambda: None,
     )
 
     update_source = FileUpdateStatus(default_status_path(), agent_source_dir())
@@ -952,6 +954,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         ),
         on_connected=events.on_connected,
         on_disconnected=events.on_disconnected,
+        on_replaced=events.link_lost,
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,
         uptime_seconds=greeting.hello_uptime_seconds,

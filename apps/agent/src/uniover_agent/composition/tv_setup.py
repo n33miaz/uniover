@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from uniover_agent.adapters.tv_samsung import PermissionRecorder
+from uniover_agent.composition.samsung_phone import SamsungPhone
 from uniover_agent.config import Settings
 from uniover_agent.core import (
     EnvelopeFactory,
@@ -85,6 +86,10 @@ class TvSetup:
     # As concessões da tela de espera do celular (uma por montagem da TV): tudo o que pode fazer a
     # TV mostrar um aviso as consulta. `None` na Roku, que nunca pergunta nada.
     leases: PromptLeases | None = None
+    # Samsung: the permission given to the phone, which `tv.access.*` brings.
+    phone: SamsungPhone | None = None
+    # The connection with the API fell or was replaced.
+    connection_lost: Callable[[], None] = lambda: None
 
 
 def new_leases(settings: Settings, clock: Clock) -> PromptLeases:

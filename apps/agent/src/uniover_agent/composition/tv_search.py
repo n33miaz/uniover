@@ -22,6 +22,7 @@ from uniover_agent.adapters.tv_nearby import (
     opaque_id,
     point_at,
 )
+from uniover_agent.composition.samsung_phone import driven_ids
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.composition.tv_setup import TvSetup
 from uniover_agent.config import Settings, config_path
@@ -97,10 +98,11 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
         if (address := search.shown().get(tv_id)) is not None:
             return address == host
         # No search since the start: the id comes from an identifier, or from the address.
-        ids = [(value,) for value in (known.hint, *known.macs) if value]
-        return host is not None and tv_id in {
-            opaque_id(DiscoveredTv(host, kind, value)) for value in (*ids, ())
-        }
+        return host is not None and tv_id in driven_ids(host, kind, known)
+
+    if setup.phone is not None:
+        # A PC that is leaving this TV drives it no longer.
+        setup.phone.is_this_tv = lambda tv_id: not search.switching() and is_this_tv(tv_id)
 
     asking = [name for name in ("tv.permission.request.v1", "tv.pair.v1") if name in setup.handlers]
     for name in asking:

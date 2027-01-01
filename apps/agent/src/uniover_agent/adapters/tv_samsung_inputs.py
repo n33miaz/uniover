@@ -231,6 +231,10 @@ class SamsungInputs:
         except (TvChannelError, TvSessionError) as exc:
             _log.debug("a TV Samsung não listou as entradas (%s)", type(exc).__name__)
 
+    def use(self, name: str, pin: SamsungPin | None) -> None:
+        """The token changed owner: the name and the certificate go with it."""
+        self._name, self._pin = name, pin
+
     def paired(self) -> None:
         """Somebody allowed UniOver on the TV again: what it answered before no longer counts."""
         self._refused = self._silent = self._listed = False
