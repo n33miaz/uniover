@@ -295,9 +295,9 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await expect(page.locator('a.ui-row .ui-row-title')).toHaveText([
       'Perfil',
       'Segurança',
+      'Família',
       'Dispositivos',
       'Instalar o UniOver',
-      'Família',
       'Tours',
       'Sobre',
     ]);
