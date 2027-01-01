@@ -163,9 +163,7 @@ li:last-child {
 
 .held .ico {
   border-radius: var(--radius-xs);
-  box-shadow:
-    0 2px 4px rgb(var(--a-shadow) / calc(0.12 * var(--shadow-k))),
-    0 8px 16px rgb(var(--a-shadow) / calc(0.22 * var(--shadow-k)));
+  box-shadow: var(--shadow-lift);
 }
 
 .held.landing .icon {

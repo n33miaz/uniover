@@ -123,6 +123,10 @@
   --shadow-bar:
     0 -1px 2px rgb(var(--a-shadow) / calc(0.03 * var(--shadow-k))),
     0 -6px 16px -4px rgb(var(--a-shadow) / calc(0.07 * var(--shadow-k)));
+  /* O item que o dedo levantou para arrastar. */
+  --shadow-lift:
+    0 2px 4px rgb(var(--a-shadow) / calc(0.12 * var(--shadow-k))),
+    0 8px 16px rgb(var(--a-shadow) / calc(0.22 * var(--shadow-k)));
 
   /* Luz do acento sob a ação principal, e o fio claro no alto dela. No escuro o acento já é claro: metade da força. */
   --glow-mix: 36%;
