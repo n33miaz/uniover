@@ -8,9 +8,11 @@ import { openPage } from '../../../../tools/app-speed.mjs';
 const WAIT_MS = 60_000;
 const [path] = process.argv.slice(2);
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' }).trim();
-const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${adb('shell', 'pidof', 'br.uniover.app')}`);
+let port;
 
 async function ask(expression) {
+  // Inside the wait: on API 26 one question for the process, now and then, has no answer with the app open.
+  port ??= adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${adb('shell', 'pidof', 'br.uniover.app')}`);
   const page = await openPage(port, (url) => url.endsWith('/offline.html'));
   try {
     return await page?.evaluate(expression);

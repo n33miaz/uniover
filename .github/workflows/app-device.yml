@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           oldest="$(sed -n 's/^ *minSdkVersion = \([0-9]*\)$/\1/p' apps/mobile/android/variables.gradle)"
           [ -n "$oldest" ] || { echo "::error::no minSdkVersion in variables.gradle."; exit 1; }
-          echo "levels=[\"$oldest\"]" >> "$GITHUB_OUTPUT"
+          echo "levels=[\"$oldest\",\"37.0\"]" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
