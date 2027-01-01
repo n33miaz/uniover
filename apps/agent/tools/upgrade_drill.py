@@ -588,6 +588,23 @@ class Drill:
     def log_text(self) -> str:
         return read_text(self.base / "logs" / "agent.log")
 
+    def update_marks(self, marker: str) -> list[list[str]]:
+        """Linhas com `marker` em cada registro em que a atualizacao escreve, uma lista por arquivo:
+        o `agent.log` (base antiga) e o `update.log` (o `self-update` das versoes novas)."""
+        return [
+            [line for line in read_text(self.base / "logs" / name).splitlines() if marker in line]
+            for name in ("agent.log", "update.log")
+        ]
+
+    def new_update_marks(self, marker: str, before: list[list[str]]) -> list[str]:
+        """As linhas com `marker` escritas depois de `before`. Os arquivos sao contados um a um:
+        juntar os dois faria uma linha antiga de um passar pela ultima."""
+        return [
+            line
+            for now, seen in zip(self.update_marks(marker), before, strict=True)
+            for line in now[len(seen) :]
+        ]
+
     def update_state(self) -> dict[str, object]:
         try:
             loaded = json.loads((self.base / "runtime" / "update-status.json").read_text("utf-8"))
@@ -958,9 +975,8 @@ class Drill:
         supervisor = self.roles(before, "supervisor")
         old_version = self.version()
         trial_before = read_text(self.base / "runtime" / "update-trial.txt")
-        log_before = self.log_text()
-        starts_before = log_before.count(f"agente {AGENT_ID} iniciando")
-        deferred_before = log_before.count(marker)
+        starts_before = self.log_text().count(f"agente {AGENT_ID} iniciando")
+        marks_before = self.update_marks(marker)
         (self.base / "runtime" / "update-now").touch()
         timeout = self.args.timeout
         ok = True
@@ -980,8 +996,8 @@ class Drill:
         else:
             asked = wait_until(lambda: self.feed.downloads(sha) > 0, timeout)
             ok &= self.verdict.check("a candidata recusada foi baixada e testada", asked)
-            refused = wait_until(lambda: self.log_text().count(marker) > deferred_before, timeout)
-            reason = [line for line in self.log_text().splitlines() if marker in line]
+            refused = wait_until(lambda: bool(self.new_update_marks(marker, marks_before)), timeout)
+            reason = self.new_update_marks(marker, marks_before)
             ok &= self.verdict.check(
                 f"a candidata e recusada ({refusal})",
                 refused and refusal in (reason[-1] if reason else ""),
@@ -1790,6 +1806,7 @@ class Drill:
         folder.mkdir(parents=True, exist_ok=True)
         for name in (
             "logs/agent.log",
+            "logs/update.log",
             "logs/supervisor.log",
             "runtime/update-trial.txt",
             "runtime/.blocked-versions",

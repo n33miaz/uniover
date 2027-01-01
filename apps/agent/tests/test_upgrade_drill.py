@@ -962,3 +962,78 @@ def test_only_long_lived_real_processes_count_for_the_untouched_check() -> None:
     assert drill.is_transient(made("wscript.exe", 3600), now)  # o gancho da tarefa agendada
     assert drill.is_transient(made("powershell.exe", 5), now)  # lançador que acabou de nascer
     assert not drill.is_transient(made("powershell.exe", 3600), now)  # o supervisor de verdade
+
+
+def offer_a_refused_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    earlier: dict[str, str],
+    written: dict[str, str],
+) -> bool:
+    """Runs a refused offer where the logs in `earlier` exist and `written` is logged during it."""
+    rehearsal = drill.Drill(argparse.Namespace(timeout=0))
+    rehearsal.root = tmp_path
+    rehearsal.base = tmp_path / "base"
+    logs = rehearsal.base / "logs"
+    logs.mkdir(parents=True)
+    (rehearsal.base / "runtime").mkdir()
+    for name, line in earlier.items():
+        (logs / name).write_text(line + "\n", encoding="utf-8")
+
+    def downloads(_sha: str) -> int:
+        for name, line in written.items():
+            with (logs / name).open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        written.clear()
+        return 1
+
+    monkeypatch.setattr(rehearsal.feed, "downloads", downloads)
+    monkeypatch.setattr(rehearsal, "tree", list)
+    monkeypatch.setattr(rehearsal, "after_refusal", lambda *_args: True)
+    return bool(
+        rehearsal.offer(
+            "refused",
+            FILES,
+            "c" * 40,
+            expect_swap=False,
+            source="test",
+            refusal="difere do commit",
+            marker="atualização recusada",
+        )
+    )
+
+
+REFUSED = "atualização recusada: um arquivo do pacote difere do commit"
+OTHER_REFUSAL = "atualização recusada: outro motivo"
+
+
+@pytest.mark.parametrize("name", ["agent.log", "update.log"])
+def test_a_refusal_is_seen_in_the_log_of_the_version_in_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    assert offer_a_refused_candidate(tmp_path, monkeypatch, {}, {name: REFUSED})
+
+
+@pytest.mark.parametrize(
+    ("older", "newer"), [("agent.log", "update.log"), ("update.log", "agent.log")]
+)
+def test_an_older_line_of_the_other_log_is_not_taken_for_the_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: str, newer: str
+) -> None:
+    assert offer_a_refused_candidate(
+        tmp_path / "match", monkeypatch, {older: OTHER_REFUSAL}, {newer: REFUSED}
+    )
+    assert not offer_a_refused_candidate(
+        tmp_path / "stale", monkeypatch, {older: REFUSED}, {newer: OTHER_REFUSAL}
+    )
+
+
+def test_the_evidence_keeps_the_update_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rehearsal = drill.Drill(argparse.Namespace())
+    rehearsal.base = tmp_path / "base"
+    (rehearsal.base / "logs").mkdir(parents=True)
+    (rehearsal.base / "logs" / "update.log").write_text(REFUSED, encoding="utf-8")
+    monkeypatch.setattr(drill.tempfile, "gettempdir", lambda: str(tmp_path / "evidence"))
+    monkeypatch.setattr(rehearsal, "tree", list)
+    rehearsal.keep_evidence()
+    assert len(list((tmp_path / "evidence").glob("upgrade-drill-*/update.log"))) == 1
