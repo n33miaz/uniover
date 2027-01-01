@@ -393,10 +393,10 @@ internal sealed class DevicesApp : IAsyncDisposable
 
     // ---- passkey (confirmação da aprovação) ----
 
-    public async Task RegisterPasskeyAsync(LoggedIn login, VirtualAuthenticator authenticator)
+    public async Task RegisterPasskeyAsync(LoggedIn login, VirtualAuthenticator authenticator, string? password = null)
     {
         using var begin = await SendAsync(
-            HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = OwnerPassword }, login.AccessToken);
+            HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = password ?? OwnerPassword }, login.AccessToken);
         begin.StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
         var opened = await JsonAsync(begin);
         var challengeId = opened.GetProperty("challengeId").GetGuid();

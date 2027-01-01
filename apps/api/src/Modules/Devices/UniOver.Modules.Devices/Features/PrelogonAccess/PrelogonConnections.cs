@@ -135,6 +135,32 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         return Task.WhenAll(ended.Select(l => l.Session.CloseAsync(AgentCloseReason.Normal, cancellationToken)));
     }
 
+    /// <summary>
+    /// Closes the channel of this connection, if the connection is still the one of the PC. Nothing more leaves for it, and it stays tied to
+    /// its sign-in until the channel is closed.
+    /// </summary>
+    public async Task CloseAsync(PrelogonSetup setup)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(Of(setup.Session)?.Setup, setup))
+            {
+                return;
+            }
+
+            setup.ExpiresAt = time.GetUtcNow();
+        }
+
+        await setup.Session.CloseAsync(AgentCloseReason.Normal, CancellationToken.None);
+        lock (_gate)
+        {
+            if (Of(setup.Session) is not null)
+            {
+                Remove(setup.Session.AgentId);
+            }
+        }
+    }
+
     /// <summary>What the PC last said: null without a channel or before its first state.</summary>
     public string? StateOf(string slug)
     {
@@ -218,6 +244,16 @@ internal sealed class PrelogonConnections(TimeProvider time, IOptions<DevicesMod
         lock (_gate)
         {
             return IsCurrent(setup);
+        }
+    }
+
+    /// <summary>The approved connection of this channel while it is in use: the PC says so, or the time it has to say it did not pass.</summary>
+    public PrelogonSetup? InUse(IAgentSession session)
+    {
+        lock (_gate)
+        {
+            return Of(session) is { Setup: { Approved: true } setup } live
+                && (live.State == PrelogonStates.Connected || setup.ExpiresAt > time.GetUtcNow()) ? setup : null;
         }
     }
 

@@ -4,10 +4,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.IntegrationTests.Devices.Pairing;
+using UniOver.IntegrationTests.Devices.PrelogonAccess;
 using UniOver.IntegrationTests.Devices.Transport;
+using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
@@ -61,6 +64,9 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         /// <summary>While set, a new key is only answered when it completes.</summary>
         public TaskCompletionSource? Gate { get; set; }
 
+        /// <summary>Runs while the provider cancels a key.</summary>
+        public Func<Task>? Revoking { get; set; }
+
         public IEnumerable<(string Path, string? Authorization, string Body)> Issues => Requests.Where(r => r.Path.EndsWith("/generate-ice-servers", StringComparison.Ordinal));
 
         public IEnumerable<string> Revoked => Requests.Where(r => r.Path.EndsWith("/revoke", StringComparison.Ordinal)).Select(r => r.Path.Split('/')[^2]);
@@ -76,6 +82,7 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
             if (request.RequestUri.AbsolutePath.EndsWith("/revoke", StringComparison.Ordinal))
             {
+                await (Revoking?.Invoke() ?? Task.CompletedTask);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 
@@ -97,7 +104,10 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         }
     }
 
-    private Task<TransportApp> StartAsync(FakeProvider provider, params (string Key, string Value)[] settings)
+    private Task<TransportApp> StartAsync(FakeProvider provider, params (string Key, string Value)[] settings) =>
+        StartAsync(provider, null, settings);
+
+    private Task<TransportApp> StartAsync(FakeProvider provider, DbCommandInterceptor? interceptor, params (string Key, string Value)[] settings)
     {
         var all = new Dictionary<string, string?> { ["Enabled"] = "true", ["AcceptEstimatedCeiling"] = "true", ["KeyId"] = ProviderKeyId, ["ApiToken"] = ProviderToken };
         foreach (var (key, value) in settings)
@@ -107,6 +117,7 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
 
         return TransportApp.StartAsync(postgres, new DevicesAppOptions
         {
+            CommandInterceptor = interceptor,
             ExtraSettings = all.ToDictionary(s => $"Modules:Devices:RemoteIce:{s.Key}", s => s.Value),
             ConfigureServices = services =>
                 services.AddHttpClient(nameof(IRemoteIceProvider)).ConfigurePrimaryHttpMessageHandler(() => provider),
@@ -655,6 +666,53 @@ public sealed class RemoteIceTests(PostgresFixture postgres)
         await ShouldRefuseAsync(response, HttpStatusCode.Conflict, "remote-ice-grant");
         await WaitForRevokedAsync(app, 1);
         provider.Revoked.Should().Equal("user-zeta-1");
+    }
+
+    [Theory]
+    [InlineData(UserAccessChangeKind.SessionEnded, null)]
+    [InlineData(UserAccessChangeKind.ModuleRemoved, "module:pc")]
+    public async Task AnAccessThatEndsDuringTheReservation_GetsNoKey_AndItIsCancelled(UserAccessChangeKind kind, string? module)
+    {
+        using var provider = new FakeProvider();
+        var held = new PrelogonApprovalTests.HeldCommand(PairingEvents.PcRemoteIceIssued);
+        await using var app = await StartAsync(provider, held);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+
+        held.Arm();
+        var asking = AskAsync(app);
+        await held.Reached.WaitAsync(FakeAgent.Patience, Ct);
+        await ChangeAccessAsync(app, kind, module);
+        held.Release();
+
+        using var response = await asking.WaitAsync(FakeAgent.Patience, Ct);
+        await ShouldRefuseAsync(response, HttpStatusCode.Conflict, "remote-ice-grant");
+        await WaitForRevokedAsync(app, 1);
+        provider.Revoked.Should().Equal("user-zeta-1");
+    }
+
+    /// <summary>After the checks, but with no key held yet for the notice to find: only the database still tells it.</summary>
+    [Fact]
+    public async Task ASessionThatEndsRightBeforeTheReservation_ReservesNothing_AndTheProviderIsNotAsked()
+    {
+        using var provider = new FakeProvider();
+        await using var app = await StartAsync(provider);
+        await using var agent = await ConnectAsync(app);
+        await PrepareAsync(app, agent);
+        await GrantAsync(app);
+        provider.Revoking = async () =>
+        {
+            await using var identity = IdentityApp.CreateContext(app.App.Database.OwnerConnection);
+            await identity.RefreshTokens.ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, app.App.Time.GetUtcNow()), Ct);
+            await ChangeAccessAsync(app, UserAccessChangeKind.SessionEnded);
+        };
+
+        using var response = await AskAsync(app);
+
+        await ShouldRefuseAsync(response, HttpStatusCode.Forbidden, PcProblems.DirectForbiddenType);
+        provider.Issues.Should().ContainSingle("only the first key was asked for");
+        (await TrailAsync(app)).Select(r => r.Event).Should().BeEquivalentTo(
+            "pc_remote_ice_issued", "pc_remote_ice_revoked", "pc_remote_ice_refused");
     }
 
     /// <summary>Tells the listeners, as Identity does, that the access of the account that asked changed.</summary>

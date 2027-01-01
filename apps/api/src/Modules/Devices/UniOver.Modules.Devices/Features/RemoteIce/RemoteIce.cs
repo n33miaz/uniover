@@ -14,6 +14,7 @@ using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.RemoteIce;
@@ -37,6 +38,8 @@ internal sealed class RemoteIceHandler(
     PcOriginReader origins,
     PcDeviceStates deviceStates,
     IAccessGrants grants,
+    ISessionFamilyDirectory families,
+    IAccountRoleDirectory accounts,
     IAuthorizationService authorization,
     IRemoteIceProvider provider,
     RemoteIceLeases leases,
@@ -121,16 +124,37 @@ internal sealed class RemoteIceHandler(
         }
 
         var grantId = IdGenerator.NewId();
-        if (!await ReserveAsync(settings, grantId, userId, target.AgentId, client, cancellationToken))
-        {
-            return await Stop(PairingEvents.PcRemoteIceQuotaStopped, RemoteIceProblems.QuotaReached());
-        }
-
         var channelLife = lifetime < PcRtcHandler.MaxLifetime ? lifetime : PcRtcHandler.MaxLifetime;
         var validity = channelLife + PcRtcSessions.TokenLifetime;
-        var expiresAt = time.GetUtcNow() + validity;
-        var lease = new RemoteIceLease(grantId, userId, family, target.AgentId, string.Empty, expiresAt);
+        var lease = new RemoteIceLease(grantId, userId, family, target.AgentId, string.Empty, time.GetUtcNow() + validity);
+
+        // Held before the access is confirmed in the database: an end from here on finds the key, and one from before is already written there.
         leases.Hold(lease);
+        var reserved = false;
+        try
+        {
+            if (!await families.IsActiveAsync(userId, family, cancellationToken)
+                || !await accounts.KeepsModuleAsync(userId, AccessPermissions.PcModule, cancellationToken))
+            {
+                return await Stop(PairingEvents.PcRemoteIceRefused, PcProblems.DirectForbidden());
+            }
+
+            reserved = await ReserveAsync(settings, grantId, userId, target.AgentId, client, cancellationToken);
+            if (!reserved)
+            {
+                return await Stop(PairingEvents.PcRemoteIceQuotaStopped, RemoteIceProblems.QuotaReached());
+            }
+        }
+        finally
+        {
+            if (!reserved)
+            {
+                leases.Discard(grantId);
+            }
+        }
+
+        // The key counts from now: the reservation may have waited for its turn.
+        var expiresAt = time.GetUtcNow() + validity;
 
         // Not the request's: a key the provider issued for a request that was abandoned still has to be known, to be cancelled.
         var servers = await provider.IssueAsync(grantId, validity, CancellationToken.None);
@@ -141,7 +165,7 @@ internal sealed class RemoteIceHandler(
             return await Stop(PairingEvents.PcRemoteIceFailed, RemoteIceProblems.ProviderFailed(), grantId);
         }
 
-        if (!leases.Confirm(lease with { Username = username }))
+        if (!leases.Confirm(lease with { Username = username, ExpiresAt = expiresAt }))
         {
             return await Stop(PairingEvents.PcRemoteIceRefused, RemoteIceProblems.GrantRefused(), grantId);
         }
