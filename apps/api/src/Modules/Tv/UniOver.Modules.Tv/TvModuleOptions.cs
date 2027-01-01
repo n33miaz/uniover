@@ -118,8 +118,11 @@ public sealed class TvModuleOptions
     /// </summary>
     public int DirectOverlapSeconds { get; set; } = 15;
 
-    /// <summary>How often it is checked whether who gave the permission of a phone to a PC still has the TV and the PC (ADR 0062).</summary>
-    public int PhoneAccessCheckSeconds { get; set; } = 60;
+    /// <summary>
+    /// The longest wait before it is checked again whether who gave the permission of a phone to a PC still has the TV and the PC (ADR
+    /// 0062). Long on purpose: events and requests start the check, and each wake of this timer wakes the free database.
+    /// </summary>
+    public int PhoneAccessCheckMinutes { get; set; } = 360;
 
     /// <summary>
     /// For how long, after another account commands a TV or touches its page, the TV counts as in use, and taking its PC to another TV is
@@ -144,7 +147,7 @@ public sealed class TvModuleOptions
 
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
 
-    public TimeSpan PhoneAccessCheck => TimeSpan.FromSeconds(PhoneAccessCheckSeconds);
+    public TimeSpan PhoneAccessCheck => TimeSpan.FromMinutes(PhoneAccessCheckMinutes);
 
     public TimeSpan InUse => TimeSpan.FromSeconds(InUseSeconds);
 
@@ -206,7 +209,7 @@ public sealed class TvModuleOptions
             && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
             && options.ForgettingAppDays is >= 1 and <= 365
             && options.DirectOverlapSeconds is >= 1 and <= 60
-            && options.PhoneAccessCheckSeconds is >= 10 and <= 3600
+            && options.PhoneAccessCheckMinutes is >= 10 and <= 24 * 60
             && options.InUseSeconds is >= 10 and <= 3600
             && options.Sse.IsValid();
     }

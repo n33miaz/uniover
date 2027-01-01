@@ -54,8 +54,7 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
         }
         else
         {
-            drop = await app.AdvanceWhilePendingAsync(TvApp.NextCommandAsync(agent));
-            drop.GetProperty("type").GetString().Should().Be(DropType);
+            drop = await TvPhoneAccessScene.ReceiveAtTheTimerAsync(app, agent, DropType);
         }
 
         await using (agent)
@@ -100,20 +99,17 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
             await scene.AddRowAsync(mayHold: false, nearbyId: OtherTv);
             await app.ExecuteSqlAsync($"UPDATE tv.tv_phone_access SET begun_at = begun_at - interval '11 minutes' WHERE nearby_id = '{OtherTv}'");
 
-            await app.AdvanceUntilAsync(async () => (await scene.RowsAsync()).All(a => a.NearbyId != OtherTv), "the timer");
-            (await scene.RowsAsync()).Should().HaveCount(2, "one is held and the other is still open").And.Contain(a => a.Id == held.Id);
+            await TvPhoneAccessScene.PassAsync(app, TimeSpan.FromHours(6));
+            await TvApp.WaitUntilAsync(async () => (await scene.RowsAsync()).All(a => a.NearbyId != OtherTv), "the timer");
+            (await scene.RowsAsync()).Should().ContainSingle("the open one was abandoned meanwhile too").Which.Id.Should().Be(held.Id);
         }
 
         await TvApp.WaitUntilAsync(() => app.Presence.Get(scene.Pc.Slug)?.Connected == false, "the connection fell");
         await scene.AddRowAsync(mayHold: false, nearbyId: OtherTv);
         await app.ExecuteSqlAsync("UPDATE tv.tv_phone_access SET begun_at = begun_at - interval '11 minutes'");
-        for (var i = 0; i < 4; i++)
-        {
-            app.Time.Advance(TimeSpan.FromMinutes(1));
-            await Task.Delay(50, Ct);
-        }
+        await TvPhoneAccessScene.PassAsync(app, TimeSpan.FromHours(13));
 
-        (await scene.RowsAsync()).Should().HaveCount(3);
+        (await scene.RowsAsync()).Should().HaveCount(2);
         await using var back = await scene.ConnectAsync();
         await TvApp.WaitUntilAsync(async () => (await scene.RowsAsync()).Count == 1, "the hello");
     }
@@ -215,11 +211,10 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
             (await TvApp.JsonAsync(asked)).GetProperty("status").GetString().Should().Be("pending");
         }
 
-        var drop = await app.AdvanceWhilePendingAsync(TvApp.NextCommandAsync(agent));
-        drop.GetProperty("type").GetString().Should().Be(DropType);
+        var drop = await TvPhoneAccessScene.ReceiveAtTheTimerAsync(app, agent, DropType);
         await TvApp.ReplyAsync(agent, drop);
         await TvApp.WaitUntilAsync(async () => (await scene.RowsAsync()).Count == 0, "the confirmation");
-        await scene.NothingElseReachedAsync(agent);
+        app.Logs.Lines.Should().ContainSingle(line => line.Contains(DropType, StringComparison.Ordinal) && line.Contains(scene.Pc.Slug, StringComparison.Ordinal));
     }
 
     private static async Task LoseAsync(TvApp app, TvPhoneAccessScene theirs, string lost)

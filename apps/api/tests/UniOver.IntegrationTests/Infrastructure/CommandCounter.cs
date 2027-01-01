@@ -31,6 +31,9 @@ internal sealed class CommandCounter : DbCommandInterceptor
 
     public int Count => _seen.Count;
 
+    /// <summary>How many of the commands seen mention this table.</summary>
+    public int CountOf(string table) => _seen.Count(text => text.Contains(table, StringComparison.Ordinal));
+
     public string Summary => string.Join(" | ", _seen.Take(8).Select(Shorten));
 
     /// <summary>Liga o contador ao contexto de cada módulo do host.</summary>

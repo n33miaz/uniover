@@ -218,11 +218,13 @@ public static class TvModule
         services.AddScoped<PutPhoneAccessHandler>();
         services.AddScoped<DropPhoneAccessHandler>();
         services.AddSingleton<PhoneAccessGate>();
+        services.AddSingleton<PhoneAccessRetries>();
         services.AddScoped<PhoneAccessDrops>();
         services.AddScoped<PhoneAccessReconciler>();
         services.AddSingleton<PhoneAccessWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<PhoneAccessWorker>());
         services.AddSingleton<IAgentPresenceListener>(sp => sp.GetRequiredService<PhoneAccessWorker>());
+        services.AddSingleton<IUserAccessListener>(sp => sp.GetRequiredService<PhoneAccessWorker>());
         services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;

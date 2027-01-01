@@ -13,6 +13,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -82,7 +83,7 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 /// </summary>
 internal sealed class TvSelectionService(
     TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options,
-    TimeProvider time)
+    PhoneAccessWorker phoneAccess, TimeProvider time)
 {
     private static readonly Dictionary<string, string> ScopeOf = new(StringComparer.Ordinal)
     {
@@ -162,6 +163,7 @@ internal sealed class TvSelectionService(
                 Joined = db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(),
             })
             .ToListAsync(cancellationToken);
+        rows.ForEach(r => phoneAccess.Seen(r.Tv.Id, r.Tv.AgentSlug));
         var opensOn = (rows.Find(r => r.Chosen) ?? rows.Find(r => r.ChosenBefore) ?? rows.FirstOrDefault())?.Tv.Id;
         return [.. rows.Select(r => new ListedTv(
             r.Tv,
@@ -267,8 +269,11 @@ internal sealed class TvSelectionService(
             t.Id, t.AgentSlug, t.OwnerId, t.Name, t.IsDefault, db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
             db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(), t.ParkedOn != null));
 
-    private static TvTarget ToTarget(Row tv, Reach reach) =>
-        new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined), tv.IsAway);
+    private TvTarget ToTarget(Row tv, Reach reach)
+    {
+        phoneAccess.Seen(tv.Id, tv.AgentSlug);
+        return new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined), tv.IsAway);
+    }
 }
 
 /// <summary>Marks a route that changes only what the server keeps, and so also serves a TV without a PC.</summary>
