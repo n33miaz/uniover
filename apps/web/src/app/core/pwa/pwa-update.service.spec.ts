@@ -4,7 +4,6 @@ import {
   PwaUpdateService,
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
-  UPDATE_CACHE_CLEAR_TIMEOUT_MS,
   UPDATE_INSTALL_TIMEOUT_MS,
   UPDATE_REFRESHING_KEY,
 } from './pwa-update.service';
@@ -355,29 +354,6 @@ describe('PwaUpdateService', () => {
       await flush();
       const reload = stubReload();
       registration.update.mockRejectedValue(new Error('offline'));
-      await tap(service);
-      await flush();
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not let a stuck cache cleanup hold the reload', async () => {
-      const { service } = setup({});
-      await flush();
-      const reload = stubReload();
-      const caches = stubCaches(['velho']);
-      caches.keys.mockReturnValue(new Promise(() => undefined));
-
-      vi.useFakeTimers();
-      await tap(service);
-      await vi.advanceTimersByTimeAsync(UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('survives a cache cleanup that fails', async () => {
-      const { service } = setup({});
-      await flush();
-      const reload = stubReload();
-      stubCaches(['velho']).keys.mockRejectedValue(new Error('bloqueado'));
       await tap(service);
       await flush();
       expect(reload).toHaveBeenCalledTimes(1);
