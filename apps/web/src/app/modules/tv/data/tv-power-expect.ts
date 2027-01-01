@@ -50,6 +50,8 @@ export class TvPowerExpectation {
   private readonly config = inject(TV_CONFIG);
   private readonly asked = signal<TvExpectedPower | null>(null);
   private confirmed = false;
+  /** The TV already answered without telling its power at the tap: the same again is no news. */
+  private hidden = false;
   private deadline: ReturnType<typeof setTimeout> | undefined;
   private rereads: ReturnType<typeof setInterval> | undefined;
 
@@ -66,6 +68,7 @@ export class TvPowerExpectation {
 
   begin(asked: TvExpectedPower): void {
     this.end();
+    this.hidden = this.host.status() === 'hot' && this.host.state()?.power === 'unknown';
     this.asked.set(asked);
     const wait = asked === 'on' ? this.config.powerOnExpectMs : this.config.powerOffExpectMs;
     this.deadline = setTimeout(() => this.expire(asked), wait);
@@ -104,7 +107,7 @@ export class TvPowerExpectation {
     if (!this.host.currentAccount() || ENDED_BY.has(status)) return true;
     const power = this.host.state()?.power;
     return asked === 'on'
-      ? status === 'hot' && power !== 'off'
+      ? status === 'hot' && (power === 'on' || (power !== 'off' && !this.hidden))
       : status === 'tv-off' || power === 'off';
   }
 }

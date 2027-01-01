@@ -116,6 +116,7 @@ export function createFakeTvStore() {
   const linkState = signal<TvLinkState | null>('ready');
   const state = signal<TvState | null>(HOT);
   const canTurnOn = signal(true);
+  const unconfirmed = signal(false);
   return {
     tvs,
     selectedTv,
@@ -147,9 +148,12 @@ export function createFakeTvStore() {
     tapRetries: computed(() => pcOff()),
     byPhone: signal(false),
     canTurnOn,
-    turnsOn: computed(() => wantsTurnOn(status(), linkState(), state()?.power) && canTurnOn()),
+    turnsOn: computed(
+      () => (unconfirmed() || wantsTurnOn(status(), linkState(), state()?.power)) && canTurnOn(),
+    ),
     offWithinReach: signal(false),
     unanswered: signal(false),
+    unconfirmed,
     expectedPower: signal<TvExpectedPower | null>(null),
     stateLoading: signal(false),
     shortcutsLoading: signal(false),

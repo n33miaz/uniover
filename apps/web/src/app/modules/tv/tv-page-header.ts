@@ -46,11 +46,12 @@ export class TvPageHeader {
   readonly turnsOn = computed(() => offersTurnOn(this.sources.store, this.sources.access));
   /** A power tap the TV did not answer yet: the key takes no other. */
   readonly expected = computed(() => this.sources.store.expectedPower());
-  /** The TV is off, in standby or changing: the remote is gray and the power key stands out. */
+  /** The TV is off, in standby, changing or not confirmed as on: the remote is gray and the power key stands out. */
   readonly tvGray = computed(() => {
     const { store } = this.sources;
     return (
       this.expected() !== null ||
+      store.unconfirmed() ||
       tvLooksOff(store.status(), store.linkState(), store.state()?.power)
     );
   });
