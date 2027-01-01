@@ -12,12 +12,12 @@ import { SessionState } from '../../core/session/session-state';
 import { ClockService } from '../../core/time/clock.service';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { untilText } from '../../shared/ui/received-from';
+import { ModuleIcon } from '../../shared/usage/module-icon';
 import { FamilyApi, familyError, type Household } from './family-api';
 import type { Member, Offer } from './family-api';
 import { FamilyAsk } from './family-ask';
 import { FamilyBefore } from './family-before';
 import { FamilyConfirm } from './family-confirm';
-import { FamilyIcon } from './family-icon';
 import { extendLabel } from './family-length';
 import { FamilyLinks } from './family-links';
 import { FirstOpening, focusAfterRow } from './family-motion';
@@ -34,7 +34,7 @@ const DAY = 24 * 60 * 60_000;
     FamilyAsk,
     FamilyBefore,
     FamilyConfirm,
-    FamilyIcon,
+    ModuleIcon,
     FamilyLinks,
     FamilyShape,
     LoadingFrame,
