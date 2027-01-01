@@ -87,6 +87,7 @@ public class MainActivity extends BridgeActivity {
         if (bridge != null) {
             BackInside back = new BackInside(bridge.getWebView());
             back.listen(bridge.getServerUrl());
+            QuietCalls.listen(bridge, this);
             getOnBackPressedDispatcher().addCallback(this, back);
             bridge.setWebViewClient(new OfflinePageClient(bridge, back));
             // White by default, which flashes between the splash and the first paint of the site.
