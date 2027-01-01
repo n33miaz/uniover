@@ -107,8 +107,11 @@ _log = logging.getLogger(__name__)
 EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-desktop.ps1"
 # Os que sobem com elevação, como `$ProtectedScripts` no `install-desktop.ps1`: cada um carrega o
-# seguinte, e a instalação copia os três para a pasta protegida.
-ELEVATED_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
+# seguinte, e a instalação copia todos para a pasta protegida.
+LOCK_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
+# `install-desktop.ps1` abre o do acesso antes do logon depois de o conferir. Uma cópia protegida de
+# antes dele não o tem, e a trava dela continua a funcionar: por isso ele não está na lista acima.
+ELEVATED_SCRIPTS: Final = (*LOCK_SCRIPTS, "install-prelogon.ps1")
 # A remoção só carrega o da presença: não depende do script da trava.
 UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
@@ -143,6 +146,10 @@ _WINDOWS_ONLY: Final = "O serviço do desktop seguro só existe no Windows."
 _HELPER_LATE: Final = (
     "O controle na tela de bloqueio foi instalado, mas ainda não confirmou que está pronto. "
     "Se ele não funcionar, reinicie o PC."
+)
+_PRELOGON_FAILED: Final = (
+    "O controle na tela de bloqueio foi instalado. A parte que atende antes de entrar no Windows "
+    "não foi, e segue desligada; veja prelogon-install.log em ProgramData\\UniOver."
 )
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
 UPDATE_FIRST: Final = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
@@ -860,9 +867,17 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
     pinned = _with_digest(step)
     if pinned is None:
         return EXIT_FAILURE
+    from uniover_agent.adapters.presence_files import TempHandoffStore  # noqa: PLC0415
+    from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
+
+    store = TempHandoffStore()
+    given = await prelogon_credential.request(store)
     try:
-        data = elevated_inputs.step_data(pinned.script, ELEVATED_SCRIPTS, pinned.arguments)
+        data = elevated_inputs.step_data(
+            pinned.script, ELEVATED_SCRIPTS, (*pinned.arguments, *given)
+        )
     except (OSError, elevated_inputs.InputsError) as exc:
+        prelogon_credential.discard(store, given)
         print(f"Passo de administrador recusado: {exc}.", file=sys.stderr)
         return EXIT_FAILURE
     print(PLAN_PREFIX + data)
@@ -883,8 +898,17 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
     step = _with_digest(prepared[0])
     if step is None:
         return EXIT_FAILURE
+    from uniover_agent.adapters.presence_pipe import PipeHandoffStore  # noqa: PLC0415
+    from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
+
+    store = PipeHandoffStore()
+    given = await prelogon_credential.request(store)
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
-    result = await _elevated(step, elevator or _default_elevator())
+    try:
+        step = ElevatedStep(step.script, (*step.arguments, *given))
+        result = await _elevated(step, elevator or _default_elevator())
+    finally:
+        prelogon_credential.discard(store, given)
     outcome = result.outcome
     if first and outcome == "failed" and result.exit_code is None:
         # Sem código de saída, a espera acabou antes do passo: a janela da trava, que vem depois de
@@ -898,6 +922,9 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
         return EXIT_DECLINED
     if result.exit_code == elevated_inputs.EXIT_HELPER_LATE:
         print(_HELPER_LATE)
+        return EXIT_OK
+    if result.exit_code == elevated_inputs.EXIT_PRELOGON_FAILED:
+        print(_PRELOGON_FAILED)
         return EXIT_OK
     if result.exit_code == elevated_inputs.EXIT_CHANGED:
         print(elevated_inputs.CHANGED_TEXT, file=sys.stderr)
@@ -983,7 +1010,7 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
-    script = protected_script(("desktop",), ELEVATED_SCRIPTS, UPDATE_FIRST, guard)
+    script = protected_script(("desktop",), LOCK_SCRIPTS, UPDATE_FIRST, guard)
     if script is None:
         return EXIT_FAILURE
     arguments: tuple[str, ...] = ("-Lock", state)
@@ -998,7 +1025,7 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
             return EXIT_FAILURE
         arguments += ("-Device", candidates.device, "-Keys", ",".join(candidates.keys))
     print("O Windows vai pedir permissão de administrador para a trava da tela de bloqueio.")
-    shell = elevator or _default_elevator(in_place=True)
+    shell = elevator or _default_elevator(LOCK_SCRIPTS, in_place=True)
     result = await _elevated(ElevatedStep(script, arguments), shell)
     if result.outcome == "ok":
         _tell_tray(state)

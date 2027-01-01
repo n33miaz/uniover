@@ -202,8 +202,7 @@ def ran(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any]]:
     (root / "harness.ps1").write_text(HARNESS, encoding="ascii")
     assert SHELL
     done = subprocess.run(  # noqa: S603 - the system PowerShell with the test's own script
-        [SHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
-        + [str(root / "harness.ps1")],
+        [SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(root / "harness.ps1")],
         env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
         | {"UNIOVER_TEST_ROOT": str(root), "UNIOVER_TEST_TOOLS": str(TOOLS)},
         capture_output=True,
