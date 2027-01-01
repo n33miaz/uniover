@@ -23,6 +23,8 @@ class Dialog:
     deadline: float
     remaining: str
     foreground: bool = False
+    # Runs in the thread of the window once it is on the screen.
+    shown: Callable[[], None] | None = None
 
 
 WindowCloser = Callable[[str], bool]
@@ -89,7 +91,9 @@ def close_dialog(key: str, button: int) -> bool:
         return bool(posted)
 
 
-def show_dialog(dialog: Dialog, key: str) -> int:
+def show_dialog(  # noqa: PLR0915 - the whole life of one native window
+    dialog: Dialog, key: str
+) -> int:
     callback_type = c.WINFUNCTYPE(w.LONG, w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.LPARAM)
 
     class Button(c.Structure):
@@ -155,6 +159,8 @@ def show_dialog(dialog: Dialog, key: str) -> int:
             user32.SetWindowPos(handle, w.HWND(-1), 0, 0, 0, 0, 0x13)
             if dialog.foreground:
                 user32.SetForegroundWindow(handle)
+            if dialog.shown is not None:
+                dialog.shown()
         elif notification == _TDN_TIMER:
             remaining = seconds_left()
             if remaining != seconds:

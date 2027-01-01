@@ -171,6 +171,8 @@ class Settings(BaseSettings):
     # Quanto tempo, no máximo, uma concessão da tela de espera do celular vale sem ser renovada
     # (`tv.permission.lease.v1`): é o que deixa a TV mostrar um aviso. O app renova antes de vencer.
     tv_permission_lease_max_seconds: float = Field(default=30.0, gt=0, le=120)
+    # Deliveries of the phone's TV permission that may begin in an hour (ADR 0062 says why).
+    tv_access_begins_per_hour: int = Field(default=10, ge=1, le=60)
     # De que ramo do repositório o agente se atualiza (`develop` hoje; `main` quando a publicação
     # voltar).
     update_channel: str = DEFAULT_CHANNEL

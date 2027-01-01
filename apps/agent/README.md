@@ -132,6 +132,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_certificate_refusals_needed`, `tv_certificate_refusal_gap_seconds` | `3`, `30` | recusas do certificado da TV (e o intervalo entre elas) até virar "não pareada" |
 | `adb_kill_server` | `false` | permite derrubar o servidor do `adb` (compartilhado pelo PC); opt-in |
 | `adb_kill_server_cooldown_seconds` | `600` | espaço mínimo entre dois `kill-server`; `0` desliga o descanso |
+| `tv_access_begins_per_hour` | `10` | entregas da permissão da TV pelo celular que podem começar por hora neste PC |
 | `update_tv_idle_seconds` | `60` | uso parado exigido antes da troca por reinício; `0` desliga a espera |
 | `update_max_defer_seconds` | `600` | espera máxima por essa folga |
 | `update_handover` | `false` | passagem sem queda (ver a seção própria; `UNIOVER_UPDATE_HANDOVER=1`) |

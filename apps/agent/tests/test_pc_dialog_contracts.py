@@ -4,6 +4,7 @@ import ctypes
 import logging
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -191,3 +192,19 @@ def test_a_stuck_closer_is_not_started_twice(timeout: float) -> None:
     assert calls == ["first"]
     assert bounded("third", _WAIT) is True
     assert calls == ["first", "third"]
+
+
+def test_a_dialog_says_when_it_is_on_the_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def task_dialog(config_ref: Any, answer_ref: Any, *_: None) -> int:
+        seen.append("opening")
+        config_ref._obj.callback(_HWND, _CREATED, 0, 0, 0)
+        answer_ref._obj.value = 7
+        return 0
+
+    _fake_windows(monkeypatch, _library(task_dialog))
+    pc_dialog.show_dialog(
+        replace(_dialog(2000.0), shown=lambda: seen.append("shown")), "shown-once"
+    )
+    assert seen == ["opening", "shown"]

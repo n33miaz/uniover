@@ -49,6 +49,7 @@ from uniover_agent.core.pc.handlers import (
 from uniover_agent.core.pc.lid import PC_LID_CAPABILITY
 from uniover_agent.core.pc.power_outcomes import PC_POWER_OUTCOME_ACK_FEATURE
 from uniover_agent.core.pc.unlock_exchange import PC_UNLOCK_CAPABILITY
+from uniover_agent.core.tv.access import ACCESS_CAPABILITY
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY
 from uniover_agent.core.tv.inputs import INPUTS_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
@@ -109,6 +110,7 @@ API_LISTED_CAPABILITIES = frozenset(
         NET_WAKE_CAPABILITY,
         SELECT_CAPABILITY,
         TARGET_CAPABILITY,
+        ACCESS_CAPABILITY,
     }
 )
 
