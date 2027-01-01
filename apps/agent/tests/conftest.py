@@ -505,3 +505,21 @@ def cloud_link(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(WebSocketTransport, "__init__", on_thread)
     yield
     thread._host.stop()
+
+
+# Fixtures for Windows PC power tests
+@pytest.fixture
+def power_timers(monkeypatch: pytest.MonkeyPatch) -> list:
+    from .test_pc_windows_shared import FakeTimer
+    from uniover_agent.adapters import pc_windows
+
+    timers: list[FakeTimer] = []
+
+    def timer(interval: float, callback) -> FakeTimer:
+        pending = FakeTimer(interval, callback)
+        pending.start()
+        timers.append(pending)
+        return pending
+
+    monkeypatch.setattr(pc_windows, "_start_power_timer", timer)
+    return timers

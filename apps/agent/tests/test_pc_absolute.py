@@ -38,7 +38,7 @@ from uniover_agent.core.pc.absolute import (
 )
 from uniover_agent.ports.pc import CAUSE_ELEVATED_WINDOW, PcInputRefused
 
-from .test_pc_windows import Recorder, Timers
+from .test_pc_windows_shared import Recorder, Timers
 
 # Arranjos em pixels físicos (como `EnumDisplayMonitors` os dá com a thread no modo por monitor).
 # Um monitor a 150 % tem os mesmos pixels físicos; o que muda é o que um processo sem DPI veria.
