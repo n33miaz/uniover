@@ -81,12 +81,15 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                 <span class="bone ui-skeleton bs-line bs-big bs-w60"></span>
               </div>
               <div class="bs-home-deck">
-                <div class="bs-home-card">
-                  <span class="bone ui-skeleton bs-app"></span>
-                  <span class="bone ui-skeleton bs-line bs-big"></span>
-                  <span class="bone ui-skeleton bs-home-open"></span>
+                <div class="bs-home-window">
+                  <div class="bs-home-card">
+                    <span class="bone ui-skeleton bs-app"></span>
+                    <span class="bone ui-skeleton bs-line bs-big"></span>
+                    <span class="bone ui-skeleton bs-home-open"></span>
+                  </div>
+                  <div class="bs-home-card"></div>
                 </div>
-                <div class="bs-home-card"></div>
+                <span class="bs-home-arrow"></span>
               </div>
               <div class="bs-home-hint">
                 <span class="bone ui-skeleton bs-line bs-w40"></span>

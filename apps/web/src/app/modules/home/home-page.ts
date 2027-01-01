@@ -25,7 +25,7 @@ import { BrandGear } from '../../shared/ui/brand-gear';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
 import { HOME_CARD_CONTROLS } from './home-card-controls';
-import { cardStateOf, hasCardState } from './home-card-state';
+import { cardStateOf } from './home-card-state';
 import { HomeCard, HomeDeck } from './home-deck';
 import { devicesLabel } from './home-devices-label';
 import { HomeEditSheet } from './home-edit-sheet';
@@ -175,19 +175,17 @@ export class HomePage {
     const status = this.status();
     return this.widgets().map(({ definition }) => {
       const connect = definition.id === CONNECT_PC;
-      const path = this.pathOf(definition);
       return {
         id: definition.id,
         title: definition.title,
         icon: definition.icon,
-        path,
+        path: this.pathOf(definition),
         openLabel:
           (connect && definition.actionLabel) ||
           $localize`:@@home.open-module:Abrir ${definition.title}:title:`,
         soon: this.stateOf(definition) === 'soon',
         note: connect ? this.nearbyNote() : null,
-        state: path ? cardStateOf(definition.id, status) : null,
-        stateRoom: path !== null && hasCardState(definition.id),
+        state: this.pathOf(definition) ? cardStateOf(definition.id, status) : null,
         controls: this.controls[definition.id] ?? null,
       };
     });
