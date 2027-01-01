@@ -34,7 +34,7 @@ public sealed class AgentHubHandoverTests
     }
 
     /// <summary>Sessão roteirizada: o teste empurra quadros e vê como o núcleo a fechou.</summary>
-    private sealed class ScriptedSession(bool completeOnClose = true, bool candidate = false) : IAgentSession
+    private sealed class ScriptedSession(bool completeOnClose = true, bool candidate = false, bool sends = true) : IAgentSession
     {
         private readonly Channel<byte[]> _frames = Channel.CreateUnbounded<byte[]>();
         private readonly List<AgentCloseReason> _closed = [];
@@ -67,6 +67,11 @@ public sealed class AgentHubHandoverTests
 
         public ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken)
         {
+            if (!sends)
+            {
+                return ValueTask.FromResult(false);
+            }
+
             lock (Sent)
             {
                 Sent.Add(Encoding.UTF8.GetString(envelope.Span));
@@ -234,7 +239,7 @@ public sealed class AgentHubHandoverTests
     /// A antiga declara <c>agent.handover.v1</c> no <c>hello</c> (é o que faz a API fechá-la com o 4410), salvo se <paramref name="oldKnowsHandover"/> for falso.
     /// </summary>
     private static async Task<(ScriptedSession Old, Task OldRun, ScriptedSession New, Task NewRun)> ConnectAsync(
-        Rig rig, bool candidate, bool oldCompletesOnClose = true, bool oldKnowsHandover = true)
+        Rig rig, bool candidate, bool oldCompletesOnClose = true, bool oldKnowsHandover = true, bool newSends = true)
     {
         var old = new ScriptedSession(oldCompletesOnClose);
         var oldRun = rig.Run(old);
@@ -245,7 +250,7 @@ public sealed class AgentHubHandoverTests
                 && rig.Presence.Get(Slug)!.AgentVersion == "2.0.0",
             "o hello da antiga");
 
-        var fresh = new ScriptedSession(candidate: candidate);
+        var fresh = new ScriptedSession(candidate: candidate, sends: newSends);
         var freshRun = rig.Run(fresh);
         if (candidate)
         {
@@ -508,6 +513,35 @@ public sealed class AgentHubHandoverTests
 
         old.Closed.Should().Equal(AgentCloseReason.Handover);
         again.Closed.Should().BeEmpty();
+
+        await Finish(againRun, again);
+    }
+
+    [Fact]
+    public async Task ACandidate_WhoseConfirmationCannotBeSent_IsToldToTryAgain_AndTheOldLinkStaysAsItWas()
+    {
+        var rig = new Rig();
+        var (old, oldRun, fresh, freshRun) = await ConnectAsync(rig, candidate: true, newSends: false);
+        var before = rig.Presence.Get(Slug)!;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+
+        fresh.Push(Hello(handover: true));
+        await freshRun.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        fresh.Closed.Should().Equal(AgentCloseReason.Shutdown);
+        old.Closed.Should().BeEmpty("the agent never learned that the new link was accepted");
+        oldRun.IsCompleted.Should().BeFalse();
+        rig.Connections.IsCurrent(old).Should().BeTrue();
+        rig.Connections.IsInGrace(Slug).Should().BeFalse();
+        rig.Presence.Get(Slug)!.ConnectedSince.Should().Be(before.ConnectedSince);
+        rig.Presence.Get(Slug)!.Capabilities.Should().Equal(before.Capabilities);
+
+        var again = new ScriptedSession(candidate: true);
+        var againRun = rig.Run(again);
+        again.Push(Hello(handover: true));
+        await oldRun.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        old.Closed.Should().Equal(AgentCloseReason.Handover);
+        rig.Connections.IsCurrent(again).Should().BeTrue();
 
         await Finish(againRun, again);
     }

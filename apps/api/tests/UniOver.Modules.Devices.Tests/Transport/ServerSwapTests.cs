@@ -143,6 +143,105 @@ public sealed class ServerSwapTests
         link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
     }
 
+    private static Guid LastCommandOn(RecordingSession link) =>
+        JsonDocument.Parse(link.Sent[^1]).RootElement.GetProperty("id").GetGuid();
+
+    [Fact]
+    public async Task ACommandAcceptedWhileTheAgentMoves_GetsItsReply_BeforeTheOldLinkCloses()
+    {
+        var next = new RestartRig();
+        var old = new RestartRig(newer: new AgentsOf(next));
+        var link = old.Connect(Pc, Swap, Restart);
+        var stopping = old.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(old, TimeSpan.FromSeconds(1));
+
+        var request = Gateway(old).RequestAsync(Pc, Live(), TimeSpan.FromSeconds(30), Ct);
+        await RestartRig.SettleAsync();
+        link.Sent.Should().HaveCount(2, "the agent is still only here: the notice and the command");
+        next.Time.Advance(TimeSpan.FromSeconds(1));
+        next.Connect(Pc, Swap, Restart);
+        await PassAsync(old, TimeSpan.FromSeconds(1));
+
+        link.Closes.Should().BeEmpty("the reply only comes through the link that took the command");
+        var commandId = LastCommandOn(link);
+        old.Correlator.TryComplete(Pc, commandId, new AgentReply(commandId, true, null)).Should().BeTrue();
+        await PassAsync(old, TimeSpan.FromMilliseconds(200));
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        (await request.WaitAsync(TimeSpan.FromSeconds(5), Ct)).IsSuccess.Should().BeTrue();
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+    }
+
+    [Fact]
+    public async Task AnAgentThatNeverMoved_StillTakesCommands_WhileTheLastRepliesAreAwaited()
+    {
+        var rig = new RestartRig(newer: new Elsewhere(moved: false));
+        var link = rig.Connect(Pc, Swap, Restart);
+        var gateway = Gateway(rig);
+        var stopping = rig.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(rig, rig.Options.Value.SwapWait - TimeSpan.FromMilliseconds(500));
+        var first = gateway.RequestAsync(Pc, Live(), TimeSpan.FromSeconds(30), Ct);
+        await PassAsync(rig, TimeSpan.FromSeconds(1));
+        link.Closes.Should().BeEmpty("a command accepted during the wait is still running");
+        var firstId = LastCommandOn(link);
+
+        var second = gateway.RequestAsync(Pc, Live(), TimeSpan.FromSeconds(30), Ct);
+        await RestartRig.SettleAsync();
+        var secondId = LastCommandOn(link);
+        secondId.Should().NotBe(firstId, "the agent is only here, so the command goes to it");
+        rig.Correlator.TryComplete(Pc, firstId, new AgentReply(firstId, true, null)).Should().BeTrue();
+        await PassAsync(rig, TimeSpan.FromMilliseconds(300));
+        link.Closes.Should().BeEmpty();
+        rig.Correlator.TryComplete(Pc, secondId, new AgentReply(secondId, true, null)).Should().BeTrue();
+        await PassAsync(rig, TimeSpan.FromMilliseconds(300));
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        (await first).IsSuccess.Should().BeTrue();
+        (await second).IsSuccess.Should().BeTrue();
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+    }
+
+    [Theory]
+    [InlineData(Swap, Restart)]
+    [InlineData(Restart)]
+    public async Task ACommandThatArrivesAtTheClose_IsRefused_AndNeverReachesTheAgent(params string[] capabilities)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rig = new RestartRig(newer: new Elsewhere(moved: true));
+        var link = rig.Connect(Pc, gate.Task, capabilities);
+        var stopping = rig.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(rig, TimeSpan.FromMilliseconds(500));
+        var before = link.Sent.Count;
+
+        var request = Gateway(rig).RequestAsync(Pc, Live(), TimeSpan.FromSeconds(30), Ct);
+        await RestartRig.SettleAsync();
+
+        link.Sent.Should().HaveCount(before, "the link is closing: the command would run and its reply would be lost");
+        (await request.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Error.Code.Should().Be(AgentErrors.OfflineCode);
+        gate.SetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACommandThatNeverAnswers_DoesNotHoldTheStop_BeyondTheSwapAndTheDrainWaits(bool moved)
+    {
+        var rig = new RestartRig(newer: new Elsewhere(moved));
+        var link = rig.Connect(Pc, Swap, Restart);
+        var request = Gateway(rig).RequestAsync(Pc, Live(), TimeSpan.FromMinutes(1), Ct);
+        await RestartRig.SettleAsync();
+
+        var stopping = rig.Hub.NotifyServerRestartAsync(Ct);
+        await PassAsync(rig, rig.Options.Value.SwapWait + rig.Options.Value.DrainWait + TimeSpan.FromMilliseconds(200));
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        link.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+        rig.Correlator.FailAll(Pc);
+        (await request.WaitAsync(TimeSpan.FromSeconds(5), Ct)).IsFailure.Should().BeTrue();
+    }
+
     [Fact]
     public async Task AfterTheNotice_TheSilentOldLinkIsNotUnresponsive_UntilTheNextHello()
     {

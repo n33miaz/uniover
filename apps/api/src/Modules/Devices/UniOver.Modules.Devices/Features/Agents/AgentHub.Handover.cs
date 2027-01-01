@@ -85,16 +85,29 @@ internal sealed partial class AgentHub
             && instanceId != Guid.Empty;
     }
 
-    /// <summary>A confirmação da promoção, só para a candidata que a pediu: leva o <c>instanceId</c> e responde ao id do hello.</summary>
-    private async Task SendHandoverAcceptedAsync(IAgentSession session, Admission admission, CancellationToken cancellationToken)
+    /// <summary>
+    /// A confirmação da promoção, só para a candidata que a pediu: leva o <c>instanceId</c> e responde ao id do hello. Returns whether it
+    /// was sent: without it the agent stays on the old link, so the candidate must not take its place.
+    /// </summary>
+    private async Task<bool> TrySendHandoverAcceptedAsync(IAgentSession session, Admission admission, CancellationToken cancellationToken)
     {
         var body = new JsonObject { ["instanceId"] = admission.InstanceId.ToString() };
         var ack = factory.Create(
             AgentMessageTypes.AgentHandoverAcceptedV1, session.AgentId, admission.HelloId, JsonSerializer.SerializeToElement(body));
-        if (ack.IsFailure || !await session.SendAsync(ack.Value.Json, cancellationToken))
+        try
         {
-            LogHandoverAckNotSent(session.AgentId);
+            if (ack.IsSuccess && await session.SendAsync(ack.Value.Json, cancellationToken))
+            {
+                return true;
+            }
         }
+        catch (OperationCanceledException)
+        {
+            // The API is stopping: the candidate is told to try again, like the one that could not be reached.
+        }
+
+        LogHandoverAckNotSent(session.AgentId);
+        return false;
     }
 
     /// <summary>
