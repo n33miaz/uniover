@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from .launcher_isolation import isolated_launcher
+from .support_supervisor_deadlines import run_launcher, starts, stop
 from .test_launcher_recovery import POWERSHELL, folder
-from .test_supervisor_deadlines import run_launcher, starts, stop
 from .test_supervisor_guardrails import CURRENT, wait_for
 
 pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
