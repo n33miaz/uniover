@@ -358,6 +358,7 @@ export const switchFails = (how: string, status: string): Way => ({
 const REST_MS = 10 * 60 * SECOND;
 /** A wait may end a little after its limit: the painting and the opening of the screen on the TV come before it. */
 const SLACK_MS = 3 * SECOND;
+const STRIDE_MS = 10 * SECOND;
 
 export function signIn(id: string, permissions: readonly string[] | null): void {
   TestBed.inject(SessionState).setUser({
@@ -460,9 +461,12 @@ export function describeFlow<S extends FlowState>(
 
       if (way.wait) {
         let passed = 0;
+        // The screen is painted once for each step, and one for each second of a long wait does not fit
+        // in the time of a test. Only the last seconds go one by one.
         while (tv.state() === state && passed <= way.wait.ms + SLACK_MS) {
-          await tv.pass(SECOND);
-          passed += SECOND;
+          const step = passed + STRIDE_MS < way.wait.ms ? STRIDE_MS : SECOND;
+          await tv.pass(step);
+          passed += step;
         }
         const { then } = way.wait;
         expect(then === 'closed' ? tv.state().split(':')[0] : tv.state(), `${passed} ms`).toBe(
