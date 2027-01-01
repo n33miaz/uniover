@@ -113,7 +113,8 @@ test.describe('página pública /conectar', () => {
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
 
-      await expect(page.locator('app-download-help')).toHaveCount(0);
+      // Antes do clique, só o aviso do Windows; o do navegador vem com o download.
+      await expect(page.locator('app-download-help summary')).toHaveText(['Se o Windows Avisar']);
       await clickInstallerLink(link);
       await expect(page.getByText('Passo 2 de 6 · Baixar')).toBeVisible();
       await expect(page.getByText('Download iniciado.')).toBeVisible();
