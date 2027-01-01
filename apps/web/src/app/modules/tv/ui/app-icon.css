@@ -89,17 +89,36 @@
 
 /* Reserva: cor do pacote misturada ao fundo do tema (fundo) e à tinta do tema (letra), AA nos dois temas. */
 .fallback {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--tile) * 0.05);
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   background: var(--tile-fallback-bg, color-mix(in srgb, var(--hue) 25%, var(--a-surface)));
   color: var(--tile-fallback-ink, color-mix(in srgb, var(--hue) 55%, var(--a-ink)));
-  font-size: calc(var(--tile) * 0.44);
+  font-size: calc(var(--tile) * 0.3);
   font-weight: 700;
   line-height: 1;
   user-select: none;
   -webkit-user-select: none;
+}
+/* O símbolo do tipo de app: traço na mesma tinta do texto, e nunca encolhe para dar lugar a ele. */
+.symbol {
+  flex: none;
+  width: calc(var(--tile) * 0.44);
+  height: calc(var(--tile) * 0.44);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fallback.named .symbol {
+  width: calc(var(--tile) * 0.36);
+  height: calc(var(--tile) * 0.36);
 }
 .hue-0 {
   --hue: #3b6b4b;
@@ -130,18 +149,19 @@
 }
 
 /*
- * Reserva com o nome do app (`showName`, a fileira de atalhos): o azulejo escreve o nome no lugar da inicial, em até três
- * linhas e com reticências, para uma letra solta nunca ser a única pista de qual app é. A letra acompanha o lado do
+ * Reserva com o nome do app (`showName`, a fileira de atalhos): embaixo do símbolo vai o nome no lugar da inicial, em até
+ * duas linhas e com reticências, para uma letra solta nunca ser a única pista de qual app é. A letra acompanha o lado do
  * azulejo (`--tile-name-size`), então serve do azulejo pequeno do seletor ao grande do painel; a folga lateral é a mesma
  * dos quatro lados e nada é hifenizado.
  */
 .fallback.named {
-  padding: 4px;
+  padding: 2px;
+  gap: 1px;
   overflow: hidden;
-  font-size: var(--tile-name-size, calc(var(--tile) * 0.19));
+  font-size: var(--tile-name-size, calc(var(--tile) * 0.17));
   font-weight: 650;
   letter-spacing: 0;
-  line-height: 1.1;
+  line-height: 1.25;
   text-align: center;
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -151,7 +171,7 @@
 .fallback.named .label {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--tile-name-lines, 3);
-  line-clamp: var(--tile-name-lines, 3);
+  -webkit-line-clamp: var(--tile-name-lines, 2);
+  line-clamp: var(--tile-name-lines, 2);
   overflow: hidden;
 }

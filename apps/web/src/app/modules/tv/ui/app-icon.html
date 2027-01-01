@@ -22,8 +22,8 @@
   />
 } @else {
   <!--
-    O nome do app vai num `<span>` interno para caber em três linhas (o `line-clamp` exige a caixa própria) sem perder a
-    centralização do azulejo; a inicial, que é uma letra só, fica solta.
+    Um símbolo sempre, e embaixo dele a inicial ou o nome. O texto vai num `<span>` porque o `line-clamp` exige a caixa
+    própria.
   -->
   <span
     class="fallback"
@@ -32,10 +32,7 @@
     [style.--brand-ink]="brand()?.ink ?? null"
     aria-hidden="true"
   >
-    @if (showName()) {
-      <span class="label">{{ fallbackText() }}</span>
-    } @else {
-      {{ fallbackText() }}
-    }
+    <svg class="symbol" viewBox="0 0 24 24" focusable="false"><path [attr.d]="symbol()" /></svg>
+    <span class="label">{{ fallbackText() }}</span>
   </span>
 }

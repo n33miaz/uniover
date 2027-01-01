@@ -1,3 +1,4 @@
+import { knownApp, plainName } from '../data/tv-suggestions';
 import type { TvShortcut } from '../data/tv-types';
 import type { TvIconName } from '../../../shared/ui/tv-icon';
 
@@ -98,6 +99,51 @@ export function knownIconSource(packageName: string): string | null {
   return ICON_BY_PACKAGE.get(packageName) ?? null;
 }
 
+/** Imagem local do app, pelo pacote ou pelo nome exato que a TV lhe dá (ver `knownApp`). */
+export function knownAppIcon(
+  app: Pick<AppIconSubject, 'package'> & Partial<Pick<AppIconSubject, 'tvLabel'>>,
+): string | null {
+  const brand = () => knownApp(app.package, app.tvLabel)?.packages[0];
+  return knownIconSource(app.package) ?? knownIconSource(brand() ?? '');
+}
+
+/**
+ * Os desenhos do azulejo de reserva, um por tipo de app: traços nossos numa grade de 24, sem arte de fabricante nenhum.
+ */
+export const APP_SYMBOLS = {
+  video: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM10 9v6l5-3Z',
+  music: 'M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0ZM20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0Z',
+  game: 'M7 7h10a5 5 0 0 1 5 5v2a3 3 0 0 1-5.6 1.5L16 15H8l-.4.5A3 3 0 0 1 2 14v-2a5 5 0 0 1 5-5ZM7.5 9.5v3M6 11h3M15.5 11h.01M18 11h.01',
+  browser:
+    'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0ZM3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3Z',
+  input: 'M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5M3 12h11M10.5 8l4 4-4 4',
+  app: 'M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1ZM15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z',
+} as const;
+export type AppSymbol = keyof typeof APP_SYMBOLS;
+
+/** As palavras que dizem o tipo, inteiras e na ordem em que valem ("tv" não diz nada: está no pacote de quase todos). */
+const SYMBOL_WORDS: readonly (readonly [AppSymbol, RegExp])[] = [
+  ['input', /^(hdmi\d?|inputs?|entradas?|antena|tuner|passthrough)$/],
+  ['browser', /^(browser|navegador|internet|web|chrome|firefox|opera)$/],
+  ['game', /^(games?|gaming|jogos?|arcade|steamlink|geforcenow)$/],
+  [
+    'music',
+    /^(music|musicas?|tvmusic|radios?|audio|som|sound|songs?|podcasts?|karaoke|spotify|deezer|tidal)$/,
+  ],
+  ['video', /^(videos?|movies?|filmes?|cinema|series|streaming|player|media)$/],
+];
+
+/** O desenho de um app sem ícone, pelas palavras do pacote e dos nomes dele. Uma marca conhecida sem outra pista é de vídeo. */
+export function fallbackSymbol(
+  app: Pick<AppIconSubject, 'package' | 'tvLabel' | 'customLabel'>,
+): AppSymbol {
+  const words = [app.package, app.tvLabel, app.customLabel].flatMap((text) =>
+    (text ?? '').split(/[\s._-]+/).map(plainName),
+  );
+  const found = SYMBOL_WORDS.find(([, pattern]) => words.some((word) => pattern.test(word)));
+  return found?.[0] ?? (knownApp(app.package, app.tvLabel) ? 'video' : 'app');
+}
+
 /**
  * Apps do sistema da TV que aparecem com o desenho do UniOver (o mesmo círculo do TV Livre na TV), nunca com a arte do
  * fabricante. O launcher da TV lê esta mesma tabela no teste dele: os dois lados nunca divergem.
@@ -118,11 +164,13 @@ export function systemAppGlyph(packageName: string): TvIconName | null {
 }
 
 /** O azulejo deste app mostra um ícone (o da TV, o desenho do app conhecido ou o do sistema), e não a reserva. */
-export function showsIcon(app: Pick<AppIconSubject, 'package' | 'iconDataUri'>): boolean {
+export function showsIcon(
+  app: Pick<AppIconSubject, 'package' | 'iconDataUri'> & Partial<Pick<AppIconSubject, 'tvLabel'>>,
+): boolean {
   return (
     systemAppGlyph(app.package) !== null ||
     iconSource(app.iconDataUri) !== null ||
-    knownIconSource(app.package) !== null
+    knownAppIcon(app) !== null
   );
 }
 
