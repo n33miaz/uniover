@@ -69,7 +69,7 @@ internal static class TvSharedPc
         var agent = await app.ConnectAsync(pc);
         await agent.SendHelloAsync("2.0.0", capabilities);
         await TvApp.WaitUntilAsync(
-            () => app.Presence.Get(pc.Slug) is { HelloAt: not null } info && info.Capabilities.SequenceEqual(capabilities), "hello");
+            () => app.Presence.Get(pc.Slug) is { Connected: true, HelloAt: not null } info && info.Capabilities.SequenceEqual(capabilities), "hello");
         return agent;
     }
 
