@@ -14,8 +14,8 @@ type OwnPc = components['schemas']['OwnAgentSummary'];
 export interface PrelogonSession {
   readonly sessionId: string;
   readonly sdp: string;
-  /** What the first message of the channel presents (`prelogon.offer.v1`), when the server hands it over. */
-  readonly token?: string;
+  /** What the first message of each channel presents (`prelogon.offer.v1`). */
+  readonly token: string;
 }
 
 /** The answer of the PC to the proof, as in `prelogon.result.v1`. */
@@ -49,11 +49,11 @@ export class PrelogonApi {
     const dto = await firstValueFrom(
       this.http.post<Partial<PrelogonSession> | null>(this.url(id, '/sessions'), { sdp }),
     );
-    if (typeof dto?.sessionId !== 'string' || typeof dto.sdp !== 'string') {
+    const { sessionId, sdp: answer, token } = dto ?? {};
+    if (typeof sessionId !== 'string' || typeof answer !== 'string' || typeof token !== 'string') {
       throw new Error('resposta da oferta fora do formato');
     }
-    const { sessionId, sdp: answer, token } = dto;
-    return { sessionId, sdp: answer, ...(typeof token === 'string' ? { token } : {}) };
+    return { sessionId, sdp: answer, token };
   }
 
   /** Needs the passkey confirmation of `devices.pc-prelogon`. */

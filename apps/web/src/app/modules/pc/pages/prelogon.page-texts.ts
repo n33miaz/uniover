@@ -34,6 +34,17 @@ export function prelogonErrorText(error: unknown): string {
   if (problem?.status === 404) {
     return $localize`:@@pc.prelogon.unknown:Este PC não aceita esta conexão agora.`;
   }
+  switch (problem?.kind) {
+    case 'prelogon-busy':
+      return prelogonRefusalText('busy');
+    case 'prelogon-not-ready':
+      return prelogonRefusalText('not_ready');
+    case 'prelogon-session-gone':
+      return $localize`:@@pc.prelogon.session-gone:A conexão terminou antes da confirmação. Abra de novo.`;
+  }
+  if (problem?.status === 503) {
+    return $localize`:@@pc.prelogon.offline:O PC está sem sinal. Espere ele voltar e tente de novo.`;
+  }
   if (problem?.status === 429) {
     const wait = describeWait(problem.retryAfterSeconds ?? DEFAULT_WAIT_SECONDS);
     return $localize`:@@pc.prelogon.wait:Muitas tentativas. Espere ${wait}:wait: para tentar de novo.`;

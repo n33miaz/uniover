@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -10,7 +13,38 @@ import { PrelogonApi } from './prelogon.page-api';
 import { PRELOGON_POLL_MS, PrelogonPage } from './prelogon.page';
 
 const PC = 'a1';
-const SECRET = 'Marca-9f3!';
+/** The same messages that the PC side and the API are tested with. */
+const VECTORS = JSON.parse(
+  readFileSync(
+    resolve(process.cwd(), '../../contracts/agent/prelogon/vectors/phone.v1.json'),
+    'utf8',
+  ),
+) as {
+  http: {
+    session: { sessionId: string; sdp: string; token: string };
+    accepted: { accepted: boolean; reason: null };
+    refused: { accepted: boolean; reason: string }[];
+  };
+  channels: { label: string; ordered: boolean; auth: Record<string, unknown> }[];
+  ready: Record<string, unknown>;
+  commands: { k: string; i: string; t: string; b: Record<string, unknown> }[];
+  acks: Record<'accepted' | 'beforeTheProof' | 'unsupported', Record<string, unknown>>;
+  bye: { signedIn: Record<string, unknown>; others: Record<string, unknown>[] };
+};
+const { session: SESSION } = VECTORS.http;
+const SECRET = VECTORS.commands[0].b['text'] as string;
+
+const REFUSALS: Record<string, string> = {
+  busy: 'Já há uma conexão em andamento neste PC.',
+  not_ready: 'O PC saiu da tela de entrada.',
+  proof: 'O PC não aceitou a confirmação. Tente de novo.',
+  failed: 'Não foi possível abrir a tela de entrada. Tente de novo.',
+};
+const MONITORS = {
+  k: 's.mon',
+  monitors: [{ id: 1, primary: true, width: 1280, height: 720 }],
+  layout: 1,
+};
 
 describe('PrelogonPage', () => {
   const steps: string[] = [];
@@ -36,11 +70,11 @@ describe('PrelogonPage', () => {
     api.available.mockReset().mockResolvedValue(true);
     api.open.mockReset().mockImplementation(() => {
       steps.push('offer');
-      return Promise.resolve({ sessionId: 's1', sdp: 'ANSWER', token: 'tok' });
+      return Promise.resolve(SESSION);
     });
     api.approve.mockReset().mockImplementation(() => {
       steps.push('approval');
-      return Promise.resolve({ accepted: true });
+      return Promise.resolve(VECTORS.http.accepted);
     });
     confirm.mockReset().mockImplementation(() => {
       steps.push('passkey');
@@ -95,15 +129,14 @@ describe('PrelogonPage', () => {
     const action = () => el().querySelector<HTMLButtonElement>('button.open');
     const field = () => el().querySelector<HTMLInputElement>('input');
     const channel = () => connections.at(-1)!.channel('screen');
+    const input = () => connections.at(-1)!.channel('input');
     const goLive = async () => {
       action()!.click();
       await settle();
+      input().open();
       channel().open();
-      channel().receive({
-        k: 's.mon',
-        monitors: [{ id: 1, primary: true, width: 1280, height: 720 }],
-        layout: 1,
-      });
+      input().receive(VECTORS.ready);
+      channel().receive(MONITORS);
       await settle();
     };
     const type = async (value: string) => {
@@ -111,8 +144,8 @@ describe('PrelogonPage', () => {
       field()!.dispatchEvent(new InputEvent('input'));
       await settle();
     };
-    const typed = () => channel().sent.filter((message) => message['k'] === 'cmd');
-    return { router, el, settle, text, action, field, channel, goLive, type, typed };
+    const typed = () => input().sent.filter((message) => message['k'] === 'cmd');
+    return { router, el, settle, text, action, field, channel, input, goLive, type, typed };
   }
 
   /** The passkey dialog stays open until the test answers it. */
@@ -129,7 +162,7 @@ describe('PrelogonPage', () => {
 
     action()!.click();
     await settle();
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('devices.pc-prelogon', 's1');
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('devices.pc-prelogon', SESSION.sessionId);
     expect(steps).toEqual(['connection', 'offer']);
     expect(api.approve).not.toHaveBeenCalled();
     expect(field()).toBeNull();
@@ -148,11 +181,11 @@ describe('PrelogonPage', () => {
     await goLive();
     channel().close();
     await settle();
-    api.open.mockResolvedValue({ sessionId: 's2', sdp: 'ANSWER' });
+    api.open.mockResolvedValue({ ...SESSION, sessionId: 's2' });
     action()!.click();
     await settle();
     expect(confirm.mock.calls).toEqual([
-      ['devices.pc-prelogon', 's1'],
+      ['devices.pc-prelogon', SESSION.sessionId],
       ['devices.pc-prelogon', 's2'],
     ]);
     expect(api.approve).toHaveBeenLastCalledWith(PC, 's2');
@@ -205,8 +238,7 @@ describe('PrelogonPage', () => {
     const { goLive, field, el, channel } = await render();
     await goLive();
     expect(steps).toEqual(['connection', 'offer', 'passkey', 'approval']);
-    expect(api.approve).toHaveBeenCalledExactlyOnceWith(PC, 's1');
-    expect(channel().sent[0]).toEqual({ k: 'auth', token: 'tok' });
+    expect(api.approve).toHaveBeenCalledExactlyOnceWith(PC, SESSION.sessionId);
     expect(channel().last('s.get')).toMatchObject({ monitor: 1, width: 1280 });
     expect(field()).not.toBeNull();
     expect(document.activeElement).toBe(field());
@@ -231,43 +263,82 @@ describe('PrelogonPage', () => {
     expect(confirm).toHaveBeenCalledOnce();
   });
 
-  it('does not send an auth message when the answer brings no token', async () => {
-    api.open.mockResolvedValue({ sessionId: 's1', sdp: 'ANSWER' });
-    const { goLive, channel, field } = await render();
+  it('opens the two channels of the PC and presents the token first on each', async () => {
+    const { goLive } = await render();
     await goLive();
-    expect(channel().last('auth')).toBeUndefined();
+    const { channels, remoteDescription } = connections[0];
+    expect(remoteDescription).toEqual({ type: 'answer', sdp: SESSION.sdp });
+    expect(channels.map(({ label, options }) => ({ label, ...options }))).toEqual(
+      VECTORS.channels.map(({ label, ordered }) => ({ label, ordered })),
+    );
+    expect(channels.map(({ sent }) => sent[0])).toEqual(VECTORS.channels.map(({ auth }) => auth));
+  });
+
+  it('waits for the two channels before it offers the typing', async () => {
+    const { action, settle, channel, input, field } = await render();
+    action()!.click();
+    await settle();
+    channel().open();
+    input().open();
+    channel().receive(MONITORS);
+    await settle();
+    expect(field()).toBeNull();
+    input().receive(VECTORS.ready);
+    await settle();
+    expect(field()).not.toBeNull();
+  });
+
+  it('gives up on a PC that does not take the typing of this page', async () => {
+    const { action, settle, input, channel, text } = await render();
+    action()!.click();
+    await settle();
+    input().open();
+    channel().open();
+    input().receive({ ...VECTORS.ready, caps: ['pc.text.v2'] });
+    await settle();
+    expect(connections[0].closed).toBe(true);
+    expect(text()).toContain('Não foi possível abrir a tela de entrada.');
+  });
+
+  it('sends the commands as the PC takes them, and only on the input channel', async () => {
+    const { goLive, type, typed, input, channel, el, field } = await render();
+    await goLive();
+    await type(SECRET);
+    el().querySelectorAll<HTMLButtonElement>('.key')[5].click();
+    expect(typed()).toEqual(VECTORS.commands.slice(0, 2));
+    expect(channel().last('cmd')).toBeUndefined();
+    for (const ack of Object.values(VECTORS.acks)) input().receive(ack);
+    expect(connections[0].closed).toBe(false);
     expect(field()).not.toBeNull();
   });
 
   it('offers only the screen and the typing', async () => {
-    const { goLive, el, channel, text } = await render();
+    const { goLive, el, typed, text } = await render();
     await goLive();
-    expect(connections[0].channels.map(({ label }) => label)).toEqual(['screen']);
+    expect(connections[0].channels.map(({ label }) => label)).toEqual(['input', 'screen']);
     expect(el().querySelectorAll('a')).toHaveLength(0);
     const names = Array.from(el().querySelectorAll('button'), (b) =>
       (b.getAttribute('aria-label') ?? b.textContent ?? '').trim(),
     );
     expect(names).toEqual(['Esc (Escape)', 'Tab', 'Para cima', 'Para baixo', 'Apagar', 'Enter']);
     for (const button of Array.from(el().querySelectorAll('button'))) button.click();
-    const kinds = channel()
-      .sent.filter(({ k }) => k === 'cmd')
-      .map(({ t, b }) => [t, b]);
+    const kinds = typed().map(({ t, b }) => [t, b]);
     expect(kinds).toEqual(
-      ['ESCAPE', 'TAB', 'UP', 'DOWN', 'BACKSPACE', 'ENTER'].map((key) => ['pc.key.v1', { key }]),
+      ['ESCAPE', 'TAB', 'UP', 'DOWN', 'BACKSPACE', 'ENTER'].map((key) => ['pc.key.v2', { key }]),
     );
     expect(text()).toContain('só a tela de entrada');
     expect(text()).toContain('senha em todas as contas');
   });
 
   it('sends the typed text only by the direct channel and keeps none of it', async () => {
-    const { goLive, type, typed, field, el, channel } = await render();
+    const { goLive, type, typed, field, el, channel, input } = await render();
     await goLive();
     await type(SECRET);
-    expect(typed().map(({ t, b }) => [t, b])).toEqual([['pc.text.v1', { text: SECRET }]]);
+    expect(typed().map(({ t, b }) => [t, b])).toEqual([['pc.text.v2', { text: SECRET }]]);
     expect(field()!.value).toBe('');
     expect(field()!.type).toBe('password');
 
-    channel().receive({ k: 'ack', i: 'c1', ok: false });
+    input().receive(VECTORS.acks.beforeTheProof);
     channel().close();
     const kept = [
       el().innerHTML,
@@ -284,12 +355,12 @@ describe('PrelogonPage', () => {
   it('drops what is typed after the connection ended instead of holding it', async () => {
     const { goLive, field, channel, typed } = await render();
     await goLive();
-    const input = field()!;
+    const box = field()!;
     channel().close();
-    input.value = SECRET;
-    input.dispatchEvent(new InputEvent('input'));
+    box.value = SECRET;
+    box.dispatchEvent(new InputEvent('input'));
     expect(typed()).toEqual([]);
-    expect(input.value).toBe('');
+    expect(box.value).toBe('');
   });
 
   it('waits for the end of a composition and splits a long text', async () => {
@@ -327,10 +398,10 @@ describe('PrelogonPage', () => {
   });
 
   it('says that somebody signed in and opens the PC when its program connects', async () => {
-    const { goLive, channel, settle, text, field, router } = await render();
+    const { goLive, input, settle, text, field, router } = await render();
     await goLive();
     api.available.mockResolvedValue(false);
-    channel().receive({ k: 'bye', r: 'signed_in' });
+    input().receive(VECTORS.bye.signedIn);
     await settle();
     expect(connections[0].closed).toBe(true);
     expect(field()).toBeNull();
@@ -354,6 +425,16 @@ describe('PrelogonPage', () => {
     expect(text()).not.toContain('Alguém entrou no Windows.');
   });
 
+  it.each(VECTORS.bye.others)('does not claim a sign-in when the PC ends with $r', async (bye) => {
+    const { goLive, input, settle, text } = await render();
+    await goLive();
+    input().receive(bye);
+    await settle();
+    expect(connections[0].closed).toBe(true);
+    expect(text()).toContain('A conexão terminou.');
+    expect(text()).not.toContain('Alguém entrou no Windows');
+  });
+
   it('offers the action again when the connection ended with the PC still waiting', async () => {
     const { goLive, channel, settle, text, action } = await render();
     await goLive();
@@ -375,20 +456,24 @@ describe('PrelogonPage', () => {
     expect(router.url).toBe('/pc');
   });
 
-  it.each([
-    ['busy', 'Já há uma conexão em andamento neste PC.'],
-    ['not_ready', 'O PC saiu da tela de entrada.'],
-    ['proof', 'O PC não aceitou a confirmação. Tente de novo.'],
-    ['failed', 'Não foi possível abrir a tela de entrada. Tente de novo.'],
-  ])('closes everything when the PC refuses with %s', async (reason, message) => {
-    api.approve.mockResolvedValue({ accepted: false, reason });
-    const { action, settle, text, field } = await render();
-    action()!.click();
-    await settle();
-    expect(connections[0].closed).toBe(true);
-    expect(field()).toBeNull();
-    expect(text()).toContain(message);
+  it('has a message for every refusal of the contract', () => {
+    expect(Object.keys(REFUSALS).sort()).toEqual(
+      VECTORS.http.refused.map(({ reason }) => reason).sort(),
+    );
   });
+
+  it.each(Object.entries(REFUSALS))(
+    'closes everything when the PC refuses with %s',
+    async (reason, message) => {
+      api.approve.mockResolvedValue({ accepted: false, reason });
+      const { action, settle, text, field } = await render();
+      action()!.click();
+      await settle();
+      expect(connections[0].closed).toBe(true);
+      expect(field()).toBeNull();
+      expect(text()).toContain(message);
+    },
+  );
 
   it.each([
     [0, 'Sem resposta. Confira a conexão e tente de novo.'],
@@ -405,6 +490,21 @@ describe('PrelogonPage', () => {
     expect(connections[0].closed).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
     expect(api.approve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'prelogon-busy', 'Já há uma conexão em andamento neste PC.'],
+    [409, 'prelogon-not-ready', 'O PC saiu da tela de entrada.'],
+    [409, 'prelogon-session-gone', 'A conexão terminou antes da confirmação. Abra de novo.'],
+    [503, 'agent-offline', 'O PC está sem sinal. Espere ele voltar e tente de novo.'],
+  ])('explains the problem %s %s of the server', async (status, type, message) => {
+    const error = { type: `https://uniover.example.com/problems/${type}` };
+    api.approve.mockRejectedValue(new HttpErrorResponse({ status, error }));
+    const { action, settle, text } = await render();
+    action()!.click();
+    await settle();
+    expect(text()).toContain(message);
+    expect(connections[0].closed).toBe(true);
   });
 
   it('gives up when the PC accepts and never shows the screen', async () => {
