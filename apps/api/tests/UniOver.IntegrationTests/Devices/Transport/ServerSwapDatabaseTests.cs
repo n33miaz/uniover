@@ -1,9 +1,13 @@
+using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Presence;
+using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.IntegrationTests.Devices.Transport;
 
@@ -50,6 +54,48 @@ public sealed class ServerSwapDatabaseTests(PostgresFixture postgres)
 
         await Task.Delay(TimeSpan.FromSeconds(1), Ct);
         app.Presence.Get(app.Agent.Slug)!.Connected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ACandidateWhoseConfirmationCannotBeSent_DoesNotRecordANewerConnection()
+    {
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { PresenceGraceSeconds = 150 });
+        var openedAt = app.App.Time.GetUtcNow();
+        await using var agent = await app.ConnectAsync();
+        await agent.SendHelloAsync("1.2.3", ["tv.remote"]);
+        await TransportApp.WaitUntilAsync(async () => await ConnectedAtAsync(app) == openedAt, "connection recorded");
+        app.App.Time.Advance(TimeSpan.FromMinutes(5));
+
+        var hello = agent.Envelope("agent.hello.v1", new JsonObject
+        {
+            ["agentVersion"] = "1.2.3",
+            ["capabilities"] = new JsonArray(),
+            ["handover"] = true,
+            ["instanceId"] = Guid.CreateVersion7().ToString(),
+        });
+        await app.App.Services.GetRequiredService<AgentHub>().RunSessionAsync(new UnreachableCandidate(app.Agent.Slug, hello), Ct);
+
+        (await ConnectedAtAsync(app)).Should().Be(openedAt, "a newer time tells the other server to close the link that works");
+        app.Presence.Get(app.Agent.Slug)!.Connected.Should().BeTrue();
+    }
+
+    /// <summary>A candidate that presents itself and is gone before the confirmation.</summary>
+    private sealed class UnreachableCandidate(string slug, string hello) : IAgentSession
+    {
+        private byte[]? _hello = Encoding.UTF8.GetBytes(hello);
+
+        public string AgentId => slug;
+
+        public bool IsHandoverCandidate => true;
+
+        public ValueTask<byte[]?> ReceiveAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Interlocked.Exchange(ref _hello, null));
+
+        public ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+
+        public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static async Task<DateTimeOffset?> ConnectedAtAsync(TransportApp app)

@@ -22,7 +22,8 @@ internal sealed partial class AgentHub
     /// como sempre: recebe o 1012 quando o serviço de fato parar. Daqui em diante a instância recusa sessões novas.
     /// <para>
     /// Who declared <c>transport.swap.v1</c> is told first (<see cref="NotifySwapAsync"/>) and closed only once its connection on the
-    /// new instance is up, or when <see cref="DevicesTransportOptions.SwapWait"/> ends.
+    /// new instance is up, or when <see cref="DevicesTransportOptions.SwapWait"/> ends. It takes commands meanwhile, so each session
+    /// waits for its own replies before the close; all of it fits in the swap wait plus <see cref="DevicesTransportOptions.DrainWait"/>.
     /// </para>
     /// </summary>
     public async Task NotifyServerRestartAsync(CancellationToken cancellationToken)
@@ -38,6 +39,7 @@ internal sealed partial class AgentHub
             CancellationToken.None);
 
         var swapWait = options.Value.SwapWait;
+        var deadline = seenAt + swapWait + options.Value.DrainWait;
         using var swapDeadline = new CancellationTokenSource(swapWait, time);
         using var swapping = CancellationTokenSource.CreateLinkedTokenSource(swapDeadline.Token, cancellationToken);
         if (swapWait > TimeSpan.Zero)
@@ -45,24 +47,21 @@ internal sealed partial class AgentHub
             await TellToSwapAsync(swapping.Token);
         }
 
+        var closing = new List<Task> { stamping };
+        var moving = sessions
+            .Where(session => connections.Supports(session, RestartCapability) && connections.Supports(session, SwapCapability))
+            .ToHashSet<IAgentSession>(ReferenceEqualityComparer.Instance);
+        closing.AddRange(moving.Select(session => CloseOnceMovedAsync(session, deadline, swapping.Token, cancellationToken)));
+
         var wait = options.Value.DrainWait;
         if (wait > TimeSpan.Zero && !await WaitForPendingRepliesAsync(wait, cancellationToken))
         {
             LogDrainTimedOut();
         }
 
-        var closing = new List<Task>();
-        foreach (var session in sessions)
-        {
-            if (connections.Supports(session, RestartCapability))
-            {
-                closing.Add(connections.Supports(session, SwapCapability)
-                    ? CloseOnceMovedAsync(session, swapping.Token)
-                    : CloseQuietlyAsync(session, AgentCloseReason.ServerRestart));
-            }
-        }
-
-        closing.Add(stamping);
+        closing.AddRange(sessions
+            .Where(session => !moving.Contains(session) && connections.Supports(session, RestartCapability))
+            .Select(session => CloseAfterLastRepliesAsync(session, deadline, cancellationToken)));
         await Task.WhenAll(closing);
     }
 
@@ -111,8 +110,10 @@ internal sealed partial class AgentHub
     }
 
     /// <summary>Closes the session when its agent is on another instance, or when the wait ends, whichever comes first.</summary>
-    private async Task CloseOnceMovedAsync(IAgentSession session, CancellationToken waiting)
+    private async Task CloseOnceMovedAsync(
+        IAgentSession session, DateTimeOffset deadline, CancellationToken waiting, CancellationToken cancellationToken)
     {
+        var moved = true;
         try
         {
             while (connections.IsCurrent(session) && !await connections.HasMovedAsync(session, waiting))
@@ -123,9 +124,49 @@ internal sealed partial class AgentHub
         catch (OperationCanceledException)
         {
             // It did not move in time: the close tells it to reconnect at once, as before the notice existed.
+            moved = false;
+        }
+
+        if (!moved)
+        {
+            // The agent is only here, so it still takes commands until none is waiting. Half of the wait at most: the other half is for
+            // the replies of the last ones, and a command that never answers cannot cost the reply of another.
+            await WaitForRepliesAsync(session, LeftUntil(deadline) / 2, cancellationToken);
+        }
+
+        await CloseAfterLastRepliesAsync(session, deadline, cancellationToken);
+    }
+
+    /// <summary>No command leaves through the session anymore; the ones that did have until the deadline to answer, and then it closes.</summary>
+    private async Task CloseAfterLastRepliesAsync(IAgentSession session, DateTimeOffset deadline, CancellationToken cancellationToken)
+    {
+        correlator.StopSending(session);
+        if (!await WaitForRepliesAsync(session, LeftUntil(deadline), cancellationToken))
+        {
+            LogDrainTimedOut();
         }
 
         await CloseQuietlyAsync(session, AgentCloseReason.ServerRestart);
+    }
+
+    /// <summary>What a session may still wait for its replies: the drain wait, cut by the end of the whole stop.</summary>
+    private TimeSpan LeftUntil(DateTimeOffset deadline)
+    {
+        var left = deadline - time.GetUtcNow();
+        return left < options.Value.DrainWait ? left : options.Value.DrainWait;
+    }
+
+    private async Task<bool> WaitForRepliesAsync(IAgentSession session, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await correlator.WaitForRepliesOnAsync(session.AgentId, session, wait, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // The host ran out of patience: close now.
+            return false;
+        }
     }
 
     private async Task<bool> WaitForPendingRepliesAsync(TimeSpan wait, CancellationToken cancellationToken)
