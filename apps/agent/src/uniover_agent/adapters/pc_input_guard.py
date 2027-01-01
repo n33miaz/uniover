@@ -10,7 +10,7 @@ tela durante a janela anula a resposta.
 import threading
 from collections.abc import Callable
 
-from uniover_agent.ports.pc import CAUSE_UNKNOWN, PcInputRefused
+from uniover_agent.ports.pc import CAUSE_ACCEPT_ON_PC, PcInputRefused
 
 
 class InputGuard:
@@ -38,7 +38,7 @@ class InputGuard:
             if self._holds and not release:
                 raise PcInputRefused(
                     "o PC está esperando o dono responder a uma pergunta",
-                    CAUSE_UNKNOWN,
+                    CAUSE_ACCEPT_ON_PC,
                     "entrada remota recusada com a pergunta de permissão aberta",
                 )
             try:
