@@ -3,6 +3,9 @@ import { pcActionLabel } from '../../core/audit/pc-action-labels';
 
 export type Activity = Readonly<components['schemas']['AuditItem']>;
 
+/** The last words under the activities. They are known before the answer, so the wait keeps their exact room. */
+export const ONLY_YOURS = $localize`:@@family.activity.only-yours:Aqui só aparece o que foi feito nas suas coisas.`;
+
 const DAY = 24 * 60 * 60_000;
 const DATE = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
 

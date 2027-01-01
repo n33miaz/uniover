@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { FamilyActivityShape } from './family-activity-shape';
 import { FamilyShape } from './family-shape';
 
 describe('the drawing of a screen that loads', () => {
@@ -27,5 +28,12 @@ describe('the drawing of a screen that loads', () => {
 
   it('has the three activity rows before what is given on the page of a person', () => {
     expect(groups('person')).toEqual([[false, false, false], given]);
+  });
+
+  it('keeps the room of the last words of the activities with the same words', () => {
+    const fixture = TestBed.createComponent(FamilyActivityShape);
+    fixture.detectChanges();
+    const hint = (fixture.nativeElement as HTMLElement).querySelector('.hint');
+    expect(hint?.textContent?.trim()).toBe('Aqui só aparece o que foi feito nas suas coisas.');
   });
 });
