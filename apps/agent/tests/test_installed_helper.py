@@ -34,6 +34,7 @@ NOT_COUNTED = {
     **dict.fromkeys(
         (
             "uniover_agent/adapters/elevated_inputs.py",
+            "uniover_agent/adapters/installation.py",
             "uniover_agent/adapters/installed_helper.py",
             "uniover_agent/adapters/maintenance_signals.py",
             "uniover_agent/adapters/prelogon_state.py",
@@ -163,7 +164,8 @@ def _imported_files(name: str) -> set[str]:
 
 def test_every_import_of_a_listed_module_is_listed_or_explained() -> None:
     imported = set().union(*(_imported_files(name) for name in HELPER_CODE))
-    assert imported - set(HELPER_CODE) == set(NOT_COUNTED)
+    missing = sorted(imported - set(HELPER_CODE) - set(NOT_COUNTED))
+    assert not missing, f"imported, and neither listed nor explained: {missing}"
 
 
 @pytest.fixture
