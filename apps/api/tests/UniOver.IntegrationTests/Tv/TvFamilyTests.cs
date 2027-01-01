@@ -321,7 +321,7 @@ public sealed class TvFamilyTests(PostgresFixture postgres)
         using var things = await house.App.GetAsync(FamilyUrl + "/things");
         (await TvApp.JsonAsync(things)).EnumerateArray().Single(m => Text(m, "module") == AccessPermissions.TvModule)
             .GetProperty("things").EnumerateArray().Select(t => (t.GetProperty("id").GetGuid(), Text(t, "name")))
-            .Should().Contain((fromPhone, "Sala do Celular"));
+            .Should().ContainSingle(t => t.Item1 == fromPhone).Which.Item2.Should().Be("Sala do Celular");
         house.App.Time.Advance(TimeSpan.FromHours(3));
         (await house.IdsOfAsync(guest)).Should().BeEmpty();
     }

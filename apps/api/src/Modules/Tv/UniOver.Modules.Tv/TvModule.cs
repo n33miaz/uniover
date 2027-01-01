@@ -150,6 +150,7 @@ public static class TvModule
         services.AddAuditPurge<TvDbContext>(configuration, TvDbContext.SchemaName, "scrub_removal_audit", AuditRetentionPolicy.SecurityDays,
             checkAppendOnly: false);
         services.AddTvInboxRetention();
+        services.AddJoinedTvRetention();
         services.AddTvShareLinks();
         services.AddScoped<ChooseDefaultTvHandler>();
         services.AddScoped<ITvShortcutReader, EfShortcutReader>();

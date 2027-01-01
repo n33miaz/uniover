@@ -37,7 +37,9 @@ import {
   NAME_MAX,
   NearbyRow,
   editableNickname,
+  namesToKeep,
   sameSet,
+  typedName,
 } from './tv-edit-sheet-model';
 import { TvEditSheetFocusCatalog } from './tv-edit-sheet-focus-catalog';
 import { isOwnTv } from './tv-ownership';
@@ -176,6 +178,12 @@ export class TvEditSheet implements OnInit {
   /** The TVs on a PC of this account that may be this same one: the owner says which, and nothing is joined alone. */
   protected readonly twins = signal<readonly TvItem[]>([]);
   protected readonly twin = signal<string | null>(null);
+  /** The two names, when they differ: the owner says which one stays. */
+  protected readonly names = computed(() =>
+    namesToKeep(this.current(), this.twins().find((tv) => tv.id === this.twin()) ?? null),
+  );
+  /** Starts again on the name somebody typed whenever another TV is picked. */
+  protected readonly nameFrom = linkedSignal(() => typedName(this.names()));
   protected readonly title = computed(() =>
     this.creating()
       ? $localize`:@@settings.system.tv.sheet.title-new:Nova TV`
@@ -529,7 +537,7 @@ export class TvEditSheet implements OnInit {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.api.mergeTv(tv.id, into);
+      await this.api.mergeTv(tv.id, into, this.nameFrom());
       this.leave(true);
     } catch (error) {
       if (wasJoined(error)) return this.leave('joined');

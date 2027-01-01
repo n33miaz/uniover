@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
@@ -50,7 +51,7 @@ internal static partial class TvWithoutPcValidator
 /// </summary>
 internal sealed class TvsWithoutPcHandler(
     TvDbContext db, ITvOwnership ownership, ManageTvsHandler tvs, ITvCommandAudit audit, TimeProvider time,
-    IOptions<TvModuleOptions> options)
+    IOptions<TvModuleOptions> options, IHouseholdDirectory households)
 {
     public const string PhoneOutdated = "phone-outdated";
     public const string PersonRemoved = "person-removed";
@@ -72,6 +73,13 @@ internal sealed class TvsWithoutPcHandler(
             await db.Tvs.Where(t => ids.Contains(t.Id))
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.ForgettingAppAt, now), cancellationToken);
         }
+
+        Guid[] ofOthers = [.. listed.Where(l => !l.IsOwner && l.Tv.AgentSlug is null && !(l.Tv.SharedForgettingAppAt > recent)).Select(l => l.Tv.Id)];
+        if (ofOthers.Length > 0)
+        {
+            await db.Tvs.Where(t => ofOthers.Contains(t.Id))
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.SharedForgettingAppAt, now), cancellationToken);
+        }
     }
 
     /// <summary>
@@ -89,7 +97,8 @@ internal sealed class TvsWithoutPcHandler(
             return (null, known);
         }
 
-        if (await db.Tvs.CountAsync(t => t.AgentSlug == null && t.OwnerId == origin.UserId, cancellationToken)
+        if (await db.Tvs.CountAsync(
+            t => t.AgentSlug == null && t.OwnerId == origin.UserId && !db.TvJoins.Any(j => j.FromId == t.Id), cancellationToken)
             >= options.Value.MaxTvsWithoutPcPerAccount)
         {
             return (null, null);
@@ -105,14 +114,16 @@ internal sealed class TvsWithoutPcHandler(
 
     /// <summary>
     /// The owner confirmed that both records are the same TV. The one of the PC stays, with its settings, and receives what the other
-    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. Where the other went is kept.
+    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. The other is not erased here: it leaves the
+    /// lists, and an old app of the owner still finds it (<see cref="JoinedTvs"/>).
     /// </summary>
+    /// <param name="nameFrom">Which of the two gives its name; null: the one of the PC.</param>
     /// <returns>
     /// The error <c>missing</c> when one of them is not a TV of the account; <c>not-the-same</c> when the two cannot be one;
-    /// <see cref="PhoneOutdated"/> when some phone could forget the TV; <see cref="PersonRemoved"/> when someone uses the TV of the
+    /// <see cref="PhoneOutdated"/> when the phone of somebody else could forget the TV; <see cref="PersonRemoved"/> when someone uses the TV of the
     /// phone and was taken out of the one of the PC: joining would either end an access or give back one that was taken.
     /// </returns>
-    public async Task<(TvSummary? Tv, string? Error)> MergeAsync(Guid fromId, Guid intoId, TvCommandOrigin origin, CancellationToken cancellationToken)
+    public async Task<(TvSummary? Tv, string? Error)> MergeAsync(Guid fromId, Guid intoId, TvCommandOrigin origin, CancellationToken cancellationToken, Guid? nameFrom = null)
     {
         var userId = origin.UserId;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -126,7 +137,8 @@ internal sealed class TvsWithoutPcHandler(
         var owned = await ownership.OwnedAmongAsync(userId, [fromId, intoId], cancellationToken);
         var from = await db.Tvs.SingleOrDefaultAsync(t => t.Id == fromId, cancellationToken);
         var into = await db.Tvs.SingleOrDefaultAsync(t => t.Id == intoId, cancellationToken);
-        if (from is null || into is null || !owned.Contains(fromId) || !owned.Contains(intoId))
+        if (from is null || into is null || !owned.Contains(fromId) || !owned.Contains(intoId)
+            || await db.IsJoinedAsync(fromId, cancellationToken))
         {
             return (null, "missing");
         }
@@ -137,7 +149,9 @@ internal sealed class TvsWithoutPcHandler(
             return (null, "not-the-same");
         }
 
-        if (!from.MayBeJoined(time.GetUtcNow(), options.Value.ForgettingAppWait))
+        var now = time.GetUtcNow();
+        var wait = options.Value.ForgettingAppWait;
+        if (from.IsForgottenByOthers(now, wait) && await IsReachedByOthersAsync(fromId, userId, cancellationToken))
         {
             return (null, PhoneOutdated);
         }
@@ -149,29 +163,37 @@ internal sealed class TvsWithoutPcHandler(
             return (null, PersonRemoved);
         }
 
-        var now = time.GetUtcNow();
+        // The old app of the owner goes on opening on the TV it had.
+        var moves = from.MayBeJoined(now, wait);
         await MoveMembersAsync(fromId, intoId, origin, now, cancellationToken);
         await MoveRemovalsAsync(fromId, intoId, cancellationToken);
         await db.TvAccountDefaults
-            .Where(d => d.TvId == fromId && (d.UserId == userId || db.TvMembers.Any(m => m.TvId == intoId && m.UserId == d.UserId)))
+            .Where(d => d.TvId == fromId && ((moves && d.UserId == userId) || db.TvMembers.Any(m => m.TvId == intoId && m.UserId == d.UserId)))
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, intoId), cancellationToken);
         await db.TvShareLinks.Where(l => l.TvId == fromId).ExecuteUpdateAsync(set => set.SetProperty(l => l.TvId, intoId), cancellationToken);
-        await db.TvLayouts.Where(l => l.TvId == fromId && !db.TvLayouts.Any(o => o.TvId == intoId))
-            .ExecuteUpdateAsync(set => set.SetProperty(l => l.TvId, intoId), cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO "tv"."tv_layouts" (tv_id, document, updated_at)
+            SELECT {intoId}, document, updated_at FROM "tv"."tv_layouts" WHERE tv_id = {fromId} ON CONFLICT (tv_id) DO NOTHING
+            """, cancellationToken);
         var last = await db.Shortcuts.Where(s => s.TvId == intoId).MaxAsync(s => (int?)s.Position, cancellationToken) ?? 0;
-        await db.Shortcuts
-            .Where(s => s.TvId == fromId && !db.Shortcuts.Any(o => o.TvId == intoId && o.Package == s.Package))
-            .ExecuteUpdateAsync(set => set.SetProperty(s => s.TvId, intoId).SetProperty(s => s.Position, s => s.Position + last), cancellationToken);
-        await ManageTvsHandler.DeleteDataAsync(db, fromId, cancellationToken);
+        var lacking = await db.Shortcuts.AsNoTracking()
+            .Where(s => s.TvId == fromId && !db.Shortcuts.Any(o => o.TvId == intoId && o.Package == s.Package)).ToListAsync(cancellationToken);
+        db.Shortcuts.AddRange(lacking.Select(s => s.CopyTo(intoId, s.Position + last)));
 
         into.TakeDeviceOf(from, userId, now);
-        db.Tvs.Remove(from);
+        if (nameFrom == fromId) into.TakeNameOf(from);
         db.TvJoins.Add(TvJoin.Create(fromId, intoId, from.Name, now));
         db.TvRemovalAudit.Add(TvRemovalAuditEntry.Create(fromId, userId, string.Empty, from.Family!, origin.Client, now));
-        await RecordAsync(TvCommandNames.Remove, from, $"kind={from.Family} merged-into={intoId}", origin, now, cancellationToken);
+        await RecordAsync(TvCommandNames.Remove, from, $"kind={from.Family} merged", origin, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (tvs.ToSummary(into), null);
     }
+
+    /// <summary>Whether another account has the TV, or may have it by the family, which the Identity does not tell by TV.</summary>
+    private async Task<bool> IsReachedByOthersAsync(Guid tvId, Guid ownerId, CancellationToken cancellationToken) =>
+        await db.TvMembers.AnyAsync(m => m.TvId == tvId && m.UserId != ownerId, cancellationToken)
+        || (await households.MembersOfAsync(ownerId, cancellationToken)).Any(h => h.UserIds.Any(u => u != ownerId));
 
     /// <summary>Saves, so that what follows in the transaction already reads the members of the TV that stays.</summary>
     private async Task MoveMembersAsync(Guid fromId, Guid intoId, TvCommandOrigin origin, DateTimeOffset now, CancellationToken cancellationToken)
@@ -209,7 +231,7 @@ internal sealed class TvsWithoutPcHandler(
     /// <summary>A TV of the account with this hash, the one of a PC first.</summary>
     private async Task<Guid?> FindAsync(string deviceHash, Guid userId, CancellationToken cancellationToken)
     {
-        var same = await db.Tvs.AsNoTracking().Where(t => t.DeviceHash == deviceHash)
+        var same = await db.Tvs.AsNoTracking().Where(t => t.DeviceHash == deviceHash && !db.TvJoins.Any(j => j.FromId == t.Id))
             .OrderBy(t => t.AgentSlug == null).ThenBy(t => t.CreatedAt).Select(t => t.Id).ToListAsync(cancellationToken);
         var owned = await ownership.OwnedAmongAsync(userId, same, cancellationToken);
         return same.Where(owned.Contains).Select(id => (Guid?)id).FirstOrDefault();

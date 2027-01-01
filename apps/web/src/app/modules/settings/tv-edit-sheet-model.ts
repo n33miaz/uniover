@@ -31,6 +31,18 @@ export interface NearbyRow {
   readonly tv: NearbyTv;
 }
 
+/** The names a join can keep, the one of this TV first; empty when there is nothing to choose. */
+export function namesToKeep(tv: TvItem | null, twin: TvItem | null): readonly TvItem[] {
+  return tv && twin && tv.name !== twin.name ? [tv, twin] : [];
+}
+
+/** Which name starts selected: the one of the computer when a person typed it, else the one of the phone. */
+export function typedName(names: readonly TvItem[]): string | null {
+  const [own, twin] = names;
+  if (!own || !twin) return null;
+  return twin.nickname === null ? own.id : twin.id;
+}
+
 export function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item) => b.includes(item));
 }

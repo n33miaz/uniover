@@ -391,7 +391,7 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
         await using (var db = app.Db())
         {
             (await db.TvAccountDefaults.Where(d => d.TvId == fromPc).Select(d => d.UserId).ToListAsync(Ct)).Should().Equal(owner.UserId);
-            (await db.TvLayouts.Select(l => l.TvId).ToListAsync(Ct)).Should().Equal(fromPc);
+            (await db.TvLayouts.Select(l => l.TvId).ToListAsync(Ct)).Should().BeEquivalentTo([fromPhone, fromPc], "nothing is erased");
             (await db.Shortcuts.CountAsync(s => s.TvId == fromPc, Ct)).Should().Be(1);
             (await db.Tvs.Where(t => t.Id == fromPc).Select(t => t.NearbyId).SingleAsync(Ct)).Should().Be("a1b2c3d4e5f60718");
         }
@@ -461,7 +461,7 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
         await JoinAsync(app, owner, fromPhone, fromPc);
 
         await using var after = app.Db();
-        var kept = await after.TvMemberRemovals.AsNoTracking().ToListAsync(Ct);
+        var kept = await after.TvMemberRemovals.AsNoTracking().Where(r => r.TvId == fromPc).ToListAsync(Ct);
         kept.Select(r => (r.TvId, r.UserId, r.RemovedAt)).Should().BeEquivalentTo(
             [(fromPc, onlyOnPhone, earlier), (fromPc, laterOnPhone, later), (fromPc, laterOnPc, later)]);
         (await ListAsync(app, member)).Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(fromPc);

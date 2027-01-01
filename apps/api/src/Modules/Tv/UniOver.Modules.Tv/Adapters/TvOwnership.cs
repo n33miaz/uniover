@@ -51,7 +51,7 @@ internal sealed class TvShareableThings(TvDbContext db, IAgentDirectory agents) 
     {
         var slugs = await agents.ListSlugsPairedByAsync(holderId, cancellationToken);
         var owned = db.Tvs.AsNoTracking().Where(TvOwnership.OwnedBy(holderId, slugs));
-        var things = await owned.OrderBy(t => t.Name).ThenBy(t => t.Id)
+        var things = await owned.Where(t => !db.TvJoins.Any(j => j.FromId == t.Id)).OrderBy(t => t.Name).ThenBy(t => t.Id)
             .Select(t => new ShareableThing(t.Id, t.Name))
             .ToListAsync(cancellationToken);
         var joined = await db.TvJoins.AsNoTracking().Where(j => owned.Any(t => t.Id == j.IntoId))

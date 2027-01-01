@@ -39,7 +39,7 @@ internal static class ManageTvsEndpoint
         CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
-        var listed = await selection.ListAsync(userId, ct);
+        var listed = await selection.ListAsync(userId, ct, toOldApp: followsJoined != true);
         if (followsJoined != true) await withoutPc.SeenByAppThatForgetsAsync(listed, ct);
         return TypedResults.Ok(await handler.DescribeAsync(listed, ct) with
         {
@@ -146,12 +146,14 @@ internal static class ManageTvsEndpoint
         if (missing is not null && TvLinkedAgents.IsAdministrator(http.User)) return missing;
         if (request.SameAs is { } sameAs)
         {
-            if (request != new UpdateTvRequest(null, null, SameAs: sameAs)) return Result(null, "invalid");
+            if (request != new UpdateTvRequest(null, null, SameAs: sameAs, NameFrom: request.NameFrom)
+                || (request.NameFrom is { } named && named != id && named != sameAs)) return Result(null, "invalid");
             if (missing is not null) return missing;
-            var (joined, refusal) = await withoutPc.MergeAsync(id, sameAs, origin, ct);
+            var (joined, refusal) = await withoutPc.MergeAsync(id, sameAs, origin, ct, request.NameFrom);
             return Result(await ForAccountAsync(joined, origin.UserId, selection, ct), refusal);
         }
 
+        if (request.NameFrom is not null) return Result(null, "invalid");
         var (tv, error) = await handler.UpdateAsync(id, request, origin, moveConfirmed: missing is null, ct);
         return missing is not null && error == ManageTvsHandler.ConfirmationMissing
             ? missing
@@ -211,7 +213,7 @@ internal static class ManageTvsEndpoint
             type: ProblemDetailsExtensions.TypeBase + "tv-too-many"),
         "not-the-same" => MergeRefused(error, "Só dá para juntar uma TV sem computador com a mesma TV em um computador."),
         TvsWithoutPcHandler.PhoneOutdated => MergeRefused(
-            error, "Um celular com uma versão anterior do app pode estar ligado a esta TV e a esqueceria. Nada foi alterado."),
+            error, "Outra pessoa usa esta TV com uma versão anterior do app. Nada foi alterado."),
         TvsWithoutPcHandler.PersonRemoved => MergeRefused(
             error, "Alguém que usa esta TV pelo celular foi retirado da TV do computador. Deixe as duas com as mesmas pessoas e tente de novo."),
         // Tipo próprio: a tela não pode confundir esta recusa com o 409 de "computador já em uso".

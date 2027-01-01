@@ -74,8 +74,10 @@ internal static class TvOwnerAccess
             tvId = selected.Id;
         }
 
+        var selections = http.RequestServices.GetRequiredService<TvSelectionService>();
         return await http.RequestServices.GetRequiredService<ITvOwnership>().OwnsAsync(userId, tvId, http.RequestAborted)
-            ? await next(context)
-            : TvProblems.NotFound(await http.RequestServices.GetRequiredService<TvSelectionService>().JoinedIntoAsync(userId, tvId, http.RequestAborted));
+            && await selections.IsManagedAsync(userId, tvId, http.Request.Method, http.RequestAborted)
+                ? await next(context)
+                : TvProblems.NotFound(await selections.JoinedIntoAsync(userId, tvId, http.RequestAborted));
     }
 }

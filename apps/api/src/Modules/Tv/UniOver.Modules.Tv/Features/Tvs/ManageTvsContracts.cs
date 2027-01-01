@@ -40,12 +40,12 @@ internal sealed record CreateTvRequest(
 
 /// <summary>
 /// <c>SameAs</c> goes alone: the owner says that this TV, which has no PC, is the same as that one, which has. That one stays, and
-/// is the answer.
+/// is the answer. Only <c>NameFrom</c> may go with it: which of the two gives its name; without it, the one that stays.
 /// </summary>
 internal sealed record UpdateTvRequest(string? AgentSlug, string? Name, bool? AllowBackgroundAppClosing = null,
     bool? FocusModeEnabled = null, bool? ShortAnimationsEnabled = null, IReadOnlyList<string?>? RestrictedBackgroundPackages = null,
     bool? FocusClosesBackground = null, IReadOnlyList<string?>? FocusPackages = null,
-    bool? AutoMaintenanceEnabled = null, Guid? SameAs = null);
+    bool? AutoMaintenanceEnabled = null, Guid? SameAs = null, Guid? NameFrom = null);
 internal sealed record TvMemberName(Guid UserId, string DisplayName);
 
 /// <summary>The people this TV was given to, and nobody else. An account that no longer exists has an id and no name.</summary>

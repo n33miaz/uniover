@@ -14,7 +14,7 @@ function mergeRefusedText(error: unknown): string {
   const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
   switch ((body as { reason?: unknown } | null)?.reason) {
     case 'phone-outdated':
-      return $localize`:@@settings.system.tv.sheet.error.merge-phone-outdated:Um celular com o app antigo usou esta TV há pouco e a esqueceria. Abra o UniOver nos celulares da casa e tente de novo em até duas semanas.`;
+      return $localize`:@@settings.system.tv.sheet.error.merge-phone-outdated:Outra pessoa usa esta TV com o app antigo. Tente de novo em até duas semanas.`;
     case 'person-removed':
       return $localize`:@@settings.system.tv.sheet.error.merge-person-removed:Alguém que usa esta TV foi retirado da TV do computador. Deixe as duas com as mesmas pessoas e tente de novo.`;
     default:

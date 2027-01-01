@@ -48,7 +48,7 @@ internal sealed partial class ManageTvsHandler
         await TvMembershipLedger.LockAsync(db, cancellationToken);
 
         var memberTv = await db.Tvs.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
-        if (memberTv is null)
+        if (memberTv is null || await db.IsJoinedAsync(id, cancellationToken))
         {
             return (null, false);
         }

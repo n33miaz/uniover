@@ -145,7 +145,8 @@ internal sealed partial class ManageTvsHandler(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await TvRowLock.LockAsync(db, id, cancellationToken);
         var tv = await db.Tvs.SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
-        if (tv is null)
+        // A record joined to the one of a PC is the TV of that PC, and takes no other.
+        if (tv is null || (request.AgentSlug is not null && await db.IsJoinedAsync(id, cancellationToken)))
         {
             return (null, "missing");
         }
@@ -292,6 +293,7 @@ internal sealed partial class ManageTvsHandler(
         // O tipo vem antes de os atalhos (a última pista com o agente fora do ar) serem apagados.
         var kind = await ResolveKindAsync(tv, cancellationToken);
         await DeleteDataAsync(db, id, cancellationToken);
+        await JoinedTvs.RemoveKeptAsync(db, id, cancellationToken);
         db.TvMembers.RemoveRange(members);
         db.Tvs.Remove(tv);
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);

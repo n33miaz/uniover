@@ -45,7 +45,7 @@ internal sealed class TvShareLinksHandler(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // The row of the TV serializes the count, and keeps the TV from being deleted in the middle.
-        if (!await TvRowLock.TryLockAsync(db, tvId, cancellationToken))
+        if (!await TvRowLock.TryLockAsync(db, tvId, cancellationToken) || await db.IsJoinedAsync(tvId, cancellationToken))
         {
             return (null, false);
         }

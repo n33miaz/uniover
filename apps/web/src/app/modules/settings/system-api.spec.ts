@@ -55,6 +55,12 @@ describe('SystemApi', () => {
     expect(request.request.body).toEqual({ sameAs: 'tv-1' });
     request.flush(TV);
     expect((await merge).id).toBe('tv-1');
+
+    const named = api.mergeTv('tv-2', 'tv-1', 'tv-2');
+    const withName = http.expectOne('/api/v1/tv/tvs/tv-2');
+    expect(withName.request.body).toEqual({ sameAs: 'tv-1', nameFrom: 'tv-2' });
+    withName.flush(TV);
+    await named;
   });
 
   it('posts the displayed capacity alert IDs', async () => {
