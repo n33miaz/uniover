@@ -30,6 +30,8 @@ export interface HomeBarItem {
   readonly state: HomeCardState | null;
   /** An icon changes places only inside its group; `null` is fixed. */
   readonly group: string | null;
+  /** Nobody knows yet if this module works here: its place is kept, empty. */
+  readonly waiting?: boolean;
 }
 
 /** An order somebody chose: every icon of the bar, and the one that moved. */
@@ -246,7 +248,8 @@ export class HomeModuleBar {
     this.dragged = false;
     const item = (event.target as Element).closest<HTMLElement>('[data-id]');
     const id = item?.dataset['id'];
-    const movable = this.shown().find((other) => other.id === id)?.group ?? null;
+    const pressed = this.shown().find((other) => other.id === id);
+    const movable = pressed && !pressed.waiting ? pressed.group : null;
     if (!item || id === undefined || movable === null || event.button !== 0) return;
     this.landed();
     this.x = event.clientX;

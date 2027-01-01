@@ -13,25 +13,33 @@
     (scroll)="scrolled()"
   >
     @for (item of shown(); track item.id) {
-      <li [attr.data-id]="item.id" [class.dragging]="held() === item.id">
-        <button
-          type="button"
-          class="item"
-          [class.current]="item.id === current()"
-          [attr.aria-current]="item.id === current() ? 'true' : null"
-          [attr.aria-label]="labelOf(item)"
-          [attr.aria-keyshortcuts]="item.group === null ? null : 'Shift+ArrowLeft Shift+ArrowRight'"
-          (click)="tap($event, item.id)"
-          (keydown)="key($event, item.id)"
-        >
-          <span class="icon">
-            <ng-container
-              [ngTemplateOutlet]="picture"
-              [ngTemplateOutletContext]="{ $implicit: item }"
-            />
-          </span>
-          <span class="name" aria-hidden="true">{{ item.title }}</span>
-        </button>
+      <li
+        [attr.data-id]="item.id"
+        [attr.aria-hidden]="item.waiting || null"
+        [class.dragging]="held() === item.id"
+      >
+        @if (!item.waiting) {
+          <button
+            type="button"
+            class="item"
+            [class.current]="item.id === current()"
+            [attr.aria-current]="item.id === current() ? 'true' : null"
+            [attr.aria-label]="labelOf(item)"
+            [attr.aria-keyshortcuts]="
+              item.group === null ? null : 'Shift+ArrowLeft Shift+ArrowRight'
+            "
+            (click)="tap($event, item.id)"
+            (keydown)="key($event, item.id)"
+          >
+            <span class="icon">
+              <ng-container
+                [ngTemplateOutlet]="picture"
+                [ngTemplateOutletContext]="{ $implicit: item }"
+              />
+            </span>
+            <span class="name" aria-hidden="true">{{ item.title }}</span>
+          </button>
+        }
       </li>
     }
   </ul>
