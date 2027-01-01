@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from typing import Final
 
 from cryptography.exceptions import InvalidTag
@@ -16,17 +17,17 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from uniover_agent.core.tv.access import PhonePermission, SealedInvalid
+from uniover_agent.core.tv.access import PhonePermission, SealedInvalid, phone_token_fits
 
 PURPOSE: Final = "uniover-tv-access-v1"
 _CROCKFORD: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _POINT, _NONCE_END = 65, 77
-# Used with `fullmatch`: `$` would take a line break at the end.
-_FIELDS: Final = {
-    "name": re.compile("UniOver Phone"),
-    "token": re.compile(".{1,128}", re.DOTALL),
-    "device": re.compile("[0-9a-z-]{8,64}"),
-    "certificate": re.compile("[0-9a-f]{64}"),
+# `fullmatch`: `$` would take a line break at the end.
+_FIELDS: Final[dict[str, Callable[[str], object]]] = {
+    "name": re.compile("UniOver Phone").fullmatch,
+    "token": phone_token_fits,
+    "device": re.compile("[0-9a-z-]{8,64}").fullmatch,
+    "certificate": re.compile("[0-9a-f]{64}").fullmatch,
 }
 
 
@@ -73,7 +74,7 @@ def _permission(content: bytes) -> PhonePermission:
     if not isinstance(pairs, tuple) or sorted(key for key, _ in pairs) != sorted(_FIELDS):
         raise ValueError
     for key, value in pairs:
-        if not isinstance(value, str) or _FIELDS[key].fullmatch(value) is None:
+        if not isinstance(value, str) or not _FIELDS[key](value):
             raise ValueError
         value.encode()  # half a surrogate pair is not text
     return PhonePermission(**dict(pairs))

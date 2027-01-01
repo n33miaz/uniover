@@ -6,6 +6,7 @@ with the first `put`, a `drop`, the closed window, the lost connection or the en
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
@@ -50,6 +51,15 @@ class PhonePermission:
     token: str = field(repr=False)
     device: str = field(repr=False)
     certificate: str = field(repr=False)
+
+
+# What the contract allows for a token: up to 128 characters of text (no half surrogate pair).
+_TOKEN: Final = re.compile("[^\\ud800-\\udfff]{1,128}")
+
+
+def phone_token_fits(token: object) -> bool:
+    """Whether the phone's token may be kept and used, wherever it came from."""
+    return isinstance(token, str) and _TOKEN.fullmatch(token) is not None
 
 
 class SealedInvalid(Exception):  # noqa: N818 - a fact about what arrived
