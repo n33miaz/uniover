@@ -5,6 +5,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'transport.restart.v1'
   | 'transport.swap.v1'
   | 'agent.handover.v1'
+  | 'command.once.v1'
   | 'agent.logs.v1'
   | 'agent.maintenance.v1'
   | 'agent.diagnostics.v1'

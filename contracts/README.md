@@ -4,8 +4,8 @@ Fonte de verdade entre API (C#), agente (Python) e web (TypeScript). Tipos gerad
 editados à mão.
 
 - `agent/envelope.schema.json`: envelope único (`v`, `id`, `type`, `source`, `target`, `ts`, `correlationId`, `body`).
-  Opcionais, só nos comandos `pc.*` da API para o agente: `operationId` (o código do `X-Operation-Id` do pedido HTTP, só a quem declara
-  `pc.op.v1`; nunca no movimento do mouse), e `deviceId` + `deviceName` (o aparelho do app, para o dono aprová-lo no PC, só a quem declara
+  Opcionais, só nos comandos da API para o agente: `operationId` (o código do `X-Operation-Id` do pedido HTTP, um por toque; nos `pc.*` só a
+  quem declara `pc.op.v1`, nos da TV e na rolagem só a quem declara `command.once.v1`; nunca no movimento do mouse), e, só nos `pc.*`, `deviceId` + `deviceName` (o aparelho do app, para o dono aprová-lo no PC, só a quem declara
   `pc.device.v1`; também na oferta do canal direto). O esquema de cada mensagem é fechado: um agente anterior recusaria o campo, por isso a
   API só o manda a quem declarou a capacidade (que o agente só declara depois de a API listá-la em `features`).
 - `agent/messages/*.schema.json`: um esquema por `type`; fixa o `type` e o `body`.
@@ -57,6 +57,12 @@ existe, a API não envia o batimento novo para preservar a compatibilidade duran
 0,5 s, com jitter, sem somar espera. A API só o usa com o agente que declarou a capacidade; para os demais mantém o
 `1012` de sempre. O agente só a declara depois de a API listá-la em `features` (`GET /api/v1/devices/info`), porque uma
 API anterior recusa capacidade que não conhece.
+
+`command.once.v1` é a capacidade de quem faz um toque uma vez só. O navegador pode repetir sozinho um pedido cuja conexão acabou sem
+resposta, e o segundo pode chegar por outra instância da API: os dois levam o mesmo `operationId`, e o agente, o único ponto em comum,
+responde ao segundo com o resultado do primeiro (ou espera por ele, se ainda está em curso). Ele lembra os últimos 512 por 2 minutos, só em
+memória. Vale para teclas, texto, clique, rolagem, abrir app e energia; uma consulta é sempre feita. A API confere a capacidade na hora em
+que o comando sai: a instância recém-trocada espera o `hello` da sessão nova (até 1 s) para saber. Sem `operationId` nada muda.
 
 `transport.swap.v1` é a capacidade de quem troca de conexão ANTES de a API sair, sem ficar fora do ar. Com a instância nova já
 no ar, a que vai sair manda `api.restart.v1` com `serverInstance` (o id opaco dela, até 64 caracteres). O agente mantém a
