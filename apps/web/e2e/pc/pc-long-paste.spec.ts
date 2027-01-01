@@ -39,14 +39,14 @@ test.describe('Texto colado longo num PC com área de transferência', () => {
     return field;
   }
 
-  test('vai inteiro pela área de transferência do PC e um Ctrl+V, sem lotes de texto', async ({
+  test('vai inteiro pela área de transferência do PC e um Shift+Insert, sem lotes de texto', async ({
     page,
   }) => {
     declare('windows');
     await openPc(page);
     const field = await openKeyboard(page);
     await page.keyboard.insertText(`${LONG}\nsegunda linha`);
-    await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'V', modifiers: ['CTRL'] }]);
+    await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'INSERT', modifiers: ['SHIFT'] }]);
     // No Windows a quebra de linha vai como CRLF, o que os programas dele esperam ao colar.
     expect(pc.sent('/clipboard/write')).toEqual([{ text: `${LONG}\r\nsegunda linha` }]);
     expect(pc.sent('/text')).toEqual([]);
@@ -119,7 +119,7 @@ test.describe('Texto colado longo num PC com área de transferência', () => {
     expect(pc.sent('/key')).toEqual([]);
   });
 
-  test('se a área de transferência falhar, o texto vai digitado e nenhum Ctrl+V sai', async ({
+  test('se a área de transferência falhar, o texto vai digitado e nenhuma tecla de colar sai', async ({
     page,
   }) => {
     declare('windows');

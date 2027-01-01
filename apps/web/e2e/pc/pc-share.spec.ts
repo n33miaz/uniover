@@ -194,7 +194,7 @@ test('a computer accepted by an old link is narrowed and taken back while in use
   // A text goes to the computer as typing does; what is copied there is only read by its owner, and so are the files.
   await page.locator('[data-key="clipboard"]').click();
   const transfer = page.getByRole('dialog', { name: 'Área de Transferência' });
-  await expect(transfer.getByRole('button', { name: 'Enviar ao PC' })).toBeVisible();
+  await expect(transfer.getByRole('button', { name: 'Colar no PC' })).toBeVisible();
   await expect(transfer.getByRole('button', { name: 'Ler do PC' })).toHaveCount(0);
   await expect(transfer.getByRole('heading', { name: 'Arquivos' })).toHaveCount(0);
   await page.keyboard.press('Escape');
