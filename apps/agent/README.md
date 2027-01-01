@@ -21,9 +21,11 @@ uv run uniover-agent presence uninstall   # tira o serviço de presença e o tok
 uv run uniover-agent presence status      # mostra se o serviço de presença está no ar
 uv run uniover-agent secure-desktop install     # controle e tela do PC também na tela de bloqueio, no UAC e no Ctrl+Alt+Del (pede UAC uma vez)
 uv run uniover-agent secure-desktop uninstall   # tira o serviço do desktop seguro (pede UAC)
-uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar
+uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar e se o acesso antes de entrar no Windows está ligado
 uv run uniover-agent secure-desktop lock-on     # liga ou atualiza a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent secure-desktop lock-off    # desliga a trava da tela de bloqueio (pede UAC uma vez)
+uv run uniover-agent secure-desktop prelogon-on   # liga o acesso antes de entrar no Windows (pede UAC uma vez e o código do app)
+uv run uniover-agent secure-desktop prelogon-off  # desliga esse acesso; a trava continua (pede UAC uma vez)
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 uv run uniover-agent pc-files on|off|status     # liga, desliga ou mostra a troca de arquivos deste PC com o celular (grava no agent.toml)
 uv run uniover-agent pc-files manager on|off|status   # o mesmo só para o gerenciador: as pastas do usuário e as mudanças
@@ -1731,8 +1733,8 @@ impede. Ele não lança ajudante, não cria pipe e não abre rede por causa diss
 - **Abriria só com as três condições:** o modo ligado, o `unlock.json` válido (conferido como o ajudante o confere) e a
   certeza de que ninguém entrou no Windows. Uma sessão desconectada conta como alguém logado; uma sessão que não deu
   para ler mantém o modo fechado.
-- **Desligado por padrão:** o modo só conta como ligado com `"prelogon": true` no `unlock.json`. Nenhum instalador ou
-  comando escreve esse campo ainda, e `lock-on` e `lock-off` regravam ou tiram o arquivo sem ele.
+- **Desligado por padrão:** o modo só conta como ligado com `"prelogon": true` no `unlock.json`. Só
+  `uniover-agent secure-desktop prelogon-on` escreve esse campo; `prelogon-off`, `lock-on` e `lock-off` o tiram.
 - **Registro:** uma linha `acesso antes do logon: ...` quando o serviço sobe e outra a cada mudança da resposta.
 
 **Roteiro do teste com reinício e corte de energia.** Precisa de um PC real, com a versão nova do serviço
@@ -1749,25 +1751,15 @@ Select-String -Path "$env:ProgramData\UniOver\desktop\logs\desktop.log*" -Encodi
 2. **Reinício com o modo desligado.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: entre a partida e a
    entrada há uma linha sem `há alguém logado` e sem `não deu para ler todas as sessões`; depois da entrada, outra com
    `há alguém logado`.
-3. **Ligue o modo só para o teste**, no PowerShell de administrador. A escrita no próprio arquivo mantém as permissões
-   dele:
-
-   ```powershell
-   $file = "$env:ProgramData\UniOver\desktop\unlock.json"
-   $lock = [IO.File]::ReadAllText($file) | ConvertFrom-Json
-   $lock | Add-Member -NotePropertyName prelogon -NotePropertyValue $true -Force
-   [IO.File]::WriteAllText($file, ($lock | ConvertTo-Json -Compress))
-   ```
-
-   Esperado: `fechado (há alguém logado)`.
+3. **Ligue o modo só para o teste:** `uniover-agent secure-desktop prelogon-on`. Esperado: `fechado (há alguém logado)`.
 4. **Reinício.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: `abriria agora` na tela de entrada e
    `fechado (há alguém logado)` logo depois da entrada.
 5. **Corte de energia.** Tire o PC da tomada por 30 s e ligue de novo (num notebook, só com a bateria esgotada). Espere
    3 min e entre. Esperado: o mesmo do passo 4.
 6. **Troca de usuário.** Use "Trocar usuário" e fique 1 min na tela de entrada, sem sair da conta. Esperado: nenhuma
    linha nova, porque a sessão desconectada conta como alguém logado.
-7. **Desligue o modo:** rode `lock-off` e, se quiser a trava, `lock-on` de novo. Esperado: a linha volta a trazer `o modo
-   está desligado`.
+7. **Desligue o modo:** `uniover-agent secure-desktop prelogon-off`. Esperado: a linha volta a trazer `o modo está
+   desligado`, e a trava continua ligada.
 8. **Registre:** a versão do Windows, se há Área de Trabalho Remota ligada e as linhas dos passos 2, 4, 5 e 6. Se a tela
    de entrada aparecer como `há alguém logado` ou `não deu para ler todas as sessões`, anote também a saída de `qwinsta`.
 
@@ -1801,8 +1793,28 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
   como `unavailable`, porque o serviço não pode lê-lo.
 - **Remoção:** `secure-desktop uninstall` e o desinstalador tiram esta peça antes do serviço da tela de bloqueio. Se ela
   não sair, a remoção para ali e pode ser repetida.
-- **Ligar ainda é manual:** nenhum instalador ou comando liga o modo. O `"prelogon": true` do `unlock.json` (passo 3 do
-  roteiro acima) e o `-Action enable` rodam num PowerShell de administrador.
+
+**Ligar e desligar.** Só no terminal, sem ser como administrador. A bandeja, a instalação e o app não oferecem o modo.
+
+```
+uniover-agent secure-desktop prelogon-on
+uniover-agent secure-desktop prelogon-on --extra-range 10.8.0.0/24,10.9.0.0/24   # também aceita as faixas de uma VPN roteada
+uniover-agent secure-desktop prelogon-off
+uniover-agent secure-desktop status
+```
+
+- **Ligar:** o agente pede à API as chaves da trava e uma credencial nova. Sem elas, com uma faixa recusada ou com uma
+  cópia protegida que ainda não conhece o comando, ele para antes do pedido de administrador e diz o motivo. Depois do
+  pedido, a janela diz o que muda e pede o código que o app mostra, como no `lock-on`. Com o código certo, a trava é
+  gravada com `"prelogon": true`, e a peça é instalada com a credencial nova e ligada. A trava fica ligada também.
+- **Tudo ou nada:** janela fechada, código errado ou falha em qualquer passo depois do pedido devolvem o `unlock.json`
+  anterior e deixam o acesso desligado, mesmo se ele estava ligado antes. O motivo fica em
+  `%ProgramData%\UniOver\desktop-unlock.log`. Se algo não voltar, a saída diz isso e pede `prelogon-off`.
+- **Desligar:** não pede código. O campo sai do `unlock.json`, a trava continua e o serviço e a regra são desativados.
+  Repetir não muda nada.
+- **Faixas extras:** nenhuma por padrão, só a rede local. Até 8, privadas ou CGNAT. Cada `prelogon-on` troca as anteriores.
+- **Senha:** toda conta do Windows deste PC deve ter uma.
+- **Depois de `secure-desktop install`** o acesso fica desligado. Se estava ligado, a saída diz isso e o comando que o liga.
 
 ### Como o celular fala com a tela de entrada
 
