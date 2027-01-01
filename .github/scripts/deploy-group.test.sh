@@ -36,7 +36,7 @@ gh() {
     repos/owner/repo/actions/workflows/deploy.yml/runs\?head_sha=*) kind=newer ;;
     repos/owner/repo/actions/workflows/deploy.yml/runs\?status=pending*) kind=pending ;;
     repos/owner/repo/actions/workflows/deploy.yml/runs\?branch=develop*) kind=history ;;
-    repos/owner/repo/actions/runs/*/jobs\?filter=latest*) kind=jobs ;;
+    repos/owner/repo/actions/runs/*/jobs\?filter=*) kind=jobs ;;
     *) echo "unexpected call: $2" >&2; return 1 ;;
   esac
   echo "$kind" >> "$CLOCK.calls"
@@ -67,7 +67,8 @@ gh() {
       for line in ${HISTORY:-}; do
         IFS=: read -r id ended result at <<< "$line"
         jq -n --argjson id "$id" --arg at "$(iso "$ended")" '{id: $id, status: "completed", updated_at: $at}'
-      done | jq -s '{workflow_runs: (. + [{id: 91, status: "pending", updated_at: "2033-01-01T00:00:00Z"}])}'
+      done | jq -s --argjson run "$CURRENT_RUN_ID" '{workflow_runs: (. + [{id: 91, status: "pending", updated_at: "2033-01-01T00:00:00Z"},
+        {id: $run, status: "in_progress", updated_at: "2033-01-01T00:00:00Z"}])}'
       ;;
     jobs)
       for line in ${HISTORY:-}; do
@@ -235,9 +236,9 @@ behind '52:-60:success:-60'; DEPLOY_MAX_STALE_MINUTES=ten start "$a" 50
 expect false 0 'an invalid value still never replaces a newer commit' '::warning::'
 for read in history jobs; do
   behind '40:-60:success:-60'; FAIL="$read"; start "$a" 50
-  expect true 0 "superseded, an API error ($read) warns and publishes" '::warning::'
+  expect false 5 "superseded, an API error ($read) twice warns and stops" '::warning::'
   behind '40:-60:success:-60'; GARBLED="$read"; start "$a" 50
-  expect true 0 "superseded, an unexpected answer ($read) warns and publishes" '::warning::'
+  expect false 5 "superseded, an unexpected answer ($read) twice warns and stops" '::warning::'
 done
 reset; DEPLOY_GROUP_MINUTES=60; HISTORY='40:-1180:success:-1180'; PUSHES="0:$a:50 40:$b:51"; start "$a" 50
 expect true 60 'superseded during the grouping wait with a stale site: publishes' 'DEPLOY_MAX_STALE_MINUTES'
