@@ -303,6 +303,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         timeout: 15_000,
       });
       await capture(page, 'same-question');
+      const lines = await sheet.locator('.footer button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const text = document.createRange();
+          text.selectNodeContents(button);
+          return new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size;
+        }),
+      );
+      expect(lines).toEqual([1, 1]);
     });
 
     test(`the account question fits at ${width}px in ${colorScheme}`, async ({ page, context }) => {

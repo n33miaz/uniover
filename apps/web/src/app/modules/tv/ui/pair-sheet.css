@@ -20,6 +20,10 @@
   min-height: 48px;
 }
 
+.footer button {
+  padding-inline: var(--space-2);
+}
+
 .code-form {
   display: flex;
   flex-direction: column;
