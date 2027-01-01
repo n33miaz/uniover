@@ -8,6 +8,11 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+/* The title takes the focus by script, for the screen reader to start there: it is no control. */
+h1:focus-visible {
+  outline: none;
+}
+
 .text {
   margin: 0 0 var(--space-4);
   color: var(--a-ink2);
@@ -28,6 +33,19 @@ h2.text {
   font-weight: 700;
   text-align: center;
   text-wrap: balance;
+}
+
+/* The account open in this browser, right under the line that presents it. */
+.account {
+  margin: calc(-1 * var(--space-3)) 0 var(--space-4);
+  font-size: var(--fs-small);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.account b {
+  display: block;
+  font-size: var(--fs-body);
 }
 
 .end {

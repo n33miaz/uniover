@@ -1,7 +1,8 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
+  ElementRef,
   Injector,
   afterNextRender,
   computed,
@@ -58,6 +59,8 @@ const READY_MS = 1_200;
 
 /** `new`: there is no session, and the account is chosen or created · `ask`: what the link gives, before the touch. */
 type EnterView = 'opening' | 'new' | 'ask' | 'stopped' | 'ready';
+/** `signed-in`: an account is open in this browser, and the one of the invite would take its place. */
+type EnterScene = EnterView | 'signed-in';
 
 /**
  * "Entrar": the one page of every link, for who has an account and for who has none: the family (`/convite?m=familia#secret`),
@@ -68,7 +71,16 @@ type EnterView = 'opening' | 'new' | 'ask' | 'stopped' | 'ready';
  */
 @Component({
   selector: 'app-family-enter-page',
-  imports: [AuthLayout, AuthMessages, AuthState, InviteForm, InviteReady, RouterLink, Skeleton],
+  imports: [
+    AuthLayout,
+    AuthMessages,
+    AuthState,
+    InviteForm,
+    InviteReady,
+    NgTemplateOutlet,
+    RouterLink,
+    Skeleton,
+  ],
   providers: [InviteAccount],
   templateUrl: './family-enter.page.html',
   styleUrl: './family-enter.page.css',
@@ -76,7 +88,7 @@ type EnterView = 'opening' | 'new' | 'ask' | 'stopped' | 'ready';
 export class FamilyEnterPage {
   private readonly invite = inject(FamilyEnterInvite);
   private readonly auth = inject(AuthService);
-  private readonly session = inject(SessionState);
+  protected readonly session = inject(SessionState);
   private readonly registry = inject(ModuleRegistry);
   private readonly handover = inject(AppHandover);
   private readonly router = inject(Router);
@@ -87,6 +99,7 @@ export class FamilyEnterPage {
   private readonly messages = viewChild(AuthMessages);
   private readonly state = viewChild(AuthState);
   private readonly ready = viewChild(InviteReady);
+  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
   private readonly name = (this.route.snapshot.data['link'] ?? 'family') as EnterLinkName;
   protected readonly link: EnterLink = ENTER_LINKS[this.name];
@@ -111,6 +124,33 @@ export class FamilyEnterPage {
   /** The module that an invite of an account names (`?m=tv`). */
   private readonly invited = signal<{ id: string; title: string; path: string } | null>(null);
   protected readonly pc = signal<PcAbout | null>(null);
+
+  /** The open account that the person agreed to leave for a new one; `null` while nobody was asked. */
+  private readonly leavingAccount = signal<string | null>(null);
+  /** The form is being sent, or was accepted: the session that appears now is the one of the new account. */
+  private readonly creating = signal(false);
+
+  /** The account open in this browser. Before the server answers, the one it remembers; `null` when there is none. */
+  private readonly openAccount = computed(() => {
+    const known = this.session.accountId();
+    switch (this.auth.status()) {
+      case 'authenticated':
+        return known ?? this.session.sessionAccountId() ?? '';
+      case 'anonymous':
+        return null;
+      default:
+        return known;
+    }
+  });
+  private readonly wouldReplace = computed(() => {
+    const open = this.openAccount();
+    return open !== null && open !== this.leavingAccount();
+  });
+  protected readonly scene = computed<EnterScene>(() => {
+    const view = this.view();
+    if (view !== 'new' || !this.forAccount || this.creating() || !this.wouldReplace()) return view;
+    return this.auth.status() === 'unknown' ? 'opening' : 'signed-in';
+  });
 
   /** What the link of a PC lets the person do. */
   protected readonly allowed = computed(() => {
@@ -159,6 +199,11 @@ export class FamilyEnterPage {
       inviteProgress.clear(this.win);
       this.stop(this.forAccount ? NO_INVITE : LOST);
     });
+    // The links of one thing keep the focus they had.
+    effect(() => {
+      if (this.thing || !['new', 'ask', 'signed-in'].includes(this.scene())) return;
+      afterNextRender(() => this.title()?.nativeElement.focus(), { injector: this.injector });
+    });
     inject(DestroyRef).onDestroy(() => {
       this.#attempt++;
       clearTimeout(this.#timer);
@@ -190,9 +235,12 @@ export class FamilyEnterPage {
     else void this.start(forgotten, malformed);
   }
 
-  /** The form needs nothing from the server, so it does not wait for it. */
+  /** The form needs nothing from the server, so it does not wait for it, unless this browser remembers an account. */
   private startAccount(malformed: boolean): void {
     this.refusal.set(null);
+    this.leavingAccount.set(null);
+    this.creating.set(false);
+    void this.auth.init();
     this.account.renew();
     const link = this.invite.read(this.link.path);
     const done = link || malformed ? null : inviteProgress.read(this.win);
@@ -300,11 +348,24 @@ export class FamilyEnterPage {
     await received?.(this.injector, answer, this.pc()?.owner ?? '').catch(() => undefined);
   }
 
+  /** The person was told which account is open and goes on with a new one. */
+  protected createAnother(): void {
+    this.leavingAccount.set(this.openAccount());
+  }
+
   /** Creates the account of the invite. What is not about the link or the family, the form shows. */
   protected readonly create = async (): Promise<boolean> => {
     const secret = this.invite.read(this.link.path)?.secret;
     if (!secret) return false;
+    // Who is signed in may only be known now, or may have changed in another tab: no account is replaced without the question.
+    if (this.auth.status() === 'unknown') await this.auth.init();
+    if (this.invite.read(this.link.path)?.secret !== secret) return false;
+    if (this.forAccount ? this.wouldReplace() : this.auth.status() === 'authenticated') {
+      if (!this.forAccount) void this.start();
+      return false;
+    }
     const { name, email, password } = this.account;
+    this.creating.set(true);
     try {
       if (this.forAccount) await this.auth.acceptInvite(secret, email().trim(), password());
       else {
@@ -316,6 +377,7 @@ export class FamilyEnterPage {
         );
       }
     } catch (error) {
+      this.creating.set(false);
       const problem = problemOf(error);
       const refusal = this.forAccount
         ? problem?.status === 410 && OVER_INVITE
