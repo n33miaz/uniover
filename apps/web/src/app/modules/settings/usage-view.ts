@@ -1,15 +1,11 @@
 import { Component, computed, input, signal } from '@angular/core';
 import type { ModuleUsage, PersonTime } from './people-api';
-import { durationText } from './usage-limits';
+import { dateOf, durationText, timedModuleName } from '../../shared/usage/usage-text';
+
+export { timedModuleName };
 
 const PERIODS = ['today', 'week', 'month'] as const;
 type Period = (typeof PERIODS)[number];
-
-export function timedModuleName(module: string): string {
-  return module === 'module:tv'
-    ? $localize`:@@settings.time.module.tv:TV`
-    : $localize`:@@settings.time.module.pc:PC`;
-}
 
 function minutesOf(usage: ModuleUsage, period: Period): number {
   if (period === 'today') return Number(usage.minutesUsedToday);
@@ -21,9 +17,6 @@ function scaleOf(usage: ModuleUsage, period: Period): number {
   const minutes = minutesOf(usage, period);
   return period === 'today' ? minutes + Number(usage.minutesLeftToday ?? 0) : minutes;
 }
-
-/** Um dia da API ("2026-12-07") sem o fuso do aparelho o empurrar para o vizinho. */
-const dateOf = (day: string) => new Date(`${day}T12:00:00`);
 
 /** Quando algo aconteceu, curto, no fuso do aparelho. */
 export function momentText(value: string): string {
