@@ -84,6 +84,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'pc.unlock.v1'
   | 'pc.mouse.v1'
   | 'pc.files.v1'
+  | 'pc.files.access.v1'
   | 'net.wake.v1'
   | 'vacuum.v1';
 /**
