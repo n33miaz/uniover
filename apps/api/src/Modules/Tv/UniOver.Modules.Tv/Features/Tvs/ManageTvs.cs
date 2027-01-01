@@ -340,7 +340,7 @@ internal sealed partial class ManageTvsHandler(
     /// </summary>
     internal static async Task DeleteDataAsync(TvDbContext db, Guid id, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await PhoneAccessRows.QueueDropAsync(db, db.TvPhoneAccess.Where(access => access.TvId == id), now, cancellationToken);
+        await PhoneAccessRows.QueueDropAsync(db.TvPhoneAccess.Where(access => access.TvId == id), now, cancellationToken);
         await db.TvLayouts.Where(layout => layout.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Shortcuts.Where(shortcut => shortcut.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.PowerSchedules.Where(schedule => schedule.TvId == id).ExecuteDeleteAsync(cancellationToken);

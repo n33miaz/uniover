@@ -31,9 +31,9 @@ from .support_tv_access import (
     FakeTv,
     FakeWindow,
     begin,
+    drop,
     put,
     seal,
-    send,
 )
 
 
@@ -143,7 +143,7 @@ async def test_during_a_put_others_are_refused_at_once_and_a_drop_waits(pc: Pc) 
     drops: list[asyncio.Task[CommandResult]] = []
 
     async def during() -> None:
-        drops.append(asyncio.create_task(send(pc.access, "drop", tvId=TV)))
+        drops.append(asyncio.create_task(drop(pc.access)))
         await asyncio.sleep(0)
         assert code(await begin(pc.access, SECOND)) == "busy"
         assert code(await put(pc.access, "", SECOND)) == "expired"
@@ -152,7 +152,7 @@ async def test_during_a_put_others_are_refused_at_once_and_a_drop_waits(pc: Pc) 
     pc.tv.during = during
     assert code(await put(pc.access, seal(pc.public_key))) == "ok"
     assert code(await drops[0]) == "ok"
-    assert (pc.tv.forgotten, pc.tv.kept) == ([TV], set())
+    assert (pc.tv.forgotten, pc.tv.kept) == ([(TV, FIRST)], {})
 
 
 async def test_messages_take_their_turn_in_the_order_of_arrival(pc: Pc) -> None:
@@ -160,18 +160,18 @@ async def test_messages_take_their_turn_in_the_order_of_arrival(pc: Pc) -> None:
     await begin(pc.access)
     sealed = seal(pc.public_key)
     dropped, late, again = await asyncio.gather(
-        send(pc.access, "drop", tvId=TV), put(pc.access, sealed), begin(pc.access, SECOND)
+        drop(pc.access), put(pc.access, sealed), begin(pc.access, SECOND)
     )
     assert [code(dropped), code(late), code(again)] == ["ok", "expired", "ok"]
     assert pc.tv.proved == []
 
 
-async def test_a_drop_ends_only_the_delivery_of_its_tv_and_may_be_repeated(pc: Pc) -> None:
+async def test_a_drop_ends_only_the_delivery_it_names_and_may_be_repeated(pc: Pc) -> None:
     await begin(pc.access)
-    assert code(await send(pc.access, "drop", tvId=OTHER_TV)) == "ok"
+    assert code(await drop(pc.access, SECOND)) == "ok"
     assert pc.window.closes == 0
     for _ in range(3):
-        assert code(await send(pc.access, "drop", tvId=TV)) == "ok"
+        assert code(await drop(pc.access)) == "ok"
     assert pc.window.closes == 1
     assert code(await put(pc.access, seal(pc.public_key))) == "expired"
 
@@ -192,7 +192,7 @@ async def test_a_lost_connection_does_not_stop_a_put_that_took_its_delivery(pc: 
 
     pc.tv.during = during
     assert code(await put(pc.access, seal(pc.public_key))) == "ok"
-    assert pc.tv.kept == {TV}
+    assert pc.tv.kept == {TV: FIRST}
 
 
 async def test_a_begin_of_a_connection_already_lost_opens_nothing(
@@ -223,7 +223,7 @@ async def test_closing_the_window_ends_the_delivery(pc: Pc) -> None:
 async def test_a_late_close_of_an_old_window_leaves_the_new_delivery(pc: Pc) -> None:
     await begin(pc.access)
     old = pc.window.closed
-    await send(pc.access, "drop", tvId=TV)
+    await drop(pc.access)
     await begin(pc.access, SECOND)
     old()
     assert code(await put(pc.access, seal(pc.public_key, transfer=SECOND), SECOND)) == "ok"
@@ -276,7 +276,7 @@ async def test_ten_deliveries_an_hour_whatever_happens_between_them(pc: Pc) -> N
         transfer = f"0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e{number:02}"
         assert code(await begin(pc.access, transfer)) == "ok"
         if number % 3 == 0:
-            await send(pc.access, "drop", tvId=TV)
+            await drop(pc.access, transfer)
         elif number % 3 == 1:
             pc.access.connection_lost()
         else:
@@ -294,7 +294,7 @@ async def test_the_limit_is_a_setting(pc: Pc) -> None:
     pc.settings = Settings(tv_access_begins_per_hour=1)
     pc.restart()
     await begin(pc.access)
-    await send(pc.access, "drop", tvId=TV)
+    await drop(pc.access)
     assert code(await begin(pc.access)) == "busy"
 
 
@@ -322,7 +322,7 @@ async def test_nothing_secret_leaves_in_a_log_or_an_answer(
     pc.tv.answer = failure
     answers.append(await put(pc.access, sealed, SECOND))
     answers.append(await put(pc.access, sealed, SECOND))
-    answers.append(await send(pc.access, "drop", tvId=TV))
+    answers.append(await drop(pc.access))
     assert [code(each) for each in answers] == ["ok", "ok", "ok", "failed", "expired", "ok"]
 
     records = [f"{each.getMessage()} {each.exc_info} {each.args}" for each in caplog.records]
@@ -331,6 +331,29 @@ async def test_nothing_secret_leaves_in_a_log_or_an_answer(
     secrets = [sealed, "fake", CONTENT["device"], CONTENT["certificate"]]
     secrets += [shown for _, shown in pc.window.shown]
     assert [secret for secret in secrets if secret in said] == []
+
+
+async def test_the_drop_of_another_delivery_leaves_the_open_one_and_the_kept_one(pc: Pc) -> None:
+    """The permission of one person is kept, and another person ends only what they began."""
+    pc.tv.kept = {TV: SECOND}
+    await begin(pc.access)
+    assert code(await drop(pc.access)) == "ok"
+    assert pc.window.closes == 1
+    assert pc.tv.kept == {TV: SECOND}
+
+
+async def test_the_id_of_a_delivery_counts_in_any_case(pc: Pc) -> None:
+    await begin(pc.access)
+    assert code(await put(pc.access, seal(pc.public_key), FIRST.upper())) == "ok"
+    assert pc.tv.kept == {TV: FIRST}
+    assert code(await drop(pc.access, FIRST.upper())) == "ok"
+    assert pc.tv.kept == {}
+
+
+def test_the_former_capability_is_never_declared() -> None:
+    """An agent of 0.92.0 declares `tv.access.v1` and erases by the TV, whoever gave it."""
+    assert ACCESS_CAPABILITY == "tv.access.v2"
+    assert "tv.access.v1" not in API_LISTED_CAPABILITIES
 
 
 def test_the_capability_waits_for_the_api_to_list_it() -> None:

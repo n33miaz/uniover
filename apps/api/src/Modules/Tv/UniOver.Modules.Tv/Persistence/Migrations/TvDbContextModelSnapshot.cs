@@ -725,6 +725,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("begun_at");
 
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
                     b.Property<DateTimeOffset?>("DropAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("drop_at");

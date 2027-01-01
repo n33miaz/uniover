@@ -19,7 +19,7 @@ namespace UniOver.IntegrationTests.Tv;
 [Collection(PostgresGroup.Name)]
 public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
 {
-    private const string DropType = "tv.access.drop.v1";
+    private const string DropType = "tv.access.drop.v2";
     private const string OtherTv = "b1b2c3d4e5f60718";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -35,8 +35,9 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
         var member = await TvSharedPc.PersonAsync(app, "Primo", 141);
         await TvSharedPc.ShareAsync(app, scene.Pc, member.UserId);
         var theirs = scene with { Owner = member, Tv = await TvPhoneAccessScene.PhoneTvAsync(app, member, "samsung", 'c') };
-        await theirs.AddRowAsync(mayHold: true);
-        var kept = await scene.AddRowAsync(mayHold: true, nearbyId: OtherTv);
+        var given = await theirs.AddRowAsync(mayHold: true);
+        // The same TV on the same PC, given by somebody else.
+        var kept = await scene.AddRowAsync(mayHold: true);
         FakeAgent? agent = null;
         if (!whileAway)
         {
@@ -59,7 +60,7 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
 
         await using (agent)
         {
-            drop.GetProperty("body").GetProperty("tvId").GetString().Should().Be(TvSharedPc.FoundTv);
+            TvPhoneAccessScene.ShouldName(drop, given);
             await TvApp.ReplyAsync(agent, drop);
             await TvApp.WaitUntilAsync(async () => (await scene.RowsAsync()).Count == 1, "the confirmation");
             (await scene.RowsAsync()).Single().Should().Match<TvPhoneAccess>(a => a.Id == kept.Id && a.DropAt == null, "its giver lost nothing");
@@ -177,7 +178,8 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
         var scene = await TvPhoneAccessScene.SetAsync(app);
         var held = await scene.AddRowAsync(mayHold: true);
         var next = scene with { Pc = await TvRouteOwnership.PcOfAsync(app, scene.Owner.UserId, "PC do Sogro 2") };
-        var untouched = await next.AddRowAsync(mayHold: true, nearbyId: OtherTv);
+        // A delivery of the same TV that the new agent already had.
+        var untouched = await next.AddRowAsync(mayHold: true);
         var replaced = new AgentReplaced(
             Guid.NewGuid(), app.Time.GetUtcNow(), scene.Pc.Id, scene.Pc.Slug, next.Pc.Id, next.Pc.Slug, scene.Owner.UserId);
 
@@ -190,7 +192,7 @@ public sealed class TvPhoneAccessLossTests(PostgresFixture postgres)
         (await scene.RowsAsync()).Should().HaveCount(2).And.OnlyContain(a => a.AgentSlug == next.Pc.Slug)
             .And.Contain(a => a.Id == held.Id && a.DropAt != null).And.Contain(a => a.Id == untouched.Id && a.DropAt == null);
         await using var agent = await next.ConnectAsync();
-        (await TvPhoneAccessScene.ReceiveAsync(agent, DropType)).GetProperty("body").GetProperty("tvId").GetString().Should().Be(TvSharedPc.FoundTv);
+        TvPhoneAccessScene.ShouldName(await TvPhoneAccessScene.ReceiveAsync(agent, DropType), held);
     }
 
     [Fact]

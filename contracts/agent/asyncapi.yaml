@@ -195,6 +195,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.access.drop.v1.schema.json'
+      tvAccessDropV2:
+        name: tv.access.drop.v2
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.access.drop.v2.schema.json'
       tvAdbRebind:
         name: tv.adb.rebind.v1
         contentType: application/json
@@ -1053,9 +1058,16 @@ operations:
     action: send
     channel:
       $ref: '#/channels/agentCommands'
-    summary: A API manda o agente apagar a permissão que veio do celular para uma TV.
+    summary: A API manda o agente apagar a permissão que veio do celular para uma TV. Sem uso; ver sendTvAccessDropV2.
     messages:
       - $ref: '#/channels/agentCommands/messages/tvAccessDrop'
+  sendTvAccessDropV2:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API manda o agente encerrar uma entrega e apagar a permissão do celular só se foi ela que a instalou.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvAccessDropV2'
   receiveTvAccessOffer:
     action: receive
     channel:

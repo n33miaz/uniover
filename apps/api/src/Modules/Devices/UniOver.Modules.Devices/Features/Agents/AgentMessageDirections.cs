@@ -132,6 +132,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvAccessBeginV1,
         AgentMessageTypes.TvAccessPutV1,
         AgentMessageTypes.TvAccessDropV1,
+        AgentMessageTypes.TvAccessDropV2,
         AgentMessageTypes.TvAppLaunchV1,
         AgentMessageTypes.TvAppsRefreshV1,
         AgentMessageTypes.TvCleanupConfigV1,

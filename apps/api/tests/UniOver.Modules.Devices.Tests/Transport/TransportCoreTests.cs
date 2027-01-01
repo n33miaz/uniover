@@ -358,6 +358,7 @@ public sealed class ProtocolDirectionTests
     [InlineData(AgentMessageTypes.TvAccessOfferV1, true)]
     [InlineData(AgentMessageTypes.TvAccessPutV1, false)]
     [InlineData(AgentMessageTypes.TvAccessDropV1, false)]
+    [InlineData(AgentMessageTypes.TvAccessDropV2, false)]
     public void TvAccessMessage_OnlyTheOfferComesFromTheAgent(string type, bool fromAgent)
     {
         AgentMessageDirections.FromAgent.Contains(type).Should().Be(fromAgent);

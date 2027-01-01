@@ -29,6 +29,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.permission.v1'
   | 'tv.permission.lease.v1'
   | 'tv.access.v1'
+  | 'tv.access.v2'
   | 'tv.pair.v1'
   | 'tv.discovery.v1'
   | 'tv.select.v1'

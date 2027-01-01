@@ -237,6 +237,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax).IsRequired();
             e.Property(x => x.NearbyId).HasMaxLength(ConfiguredTv.NearbyIdMax).IsRequired();
+            // For the previous version, which does not write it.
+            e.Property(x => x.DeliveryId).HasDefaultValueSql("gen_random_uuid()").ValueGeneratedNever();
             e.HasIndex(x => x.AgentSlug);
             e.HasIndex(x => x.TransferId).IsUnique();
         });

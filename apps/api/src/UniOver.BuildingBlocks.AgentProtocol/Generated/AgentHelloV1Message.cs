@@ -200,7 +200,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public bool? RolledBack { get; set; }
     }
 
-    public enum AgentHelloV1BodyCapabilitiesItem { AgentDiagnosticsV1, AgentHandoverV1, AgentLogsV1, AgentMaintenanceV1, CommandOnceV1, NetWakeV1, PcAbsV1, PcClickV2, PcClipboardV1, PcControlV1, PcDeviceV1, PcFilesAccessV1, PcFilesV1, PcKeyV2, PcMediaStateV1, PcMouseV1, PcOpV1, PcPointerZoomV1, PcPowerCancelV1, PcPowerHibernateV1, PcPowerLidV1, PcPowerOutcomeAckV1, PcPowerScheduleV1, PcPowerV2, PcRtcReconcileV1, PcRtcV1, PcScreenBlocksV1, PcScreenV1, PcTargetV1, PcTextV2, PcTextV3, PcUnlockV1, PcVolumeV1, TransportKeepaliveV1, TransportRestartV1, TransportSwapV1, TvAccessV1, TvAdb, TvAdbRebindV1, TvCleanupAutomaticV1, TvDiscoveryV1, TvFocusCatalogV1, TvFocusClosesBackgroundV1, TvInputsV1, TvKeyAspect, TvKeyBlue, TvKeyChannelList, TvKeyEManual, TvKeyExit, TvKeyFastForward, TvKeyGreen, TvKeyGuide, TvKeyInfo, TvKeyInput, TvKeyPause, TvKeyPlay, TvKeyPreviousChannel, TvKeyRed, TvKeyRewind, TvKeySleep, TvKeyStop, TvKeySubtitle, TvKeyTools, TvKeyV3, TvKeyYellow, TvKindAndroid, TvKindRoku, TvKindSamsung, TvLightSettingsV1, TvLivreNoticeV1, TvLivreSleepNoInstallV1, TvLivreV1, TvLivreV2, TvMaintenanceV1, TvPairV1, TvPermissionLeaseV1, TvPermissionV1, TvPowerOffV1, TvPowerOnV1, TvPresenceV1, TvRemote, TvRtcV1, TvSelectV1, TvSettingsOpenV1, TvTargetV1, TvTextV1, VacuumV1 };
+    public enum AgentHelloV1BodyCapabilitiesItem { AgentDiagnosticsV1, AgentHandoverV1, AgentLogsV1, AgentMaintenanceV1, CommandOnceV1, NetWakeV1, PcAbsV1, PcClickV2, PcClipboardV1, PcControlV1, PcDeviceV1, PcFilesAccessV1, PcFilesV1, PcKeyV2, PcMediaStateV1, PcMouseV1, PcOpV1, PcPointerZoomV1, PcPowerCancelV1, PcPowerHibernateV1, PcPowerLidV1, PcPowerOutcomeAckV1, PcPowerScheduleV1, PcPowerV2, PcRtcReconcileV1, PcRtcV1, PcScreenBlocksV1, PcScreenV1, PcTargetV1, PcTextV2, PcTextV3, PcUnlockV1, PcVolumeV1, TransportKeepaliveV1, TransportRestartV1, TransportSwapV1, TvAccessV1, TvAccessV2, TvAdb, TvAdbRebindV1, TvCleanupAutomaticV1, TvDiscoveryV1, TvFocusCatalogV1, TvFocusClosesBackgroundV1, TvInputsV1, TvKeyAspect, TvKeyBlue, TvKeyChannelList, TvKeyEManual, TvKeyExit, TvKeyFastForward, TvKeyGreen, TvKeyGuide, TvKeyInfo, TvKeyInput, TvKeyPause, TvKeyPlay, TvKeyPreviousChannel, TvKeyRed, TvKeyRewind, TvKeySleep, TvKeyStop, TvKeySubtitle, TvKeyTools, TvKeyV3, TvKeyYellow, TvKindAndroid, TvKindRoku, TvKindSamsung, TvLightSettingsV1, TvLivreNoticeV1, TvLivreSleepNoInstallV1, TvLivreV1, TvLivreV2, TvMaintenanceV1, TvPairV1, TvPermissionLeaseV1, TvPermissionV1, TvPowerOffV1, TvPowerOnV1, TvPresenceV1, TvRemote, TvRtcV1, TvSelectV1, TvSettingsOpenV1, TvTargetV1, TvTextV1, VacuumV1 };
 
     /// <summary>
     /// What BitLocker asks for on the OS volume before Windows starts: `none` (nothing, also
@@ -349,6 +349,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return AgentHelloV1BodyCapabilitiesItem.TransportSwapV1;
                 case "tv.access.v1":
                     return AgentHelloV1BodyCapabilitiesItem.TvAccessV1;
+                case "tv.access.v2":
+                    return AgentHelloV1BodyCapabilitiesItem.TvAccessV2;
                 case "tv.adb":
                     return AgentHelloV1BodyCapabilitiesItem.TvAdb;
                 case "tv.adb.rebind.v1":
@@ -567,6 +569,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return;
                 case AgentHelloV1BodyCapabilitiesItem.TvAccessV1:
                     JsonSerializer.Serialize(writer, "tv.access.v1", options);
+                    return;
+                case AgentHelloV1BodyCapabilitiesItem.TvAccessV2:
+                    JsonSerializer.Serialize(writer, "tv.access.v2", options);
                     return;
                 case AgentHelloV1BodyCapabilitiesItem.TvAdb:
                     JsonSerializer.Serialize(writer, "tv.adb", options);

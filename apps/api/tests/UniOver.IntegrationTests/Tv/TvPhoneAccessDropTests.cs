@@ -11,33 +11,38 @@ namespace UniOver.IntegrationTests.Tv;
 [Collection(PostgresGroup.Name)]
 public sealed class TvPhoneAccessDropTests(PostgresFixture postgres)
 {
-    private const string DropType = "tv.access.drop.v1";
+    private const string DropType = "tv.access.drop.v2";
     private const string OtherTv = "b1b2c3d4e5f60718";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Drop_ThatThePcConfirms_ErasesEveryRowOfThatTv_AndOnlyThenAnotherDeliveryBegins()
+    public async Task Drop_NamesEachDeliveryOfTheTv_AndErasesItsRow_AndOnlyThenAnotherDeliveryBegins()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var scene = await TvPhoneAccessScene.SetAsync(app);
         await using var agent = await scene.ConnectAsync();
-        await scene.AddRowAsync(mayHold: true);
-        await scene.AddRowAsync(mayHold: true, ofSomebodyElse: true);
-        var other = await scene.AddRowAsync(mayHold: true, nearbyId: OtherTv, ofSomebodyElse: true);
+        var given = await scene.AddRowAsync(mayHold: true);
+        app.Time.Advance(TimeSpan.FromSeconds(1));
+        var again = await scene.AddRowAsync(mayHold: true);
+        var others = await scene.AddRowAsync(mayHold: true, ofSomebodyElse: true);
 
         var request = scene.DropAsync();
         var drop = await TvPhoneAccessScene.ReceiveAsync(agent, DropType);
-        drop.GetProperty("body").EnumerateObject().Should().ContainSingle().Which.Value.GetString().Should().Be(TvSharedPc.FoundTv);
-        (await scene.RowsAsync()).Where(a => a.NearbyId == TvSharedPc.FoundTv).Should().HaveCount(2)
+        TvPhoneAccessScene.ShouldName(drop, given);
+        (await scene.RowsAsync()).Where(a => a.Id != others.Id).Should().HaveCount(2)
             .And.OnlyContain(a => a.DropAt != null, "it is stored before it is sent");
         var early = scene.BeginAsync();
         await TvSharedPc.AnswerSearchAsync(agent, controlled: true, kind: "samsung");
         await TvPhoneAccessScene.StatusAsync(early, "drop_pending");
         await TvApp.ReplyAsync(agent, drop);
+        var second = await TvPhoneAccessScene.ReceiveAsync(agent, DropType);
+        TvPhoneAccessScene.ShouldName(second, again);
+        (await scene.RowsAsync()).Select(a => a.Id).Should().BeEquivalentTo([again.Id, others.Id]);
+        await TvApp.ReplyAsync(agent, second);
 
         await TvPhoneAccessScene.StatusAsync(request, "ok");
-        (await scene.RowsAsync()).Should().ContainSingle().Which.Id.Should().Be(other.Id);
+        (await scene.RowsAsync()).Should().ContainSingle().Which.Should().Match<TvPhoneAccess>(a => a.Id == others.Id && a.DropAt == null);
         await scene.OpenAsync(agent);
         await scene.NothingElseReachedAsync(agent);
     }
@@ -132,7 +137,7 @@ public sealed class TvPhoneAccessDropTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         var scene = await TvPhoneAccessScene.SetAsync(app);
         await scene.AddRowAsync(mayHold: true);
-        await using var agent = await TvSharedPc.ConnectAsync(app, scene.Pc, [.. TvPhoneAccessScene.Capable.Where(c => c != "tv.access.v1")]);
+        await using var agent = await TvSharedPc.ConnectAsync(app, scene.Pc, TvPhoneAccessScene.OfTheFormerAgent);
 
         await TvPhoneAccessScene.StatusAsync(scene.DropAsync(), "pending");
 

@@ -25,7 +25,13 @@ public sealed class TvPhoneAccess
     /// <summary>The opaque id that the PC gives to the TV. Like <see cref="ConfiguredTv.NearbyId"/>, it never goes to a log or to the trail.</summary>
     public string NearbyId { get; private set; } = string.Empty;
 
-    /// <summary>The delivery, while nobody took it. Whoever clears it is the only one who sends.</summary>
+    /// <summary>
+    /// The delivery, for good: the PC keeps it with the permission that it installed, and a drop names it. A row of the previous version
+    /// gets one that no PC knows, because that version never began a delivery.
+    /// </summary>
+    public Guid DeliveryId { get; private set; }
+
+    /// <summary>The same id, while nobody took the delivery. Whoever clears it is the only one who sends.</summary>
     public Guid? TransferId { get; private set; }
 
     /// <summary>The connection of the PC on which the delivery began. The PC forgets the delivery with it.</summary>
@@ -42,15 +48,20 @@ public sealed class TvPhoneAccess
     /// <summary>Since when the PC has to drop the permission. The row stays until the PC confirms it.</summary>
     public DateTimeOffset? DropAt { get; private set; }
 
-    public static TvPhoneAccess Begin(Guid tvId, Guid ownerId, string agentSlug, string nearbyId, Guid sessionId, DateTimeOffset now) => new()
+    public static TvPhoneAccess Begin(Guid tvId, Guid ownerId, string agentSlug, string nearbyId, Guid sessionId, DateTimeOffset now)
     {
-        Id = IdGenerator.NewId(),
-        TvId = tvId,
-        OwnerId = ownerId,
-        AgentSlug = agentSlug,
-        NearbyId = nearbyId,
-        TransferId = Guid.NewGuid(),
-        SessionId = sessionId,
-        BegunAt = now,
-    };
+        var delivery = Guid.NewGuid();
+        return new()
+        {
+            Id = IdGenerator.NewId(),
+            TvId = tvId,
+            OwnerId = ownerId,
+            AgentSlug = agentSlug,
+            NearbyId = nearbyId,
+            DeliveryId = delivery,
+            TransferId = delivery,
+            SessionId = sessionId,
+            BegunAt = now,
+        };
+    }
 }

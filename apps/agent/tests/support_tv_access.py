@@ -56,8 +56,8 @@ class FakeTv:
     def __init__(self) -> None:
         self.driven, self.is_asking, self.has_permission = TV, False, False
         self.proved: list[PhonePermission] = []
-        self.forgotten: list[str] = []
-        self.kept: set[str] = set()
+        self.forgotten: list[tuple[str, str]] = []
+        self.kept: dict[str, str] = {}
         self.answer: str | Exception = "ok"
         self.during: Callable[[], Any] | None = None
 
@@ -70,18 +70,19 @@ class FakeTv:
     def allowed(self) -> bool:
         return self.has_permission
 
-    async def prove(self, tv_id: str, permission: PhonePermission) -> str:
+    async def prove(self, tv_id: str, delivery: str, permission: PhonePermission) -> str:
         self.proved.append(permission)
         if self.during is not None:
             await self.during()
         if isinstance(self.answer, Exception):
             raise self.answer
-        self.kept.add(tv_id)
+        self.kept[tv_id] = delivery
         return self.answer
 
-    async def forget(self, tv_id: str) -> None:
-        self.forgotten.append(tv_id)
-        self.kept.discard(tv_id)
+    async def forget(self, tv_id: str, delivery: str) -> None:
+        self.forgotten.append((tv_id, delivery))
+        if self.kept.get(tv_id) == delivery:
+            del self.kept[tv_id]
 
 
 class FakeWindow:
@@ -107,8 +108,12 @@ class FakeWindow:
         self.ended = True
 
 
+def message_type_of(kind: str) -> str:
+    return f"tv.access.{kind}.v2" if kind == "drop" else f"tv.access.{kind}.v1"
+
+
 async def send(access: TvAccess, kind: str, **body: str) -> CommandResult:
-    message_type = f"tv.access.{kind}.v1"
+    message_type = message_type_of(kind)
     return await access.handlers()[message_type](Command(f"{kind}-id", message_type, body))
 
 
@@ -116,6 +121,10 @@ async def begin(access: TvAccess, transfer: str = FIRST, tv: str = TV) -> Comman
     command = Command(SECOND, "tv.access.begin.v1", {"transferId": transfer, "tvId": tv})
     command.body["name"] = "Sala"
     return await access.handlers()[command.type](command)
+
+
+async def drop(access: TvAccess, transfer: str = FIRST, tv: str = TV) -> CommandResult:
+    return await send(access, "drop", transferId=transfer, tvId=tv)
 
 
 async def put(access: TvAccess, sealed: str, transfer: str = FIRST, tv: str = TV) -> CommandResult:

@@ -229,6 +229,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.access.drop.v1</c>.</summary>
     public const string TvAccessDropV1 = "tv.access.drop.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.access.drop.v2</c>.</summary>
+    public const string TvAccessDropV2 = "tv.access.drop.v2";
+
     /// <summary>Tipo de mensagem <c>tv.access.offer.v1</c>.</summary>
     public const string TvAccessOfferV1 = "tv.access.offer.v1";
 
@@ -429,6 +432,7 @@ public static class AgentMessageTypes
         PresenceStateV1,
         TvAccessBeginV1,
         TvAccessDropV1,
+        TvAccessDropV2,
         TvAccessOfferV1,
         TvAccessPutV1,
         TvAdbRebindV1,

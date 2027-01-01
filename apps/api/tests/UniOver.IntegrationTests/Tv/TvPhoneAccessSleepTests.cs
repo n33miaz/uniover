@@ -17,7 +17,7 @@ namespace UniOver.IntegrationTests.Tv;
 [Collection(PostgresGroup.Name)]
 public sealed class TvPhoneAccessSleepTests(PostgresFixture postgres)
 {
-    private const string DropType = "tv.access.drop.v1";
+    private const string DropType = "tv.access.drop.v2";
     private const string Table = "tv_phone_access";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

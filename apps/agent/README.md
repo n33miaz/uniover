@@ -750,7 +750,8 @@ com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca so
 A permissão que a TV deu ao **celular** também pode servir ao PC (`tv.access.*`, ADR 0062). Ela só é usada quando o PC
 não tem uma própria que funcione, e fica à parte no cofre, em `samsung-phone:<tvId>`; `samsung-phone-of:<id-da-tv>` só diz
 qual `tvId` é. O agente a prova numa conexão só e reinicia para usá-la. Recusada pela TV, ela fica marcada e não é tentada
-de novo; só o `tv.access.drop.v1` a apaga. A capacidade `tv.access.v1` só vai no `hello` quando a API a lista.
+de novo. Ela guarda o id da entrega que a instalou, e só o `tv.access.drop.v2` dessa entrega a apaga. A capacidade
+`tv.access.v2` só vai no `hello` quando a API a lista.
 
 O pedido só responde `ok` quando a TV o recebeu. Quando nada pode aparecer na tela, a resposta diz por quê:
 `tv_unreachable`, `tv_standby`, `permission_refused`, `pair_timeout`, `pair_failed`, `tv_not_selected` (o `tvId` do pedido

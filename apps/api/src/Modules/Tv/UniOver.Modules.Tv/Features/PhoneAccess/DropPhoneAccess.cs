@@ -29,7 +29,7 @@ internal sealed class DropPhoneAccessHandler(TvDbContext db, PhoneAccessDrops dr
                 return null;
             }
 
-            await PhoneAccessRows.QueueDropAsync(db, given, time.GetUtcNow(), cancellationToken);
+            await PhoneAccessRows.QueueDropAsync(given, time.GetUtcNow(), cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 

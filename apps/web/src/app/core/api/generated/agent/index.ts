@@ -81,6 +81,7 @@ export * from './prelogon_state_v1';
 export * from './presence_state_v1';
 export * from './tv_access_begin_v1';
 export * from './tv_access_drop_v1';
+export * from './tv_access_drop_v2';
 export * from './tv_access_offer_v1';
 export * from './tv_access_put_v1';
 export * from './tv_adb_rebind_v1';

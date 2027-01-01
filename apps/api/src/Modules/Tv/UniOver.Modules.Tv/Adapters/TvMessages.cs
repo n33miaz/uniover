@@ -108,7 +108,7 @@ internal static class TvMessages
                 },
             }.ToJson()));
 
-    /// <summary>Begins to give the PC the permission of a phone (ADR 0062). Only to an agent with <c>tv.access.v1</c>.</summary>
+    /// <summary>Begins to give the PC the permission of a phone (ADR 0062). Only to an agent with <c>tv.access.v2</c>.</summary>
     public static TvMessage AccessBegin(Guid transferId, string tvId, string name) =>
         new(AgentMessageTypes.TvAccessBeginV1, BodyOf(
             new TvAccessBeginV1Message { Body = new TvAccessBeginV1Body { TransferId = transferId, TvId = tvId, Name = name } }.ToJson()));
@@ -118,10 +118,10 @@ internal static class TvMessages
         new(AgentMessageTypes.TvAccessPutV1, BodyOf(
             new TvAccessPutV1Message { Body = new TvAccessPutV1Body { TransferId = transferId, TvId = tvId, Sealed = sealedText } }.ToJson()));
 
-    /// <summary>Cancels the open delivery of this TV and erases the permission that came from a phone for it.</summary>
-    public static TvMessage AccessDrop(string tvId) =>
-        new(AgentMessageTypes.TvAccessDropV1, BodyOf(
-            new TvAccessDropV1Message { Body = new TvAccessDropV1Body { TvId = tvId } }.ToJson()));
+    /// <summary>Ends this delivery, and erases the permission of a phone only if this delivery installed it.</summary>
+    public static TvMessage AccessDrop(Guid transferId, string tvId) =>
+        new(AgentMessageTypes.TvAccessDropV2, BodyOf(
+            new TvAccessDropV2Message { Body = new TvAccessDropV2Body { TransferId = transferId, TvId = tvId } }.ToJson()));
 
     /// <summary>
     /// Pede à TV Samsung o aviso "Permitir" do UniOver. É o único caminho que faz o agente falar com a TV quando a
