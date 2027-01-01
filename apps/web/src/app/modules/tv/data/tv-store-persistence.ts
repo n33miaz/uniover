@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { inject } from '@angular/core';
 import { TV_CONFIG } from './tv-config';
+import { TvPcBack } from './tv-pc-back';
 import { TvStateCache } from './tv-state-cache';
 import type { TvShortcut, TvState } from './tv-types';
 
@@ -38,6 +39,9 @@ export class TvStorePersistence {
   private readonly doc = inject(DOCUMENT);
   private readonly config = inject(TV_CONFIG);
   private readonly cache = new TvStateCache(this.doc);
+  private readonly pcBack = inject(TvPcBack);
+  /** The state already told to who waits for the PC: the list of apps alone also saves it again. */
+  private toldAt: number | null = null;
 
   constructor(private readonly host: TvStorePersistenceHost) {}
 
@@ -66,6 +70,10 @@ export class TvStorePersistence {
     const state = this.host.state();
     const seenAt = this.host.seenAt();
     if (account === null || !state || seenAt === null) return;
+    if (seenAt !== this.toldAt) {
+      this.toldAt = seenAt;
+      if (state.agentOnline) this.pcBack.tell();
+    }
     this.cache.save(account, this.host.scope(), {
       state,
       seenAt,

@@ -213,8 +213,9 @@ async function tvIsBack(page: Page): Promise<void> {
 
 test('TV: a key in the middle is told, and the next one works', async ({ page }) => {
   const { louder, sheet } = await pressWithoutThePc(page);
-  await tvIsBack(page);
   await sheet.getByRole('button', { name: 'Fechar' }).click();
+  await expect(sheet).toHaveCount(0);
+  await tvIsBack(page);
   await louder.click();
   await expect.poll(() => tv.keysSent()).toHaveLength(1);
   expect(await samePage(page)).toBe(true);
@@ -223,10 +224,9 @@ test('TV: a key in the middle is told, and the next one works', async ({ page })
 test('TV: the notice of the restart leaves by itself when the PC is back', async ({ page }) => {
   const { sheet } = await pressWithoutThePc(page);
   await tvIsBack(page);
-  await page.waitForTimeout(3_000);
-  // Known defect: the sheet stays over the remote after the PC is back, until somebody closes it.
-  test.fail();
-  await expect(sheet).toHaveCount(0);
+  await expect(sheet).toHaveCount(0, { timeout: 3_000 });
+  expect(tv.keysSent(), 'the key is not sent again').toEqual([]);
+  expect(await samePage(page)).toBe(true);
 });
 
 test('the air conditioner, the vacuum, the training, the home and the settings do not notice', async ({

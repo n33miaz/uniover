@@ -15,7 +15,12 @@ describe('FailureHelpService', () => {
 
   it('resolves the text of the cause when it opens', () => {
     help.open({ kind: 'network' });
-    expect(help.view()).toEqual({ key: 1, help: FAILURE_HELP.network, canRetry: false });
+    expect(help.view()).toEqual({
+      key: 1,
+      help: FAILURE_HELP.network,
+      canRetry: false,
+      ended: false,
+    });
   });
 
   it('keeps the exact text of the failure and the title of the cause', () => {

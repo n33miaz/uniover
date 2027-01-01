@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { TV_CONFIG, type TvConfig } from './tv-config';
 import { HOT, makeShortcut } from '../tv-test-kit';
+import { TvPcBack } from './tv-pc-back';
 import { tvIconsCacheKey, tvStateCacheKey } from './tv-state-cache';
 import type { TvShortcut, TvState } from './tv-types';
 import { TvStorePersistence, type TvStorePersistenceHost } from './tv-store-persistence';
@@ -273,5 +274,20 @@ describe('tv-store-persistence', () => {
         s2: ICON_B,
       });
     });
+  });
+
+  it('tells that the PC is back once for each state that arrives with it connected', () => {
+    const back = vi.fn();
+    TestBed.inject(TvPcBack).listen(back);
+    flags.state = { ...HOT, agentOnline: false };
+    flags.seenAt = 1;
+    persistence.persist();
+    expect(back).not.toHaveBeenCalled();
+    flags.state = HOT;
+    flags.seenAt = 2;
+    persistence.persist();
+    flags.shortcuts = [];
+    persistence.persist();
+    expect(back).toHaveBeenCalledTimes(1);
   });
 });
