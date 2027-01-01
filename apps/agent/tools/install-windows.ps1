@@ -1891,7 +1891,8 @@ function Limit-PowerRecord([string]$Anchor) {
     Write-PowerRecord $Anchor $record
 }
 
-function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '', [string]$PresenceStep = '') {
+function Get-AdministratorCommand([string]$AgentPython, [string[]]$Grants, [string]$Desktop, [string]$PresenceStep) {
+    # O pedido de Set-SystemSettings: o programa, as opcoes dele e o comando codificado.
     # UMA elevacao (UAC), so para o que exige administrador e evita manutencao depois. A parte elevada roda num
     # PowerShell separado e oculto com -EncodedCommand (nada roda de uma pasta de usuario: Invoke-PinnedStep, o mesmo
     # texto de elevated_inputs.py, so roda copias conferidas numa pasta de administradores) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de
@@ -1899,9 +1900,6 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
     # De $Grants so entram nomes, e a parte elevada os confere na lista fechada dela: nada do manifesto vira comando.
     # $PresenceStep (Get-PresencePlan) e $Desktop (Get-DesktopPlan) acrescentam os servicos: cada parte segue se a outra
     # falhar. A tela de bloqueio vai por ultimo: ela pode esperar alguem na janela da trava.
-    # Devolve uma linha sobre os ajustes; as dos servicos ficam em $script:presenceLine e $script:desktopLine.
-    $nothing = 'Nenhum ajuste do Windows foi pedido.'
-    if (-not $Grants -and -not $Desktop -and -not $PresenceStep) { return $nothing }
     # A primeira instrucao deixa so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
     # O texto elevado vai sem comentarios (a linha de comando tem limite). Na ordem dele:
     # Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
@@ -2040,11 +2038,50 @@ exit $failed
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevated))
     # Tambem o PowerShell que sobe elevado vem de um caminho absoluto, nunca do PATH.
     $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+    return $systemShell, @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'), $encoded
+}
+
+function Limit-AdministratorSteps([string]$AgentPython, [string[]]$Grants, [string]$Desktop, [string]$PresenceStep) {
+    # O Windows aceita 32.767 caracteres na linha inteira; acima disso nem os ajustes do sistema comecariam. Enquanto ela nao
+    # couber, sai um servico opcional por vez: o acesso antes do logon, a presenca (os dois levam o endereco da API, que pode
+    # ser longo) e a tela de bloqueio. Devolve os dois passos que ficam; os ajustes do sistema nunca saem.
+    foreach ($service in @('prelogon-access', 'presence-service', 'secure-desktop-service')) {
+        $systemShell, $options, $encoded = Get-AdministratorCommand $AgentPython $Grants $Desktop $PresenceStep
+        $length = ('"' + $systemShell + '" ' + (($options + '-EncodedCommand', $encoded) -join ' ')).Length
+        if ($length -le 32700) { break }
+        if ($service -ceq 'prelogon-access') {
+            if (-not $script:prelogonReady) { continue }
+            $step = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Desktop)) | ConvertFrom-Json
+            foreach ($name in @('PrelogonHandoff', 'PrelogonApi', 'PrelogonAgent')) { $step.PSObject.Properties.Remove($name) }
+            $Desktop = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $step -Compress)))
+            $script:prelogonReady = $false
+        }
+        elseif ($service -ceq 'presence-service') {
+            if (-not $PresenceStep) { continue }
+            $PresenceStep = ''
+            $script:presenceLine = 'O servico de presenca nao foi instalado agora e ficou como estava (veja instalacao.log).'
+        }
+        else {
+            if (-not $Desktop) { continue }
+            $Desktop = ''
+            $script:desktopLine = 'O controle na tela de bloqueio nao foi instalado agora e ficou como estava (veja instalacao.log).'
+        }
+        Remove-PresenceHandoff $service
+        Write-InstallLog "$service fora do pedido de administrador: a linha de comando teria $length caracteres e o Windows aceita 32767."
+    }
+    return $Desktop, $PresenceStep
+}
+
+function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '', [string]$PresenceStep = '') {
+    # Devolve uma linha sobre os ajustes; as dos servicos ficam em $script:presenceLine e $script:desktopLine.
+    $nothing = 'Nenhum ajuste do Windows foi pedido.'
+    if (-not $Grants -and -not $Desktop -and -not $PresenceStep) { return $nothing }
+    $systemShell, $options, $encoded = Get-AdministratorCommand $AgentPython $Grants $Desktop $PresenceStep
     # Os passos ja estao no texto. Daqui em diante $Desktop so diz se ha algum servico no pedido: com um, a espera tem prazo.
     $withDesktop = [bool]$Desktop
     $Desktop += $PresenceStep
     try {
-        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
+        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru -ArgumentList ($options + '-EncodedCommand', $encoded)
     }
     catch {
         Write-InstallLog ('Passo de administrador recusado ou nao aberto; nada dele foi aplicado: ' + $_.Exception.Message)
@@ -2110,8 +2147,9 @@ function Get-DesktopPlan([string]$Uv, [bool]$Prelogon) {
     # alterar o script e as pastas dele; recusado, o pedido sai so com os ajustes do sistema. Vazio: sem o servico.
     # Do que ele responde so entram os valores desta lista. O script, os hashes e o resumo do codigo saem do pacote
     # (Get-ReleaseInputs): um arquivo instalado que mudou nao passa, mesmo com um hash que combine com ele.
-    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como em Get-PresencePlan. Sem ela, o resto segue.
-    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop }
+    # Com $Prelogon, a credencial do acesso antes do logon vai junto, como em Get-PresencePlan; sem ele, o agente nem a pede.
+    $choice = @(if ($Prelogon) { '--prelogon' })
+    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop @choice }
     if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-DESKTOP=([A-Za-z0-9+/]+={0,2})\r?$') {
         try {
             $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
@@ -2120,11 +2158,11 @@ function Get-DesktopPlan([string]$Uv, [bool]$Prelogon) {
                 if ($plan.PSObject.Properties[$name]) { $step[$name] = [string]$plan.$name }
             }
             $handoff = if ($plan.PSObject.Properties['PrelogonHandoff']) { [string]$plan.PrelogonHandoff }
-            if ($handoff) { $script:presenceHandoff = @($script:presenceHandoff) + $handoff }
+            if ($handoff) { $script:presenceHandoff = @($script:presenceHandoff) + @{ Service = 'prelogon-access'; File = $handoff } }
             if ($Prelogon) {
                 try {
                     if (-not $handoff) { throw ($result.Output -replace 'UNIOVER-DESKTOP=\S*', '').Trim() }
-                    $step.PrelogonHandoff = Open-PresencePipe ([System.IO.File]::ReadAllBytes($handoff))
+                    $step.PrelogonHandoff = Open-PresencePipe ([System.IO.File]::ReadAllBytes($handoff)) 'prelogon-access'
                     $step.PrelogonApi = [string]$plan.PrelogonApi
                     $step.PrelogonAgent = [string]$plan.PrelogonAgent
                     $script:prelogonReady = $true
@@ -2140,7 +2178,7 @@ function Get-DesktopPlan([string]$Uv, [bool]$Prelogon) {
     return ''
 }
 
-function Open-PresencePipe([byte[]]$Blob) {
+function Open-PresencePipe([byte[]]$Blob, [string]$Service) {
     # O token cifrado chega ao passo de administrador por um pipe so desta conta, dos administradores e do SYSTEM. Um caminho
     # deixaria aquele passo abrir um arquivo que esta conta nao alcanca; na linha de comando, o conteudo poderia ficar num
     # registro do Windows que outras contas leem. (O mesmo de presence_pipe.py.)
@@ -2158,7 +2196,7 @@ function Open-PresencePipe([byte[]]$Blob) {
     } else {
         New-Object System.IO.Pipes.NamedPipeServerStream($name, 'Out', 1, 'Byte', 'Asynchronous', 0, $Blob.Length, $security)
     }
-    $script:presencePipe = @($script:presencePipe | Where-Object { $_ }) + @{ Server = $server; Blob = $Blob; Sent = $false; Wait = $server.BeginWaitForConnection($null, $null) }
+    $script:presencePipe = @($script:presencePipe | Where-Object { $_ }) + @{ Service = $Service; Server = $server; Blob = $Blob; Sent = $false; Wait = $server.BeginWaitForConnection($null, $null) }
     return '\\.\pipe\' + $name
 }
 
@@ -2185,10 +2223,10 @@ function Get-PresencePlan([string]$Uv) {
     if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-PRESENCE=([A-Za-z0-9+/]+={0,2})\r?$') {
         try {
             $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
-            $script:presenceHandoff = @($script:presenceHandoff) + [string]$plan.Handoff
+            $script:presenceHandoff = @($script:presenceHandoff) + @{ Service = 'presence-service'; File = [string]$plan.Handoff }
             $step = $script:releaseInputs + @{ Action = 'install'; Script = (Join-Path $source 'tools\install-presence.ps1') }
             foreach ($name in @('Source', 'Uv', 'ApiUrl', 'AgentId')) { $step[$name] = [string]$plan.$name }
-            $step.Handoff = Open-PresencePipe ([System.IO.File]::ReadAllBytes([string]$plan.Handoff))
+            $step.Handoff = Open-PresencePipe ([System.IO.File]::ReadAllBytes([string]$plan.Handoff)) 'presence-service'
             if ($plan.PSObject.Properties['AllowInsecure']) { $step.AllowInsecure = $true }
             return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $step -Compress)))
         }
@@ -2199,13 +2237,18 @@ function Get-PresencePlan([string]$Uv) {
     return ''
 }
 
-function Remove-PresenceHandoff {
+function Remove-PresenceHandoff([string]$Service = '') {
     # O token cifrado nunca passa do pedido: aceito, recusado ou fora do prazo, o pipe, o arquivo e a pasta dele saem aqui.
-    foreach ($pipe in @($script:presencePipe | Where-Object { $_ })) { $pipe.Server.Dispose() }
-    $script:presencePipe = @()
-    foreach ($handoff in @($script:presenceHandoff | Where-Object { $_ })) {
+    # Com $Service, so os daquele servico, que ficou fora do pedido.
+    $leaving = { $_ -and (-not $Service -or $_.Service -ceq $Service) }
+    $staying = { $_ -and $Service -and $_.Service -cne $Service }
+    foreach ($pipe in @($script:presencePipe | Where-Object $leaving)) { $pipe.Server.Dispose() }
+    $script:presencePipe = @($script:presencePipe | Where-Object $staying)
+    $handoffs = @($script:presenceHandoff | Where-Object $leaving)
+    $script:presenceHandoff = @($script:presenceHandoff | Where-Object $staying)
+    foreach ($handoff in $handoffs) {
         try {
-            $file = Assert-InsideRoot $handoff ([System.IO.Path]::GetTempPath())
+            $file = Assert-InsideRoot $handoff.File ([System.IO.Path]::GetTempPath())
             [System.IO.File]::Delete($file)
             [System.IO.Directory]::Delete([System.IO.Path]::GetDirectoryName($file))
         }
@@ -2469,8 +2512,10 @@ function Invoke-AutomaticInstall {
         if (@($grants | Where-Object { $serviceGrants -ccontains $_.Id })) { Show-Step 'phone' 'Celular ligado. Preparando o pedido de permiss&atilde;o do Windows.' }
         if ($grants.Id -ccontains 'secure-desktop-service') { $desktop = Get-DesktopPlan $uv ($grants.Id -ccontains 'prelogon-access') }
         if ($grants.Id -ccontains 'presence-service') { $presenceStep = Get-PresencePlan $uv }
-        $grants = @($grants | Where-Object { ($desktop -or $_.Id -cne 'secure-desktop-service') -and ($presenceStep -or $_.Id -cne 'presence-service') -and ($script:prelogonReady -or $_.Id -cne 'prelogon-access') })
         $settings = @($grants | Where-Object { $_.Administrator -and $serviceGrants -cnotcontains $_.Id } | ForEach-Object { $_.Id })
+        # Antes de a pagina mostrar a lista: o que nao cabe no pedido tambem sai dela.
+        $desktop, $presenceStep = Limit-AdministratorSteps $agentPython $settings $desktop $presenceStep
+        $grants = @($grants | Where-Object { ($desktop -or $_.Id -cne 'secure-desktop-service') -and ($presenceStep -or $_.Id -cne 'presence-service') -and ($script:prelogonReady -or $_.Id -cne 'prelogon-access') })
         $consent = Get-ConsentText $grants $true
         if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
         # O que o passo muda fica guardado antes, para a remocao devolver. Se ele ainda nao terminou, o guardado fica inteiro.

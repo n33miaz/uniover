@@ -167,6 +167,23 @@ def test_api_url_must_be_https_unless_insecure_is_allowed() -> None:
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://[invalid",
+        "https://api.test]",
+        "https://secret\u2100.test",
+        "https://api.test:secret",
+        "https://api.test:99999",
+    ],
+)
+def test_an_address_that_cannot_be_read_is_an_incomplete_address(url: str) -> None:
+    with pytest.raises(ConfigError) as refused:
+        require_api_url(Settings(api_url=url))
+    assert str(refused.value) == "UNIOVER_API_URL precisa ser um endereço http(s) completo"
+    assert refused.value.__context__ is None  # a traceback would show the address
+
+
+@pytest.mark.parametrize(
     "url", ["http://localhost:5000", "http://127.0.0.2:5000", "http://[::1]:5000"]
 )
 def test_insecure_http_reaches_loopback_hosts(url: str) -> None:

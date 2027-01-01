@@ -349,7 +349,7 @@ def test_the_elevated_programs_come_from_absolute_system_paths_that_exist() -> N
     block = installer[start : installer.index("'@", start + 20)]
     assert "& powercfg" not in block
     assert block.count("& $powercfg /change") == 2
-    after = installer[installer.index("function Set-SystemSettings") :]
+    after = installer[installer.index("function Get-AdministratorCommand") :]
     assert "-FilePath 'powershell.exe'" not in after
     assert "-FilePath $systemShell -Verb RunAs" in after
     # As duas atribuições, avaliadas no PowerShell de verdade: os arquivos existem e estão em System32.

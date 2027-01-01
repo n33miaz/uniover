@@ -319,7 +319,7 @@ $ErrorActionPreference = 'Stop'
 $ast = [Management.Automation.Language.Parser]::ParseFile('SCRIPT', [ref]$null, [ref]$null)
 $kind = [Management.Automation.Language.FunctionDefinitionAst]
 $names = 'Get-Sha256', 'Get-PackageBytes', 'Get-ReleaseInputs', 'Get-DesktopPlan', 'Invoke-Native',
-    'Set-SystemSettings', 'Send-PresenceHandoff'
+    'Get-AdministratorCommand', 'Set-SystemSettings', 'Send-PresenceHandoff'
 foreach ($found in $ast.FindAll({ param($n) $n -is $kind -and $names -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($found.Extent.Text))
 }

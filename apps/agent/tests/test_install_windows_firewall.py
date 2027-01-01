@@ -30,8 +30,8 @@ $case = [IO.File]::ReadAllText($env:UNIOVER_TEST_CASE) | ConvertFrom-Json
 $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-$wanted = @('Set-SystemSettings', 'Invoke-Native', 'Get-PythonImage', 'Find-AgentPython',
-    'Confirm-AgentPython')
+$wanted = @('Get-AdministratorCommand', 'Set-SystemSettings', 'Invoke-Native',
+    'Get-PythonImage', 'Find-AgentPython', 'Confirm-AgentPython')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
