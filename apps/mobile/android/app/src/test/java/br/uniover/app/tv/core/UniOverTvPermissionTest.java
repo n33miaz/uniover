@@ -192,6 +192,15 @@ public class UniOverTvPermissionTest {
         throw new AssertionError("no window");
     }
 
+    /** The refusal that comes from the main thread, which only runs here when it is told to. */
+    private static String withoutAWindow(FakeCall call) throws Exception {
+        for (int i = 0; i < 5_000 && call.errors.isEmpty() && call.answers.isEmpty(); i++) {
+            idle();
+            LockSupport.parkNanos(1_000_000);
+        }
+        return call.outcome();
+    }
+
     private static EditText field(AlertDialog window) {
         return window.findViewById(android.R.id.edit);
     }
@@ -463,7 +472,7 @@ public class UniOverTvPermissionTest {
         type(window, code(1));
         assertFalse(window.isShowing());
         assertEquals(TvError.CODE_REFUSED, fifth.outcome());
-        assertEquals("it stays refused", TvError.CODE_REFUSED, give(SamsungBench.ID).outcome());
+        assertEquals("it stays refused", TvError.CODE_REFUSED, withoutAWindow(give(SamsungBench.ID)));
         idle();
         assertEquals("no other window", window, ShadowAlertDialog.getLatestAlertDialog());
     }
