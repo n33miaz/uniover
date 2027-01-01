@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.tv.apps import AppEntry, AppsMemory
-from uniover_agent.core.tv.icons import validate_icon
+from uniover_agent.core.tv.icons import icon_messages, validate_icon
 from uniover_agent.core.tv.session import TV_NOT_PAIRED, TV_UNREACHABLE, TvSessionError
 from uniover_agent.ports import AppIcon, Transport, TvChannelError, TvNotPaired, TvSendUncertain
 
@@ -95,16 +95,16 @@ class SamsungTvApps:
         return alias in self._memory.icons or self._memory.ids[alias] in self._drawn
 
     async def publish(self, apps: list[AppEntry], correlation_id: str | None = None) -> None:
-        # Quando o EDEN devolve imagens, o contrato v2 já é o mesmo que a Android TV usa. Nos
-        # firmwares sem EDEN continuamos no v1: a web conhece os ícones locais dos apps Tizen
+        # Com imagens vale o contrato v2, o mesmo da Android TV, em quantas mensagens o limite da
+        # API exigir. Sem nenhuma continuamos no v1: a web conhece os ícones locais dos apps Tizen
         # comuns.
-        if self._memory.icons:
-            await self._transport.send(
-                self._envelopes.tv_apps_v2(
-                    [(app.package, app.label, self._memory.icons.get(app.package)) for app in apps],
-                    correlation_id,
-                )
-            )
+        icons = self._memory.icons
+        known = [(app.package, icons[app.package]) for app in apps if app.package in icons]
+        sent = False
+        for message, _ in icon_messages(self._envelopes, apps, known, correlation_id):
+            await self._transport.send(message)
+            sent = True
+        if sent:
             return
         await self._transport.send(
             self._envelopes.tv_apps([(app.package, app.label) for app in apps], correlation_id)
