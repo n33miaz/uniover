@@ -1783,9 +1783,10 @@ escreve o que fez em `%ProgramData%\UniOver\prelogon-install.log`, sem a credenc
 - **Falha no meio:** em `install` e `enable`, arquivo, serviço e regra voltam cada um ao seu estado anterior; se algum
   não voltar, o modo fica desligado. O acesso já fica fechado antes de a reinstalação rodar o código.
 - **Quem o chama:** `install-desktop.ps1`, no mesmo pedido de administrador do serviço da tela de bloqueio (o instalador
-  automático ou `uniover-agent secure-desktop install`). O agente pede a credencial à API antes do pedido e a entrega
-  cifrada por um pipe, como o token de presença. Com a API sem essa opção (404), sem resposta ou com o PC não pareado, o
-  motivo fica na saída do comando ou em `logs\instalacao.log`, o resto é instalado e nada desta peça entra.
+  automático ou `uniover-agent secure-desktop install`). Só com a opção do instalador automático o agente pede a
+  credencial à API, antes do pedido, e a entrega cifrada por um pipe, como o token de presença; `secure-desktop install`
+  não a pede. Com a API sem essa opção (404), sem resposta ou com o PC não pareado, o motivo fica em
+  `logs\instalacao.log`, o resto é instalado e nada desta peça entra.
 - **Atualização:** `secure-desktop install` fecha o modo antes de trocar o programa e o deixa desligado. Se a troca
   falhar, o modo volta como estava. Sem credencial nova, a peça que já existia é refeita sem credencial.
 - **Falha só nesta peça:** o serviço da tela de bloqueio fica instalado e a saída diz que o acesso segue desligado.
@@ -1810,9 +1811,10 @@ uniover-agent secure-desktop status
   cópia protegida que ainda não conhece o comando, ele para antes do pedido de administrador e diz o motivo. Depois do
   pedido, a janela diz o que muda e pede o código que o app mostra, como no `lock-on`. Com o código certo, a trava é
   gravada com `"prelogon": true`, e a peça é instalada com a credencial nova e ligada. A trava fica ligada também.
-- **Tudo ou nada:** janela fechada, código errado ou falha em qualquer passo depois do pedido devolvem o `unlock.json`
-  anterior e deixam o acesso desligado, mesmo se ele estava ligado antes. O motivo fica em
-  `%ProgramData%\UniOver\desktop-unlock.log`. Se algo não voltar, a saída diz isso e pede `prelogon-off`.
+- **Tudo ou nada:** fechar a janela ou errar o código cinco vezes não muda nada: o acesso fica como estava, ligado ou não.
+  Uma falha em qualquer passo depois do pedido devolve o `unlock.json` anterior e deixa o acesso desligado, mesmo se ele
+  estava ligado antes. O motivo fica em `%ProgramData%\UniOver\desktop-unlock.log`. Se algo não voltar, a saída diz isso
+  e pede `prelogon-off`.
 - **Desligar:** não pede código. O campo sai do `unlock.json`, a trava continua e o serviço e a regra são desativados.
   Repetir não muda nada.
 - **Faixas extras:** nenhuma por padrão, só a rede local. Até 8, privadas ou CGNAT. Cada `prelogon-on` troca as anteriores.
