@@ -60,6 +60,7 @@ internal static class PublicRoutes
 
         // Quem recebeu o link do dono ainda não tem conta nem sessão. A credencial é o segredo do convite (32 bytes aleatórios,
         // uso único, validade curta, só o hash no banco), no corpo e nunca na URL; o limite por IP é próprio (balde separado do login).
+        new("POST", "/api/v1/identity/guest-invites/preview", "the page of the invite asks whether the link still works before the form: no session exists yet"),
         new("POST", "/api/v1/identity/guest-invites/accept", "convidado aceita o convite do dono e define a própria senha: ainda não existe sessão"),
 
         // O mesmo para o link de uma família, com o limite por IP dos convites da família: a conta nasce sem permissão própria.
