@@ -348,6 +348,18 @@ async def test_the_plan_asks_for_the_credential_only_when_it_was_chosen(
     assert said.err == ""
 
 
+async def test_an_invalid_address_leaves_the_plan_without_the_credential(
+    issued: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("UNIOVER_API_URL", "https://[invalid")
+    assert await secure_desktop.plan(load=offers(None), prelogon=True) == EXIT_OK
+    said = capsys.readouterr()
+    assert not any(name.startswith("Prelogon") for name in _values(said.out))
+    assert "endereço" in said.err
+    assert "invalid" not in said.err
+    assert issued == []
+
+
 def test_the_command_of_the_installer_says_whether_it_was_chosen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -152,8 +152,12 @@ def require_api_url(settings: Settings) -> str:
     url = settings.api_url
     if not url:
         raise ConfigError("defina UNIOVER_API_URL (endereço https da API)")
-    parts = urlsplit(url)
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname, parts.port  # a porta só é conferida ao ser lida
+    except ValueError:  # a mensagem original cita o endereço
+        parts, host = urlsplit(""), None
+    if parts.scheme not in {"http", "https"} or not host:
         raise ConfigError("UNIOVER_API_URL precisa ser um endereço http(s) completo")
     if parts.scheme == "http":
         if not settings.allow_insecure:

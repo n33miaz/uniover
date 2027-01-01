@@ -128,6 +128,31 @@ async def test_an_address_the_component_refuses_asks_nothing(
 
 
 @pytest.mark.usefixtures("paired")
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[invalid",
+        "https://private.test:port",
+        "https://private.test/\x7f",  # only the HTTP client refuses this one and the next
+        "https://xn--private.test",
+    ],
+)
+async def test_an_invalid_address_does_not_stop_the_install(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("UNIOVER_API_URL", url)
+    store = Store()
+    assert await prelogon_credential.request(store, sealer=Sealer()) == ()
+    assert store.blobs == []
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert "segue desligado" in said.err
+    assert "endereço" in said.err
+    assert "private" not in said.err
+    assert "invalid" not in said.err
+
+
+@pytest.mark.usefixtures("paired")
 async def test_a_locked_vault_does_not_stop_the_install(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

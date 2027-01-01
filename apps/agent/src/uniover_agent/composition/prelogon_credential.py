@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 from typing import Final
 
+from httpx import InvalidURL
 from pydantic import ValidationError
 
 from uniover_agent.adapters.presence_files import DpapiSealer
@@ -35,6 +36,8 @@ async def request(
         reason = f"não consegui preparar a passagem dele ({type(exc).__name__})"
     except (ConfigError, PresenceApiError) as exc:
         reason = str(exc)
+    except InvalidURL, UnicodeError:  # só o cliente HTTP recusa; a mensagem cita o endereço
+        reason = "o endereço da API não é válido"
     print(f"O acesso antes de entrar no Windows segue desligado: {reason}.", file=sys.stderr)
     return ()
 
