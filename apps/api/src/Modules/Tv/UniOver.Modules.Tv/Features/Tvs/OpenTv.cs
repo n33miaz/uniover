@@ -84,7 +84,8 @@ internal sealed class OpenTvHandler(
         }
 
         var status = await SwitchAsync(
-            origin, tvId, new PcHandover(way.Slug, way.NearbyId, former?.Id, ShortcutFamily.KindOf(info.Capabilities)));
+            origin, tvId, new PcHandover(
+                way.Slug, way.NearbyId, former is null ? null : new FormerTv(former.Id, former.NearbyId!), ShortcutFamily.KindOf(info.Capabilities)));
         return answer with { Status = status, TvId = status == Ok ? tvId : null };
     }
 
@@ -139,33 +140,59 @@ internal sealed class OpenTvHandler(
     }
 
     /// <summary>
-    /// From here on the page may go away: the PC answers anyway, and its TV has to be written. The TV it had keeps its id all the time, so
-    /// after a lost answer the same request can be made again.
+    /// From here on the page may go away: the PC answers anyway, and its TV has to be written. The TV it had is parked before the order
+    /// leaves and takes the PC back only when the PC surely stayed. In doubt no TV has the PC, and either of them can be opened again.
     /// </summary>
     private async Task<string> SwitchAsync(TvCommandOrigin origin, Guid tvId, PcHandover pc)
     {
         var attempt = choices.Begin(pc.AgentSlug, origin.UserId);
+        var before = holds.Of(pc.AgentSlug);
+        bool IsCurrent() => choices.IsCurrent(attempt);
+        void Stayed()
+        {
+            if (IsCurrent())
+            {
+                holds.Restore(pc.AgentSlug, origin.UserId, before);
+            }
+
+            choices.Stayed(attempt);
+        }
+
         try
         {
+            // From the next step on no TV has the PC, which would look free to who it is shared with.
+            holds.Choose(pc.AgentSlug, origin.UserId);
+            if (!await tvs.LeaveAsync(tvId, pc, origin.UserId, IsCurrent))
+            {
+                Stayed();
+                return Failed;
+            }
+
             var outcome = await sender.RequestAsync(
                 pc.AgentSlug, TvMessages.Select(pc.NearbyId), SelectNearbyTvHandler.SelectTimeout, CancellationToken.None);
-            var status = Failed;
-            if (outcome.IsDelivered)
+            var status = SelectNearbyTvHandler.IsNotFound(outcome) ? "not_found" : Failed;
+            if (SurelyStayed(outcome))
             {
+                if (pc.Former is { } former)
+                {
+                    await tvs.TakePcAsync(former.Id, pc.AgentSlug, former.NearbyId, origin.UserId, IsCurrent);
+                }
+
+                Stayed();
+            }
+            else
+            {
+                // What the PC said may be about the TV it left.
                 states.Forget(pc.AgentSlug);
-                if (await tvs.HandOverAsync(tvId, pc, origin.UserId, () => choices.IsCurrent(attempt)))
+                if (outcome.IsDelivered && await tvs.TakePcAsync(tvId, pc.AgentSlug, pc.NearbyId, origin.UserId, IsCurrent))
                 {
                     choices.Switched(attempt, pc.NearbyId);
                     holds.End(pc.AgentSlug);
                     status = Ok;
                 }
             }
-            else if (SelectNearbyTvHandler.IsNotFound(outcome))
-            {
-                choices.Stayed(attempt);
-                status = "not_found";
-            }
 
+            await tvs.AlignAfterSwitchAsync(pc.AgentSlug);
             await audit.RecordAsync(
                 CommandAuditEntry.Create(
                     origin.UserId, pc.AgentSlug, TvCommandNames.Select, null, outcome.IsDelivered,
@@ -179,6 +206,14 @@ internal sealed class OpenTvHandler(
             choices.Forget(attempt);
         }
     }
+
+    /// <summary>
+    /// The PC said that it did not find the TV, or the gateway refused the order before it left. Not <c>agent_offline</c>, which is also
+    /// the code of a connection lost after the order left. A code of the gateway does not count when it comes from the PC.
+    /// </summary>
+    private static bool SurelyStayed(TvSendOutcome outcome) => outcome.Status == TvSendStatus.CommandFailed
+        ? SelectNearbyTvHandler.IsNotFound(outcome)
+        : outcome.ErrorCode is AgentErrors.StalledCode or AgentErrors.InvalidMessageCode;
 }
 
 internal static class OpenTvEndpoint
