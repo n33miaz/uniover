@@ -350,6 +350,21 @@ describe('SystemApi', () => {
     await expect(read).rejects.toThrow();
   });
 
+  it('reads why the sessions ended, and refuses an unexpected format', async () => {
+    const read = api.sessionEnds();
+    const request = http.expectOne('/api/v1/identity/session-ends');
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      retentionDays: 90,
+      windows: [{ days: 7, total: 0, reasons: [], noCookie: 3, signOuts: 1, repeated: 0 }],
+    });
+    expect((await read).windows[0].noCookie).toBe(3);
+
+    const broken = api.sessionEnds();
+    http.expectOne('/api/v1/identity/session-ends').flush({});
+    await expect(broken).rejects.toThrow();
+  });
+
   it('reads the focus mode catalog of a TV', async () => {
     const read = api.tvFocusCatalog('tv-2');
     const request = http.expectOne('/api/v1/tv/tvs/tv-2/focus-catalog');

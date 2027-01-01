@@ -268,6 +268,11 @@ const GROUPS: readonly GroupSource[] = [
             fragment: 'agent-errors-title',
           },
           {
+            title: $localize`:@@settings.option.session-ends:Por Que as Sessões Acabam`,
+            words: $localize`:@@settings.words.session-ends:entrar de novo saiu sozinho login motivo`,
+            fragment: 'session-ends-title',
+          },
+          {
             title: $localize`:@@settings.option.capacity:Capacidade`,
             words: $localize`:@@settings.words.capacity:espaço memória cheio dados`,
             fragment: 'capacity-title',

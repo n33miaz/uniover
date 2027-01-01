@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.SessionEnds;
 using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Tests.Security;
@@ -28,7 +29,7 @@ public sealed class SessionEndLogTests
             "203.0.113.7", "Mozilla/5.0 AppleWebKit/605.1.15 pessoa@uniover.test uo_rt=segredo-do-cookie", "chave-do-aparelho",
             "id-do-desafio.nonce", "prova-assinada", "iphone", Installed: true);
 
-        new SessionEndLog(logger).Write(RevokeReasons.Logout, client);
+        new SessionEndLog(logger, NewCounter()).Write(RevokeReasons.Logout, client);
 
         var entry = logger.Entries.Should().ContainSingle().Which;
         entry.Level.Should().Be(LogLevel.Information);
@@ -48,7 +49,7 @@ public sealed class SessionEndLogTests
     {
         var logger = new EntryLogger();
 
-        new SessionEndLog(logger).Write(reason, new ClientInfo(null, null, Platform: platform, Installed: installed));
+        new SessionEndLog(logger, NewCounter()).Write(reason, new ClientInfo(null, null, Platform: platform, Installed: installed));
 
         logger.Entries.Should().ContainSingle().Which.Text.Should().Be("Session ended: " + expected);
     }
@@ -58,9 +59,62 @@ public sealed class SessionEndLogTests
     {
         var logger = new EntryLogger { Minimum = LogLevel.Warning };
 
-        new SessionEndLog(logger).Write(RevokeReasons.Logout, new ClientInfo(null, null));
+        new SessionEndLog(logger, NewCounter()).Write(RevokeReasons.Logout, new ClientInfo(null, null));
 
         logger.Entries.Should().BeEmpty();
+    }
+
+    private static SessionEndCounter NewCounter() => new(TimeProvider.System);
+
+    [Theory]
+    [InlineData(LogLevel.Trace)]
+    [InlineData(LogLevel.Warning)]
+    public void Write_CountsEachEndOnce_EvenWithTheLogTurnedOff(LogLevel minimum)
+    {
+        var counter = NewCounter();
+        var log = new SessionEndLog(new EntryLogger { Minimum = minimum }, counter);
+        var client = new ClientInfo("203.0.113.7", "pessoa@uniover.test AppleWebKit/605", "chave-do-aparelho", Platform: "iphone", Installed: true);
+
+        log.Write(RevokeReasons.Logout, client);
+        log.Write(RevokeReasons.Logout, client);
+        log.Write(null, new ClientInfo(null, null));
+
+        var counts = counter.Take();
+        counts.Should().HaveCount(2);
+        var end = counts.Single(c => c.Key.Reason == "logout");
+        end.Value.Should().Be(2);
+        end.Key.Should().Be(new SessionEnd(end.Key.Day, "logout", "safari", "iphone", "yes"));
+        counts.Keys.Should().Contain(new SessionEnd(end.Key.Day, "unknown", "unknown", "unknown", "unknown"));
+        counter.Take().Should().BeEmpty("what was taken is not counted again");
+    }
+
+    [Theory]
+    [InlineData("no-cookie", 0)]
+    [InlineData("unknown-token", 0)]
+    [InlineData("expired", 1)]
+    public void WriteUnlessProving_LeavesTheCountToTheProof(string reason, int counted)
+    {
+        var counter = NewCounter();
+
+        new SessionEndLog(new EntryLogger(), counter).WriteUnlessProving(reason, new ClientInfo(null, null, WillProveDevice: true));
+
+        counter.Take().Should().HaveCount(counted);
+    }
+
+    [Fact]
+    public void Write_WithTheQueueFull_DropsTheCountAndKeepsTheLogLine()
+    {
+        var counter = NewCounter();
+        var logger = new EntryLogger();
+        var log = new SessionEndLog(logger, counter);
+
+        for (var i = 0; i < SessionEndCounter.Capacity + 5; i++)
+        {
+            log.Write("expired", new ClientInfo(null, null));
+        }
+
+        counter.Take().Values.Sum().Should().Be(SessionEndCounter.Capacity);
+        logger.Entries.Should().HaveCount(SessionEndCounter.Capacity + 5);
     }
 
     private sealed record Entry(LogLevel Level, string Text, IReadOnlyList<KeyValuePair<string, object?>> Fields);

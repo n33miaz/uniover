@@ -19,26 +19,51 @@ Não há conta, IP, token nem `User-Agent` inteiro. `browser` e `platform` vêm 
 estava aberto pela tela de início. Uma sessão revogada aparece quando o aparelho dela tenta renovar, com o motivo da
 revogação. O aparelho que perdeu o cookie e avisa que vai provar a chave só escreve a linha se a prova também for recusada.
 
-| `reason`                                                                                 | O que aconteceu                                                                                        |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `logout`                                                                                 | A pessoa tocou em "Sair".                                                                              |
-| `session-revoked`, `guest-revoked`, `guest-paused`, `password-changed`, `password-reset` | Alguém encerrou a sessão de propósito.                                                                 |
-| `account-unavailable`                                                                    | A conta foi desativada ou não existe mais.                                                             |
-| `expired`                                                                                | Ninguém usou a sessão durante `RefreshSlidingDays` (60 dias).                                          |
-| `absolute-limit`                                                                         | A sessão chegou a `RefreshAbsoluteDays` (365 dias), mesmo com uso diário.                              |
-| `no-proof`                                                                               | Um token já girado voltou sem a prova mais que `RefreshProofRequestLimit` vezes, ou só com parte dela. |
-| `no-key`                                                                                 | Um token já girado voltou após `ReuseGraceSeconds` (3 s) e a sessão não tem chave: acaba no 1º pedido. |
-| `window`                                                                                 | A resposta se perdeu há mais de `RefreshRecoverySeconds` (7 dias), e a prova pedida não veio.          |
-| `successor-used`                                                                         | O token seguinte já tinha sido usado, e a prova pedida não veio.                                       |
-| `chained`                                                                                | Recuperações seguidas demais (`RefreshRecoveryChainLimit`), e a prova pedida não veio.                 |
-| `bad-signature`, `challenge-invalid`, `challenge-replayed`                               | A prova não confere, é de outro desafio ou já foi usada.                                               |
-| `reuse`                                                                                  | A sessão já tinha sido encerrada por um dos motivos de `no-proof` a `challenge-replayed`.              |
-| `unknown-token`                                                                          | O cookie não é de nenhuma sessão guardada.                                                             |
-| `no-cookie`                                                                              | O pedido veio sem cookie: **inclui todo visitante que nunca entrou**. Só serve para comparar períodos. |
+Os mesmos quatro campos entram na contagem do dia, descrita em [Contar](#contar). A coluna "Na tela" diz onde cada motivo
+aparece em Ajustes > Sistema.
+
+| `reason`                                                                                 | O que aconteceu                                                                                        | Na tela |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------- |
+| `logout`                                                                                 | A pessoa tocou em "Sair".                                                                              | À parte |
+| `session-revoked`, `guest-revoked`, `guest-paused`, `password-changed`, `password-reset` | Alguém encerrou a sessão de propósito.                                                                 | Ranking |
+| `account-unavailable`                                                                    | A conta foi desativada ou não existe mais.                                                             | Ranking |
+| `expired`                                                                                | Ninguém usou a sessão durante `RefreshSlidingDays` (60 dias).                                          | Ranking |
+| `absolute-limit`                                                                         | A sessão chegou a `RefreshAbsoluteDays` (365 dias), mesmo com uso diário.                              | Ranking |
+| `no-proof`                                                                               | Um token já girado voltou sem a prova mais que `RefreshProofRequestLimit` vezes, ou só com parte dela. | Ranking |
+| `no-key`                                                                                 | Um token já girado voltou após `ReuseGraceSeconds` (3 s) e a sessão não tem chave: acaba no 1º pedido. | Ranking |
+| `window`                                                                                 | A resposta se perdeu há mais de `RefreshRecoverySeconds` (7 dias), e a prova pedida não veio.          | Ranking |
+| `successor-used`                                                                         | O token seguinte já tinha sido usado, e a prova pedida não veio.                                       | Ranking |
+| `chained`                                                                                | Recuperações seguidas demais (`RefreshRecoveryChainLimit`), e a prova pedida não veio.                 | Ranking |
+| `bad-signature`, `challenge-invalid`, `challenge-replayed`                               | A prova não confere, é de outro desafio ou já foi usada.                                               | Ranking |
+| `reuse`                                                                                  | A sessão já tinha sido encerrada por um dos motivos de `no-proof` a `challenge-replayed`.              | À parte |
+| `unknown-token`                                                                          | O cookie não é de nenhuma sessão guardada.                                                             | Ranking |
+| `no-cookie`                                                                              | O pedido veio sem cookie: **inclui todo visitante que nunca entrou**. Só serve para comparar períodos. | À parte |
 
 Os motivos de `no-proof` a `reuse` são os que respondem a "o app me tirou sozinho".
 
 ### Contar
+
+Cada linha do log soma 1 em `identity.session_ends`: dia (UTC), `reason`, `browser`, `platform`, `installed` e `count`. Não há
+conta, IP, token nem `User-Agent`. A soma é gravada depois da resposta, por uma fila em memória: se o banco falhar, a saída e a
+renovação respondem como sempre, a contagem perdida vira um aviso no log, e a linha `Session ended` continua lá.
+
+- **Tela:** Ajustes > Sistema > Por Que as Sessões Acabam, só para o administrador, com o ranking de 7 e de 30 dias e o tipo de
+  aparelho mais comum de cada motivo (`GET /api/v1/identity/session-ends`).
+- **À parte do ranking:** `no-cookie` (inclui quem nunca entrou), `logout` (pedido pela pessoa) e `reuse` (a sessão já foi
+  contada com o motivo que a encerrou).
+- **Retenção:** `Modules:Identity:SessionEnds:RetentionDays`, 90 dias por padrão (de 30 a 3650). A limpeza diária apaga o resto.
+
+Conta-se a recusa, não a sessão: o aparelho que não recebeu a resposta e tenta de novo com o mesmo cookie conta outra vez.
+
+Por motivo e aparelho, direto no banco:
+
+```sql
+SELECT reason, platform, browser, installed, sum(count) AS fins
+FROM identity.session_ends
+WHERE day > current_date - 30 AND reason NOT IN ('no-cookie', 'logout', 'reuse')
+GROUP BY 1, 2, 3, 4
+ORDER BY 5 DESC;
+```
 
 Os logs são JSON, uma linha por evento. Filtro no painel de logs: `Session ended:`. Por motivo, no iPhone:
 
@@ -47,7 +72,7 @@ jq -r 'select(.Category == "UniOver.Modules.Identity.Security.SessionEndLog" and
   | [.State.Reason, .State.Browser, .State.Installed] | @tsv' api.log | sort | uniq -c | sort -rn
 ```
 
-O log vive o tempo que a hospedagem o guarda. Para um período maior, a trilha tem os encerramentos por reuso, as sessões
+O log vive o tempo que a hospedagem o guarda. Além da contagem, a trilha tem os encerramentos por reuso, as sessões
 que a chave do aparelho manteve e os pedidos de prova. Em `refresh_recovered` o motivo é o que encerraria a sessão
 (`no-cookie`, `unknown-token`, `successor-used`, `window`, `chained`, ou `no-proof` se o cookie ainda se recuperaria);
 `resposta-perdida` é a recuperação do cookie cuja resposta se perdeu, que grava o tempo desde a rotação (`after-412s`):

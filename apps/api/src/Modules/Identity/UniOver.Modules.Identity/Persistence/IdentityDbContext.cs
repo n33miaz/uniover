@@ -56,6 +56,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<CapacityAlert> CapacityAlerts => Set<CapacityAlert>();
 
+    public DbSet<SessionEndCount> SessionEnds => Set<SessionEndCount>();
+
     public DbSet<TotpFactor> TotpFactors => Set<TotpFactor>();
 
     public DbSet<AccountRecoveryCode> AccountRecoveryCodes => Set<AccountRecoveryCode>();
@@ -414,6 +416,16 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.ToTable("capacity_samples");
             e.HasKey(x => x.Day);
             e.Property(x => x.Day).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<SessionEndCount>(e =>
+        {
+            e.ToTable("session_ends");
+            e.HasKey(x => new { x.Day, x.Reason, x.Browser, x.Platform, x.Installed });
+            e.Property(x => x.Reason).HasMaxLength(SessionEndCount.MaxTextLength);
+            e.Property(x => x.Browser).HasMaxLength(SessionEndCount.MaxTextLength);
+            e.Property(x => x.Platform).HasMaxLength(SessionEndCount.MaxTextLength);
+            e.Property(x => x.Installed).HasMaxLength(SessionEndCount.MaxTextLength);
         });
 
         modelBuilder.Entity<CapacityAlert>(e =>
