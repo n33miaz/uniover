@@ -1,7 +1,9 @@
 """O que segue a lista da API (`features`): a aprovação, os arquivos, a TV, a energia e o volume."""
 
 import asyncio
+import logging
 from collections.abc import Callable
+from functools import partial
 
 from uniover_agent.composition.pc import PcSetup
 from uniover_agent.composition.tv import TvSetup
@@ -17,6 +19,24 @@ from uniover_agent.core.pc.power_outcomes import (
     PC_POWER_OUTCOME_ACK_FEATURE,
     PC_POWER_OUTCOME_FEATURE,
 )
+
+_log = logging.getLogger("uniover_agent")
+
+_DECLARING: set[asyncio.Task[None]] = set()
+
+
+def _declare_again(features: ApiFeatures) -> None:
+    async def declare() -> None:
+        if features.on_added is None:
+            return
+        try:
+            await features.on_added()
+        except Exception as exc:
+            _log.info("hello com os arquivos fica para o periódico (%s)", type(exc).__name__)
+
+    task = asyncio.get_running_loop().create_task(declare())
+    _DECLARING.add(task)
+    task.add_done_callback(_DECLARING.discard)
 
 
 def bind_api_features(  # noqa: PLR0913 - composição
@@ -53,6 +73,10 @@ def bind_api_features(  # noqa: PLR0913 - composição
             refresh=refresh,
         )
         pc.bind_files_api(lambda: features.supports(PC_FILES_CAPABILITY))
+    if pc is not None and pc.files_access is not None:
+        # Arquivos ligados ou desligados com o agente rodando: o `hello` sai de novo com o que este
+        # PC declara agora, pelo mesmo caminho de quando a API passa a listar algo.
+        pc.files_access.on_change = partial(_declare_again, features)
     if tv is not None and publisher is not None:
         # `not_paired` vai como `disconnected` e `waking` (TV ligando) como o estado de antes até a
         # API aceitá-los: depois, o estado sai de novo.

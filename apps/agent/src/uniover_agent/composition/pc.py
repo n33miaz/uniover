@@ -38,7 +38,8 @@ from uniover_agent.composition.pc_direct import (
     _build_direct as _build_direct,  # noqa: PLC0414 - reexportado para os testes
 )
 from uniover_agent.composition.pc_direct import _LatestScreen
-from uniover_agent.composition.pc_files_setup import PcFilesSetup, _attach_files
+from uniover_agent.composition.pc_files_access import FilesAccess, run_command
+from uniover_agent.composition.pc_files_setup import PcFilesSetup, _attach_access, _attach_files
 from uniover_agent.composition.pc_input_isolation import (
     InputIsolation,
     build_input_isolation,
@@ -205,6 +206,8 @@ class PcSetup:
     unlock: UnlockSupport | None = None
     # A troca de arquivos com o celular; `None` se está desligada ou não há canal direto.
     files: PcFilesSetup | None = None
+    # Se os arquivos estão ativos neste PC, e como desligá-los; `None` sem canal direto.
+    files_access: FilesAccess | None = None
     # Retoma o desligamento agendado e avisa a contagem perdida do agente anterior. `None` quando
     # isso já foi feito na montagem; na passagem sem queda, a execução o chama ao virar a dona.
     resume_power: Callable[[], None] | None = None
@@ -224,6 +227,8 @@ class PcSetup:
     def start(self) -> None:
         """Sobe o laço da entrada (se há) e pede a proteção da memória. Chamado uma vez, já no laço
         principal e antes de a primeira mensagem chegar."""
+        if self.files_access is not None:
+            self.files_access.start(self.on_lane)
         if self.host is None:
             return
         self.host.start()
@@ -316,6 +321,8 @@ class PcSetup:
 
     async def close_direct(self) -> None:
         """Fecha o canal direto e as perguntas ao dono no laço deles (o agente está encerrando)."""
+        if self.files_access is not None:
+            await self.files_access.aclose()
         closings = [] if self.approvals is None else [self.approvals.aclose]
         if self.files is not None:
             closings.append(self.files.approvals.aclose)
@@ -722,12 +729,22 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     )
     if direct is not None:
         use.watch_session(lambda: direct.authenticated)
+    access = _attach_access(
+        settings=settings,
+        iso=iso,
+        agent_id=agent_id,
+        clock_now=clock_now,
+        direct=direct,
+        handlers=handlers,
+        capabilities=capabilities,
+    )
     files = _attach_files(
         settings=settings,
         iso=iso,
         agent_id=agent_id,
         clock_now=clock_now,
         direct=direct,
+        access=access,
         handlers=handlers,
         capabilities=capabilities,
         approvals=files_devices,
@@ -789,12 +806,17 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
             ),
             PC_LID_CAPABILITY: LidPresence(lid.present),
             **({PC_UNLOCK_CAPABILITY: unlock} if unlock is not None else {}),
-            **({PC_FILES_CAPABILITY: files.ready} if files is not None else {}),
+            **(
+                {PC_FILES_CAPABILITY: lambda: access.enabled and files.ready()}
+                if files is not None and access is not None
+                else {}
+            ),
         },
         mouse_settings=mouse_settings or read_mouse_settings,
         power_outcomes=outcomes,
         unlock=unlock,
         files=files,
+        files_access=access,
         resume_power=resume_power,
     )
 
@@ -881,15 +903,9 @@ def pc_control(settings: Settings, state: str) -> int:
 
 
 def pc_files(settings: Settings, state: str) -> int:
-    """`pc-files on|off|status`: grava no `agent.toml` se este PC troca arquivos com o celular. Vale
-    na próxima vez que o agente iniciar."""
-    if state == "status":
-        print("ligado" if settings.pc_files else "desligado")
-        return EXIT_OK
-    enabled = state == "on"
-    update_config(config_path(), {"pc_files": enabled})
-    print(f"Arquivos do PC {'ligados' if enabled else 'desligados'}. Reinicie o agente para valer.")
-    return EXIT_OK
+    """`pc-files on|off|status`: se este PC troca arquivos com o celular. O agente em execução
+    aplica a mudança em instantes, sem reiniciar. `grant` é o passo do instalador."""
+    return run_command(settings, state)
 
 
 def pc_files_manager(settings: Settings, state: str) -> int:

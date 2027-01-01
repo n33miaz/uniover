@@ -25,6 +25,7 @@ from uniover_agent.adapters.pairing_page import (
 from uniover_agent.adapters.qr_terminal import render_ascii, render_for
 from uniover_agent.adapters.site_link import SiteLink
 from uniover_agent.adapters.system_clock import SystemClock
+from uniover_agent.composition.pc_files_access import reset_after_pairing
 from uniover_agent.composition.system import _NOT_PAIRED, EXIT_FAILURE, EXIT_OK, agent_version
 from uniover_agent.config import Settings, config_path, connection_page_path, require_api_url
 from uniover_agent.core import PairAgent, PairedAgent
@@ -99,6 +100,18 @@ async def _pair_renewing(
     return await use_case(info, show)
 
 
+def _leave_old_files_grant(settings: Settings, api_url: str, agent_id: str) -> None:
+    """A permissão dos arquivos era do pareamento de antes, talvez de outra conta: sai antes de o
+    novo valer, e sem isso ele falha."""
+    try:
+        reset_after_pairing(settings, api_url, agent_id)
+    except OSError as exc:
+        raise PairingError(
+            f"não consegui retirar a permissão antiga dos arquivos ({type(exc).__name__}). "
+            "Rode `uniover-agent pair` de novo."
+        ) from exc
+
+
 async def _open_site_link(api_url: str, use_case: PairAgent) -> SiteLink | None:
     """Abre a página já com a conta aberta neste PC para ligá-lo sem QR; sem ela, o QR serve."""
     if not can_open_browser():
@@ -156,6 +169,7 @@ async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
         paired = await _pair_renewing(
             use_case, pairing_info(name), show, _RENEWALS if installing else 0
         )
+        _leave_old_files_grant(settings, api_url, paired.agent_id)
     except PairingExpired:
         _update_page(write_failed_page)
         print("O código venceu. Rode `uniover-agent pair` de novo.", file=sys.stderr)

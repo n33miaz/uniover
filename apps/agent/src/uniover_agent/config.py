@@ -304,13 +304,17 @@ class Settings(BaseSettings):
     # #1044) e o aparelho é aprovado na hora; ligue com `pc_device_prompt = true` ou
     # `UNIOVER_PC_DEVICE_PROMPT=1` para voltar à pergunta.
     pc_device_prompt: bool = False
-    # Arquivos entre o celular e este PC (`pc.files.v1`): ligados por padrão, mas cada aparelho só
-    # passa depois de o dono permitir numa janela deste PC, qualquer que seja o `pc_device_prompt`.
-    # Só valem com o canal direto; desligue com `uniover-agent pc-files off`.
+    # Arquivos entre o celular e este PC (`pc.files.v1`): ligados por padrão. Só valem com o canal
+    # direto; desligue com `uniover-agent pc-files off`, na bandeja ou no app.
     pc_files: bool = True
+    # A permissão aceita na instalação vale para os aparelhos novos da conta que pareou este PC (ADR
+    # 0063), sem janela. Desligado, ou com `pc_device_prompt`, cada aparelho novo passa por uma
+    # janela deste PC antes de usar os arquivos.
+    pc_files_owner_grant: bool = True
     # O gerenciador: as pastas da pessoa (Documentos, Imagens...) além da pasta de entrada, e as
-    # mudanças (criar, renomear, copiar, mover e a Lixeira). Só vale com `pc_files`, e cada aparelho
-    # passa por uma segunda pergunta, só dele. Desligue com `uniover-agent pc-files manager off`.
+    # mudanças (criar, renomear, copiar, mover e a Lixeira). Só vale com `pc_files`, e o aparelho
+    # que é perguntado passa por uma segunda pergunta, só dele. Desligue com
+    # `uniover-agent pc-files manager off`.
     pc_files_manager: bool = True
     # O maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre.
     pc_files_max_bytes: int = Field(default=2 * 1024**3, ge=1, le=2**53 - 1)

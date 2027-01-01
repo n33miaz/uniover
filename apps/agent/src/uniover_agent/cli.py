@@ -89,7 +89,13 @@ def _parser() -> argparse.ArgumentParser:
         "pc-files", help="liga ou desliga a troca de arquivos deste PC com o celular"
     )
     files_states = files_parser.add_subparsers(dest="state", required=True)
-    for state, text in (("on", "liga"), ("off", "desliga"), ("status", "mostra")):
+    # `grant` é só do instalador: a permissão que a pessoa acabou de aceitar na janela dele.
+    for state, text in {
+        "on": "liga",
+        "off": "desliga",
+        "status": "mostra",
+        "grant": argparse.SUPPRESS,
+    }.items():
         files_states.add_parser(state, help=text)
     manager_parser = files_states.add_parser(
         "manager", help="o mesmo para o gerenciador (as pastas do usuário e as mudanças)"
