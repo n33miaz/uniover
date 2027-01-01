@@ -221,6 +221,11 @@ export class DirectChannel {
   private readonly swapping = signal(false);
   /** The channel is being replaced by its renewal: the session id is about to change, and nothing dropped. */
   readonly renewing = this.swapping.asReadonly();
+  /** The channels whose PC said (`wait`) that it waits for its owner. */
+  private readonly asking = new WeakSet<Link>();
+  private readonly waiting = signal(false);
+  /** The PC has a permission prompt open and refuses the remote input until its owner answers there. */
+  readonly waitsForAccept = this.waiting.asReadonly();
   /** O último tempo de ida e volta medido no canal (ms), ou `null`. */
   readonly rtt = signal<number | null>(null);
   /** Sessão de entrada autenticada que pode acompanhar a medição. */
@@ -813,6 +818,7 @@ export class DirectChannel {
     this.standby = null;
     this.endRenewal();
     this.link = next;
+    this.syncWaiting();
     this.backoff.restart();
     this.stopServing();
     if (old === null) return;
@@ -914,7 +920,16 @@ export class DirectChannel {
       else this.onBye(reason);
     } else if (message?.['k'] === 'ack' && typeof message['i'] === 'string') {
       this.acks.answer(message['i'], message);
+    } else if (message?.['k'] === 'wait' && typeof message['on'] === 'boolean') {
+      if (message['on']) this.asking.add(link);
+      else this.asking.delete(link);
+      this.syncWaiting();
     }
+  }
+
+  /** Only the channel in use counts: one that closed, or was replaced, no longer says anything about the PC. */
+  private syncWaiting(): void {
+    this.waiting.set(this.link !== null && this.asking.has(this.link));
   }
 
   /**
@@ -1031,6 +1046,7 @@ export class DirectChannel {
     const link = this.link;
     if (link === null) return;
     this.link = null;
+    this.syncWaiting();
     link.drop();
     const wasOpen = this.open();
     const dropping = options.unexpected === true && wasOpen;

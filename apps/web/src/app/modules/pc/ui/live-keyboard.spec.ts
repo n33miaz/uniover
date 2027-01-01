@@ -287,6 +287,18 @@ describe('PcLiveKeyboard', () => {
       expect(field.value).toBe(SENTINEL);
     });
 
+    it('text refused while the PC waits for its owner leaves "Aceite no PC" alone on the screen', async () => {
+      store.sendText.mockResolvedValueOnce({
+        kind: 'locked',
+        message: 'Aceite no PC',
+        acceptOnPc: true,
+      });
+      type(SENTINEL + 'abc');
+      await flush();
+      expect(notices).toEqual([]);
+      expect(field.value).toBe(SENTINEL);
+    });
+
     it('a failure the store did not note (the PC went away) is shown here', async () => {
       store.sendText.mockResolvedValueOnce({ kind: 'offline', message: 'O PC está desconectado.' });
       type(SENTINEL + 'abc');

@@ -1,10 +1,10 @@
-import { inject, signal } from '@angular/core';
+import { computed, effect, inject, signal, untracked } from '@angular/core';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
-import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
+import { CANCELLED, PcFailure, acceptOnPc, pcFailureOf } from './pc-failure';
 import { AccountChanged } from './pc-store-held-keys';
 
 /** Quanto tempo o aviso de toque abandonado fica na tela, mesmo que o movimento seguinte dê certo. */
@@ -41,7 +41,15 @@ export class PcStoreNotices {
   private readonly slow = inject(SlowCommandWatch);
   private readonly telemetry = inject(ClientTelemetry);
 
-  constructor(private readonly host: PcStoreNoticesHost) {}
+  constructor(private readonly host: PcStoreNoticesHost) {
+    // The owner answered on the PC, or the channel that said so closed: the command refused meanwhile is old news.
+    let waited = false;
+    effect(() => {
+      const waits = this.direct.waitsForAccept();
+      if (waited && !waits && untracked(this.latest)?.acceptOnPc) this.latest.set(null);
+      waited = waits;
+    });
+  }
 
   /** Aviso de toque abandonado ainda na tela: um movimento que dá certo não o apaga (só o tempo ou uma falha mais nova). */
   private stickyNotice: PcFailure | null = null;
@@ -52,16 +60,30 @@ export class PcStoreNotices {
    * A última falha de um comando ou movimento. Some ao próximo sucesso; o de um comando não apaga o toque abandonado nem o
    * aviso de que o computador espera liberar este aparelho.
    */
-  readonly notice = signal<PcFailure | null>(null);
+  private readonly latest = signal<PcFailure | null>(null);
+  private readonly accept = acceptOnPc();
 
-  /** A movement worked: the notice goes away, unless it is a sticky one. */
+  /**
+   * O aviso na tela: a última falha, ou "Aceite no PC" enquanto o canal direto diz que o PC espera o dono responder (o movimento
+   * do ponteiro é recusado sem resposta, e a tela pareceria travada). A aprovação deste aparelho tem o próprio aviso, com o
+   * botão de pedir de novo, e fica.
+   */
+  readonly notice = computed(() => {
+    const latest = this.latest();
+    return this.direct.waitsForAccept() && !waitsForApproval(latest) ? this.accept : latest;
+  });
+
+  /**
+   * A movement worked: the notice goes away, unless it is a sticky one. Through the cloud a movement the PC refused counts as
+   * sent, so it says nothing about a PC that waits for its owner: only a command does.
+   */
   moved(): void {
-    if (this.stickyNotice === null) this.notice.set(null);
+    if (this.stickyNotice === null && !this.latest()?.acceptOnPc) this.latest.set(null);
   }
 
   /** The account or the PC changed: the notice and the approval belonged to the previous one. */
   discard(): void {
-    this.notice.set(null);
+    this.latest.set(null);
     this.approvalScope = 'control';
   }
 
@@ -129,7 +151,7 @@ export class PcStoreNotices {
     setTimeout(() => {
       if (this.stickyNotice !== failure) return;
       this.stickyNotice = null;
-      if (this.notice() === failure) this.notice.set(null);
+      if (this.latest() === failure) this.latest.set(null);
     }, ABANDONED_NOTICE_MS);
     return failure;
   }
@@ -142,7 +164,7 @@ export class PcStoreNotices {
   async run(call: () => Promise<void>): Promise<PcFailure | null> {
     const done = this.slow.begin('pc');
     const asked = this.choice.scope();
-    const shown = this.notice();
+    const shown = this.latest();
     try {
       await call();
       if (this.choice.scope() === asked) this.clearNotice(shown);
@@ -160,8 +182,8 @@ export class PcStoreNotices {
 
   /** A command worked: the failure shown when it left is over. A newer one, a sticky one or a pending approval stays. */
   private clearNotice(shown: PcFailure | null): void {
-    if (shown === null || this.notice() !== shown) return;
-    if (this.stickyNotice === null && !waitsForApproval(shown)) this.notice.set(null);
+    if (shown === null || this.latest() !== shown) return;
+    if (this.stickyNotice === null && !waitsForApproval(shown)) this.latest.set(null);
   }
 
   blocked(): PcFailure {
@@ -178,13 +200,13 @@ export class PcStoreNotices {
     if (!quiet) {
       this.stickyNotice = null; // uma falha mais nova substitui o aviso que estava preso
       if (waitsForApproval(failure)) this.approvalScope = 'control'; // quem pediu energia volta a marcar depois
-      this.notice.set(failure);
+      this.latest.set(failure);
     }
     if (failure.kind !== 'cancelled') {
       this.telemetry.record({
         kind: 'command-failure',
         module: 'pc',
-        code: failure.kind,
+        code: failure.acceptOnPc ? 'accept-on-pc' : failure.kind,
         transport: this.direct.canUse() ? 'direct' : 'cloud',
       });
     }
