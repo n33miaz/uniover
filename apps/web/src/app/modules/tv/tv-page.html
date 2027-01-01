@@ -190,17 +190,24 @@
         >
           Parear este celular
         </button>
+      } @else if (pcOpen.away()) {
+        <h2 id="tv-app-title" i18n="@@tv.away.title">PC em outra TV</h2>
+        @if (!store.selectedTv()?.isOwner) {
+          <p>{{ away }}</p>
+        }
       } @else {
         <h2 id="tv-app-title" i18n="@@tv.app-only.title">Só pelo app Android</h2>
         <p>{{ appOnly }}</p>
-        @if (store.status() === 'app-only') {
+        @if (store.status() === 'app-only' || pcOpen.returning()) {
           <app-tv-get-app />
         }
       }
     </section>
     @if (way === 'elsewhere' && canAdd() && store.selectedTv(); as tv) {
-      <!-- A second way, besides the phone: the PCs that are on look for the TV by themselves. -->
-      <app-tv-pc-search [tv]="tv" (connect)="openFirstAdd($event)" />
+      <!-- A second way, besides the phone: the PC of the TV or, without one, the PCs that are on look for it by themselves. -->
+      @if (tv.isOwner || !tv.away) {
+        <app-tv-pc-search [tv]="tv" (connect)="openFirstAdd($event)" />
+      }
     }
   } @else {
     <!-- Com o PC desligado as teclas seguem tocáveis: cada toque tenta de novo. -->
