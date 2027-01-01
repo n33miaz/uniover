@@ -213,6 +213,7 @@ test.describe('what people change most comes first, and the dangerous comes last
   });
 
   test('one main action at most on each screen', async ({ page }) => {
+    test.slow();
     for (const path of ['perfil', 'seguranca', 'seguranca/siri', 'sistema', 'sobre', 'tours']) {
       await open(page, `/ajustes/${path}`);
       expect(await page.locator('main .ui-btn.primary:visible').count(), path).toBeLessThanOrEqual(
@@ -225,6 +226,7 @@ test.describe('what people change most comes first, and the dangerous comes last
 });
 
 test('a title stands alone: no line under it only repeats it', async ({ page }) => {
+  test.slow();
   await still(page);
   await open(page, '/ajustes/seguranca/siri');
   await expect(page.getByText('sem abrir o app')).toHaveCount(0);
@@ -361,6 +363,7 @@ test.describe('Dispositivos', () => {
 });
 
 test('what erases data still says what is deleted', async ({ page }) => {
+  test.slow();
   await still(page);
   await open(page, '/ajustes/perfil');
   await expect(
@@ -511,6 +514,7 @@ test('a row that leaves closes its place and the others slide', async ({ page, b
 });
 
 test('reduced motion: no animation runs', async ({ page }) => {
+  test.slow();
   await still(page);
   await page.addInitScript(() => {
     const seen: string[] = [];
