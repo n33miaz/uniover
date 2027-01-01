@@ -80,22 +80,49 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   await expect(page.getByText(/Desliga em (29|30) min/)).toBeVisible();
 });
 
-test('with the module off there is no card, the address goes home, and the day has one question', async ({
+/** To the TV and back, with no reload: the home opens again in the same start of the app. */
+async function leaveAndReturn(page: Page) {
+  const start = () => page.evaluate(() => performance.timeOrigin);
+  const before = await start();
+  await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+  await expect(page).toHaveURL(/\/tv\/?$/);
+  await page.getByRole('link', { name: 'Voltar ao Início' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+  await settle(page);
+  expect(await start()).toBe(before);
+}
+
+test('with the module off there is no card, the address goes home, and each start asks once', async ({
   page,
 }) => {
   climate.on = false;
   await page.goto('/');
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
   await expect.poll(readings).toBe(1);
+  await leaveAndReturn(page);
+  expect(readings()).toBe(1);
+
   await page.reload();
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
-  await settle(page);
+  await expect.poll(readings).toBe(2);
+  await leaveAndReturn(page);
   await expect(page.locator('article[data-module="climate"]')).toHaveCount(0);
-  expect(readings()).toBe(1);
+  expect(readings()).toBe(2);
 
   await page.goto('/ar');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+});
+
+test('with the module on the day has one question, also after a reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('article[data-module="climate"]')).toBeVisible();
+  await expect.poll(readings).toBe(1);
+  await page.reload();
+  await expect(page.locator('article[data-module="climate"]')).toBeVisible();
+  await leaveAndReturn(page);
+  expect(readings()).toBe(1);
 });
 
 test('the name opens the units, and one of them takes the page', async ({ page }) => {
