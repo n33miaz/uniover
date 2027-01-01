@@ -114,6 +114,7 @@
   "tests/test_update_path.py": 22,
   "tests/test_upgrade_drill.py": 12,
   "tests/test_upgrade_drill_gateway.py": 7,
+  "tests/test_upgrade_drill_processes.py": 2,
   "tests/test_vacuum_tuya.py": 24,
   "tests/test_windows_installer.py": 12,
   "tests/test_windows_permissions.py": 7

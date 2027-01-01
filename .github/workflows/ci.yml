@@ -450,13 +450,13 @@ jobs:
       - name: Fronteiras do núcleo
         run: uv run lint-imports
       # Sem o piso de cobertura (--no-cov): ele é da suíte inteira, na rodada noturna. --durations mostra os mais lentos.
-      # Os três módulos ignorados e os três testes desmarcados só fazem sentido no Windows (leem SystemRoot ao importar, usam
+      # Os quatro módulos ignorados e os três testes desmarcados só fazem sentido no Windows (leem SystemRoot ao importar, usam
       # barra invertida, ctypes.get_last_error ou o nome do mutex): quem os roda é o agent-windows.yml, que executa a suíte
       # inteira no Windows a cada mudança em apps/agent.
       - name: Testes
         run: >-
           uv run pytest --no-cov -p no:cacheprovider -n 4 --dist loadfile --durations=15
-          --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_windows_installer.py
+          --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_upgrade_drill_processes.py --ignore=tests/test_windows_installer.py
           --deselect=tests/test_current_pointer.py::test_the_pointer_round_trips_with_relative_paths
           --deselect=tests/test_memory_protection.py::test_a_priority_that_cannot_be_read_is_a_refusal_not_normal
           --deselect=tests/test_single_instance_and_connection_trace.py::test_the_same_installation_written_differently_has_one_mutex
