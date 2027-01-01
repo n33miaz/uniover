@@ -296,23 +296,39 @@ test('reduced motion: no animation and no light', async ({ page }) => {
 
 test('the slides move only with transform and opacity', async ({ page }) => {
   await openHome(page);
+  // Each animation is noted when it starts: a slide lasts less than half a second, and a busy machine may draw no frame in it.
+  await page.evaluate(() => {
+    const changed = new Set<string>();
+    (window as unknown as { changed: Set<string> }).changed = changed;
+    const note = (effect: AnimationEffect | null) =>
+      ((effect as KeyframeEffect | null)?.getKeyframes() ?? [])
+        .flatMap((frame) => Object.keys(frame))
+        .filter((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name))
+        .forEach((name) => changed.add(name));
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      note(animation.effect);
+      return animation;
+    };
+    document.addEventListener('animationstart', ({ target }) =>
+      (target as Element).getAnimations({ subtree: true }).forEach(({ effect }) => note(effect)),
+    );
+    document.addEventListener('transitionrun', ({ target, propertyName }) => {
+      // The light of a pressed button or link is not part of a slide.
+      const light = propertyName === 'filter' && (target as Element).matches('a, button');
+      if (!light) changed.add(propertyName);
+    });
+  });
+  const changed = () =>
+    page.evaluate(() => [...(window as unknown as { changed: Set<string> }).changed]);
   await barIcon(page, 'shopping').click();
-  await afterFrames(page, 1);
-  const changed = await page.evaluate(() => [
-    ...new Set(
-      document
-        .getAnimations()
-        .flatMap((animation) =>
-          ((animation.effect as KeyframeEffect | null)?.getKeyframes() ?? []).flatMap((frame) =>
-            Object.keys(frame),
-          ),
-        )
-        .filter((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name)),
-    ),
-  ]);
-  expect(changed.length).toBeGreaterThan(0);
+  await expect.poll(changed).toContain('translate');
+  await settle(page);
   expect(
-    changed.filter((name) => !['transform', 'translate', 'scale', 'opacity'].includes(name)),
+    (await changed()).filter(
+      (name) => !['transform', 'translate', 'scale', 'opacity'].includes(name),
+    ),
   ).toEqual([]);
 });
 
