@@ -186,6 +186,8 @@ jobs:
         run: bash .github/scripts/deploy-group.test.sh
       - name: Test the Nightly release gate
         run: bash .github/scripts/nightly-gate.test.sh
+      - name: Test the phone app release gate
+        run: node --test .github/scripts/app-release-gate.test.mjs
       - name: Test the release candidate gate
         run: node --test .github/scripts/auto-release-gate.test.mjs
       - name: Testar a base de comparação do push
