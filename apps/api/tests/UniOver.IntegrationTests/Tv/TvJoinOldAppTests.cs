@@ -15,7 +15,7 @@ namespace UniOver.IntegrationTests.Tv;
 [Collection(PostgresGroup.Name)]
 public sealed class TvJoinOldAppTests(PostgresFixture postgres)
 {
-    private const string OldApp = "";
+    internal const string OldApp = "";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -201,16 +201,16 @@ public sealed class TvJoinOldAppTests(PostgresFixture postgres)
         await ShouldPointToAsync(app, owner, from, into);
     }
 
-    private static Task<HttpResponseMessage> PatchAsync(TvApp app, GuestSession person, Guid tv, object body) =>
+    internal static Task<HttpResponseMessage> PatchAsync(TvApp app, GuestSession person, Guid tv, object body) =>
         app.SendAsync(HttpMethod.Patch, $"{TvsUrl}/{tv}", body, person.Login.AccessToken);
 
-    private static async Task OpenOnAsync(TvApp app, GuestSession person, Guid tv)
+    internal static async Task OpenOnAsync(TvApp app, GuestSession person, Guid tv)
     {
         using var response = await app.SendAsync(HttpMethod.Put, $"{TvsUrl}/{tv}/default", bearer: person.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
-    private static async Task<Guid> OpensOnAsync(TvApp app, GuestSession person, string listing) =>
+    internal static async Task<Guid> OpensOnAsync(TvApp app, GuestSession person, string listing) =>
         (await ListAsync(app, person, listing)).GetProperty("items").EnumerateArray()
             .Single(t => t.GetProperty("isAccountDefault").GetBoolean()).GetProperty("id").GetGuid();
 
@@ -225,7 +225,9 @@ public sealed class TvJoinOldAppTests(PostgresFixture postgres)
     }
 
     private static async Task PurgeAsync(TvApp app) =>
-        (await app.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct)).Should().OnlyContain(r => r.Succeeded);
+        // Only the module of the TV has its tables here, so the jobs of the others fail.
+        (await app.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct))
+            .Should().ContainSingle(r => r.Name == "tv_joined").Which.Succeeded.Should().BeTrue();
 
     /// <summary>The ids of the rows that hold something of a TV.</summary>
     private static async Task<List<string>> RowsAsync(TvApp app)

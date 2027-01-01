@@ -47,8 +47,11 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
             .ToListAsync(cancellationToken);
 
         var names = (await selection.ListVisibleAsync(userId, cancellationToken)).ToDictionary(t => t.Id, t => t.Name);
-        return new SiriTokenListResponse([.. rows.Where(t => names.ContainsKey(t.TvId)).Select(t => new SiriTokenSummary(
-            t.Id, t.Name, t.TvId, names[t.TvId], t.Actions, t.CreatedAt, t.ExpiresAt, t.LastUsedAt))]);
+        // A key of a record that was joined is listed under the TV that stayed: an active key has to be seen to be revoked.
+        var joined = await db.JoinedAmongAsync(rows.Select(t => t.TvId), cancellationToken);
+        return new SiriTokenListResponse([.. rows.Select(t => (Key: t, TvId: joined.GetValueOrDefault(t.TvId, t.TvId)))
+            .Where(t => names.ContainsKey(t.TvId)).Select(t => new SiriTokenSummary(
+                t.Key.Id, t.Key.Name, t.TvId, names[t.TvId], t.Key.Actions, t.Key.CreatedAt, t.Key.ExpiresAt, t.Key.LastUsedAt))]);
     }
 
     /// <summary>

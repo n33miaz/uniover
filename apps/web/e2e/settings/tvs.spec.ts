@@ -60,6 +60,20 @@ const RAPHAEL: MockTv = {
   capabilities: [],
 };
 
+/** A mesma TV do Raphael, registrada pelo celular com o nome que ele digitou. */
+const DO_CELULAR: MockTv = {
+  id: '33333333-3333-4333-8333-333333333333',
+  name: 'Quarto do Raphael',
+  nickname: 'Quarto do Raphael',
+  isDefault: false,
+  agentSlug: null,
+  appOnly: true,
+  isOwner: true,
+  kind: 'samsung',
+  online: false,
+  capabilities: [],
+};
+
 const BRUNO: MockGuest = {
   id: '00000000-0000-4000-8000-0000000000b1',
   displayName: 'Bruno',
@@ -309,6 +323,41 @@ test.describe('Configurações > Sistema > TVs', () => {
     expect(writes('PATCH')).toEqual([]);
     expect(tv.members[RAPHAEL.id].sort()).toEqual([BIA.id, BRUNO.id].sort());
   });
+
+  for (const width of [390, 320]) {
+    for (const scheme of SCHEMES) {
+      test(`junta duas TVs e escolhe o nome que fica, em ${width} px, no tema ${scheme}`, async ({
+        page,
+      }, info) => {
+        seed();
+        tv.tvs = [{ ...CASA }, { ...RAPHAEL, name: 'Samsung 3', nickname: null }, { ...DO_CELULAR }];
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, scheme);
+        await row(page, 'Quarto do Raphael').click();
+        const dialog = sheet(page);
+        const names = dialog.getByRole('radiogroup', { name: 'Nome que Fica' });
+        await expect(names).toHaveCount(0);
+
+        await dialog
+          .getByRole('group', { name: 'É a Mesma TV Que' })
+          .getByRole('radio', { name: 'Samsung 3' })
+          .check();
+        await expect(names.getByRole('radio', { name: 'Quarto do Raphael' })).toBeChecked();
+        await names.getByRole('radio', { name: 'Samsung 3' }).check();
+        await names.getByRole('radio', { name: 'Quarto do Raphael' }).check();
+        await names.scrollIntoViewIfNeeded();
+        await check(page, info, `tvs-juntar-${width}`, scheme);
+
+        await dialog.getByRole('button', { name: 'Juntar as Duas' }).click();
+        await expect(dialog).toBeHidden();
+        expect(writes('PATCH').map((r) => r.body)).toEqual([
+          { sameAs: RAPHAEL.id, nameFrom: DO_CELULAR.id },
+        ]);
+        await expect(row(page, 'Quarto do Raphael')).toHaveCount(1);
+        await expect(row(page, 'Samsung 3')).toHaveCount(0);
+      });
+    }
+  }
 
   test('remove a TV depois de perguntar, e a padrão não tem esse botão', async ({ page }) => {
     seed();
