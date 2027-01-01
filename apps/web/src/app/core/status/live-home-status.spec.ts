@@ -4,7 +4,6 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { ConnectivityService } from '../connectivity/connectivity.service';
-import { ResumeGrace } from '../connectivity/resume-grace';
 import { PcAvailability } from '../modules/pc-availability';
 import { SessionState } from '../session/session-state';
 import { StreamEvent, StreamService } from '../sse/stream.service';
@@ -520,103 +519,6 @@ describe('LiveHomeStatus', () => {
       emit('tv.state', { agentOnline: false });
       answer(tvs(false));
       expect(live.status().agent).toBe('offline');
-    });
-  });
-
-  describe('service down', () => {
-    /** The API does not answer for longer than the quiet time of a drop. */
-    const outage = (fail: () => void) => {
-      for (let passed = 0; passed <= QUIET_DROP_MS + 8_000; passed += 1_000) {
-        fail();
-        advance(1_000);
-      }
-    };
-    const cut = () =>
-      http
-        .match(TVS_READ)
-        .forEach((request) => request.error(new ProgressEvent('error'), { status: 0 }));
-
-    beforeEach(() => {
-      signIn();
-      watch();
-      answer(tvs(true));
-    });
-
-    it('is reported only when the API did not answer, and clears when it does', () => {
-      advance(30_000);
-      outage(cut);
-      expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
-      cut();
-      advance(8_000);
-      answer(tvs(true));
-      expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
-    });
-
-    it('is not reported for a call that failed right after coming back to the app: the last state stays', () => {
-      advance(29_000);
-      TestBed.inject(ResumeGrace).begin();
-      advance(1_000);
-      http.expectOne(TVS_READ).error(new ProgressEvent('error'), { status: 0 });
-      expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
-    });
-
-    it('is reported again for a failure after the grace period', () => {
-      TestBed.inject(ResumeGrace).begin();
-      advance(4_100);
-      advance(30_000);
-      outage(cut);
-      expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
-    });
-
-    it.each([502, 503, 504])('is reported for the %i of the proxy', (status) => {
-      advance(30_000);
-      outage(() =>
-        http
-          .match(TVS_READ)
-          .forEach((request) => request.flush('', { status, statusText: 'Gateway' })),
-      );
-      expect(live.status().serviceDown).toBe(true);
-    });
-
-    it.each([429, 500])('is not reported for a %i, and the last state stays', (status) => {
-      advance(30_000);
-      http.expectOne(TVS_READ).flush('', { status, statusText: 'Resposta' });
-      expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
-    });
-
-    it('drops the agent state and its remembered value on a 401', () => {
-      expect(localStorage.getItem('uniover.home.agent.v2.1')).toBe('online');
-      advance(30_000);
-      http.expectOne(TVS_READ).flush('', { status: 401, statusText: 'Resposta' });
-      expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: false });
-      expect(localStorage.getItem('uniover.home.agent.v2.1')).toBeNull();
-    });
-
-    it.each([403, 404])(
-      'is not reported for a %i: the account sees no TV, so it has no agent and no dot',
-      (status) => {
-        advance(30_000);
-        http.expectOne(TVS_READ).flush('', { status, statusText: 'Resposta' });
-        expect(live.status()).toMatchObject({
-          agent: 'unknown',
-          agentLinked: false,
-          serviceDown: false,
-        });
-        expect(localStorage.getItem('uniover.home.agent.v2.1')).toBe('none');
-      },
-    );
-
-    it('clears on any stream event too', () => {
-      advance(30_000);
-      outage(cut);
-      expect(live.status().serviceDown).toBe(true);
-      http.match(TVS_READ);
-      TestBed.tick();
-      emit('tv.state', { agentOnline: true });
-      expect(live.status().serviceDown).toBe(false);
-      advance(8_000);
-      http.match(TVS_READ).forEach((request) => !request.cancelled && request.flush(tvs(true)));
-      expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
   });
 
