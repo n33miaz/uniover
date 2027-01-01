@@ -371,6 +371,8 @@ def probe(options: argparse.Namespace) -> int:
         for listener in opened.values():
             listener.close()
         if mdns is not None:
+            # Waits for the thread that asks: a question not noted yet would not be cancelled.
+            mdns.remove_service_listener(relays)
             relays.stop()
             with contextlib.suppress(Error):  # what was heard is still shown
                 mdns.close()
