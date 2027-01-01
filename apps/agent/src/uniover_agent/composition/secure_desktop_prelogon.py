@@ -101,7 +101,7 @@ def _tell(on: bool, result: ElevationResult) -> int:
         print(desktop._DECLINED)
         return desktop.EXIT_DECLINED
     if result.exit_code == desktop.LOCK_GAVE_UP:
-        print(f"Sem confirmação na janela. {_ACCESS} ficou desligado e a trava não mudou.")
+        print(f"Sem confirmação na janela. {_UNCHANGED}.")
         return desktop.EXIT_DECLINED
     text = f"{_ACCESS} não foi ligado: ficou desligado, e a trava voltou ao que era"
     if result.exit_code is None:

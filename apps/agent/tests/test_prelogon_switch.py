@@ -277,14 +277,18 @@ async def test_each_end_has_its_own_sentence(  # noqa: PLR0913, PLR0917
     assert pc.store.open == set()
 
 
-async def test_a_closed_window_says_that_the_access_is_off(
-    pc: Pc, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("state", "shown"), [("on", "ligado"), ("off", "desligado")])
+async def test_giving_up_says_that_nothing_changed(
+    pc: Pc, state: str, shown: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    pc.state = state
     assert await pc.turn(Elevator(ElevationResult("failed", 2))) == EXIT_DECLINED
-    said = capsys.readouterr().out
-    assert "Sem confirmação" in said
-    assert "ficou desligado" in said
-    assert "a trava não mudou" in said
+    said = capsys.readouterr()
+    assert said.out.splitlines()[-2:] == [
+        "Sem confirmação na janela. Nada mudou neste PC.",
+        f"Acesso antes de entrar no Windows: {shown}.",
+    ]
+    assert said.err == ""
 
 
 async def test_the_credential_appears_nowhere(
