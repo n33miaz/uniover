@@ -83,7 +83,7 @@ import {
             </li>
           }
           @for (link of waiting(); track link.id) {
-            <li class="ui-row">
+            <li class="ui-row waiting">
               <span class="ui-row-text" [id]="'family-before-link-' + link.id">
                 <span class="ui-row-title">{{ link.name }}</span>&ngsp;
                 <span class="ui-row-sub" i18n="@@family.before.waiting">Link esperando</span>&ngsp;

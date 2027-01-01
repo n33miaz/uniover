@@ -37,6 +37,29 @@ section {
   flex: none;
 }
 
+/* A link that waits: until when takes the whole row, under the button, so that the longest date fits in one line. */
+.ui-row.waiting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 2px;
+}
+
+.waiting .ui-row-text {
+  display: contents;
+}
+
+.waiting .ui-row-text > * {
+  grid-column: 1;
+}
+
+.waiting .ui-row-text > :last-child {
+  grid-column: 1 / -1;
+}
+
+.waiting > .ui-btn {
+  grid-area: 1 / 2 / span 2;
+}
+
 .go {
   flex: none;
   width: 20px;

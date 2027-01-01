@@ -55,7 +55,7 @@ function lengthName(length: string | null): string {
         }
         <ul class="ui-group">
           @for (link of rows(); track link.id) {
-            <li class="ui-row">
+            <li class="ui-row waiting">
               <span class="ui-row-text" [id]="'family-link-' + link.id">
                 <span class="ui-row-title">{{ link.kind }}</span>&ngsp;
                 <span class="ui-row-sub">{{ link.length }}</span>&ngsp;

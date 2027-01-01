@@ -27,6 +27,16 @@ export async function startFamily(
   return family;
 }
 
+/**
+ * Phones and runners do not share a system font, and the widest ones take about a quarter more room. Letters set apart stand
+ * for them, so a line that only fits with a narrow font fails on every machine. The page refuses injected styles.
+ */
+export async function widenRowWords(page: Page) {
+  await page.locator('.ui-row-sub').evaluateAll((lines: HTMLElement[]) => {
+    for (const line of lines) line.style.letterSpacing = '1.6px';
+  });
+}
+
 /** The texts that do not fit: cut at the side, or in more than one line. The names of the tests are short on purpose. */
 const badTexts = (page: Page) =>
   page.evaluate(() => {

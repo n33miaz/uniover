@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures';
-import { expectSound, startFamily } from './family-checks';
+import { expectSound, startFamily, widenRowWords } from './family-checks';
 import { DAUGHTER, VISIT } from './family-mock';
 
 // Playwright does not intercept what goes through the service worker.
@@ -79,4 +79,18 @@ test('who entered a list by an old link leaves it, and Compras opens their own',
   await page.goto('/compras/lista');
   await expect(page.getByRole('textbox', { name: 'Adicionar à lista' })).toBeVisible();
   await expect(rice).toHaveCount(0);
+});
+
+test('the longest end of an old link fits in one line', async ({ context, page }) => {
+  await startFamily(context, page, ['module:tv', 'module:shopping']);
+  await page.clock.setFixedTime(new Date(2026, 9, 20, 0, 8));
+  const expiresAt = new Date(2027, 10, 23, 23, 59).toISOString();
+  await context.route('**/api/v1/shopping/group/invites', (route) =>
+    route.fulfill({ json: [{ id: 'invite-1', expiresAt }] }),
+  );
+  await page.goto('/familia');
+  await expect(page.getByText('Vale até 23/11/2027, 23h59')).toBeVisible();
+  await expectSound(page);
+  await widenRowWords(page);
+  await expectSound(page);
 });

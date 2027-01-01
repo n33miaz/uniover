@@ -1,6 +1,6 @@
 import { GUEST } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
-import { expectSound, startFamily } from './family-checks';
+import { expectSound, startFamily, widenRowWords } from './family-checks';
 import {
   DAUGHTER,
   type FamilyMock,
@@ -112,7 +112,10 @@ test('the holder sees each person and gives one of them something else', async (
 });
 
 test('who holds the family cancels a link that nobody used', async ({ page }) => {
-  const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+  // The words of an end change with the hour of the day: the clock of the page stands still.
+  const now = new Date(2026, 9, 20, 12);
+  await page.clock.setFixedTime(now);
+  const hours = (count: number) => new Date(now.getTime() + count * 3_600_000).toISOString();
   family.own = { name: 'Família de Ana', shares: [everyTv], members: [] };
   family.links = [
     { id: LINK, createdAt: hours(-1), expiresAt: hours(47), kind: 'guest', length: 'weekend' },
@@ -134,6 +137,23 @@ test('who holds the family cancels a link that nobody used', async ({ page }) =>
     `POST /invites/${LINK}/revoke`,
     `POST /invites/${DAUGHTER}/revoke`,
   ]);
+});
+
+test('the longest end of a link fits in one line', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 9, 20, 0, 8));
+  family.own = { name: 'Família de Ana', shares: [everyTv], members: [] };
+  const link = { createdAt: new Date(2026, 9, 19).toISOString(), kind: 'guest', length: 'weekend' };
+  family.links = [
+    { ...link, id: LINK, expiresAt: new Date(2026, 9, 21, 23, 8).toISOString() },
+    // Almost a year away: the only end that says its year.
+    { ...link, id: DAUGHTER, expiresAt: new Date(2027, 10, 23, 23, 59).toISOString() },
+  ];
+  await page.goto('/familia');
+  await expect(page.getByText('Vale até amanhã, 23h08')).toBeVisible();
+  await expect(page.getByText('Vale até 23/11/2027, 23h59')).toBeVisible();
+  await expectSound(page);
+  await widenRowWords(page);
+  await expectSound(page);
 });
 
 test('every account reaches the family from Configurações', async ({ page }) => {
