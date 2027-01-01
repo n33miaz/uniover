@@ -17,9 +17,11 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable, Collection
+from dataclasses import replace
 from functools import partial
 from typing import Final
 
+from uniover_agent.core.command_once import CommandOnce
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import HandleCommand
@@ -125,6 +127,8 @@ class PcLane:
         # da conexão com a API não o solta).
         self._direct_active = direct_active or (lambda: False)
         self._spread = spread
+        # The same touch through two servers is done once (never for the direct channel).
+        self._once = CommandOnce(monotonic)
         # A aprovação de aparelho novo: todo comando passa por ela; sem `deviceId` só passa com uma
         # API que, confirmadamente, não a oferece (ver `DeviceApprovals.check`).
         self._devices = devices
@@ -208,6 +212,8 @@ class PcLane:
             else:
                 self._media_query = self._start_detached(command)
             return
+        if command.type in self._silent_types and not self._once.first(command):
+            return  # a scroll sent again by the browser: it has no answer to wait for
         if self._on_cloud_pc_input is not None:
             seq = command.body.get("seq")
             epoch = command.body.get("epoch")
@@ -529,7 +535,11 @@ class PcLane:
                 inner = asyncio.ensure_future(self._handle_command(command))
                 self._running_direct = inner
                 return await inner
-            return await self._handle_command(command)
+            if from_direct or command.type in self._silent_types:
+                return await self._handle_command(command)
+            return await self._once.run(
+                command, partial(self._handle_command, self._with_running_countdown(command))
+            )
         except asyncio.CancelledError:
             current = asyncio.current_task()
             if inner is not None and inner.cancelled() and not (current and current.cancelling()):
@@ -548,6 +558,15 @@ class PcLane:
             self._running_cloud = False
             if inner is not None and self._running_direct is inner:
                 self._running_direct = None
+
+    def _with_running_countdown(self, command: Command) -> Command:
+        """The app may hold the id of a repeated shutdown: the first is the one that runs."""
+        countdown = command.body.get("countdownId")
+        if not isinstance(countdown, str) or self._once.original(countdown) == countdown:
+            return command
+        return replace(
+            command, body={**command.body, "countdownId": self._once.original(countdown)}
+        )
 
     def _forget_result_task(self, task: asyncio.Task[None]) -> None:
         with contextlib.suppress(ValueError):  # já saiu da fila (abandonada ou cancelada na queda)

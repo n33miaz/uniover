@@ -13,6 +13,7 @@ que nem passam por ele. Tudo aqui roda no laço da faixa; nada é tocado de outr
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable
 from typing import Final
 
@@ -38,6 +39,8 @@ _TV_KEY_PREFIX: Final = "tv.key."
 MAX_PENDING_REPLIES: Final = 64
 # Ao fechar, quanto as respostas já decididas têm para sair antes de serem canceladas.
 REPLY_GRACE_SECONDS: Final = 1.0
+# Far more than the keys that wait together for the TV to open.
+MAX_KNOWN_TOUCHES: Final = 64
 
 
 class TvLane:
@@ -77,6 +80,8 @@ class TvLane:
         self._replies: set[asyncio.Task[None]] = set()
         self._last_reply: asyncio.Task[None] | None = None
         self._latest_key: dict[str, int] = {}
+        # The last touches that came with an operation: the same one again is not a newer touch.
+        self._touches: deque[str] = deque(maxlen=MAX_KNOWN_TOUCHES)
         # Por qual caminho a última tecla da TV chegou, e quantas vieram por ele desde a mudança.
         self._path: str | None = None
         self._path_count = 0
@@ -107,13 +112,15 @@ class TvLane:
         self._note_path(path)
         key = command.body["key"]
         direction = command.body.get("direction") or "SHORT"
-        is_latest = self._newest_press(key) if direction == "SHORT" else None
+        operation = command.operation_id if reply is None else None
+        is_latest = self._newest_press(key, operation) if direction == "SHORT" else None
         timed = TimedKeyCommand(
             command.id,
             command.type,
             command.body,
             command.correlation_id,
             command.sent_at,
+            operation,
             received_at=received_at,
             is_latest=is_latest,
             is_valid=is_valid,
@@ -226,8 +233,11 @@ class TvLane:
         self._path = path
         self._path_count = 1
 
-    def _newest_press(self, key: str) -> Callable[[], bool]:
-        self._latest_key[key] = self._latest_key.get(key, 0) + 1
+    def _newest_press(self, key: str, operation: str | None) -> Callable[[], bool]:
+        if operation is None or operation not in self._touches:
+            self._latest_key[key] = self._latest_key.get(key, 0) + 1
+        if operation is not None:
+            self._touches.append(operation)
         sequence = self._latest_key[key]
 
         def is_latest() -> bool:

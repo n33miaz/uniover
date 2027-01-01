@@ -187,6 +187,7 @@ class ProcessMessage:
             silent_types=silent_types,
             command_timeout_seconds=command_timeout_seconds,
             uncapped_types=uncapped_types,
+            monotonic=monotonic,
         )
         # A faixa da TV executa com os handlers de lá (no laço dela) e responde pelo `tv_sender`,
         # que leva o envio ao laço do transporte quando ela vive noutra thread.
@@ -201,6 +202,7 @@ class ProcessMessage:
                 silent_types=silent_types,
                 command_timeout_seconds=command_timeout_seconds,
                 uncapped_types=uncapped_types,
+                monotonic=monotonic,
             ),
             tv_handle_command or handle_command,
             monotonic=monotonic,
