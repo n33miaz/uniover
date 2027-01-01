@@ -33,6 +33,15 @@ internal static class JoinedTvs
         return await db.TvJoins.AsNoTracking().Where(j => asked.Contains(j.FromId)).ToDictionaryAsync(j => j.FromId, j => j.IntoId, cancellationToken);
     }
 
+    /// <summary>Every record of these TVs, the joined ones included: what was done on one of them was done on the TV that stayed.</summary>
+    public static async Task<Guid[]> WithJoinedAsync(this TvDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var joined = await db.JoinedAmongAsync(ids, cancellationToken);
+        Guid[] stayed = [.. ids.Select(id => joined.GetValueOrDefault(id, id)).Distinct()];
+        var from = await db.TvJoins.AsNoTracking().Where(j => stayed.Contains(j.IntoId)).Select(j => j.FromId).ToListAsync(cancellationToken);
+        return [.. stayed, .. from];
+    }
+
     /// <summary>With the TV goes the record kept for the old app. Saved by the caller, in its transaction.</summary>
     public static async Task RemoveKeptAsync(TvDbContext db, Guid intoId, DateTimeOffset now, CancellationToken cancellationToken)
     {

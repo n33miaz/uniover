@@ -161,6 +161,10 @@ internal sealed class DevicesAuditSource(DevicesDbContext db) : IAuditSource
     public async Task<IReadOnlyList<AuditRecord>> ReadAsync(AuditQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (query.Things is { Count: 0 })
+        {
+            return [];
+        }
 
         IQueryable<PairingAuditEntry> rows = db.PairingAudit.AsNoTracking();
 
@@ -197,6 +201,15 @@ internal sealed class DevicesAuditSource(DevicesDbContext db) : IAuditSource
         if (query.PersonId is { } person)
         {
             rows = rows.Where(r => r.UserId == person || r.SubjectUserId == person);
+        }
+
+        if (query.Things is { } things)
+        {
+            rows = rows.Where(r => r.AgentId != null && things.Contains(r.AgentId.Value));
+            if (query.PersonId is { } actor)
+            {
+                rows = rows.Where(r => r.UserId == actor);
+            }
         }
 
         if (query.After is { } cursor)
