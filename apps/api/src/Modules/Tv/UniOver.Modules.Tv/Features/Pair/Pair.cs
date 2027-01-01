@@ -149,7 +149,7 @@ internal static class PairEndpoint
     public const string TooSoonType = "pair-too-soon";
 
     public static void MapPair(this IEndpointRouteBuilder group) =>
-        group.MapPost("/pair", HandleAsync).RequireAuthorization(TvAuth.Module)
+        group.MapPost("/pair", HandleAsync).RequireAuthorization(TvAuth.Module).ConnectChosenTv()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvCommandOk>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

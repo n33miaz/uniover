@@ -298,10 +298,15 @@ public sealed class ConfiguredTv
     }
 
     /// <summary>A PC takes this TV, which had none. It is the same TV, so what is known of it stays, unlike in <see cref="Rebind"/>.</summary>
-    public void TakePc(string agentSlug, string nearbyId, Guid updatedBy, DateTimeOffset now)
+    /// <param name="nearbyId">Null only when the PC takes back a TV whose id nobody knew.</param>
+    public void TakePc(string agentSlug, string? nearbyId, Guid updatedBy, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentSlug);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nearbyId);
+        if (nearbyId is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(nearbyId);
+        }
+
         if (AgentSlug is not null)
         {
             throw new InvalidOperationException("The TV already has a PC.");

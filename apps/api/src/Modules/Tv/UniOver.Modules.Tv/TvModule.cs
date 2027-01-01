@@ -215,6 +215,7 @@ public static class TvModule
         services.AddScoped<NearbyTvIds>();
         services.AddScoped<NearbyTvsHandler>();
         services.AddScoped<SelectNearbyTvHandler>();
+        services.AddScoped<NearbyTvReplacement>();
         services.AddScoped<PhoneAccessPcs>();
         services.AddScoped<BeginPhoneAccessHandler>();
         services.AddScoped<PutPhoneAccessHandler>();
