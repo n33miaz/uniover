@@ -125,9 +125,9 @@ describe('ConnectPage', () => {
     const link = el.querySelector<HTMLAnchorElement>('a.download')!;
     expect(link.textContent?.trim()).toBe('Baixar para Windows');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
-    expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
+    expect(link.getAttribute('download')).toBe('uniover.cmd');
     expect(el.querySelectorAll('.ui-btn.primary')).toHaveLength(1);
-    expect(texts(el, '.file')).toEqual(['conectar-uniover.cmd · Windows 10 ou 11']);
+    expect(texts(el, '.file')).toEqual(['uniover.cmd · Windows 10 ou 11']);
     expect(el.textContent).not.toContain('pelo celular.');
     expect(el.querySelector('.lead')).toBeNull();
   });
@@ -146,7 +146,7 @@ describe('ConnectPage', () => {
     expect(texts(el, '.file')).toEqual(['uniover.exe · Windows 10 ou 11']);
     const [installed, check] = texts(el, 'details.more');
     expect(installed).toContain('uniover.exe');
-    expect(installed).toContain('Aplicativos instalados, UniOver Agent.');
+    expect(installed).toContain('Aplicativos instalados, uniover.');
     expect(check).toContain('ab'.repeat(32));
     expect(check).toContain('Get-FileHash');
     expect(el.querySelector('details.more a')).toBeNull();
@@ -316,10 +316,10 @@ describe('ConnectPage', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(h1(el)).toBe('Espere o Download');
-    expect(el.querySelector('.todo')?.textContent).toContain('conectar-uniover.cmd');
+    expect(el.querySelector('.todo')?.textContent).toContain('uniover.cmd');
     const again = el.querySelector<HTMLAnchorElement>('p.again a.text-link')!;
     expect(again.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
-    expect(again.getAttribute('download')).toBe('conectar-uniover.cmd');
+    expect(again.getAttribute('download')).toBe('uniover.cmd');
   });
 
   it('moves on when the person comes back to the tab, but not after they chose to go back', async () => {

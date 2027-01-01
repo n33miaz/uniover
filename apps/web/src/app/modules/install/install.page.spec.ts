@@ -115,19 +115,29 @@ describe('install page', () => {
   it.each([
     ['Android', UA.android, ['iPhone', 'Windows', 'Mac']],
     ['iPhone', UA.safari, ['Android', 'Windows', 'Mac']],
-    ['Windows', UA.windows, ['Android', 'iPhone', 'Mac']],
-    ['Mac', UA.mac, ['Android', 'iPhone', 'Windows']],
+    ['Windows', UA.windows, ['Mac', 'Android', 'iPhone']],
+    ['Mac', UA.mac, ['Windows', 'Android', 'iPhone']],
   ])('shows only the %s in use and keeps the others closed', async (name, ua, others) => {
     const fixture = await open(ua);
     expect(text(root(fixture).querySelector('h1'))).toBe('Instale o UniOver');
     expect(here(fixture).dataset['system']).toBe(name);
     expect(here(fixture).innerHTML).toContain(BRAND_MARK.rightWave);
     const row = closed(fixture, 'Outros Aparelhos')!;
-    expect([...row.querySelectorAll('h2')].map(text)).toEqual(others);
+    expect([...row.querySelectorAll('h3')].map(text)).toEqual(others);
     expect([...root(fixture).querySelectorAll('details')].some((item) => item.open)).toBe(false);
     const primary = [...root(fixture).querySelectorAll('.primary')];
     expect(primary.length).toBeLessThanOrEqual(1);
     expect(primary.every((action) => here(fixture).contains(action))).toBe(true);
+  });
+
+  it.each([
+    ['phone', UA.android, ['No Celular', 'No Computador'], [['iPhone'], ['Windows', 'Mac']]],
+    ['computer', UA.windows, ['No Computador', 'No Celular'], [['Mac'], ['Android', 'iPhone']]],
+  ])('keeps phones and computers apart, the kind in use first (%s)', async (_, ua, titles, all) => {
+    const fixture = await open(ua);
+    const groups = [...closed(fixture, 'Outros Aparelhos')!.querySelectorAll('section')];
+    expect(groups.map((group) => text(group.querySelector('h2')))).toEqual(titles);
+    expect(groups.map((group) => [...group.querySelectorAll('h3')].map(text))).toEqual(all);
   });
 
   it('tells how to install on the other systems in one short text', async () => {

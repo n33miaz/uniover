@@ -35,7 +35,8 @@ h1 {
   line-height: 1.04;
 }
 
-h2 {
+h2,
+h3 {
   margin: 0;
   font-size: var(--fs-title);
 }
@@ -76,6 +77,7 @@ p {
 }
 
 h2,
+h3,
 .done,
 .steps li {
   display: flex;
@@ -155,6 +157,20 @@ summary::after {
 summary:focus-visible {
   outline: 2px solid var(--a-accent);
   outline-offset: -4px;
+}
+
+/* The title of a group is quieter than the systems in it. */
+.more h2 {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+section + section {
+  border-top: 1px solid var(--a-line);
+}
+
+.more section + section {
+  padding-top: var(--space-4);
 }
 
 li[data-system] {

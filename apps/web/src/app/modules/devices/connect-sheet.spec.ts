@@ -43,9 +43,7 @@ describe('ConnectSheet', () => {
       'Permita no Windows',
       'Aponte o celular para o QR',
     ]);
-    expect(el.querySelector('.file')?.textContent?.trim()).toBe(
-      'conectar-uniover.cmd · Windows 10 ou 11',
-    );
+    expect(el.querySelector('.file')?.textContent?.trim()).toBe('uniover.cmd · Windows 10 ou 11');
     expect(el.textContent).not.toContain('só uma vez');
     expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
     // A remoção não desfaz os ajustes de energia e de rede que a instalação fez: a folha diz isso.
@@ -68,23 +66,23 @@ describe('ConnectSheet', () => {
     const link = el.querySelector<HTMLAnchorElement>('a.primary')!;
     expect(link.textContent?.trim()).toBe('Baixar para Windows');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
-    expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
+    expect(link.getAttribute('download')).toBe('uniover.cmd');
     expect(el.querySelector('.address')).toBeNull();
   });
 
   it('offers the guided installer, its steps and its name in Installed Apps once the release has it', async () => {
-    const url = '/conectar/UniOver-Instalador.exe';
+    const url = '/conectar/uniover.exe';
     TestBed.inject(InstallerOffers).windows.set({
       kind: 'exe',
-      file: 'UniOver-Instalador.exe',
+      file: 'uniover.exe',
       url,
       sha256: null,
     });
     const { el } = await render();
     expect(el.querySelector('a.primary')?.getAttribute('href')).toBe(url);
-    expect(el.querySelector('.file')?.textContent).toContain('UniOver-Instalador.exe');
+    expect(el.querySelector('.file')?.textContent).toContain('uniover.exe');
     expect(steps(el)[1]).toBe('Siga a janela do UniOver');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('"UniOver Agent"');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('"uniover"');
   });
 
   it('on the phone shows the address to open on the PC and copies it', async () => {

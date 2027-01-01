@@ -198,29 +198,34 @@
       }
       <details>
         <summary i18n="@@install.page.others">Outros Aparelhos</summary>
-        <ul class="ui-plain">
-          @for (item of others; track item.name) {
-            <li [attr.data-system]="item.name">
-              <h2>
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path [attr.d]="item.icon" />
-                </svg>
-                {{ item.name }}
-              </h2>
-              <p>{{ item.lead }}</p>
-              @if (item.download; as download) {
-                @if ('route' in download) {
-                  <a class="ui-btn" [routerLink]="download.route">{{ download.label }}</a>
-                } @else {
-                  <a class="ui-btn" [href]="download.url" [attr.download]="download.file">{{
-                    download.label
-                  }}</a>
-                }
+        @for (group of others; track group.id) {
+          <section [attr.aria-labelledby]="group.id">
+            <h2 [id]="group.id">{{ group.title }}</h2>
+            <ul class="ui-plain">
+              @for (item of group.guides; track item.name) {
+                <li [attr.data-system]="item.name">
+                  <h3>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path [attr.d]="item.icon" />
+                    </svg>
+                    {{ item.name }}
+                  </h3>
+                  <p>{{ item.lead }}</p>
+                  @if (item.download; as download) {
+                    @if ('route' in download) {
+                      <a class="ui-btn" [routerLink]="download.route">{{ download.label }}</a>
+                    } @else {
+                      <a class="ui-btn" [href]="download.url" [attr.download]="download.file">{{
+                        download.label
+                      }}</a>
+                    }
+                  }
+                  <p class="note">{{ item.how }}</p>
+                </li>
               }
-              <p class="note">{{ item.how }}</p>
-            </li>
-          }
-        </ul>
+            </ul>
+          </section>
+        }
       </details>
       @if (guide() || current.name !== 'Android') {
         <details>

@@ -7,7 +7,7 @@ import { readNativeShell } from '../../core/native/native-shell';
 import { ShellBuild } from '../../core/native/shell-update/shell-build';
 import { isGoogleChrome } from '../../core/pwa/app-revision';
 import { isAndroid, isIos, isStandalone } from '../../core/pwa/install-env';
-import { ANDROID_GUIDE, GUIDES, System } from '../../core/pwa/install-guides';
+import { ANDROID_GUIDE, GUIDES, System, isPhoneSystem } from '../../core/pwa/install-guides';
 import {
   INSTALL_ENV,
   INSTALL_NAVIGATE,
@@ -62,11 +62,24 @@ export class InstallPage {
     next: $localize`:@@install.page.next:Próximos Passos`,
   };
   protected readonly current = GUIDES.find(({ name }) => name === this.system())!;
-  /** The other systems, with the steps in one short text. */
-  protected readonly others = GUIDES.filter((guide) => guide !== this.current).map((guide) => ({
-    ...guide,
-    how: [...(guide.steps ?? []).map(({ text }) => text), guide.note].filter(Boolean).join('. '),
-  }));
+  /** The other systems, phones apart from computers and the kind in use first, with the steps in one short text. */
+  protected readonly others = [
+    { id: 'phones', title: $localize`:@@install.page.phones:No Celular`, phone: true },
+    { id: 'computers', title: $localize`:@@install.page.computers:No Computador`, phone: false },
+  ]
+    .sort((a) => (a.phone === isPhoneSystem(this.current.name) ? -1 : 1))
+    .map(({ id, title, phone }) => ({
+      id,
+      title,
+      guides: GUIDES.filter(
+        (guide) => guide !== this.current && isPhoneSystem(guide.name) === phone,
+      ).map((guide) => ({
+        ...guide,
+        how: [...(guide.steps ?? []).map(({ text }) => text), guide.note]
+          .filter(Boolean)
+          .join('. '),
+      })),
+    }));
   /** An old web app is being replaced here. The Android app is updated in place, and an iPhone has its own steps. */
   protected readonly reinstall =
     new URL(this.location.path(), 'https://x').searchParams.has(REINSTALL_PARAM) &&

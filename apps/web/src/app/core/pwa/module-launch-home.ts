@@ -3,7 +3,7 @@ import { DestroyRef, Injectable, InjectionToken, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { SCOPED_MODULE_SLUGS, ScopedModuleSlug } from '../modules/module-slugs';
 import { isStandalone, readInstallEnv } from './install-env';
-import { INSTALLER_FILE_PATH } from './installer-file';
+import { CONNECTOR_FILE, INSTALLER_FILE_PATH } from './installer-file';
 import { UnsavedWork } from './unsaved-work';
 
 /**
@@ -220,7 +220,7 @@ export class ModuleLaunchHome {
   private download(doc: Document, href: string): void {
     const anchor = doc.createElement('a');
     anchor.href = href;
-    anchor.download = '';
+    anchor.download = href.endsWith('.cmd') ? CONNECTOR_FILE : '';
     anchor.style.display = 'none';
     doc.body.append(anchor);
     anchor.click();
