@@ -15,7 +15,7 @@ import pytest
 
 from uniover_agent.adapters import installation, power_record
 
-from .test_uninstall_windows import POWERSHELL, REMOVALS, TOOLS, Pc
+from .support_uninstall_windows import POWERSHELL, REMOVALS, TOOLS, Pc
 
 if sys.platform == "win32":
     import winreg
