@@ -18,6 +18,7 @@ from uniover_agent.adapters import (
     prelogon_state,
     presence_elevation,
     presence_files,
+    presence_pipe,
     secret_store_keyring,
 )
 from uniover_agent.adapters.presence_http import HttpPrelogonCredentialApi
@@ -292,11 +293,6 @@ async def test_the_sign_in_access_goes_in_the_same_request(
     assert {f"-{key}": value for key, value in values.items()}.items() >= pairs.items()
     assert discarded == []  # the installer reads it and deletes it
 
-    recorder = Recorder()
-    assert await secure_desktop.install(elevator=recorder, load=offers(None)) == EXIT_OK
-    assert recorder.runs[0][1][-len(GIVEN) :] == list(GIVEN)
-    assert discarded == [GIVEN]
-
 
 @pytest.fixture
 def issued(monkeypatch: pytest.MonkeyPatch, checked: list[str], tmp_path: Path) -> list[str]:
@@ -350,6 +346,27 @@ async def test_the_plan_asks_for_the_credential_only_when_it_was_chosen(
     assert said.err == ""
 
 
+async def test_an_ordinary_installation_asks_for_no_credential_and_opens_no_pipe(
+    issued: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[bytes] = []
+
+    class Pipes:
+        def write(self, blob: bytes) -> Path:
+            opened.append(blob)
+            return Path("pipe")
+
+        def discard(self, _path: Path) -> None: ...
+
+    monkeypatch.setattr(presence_pipe, "PipeHandoffStore", Pipes)
+    recorder = Recorder()
+    assert await secure_desktop.install(elevator=recorder, load=offers(None)) == EXIT_OK
+    assert (issued, opened) == ([], [])
+    ((_, arguments),) = recorder.runs
+    assert not any(argument.startswith("-Prelogon") for argument in arguments)
+    assert capsys.readouterr().err == ""
+
+
 async def test_an_invalid_address_leaves_the_plan_without_the_credential(
     issued: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -379,24 +396,14 @@ def test_the_command_of_the_installer_says_whether_it_was_chosen(
 
 
 @pytest.mark.usefixtures("checked")
-@pytest.mark.parametrize("command", ["plan", "install"])
 async def test_the_credential_never_outlives_a_step_that_did_not_run(
-    command: str, discarded: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+    discarded: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def refuse(*_: object) -> str:
         raise elevated_inputs.InputsError("changed")
 
-    class Breaks:
-        def run(self, script: Path, arguments: list[str]) -> ElevationResult:
-            raise RuntimeError("stopped")
-
-    if command == "plan":
-        monkeypatch.setattr(elevated_inputs, "step_data", refuse)
-        ended = await secure_desktop.plan(load=offers(None), prelogon=True)
-        assert ended == EXIT_FAILURE
-    else:
-        with pytest.raises(RuntimeError, match="stopped"):
-            await secure_desktop.install(elevator=Breaks(), load=offers(None))
+    monkeypatch.setattr(elevated_inputs, "step_data", refuse)
+    assert await secure_desktop.plan(load=offers(None), prelogon=True) == EXIT_FAILURE
     assert discarded == [GIVEN]
 
 

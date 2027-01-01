@@ -126,7 +126,7 @@ $results = @{}
 foreach ($case in $cases) {
     $Calls.Clear()
     $UnlockProblem = ''
-    $Pc = @{ mode = $case.mode; starts = 0 }
+    $Pc = @{ mode = $case.mode; rule = $case.rule; starts = 0 }
     $DataParent = Join-Path $root 'data'; $DataRoot = Join-Path $DataParent 'desktop'
     $DataLogs = Join-Path $DataRoot 'logs'; $HelperLog = Join-Path $DataLogs 'none.log'
     Remove-Item -LiteralPath $DataParent -Recurse -Force -ErrorAction SilentlyContinue
@@ -150,7 +150,7 @@ foreach ($case in $cases) {
     $left = $null
     if (Test-Path -LiteralPath $file) { $left = [IO.File]::ReadAllText($file) }
     $results[$case.name] = @{
-        result = $result; calls = @($Calls); mode = $Pc.mode; file = $left
+        result = $result; calls = @($Calls); mode = $Pc.mode; rule = $Pc.rule; file = $left
         same = $left -and [IO.File]::GetLastWriteTimeUtc($file) -eq $old
         names = @(Get-ChildItem -LiteralPath $DataRoot -File | ForEach-Object { $_.Name })
     }
@@ -158,7 +158,8 @@ foreach ($case in $cases) {
 [IO.File]::WriteAllText((Join-Path $root 'results.json'), (ConvertTo-Json $results -Depth 4))
 """
 
-# Like the real one: `install` ends off, `enable` needs the lock with the field in place.
+# Like the real one: `install` ends off, `enable` needs the lock with the field in place, and
+# `disable` closes the rule with or without the service.
 STAND_IN = r"""
 param([string]$Action, [string]$Handoff = '', [string]$ApiUrl = '', [string]$AgentId = '',
     [string]$ExtraRanges = '', [int]$ServiceWaitSeconds = 30)
@@ -167,6 +168,8 @@ $field = (Test-Path -LiteralPath $lock) -and
     [IO.File]::ReadAllText($lock).Contains('"prelogon":true')
 $Calls.Add("component $Action [$Handoff $ApiUrl $AgentId $ExtraRanges] field $field")
 if ($case.failComponent -contains $Action) { exit 1 }
+$Pc.rule = $Action -eq 'enable'
+if ($Action -eq 'disable' -and -not $Pc.mode) { exit 0 }
 $Pc.mode = if ($Action -eq 'enable') { 'on' } else { 'off' }
 exit 0
 """
@@ -185,6 +188,7 @@ CASES: dict[str, dict[str, Any]] = {
     "closed": {"person": "closed", "file": LOCK, "mode": "off"},
     "closed-when-on": {"person": "closed", "file": LOCK_ON, "mode": "on"},
     "wrong": {"person": "wrong", "file": LOCK},
+    "wrong-when-on": {"person": "wrong", "file": LOCK_ON, "mode": "on"},
     "not-checked": {"person": "skipped", "file": LOCK},
     "no-handoff": {"handoff": "", "file": LOCK},
     "other-pc": {"agent": "pc-other", "file": LOCK},
@@ -196,17 +200,20 @@ CASES: dict[str, dict[str, Any]] = {
     "enable-fails-when-on": {"file": LOCK_ON, "mode": "on", "failComponent": ["enable"]},
     "nothing-closes": {"file": LOCK, "failComponent": ["enable", "disable"]},
     "undo-fails": {"file": LOCK, "fail": "undo", "failComponent": ["enable"]},
-    "untrusted-lock": {"file": LOCK_ON, "untrusted": True, "person": "closed", "mode": "on"},
+    "untrusted-lock": {**OFF, "file": LOCK_ON, "untrusted": True, "mode": "on"},
     "not-elevated": {"fail": "not-elevated", "file": LOCK_ON, "mode": "on"},
     "off": {**OFF, "file": LOCK_ON, "mode": "on"},
     "off-again": {**OFF, "file": LOCK, "mode": "off"},
     "off-without-anything": OFF,
+    "off-rule-alone": {**OFF, "rule": True},
+    "off-rule-alone-stays": {**OFF, "rule": True, "failComponent": ["disable"]},
     "off-service-stays": {**OFF, "file": LOCK_ON, "mode": "on", "failComponent": ["disable"]},
     "off-start-fails": {**OFF, "file": LOCK_ON, "mode": "on", "fail": "start"},
 }
 DEFAULTS: dict[str, Any] = {
     "lock": "prelogon-on",
     "mode": None,
+    "rule": False,
     "file": "",
     "person": "right",
     "ranges": "",
@@ -290,8 +297,6 @@ def test_a_message_that_does_not_open_does_not_undo_what_was_turned_on(ran: Ran)
 @pytest.mark.parametrize(
     ("name", "result"),
     [
-        ("closed", "exit 2"),
-        ("wrong", "exit 2"),
         ("not-checked", "exit 1"),
         ("no-handoff", "exit 1"),
         ("other-pc", "exit 1"),
@@ -311,6 +316,16 @@ def test_all_or_nothing_keeps_the_same_lock_file(ran: Ran, name: str, result: st
 
 
 @needs_powershell
+@pytest.mark.parametrize("name", ["closed", "wrong", "closed-when-on", "wrong-when-on"])
+def test_giving_up_in_the_window_changes_nothing(ran: Ran, name: str) -> None:
+    result = ran[name]
+    assert (result["result"], result["mode"]) == ("exit 2", CASES[name].get("mode"))
+    assert (result["file"], result["same"]) == (CASES[name]["file"], True)
+    assert _steps(result, "window", "component", "desktop") == ["window"]
+    assert "nada mudou" in _said(result, "log")
+
+
+@needs_powershell
 @pytest.mark.parametrize("name", ["no-handoff", "other-pc"])
 def test_what_can_be_refused_is_refused_before_the_window(ran: Ran, name: str) -> None:
     assert _steps(ran[name], "window", "desktop") == []
@@ -324,9 +339,9 @@ def test_without_a_lock_before_none_stays_after_a_failure(ran: Ran) -> None:
 
 
 @needs_powershell
-@pytest.mark.parametrize("name", ["closed-when-on", "enable-fails-when-on"])
-def test_an_access_that_was_on_ends_off_too(ran: Ran, name: str) -> None:
-    result = ran[name]
+def test_an_access_that_was_on_ends_off_after_a_failure(ran: Ran) -> None:
+    result = ran["enable-fails-when-on"]
+    assert result["result"] == "exit 1"
     assert result["mode"] == "off"
     assert json.loads(result["file"]) == LOCK_OFF
     assert _steps(result, "component")[-1].startswith("component disable")
@@ -340,6 +355,7 @@ def test_an_access_that_was_on_ends_off_too(ran: Ran, name: str) -> None:
         ("undo-fails", "o servico ficou parado"),
         ("untrusted-lock", "not trusted"),
         ("off-service-stays", "disable falhou"),
+        ("off-rule-alone-stays", "disable falhou"),
         ("off-start-fails", "the service did not start"),
     ],
 )
@@ -381,7 +397,14 @@ def test_off_again_changes_nothing(ran: Ran) -> None:
     assert _steps(again, "desktop") == []
     empty = ran["off-without-anything"]
     assert (empty["result"], empty["file"], empty["mode"]) == ("exit 0", None, None)
-    assert _steps(empty, "component", "desktop") == []
+    assert _steps(empty, "desktop") == []
+
+
+@needs_powershell
+def test_off_closes_a_rule_that_stayed_without_the_service(ran: Ran) -> None:
+    result = ran["off-rule-alone"]
+    assert (result["result"], result["rule"], result["mode"]) == ("exit 0", False, None)
+    assert _steps(result, "component") == ["component disable [   ] field False"]
 
 
 @needs_powershell

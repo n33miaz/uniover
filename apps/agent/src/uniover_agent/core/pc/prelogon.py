@@ -1,8 +1,9 @@
 """A regra do acesso antes do primeiro logon (ADR 0046): quando o modo pode abrir.
 
-Só abre com as três condições juntas: o modo ligado neste PC, a trava (`unlock.json`) válida e a
-certeza de que ninguém entrou no Windows. Dúvida fecha: uma sessão que não deu para ler nunca conta
-como "ninguém", e uma sessão desconectada (troca de usuário) conta como alguém logado.
+Só abre com as três condições juntas: o modo ligado neste PC (o campo da trava e a partida da peça
+de rede), a trava (`unlock.json`) válida e a certeza de que ninguém entrou no Windows. Dúvida fecha:
+uma sessão que não deu para ler nunca conta como "ninguém", e uma sessão desconectada (troca de
+usuário) conta como alguém logado.
 
 Com ela aberta, o serviço lança o ajudante da tela de entrada, que só atende a peça de rede: o
 serviço do Windows `UniOverPrelogon`, reconhecido pela identidade própria (`PRELOGON_SID`).

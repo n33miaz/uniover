@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.presence_elevation import powershell_path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
@@ -112,7 +113,11 @@ function Remove-PresenceFiles { }
 function Uninstall-Presence { $Calls.Add('desktop uninstall') }
 function Restore-UnlockPrevious { }
 function Get-ServiceBinary { return 'x' }
-function Install-PrelogonPart { return $true }
+function Install-PrelogonPart {
+    # With a new credential the real one puts a closed rule in the place of the old one.
+    if ($case.step -eq 'install-new') { $Pc.rules = @{ $RuleName = $false } }
+    return $true
+}
 function Confirm-Helper { }
 function Install-Presence {
     $open = @($Pc.rules.Keys | Where-Object { $Pc.rules[$_] }).Count
@@ -147,13 +152,14 @@ foreach ($case in $cases) {
             $said = switch ($case.step) {
                 'close' { Close-Prelogon }
                 'uninstall' { Uninstall-Desktop }
-                'install' { Install-Desktop }
+                { $_ -like 'install*' } { Install-Desktop }
                 'disable' { Disable-Prelogon }
             }
             $said = "ok$said"
         } catch { $said = 'failed: ' + $_.Exception.Message }
         @{
             said = $said; calls = @($Calls); start = $Pc.start; status = $Pc.status
+            exit = $ExitCode
             rules = $Pc.rules.Clone()
         }
     })
@@ -192,6 +198,10 @@ CASES: dict[str, dict[str, Any]] = {
     "update-off-fails": OFF | {"step": "install", "attempts": [["desktop"]]},
     "update-rule-unreadable": OFF | {"step": "install", "attempts": [["rule read"]]},
     "update-no-service": GONE | {"rules": {RULE: True}, "step": "install", "attempts": [[]]},
+    "update-rule-stays": GONE
+    | {"rules": {RULE: True}, "step": "install", "attempts": [[f"disable {RULE}"], []]},
+    "update-rule-replaced": GONE
+    | {"rules": {RULE: True}, "step": "install-new", "attempts": [[f"disable {RULE}"]]},
     "update-never-installed": GONE | {"step": "install", "attempts": [["rule read"]]},
 }
 
@@ -315,7 +325,20 @@ def test_an_update_closes_a_rule_that_was_left_open(
     (result,) = ran[name]
     assert result["said"] == "ok"
     assert _steps(result) == ["component disable", "desktop install, 0 open rules"]
+    assert result["exit"] == 0
     assert _closed(result)
+
+
+def test_a_rule_that_stays_without_the_service_is_told_by_the_installation(
+    ran: dict[str, list[dict[str, Any]]],
+) -> None:
+    first, second = ran["update-rule-stays"]
+    assert (first["said"], first["exit"]) == ("ok", elevated_inputs.EXIT_PRELOGON_FAILED)
+    assert _steps(first) == ["component disable", "desktop install, 1 open rules"]
+    assert (second["said"], second["exit"]) == ("ok", 0)
+    assert _closed(second)
+    (replaced,) = ran["update-rule-replaced"]  # the state at the end decides
+    assert (replaced["said"], replaced["exit"]) == ("ok", 0)
 
 
 def test_a_failed_update_never_opens_more_than_there_was(
@@ -337,5 +360,5 @@ def test_an_unreadable_rule_stops_only_the_update_of_a_pc_with_the_component(
     assert stopped["said"].startswith("failed: ")
     assert _steps(stopped) == ["component disable"]
     (without,) = ran["update-never-installed"]
-    assert without["said"] == "ok"
+    assert (without["said"], without["exit"]) == ("ok", elevated_inputs.EXIT_PRELOGON_FAILED)
     assert _steps(without)[-1].startswith("desktop install")

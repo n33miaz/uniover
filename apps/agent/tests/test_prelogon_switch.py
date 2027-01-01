@@ -427,13 +427,9 @@ def _install(monkeypatch: pytest.MonkeyPatch, states: list[str]) -> None:
     async def prepared(_load: object) -> tuple[object, bool]:
         return step, False
 
-    async def nothing(_store: object) -> tuple[str, ...]:
-        return ()
-
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(secure_desktop, "_install_step", prepared)
     monkeypatch.setattr(secure_desktop, "_with_digest", lambda given: given)
-    monkeypatch.setattr(prelogon_credential, "request", nothing)
     monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: states.pop(0))
 
 

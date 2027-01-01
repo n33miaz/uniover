@@ -61,6 +61,7 @@ from uniover_agent.composition.secure_desktop_lock_state import check_lock as ch
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
 from uniover_agent.core.pc.prelogon import (
+    PRELOGON_SERVICE,
     PRELOGON_SID,
     Blocker,
     LockFile,
@@ -138,6 +139,8 @@ UNLOCK_FILE: Final = "unlock.json"
 # O campo dele que liga o acesso antes do logon (ADR 0046). Sem ele, o modo fica desligado.
 PRELOGON_FIELD: Final = "prelogon"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
+_NETWORK_SERVICE_KEY: Final = rf"SYSTEM\CurrentControlSet\Services\{PRELOGON_SERVICE}"
+_STARTS_ENABLED: Final = frozenset({2, 3})  # SERVICE_AUTO_START, SERVICE_DEMAND_START
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
     "SeTcbPrivilege",
@@ -265,10 +268,25 @@ class PrelogonWatch:
         file, enabled = LockFile.INVALID, False
         try:
             file, enabled = _prelogon_lock(self._win.data_dir(), self._guard)
+            enabled = enabled and _network_service_enabled()
             someone = signed_in(self._win.read_sessions())  # por último: a leitura mais nova
         except Exception:  # sem leitura: fechado, e o serviço segue
             someone = None
         return blockers(enabled=enabled, lock=file, signed_in=someone)
+
+
+def _network_service_enabled() -> bool:
+    """A partida da peça de rede está ligada? Uma reinstalação a desativa e deixa o `unlock.json`
+    como estava. Sem o serviço ou sem leitura: não."""
+    if sys.platform != "win32":
+        return False
+    import winreg  # noqa: PLC0415 - só existe no Windows
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _NETWORK_SERVICE_KEY) as key:
+            return winreg.QueryValueEx(key, "Start")[0] in _STARTS_ENABLED
+    except OSError:
+        return False
 
 
 def _launch(win: Any, supervisor: HelperSupervisor, action: Launch, python: str, now: float) -> Any:
@@ -893,7 +911,9 @@ async def plan(*, load: LoadCandidates = load_candidates, prelogon: bool = False
 async def install(  # noqa: PLR0911 - um retorno por desfecho
     *, elevator: Elevator | None = None, load: LoadCandidates = load_candidates
 ) -> int:
-    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
+    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda.
+    A credencial do acesso antes do logon não é pedida aqui: quem o escolhe usa `prelogon-on`, que
+    sempre pede uma nova."""
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
@@ -904,18 +924,9 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
     step = _with_digest(prepared[0])
     if step is None:
         return EXIT_FAILURE
-    from uniover_agent.adapters.presence_pipe import PipeHandoffStore  # noqa: PLC0415
-    from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
-
     was_on = prelogon_state.prelogon_state() in {"on", "stopped"}
-    store = PipeHandoffStore()
-    given = await prelogon_credential.request(store)
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
-    try:
-        step = ElevatedStep(step.script, (*step.arguments, *given))
-        result = await _elevated(step, elevator or _default_elevator())
-    finally:
-        prelogon_credential.discard(store, given)
+    result = await _elevated(step, elevator or _default_elevator())
     if was_on and prelogon_state.prelogon_state() == "off":
         print(_PRELOGON_CLOSED)
     outcome = result.outcome

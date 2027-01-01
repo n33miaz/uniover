@@ -23,7 +23,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tests.support_helper_threads import HelperThreads
-from tests.test_prelogon_rules import FakeGuard
+from tests.test_prelogon_rules import AUTOMATIC, DISABLED, FakeGuard, network_service
 from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.prelogon_channel import SETTINGS_FILE, _read_trusted
 from uniover_agent.adapters.secure_desktop_worker import DesktopWorker
@@ -1082,8 +1082,12 @@ def _supervise(
     turns: Sequence[tuple[list[SessionReading] | None, str | None]],
     *,
     dies_on_sign_in: bool = False,
+    starts: Sequence[int | OSError] = (AUTOMATIC,),
 ) -> list[Any]:
-    """The service loop, one turn per entry: the sessions and the user of the console."""
+    """The service loop, one turn per entry: the sessions and the user of the console. `starts`:
+    the start type of the network service in each turn; the last one stays."""
+    registry = network_service(monkeypatch, starts[0])
+    modes = list(starts)
     log: list[Any] = []
     stop = threading.Event()
     left = list(turns)
@@ -1093,6 +1097,7 @@ def _supervise(
     def console() -> int:
         if left:
             now[0] = left.pop(0)
+            registry.start = modes.pop(0) if len(modes) > 1 else modes[0]
         if not left:
             stop.set()
         if dies_on_sign_in and now[0][1] is not None:
@@ -1154,6 +1159,26 @@ def test_with_the_mode_off_no_helper_starts_at_the_sign_in_screen(
 ) -> None:
     _lock(tmp_path, prelogon=False)
     assert _supervise(monkeypatch, tmp_path, [([SIGN_IN_SCREEN], None)] * 3) == []
+
+
+def test_a_reinstall_that_turned_the_access_off_leaves_no_helper_at_the_sign_in_screen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _lock(tmp_path)  # the reinstall keeps the file, with the field on
+    nobody = [([SIGN_IN_SCREEN], None)] * 3
+    for closed in (DISABLED, FileNotFoundError(), PermissionError(5, "denied")):
+        assert _supervise(monkeypatch, tmp_path, nobody, starts=[closed]) == []
+        # The one that is running ends before the loop does.
+        assert _supervise(monkeypatch, tmp_path, nobody, starts=[AUTOMATIC, closed, AUTOMATIC]) == [
+            ("launch", True),
+            ("stop", True),
+            ("launch", True),
+            ("stop", True),
+        ]
+    assert _supervise(monkeypatch, tmp_path, nobody, starts=[AUTOMATIC]) == [
+        ("launch", True),
+        ("stop", True),
+    ]
 
 
 def test_ending_the_helper_of_a_test_leaves_no_thread_of_it(
