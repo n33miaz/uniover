@@ -71,7 +71,10 @@ internal sealed class PreferencesHandler(IdentityDbContext db, TimeProvider time
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 db.ChangeTracker.Clear();
-                return new SavePreferencesResult(false, await GetAsync(userId, cancellationToken));
+
+                // The QR option may have created the row, still at version zero, after the update above found none. The
+                // same conditional update decides: it changes nothing only when another Home was saved.
+                return new SavePreferencesResult(await UpdateAsync() == 1, await GetAsync(userId, cancellationToken));
             }
 
             return new SavePreferencesResult(true, await GetAsync(userId, cancellationToken));

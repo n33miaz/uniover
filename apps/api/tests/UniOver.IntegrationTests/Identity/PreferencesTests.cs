@@ -2,8 +2,13 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.IntegrationTests.Training;
+using UniOver.Modules.Identity.Features.Preferences;
+using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.IntegrationTests.Identity;
 
@@ -116,6 +121,39 @@ public sealed class PreferencesTests(PostgresFixture postgres)
         results.Count(s => s == HttpStatusCode.Conflict).Should().Be(3);
         await using var db = app.Db();
         (await db.AccountPreferences.CountAsync(Ct)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstSave_WhenTheRowAppearsBeforeItsInsert_LosesOnlyToAnotherHome(bool rowOfTheQrOption)
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var userId = Guid.Parse(new JsonWebTokenHandler().ReadJsonWebToken(owner.AccessToken).Subject);
+
+        // Held between the update that found no row and the insert.
+        var barrier = new CommandBarrier(sql => sql.Contains("INSERT INTO identity.account_preferences", StringComparison.Ordinal));
+        await using var context = new IdentityDbContext(
+            new DbContextOptionsBuilder<IdentityDbContext>(IdentityApp.ContextOptions(app.Database.RuntimeConnection))
+                .AddInterceptors(barrier).Options);
+        await using var scope = app.Services.CreateAsyncScope();
+        var handler = ActivatorUtilities.CreateInstance<PreferencesHandler>(scope.ServiceProvider, context);
+
+        barrier.Arm();
+        var save = handler.SaveAsync(userId, 0, [new HomeEntryDto("tv", true)], Ct);
+        await barrier.Reached.WaitAsync(CommandBarrier.Ceiling, Ct);
+        using var other = rowOfTheQrOption
+            ? await app.SendAsync(HttpMethod.Patch, Route, new { alwaysConfirmQrLogin = true }, bearer: owner.AccessToken)
+            : await PutAsync(app, owner.AccessToken, new { baseVersion = 0, home = Home(("training", true)) });
+        other.StatusCode.Should().Be(HttpStatusCode.OK);
+        barrier.Release();
+        var result = await save;
+
+        result.Saved.Should().Be(rowOfTheQrOption);
+        result.Current.Version.Should().Be(1);
+        result.Current.Home!.Select(e => e.Id).Should().Equal(rowOfTheQrOption ? "tv" : "training");
+        result.Current.AlwaysConfirmQrLogin.Should().Be(rowOfTheQrOption);
     }
 
     [Fact]

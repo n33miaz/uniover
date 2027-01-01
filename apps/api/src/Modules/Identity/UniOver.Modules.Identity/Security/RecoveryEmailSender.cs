@@ -234,11 +234,13 @@ internal sealed partial class GmailRecoveryEmailSender(
         {
             var code = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) &&
                 error.ValueKind == JsonValueKind.String ? error.GetString() : null;
-            code = code is { Length: > 0 and <= 40 } && code.All(c => char.IsAsciiLetterLower(c) || c == '_') ? code : "unknown";
+            // Only the known OAuth codes reach the log: any other text of the provider stays out of it.
+            code = code is "invalid_grant" or "invalid_client" or "invalid_request" or "unauthorized_client"
+                or "unsupported_grant_type" or "invalid_scope" ? code : "unknown";
             if (code == "invalid_grant")
                 LogRevoked();
             else
-                LogRefreshFailed((int)response.StatusCode, code!);
+                LogRefreshFailed((int)response.StatusCode, code);
             return (null, TimeSpan.Zero);
         }
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("access_token", out var access) ||
@@ -247,7 +249,8 @@ internal sealed partial class GmailRecoveryEmailSender(
             LogNoToken();
             return (null, TimeSpan.Zero);
         }
-        var seconds = root.TryGetProperty("expires_in", out var life) && life.TryGetInt32(out var value) && value > 0 ? value : 300;
+        var seconds = root.TryGetProperty("expires_in", out var life) && life.ValueKind == JsonValueKind.Number &&
+            life.TryGetInt32(out var value) && value > 0 ? value : 300;
         return (access.GetString(), TimeSpan.FromSeconds(seconds));
     }
 }

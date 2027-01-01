@@ -2,12 +2,17 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.IntegrationTests.Training;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.QrLogin;
+using UniOver.Modules.Identity.Persistence;
+using UniOver.Modules.Identity.Security;
 
 namespace UniOver.IntegrationTests.Identity.QrLogin;
 
@@ -275,6 +280,43 @@ public sealed class QrApprovalCheckTests(PostgresFixture postgres)
         var kept = await IdentityApp.JsonAsync(after);
         kept.GetProperty("version").GetInt32().Should().Be(1);
         kept.GetProperty("home")[0].GetProperty("id").GetString().Should().Be("tv");
+    }
+
+    [Fact]
+    public async Task TurningOn_WhenTheHomeCreatesTheRowFirst_KeepsTheHome()
+    {
+        var (app, guest) = await WithGuestAsync();
+        await using var disposal = app;
+        var token = guest.Login.AccessToken;
+        var session = Guid.Parse(new JsonWebTokenHandler().ReadJsonWebToken(token).GetClaim("sid").Value);
+
+        // Held after the option found no row and before it writes one.
+        var barrier = new CommandBarrier(sql => sql.Contains("INSERT INTO identity.account_preferences", StringComparison.Ordinal));
+        await using var context = new IdentityDbContext(
+            new DbContextOptionsBuilder<IdentityDbContext>(IdentityApp.ContextOptions(app.Database.RuntimeConnection))
+                .AddInterceptors(barrier).Options);
+        await using var scope = app.Services.CreateAsyncScope();
+        var handler = ActivatorUtilities.CreateInstance<QrApprovalCheckHandler>(
+            scope.ServiceProvider,
+            context,
+            new LoginAuditWriter(context, app.Time),
+            new FailedLoginCounter(context));
+
+        barrier.Arm();
+        var turningOn = handler.SetAsync(guest.UserId, session, true, null, new ClientInfo(null, null), Ct);
+        await barrier.Reached.WaitAsync(CommandBarrier.Ceiling, Ct);
+        using var home = await app.SendAsync(
+            HttpMethod.Put, PreferencesRoute, new { baseVersion = 0, home = new[] { new { id = "tv", enabled = true } } }, bearer: token)
+            .WaitAsync(CommandBarrier.Ceiling, Ct);
+        home.StatusCode.Should().Be(HttpStatusCode.OK);
+        barrier.Release();
+
+        (await turningOn).Status.Should().Be(QrApprovalCheckStatus.Saved);
+        using var read = await app.GetAsync(PreferencesRoute, bearer: token);
+        var kept = await IdentityApp.JsonAsync(read);
+        kept.GetProperty("version").GetInt32().Should().Be(1);
+        kept.GetProperty("home")[0].GetProperty("id").GetString().Should().Be("tv");
+        kept.GetProperty("alwaysConfirmQrLogin").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
