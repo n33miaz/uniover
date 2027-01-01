@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures';
 import { fingers, padCenter, tap } from './pc-fingers';
-import { mockPcHouse, PcMock } from './pc-mock';
+import { PcMock } from './pc-mock';
 import { openPc, status } from './pc-open';
+import { mockPcHouse } from './pc-page';
 
 test.use({ serviceWorkers: 'block' });
 
