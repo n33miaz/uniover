@@ -85,7 +85,7 @@ internal sealed class OpenTvHandler(
 
         var status = await SwitchAsync(
             origin, tvId, new PcHandover(
-                way.Slug, way.NearbyId, former is null ? null : new FormerTv(former.Id, former.NearbyId!), ShortcutFamily.KindOf(info.Capabilities)));
+                way.Slug, way.NearbyId, former is null ? null : new FormerTv(former.Id, former.NearbyId), ShortcutFamily.KindOf(info.Capabilities)));
         return answer with { Status = status, TvId = status == Ok ? tvId : null };
     }
 
@@ -171,7 +171,7 @@ internal sealed class OpenTvHandler(
             var outcome = await sender.RequestAsync(
                 pc.AgentSlug, TvMessages.Select(pc.NearbyId), SelectNearbyTvHandler.SelectTimeout, CancellationToken.None);
             var status = SelectNearbyTvHandler.IsNotFound(outcome) ? "not_found" : Failed;
-            if (SurelyStayed(outcome))
+            if (SelectNearbyTvHandler.SurelyStayed(outcome))
             {
                 if (pc.Former is { } former)
                 {
@@ -187,6 +187,7 @@ internal sealed class OpenTvHandler(
                 if (outcome.IsDelivered && await tvs.TakePcAsync(tvId, pc.AgentSlug, pc.NearbyId, origin.UserId, IsCurrent))
                 {
                     choices.Switched(attempt, pc.NearbyId);
+                    choices.Settle(pc.AgentSlug);
                     holds.End(pc.AgentSlug);
                     status = Ok;
                 }
@@ -206,14 +207,6 @@ internal sealed class OpenTvHandler(
             choices.Forget(attempt);
         }
     }
-
-    /// <summary>
-    /// The PC said that it did not find the TV, or the gateway refused the order before it left. Not <c>agent_offline</c>, which is also
-    /// the code of a connection lost after the order left. A code of the gateway does not count when it comes from the PC.
-    /// </summary>
-    private static bool SurelyStayed(TvSendOutcome outcome) => outcome.Status == TvSendStatus.CommandFailed
-        ? SelectNearbyTvHandler.IsNotFound(outcome)
-        : outcome.ErrorCode is AgentErrors.StalledCode or AgentErrors.InvalidMessageCode;
 }
 
 internal static class OpenTvEndpoint

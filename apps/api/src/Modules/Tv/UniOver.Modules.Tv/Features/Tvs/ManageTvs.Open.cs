@@ -6,20 +6,27 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 
 /// <summary>A PC that is about to go to another TV of its account: the id the PC gives to it, and the record that has the PC now.</summary>
 /// <param name="FormerKind">The kind of TV the PC has, as its agent tells before the switch.</param>
-internal sealed record PcHandover(string AgentSlug, string NearbyId, FormerTv? Former, string? FormerKind);
+internal sealed record PcHandover(string AgentSlug, string NearbyId, FormerTv? Former, string? FormerKind)
+{
+    /// <summary>The TV that loses the PC. Null: the PC has none, or it is told to go to the one it has.</summary>
+    public FormerTv? Leaves => Former?.NearbyId == NearbyId ? null : Former;
+}
 
-/// <summary>The TV that the PC leaves, and the id that brings the PC back to it.</summary>
-internal sealed record FormerTv(Guid Id, string NearbyId);
+/// <summary>The TV that the PC leaves, and the id that brings the PC back to it, when it is known.</summary>
+internal sealed record FormerTv(Guid Id, string? NearbyId);
 
 internal sealed partial class ManageTvsHandler
 {
     /// <summary>
-    /// Before the PC is told to go to <paramref name="tvId"/>: the TV it has is parked, so that a lost answer, or a process that stops,
-    /// never leaves that TV naming a PC that may be on another one. False, with nothing written, when what was decided no longer holds:
-    /// then the PC must not be told.
+    /// Before the PC is told to go to another TV: the one it has is parked, so that a lost answer, or a process that stops, never leaves
+    /// that TV naming a PC that may be on another one. False, with nothing written, when what was decided no longer holds: then the PC
+    /// must not be told.
     /// </summary>
+    /// <param name="tvId">The record that takes the PC; null when the TV, chosen in a search, has none yet.</param>
+    /// <param name="pc">The PC, where it goes and the TV it has.</param>
+    /// <param name="userId">Who asked.</param>
     /// <param name="isCurrent">Asked under the lock: no other switch of this PC began meanwhile.</param>
-    public async Task<bool> LeaveAsync(Guid tvId, PcHandover pc, Guid userId, Func<bool> isCurrent)
+    public async Task<bool> LeaveAsync(Guid? tvId, PcHandover pc, Guid userId, Func<bool> isCurrent)
     {
         ConfiguredTv? former;
         await using (var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None))
@@ -28,6 +35,11 @@ internal sealed partial class ManageTvsHandler
             if (!mayTake)
             {
                 return false;
+            }
+
+            if (pc.Leaves is null)
+            {
+                former = null;
             }
 
             if (former is not null)
@@ -54,7 +66,7 @@ internal sealed partial class ManageTvsHandler
     /// surely stayed. False, with nothing written, when that no longer holds. A TV registered on the PC meanwhile keeps it.
     /// </summary>
     /// <param name="isCurrent">As in <see cref="LeaveAsync"/>.</param>
-    public async Task<bool> TakePcAsync(Guid tvId, string agentSlug, string nearbyId, Guid userId, Func<bool> isCurrent)
+    public async Task<bool> TakePcAsync(Guid tvId, string agentSlug, string? nearbyId, Guid userId, Func<bool> isCurrent)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
         var (mayTake, _, taking) = await LockForSwitchAsync(tvId, agentSlug, null, userId, isCurrent);
@@ -84,24 +96,23 @@ internal sealed partial class ManageTvsHandler
 
     /// <summary>
     /// Locks the rows and reads them again. <c>MayTake</c>: the PC still has the expected TV, or none, and <paramref name="tvId"/> may
-    /// take it.
+    /// take it. Only the account that paired the PC takes it from a TV, or gives it to one; with neither, who asks was checked before.
     /// </summary>
     private async Task<(bool MayTake, ConfiguredTv? Former, ConfiguredTv? Taking)> LockForSwitchAsync(
-        Guid tvId, string agentSlug, FormerTv? expected, Guid userId, Func<bool> isCurrent)
+        Guid? tvId, string agentSlug, FormerTv? expected, Guid userId, Func<bool> isCurrent)
     {
         // What this request read before the lock would hide what another one wrote.
         db.ChangeTracker.Clear();
-        foreach (var id in new[] { tvId, expected?.Id ?? tvId }.Distinct().Order())
+        foreach (var row in new[] { tvId, expected?.Id }.OfType<Guid>().Distinct().Order())
         {
-            await TvRowLock.LockAsync(db, id, CancellationToken.None);
+            await TvRowLock.LockAsync(db, row, CancellationToken.None);
         }
 
         var former = await db.Tvs.SingleOrDefaultAsync(t => t.AgentSlug == agentSlug, CancellationToken.None);
-        var taking = await db.Tvs.SingleOrDefaultAsync(t => t.Id == tvId, CancellationToken.None);
+        var taking = tvId is null ? null : await db.Tvs.SingleOrDefaultAsync(t => t.Id == tvId, CancellationToken.None);
         var mayTake = isCurrent() && former?.Id == expected?.Id && former?.NearbyId == expected?.NearbyId
-            && taking is { AgentSlug: null } && taking.OwnerId == userId
-            && !await db.IsJoinedAsync(tvId, CancellationToken.None)
-            && await linked.IsLinkedAsync(userId, agentSlug, CancellationToken.None);
+            && (tvId is not { } id || (taking is { AgentSlug: null } && taking.OwnerId == userId && !await db.IsJoinedAsync(id, CancellationToken.None)))
+            && ((tvId is null && former is null) || await linked.IsLinkedAsync(userId, agentSlug, CancellationToken.None));
         return (mayTake, former, taking);
     }
 

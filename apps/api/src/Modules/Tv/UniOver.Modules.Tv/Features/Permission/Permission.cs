@@ -124,7 +124,7 @@ internal static class PermissionEndpoint
     {
         group.MapGet("/permission", PendingAsync).RequireAuthorization(TvAuth.Module).ServeWhoOnlyReceives()
             .Produces<PermissionPendingResponse>().ProducesProblem(StatusCodes.Status401Unauthorized);
-        group.MapPost("/permission/request", RequestAsync).RequireAuthorization(TvAuth.Control)
+        group.MapPost("/permission/request", RequestAsync).RequireAuthorization(TvAuth.Control).ConnectChosenTv()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvCommandOk>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -134,7 +134,7 @@ internal static class PermissionEndpoint
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
-        group.MapPost("/permission/lease", LeaseAsync).RequireAuthorization(TvAuth.PermissionLease)
+        group.MapPost("/permission/lease", LeaseAsync).RequireAuthorization(TvAuth.PermissionLease).ConnectChosenTv()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<PermissionLeaseResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
