@@ -181,6 +181,12 @@ public sealed class DevicesModuleOptions
     public TimeSpan PcFilesIdle => TimeSpan.FromMinutes(PcFilesIdleMinutes);
 
     /// <summary>
+    /// Lists in <c>features</c> that a PC may take the permission a TV gave to the phone (ADR 0062). On by default; with <c>false</c> no
+    /// agent declares it, so nothing of it is sent to a PC, and a pending removal waits until it is on again. Read when the API starts.
+    /// </summary>
+    public bool TvPhoneAccess { get; set; } = true;
+
+    /// <summary>
     /// Quem não tem PC próprio, mas abre o app na mesma rede de um PC conectado de outra conta, fica sabendo dele (só o nome) no
     /// estado do controle do PC, para a tela explicar o próximo passo em vez de "em breve". Nunca libera o controle.
     /// </summary>
