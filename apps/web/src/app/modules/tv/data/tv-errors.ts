@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TV_JOINED_PROBLEM } from '../../../core/api/tv-join';
 import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
-import type { FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
+import type { FailureHelpEnd, FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
 
 export type TvFailureKind =
   | 'network'
@@ -33,6 +33,8 @@ export interface TvFailure {
   readonly help: FailureHelpKind;
   /** O código com que o agente recusou o comando, quando há: é ele que diferencia as recusas, nunca a mensagem. */
   readonly code?: string;
+  /** What ends the failure by itself: the sheet that tells it leaves then. */
+  readonly until?: FailureHelpEnd;
 }
 
 /** O texto foi enviado e só faltou a TV confirmar: quem não anuncia o teclado aberto responde assim sempre. */
@@ -344,12 +346,15 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
               'timeout',
             )
           : isReconnecting(error)
-            ? make(
-                'agent-reconnecting',
-                $localize`:@@tv.error.agent-reconnecting:O PC está reconectando.`,
-                null,
-                'timeout',
-              )
+            ? {
+                ...make(
+                  'agent-reconnecting',
+                  $localize`:@@tv.error.agent-reconnecting:O PC está reconectando.`,
+                  null,
+                  'timeout',
+                ),
+                until: 'pc-back',
+              }
             : make(
                 'agent-offline',
                 $localize`:@@tv.error.agent-offline:O PC está desligado ou sem internet.`,

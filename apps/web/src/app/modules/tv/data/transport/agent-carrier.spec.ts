@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvDirect } from '../tv-direct';
+import { TvPcBack } from '../tv-pc-back';
 import { TvSelection } from '../tv-selection';
 import { AgentCarrier } from './agent-carrier';
 import type { TvCommand } from './tv-carrier';
@@ -46,6 +47,19 @@ describe('AgentCarrier', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('tells that the PC is back only when a command gets through', async () => {
+    const back = vi.fn();
+    TestBed.inject(TvPcBack).listen(back);
+    const refused = rejection(carrier.send(KEY, 'casa'));
+    request('keys').flush({ reconnecting: true }, { status: 503, statusText: 'x' });
+    await refused;
+    expect(back).not.toHaveBeenCalled();
+    const sent = carrier.send(LAUNCH, 'casa');
+    request('shortcuts/a1/launch').flush(null);
+    await sent;
+    expect(back).toHaveBeenCalledTimes(1);
+  });
 
   it.each([
     ['keys', KEY],

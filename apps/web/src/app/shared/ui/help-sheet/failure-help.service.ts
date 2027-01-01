@@ -1,6 +1,11 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { failureHelpFor, type FailureHelp, type FailureHelpKind } from './failure-help';
+import {
+  failureHelpFor,
+  type FailureHelp,
+  type FailureHelpEnd,
+  type FailureHelpKind,
+} from './failure-help';
 
 /** O pedido de ajuda de uma ação que falhou: a causa, o texto exato (se houver) e como repetir a ação. */
 export interface FailureHelpRequest {
@@ -9,6 +14,8 @@ export interface FailureHelpRequest {
   readonly detail?: string | null;
   /** Repete a ação que falhou; sem ele a folha não oferece "Tentar de Novo". */
   readonly retry?: (() => void) | null;
+  /** O que encerra a falha sozinha; sem isto só a pessoa fecha a folha. */
+  readonly until?: FailureHelpEnd;
 }
 
 /** O que a folha mostra: o texto já resolvido e se há o que repetir. */
@@ -17,6 +24,8 @@ export interface FailureHelpView {
   readonly key: number;
   readonly help: FailureHelp;
   readonly canRetry: boolean;
+  /** A causa acabou: a folha sai sozinha. */
+  readonly ended: boolean;
 }
 
 /**
@@ -27,7 +36,11 @@ export interface FailureHelpView {
 export class FailureHelpService {
   private readonly doc = inject(DOCUMENT);
   /** A falha em exibição e a chave dela, juntas: uma só escrita troca as duas e nada fica pela metade. */
-  private readonly current = signal<{ key: number; request: FailureHelpRequest } | null>(null);
+  private readonly current = signal<{
+    key: number;
+    request: FailureHelpRequest;
+    ended: boolean;
+  } | null>(null);
   private opened = 0;
 
   /**
@@ -46,13 +59,21 @@ export class FailureHelpService {
       key: current.key,
       help: failureHelpFor(current.request.kind, current.request.detail),
       canRetry: typeof current.request.retry === 'function',
+      ended: current.ended,
     };
   });
 
   /** Abre a folha para uma ação que falhou. Sempre vale como falha nova, mesmo com o mesmo objeto de pedido. */
   open(request: FailureHelpRequest): void {
     if (!this.current()) this._opener = this.doc.activeElement;
-    this.current.set({ key: ++this.opened, request });
+    this.current.set({ key: ++this.opened, request, ended: false });
+  }
+
+  /** A causa `end` acabou: a folha que só existia por ela desce como no "Fechar", e qualquer outra fica. */
+  ended(end: FailureHelpEnd): void {
+    this.current.update((current) =>
+      current?.request.until === end ? { ...current, ended: true } : current,
+    );
   }
 
   /**

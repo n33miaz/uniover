@@ -19,6 +19,9 @@ export type FailureHelpKind =
   | 'unavailable'
   | 'unknown';
 
+/** What ends a failure by itself: its sheet leaves when that happens (`FailureHelpService.ended`). */
+export type FailureHelpEnd = 'pc-back';
+
 export interface FailureHelp {
   /** Título em Title Case, em uma linha (ver DESIGN.md, seção 2). */
   readonly title: string;

@@ -12,6 +12,7 @@ import {
   isPermissionNeeded,
 } from './tv-errors';
 import { TvJoined } from './tv-joined';
+import { TvPcBack } from './tv-pc-back';
 import type { TvStatus } from './tv-store-status';
 
 /** As falhas em que repetir o mesmo pedido pode dar certo (o resto precisa de outra ação antes). */
@@ -73,7 +74,9 @@ export class TvStoreFailures {
   /** Uma ação que falha abre a folha de ajuda (o que houve e o que fazer), no lugar do aviso passageiro de erro. */
   private readonly help = inject(FailureHelpService);
 
-  constructor(private readonly host: TvStoreFailuresHost) {}
+  constructor(private readonly host: TvStoreFailuresHost) {
+    inject(TvPcBack).listen(() => this.help.ended('pc-back'));
+  }
 
   /**
    * A ação falhou: a folha de ajuda abre com a causa e o que fazer, e `retry` (quando quem chamou sabe repetir a ação)
@@ -119,6 +122,7 @@ export class TvStoreFailures {
         kind: failure.help,
         detail,
         retry: retryFn ? this.guardRetry(retryFn, canRetry) : undefined,
+        until: failure.until,
       });
     }
     return failure;

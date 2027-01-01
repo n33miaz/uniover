@@ -2,11 +2,13 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  effect,
   inject,
   afterNextRender,
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { leaveDialog, onDialogBackdropClick, restoreDialogFocus } from '../dialog-motion';
@@ -37,6 +39,8 @@ export class HelpSheet {
   readonly opener = input<Element | null>(null);
   /** Há uma ação para repetir: sem ela, a folha só explica e fecha. */
   readonly canRetry = input(false);
+  /** A causa acabou: a folha sai sozinha, como no "Fechar". */
+  readonly ended = input(false);
   /** A pessoa pediu para repetir a ação que falhou. */
   readonly retry = output<void>();
   /** A folha saiu (por qualquer motivo): quem a hospeda a tira do DOM. */
@@ -44,6 +48,9 @@ export class HelpSheet {
 
   /** A folha já está descendo: nem repetir nem fechar de novo valem. */
   protected readonly leaving = signal(false);
+
+  /** A folha já subiu: antes disso não há o que fechar. */
+  private readonly shown = signal(false);
 
   constructor() {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
@@ -56,6 +63,10 @@ export class HelpSheet {
       onDialogBackdropClick(dialog, () => this.close());
       // O primeiro controle recebe o foco de propósito (e não o que o navegador escolher).
       dialog.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+      this.shown.set(true);
+    });
+    effect(() => {
+      if (this.shown() && this.ended()) untracked(() => this.close());
     });
   }
 
