@@ -13,6 +13,7 @@ import {
   preparePage,
   sampleOpening,
   serveBuild,
+  showCard,
 } from './open-measure';
 
 // The table of the opening times of each module. It measures, it does not check, so it only runs when asked:
@@ -76,6 +77,7 @@ for (const target of TARGETS) {
     await expect(setup.locator(HOME_CONTENT).first()).toBeVisible({ timeout: 30_000 });
     if (target !== 'home') {
       // The person has been in the module before: what it keeps on the device is there.
+      await showCard(setup, target);
       await setup.locator(MODULES[target].card).click();
       await sampleOpening(setup, MODULES[target].content, 'navigation');
     }
@@ -89,6 +91,7 @@ for (const target of TARGETS) {
       if (target === 'home') samples.push(await sampleOpening(page, HOME_CONTENT, 'navigation'));
       else {
         await page.locator(MODULES[target].card).waitFor({ timeout: 60_000 });
+        await showCard(page, target);
         await page.waitForTimeout(THINK_MS);
         await fingerTap(page, MODULES[target].card, HOLD_MS);
         samples.push(await sampleOpening(page, MODULES[target].content, 'touch'));
@@ -126,6 +129,7 @@ for (const target of TARGETS) {
       if (target === 'home') samples.push(await sampleOpening(page, HOME_CONTENT, 'navigation'));
       else {
         await page.locator(MODULES[target].card).waitFor({ timeout: 60_000 });
+        await showCard(page, target);
         await page.waitForTimeout(THINK_MS);
         await fingerTap(page, MODULES[target].card, HOLD_MS);
         samples.push(await sampleOpening(page, MODULES[target].content, 'touch'));

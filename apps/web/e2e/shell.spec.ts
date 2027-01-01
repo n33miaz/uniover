@@ -8,6 +8,7 @@ import {
   waitForServiceWorkerControl,
 } from './fixtures';
 import { settle } from './screens/screen-helpers';
+import { openModule } from './home/open-module';
 
 const agentIndicator = (page: Page) => page.locator('.agent-status');
 const blocks = (page: Page) => page.locator('article.card');
@@ -58,7 +59,7 @@ test.describe('início e navegação', () => {
     await settle(page);
     await screenshot(page, `test-results/home-${info.project.name}.png`);
 
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
     // A TV é uma tela só: não há barra de abas em /tv.
@@ -147,7 +148,7 @@ test.describe('início e navegação', () => {
     ).toEqual([]);
   });
 
-  test('TV e Treino ficam lado a lado, no mesmo tamanho, mesmo com um tamanho largo salvo', async ({
+  test('os cartões têm todos o mesmo tamanho, mesmo com um tamanho largo salvo', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -155,8 +156,6 @@ test.describe('início e navegação', () => {
       localStorage.setItem(
         'uniover.home.widgets.v1.u1',
         JSON.stringify([
-          // Compras entra na escolha para TV e Treino caírem na mesma linha (o cartão "Conectar o PC" abre a grade).
-          { id: 'shopping', size: 'small', enabled: true },
           { id: 'training', size: 'wide', enabled: true },
           { id: 'tv', size: 'small', enabled: true },
         ]),
@@ -164,28 +163,14 @@ test.describe('início e navegação', () => {
     });
     await page.goto('/');
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
-    await settle(page); // fim da entrada em cascata dos cartões
-    const training = (await page.locator('article[data-module="training"]').boundingBox())!;
-    const tv = (await page.locator('article[data-module="tv"]').boundingBox())!;
-    expect(Math.abs(training.y - tv.y)).toBeLessThan(1);
-    expect(training.width).toBeCloseTo(tv.width, 1);
-    expect(training.height).toBeCloseTo(tv.height, 1);
-    expect(training.x).not.toBeCloseTo(tv.x, 0);
-  });
-
-  test('centraliza o último cartão ímpar do dono sem mudar sua largura', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('uniover.account-id', 'u1'));
-    await page.goto('/');
-
-    // O dono vê todos os módulos, e a conta deles é ímpar: o último fica sozinho na linha.
-    const cards = blocks(page);
-    await expect(cards).toHaveCount(MODULE_COUNT);
-    expect(MODULE_COUNT % 2).toBe(1);
-    const grid = (await page.locator('.grid').boundingBox())!;
-    const first = (await cards.first().boundingBox())!;
-    const last = (await cards.last().boundingBox())!;
-    expect(last.width).toBeCloseTo(first.width, 1);
-    expect(Math.abs(last.x + last.width / 2 - (grid.x + grid.width / 2))).toBeLessThan(1);
+    await settle(page);
+    const boxes = await blocks(page).evaluateAll((cards) =>
+      cards.map((card) => {
+        const { y, width, height } = card.getBoundingClientRect();
+        return [y, width, height].map(Math.round).join();
+      }),
+    );
+    expect(new Set(boxes).size).toBe(1);
   });
 
   test('Personalizar abre a folha, não deixa atalhos antigos na Início e fecha com Esc', async ({
@@ -193,7 +178,7 @@ test.describe('início e navegação', () => {
   }) => {
     await page.goto('/');
     await expect(page.locator('.shortcuts')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Editar', exact: true }).click();
+    await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Voltar ao Padrão' })).toBeVisible();
@@ -357,7 +342,7 @@ test.describe('início e navegação', () => {
       ...PLANNED,
     ]);
 
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Concluir', exact: true })).toBeVisible();
@@ -384,7 +369,7 @@ test.describe('início e navegação', () => {
       .toBe(true);
     await expect(sheet).toBeHidden();
 
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     await expect(sheet).toBeVisible();
 
     // A Início muda atrás da folha ainda aberta, e Esc só fecha: a ordem nova fica.
@@ -414,13 +399,13 @@ test.describe('início e navegação', () => {
     ]);
 
     // Módulo desligado some da grade.
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     await sheet.locator('li', { hasText: 'Treino' }).getByRole('switch').uncheck();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(titles).toHaveText(['Conectar o PC', 'TV', 'Compras', 'Vídeos', ...PLANNED]);
 
     // Um módulo em breve também pode ser ocultado.
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     await sheet.locator('li', { hasText: 'Rede da Casa' }).getByRole('switch').uncheck();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(titles).toHaveText([

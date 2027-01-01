@@ -10,6 +10,7 @@ import { mockShoppingApi } from '../shopping/shopping-mock';
 import { seedTraining } from '../training/support/training-seed';
 import { mockTrainingApi } from '../training/support/training-server';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { bringModule } from '../home/open-module';
 
 /** What a person sees when a module is really open: its content, with no waiting shape left inside `main`. */
 export const MODULES = {
@@ -24,6 +25,12 @@ export const MODULES = {
   settings: { card: 'a.hero-settings', content: '.settings[data-screen-ready="settings"]' },
 } as const;
 export type ModuleName = keyof typeof MODULES;
+
+/** Brings the card of a module to the front of the home, as the person does before opening it. */
+export async function showCard(page: Page, name: ModuleName): Promise<void> {
+  if (name !== 'settings') await bringModule(page, name);
+}
+
 export const HOME_CONTENT = '.home article.card a';
 
 /** Every API the modules of this account talk to, answered by the fake server of the end-to-end tests. */

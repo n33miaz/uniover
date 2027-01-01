@@ -48,7 +48,7 @@ test.describe('Início sincronizada com a conta', () => {
   test('encerra o arrasto para cima solto fora da alça (Chromium)', async ({ page }, info) => {
     test.skip(info.project.name !== 's23-fe', 'O arrastar por ponteiro é medido no Chromium.');
     await openHome(page);
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await settle(page);
@@ -77,7 +77,7 @@ test.describe('Início sincronizada com a conta', () => {
     // Ao abrir sem nada na conta nem no aparelho, nada é enviado.
     expect(mock.preferenceWrites).toBe(0);
 
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     await sheet.getByRole('switch', { name: 'Mostrar TV na Início' }).setChecked(false);
@@ -148,7 +148,7 @@ test.describe('Início sincronizada com a conta', () => {
   test('sem rede a escolha vale no aparelho e sobe quando a conexão volta', async ({ page }) => {
     await openHome(page);
     mock.offline = true;
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await sheet.getByRole('switch', { name: 'Mostrar Treino na Início' }).setChecked(false);
     await sheet.getByRole('button', { name: 'Concluir' }).click();
@@ -176,7 +176,7 @@ test.describe('Início sincronizada com a conta', () => {
         { id: 'tv', enabled: true },
       ],
     };
-    await page.getByRole('button', { name: 'Editar' }).click();
+    await page.getByRole('button', { name: 'Ordenar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     // A recusa volta o interruptor ao que a conta tem, às vezes antes de o `setChecked` conferir o clique.
     await sheet.getByRole('switch', { name: 'Mostrar TV na Início' }).click();

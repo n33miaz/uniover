@@ -15,6 +15,7 @@ import {
   mockTvApi,
   waitForTvStream,
 } from './tv-mock';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -488,7 +489,7 @@ test.describe('atalhos maiores e centralizados', () => {
     await acceptInvite(page, invite.token);
     // Toda conta entra pela Início; a convidada abre a TV pelo cartão dela.
     await expect(page).toHaveURL(/\/$/);
-    await page.locator('article[data-module="tv"] a.card-link').click();
+    await openModule(page, 'tv');
     await expect(page).toHaveURL(/\/tv\/$/);
     await showTv(page);
     await expect(

@@ -13,6 +13,7 @@ import {
   waitForTvStream,
 } from '../tv/tv-mock';
 import { HOME_TV_ID, mockHomeDevices } from '../home/home-devices';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -98,20 +99,12 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       'Backup de Fotos',
       'PC',
     ]);
-    // Quatro cartões fecham duas linhas: mesma largura, e o último fica na segunda coluna, sem lugar vazio.
-    const cards = page.locator('article.card');
-    await expect(page.locator('.centered-last')).toHaveCount(0);
-    const first = (await cards.first().boundingBox())!;
-    const second = (await cards.nth(1).boundingBox())!;
-    const last = (await cards.last().boundingBox())!;
-    expect(last.width).toBeCloseTo(first.width, 1);
-    expect(last.x).toBeCloseTo(second.x, 1);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
     await expect(page.locator('.hero-settings')).toHaveAttribute('aria-label', 'Configurações');
     // O convidado com a TV vê o estado do agente DELE (a bolinha), nunca o aviso de queda do computador do dono.
     await expect(page.locator('.agent-status')).toHaveCount(1);
     await expect(page.locator('.agent-alert')).toHaveCount(0);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
     await expect(page.getByRole('link', { name: 'Voltar ao Início' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Configurações' })).toHaveCount(0);
@@ -148,7 +141,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const invite = identity.seedInvite();
     await acceptInvite(page, invite.token);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
 
     // No modal de apps o convidado abre apps, mas não edita (ocultar, mostrar e mudar a ordem são só do dono).
@@ -196,7 +189,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const invite = identity.seedInvite();
     await acceptInvite(page, invite.token);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
 
     const before = tv.keysSent().length;
@@ -266,7 +259,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const invite = identity.seedInvite();
     await acceptInvite(page, invite.token);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
 
     // O topo da TV: a volta e o menu à esquerda antes do nome; à direita o ponto de estado e o desligar. Sem engrenagem.
@@ -321,7 +314,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const invite = identity.seedInvite();
     await acceptInvite(page, invite.token);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
 
     const urls: string[] = [];
@@ -394,7 +387,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const invite = identity.seedInvite();
     await acceptInvite(page, invite.token);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
     await page.goto('/ajustes/perfil');
     await expect(page.getByText('Convidado', { exact: true })).toBeVisible();
@@ -440,7 +433,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await showTv(page);
   });
 });
@@ -474,7 +467,7 @@ test.describe('convidado pausado', () => {
 });
 
 test.describe('convidado sem módulo liberado', () => {
-  test('vê só os três planejados, com o último centralizado', async ({ page }) => {
+  test('vê só os três planejados, e nenhum abre', async ({ page }) => {
     identity.guests.push({
       id: '00000000-0000-4000-8000-000000000071',
       displayName: GUEST.displayName,
@@ -495,13 +488,5 @@ test.describe('convidado sem módulo liberado', () => {
     await expect(page.locator('.agent-status')).toHaveCount(0);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
-
-    // Três cartões em duas colunas: o último fica sozinho na linha, centralizado e com a largura dos outros.
-    await expect(cards.last().locator('xpath=..')).toHaveClass(/\bcentered-last\b/);
-    const grid = (await page.locator('.guest-grid').boundingBox())!;
-    const first = (await cards.first().boundingBox())!;
-    const last = (await cards.last().boundingBox())!;
-    expect(last.width).toBeCloseTo(first.width, 1);
-    expect(Math.abs(last.x + last.width / 2 - (grid.x + grid.width / 2))).toBeLessThan(1);
   });
 });

@@ -4,6 +4,7 @@ import { ClimateMock, mockClimateApi } from './climate-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
+import { openModule } from './home/open-module';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -52,7 +53,7 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   });
 
   await page.goto('/');
-  await page.getByRole('link', { name: 'Ar: Abrir controle' }).click();
+  await openModule(page, 'climate');
   await expect(page).toHaveURL(/\/ar$/);
   await expect(dial(page)).toHaveAttribute('aria-valuenow', '22');
 

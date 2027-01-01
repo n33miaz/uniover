@@ -69,7 +69,7 @@ test('with no answer from the server the home keeps the name and the mark, and t
 
 for (const size of SIZES) {
   for (const colorScheme of ['light', 'dark'] as const) {
-    test(`the modules row and the edit sheet at ${size.width} px, ${colorScheme}`, async ({
+    test(`the order row and the edit sheet at ${size.width} px, ${colorScheme}`, async ({
       page,
     }, info) => {
       await page.setViewportSize(size);
@@ -83,19 +83,19 @@ for (const size of SIZES) {
       await print('home');
 
       const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
-      const title = await box('#modules-label');
-      const edit = await box('.section-head .edit');
-      const grid = await box('.grid');
+      const hint = await box('.hint-text');
+      const edit = await box('.hint .edit');
+      const bar = await box('app-home-deck');
       expect(edit.height).toBeGreaterThanOrEqual(44);
       expect(edit.width).toBeGreaterThanOrEqual(44);
-      // One line, on the same axis, from edge to edge of the cards.
-      expect(Math.abs(title.y + title.height / 2 - (edit.y + edit.height / 2))).toBeLessThanOrEqual(
+      // One line, on the same axis, inside the edges of the cards.
+      expect(Math.abs(hint.y + hint.height / 2 - (edit.y + edit.height / 2))).toBeLessThanOrEqual(
         1,
       );
-      expect(Math.abs(title.x - grid.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(edit.x + edit.width - (grid.x + grid.width))).toBeLessThanOrEqual(1);
+      expect(Math.abs(hint.x - bar.x - 4)).toBeLessThanOrEqual(1);
+      expect(Math.abs(edit.x + edit.width - (bar.x + bar.width))).toBeLessThanOrEqual(1);
 
-      await page.getByRole('button', { name: 'Editar', exact: true }).click();
+      await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: 'Personalizar' });
       await expect(sheet).toBeVisible();
       await settle(page);
@@ -135,7 +135,7 @@ test('the edit sheet at 360 px keeps room for the longest name in a wide system 
 }) => {
   await page.setViewportSize(SIZES[0]);
   await openHome(page);
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
   const rows = page.getByRole('dialog', { name: 'Personalizar' }).locator('.row .show');
   await expect(rows.first()).toBeVisible();
   await settle(page);
@@ -157,7 +157,7 @@ test('hiding by the name of the module changes the home behind the sheet, and re
 }) => {
   await openHome(page);
   const tv = page.locator('article.card[data-module="tv"]');
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Personalizar' });
   const restore = sheet.getByRole('button', { name: 'Voltar ao Padrão' });
   await expect(restore).toBeDisabled();
@@ -169,5 +169,5 @@ test('hiding by the name of the module changes the home behind the sheet, and re
   await expect(sheet.getByRole('button', { name: 'Concluir' })).toBeFocused();
   await sheet.getByRole('button', { name: 'Concluir' }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Editar', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Ordenar', exact: true })).toBeFocused();
 });

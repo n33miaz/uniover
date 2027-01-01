@@ -91,16 +91,7 @@ test.describe('Início: estado real da casa', () => {
       const tvCard = page.locator('article[data-module="tv"]');
       await expect(tvCard.locator('app-home-soon-badge')).toHaveCount(0);
       await expect(tvCard.locator('.desc, .card-action')).toHaveCount(0);
-      await expect(tvCard.locator('a.card-link')).toHaveAttribute(
-        'aria-label',
-        'TV: Abrir controle',
-      );
-      await expect(page.locator('li.widget:has(article[data-module="tv"])')).not.toHaveClass(
-        /\bwide\b/,
-      );
-      await expect(page.locator('li.widget:has(article[data-module="training"])')).not.toHaveClass(
-        /\bwide\b/,
-      );
+      await expect(tvCard.locator('a.card-link')).toHaveText('Abrir TV');
       await settle(page);
       await expectNoHorizontalScroll(page);
       await screenshot(page, printPath(info, 'agent-on', scheme));
