@@ -2,11 +2,15 @@ import { ApiProblem, isPermissionDenied, problemOf } from '../../core/auth/api-p
 import { describeWait } from '../../core/auth/countdown';
 import type { TvPhase } from '../../shared/ui/status-phase';
 import {
+  controlOf,
+  limitsOf,
   timerAt,
   type ClimateControl,
   type ClimateFan,
   type ClimateMode,
   type ClimateOption,
+  type ClimateQuickControl,
+  type ClimateQuickId,
   type ClimateUnit,
 } from './climate-types';
 
@@ -64,6 +68,51 @@ const WIND_WORDS: Readonly<Record<string, string>> = {
 };
 export const NO_TIME = $localize`:@@climate.timer.none:Sem hora`;
 
+/** The hours a timer offers: whole ones, which every unit takes. */
+const HOURS = [1, 2, 4, 6, 8, 12, 24];
+/** The option that clears a timer. */
+export const CLEAR = '';
+
+/** The minutes of a timer as options, after the one that clears it. */
+export function hoursOf({ max = 1440 }: ClimateControl): readonly ClimateOption[] {
+  return [
+    { id: CLEAR, label: NO_TIME },
+    ...HOURS.map((hours) => hours * 60)
+      .filter((minutes) => minutes <= max)
+      .map((minutes) => ({ id: String(minutes), label: duration(minutes) })),
+  ];
+}
+
+/** The short word of a quick key, always a part of its whole name, which the screen reader says. */
+const QUICK_WORDS: Readonly<Record<ClimateQuickId, string>> = {
+  swingVertical: $localize`:@@climate.quick.swing-vertical:Sobe`,
+  swingHorizontal: $localize`:@@climate.quick.swing-horizontal:Lado`,
+  energySaving: $localize`:@@climate.quick.energy-saving:Eco`,
+  sleep: $localize`:@@climate.quick.sleep:Dormir`,
+  offTimer: $localize`:@@climate.quick.off-timer:Timer`,
+  displayLight: $localize`:@@climate.quick.display-light:Visor`,
+};
+
+/** The whole names that are not the ones of the rows, so the word of the key is in them. */
+const QUICK_NAMES: Readonly<Partial<Record<ClimateQuickId, string>>> = {
+  energySaving: $localize`:@@climate.quick.energy-saving.name:Econômico, modo Eco`,
+  offTimer: $localize`:@@climate.quick.off-timer.name:Timer para desligar`,
+};
+
+/** The word of a quick key and its whole name; a timer that is set shows the time left, in the shortest way. */
+export function quickTexts(control: ClimateQuickControl, unit: ClimateUnit, now: number) {
+  const name = QUICK_NAMES[control.id] ?? controlLabel(control);
+  const at = control.kind === 'timer' ? timerAt(unit, control.value, now) : null;
+  if (!at) return { word: QUICK_WORDS[control.id], name, set: false };
+  const minutes = minutesLeft(at, now);
+  const rest = minutes % 60;
+  const word =
+    minutes < 60 || rest === 0
+      ? duration(minutes)
+      : $localize`:@@climate.quick.time:${Math.floor(minutes / 60)}:hours:h${String(rest).padStart(2, '0')}:minutes:`;
+  return { word, name: `${name} ${word}`, set: true };
+}
+
 export function controlLabel({ id, label }: ClimateControl): string {
   return CONTROLS[id] ?? label;
 }
@@ -106,6 +155,20 @@ export function valueText(control: ClimateControl, unit: ClimateUnit, now: numbe
   return id === 'fault'
     ? $localize`:@@climate.value.none:Nenhum`
     : $localize`:@@climate.value.no:Não`;
+}
+
+/** The air of the room in one line: only what the unit tells and the ring does not show. Empty with nothing to say. */
+export function roomText(unit: ClimateUnit, now: number): string {
+  const { current, target } = unit.state;
+  const parts: string[] = [];
+  if (current !== null && (target !== null || limitsOf(unit)))
+    parts.push($localize`:@@climate.room.degrees:Ambiente ${degrees(current)}:degrees:°`);
+  for (const id of ['humidity', 'filterLeft']) {
+    const control = controlOf(unit, id);
+    if (typeof control?.value === 'number')
+      parts.push(`${controlLabel(control)} ${valueText(control, unit, now)}`);
+  }
+  return parts.join(' · ');
 }
 
 const NAMES = new Intl.ListFormat('pt-BR', { type: 'conjunction' });

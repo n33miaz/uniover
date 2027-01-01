@@ -132,11 +132,33 @@ const DRAWN = ['power', 'mode', 'target', 'fan'];
 const IN_SIGHT = ['main', 'air'];
 const PLACES = ['comfort', 'time', 'info'];
 
+/** The functions with a quick key on the page, in the order of the row. */
+const QUICK = [
+  'swingVertical',
+  'swingHorizontal',
+  'energySaving',
+  'sleep',
+  'offTimer',
+  'displayLight',
+] as const;
+export type ClimateQuickId = (typeof QUICK)[number];
+export type ClimateQuickControl = ClimateControl & { readonly id: ClimateQuickId };
+const hasKey = (control: ClimateControl): control is ClimateQuickControl =>
+  QUICK.includes(control.id as ClimateQuickId) && ['switch', 'timer'].includes(control.kind);
+
+/** Only what the unit has, whether it takes it now or not. */
+export function quickControls({ controls = [] }: ClimateUnit): readonly ClimateQuickControl[] {
+  return controls.filter(hasKey).sort((a, b) => QUICK.indexOf(a.id) - QUICK.indexOf(b.id));
+}
+
 /** The controls that have no place of their own yet, below the wind. */
 export function controlsInSight({ controls = [] }: ClimateUnit): readonly ClimateControl[] {
   return controls.filter(
-    ({ id, kind, place }) =>
-      IN_SIGHT.includes(place) && KINDS.includes(kind) && !DRAWN.includes(id),
+    (control) =>
+      IN_SIGHT.includes(control.place) &&
+      KINDS.includes(control.kind) &&
+      !DRAWN.includes(control.id) &&
+      !hasKey(control),
   );
 }
 
@@ -145,7 +167,8 @@ export function controlsInMore({
   controls = [],
 }: ClimateUnit): readonly (readonly ClimateControl[])[] {
   const rest = controls.filter(
-    ({ kind, place }) => !IN_SIGHT.includes(place) && KINDS.includes(kind),
+    (control) =>
+      !IN_SIGHT.includes(control.place) && KINDS.includes(control.kind) && !hasKey(control),
   );
   return [
     ...PLACES.map((name) => rest.filter(({ place }) => place === name)),

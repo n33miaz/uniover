@@ -114,10 +114,21 @@
               <span>{{ notice.text }}</span>
             </p>
           }
-          <p role="status" [class.ui-visually-hidden]="notice()">{{ progress() }}</p>
-          @if (timeLeft(); as left) {
-            <p class="left" [class.ui-visually-hidden]="notice()">{{ left }}</p>
+          @if (room(); as room) {
+            <p class="room" [class.ui-visually-hidden]="notice()">{{ room }}</p>
           }
+          <div class="says" [class.ui-visually-hidden]="notice()">
+            <p role="status">
+              @if (told(); as reason) {
+                <span class="told">{{ reason }}</span>
+              } @else {
+                {{ progress() }}
+              }
+            </p>
+            @if (timeLeft(); as left) {
+              <p class="left">{{ left }}</p>
+            }
+          </div>
         </div>
       }
       @if (blank(); as blank) {
@@ -152,6 +163,17 @@
             (changed)="store.setTarget(unit.id, $event)"
             (nudged)="nudge($event)"
           />
+        </div>
+        <!-- The room of the row stays without it, so the ring is at the same height for every unit. -->
+        <div class="quick">
+          @if (hasQuick()) {
+            <app-climate-quick
+              [unit]="unit"
+              [now]="now()"
+              [(opened)]="opened"
+              (refused)="told.set($event)"
+            />
+          }
         </div>
         <div class="bottom">
           @if (hasDegrees()) {
@@ -245,7 +267,13 @@
     <app-climate-sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
       <div class="more">
         @for (group of more(); track group[0].place) {
-          <app-climate-controls [unit]="unit" [controls]="group" [now]="now()" [inSheet]="true" />
+          <app-climate-controls
+            [unit]="unit"
+            [controls]="group"
+            [now]="now()"
+            [inSheet]="true"
+            [(opened)]="opened"
+          />
         }
         @if (canShare()) {
           <div class="ui-group">
@@ -277,5 +305,11 @@
 </section>
 <!-- Below what is always in sight: the page scrolls only when the unit has these. -->
 @if (inSight().length > 0 && unit(); as unit) {
-  <app-climate-controls class="air" [unit]="unit" [controls]="inSight()" [now]="now()" />
+  <app-climate-controls
+    class="air"
+    [unit]="unit"
+    [controls]="inSight()"
+    [now]="now()"
+    [(opened)]="opened"
+  />
 }
