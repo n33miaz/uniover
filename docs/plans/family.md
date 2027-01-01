@@ -106,7 +106,8 @@ the holder**: a TV that changed owner stops being shared with nothing to clean.
   `HasAsync`, `GET /me` and the limits of use see them, so the app published today opens the module by itself.
 - They serve **only the things received**. For any other thing, the permission of the account decides, as today. Each module checks it
   where it chooses the thing, in one place.
-- Connecting something of one's own, and giving it, needs the permission stored in the account (`HasOwnAsync`, new).
+- Using something of one's own, and giving it, needs the permission stored in the account (`HasOwnAsync`, new). So does connecting it,
+  except a computer, which every active account may connect.
 - A holder gives only modules stored in their own account, so nothing received is given again. Losing the module takes it from the
   family. A holder who is paused goes on giving; one whose account was removed does not, and the family ends.
 - Files, unlocking, names, pairing and removal are never shared. No answer has a password, a token or an account of the holder.
@@ -203,7 +204,10 @@ a PC, a unit and in the list opens the second one with that thing chosen; no she
   that has none (ADR 0043).
 - **Numbers**, all options: 20 people in a family (8 today), 10 families for a person, 5 links waiting, one person for each link, 48
   hours, 200 shares in a family. An ended guest is deleted after 30 days, in the daily cleaning that exists.
-- **New accounts.** A link also serves who has no account. The new one is born with no permission of its own and appears in "Pessoas".
+- **New accounts.** A link also serves who has no account. The new one is born with the permissions to use a PC and a TV of its own
+  (`Households:NewAccountPermissions`: the PC with its screen, the TV with control, power and launch; an empty value = none), which open
+  nothing of anybody else, and appears in "Pessoas". They are not given when a computer is connected: that would give back what the
+  administrator took away. An account that already exists does not change.
   Who is neither the owner nor an administrator of people creates at most 5, and one option turns that off.
 - **The notice before the end** is in the app, on both sides: from the last tenth of the time, never less than 10 minutes nor more
   than one day. There is no push notification today.
