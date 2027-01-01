@@ -341,7 +341,11 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="command", required=True)
     key_parser = commands.add_parser(
-        "generate-key", help="gera um par, guarda a privada como segredo e mostra só a pública"
+        "generate-key",
+        help="gera um par, guarda a privada como segredo e mostra só a pública",
+        description="Só uma pessoa por vez cria uma chave: o gh não grava um segredo apenas se ele"
+        " não existe, e duas execuções ao mesmo tempo deixam uma delas com uma pública sem a"
+        " privada correspondente.",
     )
     key_parser.add_argument("--algorithm", choices=("ed25519", "ml-dsa-65"), default="ed25519")
     key_parser.add_argument("--name", help="outro nome de segredo, para uma rotação")

@@ -2,12 +2,14 @@
 
 import logging
 import os
+import shutil
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
+from uniover_agent.adapters import log_rotation
 from uniover_agent.adapters.agent_log_file import UPDATE_HEADER, FileLogSource
 from uniover_agent.adapters.log_offload import OffloadHandler
 from uniover_agent.composition.system import configure_logging, log_file_for
@@ -83,6 +85,90 @@ def test_held_log_stays_bounded(
 
     text = _everything(tmp_path)
     assert [mark for mark in marks if mark not in text] == []
+
+
+def _fail_copy(monkeypatch: pytest.MonkeyPatch, *, partial: bytes = b"") -> list[str]:
+    """Every copy fails, as on a full disk, after writing `partial` to the destination."""
+    attempts: list[str] = []
+
+    def fail(source: str, target: str) -> None:
+        attempts.append(target)
+        if partial:
+            Path(target).write_bytes(partial)
+        raise OSError(28, "no space left on device")
+
+    monkeypatch.setattr(shutil, "copyfile", fail)
+    return attempts
+
+
+def test_log_is_not_emptied_when_the_copy_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    path = tmp_path / "agent.log"
+    path.write_text("x" * (4 * _LIMIT) + "\n", encoding="utf-8")
+    with path.open("a", encoding="utf-8"):
+        _hold(path, monkeypatch)
+        attempts = _fail_copy(monkeypatch)
+        configure_logging("INFO", str(path))
+        marks = _write(50)
+
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("x" * (4 * _LIMIT))
+    assert [mark for mark in marks if mark not in text] == []
+    # The next attempt waits for RETRY_SECONDS.
+    assert len(attempts) == 1
+
+
+def test_log_is_copied_on_a_later_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    path = tmp_path / "agent.log"
+    path.write_text("x" * (4 * _LIMIT) + "\n", encoding="utf-8")
+    monkeypatch.setattr(log_rotation, "RETRY_SECONDS", 0.0)
+    real = shutil.copyfile
+    with path.open("a", encoding="utf-8"):
+        _hold(path, monkeypatch)
+        _fail_copy(monkeypatch)
+        configure_logging("INFO", str(path))
+        _write(1, "before")
+        monkeypatch.setattr(shutil, "copyfile", real)
+        _write(1, "after")
+
+    assert path.stat().st_size < _LIMIT
+    assert (tmp_path / "agent.log.1").read_text(encoding="utf-8").startswith("xxx")
+
+
+def test_log_at_the_absolute_ceiling_is_emptied_without_a_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    path = tmp_path / "agent.log"
+    path.write_text("x" * (8 * _LIMIT) + "\n", encoding="utf-8")
+    with path.open("a", encoding="utf-8"):
+        _hold(path, monkeypatch)
+        _fail_copy(monkeypatch)
+        configure_logging("INFO", str(path))
+        marks = _write(50)
+
+        assert path.stat().st_size < _LIMIT
+
+    text = path.read_text(encoding="utf-8")
+    assert [mark for mark in marks if mark not in text] == []
+
+
+def test_copy_cut_in_the_middle_keeps_the_former_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    path = tmp_path / "agent.log"
+    path.write_text("x" * (4 * _LIMIT) + "\n", encoding="utf-8")
+    (tmp_path / "agent.log.1").write_text("former backup\n", encoding="utf-8")
+    with path.open("a", encoding="utf-8"):
+        _hold(path, monkeypatch)
+        _fail_copy(monkeypatch, partial=b"xxx")
+        configure_logging("INFO", str(path))
+        _write(1)
+
+    assert (tmp_path / "agent.log.1").read_text(encoding="utf-8") == "former backup\n"
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["agent.log", "agent.log.1"]
 
 
 def test_log_over_the_limit_rotates_on_start(tmp_path: Path, restore_logging: None) -> None:
