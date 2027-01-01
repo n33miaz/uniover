@@ -135,7 +135,7 @@ public sealed class TvLayoutTests(PostgresFixture postgres)
             db.Shortcuts.Add(old);
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await agent.SendTextAsync(agent.Envelope("tv.apps.v1", TvApp.AppsBody(("com.sala", "Sala"))));
+        await app.SendUntilGoneAsync(agent, ("com.sala", "Sala"));
         await TvApp.WaitUntilAsync(async () =>
         {
             await using var db = app.Db();

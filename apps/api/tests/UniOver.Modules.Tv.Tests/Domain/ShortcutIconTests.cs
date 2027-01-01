@@ -204,7 +204,7 @@ public class ShortcutIconTests
     {
         var (first, _) = ShortcutCatalog.Merge([], [new IncomingApp("a.um", "Um", Icon())], Now);
 
-        ShortcutCatalog.Merge(first, [new IncomingApp("b.dois", "Dois")], Now.AddMinutes(1));
+        ShortcutCatalog.Merge(first, [new IncomingApp("b.dois", "Dois")], Now.AddMinutes(1), gone: new AppGoneRule(1, TimeSpan.Zero));
 
         first.Single().Installed.Should().BeFalse();
         first.Single().IconData.Should().Equal(Png());

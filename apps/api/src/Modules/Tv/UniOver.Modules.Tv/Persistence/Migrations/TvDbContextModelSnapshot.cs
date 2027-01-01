@@ -562,6 +562,10 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("installed");
 
+                    b.PrimitiveCollection<DateTimeOffset[]>("MissedAt")
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("missed_at");
+
                     b.Property<string>("Package")
                         .IsRequired()
                         .HasMaxLength(255)

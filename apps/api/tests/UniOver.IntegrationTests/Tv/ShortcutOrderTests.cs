@@ -78,7 +78,7 @@ public sealed class ShortcutOrderTests(PostgresFixture postgres)
         (await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/shortcuts/{hidden}", new { enabled = false })).Dispose();
 
         // "com.c.tres" sai da TV: continua guardado, e continua na ordem.
-        await agent.SendTextAsync(agent.Envelope("tv.apps.v1", TvApp.AppsBody(("com.a.um", "Um"), ("com.b.dois", "Dois"))));
+        await app.SendUntilGoneAsync(agent, ("com.a.um", "Um"), ("com.b.dois", "Dois"));
         await TvApp.WaitUntilAsync(async () =>
             (await ListAsync(app)).Single(s => s.GetProperty("package").GetString() == "com.c.tres").GetProperty("installed").GetBoolean() == false,
             "terceiro app fora da TV");
@@ -246,6 +246,7 @@ public sealed class ShortcutOrderTests(PostgresFixture postgres)
         (await PutOrderAsync(app, IdsOf(list, "com.c.tres", "com.a.um", "com.b.dois"))).Dispose();
 
         // Lista nova (v1): outra ordem, sem o "com.a.um" e com um app que nunca existiu.
+        await app.SendUntilGoneAsync(agent, ("com.z.novo", "Novo"), ("com.b.dois", "Dois"), ("com.c.tres", "Três"));
         var withNew = await SendAppsAsync(app, agent, 4, ("com.z.novo", "Novo"), ("com.b.dois", "Dois"), ("com.c.tres", "Três"));
         Packages(withNew).Should().Equal("com.c.tres", "com.a.um", "com.b.dois", "com.z.novo");
         withNew.Select(s => s.GetProperty("position").GetInt32()).Should().Equal(1, 2, 3, 4);
