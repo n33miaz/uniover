@@ -79,4 +79,4 @@ que o código é como é, sem precisar adivinhar.
 | [0061](0061-tv-do-celular-tambem-por-um-pc.md) | A TV pareada pelo celular também funciona por um PC ligado | Proposto (decisão 1 substituída por 0062) |
 | [0062](0062-tv-permission-from-the-phone.md) | The PC uses the TV permission given to the phone | Proposed |
 | [0063](0063-files-one-acceptance-at-installation.md) | The files of the PC are accepted once, at installation | Proposed |
-| [0064](0064-uso-de-um-membro-para-a-cabeca-da-familia.md) | O uso de um membro, para quem é a cabeça da família | Proposto |
+| [0064](0064-uso-de-um-membro-para-a-cabeca-da-familia.md) | O uso de um membro, para quem é a cabeça da família | Aceito (a leitura está na API; limites e minutos extras, ainda não) |

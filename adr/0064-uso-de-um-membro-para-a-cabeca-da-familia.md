@@ -1,6 +1,6 @@
 # 0064. O uso de um membro, para quem é a cabeça da família
 
-- **Status:** Proposto
+- **Status:** Aceito (a leitura está na API; limites e minutos extras, itens 7 a 10, ainda não)
 - **Data:** 01/01/2027
 
 Altera os itens 2, 3, 4 e 8 do [ADR 0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) e o item 9 do
@@ -30,13 +30,15 @@ Dar a ela o que o 0051 dá a um administrador mostraria também o que o membro u
    - Na TV, ele vem depois de juntar a abertura e o fechamento de cada canal direto e de trocar um registro juntado pelo que ficou. Antes
      disso, mudaria a duração dos canais.
    - Um registro que não diz de qual coisa foi fica de fora.
+   - De um uso que já estava em curso quando o membro entrou, só conta o que veio depois.
 4. **A resposta tem menos campos que a do 0051.** Por módulo: se é medido, os minutos de hoje, de 7 e de 30 dias, e os dias. Mais o fuso, os
    aparelhos e a última atividade, só com as coisas da cabeça. Os limites da conta, quanto resta, se está aberto, os minutos extras e quantas
    vezes fechou ficam de fora: são da conta inteira, e o que resta diria quanto o membro usou em outro lugar.
 5. **A atividade.** As linhas da trilha em que o membro agiu sobre uma coisa da cabeça, em páginas (50 por padrão, 200 no máximo), só dos
    módulos TV e PC, sem o endereço de rede nem o navegador, como no item 3 do 0051. O filtro entra na consulta de cada fonte, antes do limite
    da página: cortar depois daria páginas vazias, e elas já seriam um sinal. As linhas da conta (entradas, senha, outras famílias) não
-   aparecem, e uma linha sem a coisa fica de fora.
+   aparecem, e uma linha sem a coisa fica de fora. Também fica de fora o aviso do teto diário da trilha da TV (`tv.audit.limit`): ele
+   conta as linhas da conta inteira, e diria que há uso em outro lugar.
 6. **O membro sempre sabe.** `GET /me/usage` ganha uma lista de famílias: qual é, quem a tem e o que essa pessoa vê, com os mesmos números. Os
    dois lados saem da mesma leitura. A lista é um campo a mais, e a página já publicada o ignora.
 

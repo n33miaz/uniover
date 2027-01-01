@@ -307,8 +307,8 @@ returns; it reads the old rows. The tables are dropped in a later version.
 
 ## The use of a member, for the head of the family
 
-Decided in [ADR 0064](../../adr/0064-uso-de-um-membro-para-a-cabeca-da-familia.md). **Nothing of it is built yet.** Two requests, in order,
-outside the seven above. "Head" is the account that holds the family.
+Decided in [ADR 0064](../../adr/0064-uso-de-um-membro-para-a-cabeca-da-familia.md). **A is built in the API; B is not.** Two requests, in
+order, outside the seven above. "Head" is the account that holds the family.
 
 **A. The reading.** Medium.
 
@@ -326,13 +326,15 @@ Files:
   `IShareableThings` also returns the id of a joined record, so the ids asked for are translated in the same way.
 - `Devices/Audit/PcUsageTimeSource.cs`: the filter goes on the memory and on the table.
 - `Tv/Audit/TvAuditSource.cs` and `Devices/Audit/DevicesAuditSource.cs`: the filter goes in the query, before the limit, and only for lines
-  where the person acted. A removed TV is no longer of the head, so its
-  lines, the permanent one of the removal included, are left out.
+  where the person acted. A removed TV is no longer of the head, so its lines, the permanent one of the removal included, are left out. So
+  is the note of the daily limit of the trail, which counts the whole account.
 - `Identity/Features/UsageTime/UsageTimeReader.cs`: the part that turns stretches into days is used by both panels. One reader for a family
   and a member serves the route of the head and `/me/usage`, so the numbers cannot differ.
 - `Identity/Features/Households/`: the routes, and the check of head and member in the database. `IFamilyAccess` does not serve here: it
   leaves out who is paused.
-- `contracts/http/openapi.json`, the generated `schema.ts` and the list of routes of the telemetry. No migration.
+- `contracts/http/openapi.json` and the generated `schema.ts`. No migration.
+- `apps/web/src/app/core/telemetry/telemetry-routes.ts`: the two routes, which `scripts/check-registries.mjs` asks for. **Still
+  to add**: until then the telemetry of the web names them `:x`.
 
 Tests first: the head sees a member; a member of two families, each head with only their own things; the TV of the member never appears, also
 with the same name as one of the head; use before joining is left out; a paused member is seen; a former member, a guest whose access ended,
