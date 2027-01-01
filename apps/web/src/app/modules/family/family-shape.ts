@@ -1,6 +1,13 @@
 import { Component, computed, input } from '@angular/core';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 
+/** A person, a thing with its tile, one that also says what comes later, or a row that opens a list and has no tile. */
+type Row = 'face' | 'tile' | 'later' | 'one';
+
+const PEOPLE: readonly Row[] = ['face', 'face', 'face'];
+/** The TVs and the PCs, each with its list to choose from, the air and the shopping list. */
+const THINGS: readonly Row[] = ['tile', 'one', 'tile', 'one', 'later', 'tile'];
+
 /** What is drawn while a screen of the family loads: the same groups and rows, in the same places. */
 @Component({
   selector: 'app-family-shape',
@@ -24,14 +31,28 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     <div class="part">
       <span class="ui-section-label"><span appSkeleton class="label"></span></span>
       <div class="ui-group">
-        @for (row of rows(); track row) {
-          <div class="ui-row">
-            <span appSkeleton [class]="screen() === 'home' ? 'face' : 'tile'"></span>
-            <span appSkeleton class="line"></span>
+        @for (row of rows(); track $index) {
+          <div class="ui-row" [class.one]="row === 'one'">
+            @if (row !== 'one') {
+              <span appSkeleton [class]="row === 'face' ? 'face' : 'tile'"></span>
+            }
+            @if (row === 'later') {
+              <span class="ui-row-text">
+                <span class="ui-row-title words"><span appSkeleton class="bar"></span></span>
+                <span class="ui-row-sub words"><span appSkeleton class="bar"></span></span>
+              </span>
+            } @else {
+              <span appSkeleton class="line"></span>
+            }
           </div>
         }
       </div>
     </div>
+    @if (screen() === 'home') {
+      <div class="ui-group">
+        <div class="ui-row"><span appSkeleton class="line"></span></div>
+      </div>
+    }
   `,
   styles: `
     :host,
@@ -74,11 +95,19 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     .line {
       width: 55%;
     }
-    /* The line of a title keeps the height of its words: the bar is drawn inside it. */
+    /* What is inside a module starts where its name starts. */
+    .one {
+      padding-left: calc(var(--space-4) + 40px + var(--space-3));
+    }
+    /* A line keeps the height of its words: the bar is drawn inside it. */
+    .words,
     .ui-section-label {
       position: relative;
+    }
+    .ui-section-label {
       line-height: 1.2;
     }
+    .words::before,
     .ui-section-label::before {
       content: '\\00a0';
     }
@@ -88,6 +117,11 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       width: 84px;
       min-height: 0;
     }
+    .bar {
+      position: absolute;
+      inset: 2px 45% 2px 0;
+      min-height: 0;
+    }
     .ui-group > .ui-row + .ui-row {
       border-top: 1px solid var(--a-line);
     }
@@ -95,5 +129,5 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 })
 export class FamilyShape {
   readonly screen = input.required<'home' | 'invite' | 'family' | 'person'>();
-  protected readonly rows = computed(() => (this.screen() === 'home' ? [1, 2] : [1, 2, 3, 4]));
+  protected readonly rows = computed(() => (this.screen() === 'home' ? PEOPLE : THINGS));
 }

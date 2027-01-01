@@ -10,6 +10,7 @@ import {
   barHeights,
   controls,
   fillFamily,
+  groupBoxes,
   motionSeen,
   recordMotion,
 } from './look-checks';
@@ -276,6 +277,44 @@ for (const [screen, path, parts] of [
     const after = await places();
     for (const [at, part] of parts.entries()) {
       expect(Math.abs(after[at] - before[at]), part).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+for (const [screen, path] of [
+  ['Família', '/familia'],
+  ['Convidar', '/familia/convidar'],
+  ['A Família Usa', '/familia/mudar'],
+  ['a person', `/familia/pessoa/${DAUGHTER}`],
+] as const) {
+  test(`the drawing of the wait is as tall as the page: ${screen}`, async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 790 });
+    // Three people with nothing below the name, and no group that is read apart or only some have.
+    Object.assign(family, { links: [], others: [] });
+    family.before.tv = {};
+    family.own!.members = [DAUGHTER, PAUSED, VISIT].map((id) => person(id, 'Filha'));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await context.route('**/api/v1/identity/household/things', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto(path);
+    await expect(page.locator('app-family-shape')).toBeVisible();
+    await settle(page);
+    const drawn = await groupBoxes(page);
+    release();
+    await expect(page.locator('app-family-shape')).toHaveCount(0);
+    await expect(page.locator('main .ui-group').first()).toBeVisible();
+    await settle(page);
+    const real = await groupBoxes(page);
+    test.info().annotations.push({ type: 'groups', description: JSON.stringify({ drawn, real }) });
+    expect(drawn).toHaveLength(real.length);
+    for (const [at, { top, height }] of real.entries()) {
+      expect(Math.abs(drawn[at].top - top), `top of group ${at + 1}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(drawn[at].height - height), `height of group ${at + 1}`).toBeLessThanOrEqual(
+        1,
+      );
     }
   });
 }

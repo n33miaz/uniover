@@ -102,3 +102,12 @@ export const barHeights = (page: Page, name: string) =>
     }
     return heights;
   });
+
+/** What is drawn of the rows, group by group: where each one starts and how tall it is. */
+export const groupBoxes = (page: Page) =>
+  page.locator('main .ui-group').evaluateAll((groups) =>
+    groups.map((element) => {
+      const { top, height } = element.getBoundingClientRect();
+      return { top: top + scrollY, height };
+    }),
+  );
