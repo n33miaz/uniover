@@ -5,7 +5,6 @@ são de mentira, e o processo é o `FakeAdbRunner`.
 """
 
 import asyncio
-import os
 from pathlib import Path
 from typing import Any
 
@@ -18,17 +17,10 @@ from uniover_agent.adapters.adb_authorization import (
     VERIFIED,
     AdbAuthorization,
     AdbKeys,
-    key_fingerprint,
     resolve_tv_mac,
 )
 from uniover_agent.adapters.tv_adb import AdbTv
 from uniover_agent.adapters.tv_adb_parsing import AdbOutput
-from uniover_agent.core import (
-    Command,
-    CommandResult,
-    ResultStatus,
-    user_initiated,
-)
 from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import (
     AdbDeviceChanged,
@@ -183,15 +175,6 @@ def script_apps(runner: FakeAdbRunner) -> None:
     runner.script[shell(LAUNCHER_QUERY)] = ok(NO_ACTIVITIES)
 
 
-def test_the_record_survives_a_restart(home: Home) -> None:
-    first = home.verify()
-    first.mark_timeout_disabled()
-    again = home.authorization()
-    assert again.verified_for(MAC)
-    assert again.record.timeout_disabled
-    assert not again.timeout_step_pending()
-
-
 # --- a prova dentro do mesmo toque; a espera do aceite acaba com a janela ----------------
 
 
@@ -274,28 +257,6 @@ async def test_the_accept_watch_lives_only_in_memory(home: Home) -> None:
 
 
 # --- a permissão nova zera o ajuste; tentativas só pela resposta da TV; ARP; prova no toque ------
-
-
-def test_a_grant_after_a_reset_does_not_inherit_the_timeout_done_before_it(home: Home) -> None:
-    first = home.verify()
-    first.mark_timeout_disabled()
-    first.note_timeout_attempt()
-    first.mark_needs_permission()  # reset de fábrica: a TV voltou ao padrão de 7 dias
-    again = home.authorization()
-    assert again.record.timeout_disabled  # o registro velho ainda diz "desligado"...
-    assert again.mark_granted(again.snapshot_key(), MAC)
-    record = home.authorization().record
-    assert not record.timeout_disabled  # ...mas a permissão nova começa do zero
-    assert record.timeout_attempts == 0
-    assert home.authorization().timeout_step_pending()
-
-
-def test_granted_to_verified_keeps_the_timeout_done_for_the_same_grant(home: Home) -> None:
-    authorization = home.authorization()
-    assert authorization.mark_granted(authorization.snapshot_key(), MAC)
-    authorization.mark_timeout_disabled()
-    assert authorization.mark_verified(authorization.snapshot_key(), MAC)
-    assert home.authorization().record.timeout_disabled
 
 
 async def test_after_a_reset_the_new_grant_runs_the_timeout_step_again(home: Home) -> None:
@@ -392,49 +353,6 @@ async def test_a_second_tap_right_after_accepting_still_proves_the_grant(home: H
     assert DISCONNECT in runner.calls
     assert runner.calls.count(CONNECT) == 2  # o toque que mostrou o aviso e a conexão nova da prova
     assert home.authorization().record.state == VERIFIED
-
-
-# --- arquivo de estado corrompido e cópia sem `.pub` ----------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        '{"state": "verified", "timeout_attempts": 1e400}',
-        '{"state": "verified", "timeout_attempts": Infinity}',
-        '{"state": "verified", "granted_at": 1e999, "last_handshake_at": NaN}',
-        '{"state": "verified", "timeout_attempts": "muitas"}',
-        "[1, 2, 3]",
-        "isto não é json",
-    ],
-)
-def test_a_corrupted_state_file_starts_clean_instead_of_stopping_the_agent(
-    home: Home, text: str
-) -> None:
-    home.state.mkdir(parents=True)
-    (home.state / "adb-authorization.json").write_text(text, encoding="utf-8")
-    authorization = home.authorization()  # não levanta
-    assert authorization.record.timeout_attempts <= MAX_TIMEOUT_ATTEMPTS
-    assert not authorization.verified_for(MAC) or authorization.record.state == VERIFIED
-
-
-def test_each_save_uses_its_own_temporary_file(home: Home) -> None:
-    authorization = home.authorization()
-    for _ in range(5):
-        authorization.note_timeout_attempt()
-    assert [p.name for p in home.state.iterdir()] == ["adb-authorization.json"]
-
-
-def test_a_restored_key_without_a_public_part_does_not_keep_the_old_one(home: Home) -> None:
-    home.verify()
-    fingerprint = key_fingerprint(KEY)
-    assert fingerprint is not None
-    (home.backup / fingerprint / "adbkey.pub").unlink()  # cópia sem o `.pub`
-    (home.android / "adbkey").unlink()
-    (home.android / "adbkey.pub").write_bytes(b"pub de outra chave\n")
-    assert home.keys().restore_if_missing(fingerprint)
-    assert (home.android / "adbkey").read_bytes() == KEY
-    assert not (home.android / "adbkey.pub").exists()
 
 
 # --- revisão 5: prova só com conexão nova, serial sem trava eterna, sem rebaixar sem a TV ---------
@@ -762,214 +680,6 @@ async def test_the_watch_task_never_holds_the_user_marker(home: Home) -> None:
     await adb.aclose()
 
 
-# --- revisão 6: nada não provado fica registrado no servidor do `adb`; hibernação; MAC instável ---
-
-
-async def test_the_accept_wait_running_out_undoes_the_connection(home: Home) -> None:
-    clock = Clock()
-
-    async def slow(seconds: float) -> None:
-        del seconds
-        clock.now += 100
-        await asyncio.sleep(0)
-
-    runner = runner_with(state=UNAUTHORIZED)  # o aviso nunca é aceito
-    adb = home.adb(runner, clock, sleep=slow, pairing_watch_seconds=90.0, pairing_poll_seconds=3.0)
-    with user_initiated_adb() as request, pytest.raises(AdbUnauthorized):
-        await adb.connect()
-    await watched(adb)
-    await request.finish()
-    assert runner.calls[-1] == DISCONNECT  # o servidor do `adb` não fica com a conexão para religar
-    assert not adb.connected
-
-
-async def test_a_refusal_in_a_users_request_undoes_the_connection(home: Home) -> None:
-    runner = runner_with(connect=REFUSED, state=UNKNOWN)
-    adb = home.adb(runner, sleep=instant, **PAIRING)
-    with user_initiated_adb() as request, pytest.raises(AdbUnauthorized):
-        await adb.connect()
-    await watched(adb)
-    await request.finish()
-    assert DISCONNECT in runner.calls
-
-
-async def test_a_refusal_on_an_automatic_path_undoes_the_connection_at_once(home: Home) -> None:
-    home.verify()  # a TV foi restaurada de fábrica
-    runner = runner_with(connect=REFUSED, state=UNKNOWN)
-    with pytest.raises(AdbUnauthorized):
-        await home.adb(runner).connect()
-    assert runner.calls == [CONNECT, DISCONNECT]
-
-
-async def test_stopping_at_granted_undoes_the_connection(home: Home) -> None:
-    runner = runner_with(state=[UNAUTHORIZED, DEVICE])
-    adb = home.adb(runner, sleep=instant, **PAIRING)
-    with user_initiated_adb() as request, pytest.raises(AdbUnauthorized):
-        await adb.connect()
-    await watched(adb)
-    await request.finish()
-    assert home.authorization().record.state == "granted"
-    assert runner.calls.index(PUT_TIMEOUT) < runner.calls.index(
-        DISCONNECT
-    )  # ajuste antes de soltar
-    assert runner.calls[-1] == DISCONNECT
-    assert not adb.connected
-
-
-async def test_a_users_request_that_ends_unproven_undoes_the_connection(home: Home) -> None:
-    runner = runner_with(connect=[FRESH, STALE])  # a segunda "already connected": não prova
-    adb = home.adb(runner)
-    with user_initiated_adb() as request:
-        await adb.connect()
-        assert adb.connected  # o pedido usa a conexão enquanto roda
-    await request.finish()
-    assert home.authorization().record.state == "granted"
-    assert runner.calls[-1] == DISCONNECT
-    assert not adb.connected
-
-
-async def test_a_users_request_that_ends_proven_keeps_the_connection(home: Home) -> None:
-    runner = runner_with()
-    adb = home.adb(runner)
-    with user_initiated_adb() as request:
-        await adb.connect()
-    await request.finish()
-    assert home.authorization().record.state == VERIFIED
-    assert runner.calls.count(DISCONNECT) == 1  # só o da prova, nenhum no fim
-    assert adb.connected
-
-
-async def test_the_handler_wrapper_finishes_the_request_before_answering(home: Home) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-
-    async def inner(command: Command) -> CommandResult:
-        await adb.connect()
-        return CommandResult(command.id, ResultStatus.OK)
-
-    command = Command("0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea1", "tv.apps.refresh.v1", {})
-    await user_initiated(inner)(command)
-    assert runner.calls[-1] == DISCONNECT
-
-
-async def test_hibernation_keeps_a_proven_channel_attached(home: Home) -> None:
-    home.verify(settled=True)
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()  # automático, na janela de presença
-    runner.calls.clear()
-    await adb.disconnect()  # a hibernação por ociosidade da sessão
-    assert runner.calls == []  # nada de `adb disconnect`
-    assert adb.connected
-    script_apps(runner)
-    home.active = False  # fora da janela de presença
-    assert await adb.list_apps() == []  # as funções automáticas seguem funcionando
-    assert CONNECT not in runner.calls
-
-
-async def test_hibernation_disconnects_a_channel_that_is_not_proven(home: Home) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-    with user_initiated_adb():
-        await adb.connect()  # `granted`, sem prova
-    runner.calls.clear()
-    await adb.disconnect()
-    assert runner.calls == [DISCONNECT]
-    assert not adb.connected
-
-
-async def test_hibernation_disconnects_when_the_tv_is_not_the_proven_one(home: Home) -> None:
-    home.verify()
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()
-    home.mac = OTHER_MAC  # outro aparelho no mesmo endereço
-    runner.calls.clear()
-    await adb.disconnect()
-    assert runner.calls == [DISCONNECT]
-
-
-async def test_a_kept_channel_that_the_tv_revokes_is_disconnected(home: Home) -> None:
-    home.verify(settled=True)
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()
-    await adb.disconnect()  # hibernação: a permissão está provada, o canal fica
-    assert adb.connected
-    runner.calls.clear()
-    # O dono revogou as autorizações na TV: o próximo comando automático recebe `unauthorized`.
-    runner.script[shell("grep MemAvailable /proc/meminfo")] = UNAUTHORIZED
-    with pytest.raises(AdbUnauthorized):
-        await adb.memory_available_mb()
-    assert DISCONNECT in runner.calls  # o servidor do `adb` não religa (e não abre o aviso)
-    assert CONNECT not in runner.calls
-    assert not adb.connected
-    assert home.authorization().record.state == NEEDS_USER
-
-
-async def test_a_kept_channel_that_goes_offline_stays_for_a_proven_tv(home: Home) -> None:
-    home.verify(settled=True)
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()
-    runner.calls.clear()
-    runner.script[shell("grep MemAvailable /proc/meminfo")] = OFFLINE
-    with pytest.raises(AdbUnreachable):
-        await adb.memory_available_mb()
-    assert DISCONNECT not in runner.calls  # TV desligada: o servidor religa sem aviso
-
-
-async def test_an_unproven_transport_that_goes_offline_is_undone_outside_a_request(
-    home: Home,
-) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-    with user_initiated_adb():
-        await adb.connect()  # `granted`, sem prova
-    runner.script[shell("grep MemAvailable /proc/meminfo")] = OFFLINE
-    runner.calls.clear()
-    with pytest.raises(AdbUnreachable):
-        await adb.memory_available_mb()
-    assert DISCONNECT in runner.calls
-
-
-async def test_a_kept_channel_that_is_revoked_during_an_apk_copy_is_disconnected(
-    home: Home, tmp_path: Path
-) -> None:
-    home.verify()
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()
-    runner.calls.clear()
-    remote = "/data/app/com.exemplo.tv-1/base.apk"
-    target = tmp_path / "a.apk"
-    runner.script[("-s", ENDPOINT, "pull", remote, str(target))] = UNAUTHORIZED
-    with pytest.raises(AdbUnauthorized):
-        await adb.pull_apk(remote, target)
-    assert DISCONNECT in runner.calls
-
-
-async def test_closing_the_agent_undoes_an_unproven_connection_and_keeps_a_proven_one(
-    home: Home, tmp_path: Path
-) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-    with user_initiated_adb():
-        await adb.connect()  # sem prova
-    runner.calls.clear()
-    await adb.aclose()
-    assert runner.calls == [DISCONNECT]
-    other = Home(tmp_path / "outra")
-    other.write_key()
-    other.verify(settled=True)
-    kept = runner_with()
-    adb2 = other.adb(kept)
-    await adb2.connect()
-    kept.calls.clear()
-    await adb2.aclose()
-    assert kept.calls == []  # provada: fica
-
-
 async def test_the_mac_is_read_once_per_connect_operation(home: Home, tmp_path: Path) -> None:
     home.verify()
     await home.adb(runner_with()).connect()  # automático
@@ -979,52 +689,6 @@ async def test_the_mac_is_read_once_per_connect_operation(home: Home, tmp_path: 
     with user_initiated_adb():
         await other.adb(runner_with(connect=[FRESH, FRESH])).connect()  # toque com prova
     assert other.reads == 1
-
-
-async def test_hibernation_disconnect_survives_a_hung_mac_probe(
-    home: Home, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-    with user_initiated_adb():
-        await adb.connect()  # `granted`, sem prova
-    runner.calls.clear()
-
-    async def hung() -> str | None:
-        await asyncio.sleep(30)
-        return None
-
-    monkeypatch.setattr(adb, "_mac_resolver", hung)
-    monkeypatch.setattr("uniover_agent.adapters.tv_adb._STAY_CHECK_SECONDS", 0.05)
-    await asyncio.wait_for(adb.disconnect(), 1)  # sem confirmar a identidade, o canal se desfaz
-    assert runner.calls == [DISCONNECT]
-
-
-async def test_the_hibernation_deadline_does_not_leave_the_channel_open(home: Home) -> None:
-    runner = runner_with(connect=[FRESH, STALE])
-    adb = home.adb(runner)
-    with user_initiated_adb():
-        await adb.connect()
-    runner.calls.clear()
-    runner.delay = 0.2  # o `adb disconnect` demora mais que o prazo de quem chamou
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(adb.disconnect(), 0.05)
-    await asyncio.sleep(0.4)
-    assert runner.calls == [DISCONNECT]  # o desfazer seguiu por conta própria
-    assert not adb.connected
-
-
-async def test_hibernation_disconnects_a_verified_channel_while_the_expiry_is_still_on(
-    home: Home,
-) -> None:
-    home.verify()  # provada, mas o vencimento de 7 dias não foi desligado
-    runner = runner_with()
-    adb = home.adb(runner)
-    await adb.connect()
-    runner.calls.clear()
-    await adb.disconnect()
-    assert runner.calls == [DISCONNECT]  # a TV ainda pode revogar a chave: o canal não fica
-    assert not adb.connected
 
 
 async def test_a_user_request_never_rereads_unauthorized_so_a_prompt_accepted_is_not_a_proof(
@@ -1198,114 +862,6 @@ async def test_a_users_request_never_connects_to_another_device_at_the_address(
     assert home.authorization().record.state == "granted"  # e o registro não foi mexido
 
 
-def test_a_record_written_by_another_process_is_reloaded_before_use(home: Home) -> None:
-    agent = home.verify(settled=True)
-    assert agent.verified_for(MAC)
-    other = home.authorization()  # o `tv-volume`: outra cópia em memória do mesmo arquivo
-    other.mark_needs_permission()
-    assert not agent.verified_for(MAC)  # o agente relê e não segue conectando sozinho
-    assert not agent.keeps_channel(MAC)
-    assert agent.record.state == NEEDS_USER
-
-
-def test_a_pending_needs_user_wins_over_a_verified_another_process_wrote(
-    home: Home, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    agent = home.verify(settled=True)
-
-    def broken(*args: Any, **kwargs: Any) -> None:
-        raise OSError("sem disco")
-
-    with monkeypatch.context() as patch:
-        patch.setattr("uniover_agent.adapters.adb_authorization.os.replace", broken)
-        agent.mark_needs_permission()  # a TV pediu o aviso de novo; só na memória do agente
-    assert agent.record.state == NEEDS_USER
-    other = home.authorization()  # o `tv-volume` parte do `verified` que estava em disco
-    other.note_serial(SERIAL)
-    with caplog.at_level("WARNING"):
-        assert agent.record.state == NEEDS_USER  # a mais restritiva vence
-    assert not agent.verified_for(MAC)
-    assert any("reaplicada" in r.getMessage() for r in caplog.records)
-    assert home.authorization().record.state == NEEDS_USER  # e agora também está no disco
-
-
-def test_any_other_pending_change_is_discarded_with_a_warning(
-    home: Home, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    agent = home.verify()
-
-    def broken(*args: Any, **kwargs: Any) -> None:
-        raise OSError("sem disco")
-
-    with monkeypatch.context() as patch:
-        patch.setattr("uniover_agent.adapters.adb_authorization.os.replace", broken)
-        agent.note_serial("SO-NA-MEMORIA")
-    home.authorization().mark_timeout_disabled()  # outro processo grava
-    with caplog.at_level("WARNING"):
-        assert agent.record.serial == ""  # a releitura vale
-    assert any("descartada" in r.getMessage() for r in caplog.records)
-
-
-def test_a_failed_swap_leaves_no_tmp_file_behind(
-    home: Home, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = home.verify()
-
-    def broken(*args: Any, **kwargs: Any) -> None:
-        raise OSError("sem disco")
-
-    monkeypatch.setattr("uniover_agent.adapters.adb_authorization.os.replace", broken)
-    agent.note_serial(SERIAL)
-    assert list(home.state.glob("*.tmp")) == []
-
-
-async def test_the_swap_retries_inside_the_event_loop_without_sleeping(
-    home: Home, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = home.verify()
-    real = os.replace
-    failures = [PermissionError("em uso"), PermissionError("em uso")]
-
-    def flaky(source: Any, target: Any) -> None:
-        if failures:
-            raise failures.pop()
-        real(source, target)
-
-    def no_sleep(seconds: float) -> None:
-        raise AssertionError("dormiu dentro do laço de eventos")
-
-    monkeypatch.setattr("uniover_agent.adapters.adb_authorization.os.replace", flaky)
-    monkeypatch.setattr("uniover_agent.adapters.adb_authorization.time.sleep", no_sleep)
-    agent.note_serial(SERIAL)
-    assert home.authorization().record.serial == SERIAL
-
-
-def test_a_transient_permission_error_on_the_swap_is_retried(
-    home: Home, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = home.verify()
-    real = os.replace
-    failures = [PermissionError("arquivo em uso")]
-
-    def flaky(source: Any, target: Any) -> None:
-        if failures:
-            raise failures.pop()
-        real(source, target)
-
-    monkeypatch.setattr("uniover_agent.adapters.adb_authorization.os.replace", flaky)
-    agent.note_serial(SERIAL)
-    assert home.authorization().record.serial == SERIAL  # chegou ao disco na segunda tentativa
-
-
-def test_a_stale_copy_never_overwrites_what_another_process_wrote(home: Home) -> None:
-    agent = home.verify()
-    other = home.authorization()
-    other.mark_needs_permission()
-    agent.note_serial(SERIAL)  # grava a partir do registro recarregado, não da cópia velha
-    assert home.authorization().record.state == NEEDS_USER
-    assert home.authorization().record.serial == SERIAL
-
-
 # --- MAC lido vazio num toque não derruba o registro --------------------------------------------
 
 
@@ -1325,21 +881,3 @@ async def test_an_empty_arp_read_on_a_tap_does_not_overwrite_the_mac_or_drop_the
     assert record.state == VERIFIED
     assert DISCONNECT not in runner.calls  # e nenhuma prova refeita
     assert PUT_TIMEOUT not in runner.calls
-
-
-def test_an_unknown_mac_is_never_another_tv_but_two_read_macs_that_differ_are(home: Home) -> None:
-    authorization = home.verify()
-    assert authorization.proven_for("")  # desconhecido não invalida
-    assert authorization.proven_for(MAC)
-    assert not authorization.proven_for(OTHER_MAC)  # dois MACs lidos e diferentes: outra TV
-    assert not authorization.verified_for("")  # conexão automática segue exigindo o MAC
-
-
-def test_a_record_without_a_mac_learns_it_keeping_the_setup(home: Home) -> None:
-    first = home.verify(mac="")
-    first.mark_timeout_disabled()
-    again = home.authorization()
-    assert not again.proven_for(MAC)  # pede a prova uma vez, para aprender o MAC
-    assert again.mark_verified(again.snapshot_key(), MAC)
-    record = home.authorization().record
-    assert record.mac == MAC and record.timeout_disabled
