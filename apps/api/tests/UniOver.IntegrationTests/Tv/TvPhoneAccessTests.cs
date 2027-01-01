@@ -17,7 +17,11 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
     public const string PublicKeyMark = "PublicKeyOfTheTestxxxx";
     public const string SealedMark = "SealedTextOfTheTestxxxxx";
 
-    public static readonly string[] Capable = ["tv.remote", "tv.kind.samsung", .. TvSharedPc.Free, "tv.access.v1"];
+    public static readonly string[] Capable = ["tv.remote", "tv.kind.samsung", .. TvSharedPc.Free, "tv.access.v2"];
+
+    /// <summary>It erases by the TV, whoever gave the permission: the API gives it nothing.</summary>
+    public static readonly string[] OfTheFormerAgent = [.. Capable.Select(c => c == "tv.access.v2" ? "tv.access.v1" : c)];
+
     public static readonly string PublicKey = "BA" + string.Concat(Enumerable.Repeat(PublicKeyMark, 4))[..84] + "A=";
     public static readonly string Sealed = string.Concat(Enumerable.Repeat(SealedMark, 6));
 
@@ -108,6 +112,14 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
         return body.GetProperty("transferId").GetGuid();
     }
 
+    public static void ShouldName(JsonElement drop, TvPhoneAccess delivery)
+    {
+        var body = drop.GetProperty("body");
+        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("transferId", "tvId");
+        body.GetProperty("transferId").GetGuid().Should().Be(delivery.DeliveryId);
+        body.GetProperty("tvId").GetString().Should().Be(delivery.NearbyId);
+    }
+
     public static async Task<JsonElement> StatusAsync(Task<HttpResponseMessage> request, string expected)
     {
         using var response = await TvSharedPc.Within(request);
@@ -183,7 +195,7 @@ public sealed class TvPhoneAccessTests(PostgresFixture postgres)
         body.GetProperty("transferId").GetGuid().Should().Be(sent.GetProperty("transferId").GetGuid());
         body.GetProperty("publicKey").GetString().Should().Be(TvPhoneAccessScene.PublicKey);
         var row = (await scene.RowsAsync()).Should().ContainSingle().Subject;
-        row.Should().Match<TvPhoneAccess>(a => a.TvId == scene.Tv && a.OwnerId == scene.Owner.UserId && !a.MayHold && a.ProvenAt == null);
+        row.Should().Match<TvPhoneAccess>(a => a.TvId == scene.Tv && a.OwnerId == scene.Owner.UserId && a.DeliveryId == a.TransferId && !a.MayHold && a.ProvenAt == null);
     }
 
     [Theory]
@@ -214,14 +226,14 @@ public sealed class TvPhoneAccessTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         var scene = await TvPhoneAccessScene.SetAsync(app);
         await TvPhoneAccessScene.StatusAsync(scene.BeginAsync(), "offline");
-        await using var agent = await TvSharedPc.ConnectAsync(app, scene.Pc, [.. TvPhoneAccessScene.Capable.Where(c => c != "tv.access.v1")]);
+        await using var agent = await TvSharedPc.ConnectAsync(app, scene.Pc, TvPhoneAccessScene.OfTheFormerAgent);
 
         await TvPhoneAccessScene.StatusAsync(scene.BeginAsync(), "unsupported");
 
         await scene.NothingElseReachedAsync(agent);
         using var info = await app.GetAsync("/api/v1/devices/info");
         (await TvApp.JsonAsync(info)).GetProperty("features").EnumerateArray().Select(f => f.GetString())
-            .Should().Contain("tv.select.v1").And.NotContain("tv.access.v1", "no PC announces it before the agent can carry it out");
+            .Should().Contain("tv.select.v1").And.NotContain(f => f!.StartsWith("tv.access.", StringComparison.Ordinal), "no PC announces it before the agent can carry it out");
     }
 
     [Fact]

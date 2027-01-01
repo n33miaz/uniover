@@ -105,4 +105,5 @@ async def test_the_open_delivery_ends_with_its_connection(
     # The API lists nothing: the agent says nothing about the capability.
     hellos = [frame for frame in seen if frame["type"] == "agent.hello.v1"]
     assert len(hellos) >= 2
-    assert all("tv.access.v1" not in hello["body"]["capabilities"] for hello in hellos)
+    said = {name for hello in hellos for name in hello["body"]["capabilities"]}
+    assert not any(name.startswith("tv.access.") for name in said)

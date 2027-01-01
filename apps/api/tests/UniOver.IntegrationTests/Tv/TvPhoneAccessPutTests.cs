@@ -34,7 +34,8 @@ public sealed class TvPhoneAccessPutTests(PostgresFixture postgres)
         await TvPhoneAccessScene.StatusAsync(request, "ok");
         var row = (await scene.RowsAsync()).Should().ContainSingle().Subject;
         row.Should().Match<TvPhoneAccess>(a =>
-            a.TvId == scene.Tv && a.AgentSlug == scene.Pc.Slug && a.NearbyId == TvSharedPc.FoundTv && a.MayHold && a.ProvenAt != null);
+            a.TvId == scene.Tv && a.AgentSlug == scene.Pc.Slug && a.NearbyId == TvSharedPc.FoundTv && a.DeliveryId == transfer && a.TransferId == null
+            && a.MayHold && a.ProvenAt != null);
         await TvPhoneAccessScene.StatusAsync(scene.PutAsync(transfer), "expired");
         await scene.NothingElseReachedAsync(agent);
     }

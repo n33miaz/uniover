@@ -14,15 +14,10 @@ namespace UniOver.Modules.Tv.Features.PhoneAccess;
 /// <summary>What changes the rows of a delivery from outside of it. Each runs in the transaction of the caller, if there is one.</summary>
 internal static class PhoneAccessRows
 {
-    /// <summary>
-    /// The PC has to drop what these rows gave it. The PC keeps one permission of a phone for each TV, so every row of that TV on that PC
-    /// goes with them, whoever gave it.
-    /// </summary>
+    /// <summary>The PC has to drop what these rows gave it, and nothing else: each drop names the delivery of its row.</summary>
     public static Task<int> QueueDropAsync(
-        TvDbContext db, IQueryable<TvPhoneAccess> lost, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.TvPhoneAccess
-            .Where(a => a.DropAt == null && lost.Any(l => l.AgentSlug == a.AgentSlug && l.NearbyId == a.NearbyId))
-            .ExecuteUpdateAsync(set => set.SetProperty(a => a.DropAt, now), cancellationToken);
+        IQueryable<TvPhoneAccess> lost, DateTimeOffset now, CancellationToken cancellationToken) =>
+        lost.Where(a => a.DropAt == null).ExecuteUpdateAsync(set => set.SetProperty(a => a.DropAt, now), cancellationToken);
 
     /// <summary>The record of a phone became the TV of a PC: what was given with it is known by the one that stays.</summary>
     public static Task<int> MoveAsync(TvDbContext db, Guid fromId, Guid intoId, CancellationToken cancellationToken) =>
@@ -32,19 +27,10 @@ internal static class PhoneAccessRows
     /// The former agent never connects again, and the vault of the PC may still have what it got: the new one drops it. Nothing is left
     /// with the old slug, so a repeated event changes nothing.
     /// </summary>
-    public static async Task ReplaceAgentAsync(
-        TvDbContext db, string oldSlug, string newSlug, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var moved = await db.TvPhoneAccess.Where(a => a.AgentSlug == oldSlug).ExecuteUpdateAsync(
+    public static Task<int> ReplaceAgentAsync(
+        TvDbContext db, string oldSlug, string newSlug, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.TvPhoneAccess.Where(a => a.AgentSlug == oldSlug).ExecuteUpdateAsync(
             set => set.SetProperty(a => a.AgentSlug, newSlug).SetProperty(a => a.DropAt, a => a.DropAt ?? now), cancellationToken);
-        if (moved > 0)
-        {
-            await QueueDropAsync(db, db.TvPhoneAccess.Where(a => a.AgentSlug == newSlug && a.DropAt != null), now, cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-    }
 
     /// <summary>Deliveries that nobody took in time: the PC ended them by itself and kept nothing, so there is nothing to drop either.</summary>
     public static Task<int> EraseAbandonedAsync(IQueryable<TvPhoneAccess> rows, DateTimeOffset now, CancellationToken cancellationToken)
@@ -111,9 +97,8 @@ internal sealed class PhoneAccessRetries(TimeProvider time)
 }
 
 /// <summary>
-/// Sends the pending drops of a PC and erases the rows only after it confirms them (ADR 0062). While a row waits, no <c>begin</c> of that
-/// TV goes to that PC. So a copy can only erase a newer permission if it leaves after the confirmation of another copy: the gate excludes
-/// it in one instance. Between two, only the one with the connection of the PC sends, and it reads the row again just before.
+/// Sends the pending drops of a PC and erases each row only after it confirms it (ADR 0062). A drop names its delivery, so a copy of it
+/// never erases another permission. The gate and the read just before only spare the PC from copies.
 /// </summary>
 internal sealed partial class PhoneAccessDrops(
     TvDbContext db, ITvCommandSender sender, IAgentPresenceReader presence, PhoneAccessGate gate, PhoneAccessRetries retries,
@@ -124,7 +109,7 @@ internal sealed partial class PhoneAccessDrops(
 
     public static bool Takes(AgentPresenceInfo? info) =>
         info is { Connected: true, HelloAt: not null, SessionId: not null }
-        && info.Capabilities.Contains(TvCapabilities.AccessV1, StringComparer.Ordinal);
+        && info.Capabilities.Contains(TvCapabilities.AccessV2, StringComparer.Ordinal);
 
     /// <param name="agentSlug">The PC.</param>
     /// <param name="origin">Who asked for it, if anybody did: only the trail tells the difference.</param>
@@ -137,11 +122,12 @@ internal sealed partial class PhoneAccessDrops(
         var done = true;
         var ofThisPc = db.TvPhoneAccess.Where(a => a.AgentSlug == agentSlug);
         await PhoneAccessRows.EraseAbandonedAsync(ofThisPc, time.GetUtcNow(), cancellationToken);
-        var pending = await ofThisPc.Where(a => a.DropAt != null).Select(a => a.NearbyId).Distinct().ToListAsync(cancellationToken);
-        foreach (var nearbyId in pending)
+        var pending = await ofThisPc.Where(a => a.DropAt != null).OrderBy(a => a.BegunAt)
+            .Select(a => new { a.Id, a.DeliveryId, a.NearbyId }).ToListAsync(cancellationToken);
+        foreach (var delivery in pending)
         {
-            var rows = ofThisPc.Where(a => a.NearbyId == nearbyId);
-            if (!await rows.AnyAsync(a => a.DropAt != null, cancellationToken))
+            var row = ofThisPc.Where(a => a.Id == delivery.Id);
+            if (!await row.AnyAsync(cancellationToken))
             {
                 continue;
             }
@@ -152,12 +138,12 @@ internal sealed partial class PhoneAccessDrops(
             }
 
             // Only on this connection: on the next one the hello asks again.
-            var message = TvMessages.AccessDrop(nearbyId) with { RequiredSessionId = info.SessionId };
+            var message = TvMessages.AccessDrop(delivery.DeliveryId, delivery.NearbyId) with { RequiredSessionId = info.SessionId };
             var outcome = await sender.RequestAsync(agentSlug, message, DropTimeout, cancellationToken);
             LogDrop(message.Type, agentSlug, outcome.Status);
             if (outcome.IsDelivered)
             {
-                await ConfirmAsync(agentSlug, rows, origin, outcome);
+                await ConfirmAsync(agentSlug, row, origin, outcome);
             }
             else if (outcome.Status != TvSendStatus.CommandFailed)
             {
@@ -173,18 +159,17 @@ internal sealed partial class PhoneAccessDrops(
         }
     }
 
-    private async Task ConfirmAsync(string agentSlug, IQueryable<TvPhoneAccess> rows, TvCommandOrigin? origin, TvSendOutcome outcome)
+    private async Task ConfirmAsync(string agentSlug, IQueryable<TvPhoneAccess> row, TvCommandOrigin? origin, TvSendOutcome outcome)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
-        var given = await rows.Select(a => new { a.OwnerId, a.TvId }).Distinct().ToListAsync(CancellationToken.None);
-        await rows.ExecuteDeleteAsync(CancellationToken.None);
-        foreach (var one in given)
+        if (await row.Select(a => new { a.OwnerId, a.TvId }).SingleOrDefaultAsync(CancellationToken.None) is { } given)
         {
-            var client = origin?.UserId == one.OwnerId ? origin.Client : new ClientInfo(null, null);
+            await row.ExecuteDeleteAsync(CancellationToken.None);
+            var client = origin?.UserId == given.OwnerId ? origin.Client : new ClientInfo(null, null);
             await audit.RecordAsync(
                 CommandAuditEntry.Create(
-                    one.OwnerId, agentSlug, TvCommandNames.AccessDrop, null, ok: true, errorCode: null,
-                    (int)outcome.Latency.TotalMilliseconds, client, time.GetUtcNow(), one.TvId),
+                    given.OwnerId, agentSlug, TvCommandNames.AccessDrop, null, ok: true, errorCode: null,
+                    (int)outcome.Latency.TotalMilliseconds, client, time.GetUtcNow(), given.TvId),
                 CancellationToken.None);
         }
 

@@ -86,12 +86,14 @@ internal sealed class PutPhoneAccessHandler(
     private async Task<bool> TakeAsync(TvPhoneAccess delivery, CancellationToken cancellationToken) =>
         await db.TvPhoneAccess
             .Where(a => a.Id == delivery.Id && a.TransferId == delivery.TransferId
-                && !db.TvPhoneAccess.Any(d => d.AgentSlug == delivery.AgentSlug && d.NearbyId == delivery.NearbyId && d.DropAt != null))
+                && !db.TvPhoneAccess.Any(d =>
+                    d.TvId == a.TvId && d.AgentSlug == delivery.AgentSlug && d.NearbyId == delivery.NearbyId && d.DropAt != null))
             .ExecuteUpdateAsync(set => set.SetProperty(a => a.TransferId, (Guid?)null).SetProperty(a => a.MayHold, true), cancellationToken) == 1;
 
     /// <summary>
     /// Only after <c>ok</c>: the PC compared the id and the certificate that came sealed from the phone with the TV it drives. The former
-    /// deliveries of this TV to this PC are over, because it keeps one permission of a phone for each TV.
+    /// deliveries of this TV to this PC are over, whoever began them, because it keeps one permission of a phone for each TV. One that
+    /// began later is not a former one: it replaced this.
     /// </summary>
     private async Task ProveAsync(TvPhoneAccess delivery)
     {
@@ -101,7 +103,7 @@ internal sealed class PutPhoneAccessHandler(
             .ExecuteUpdateAsync(set => set.SetProperty(a => a.ProvenAt, now), CancellationToken.None);
         await db.TvPhoneAccess
             .Where(a => a.Id != delivery.Id && a.AgentSlug == delivery.AgentSlug && a.NearbyId == delivery.NearbyId
-                && a.TransferId == null && a.DropAt == null)
+                && a.BegunAt <= delivery.BegunAt && a.TransferId == null && a.DropAt == null)
             .ExecuteDeleteAsync(CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
     }

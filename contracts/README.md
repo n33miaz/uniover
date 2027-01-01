@@ -107,15 +107,17 @@ em `features`, e só manda `swapFrom` por causa do aviso.
 ### A permissão do celular no PC
 
 As mensagens `tv.access.*` ([ADR 0062](../adr/0062-tv-permission-from-the-phone.md)) levam ao PC, selada, a permissão que uma TV
-Samsung já deu ao celular, para a TV não perguntar de novo. A capacidade é `tv.access.v1`, que o agente só vai declarar depois de
-a API listá-la em `features`. Por enquanto existe só o contrato: nenhuma parte as envia nem a declara.
+Samsung já deu ao celular, para a TV não perguntar de novo. A capacidade é `tv.access.v2`, que o agente só vai declarar depois de
+a API listá-la em `features`; por enquanto ela não a lista. A `tv.access.v1` nunca foi listada e não será: o agente que só a conhece
+(0.92.0) apaga pela TV, sem olhar quem deu a permissão. A API não oferece nada a ele.
 
 | `type` | Direção | Corpo |
 |---|---|---|
 | `tv.access.begin.v1` | API para agente | `transferId` (UUID criado pela API), `tvId` (o id opaco de `tv.discovery.v1`) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, que vale 5 minutos e um uso, mostra o código e manda a oferta. Há uma entrega aberta por PC. |
 | `tv.access.offer.v1` | agente para API | `transferId` e `publicKey` (o ponto P-256 sem compressão, 65 bytes em base64). O código não vai: só a tela do PC o mostra. |
 | `tv.access.put.v1` | API para agente | `transferId`, `tvId` e `sealed` (base64, até 2.048 caracteres). O agente encerra a entrega, abre o texto, confere a TV, conecta uma vez e responde; `ok` quer dizer que a TV aceitou e a permissão está guardada e em uso. |
-| `tv.access.drop.v1` | API para agente | `tvId`: cancela a entrega aberta para esta TV e apaga a permissão que veio do celular para ela, mesmo que o PC controle outra agora. Só depois das duas coisas responde `ok`. A que o próprio PC ganhou fica. Não ter nenhuma das duas também é `ok`. |
+| `tv.access.drop.v2` | API para agente | `transferId` e `tvId`: encerra só essa entrega. Se ela está aberta, cancela; se foi ela que instalou a permissão guardada para esta TV, apaga a permissão, mesmo que o PC controle outra TV agora. Só depois responde `ok`. Qualquer outra entrega também recebe `ok` e não muda nada. A permissão que o próprio PC ganhou fica. |
+| `tv.access.drop.v1` | sem uso | Só `tvId`: apagava a permissão da TV, de quem quer que fosse. A API não a manda, e o agente com `tv.access.v2` não a atende. |
 
 A oferta sai **antes** do `command.result.v1` do mesmo pedido, com o `correlationId` igual ao `id` dele. Num erro ela não sai. Os
 corpos são fechados e não têm campo para o token, o id que a TV informa nem o certificado: isso só existe em `sealed`, que a API não
@@ -146,9 +148,13 @@ expressão aceita uma no fim.
 
 **A ordem do `drop`.** O agente trata as mensagens `tv.access.*` na ordem em que chegaram, também depois de reconectar, e termina um
 `drop` antes de olhar a seguinte. Durante um `put`, o `begin` e outro `put` são recusados na hora; o `drop` espera e apaga o que o
-`put` guardou. A API repete o `drop` depois de cada `hello` até o PC confirmar e, enquanto ele não
-for confirmado, **não manda outro `begin`** dessa TV a esse PC. Com as duas regras, um `drop` repetido nunca apaga uma permissão dada
-depois dele, e a mensagem não precisa de mais um campo.
+`put` guardou, se foi a entrega dele. A API repete o `drop` depois de cada `hello` até o PC confirmar e, enquanto ele não for
+confirmado, **não manda outro `begin`** do mesmo registro de TV a esse PC. Um `drop` repetido nunca apaga outra permissão, porque leva
+o id da entrega que a instalou.
+
+**Uma permissão por TV.** O PC guarda com ela, na mesma gravação, o `transferId` da entrega que a instalou. Um `put` aceito pela TV
+substitui a anterior, de quem quer que seja; um recusado pela TV não substitui uma que ela não recusou. Uma guardada sem esse id não
+é apagada por nenhum `drop`.
 
 **`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
 exceção. Valem também os códigos gerais do agente, como `agent_stopping`. O agente monta o resultado destes pedidos só com uma lista

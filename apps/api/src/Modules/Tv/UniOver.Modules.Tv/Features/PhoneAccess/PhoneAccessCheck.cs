@@ -39,7 +39,7 @@ internal sealed class PhoneAccessReconciler(
             {
                 anyLost = true;
                 await PhoneAccessRows.QueueDropAsync(
-                    db, db.TvPhoneAccess.Where(a => a.OwnerId == lost.OwnerId && a.TvId == lost.TvId && a.AgentSlug == lost.AgentSlug),
+                    db.TvPhoneAccess.Where(a => a.OwnerId == lost.OwnerId && a.TvId == lost.TvId && a.AgentSlug == lost.AgentSlug),
                     time.GetUtcNow(), cancellationToken);
             }
         }

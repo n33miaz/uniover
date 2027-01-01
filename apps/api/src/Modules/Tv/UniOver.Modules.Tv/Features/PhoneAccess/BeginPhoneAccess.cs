@@ -56,7 +56,7 @@ internal sealed class BeginPhoneAccessHandler(
             return new(PhoneAccess.Offline);
         }
 
-        if (!info.Capabilities.Contains(TvCapabilities.AccessV1, StringComparer.Ordinal))
+        if (!info.Capabilities.Contains(TvCapabilities.AccessV2, StringComparer.Ordinal))
         {
             return new(PhoneAccess.Unsupported);
         }
@@ -94,7 +94,7 @@ internal sealed class BeginPhoneAccessHandler(
         }
 
         var ofThisPc = db.TvPhoneAccess.Where(a => a.AgentSlug == delivery.AgentSlug);
-        if (await ofThisPc.AnyAsync(a => a.NearbyId == delivery.NearbyId && a.DropAt != null, cancellationToken))
+        if (await ofThisPc.AnyAsync(a => a.TvId == delivery.TvId && a.NearbyId == delivery.NearbyId && a.DropAt != null, cancellationToken))
         {
             return (PhoneAccess.DropPending, null);
         }
@@ -111,7 +111,7 @@ internal sealed class BeginPhoneAccessHandler(
     private async Task<BeginPhoneAccessResponse> OfferAsync(
         TvCommandOrigin origin, TvPhoneAccess delivery, string name, CancellationToken cancellationToken)
     {
-        var transfer = delivery.TransferId!.Value;
+        var transfer = delivery.DeliveryId;
         var message = TvMessages.AccessBegin(transfer, delivery.NearbyId, name) with { RequiredSessionId = delivery.SessionId };
         var (outcome, publicKey) = await offers.RequestAsync(
             delivery.AgentSlug, transfer, () => sender.RequestAsync(delivery.AgentSlug, message, BeginTimeout, cancellationToken),

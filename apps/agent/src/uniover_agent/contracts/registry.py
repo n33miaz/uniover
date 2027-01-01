@@ -82,6 +82,7 @@ from .prelogon_state_v1 import PrelogonStateV1Message
 from .presence_state_v1 import PresenceStateV1Message
 from .tv_access_begin_v1 import TvAccessBeginV1Message
 from .tv_access_drop_v1 import TvAccessDropV1Message
+from .tv_access_drop_v2 import TvAccessDropV2Message
 from .tv_access_offer_v1 import TvAccessOfferV1Message
 from .tv_access_put_v1 import TvAccessPutV1Message
 from .tv_adb_rebind_v1 import TvAdbRebindV1Message
@@ -201,6 +202,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "presence.state.v1": PresenceStateV1Message,
     "tv.access.begin.v1": TvAccessBeginV1Message,
     "tv.access.drop.v1": TvAccessDropV1Message,
+    "tv.access.drop.v2": TvAccessDropV2Message,
     "tv.access.offer.v1": TvAccessOfferV1Message,
     "tv.access.put.v1": TvAccessPutV1Message,
     "tv.adb.rebind.v1": TvAdbRebindV1Message,
