@@ -21,6 +21,8 @@ quando avisar.
 - O item da trava liga, atualiza ou desliga, conforme o que o agente deixou em `LOCK_CHANGE_FILE`, e
   só existe com o serviço instalado. O pedido de administrador só nasce do clique, um por vez e fora
   da thread do menu; a recusa e a falha viram um balão curto. O código nunca passa por aqui.
+- O item dos arquivos desliga na hora ou pede ao agente a janela que os liga; os avisos dele estão
+  em `tray_files.py`.
 - "Parar de mostrar a tela" pede o fim da visualização que o menu mostrava, nunca de outra.
 - Qualquer erro do próprio ícone vira ocorrência de diagnóstico (componente `tray`), que o agente
   envia à API.
@@ -38,6 +40,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 from uniover_agent.adapters.installed_helper import HELPER_CHANGE_FILE, HelperChange
+from uniover_agent.adapters.tray_files import FilesTray
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -46,6 +49,7 @@ from uniover_agent.adapters.unlock_candidates import (
 from uniover_agent.core.diagnostics import describe_exception
 from uniover_agent.core.tray_model import (
     APP_NAME,
+    HEARTBEAT_STALE,
     LOCK_LABELS,
     VIEWING_RESUMES_WITHIN,
     LockStep,
@@ -75,6 +79,11 @@ _LOCK_REASON: Final = (
 LOCK_MESSAGE: Final = f"{_LOCK_REASON}ligue a trava de novo: uniover-agent secure-desktop lock-on"
 # Com o item no menu, o aviso aponta para ele.
 LOCK_MENU_MESSAGE: Final = f'{_LOCK_REASON}use "{LOCK_LABELS["update"]}" no ícone do UniOver.'
+FILES_TITLE: Final = "Arquivos pelo Celular"
+FILES_FAILED: Final = "Não consegui mudar os arquivos pelo celular. Veja o registro."
+FILES_NO_AGENT: Final = (
+    "O agente do UniOver não está rodando. Espere ele voltar e tente ligar os arquivos de novo."
+)
 LOCK_FAILED: Final = "Não consegui pedir a mudança da trava. Veja o registro."
 TITLE: Final = APP_NAME
 VIEWING_TITLE: Final = "Tela do PC"
@@ -112,6 +121,8 @@ class TrayEnv:
     lock_installed: Callable[[], bool] = lambda: False
     # Muda a trava e espera o fim; devolve a frase do que impediu, ou vazio.
     switch_lock: Callable[[Literal["on", "off"]], str] = lambda _: LOCK_FAILED
+    # Desliga os arquivos e espera o fim; devolve a frase do que impediu, ou vazio.
+    files_off: Callable[[], str] = lambda: FILES_FAILED
 
 
 class TrayController:
@@ -127,6 +138,8 @@ class TrayController:
         self._helper_warned: str | None = None
         # Preso enquanto um pedido da trava está aberto: outro clique não faz nada.
         self._lock_busy = threading.Lock()
+        self._files = FilesTray(env.base)
+        self._files_busy = threading.Lock()
         # Quando a visualização já avisada foi vista pela última vez (nulo: a próxima é nova).
         self._viewing_seen: datetime | None = None
         # O identificador da última sessão notificada ou emendada (some junto com `_viewing_seen`).
@@ -179,8 +192,8 @@ class TrayController:
                 env.open_file(path)
             else:
                 env.notify("Ainda não há registro para mostrar.", TITLE)
-        elif action == "lock":
-            self._start_lock(shown)
+        elif action in {"lock", "files"}:
+            (self._start_lock if action == "lock" else self._start_files)(shown)
         elif action in {"update", "restart"}:
             # Sem balão: quem pediu já sabe.
             self._signal(f"{action}-now")
@@ -218,6 +231,37 @@ class TrayController:
         finally:
             self._lock_busy.release()
 
+    def _start_files(self, step: str | None) -> None:
+        if step == "on":
+            # Quem mostra a janela é o agente: só ele segura a entrada do celular enquanto isso.
+            age = self._env.read_inputs(self._env.now()).heartbeat_age
+            if age is None or age > HEARTBEAT_STALE:
+                self._env.notify(FILES_NO_AGENT, FILES_TITLE)
+            else:
+                self._files.ask_to_turn_on()
+            return
+        if step != "off":
+            raise ValueError("passo dos arquivos desconhecido")
+        if not self._files_busy.acquire(blocking=False):
+            return
+        try:
+            threading.Thread(target=self._turn_files_off, name="tray-files", daemon=True).start()
+        except BaseException:
+            self._files_busy.release()
+            raise
+
+    def _turn_files_off(self) -> None:
+        """Sem balão quando deu certo: o texto do item muda."""
+        try:
+            refusal = self._env.files_off()
+            if refusal:
+                self._env.notify(refusal, FILES_TITLE)
+        except Exception as exc:
+            self._action_failed("files", exc)
+            self._env.notify(FILES_FAILED, FILES_TITLE)
+        finally:
+            self._files_busy.release()
+
     # -- estado e balão
     # ------------------------------------------------------------------------------------
 
@@ -232,11 +276,12 @@ class TrayController:
         now = env.now()
         inputs = env.read_inputs(now)
         change = self._note(LOCK_CHANGE_FILE)
-        view = replace(view_of(inputs), lock=self._lock_step(change))
+        view = replace(view_of(inputs), lock=self._lock_step(change), files=self._files.item())
         self.inputs, self.view = inputs, view
         if announce:
             self._maybe_warn_lock(change, LOCK_MENU_MESSAGE if view.lock else LOCK_MESSAGE)
             self._maybe_warn_helper()
+            self._files.tell(lambda message: self._env.notify(message, FILES_TITLE))
         if not env.automatic_balloons:
             return view
         if announce:

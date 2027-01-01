@@ -16,6 +16,7 @@ from uniover_agent.core.tray_model import (
     SPIN_CYCLE_MS,
     SPIN_FRAMES,
     SPIN_TICK_MS,
+    FilesItem,
     TrayInputs,
     decide_state,
     fade_in_files,
@@ -208,6 +209,18 @@ def test_the_lock_item_says_what_it_will_do_and_is_absent_without_a_step() -> No
         shown = [entry for entry in menu_for(None, step) if entry is not None]
         assert [entry.label for entry in shown if entry.action == "lock"] == [label]
     assert all(entry is None or entry.action != "lock" for entry in menu_for(VIEWING))
+
+
+def test_the_files_item_keeps_the_date_in_sight_and_is_absent_without_the_record() -> None:
+    def label(item: FilesItem | None) -> list[str]:
+        return [e.label for e in menu_for(None, None, item) if e and e.action == "files"]
+
+    assert label(None) == []
+    assert label(FilesItem("off", "01/01/2027")) == [
+        "Arquivos pelo celular: Desligar (desde 01/01/2027)"
+    ]
+    assert label(FilesItem("off")) == ["Arquivos pelo celular: Desligar"]
+    assert label(FilesItem("on")) == ["Arquivos pelo celular: Ligar"]
 
 
 def test_a_fresh_drop_is_reconnecting_and_an_old_one_is_an_error() -> None:

@@ -142,7 +142,17 @@ public sealed class UniOverMenuRenderer : ToolStripRenderer {
                 g.FillEllipse(brush, x, (box.Height - 14 * Scale) / 2, 14 * Scale, 14 * Scale);
         } else {
             box = RectangleF.FromLTRB(44 * Scale, 0, box.Right - 12 * Scale, box.Bottom);
-            Write(g, text, 13.6f, part == "open", e.Item.Selected ? HoverInk : Ink, box, false, 0, 0);
+            Color ink = e.Item.Selected ? HoverInk : Ink;
+            // A second line says what the click does, and since when.
+            int cut = text.IndexOf('\n');
+            if (cut > 0) {
+                float half = box.Height / 2;
+                Write(g, text.Substring(cut + 1), 11.2f, false, e.Item.Selected ? HoverInk : Muted,
+                    new RectangleF(box.X, half, box.Width, half - 3 * Scale), false, 0, 0);
+                text = text.Substring(0, cut);
+                box = new RectangleF(box.X, 3 * Scale, box.Width, half - 2 * Scale);
+            }
+            Write(g, text, 13.6f, part == "open", ink, box, false, 0, 0);
         }
         g.Restore(saved);
     }
@@ -172,6 +182,9 @@ public static class UniOverMenuGlyph {
             g.DrawArc(pen, 6.5f, 2.5f, 7, 7, 180, 180);
             g.DrawLine(pen, 6.5f, 6, 6.5f, 9);
             g.DrawLine(pen, 13.5f, 6, 13.5f, 9);
+        } else if (action == "files") {
+            g.DrawLines(pen, new PointF[] { new PointF(2.5f, 16), new PointF(2.5f, 4), new PointF(8, 4),
+                new PointF(10, 6.5f), new PointF(17.5f, 6.5f), new PointF(17.5f, 16), new PointF(2.5f, 16) });
         } else if (action == "update" || action == "restart") {
             g.DrawArc(pen, 4, 4, 12, 12, 0, 314);
             g.DrawLines(pen, new PointF[] { new PointF(15.5f, 3), new PointF(15.5f, 6.5f), new PointF(12, 6.5f) });
@@ -424,6 +437,8 @@ foreach ($entry in $initial.menu) {
         if ($sender.Tag -eq 'stop_screen') { $command += ' ' + $script:menuViewing }
         # O da trava leva o que o texto dele dizia fazer.
         if ($sender.Tag -eq 'lock') { $command += ' ' + $script:lockStep }
+        # O dos arquivos tambem.
+        if ($sender.Tag -eq 'files') { $command += ' ' + $script:filesStep }
         [Console]::Out.WriteLine($command)
         [Console]::Out.Flush()
     })
@@ -434,6 +449,11 @@ foreach ($entry in $initial.menu) {
     if ($action -eq 'lock') {
         $item.Available = $false
         $script:lockItem = $item
+    }
+    if ($action -eq 'files') {
+        $item.Available = $false
+        $script:filesItem = $item
+        $script:filesName = [string]$entry.label
     }
     [void]$menu.Items.Add($item)
 }
@@ -501,7 +521,7 @@ function Get-MenuScale {
     $height = 58
     foreach ($item in $menu.Items) {
         # Most PCs never show this row: it takes room only while it is there.
-        if ($item.Tag -eq 'lock' -and -not $item.Available) { continue }
+        if (@('lock', 'files') -contains $item.Tag -and -not $item.Available) { continue }
         $box = $boxes[[string]$item.Tag]
         if ($null -eq $box) { $box = 0, 40 }
         $height += $box[0] + $box[1]
@@ -694,6 +714,14 @@ $timer.add_Tick({
                     $script:lockItem.AccessibleName = $script:lockItem.Text
                 }
                 $script:lockItem.Available = [bool]$script:lockStep
+            }
+            if ($null -ne $script:filesItem) {
+                $script:filesStep = [string]$view.files.step
+                if ($script:filesStep) {
+                    $script:filesItem.Text = $script:filesName + "`n" + [string]$view.files.detail
+                    $script:filesItem.AccessibleName = $script:filesName + ': ' + [string]$view.files.detail
+                }
+                $script:filesItem.Available = [bool]$script:filesStep
             }
             Apply-Theme
             $title = [string]$view.title

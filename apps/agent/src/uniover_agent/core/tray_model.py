@@ -18,9 +18,13 @@ from uniover_agent.core.update_report import UPDATING_STALE_AFTER, FailureKind, 
 
 ConnectionState = Literal["connected", "reconnecting", "error", "updating"]
 TrayState = ConnectionState | Literal["viewing"]
-MenuAction = Literal["stop_screen", "open", "status", "log", "lock", "update", "restart", "quit"]
+MenuAction = Literal[
+    "stop_screen", "open", "status", "log", "lock", "files", "update", "restart", "quit"
+]
 # O que o item da trava da tela de bloqueio (ADR 0042) fará no próximo clique.
 LockStep = Literal["on", "update", "off"]
+# O que o item dos arquivos fará no próximo clique.
+FilesStep = Literal["on", "off"]
 
 # Desconectado há menos que isto é "reconectando" (queda de rede, API acordando); depois disso é
 # erro.
@@ -124,6 +128,21 @@ class TrayInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class FilesItem:
+    """The item of the files: what the next click does, and since when they are on for the whole
+    account (empty when they are not)."""
+
+    step: FilesStep
+    since: str = ""
+
+    @property
+    def detail(self) -> str:
+        if self.step == "on":
+            return "Ligar"
+        return f"Desligar (desde {self.since})" if self.since else "Desligar"
+
+
+@dataclass(frozen=True, slots=True)
 class TrayView:
     state: TrayState
     attention: bool
@@ -136,6 +155,8 @@ class TrayView:
     detail: str = ""
     # O que o item da trava faz agora; nulo esconde o item do menu.
     lock: LockStep | None = None
+    # Os arquivos pelo celular; nulo esconde o item do menu (o agente não os oferece neste PC).
+    files: FilesItem | None = None
 
     @property
     def status_text(self) -> str:
@@ -329,6 +350,7 @@ MENU: Final[tuple[MenuEntry | None, ...]] = (
     MenuEntry("status", "Status"),
     MenuEntry("log", "Ver Registro"),
     MenuEntry("lock", "Trava da tela"),
+    MenuEntry("files", "Arquivos pelo celular"),
     None,
     MenuEntry("update", "Atualizar Agora"),
     MenuEntry("restart", "Reiniciar"),
@@ -345,15 +367,21 @@ LOCK_LABELS: Final[dict[LockStep, str]] = {
 
 
 def menu_for(
-    screen_session: str | None, lock: LockStep | None = None
+    screen_session: str | None, lock: LockStep | None = None, files: FilesItem | None = None
 ) -> tuple[MenuEntry | None, ...]:
-    """Os itens visíveis agora: sem ninguém vendo a tela, não há o que parar; o da trava diz o que o
-    clique fará."""
-    hidden = {"stop_screen": not screen_session, "lock": lock is None}
+    """Os itens visíveis agora: sem ninguém vendo a tela, não há o que parar; o da trava e o dos
+    arquivos dizem o que o clique fará."""
+    hidden = {"stop_screen": not screen_session, "lock": lock is None, "files": files is None}
+
+    def shown(entry: MenuEntry) -> MenuEntry:
+        if lock and entry.action == "lock":
+            return replace(entry, label=LOCK_LABELS[lock])
+        if files and entry.action == "files":
+            return replace(entry, label=f"{entry.label}: {files.detail}")
+        return entry
+
     return tuple(
-        replace(entry, label=LOCK_LABELS[lock])
-        if lock and entry and entry.action == "lock"
-        else entry
+        entry and shown(entry)
         for entry in MENU
         if entry is None or not hidden.get(entry.action, False)
     )

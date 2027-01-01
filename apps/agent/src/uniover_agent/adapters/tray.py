@@ -44,6 +44,7 @@ from uniover_agent.adapters.process import run_hidden
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.tray_assets import assets_dir, frame
 from uniover_agent.adapters.tray_controller import (
+    FILES_FAILED,
     LOCK_FAILED,
     TrayController,
     TrayEnv,
@@ -89,10 +90,18 @@ def _lock_installed() -> bool:
 
 
 def _switch_lock(state: Literal["on", "off"]) -> str:
-    """O mesmo comando que a pessoa digitaria, num processo à parte e sem janela: vazio se a trava
-    mudou, senão a última frase dele. Os prazos são os do comando."""
+    return _run_command(("secure-desktop", f"lock-{state}"), LOCK_FAILED)
+
+
+def _files_off() -> str:
+    return _run_command(("pc-files", "off"), FILES_FAILED)
+
+
+def _run_command(words: tuple[str, ...], failure: str) -> str:
+    """O mesmo comando que a pessoa digitaria, num processo à parte e sem janela: vazio se ele fez o
+    que devia, senão a última frase dele. Os prazos são os do comando."""
     done = run_hidden(
-        [sys.executable, "-m", "uniover_agent.main", "secure-desktop", f"lock-{state}"],
+        [sys.executable, "-m", "uniover_agent.main", *words],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         encoding="utf-8",
@@ -103,8 +112,8 @@ def _switch_lock(state: Literal["on", "off"]) -> str:
     # A falha sai em `stderr`; a desistência da pessoa, em `stdout`.
     said = (done.stderr.strip() or done.stdout.strip()).splitlines()
     if not said or any(line.startswith("Traceback") for line in said):
-        _log.warning("o comando da trava parou sem explicar (código %s)", done.returncode)
-        return LOCK_FAILED
+        _log.warning("o comando %s parou sem explicar (código %s)", words[0], done.returncode)
+        return failure
     return str(said[-1])
 
 
@@ -189,6 +198,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
         site_url=site_url,
         lock_installed=_lock_installed,
         switch_lock=_switch_lock,
+        files_off=_files_off,
     )
     controller = TrayController(env)
     # Primeira leitura só para escolher o ícone: o balão espera o ícone aparecer (ver `refresh`).
@@ -229,7 +239,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
     # O aviso de rede (sem internet, servidor fora, PC sem rede) fica no topo, sem ação, e só
     # aparece quando há motivo.
     showing = {"view": first}
-    in_menu = attrgetter("hint", "screen_session", "lock")
+    in_menu = attrgetter("hint", "screen_session", "lock", "files")
     hint_item = pystray.MenuItem(
         lambda _item: showing["view"].hint,
         None,
@@ -239,10 +249,11 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
 
     def items() -> tuple[Any, ...]:
         # Montado a cada `update_menu`: o item de parar leva a visualização que o menu mostra, e o
-        # da trava, o que ele diz fazer.
-        session, lock = showing["view"].screen_session, showing["view"].lock
-        shown = {"stop_screen": session, "lock": lock}
-        return (hint_item, *[item(entry, shown) for entry in menu_for(session, lock)])
+        # da trava e o dos arquivos, o que ele diz fazer.
+        view = showing["view"]
+        session, lock, files = view.screen_session, view.lock, view.files
+        shown = {"stop_screen": session, "lock": lock, "files": files.step if files else None}
+        return (hint_item, *[item(entry, shown) for entry in menu_for(session, lock, files)])
 
     size = small_icon_size()
     icon = SharpIcon(
