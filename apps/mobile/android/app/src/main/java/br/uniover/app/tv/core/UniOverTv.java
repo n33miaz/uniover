@@ -546,7 +546,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     @Override
     @PluginMethod
     public void requestPermissions(PluginCall call) {
-        reject(call, TvError.UNSUPPORTED);
+        if (!refused(call)) {
+            reject(call, TvError.UNSUPPORTED);
+        }
     }
 
     // --- answers ----------------------------------------------------------------------------------

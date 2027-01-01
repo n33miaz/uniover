@@ -1,6 +1,6 @@
 package br.uniover.app.tv.core;
 
-import androidx.webkit.WebViewFeature;
+import br.uniover.app.SiteWebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
@@ -14,10 +14,7 @@ final class TvPluginCalls {
 
     /** The same rule as the other plugins of the app: the bridge answers only when it is bound to the origin of the site. */
     static boolean isOriginBound(Bridge bridge) {
-        return (
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            !bridge.getConfig().isUsingLegacyBridge()
-        );
+        return SiteWebView.isOriginBound(bridge);
     }
 
     static void reject(PluginCall call, String code) {

@@ -16,7 +16,6 @@ import android.util.Base64;
 import android.widget.Toast;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
-import androidx.webkit.WebViewFeature;
 import br.uniover.app.files.DownloadsStorage;
 import br.uniover.app.files.FolderStorage;
 import br.uniover.app.files.PieceSaves;
@@ -181,12 +180,8 @@ public class FilesPlugin extends Plugin {
         }
     }
 
-    // An old WebView makes Capacitor fall back to a JavaScript interface that any frame of any origin can call.
     static boolean isOriginBound(Bridge bridge) {
-        return (
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            !bridge.getConfig().isUsingLegacyBridge()
-        );
+        return SiteWebView.isOriginBound(bridge);
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
