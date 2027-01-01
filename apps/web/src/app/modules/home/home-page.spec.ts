@@ -8,6 +8,7 @@ import { PcAvailability, PcStatus } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatus, HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
+import { TvIcon } from '../../shared/ui/tv-icon';
 import { HomePage } from './home-page';
 
 describe('HomePage', () => {
@@ -424,6 +425,17 @@ describe('HomePage', () => {
     );
     expect(el.querySelector('.hero-settings')?.getAttribute('aria-label')).toBe('Configurações');
     expect(el.querySelector('.shortcuts')).toBeNull();
+  });
+
+  it('draws the settings icon of the TV remote', async () => {
+    const { el } = await render();
+    const remote = TestBed.createComponent(TvIcon);
+    remote.componentRef.setInput('name', 'gear');
+    await remote.whenStable();
+    const paths = (root: Element) =>
+      Array.from(root.querySelectorAll('path'), (path) => path.getAttribute('d'));
+
+    expect(paths(el.querySelector('.hero-settings')!)).toEqual(paths(remote.nativeElement));
   });
 
   it('draws a different scene for each part of the day behind the greeting', async () => {
