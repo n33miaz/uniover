@@ -1,8 +1,9 @@
 # What keeps working while UniOver updates
 
 Four parts update on their own: the web, the server, the program of the PC (the agent) and the Android app. This page says what
-a person loses while each one does, for how long, what proves it and what is missing. It turns on no switch. It does not promise 100%: today nothing typed or trained was seen to be lost, but the PC stops for some seconds at each
-version of the agent, and the defects below are open.
+a person loses while each one does, for how long, what proves it and what is missing. It turns on no
+switch. It does not promise 100%: today nothing typed or trained was seen to be lost, but the PC stops for some seconds at each
+version of the agent, and the defects below that are not marked as closed are open.
 
 Read and measured on 01/01/2027, version 0.92.0, commit `1ca4d56d4`. How the agent installs and updates itself is in
 [its own study](install-update.md) and is not repeated here.
@@ -12,10 +13,9 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 
 ## In short
 
-- **Web:** a new version waits for the person. One exception: a key held on the TV remote for more than about 10 s (defect 4).
+- **Web:** a new version waits for the person, also while a finger holds a key or the touchpad of the TV remote, up to 60 s for each press.
 - **Server:** the page reconnects alone in about 0.3 s when the next server already answers. A command in that instant arrives, or fails
-  with a notice. One exception: the notice blames the internet of the phone (defect 3). A command is done once (defect 5, corrected),
-  with an agent that declares `command.once.v1`.
+  with a notice. A command is done once (defect 5, closed), with an agent that declares `command.once.v1`.
 - **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen up to about 5 s more.
 - **Android app:** the remote closes while Android replaces it. Read, not exercised.
 
@@ -23,7 +23,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 
 | Module | Web | Server | Agent, swap off | Android app |
 |---|---|---|---|---|
-| **TV through the PC**: keys, text, apps | Keeps working; defect 4 [W1] | Stream back in about 0.3 s; commands [S1] | Stops for the restart and comes back; a key pressed meanwhile fails with a notice that stays (defect 2) [A1] | Closes with the app [D1] |
+| **TV through the PC**: keys, text, apps | Keeps working [W1] | Stream back in about 0.3 s; commands [S1] | Stops for the restart and comes back; a key pressed meanwhile fails with a notice that leaves when the PC is back [A1] | Closes with the app [D1] |
 | **TV straight from the phone** | Same page, same rule [W1] | Keeps working; exercised with no network, not with a server that answers 502 [S2] | Keeps working; does not use the PC. Read, not exercised | Closes with the app; the pairing stays [D1] |
 | **PC control**: mouse, keys, text | Keeps working: the page on show is never reloaded [W2] | Keeps working on the direct channel for 40 s without a server [S3]; by the cloud, as the TV [S1] | Stops for the restart; a touch waits up to 5 s for it and then says "O PC está reconectando." [A2] | Closes with the app [D1] |
 | **PC screen** | Keeps working [W3] | Keeps working for 40 s without a server [S3] | Lost at once; the picture comes back alone, up to about 5 s after the program [A3] | Closes with the app [D1] |
@@ -37,7 +37,7 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 
 ### Evidence
 
-- **W1** `new-version-in-use.spec.ts`: the sheet of the TV stays; the held key is the known failure.
+- **W1** `new-version-in-use.spec.ts`: the sheet of the TV stays; a held key is not cut.
 - **W2** `new-version-in-use.spec.ts`: 47 characters typed while the version arrives, each delivered once and in order; a held key; a sheet.
   The page counts as in use as long as it is on show (`DirectChannel.pcInUse`), so it takes the version only after the person leaves it.
 - **W3** `apps/web/e2e/update/silent-update.spec.ts`, "waits in every window while one controls the PC".
@@ -156,16 +156,15 @@ ended before it releases the keys: its 10 s may be shorter than the sum of its c
 ## Corrections
 
 In the order a person notices. Each one is independent and ready to be asked for. "Fails first" is the test to see failing; the
-ones marked **kept** are already in the repository as known failures, and removing the mark is part of the correction. A corrected one
-stays in the table, for the numbers to keep their meaning.
+ones marked **kept** are already in the repository as known failures, and removing the mark is part of the correction. The ones marked (closed) are done, with the test that proves each one.
 
 | # | What the person notices | Cause | Files | Fails first | Size |
 |---|---|---|---|---|---|
 | 1 | The PC stops for seconds at each version, many times a week | The agent restarts for every version | Request 2 of [the study](install-update.md), then the criterion above | In that request | Medium |
-| 2 | On the TV, "O PC está reconectando." stays over the remote after the PC is back | Nothing closes the sheet when its cause ends | `tv-store-failures.ts`, `failure-help.service.ts` | **Kept:** `agent-restart.spec.ts`, "the notice of the restart leaves by itself" | Small |
-| 3 | During a deploy, the TV says "Sem Internet" and "Confira a internet do celular." | A 502 of the proxy counts as no answer (`isUnanswered`), and no answer opens the sheet of the network | `api-problem.ts`, `tv-errors.ts`, `failure-help.ts` | New: a 502 with the phone online says that the server is coming back | Small |
-| 4 | Holding volume for more than about 10 s, the page reloads under the finger | Between two sends nothing says that the finger is down; the last use is the first touch | `key-button.ts` with `registerUnsavedWork`, and the touchpad | **Kept:** `new-version-in-use.spec.ts`, "a key held on the TV" | Small |
-| 5 | **Corrected.** One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
+| 2 (closed) | On the TV, "O PC está reconectando." stays over the remote after the PC is back | Nothing closes the sheet when its cause ends | `tv-pc-back.ts`, `tv-store-failures.ts`, `failure-help.service.ts` | Passes: `agent-restart.spec.ts`, "the notice of the restart leaves by itself" | Small |
+| 3 (closed) | During a deploy, the TV says "Sem Internet" and "Confira a internet do celular." | A 502 of the proxy counts as no answer (`isUnanswered`), and no answer opens the sheet of the network | `api-problem.ts`, `tv-errors.ts`, `failure-help.ts` | Passes: `server-replaced.spec.ts`, "whose answer the proxy lost", and `tv-errors.spec.ts` | Small |
+| 4 (closed) | Holding volume for more than about 10 s, the page reloads under the finger | Between two sends nothing says that the finger is down; the last use is the first touch | `finger-down.ts`, used by `key-button.ts` and `touchpad-surface.ts` | Passes: `new-version-in-use.spec.ts`, "a key held on the TV" | Small |
+| 5 (closed) | One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
 | 6 | When a restart passes 20 s, the PC screen stays away for up to 15 s more | The direct channel waits 5, 15 and 60 s between tries and does not hear that the PC returned | `direct-backoff.ts`, `direct-channel.ts`, `pc-return.ts` | New: in `agent-restart.spec.ts`, with 22 s without the program, the screen asks again within 2 s of the return | Small |
 | 7 | After an update, Alt or a mouse button may stay pressed on the PC | The supervisor ends the program by force, and only the swap without downtime releases what it held. Rare: the swap waits for 60 s without use, 10 minutes at most | `composition/connection_startup.py`, `connection.py` | **Kept:** `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held` | Small |
 | 8 | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | New: an unknown kind gives a general text, in the specs of the three files | Small |
