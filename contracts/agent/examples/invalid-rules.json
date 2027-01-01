@@ -52,5 +52,9 @@
   "tv-access-put-with-token.json": ["/body additionalProperties token"],
   "tv-access-put-without-sealed.json": ["/body required sealed"],
   "tv-access-put-without-transfer.json": ["/body required transferId"],
-  "tv-access-put-without-tv.json": ["/body required tvId"]
+  "tv-access-put-without-tv.json": ["/body required tvId"],
+  "tv-discovery-id-with-line-break.json": ["/body/tvs/0/id not", "/body/tvs/0/id pattern"],
+  "tv-pair-tv-with-line-break.json": ["/body/tvId not", "/body/tvId pattern"],
+  "tv-permission-request-tv-with-line-break.json": ["/body/tvId not", "/body/tvId pattern"],
+  "tv-select-tv-with-line-break.json": ["/body/tvId not", "/body/tvId pattern"]
 }

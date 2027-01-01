@@ -184,6 +184,28 @@ public class AgentEnvelopeValidatorTests
         Validator.Validate(json).Error.Code.Should().Be(AgentEnvelopeValidator.SchemaViolation);
     }
 
+    [Theory]
+    [InlineData("tv.discovery.v1")]
+    [InlineData("tv.select.v1")]
+    [InlineData("tv.pair.v1")]
+    [InlineData("tv.permission.request.v1")]
+    public void Rejects_ATvIdThatEndsWithALineBreak(string type)
+    {
+        var json = Mutate(type, n =>
+        {
+            if (type == "tv.discovery.v1")
+            {
+                n["body"]!["tvs"]![0]!["id"] = "a1b2c3d4e5f60718\n";
+            }
+            else
+            {
+                n["body"]!["tvId"] = "a1b2c3d4e5f60718\n";
+            }
+        });
+
+        Validator.Validate(json).Error.Code.Should().Be(AgentEnvelopeValidator.SchemaViolation);
+    }
+
     [Fact]
     public void Rejects_ExtraBodyField()
     {
