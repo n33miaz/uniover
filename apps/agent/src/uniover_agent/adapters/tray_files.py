@@ -8,7 +8,7 @@ permission. What was told is kept in `pc-files-told.json`.
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,7 +21,7 @@ TOLD_FILE: Final = "pc-files-told.json"
 
 
 def on_message(at: float) -> str:
-    when = datetime.fromtimestamp(at).astimezone()
+    when = datetime.fromtimestamp(at, UTC).astimezone()
     return (
         f"Os arquivos deste PC estão ativos nos celulares da sua conta desde {when:%d/%m/%Y} às "
         f'{when:%H:%M}. Para desligar, use "Arquivos pelo celular" neste ícone.'
@@ -48,7 +48,7 @@ class FilesTray:
             return None
         if grant.state == "off":
             return FilesItem("on")
-        since = f"{datetime.fromtimestamp(grant.at).astimezone():%d/%m/%Y}"
+        since = f"{datetime.fromtimestamp(grant.at, UTC).astimezone():%d/%m/%Y}"
         return FilesItem("off", since if grant.state == "on" else "")
 
     def ask_to_turn_on(self) -> None:

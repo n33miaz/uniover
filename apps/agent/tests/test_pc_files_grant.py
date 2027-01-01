@@ -182,6 +182,9 @@ async def test_a_lost_list_on_the_first_start_is_not_an_update_to_grant(pc: Pc) 
         '{"state": "on", "at": true, "how": "pc", "apiUrl": "x", "agentId": "y"}',
         '{"state": "yes", "at": 1, "how": "pc", "apiUrl": "x", "agentId": "y"}',
         '{"state": "on", "at": NaN, "how": "pc", "apiUrl": "x", "agentId": "y"}',
+        # A date that no system can show.
+        '{"state": "on", "at": 1e12, "how": "pc", "apiUrl": "https://api.example.test", '
+        '"agentId": "pc-casa"}',
         "[" * 100_000,
     ],
 )

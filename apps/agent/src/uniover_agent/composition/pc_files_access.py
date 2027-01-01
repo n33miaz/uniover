@@ -13,7 +13,7 @@ import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -103,7 +103,7 @@ def _accepted_at_installation(file: FilesGrantFile, settings: Settings) -> bool:
 
 
 def _shown(at: float) -> str:
-    return datetime.fromtimestamp(at).astimezone().strftime("%d/%m/%Y às %H:%M")
+    return datetime.fromtimestamp(at, UTC).astimezone().strftime("%d/%m/%Y às %H:%M")
 
 
 def run_command(settings: Settings, state: str) -> int:
