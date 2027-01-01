@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BRAND_GEAR, BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
+import { BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
 import { BrandGear } from './brand-gear';
 
 @Component({
@@ -126,7 +126,7 @@ describe('BrandGear pointer styles', () => {
     (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
 
   it('turns by whole teeth, so the rest position after a turn is the same drawing', () => {
-    const tooth = 360 / BRAND_GEAR.teeth;
+    const tooth = 360 / 8;
     expect(BRAND_GEAR_TURN.hoverDeg % tooth).toBe(0);
     expect(BRAND_GEAR_TURN.tapDeg % tooth).toBe(0);
     expect(styles()).toContain(`rotate: ${BRAND_GEAR_TURN.hoverDeg}deg`);

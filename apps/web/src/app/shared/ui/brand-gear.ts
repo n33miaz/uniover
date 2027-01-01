@@ -7,17 +7,13 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import {
-  BRAND_GEAR_TURN,
-  BRAND_HEADER_ICON_SIZE,
-  BRAND_STATE_MOTION,
-} from '../../core/brand/brand-state';
+import { BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
 
 /**
  * Dá à engrenagem do topo da Início o movimento da tecla de configurações do controle: ao passar o ponteiro ela gira 45
- * graus e, ao toque, um quarto de volta que volta suave. Envolve o ícone (`<app-brand-gear><app-home-glyph name="gear"
- * /></app-brand-gear>`) e ocupa todo o alvo de toque; o ícone tem o tamanho de `--brand-icon-size` (24 px), o mesmo
- * do ícone do UniOver do outro lado. Enter e Espaço no link ou botão que a envolve giram também. O toque acende ainda um
+ * graus e, ao toque, um quarto de volta que volta suave. Envolve o ícone (`<app-brand-gear><app-tv-icon name="gear"
+ * /></app-brand-gear>`) e ocupa todo o alvo de toque; o desenho e o tamanho do ícone são os da tecla do controle, e quem
+ * envolve a engrenagem os define. Enter e Espaço no link ou botão que a envolve giram também. O toque acende ainda um
  * fundo redondo e suave, que some devagar. Sem movimento para quem pediu menos.
  */
 @Component({
@@ -33,8 +29,6 @@ import {
   template: `<span class="turn"><ng-content /></span>`,
   styles: `
     :host {
-      --brand-icon-size: ${BRAND_HEADER_ICON_SIZE};
-      --glyph-size: var(--brand-icon-size);
       position: relative;
       isolation: isolate;
       display: grid;
@@ -50,6 +44,7 @@ import {
       border-radius: 50%;
       background: var(--a-accent-soft);
       opacity: 0;
+      translate: var(--brand-gear-shift, 3.375px) 0;
     }
     :host(.fx)::before {
       opacity: 1;
@@ -58,8 +53,8 @@ import {
       display: grid;
       place-items: center;
       line-height: 0;
-      /* O desenho não enche a caixa de 24 px como o ícone do outro lado: recua a diferença, sem tirar o fundo do centro. */
-      translate: var(--brand-gear-shift, -1.25px) 0;
+      /* Puts the ink of the gear as far from the screen edge as the icon on the other side (18 px). */
+      translate: var(--brand-gear-shift, 3.375px) 0;
     }
     @media (prefers-reduced-motion: no-preference) {
       :host::before {

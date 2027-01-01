@@ -1,5 +1,4 @@
 import { Component, computed, input } from '@angular/core';
-import { brandGearPath } from '../../core/brand/brand-state';
 import { ModuleIcon } from '../../core/modules/module-registry';
 
 /**
@@ -201,15 +200,6 @@ const GLYPHS = {
   devices: {
     box: '0 0 24 24',
     layers: [['line', 'M4 5.5h11v9H4z M7.5 18.5h4 M9.5 14.5v4 M18 8.5h2v10h-6']],
-  },
-  gear: {
-    box: '0 0 24 24',
-    layers: [
-      // Gerada por uma regra só (dentes iguais e simétricos): `brandGearPath` em `core/brand/brand-state.ts`.
-      // A mancha usa o mesmo caminho: o furo central é um subcaminho em sentido oposto e fica vazio.
-      ['fill', brandGearPath()],
-      ['line', brandGearPath()],
-    ],
   },
   pencil: {
     box: '0 0 24 24',
