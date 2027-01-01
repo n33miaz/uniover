@@ -1,18 +1,12 @@
-import AxeBuilder from '@axe-core/playwright';
 import { Locator, Page } from '@playwright/test';
-import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { afterFrames } from '../screens/screen-helpers';
 import {
   HOT_STATE,
   MockShortcut,
-  MockTvState,
   SHORTCUTS,
-  TvMock,
   emitSse,
   failSse,
-  installFakeEventSource,
-  mockTvApi,
   releaseSse,
   sseUrls,
   tvStreamUrl,
@@ -21,56 +15,23 @@ import {
 import { scrollFrames } from './scroll-frames';
 import { BROKEN_PNG, ICONS, TINY_WEBP, noisyIcon, toDataUri } from './synthetic-icons';
 import { TV_LIST_URL } from '../tv-list-url';
+import {
+  button,
+  expectNoSeriousViolations,
+  flushRequests,
+  identity,
+  keyboardDialog,
+  keyboardField,
+  openKeyboard,
+  openTv,
+  sendState,
+  settleMotion,
+  setupTvControl,
+  signIn,
+  tv,
+} from './tv-control';
 
-// A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
-test.use({ serviceWorkers: 'block' });
-
-let identity: IdentityMock;
-let tv: TvMock;
-
-test.beforeEach(async ({ context, page }) => {
-  identity = await mockIdentityApi(context);
-  tv = await mockTvApi(context, identity);
-  await installFakeEventSource(page);
-  // Números e touchpad são opcionais (Personalizar) e começam desligados; este arquivo prova as três páginas do palco,
-  // então liga os dois para a conta que entrar, sem pisar em escolhas que um teste já tenha gravado.
-  await page.addInitScript(() => {
-    const accountId = localStorage.getItem('uniover.account-id');
-    if (!accountId) return;
-    const key = `uniover.tv.prefs.v2.${encodeURIComponent(accountId)}`;
-    if (localStorage.getItem(key) === null) {
-      localStorage.setItem(key, JSON.stringify({ showNumbers: true, showTouchpad: true }));
-    }
-  });
-});
-
-async function signIn(page: Page) {
-  await page.goto('/entrar');
-  await page.getByLabel('E-mail').fill(OWNER.email);
-  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
-/** Entra, abre /tv e entrega o instantâneo que a API manda ao abrir o fluxo (estado e atalhos). */
-async function openTv(page: Page, path = '/tv') {
-  await signIn(page);
-  await page.goto(path);
-  await waitForTvStream(page, tv);
-  await emitSse(page, 'tv.state', tv.state);
-  await emitSse(page, 'tv.shortcuts', tv.shortcuts);
-}
-
-function seriousViolations(violations: { id: string; impact?: string | null }[]) {
-  return violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
-}
-
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(seriousViolations(violations as never)).toEqual([]);
-}
+setupTvControl();
 
 async function expectNoVerticalScroll(page: Page) {
   const overflow = await page.evaluate(
@@ -108,8 +69,6 @@ async function expectSameSquares(tiles: Locator): Promise<number> {
   return sizes[0].width;
 }
 
-const button = (root: Page | Locator, name: string) =>
-  root.getByRole('button', { name, exact: true });
 /** As páginas do palco, na ordem; números e touchpad são opcionais (ligados em todo este arquivo, ver `beforeEach`). */
 const STAGE_PAGES = ['directions', 'numbers', 'touchpad'] as const;
 /** A página à vista: a única que não está inerte (não há pontos de página). */
@@ -141,9 +100,6 @@ async function expectChipNames(page: Page, names: string[]) {
 
 const appsDialog = (page: Page) => page.getByRole('dialog', { name: 'Apps da TV' });
 
-const keyboardDialog = (page: Page) => page.getByRole('dialog', { name: 'Teclado' });
-const keyboardField = (page: Page) => page.getByLabel('Texto para a TV');
-
 const menuDialog = (page: Page) => page.getByRole('dialog', { name: 'Mais opções' });
 
 /** Abre o menu pelos três pontos do cabeçalho. */
@@ -158,27 +114,6 @@ async function openApps(page: Page) {
   await menuDialog(page).getByRole('button', { name: 'Apps da TV' }).click();
   await expect(appsDialog(page)).toBeVisible();
   await expect(menuDialog(page)).toHaveCount(0);
-}
-
-/**
- * Espera as animações e transições que têm fim acabarem (o painel sobe e os azulejos entram em escalonado): axe e print
- * só valem com tudo parado, porque a opacidade a meio caminho muda o contraste medido e o desenho.
- */
-async function settleMotion(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
-}
-
-async function openKeyboard(page: Page) {
-  await button(page, 'Teclado').click();
-  await expect(keyboardDialog(page)).toBeVisible();
-  await expect(keyboardField(page)).toBeVisible();
 }
 
 /** Os setores do anel têm a caixa do anel inteiro (recortada em triângulo): o toque vai no lado de cada um. */
@@ -196,9 +131,6 @@ async function pressRing(page: Page, name: string) {
   await target.click({ position: { x: box.width * spot.x, y: box.height * spot.y } });
 }
 
-const sendState = (page: Page, change: Partial<MockTvState>) =>
-  emitSse(page, 'tv.state', { ...HOT_STATE, ...change });
-
 /** Rolagem do carrossel do palco: espera o encaixe terminar na página `index` antes de medir. */
 async function settlePage(page: Page, index: number) {
   await expect
@@ -208,15 +140,6 @@ async function settlePage(page: Page, index: number) {
         .evaluate((el, i) => Math.abs(el.scrollLeft - i * el.clientWidth), index),
     )
     .toBeLessThanOrEqual(1);
-}
-
-/**
- * Espera os pedidos que a página já disparou chegarem ao mock. A rota registra cada pedido assim que ele chega, na ordem
- * em que a página os fez, então a volta de um pedido novo garante que os anteriores já estão registrados. É o que
- * permite afirmar que algo NÃO foi enviado depois de avançar o relógio, sem esperar tempo de verdade.
- */
-async function flushRequests(page: Page) {
-  await page.evaluate(() => fetch('/api/v1/tv/fence').then(() => undefined));
 }
 
 /** Deslize de dedo de verdade (só o Chromium tem o toque sintético do CDP). */
@@ -1809,276 +1732,6 @@ test.describe('painel Apps', () => {
     // Sabe-se por que não há lista: o motivo no lugar do "Buscar apps", que não adiantaria.
     await expect(dialog.getByText('O computador que controla a TV está desligado')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Buscar Apps da TV' })).toHaveCount(0);
-  });
-});
-
-test.describe('barra do Teclado', () => {
-  const texts = () => tv.requests.filter((r) => r.path === '/text').map((r) => r.body?.['text']);
-
-  // O envio do texto junta as letras por tempo: o relógio falso entra antes da navegação e o teste o avança.
-  test.beforeEach(async ({ page }) => {
-    await page.clock.install();
-  });
-
-  test('com a barra aberta o toque no controle chega à TV e o foco fica no campo', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    await button(page, 'OK').click();
-    await expect.poll(() => tv.keysSent()).toEqual(['OK']);
-    await expect(keyboardDialog(page)).toBeVisible();
-    await expect(keyboardField(page)).toBeFocused();
-  });
-
-  test('digitar no campo, com Enter, espaço, setas e apagar, nunca aperta tecla da TV', async ({
-    page,
-  }) => {
-    await openTv(page);
-    // Digita logo depois do toque no Teclado, sem esperar o painel: a corrida entre o toque e o foco no campo.
-    await button(page, 'Teclado').click();
-    await page.keyboard.type('ab c');
-    await expect(keyboardField(page)).toBeFocused();
-    for (const key of [
-      'Enter',
-      'Space',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-      'Backspace',
-      'Home',
-      'End',
-      'Tab',
-      'Shift+Tab',
-    ]) {
-      // O Enter larga o campo: cada tecla é apertada com o foco nele.
-      await keyboardField(page).focus();
-      await page.keyboard.press(key);
-    }
-    // O teclado virtual do celular chega como texto inserido (sem tecla): nada disso vira comando.
-    await keyboardField(page).focus();
-    await page.keyboard.insertText(' ok');
-    await page.keyboard.press('Enter');
-    await page.clock.runFor(2_000);
-    expect(tv.keysSent()).toEqual([]);
-    // Pronto devolve o foco ao botão do Teclado: Enter e setas ali não chegam ao direcional nem aos atalhos.
-    await button(keyboardDialog(page), 'Pronto, fechar').click();
-    await expect(keyboardDialog(page)).toHaveCount(0);
-    for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown']) {
-      await page.keyboard.press(key);
-    }
-    expect(tv.keysSent()).toEqual([]);
-    expect(texts().length).toBeGreaterThan(0);
-  });
-
-  test('sem o agente a barra já mostra que o texto não chega, antes de digitar, e nada é enviado', async ({
-    page,
-  }, info) => {
-    await openTv(page);
-    await sendState(page, { agentOnline: false, connection: 'disconnected', volume: null });
-    await openKeyboard(page);
-    await expect(keyboardDialog(page).getByRole('status')).toHaveText(
-      'O texto não está chegando à TV.',
-    );
-    await expect(keyboardDialog(page).locator('.field')).toHaveAttribute('data-state', 'trouble');
-    await settleMotion(page);
-    await screenshot(page, `test-results/tv-keyboard-agent-off-${info.project.name}.png`);
-    await expectNoSeriousViolations(page);
-    expect(texts()).toEqual([]);
-  });
-
-  test('a barra tem só o campo, já com o foco, no lugar do cabeçalho', async ({ page }, info) => {
-    await openTv(page);
-    await openKeyboard(page);
-    await expect(keyboardField(page)).toBeFocused();
-    await expect(keyboardDialog(page).getByRole('button')).toHaveCount(1);
-    await expect(keyboardDialog(page).getByRole('heading')).toHaveCount(0);
-    const card = (await keyboardDialog(page).boundingBox())!;
-    expect(card.y + card.height).toBeLessThan(80);
-    await expectNoHorizontalScroll(page);
-    await settleMotion(page);
-    await screenshot(page, `test-results/tv-keyboard-${info.project.name}.png`);
-    await expectNoSeriousViolations(page);
-  });
-
-  test('o texto vai para a TV enquanto se digita, sem Enviar nem OK, e o campo não limpa', async ({
-    page,
-  }, info) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    // Digitação seguida: a primeira letra vai na hora e o resto se junta; o último envio tem o texto completo.
-    await page.keyboard.type('batman', { delay: 40 });
-    await expect.poll(() => texts().at(-1)).toBe('batman');
-    // Cada envio é um prefixo do que se digitou, cada vez maior: nunca um pedaço solto, nem o mesmo texto de novo.
-    const sent = texts() as string[];
-    expect(sent[0]).toBe('b');
-    sent.forEach((text, index) => {
-      expect('batman'.startsWith(text)).toBe(true);
-      if (index > 0) expect(text.length).toBeGreaterThan(sent[index - 1].length);
-    });
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual(sent);
-    await expect(field).toHaveValue('batman');
-    await settleMotion(page);
-    await screenshot(page, `test-results/tv-keyboard-typed-${info.project.name}.png`);
-    await expectNoSeriousViolations(page);
-  });
-
-  test('com pausas entre as letras o app manda o texto completo a cada pausa, nunca só o pedaço novo', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    for (const [index, letter] of ['b', 'a', 't'].entries()) {
-      await page.keyboard.type(letter);
-      // A pausa entre as letras: o relógio passa do prazo de junção e o envio dessa letra chega ao mock.
-      await page.clock.runFor(450);
-      await expect.poll(() => texts().length).toBe(index + 1);
-    }
-    expect(texts()).toEqual(['b', 'ba', 'bat']);
-    // Apagar uma letra também sincroniza (o texto da TV passa a ser o do campo).
-    await page.keyboard.press('Backspace');
-    await expect.poll(() => texts()).toEqual(['b', 'ba', 'bat', 'ba']);
-  });
-
-  test('apagar até esvaziar manda o texto vazio para a TV, que apaga o que o agente digitou', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    await field.fill('bat');
-    await expect.poll(() => texts()).toEqual(['bat']);
-    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
-    await expect(field).toHaveValue('');
-    // O último pedido é o vazio (os do meio podem ter se juntado).
-    await expect.poll(() => texts().at(-1)).toBe('');
-    const sent = texts() as string[];
-    sent.forEach((text) => expect('bat'.startsWith(text)).toBe(true));
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual(sent);
-  });
-
-  test('apagar tudo de uma vez também manda o texto vazio', async ({ page }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    await field.fill('bat');
-    await expect.poll(() => texts()).toEqual(['bat']);
-    await field.fill('');
-    await expect.poll(() => texts()).toEqual(['bat', '']);
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual(['bat', '']);
-  });
-
-  test('uma rajada de letras sai em poucas requisições, a primeira na hora e a última com o texto final', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    // Tudo dentro de uma tarefa só do navegador: nenhuma resposta chega no meio, então o resultado não depende de tempo.
-    await field.evaluate((element: HTMLInputElement) => {
-      for (const text of ['a', 'ab', 'abc', 'abcd', 'abcde', 'abcdef']) {
-        element.value = text;
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
-    await expect.poll(() => texts().at(-1)).toBe('abcdef');
-    // A primeira letra foi na hora; as outras cinco viraram uma requisição só (uma em voo por vez).
-    expect(texts()).toEqual(['a', 'abcdef']);
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual(['a', 'abcdef']);
-  });
-
-  test('Limpar esvazia o campo do celular e o da TV, e Pronto fecha o painel, enviando o que faltava', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    await field.fill('bat');
-    await expect.poll(() => texts()).toEqual(['bat']);
-    await button(keyboardDialog(page), 'Limpar').click();
-    await expect(field).toHaveValue('');
-    await expect.poll(() => texts()).toEqual(['bat', '']);
-    await page.clock.runFor(600);
-    await flushRequests(page);
-    expect(texts()).toEqual(['bat', '']);
-
-    // Duas mudanças seguidas e o painel fecha: o que ainda esperava a cauda não se perde.
-    await field.evaluate((element: HTMLInputElement) => {
-      for (const text of ['x', 'xy']) {
-        element.value = text;
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
-    await button(keyboardDialog(page), 'Pronto, fechar').click();
-    await expect(keyboardDialog(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/\/tv\/$/);
-    await expect(button(page, 'Teclado')).toBeFocused();
-    await expect.poll(() => texts().at(-1)).toBe('xy');
-    expect(texts()).toEqual(['bat', '', 'x', 'xy']);
-  });
-
-  test('abrir e fechar o painel sem digitar não manda nada', async ({ page }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    await page.keyboard.press('Escape');
-    await expect(keyboardDialog(page)).toHaveCount(0);
-    await page.clock.runFor(400);
-    await flushRequests(page);
-    expect(texts()).toEqual([]);
-  });
-
-  test('o painel fica aberto sobre o controle: dá para digitar e fechar sem trocar de tela', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    await keyboardField(page).fill('oi');
-    await expect.poll(() => texts()).toEqual(['oi']);
-    // O controle segue por trás (o endereço não mudou) e volta inteiro ao fechar.
-    await expect(page).toHaveURL(/\/tv\/$/);
-    await page.keyboard.press('Escape');
-    await expect(keyboardDialog(page)).toHaveCount(0);
-    await button(page, 'Voltar').click();
-    await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
-  });
-
-  test('o que passa de 200 caracteres não entra no campo, e o resto vai', async ({ page }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    await keyboardField(page).fill('a'.repeat(201));
-    await expect(keyboardField(page)).toHaveValue('a'.repeat(200));
-    await expect.poll(() => texts()).toEqual(['a'.repeat(200)]);
-  });
-
-  test('uma falha não mostra palavra nenhuma, não perde o texto e tenta de novo sozinha', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await openKeyboard(page);
-    const field = keyboardField(page);
-    const state = keyboardDialog(page).locator('.field');
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await field.fill('bat');
-    await expect(state).toHaveAttribute('data-state', 'trouble');
-    await expect(page.getByText('A TV não respondeu a tempo.', { exact: false })).toHaveCount(0);
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    await expect(field).toHaveValue('bat');
-
-    tv.commandFailure = null;
-    await page.clock.runFor(1_000);
-    await expect.poll(() => texts()).toEqual(['bat', 'bat']);
-    await expect(state).not.toHaveAttribute('data-state', 'trouble');
-    await expect(field).toHaveValue('bat');
   });
 });
 
