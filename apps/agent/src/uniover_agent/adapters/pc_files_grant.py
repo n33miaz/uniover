@@ -28,6 +28,8 @@ ASK_FILE: Final = "pc-files-ask"
 ASK_FRESH_SECONDS: Final = 60.0
 MAX_APPROVED: Final = 20
 VERSION: Final = 1
+# The year 3000: Windows shows no local date past it.
+MAX_AT: Final = 32_503_680_000
 _READ_DELAYS: Final = (0.02, 0.05, 0.1)
 
 # `on`: every device of the account. `ask`: each device is asked about. `off`: nobody.
@@ -110,7 +112,7 @@ class FilesGrantFile:
             state is None
             or isinstance(at, bool)
             or not isinstance(at, int | float)
-            or not 0 <= at < 2**40  # also refuses NaN
+            or not 0 <= at < MAX_AT  # also refuses NaN
             or not all(isinstance(text, str) for text in texts)
         ):
             return None
