@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "at": "2026-11-05T12:00:00Z",
+  "categories": {
+    "temp": {
+      "bytes": 0,
+      "items": 0,
+      "keptBytes": 0,
+      "links": 0,
+      "unreadable": 0,
+      "complete": true,
+      "names": [
+        "a.tmp"
+      ]
+    },
+    "recycleBin": {
+      "bytes": 2469606195,
+      "items": 38,
+      "keptBytes": 0,
+      "links": 0,
+      "unreadable": 0,
+      "complete": true
+    },
+    "browserCache": {
+      "bytes": 1503238553,
+      "items": 18342,
+      "keptBytes": 0,
+      "links": 0,
+      "unreadable": 0,
+      "complete": true
+    },
+    "systemCache": {
+      "bytes": 429496729,
+      "items": 612,
+      "keptBytes": 0,
+      "links": 0,
+      "unreadable": 0,
+      "complete": true
+    }
+  }
+}

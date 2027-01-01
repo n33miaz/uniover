@@ -158,6 +158,18 @@ for (const f of launcherInvalid) {
   if (launcherValidate(read(join(launcherRoot, "examples/invalid", f)))) fail(`tv-launcher: exemplo inválido aceito (${f})`);
 }
 
+// Verificação da limpeza do PC (pc-cleanup/): o relatório que o agente monta, fora do envelope e sem tipos gerados.
+const cleanupRoot = join(root, "..", "pc-cleanup");
+const cleanupValidate = ajv.compile(read(join(cleanupRoot, "scan.v1.schema.json")));
+const cleanupList = (d) => readdirSync(join(cleanupRoot, "examples", d)).filter((f) => f.endsWith(".json")).sort();
+for (const f of cleanupList("valid")) {
+  if (!cleanupValidate(read(join(cleanupRoot, "examples/valid", f)))) fail(`pc-cleanup: exemplo válido rejeitado (${f}): ${ajv.errorsText(cleanupValidate.errors)}`);
+}
+if (cleanupList("invalid").length < 4) fail("pc-cleanup: são necessários ao menos 4 exemplos inválidos");
+for (const f of cleanupList("invalid")) {
+  if (cleanupValidate(read(join(cleanupRoot, "examples/invalid", f)))) fail(`pc-cleanup: exemplo inválido aceito (${f})`);
+}
+
 // Entregas seladas do app ao PC (vacuum/ e tv/): cada vetor é refeito só com os próprios valores, com os parâmetros do
 // README. A primeira linha do texto separa um uso do outro. O app e o agente leem os mesmos arquivos nos seus testes.
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -211,5 +223,6 @@ console.log(`ok: ${byType.size} esquemas, ${list("examples/valid").length} váli
 console.log(`ok: screen, ${byKind.size} esquemas, ${list("screen/examples/valid").length} válidos, ${screenInvalid.length} inválidos`);
 console.log(`ok: secure-desktop, ${byOp.size} esquemas, ${list("secure-desktop/examples/valid").length} válidos, ${secureDesktopInvalid.length} inválidos`);
 console.log(`ok: tv-launcher config.v1, ${launcherList("valid").length} válidos, ${launcherInvalid.length} inválidos`);
+console.log(`ok: pc-cleanup scan.v1, ${cleanupList("valid").length} válidos, ${cleanupList("invalid").length} inválidos`);
 console.log(`ok: vacuum, ${vacuumVectors} vetores da chave selada`);
 console.log(`ok: tv, ${tvVectors} vetores da permissão selada, ${tvSeal.contents.length} casos de conteúdo`);
