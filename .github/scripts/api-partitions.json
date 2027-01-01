@@ -113,7 +113,7 @@
     {
       "name": "tv",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
-      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests", "UniOver.IntegrationTests.Tv.TvWithoutPcTests", "UniOver.IntegrationTests.Tv.StateAndMessagesTests", "UniOver.IntegrationTests.Tv.TvImplicitAccessConversionTests", "UniOver.IntegrationTests.Tv.PowerScheduleTests", "UniOver.IntegrationTests.Tv.TvRemovalInFlightTests", "UniOver.IntegrationTests.Tv.TvLinkRebindRaceTests", "UniOver.IntegrationTests.Tv.CleanupTests", "UniOver.IntegrationTests.Tv.ShortcutOrderTests", "UniOver.IntegrationTests.Tv.TvAccountDefaultTests", "UniOver.IntegrationTests.Tv.TvShareLinkTests", "UniOver.IntegrationTests.Tv.TvAddPcScopeTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessSleepTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessLossTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessPutTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessDropTests"],
+      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests", "UniOver.IntegrationTests.Tv.StateAndMessagesTests", "UniOver.IntegrationTests.Tv.PowerScheduleTests", "UniOver.IntegrationTests.Tv.TvLinkRebindRaceTests", "UniOver.IntegrationTests.Tv.CleanupTests", "UniOver.IntegrationTests.Tv.ShortcutOrderTests", "UniOver.IntegrationTests.Tv.TvAccountDefaultTests", "UniOver.IntegrationTests.Tv.TvShareLinkTests", "UniOver.IntegrationTests.Tv.TvAddPcScopeTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessSleepTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessLossTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessDropTests", "UniOver.IntegrationTests.Tv.TvWithoutPcTests", "UniOver.IntegrationTests.Tv.TvImplicitAccessConversionTests", "UniOver.IntegrationTests.Tv.TvRemovalInFlightTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessPutTests", "UniOver.IntegrationTests.Tv.TvFamilyTests", "UniOver.IntegrationTests.Tv.TvTargetTests", "UniOver.IntegrationTests.Tv.TvOpenTests", "UniOver.IntegrationTests.Tv.TvPermissionTests", "UniOver.IntegrationTests.Tv.SamsungPermissionTests", "UniOver.IntegrationTests.Tv.TvOwnerVisibilityTests", "UniOver.IntegrationTests.Tv.PairTests", "UniOver.IntegrationTests.Tv.TvInviteSharingTests", "UniOver.IntegrationTests.Tv.PermissionLeaseTests", "UniOver.IntegrationTests.Tv.TvLayoutTests", "UniOver.IntegrationTests.Tv.TvOwnPcsOnlyTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",
@@ -123,7 +123,7 @@
     {
       "name": "tv-b",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
-      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests", "UniOver.IntegrationTests.Tv.TvWithoutPcTests"],
+      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",
@@ -133,7 +133,17 @@
     {
       "name": "tv-c",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
-      "classes": ["UniOver.IntegrationTests.Tv.StateAndMessagesTests", "UniOver.IntegrationTests.Tv.TvImplicitAccessConversionTests", "UniOver.IntegrationTests.Tv.PowerScheduleTests", "UniOver.IntegrationTests.Tv.TvRemovalInFlightTests", "UniOver.IntegrationTests.Tv.TvLinkRebindRaceTests", "UniOver.IntegrationTests.Tv.CleanupTests", "UniOver.IntegrationTests.Tv.ShortcutOrderTests", "UniOver.IntegrationTests.Tv.TvAccountDefaultTests", "UniOver.IntegrationTests.Tv.TvShareLinkTests", "UniOver.IntegrationTests.Tv.TvAddPcScopeTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessSleepTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessLossTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessPutTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessDropTests"],
+      "classes": ["UniOver.IntegrationTests.Tv.StateAndMessagesTests", "UniOver.IntegrationTests.Tv.PowerScheduleTests", "UniOver.IntegrationTests.Tv.TvLinkRebindRaceTests", "UniOver.IntegrationTests.Tv.CleanupTests", "UniOver.IntegrationTests.Tv.ShortcutOrderTests", "UniOver.IntegrationTests.Tv.TvAccountDefaultTests", "UniOver.IntegrationTests.Tv.TvShareLinkTests", "UniOver.IntegrationTests.Tv.TvAddPcScopeTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessSleepTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessLossTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessDropTests"],
+      "paths": [
+        "apps/api/src/Modules/Tv/**",
+        "apps/api/tests/UniOver.Modules.Tv.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/**"
+      ]
+    },
+    {
+      "name": "tv-d",
+      "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "classes": ["UniOver.IntegrationTests.Tv.TvWithoutPcTests", "UniOver.IntegrationTests.Tv.TvImplicitAccessConversionTests", "UniOver.IntegrationTests.Tv.TvRemovalInFlightTests", "UniOver.IntegrationTests.Tv.TvPhoneAccessPutTests", "UniOver.IntegrationTests.Tv.TvFamilyTests", "UniOver.IntegrationTests.Tv.TvTargetTests", "UniOver.IntegrationTests.Tv.TvOpenTests", "UniOver.IntegrationTests.Tv.TvPermissionTests", "UniOver.IntegrationTests.Tv.SamsungPermissionTests", "UniOver.IntegrationTests.Tv.TvOwnerVisibilityTests", "UniOver.IntegrationTests.Tv.PairTests", "UniOver.IntegrationTests.Tv.TvInviteSharingTests", "UniOver.IntegrationTests.Tv.PermissionLeaseTests", "UniOver.IntegrationTests.Tv.TvLayoutTests", "UniOver.IntegrationTests.Tv.TvOwnPcsOnlyTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",
@@ -164,7 +174,7 @@
       "name": "devices",
       "namespaces": ["UniOver.IntegrationTests.Devices", "UniOver.IntegrationTests.Devices.*"],
       "excludeNamespaces": ["UniOver.IntegrationTests.Devices.PcControl*"],
-      "excludeClasses": ["UniOver.IntegrationTests.Devices.RemoteCare.RemoteCareTests", "UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.Pairing.PairingFlowTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcFamilyTests", "UniOver.IntegrationTests.Devices.RemoteIce.RemoteIceTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonChannelTests"],
+      "excludeClasses": ["UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcFamilyTests", "UniOver.IntegrationTests.Devices.RemoteIce.RemoteIceTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonChannelTests"],
       "paths": [
         "apps/api/src/Modules/Devices/**",
         "apps/api/tests/UniOver.Modules.Devices.Tests/**",
@@ -187,7 +197,7 @@
     {
       "name": "devices-b",
       "namespaces": ["UniOver.IntegrationTests.Devices", "UniOver.IntegrationTests.Devices.*"],
-      "classes": ["UniOver.IntegrationTests.Devices.RemoteCare.RemoteCareTests", "UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.Pairing.PairingFlowTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcFamilyTests", "UniOver.IntegrationTests.Devices.RemoteIce.RemoteIceTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonChannelTests"],
+      "classes": ["UniOver.IntegrationTests.Devices.PcSharing.PcMemberAccessTests", "UniOver.IntegrationTests.Devices.Beacons.AgentBeaconTests", "UniOver.IntegrationTests.Devices.UnlockApproval.UnlockApprovalTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcShareLinkTests", "UniOver.IntegrationTests.Devices.Pairing.GuestSelfApprovalTests", "UniOver.IntegrationTests.Devices.PcSharing.PcFamilyTests", "UniOver.IntegrationTests.Devices.RemoteIce.RemoteIceTests", "UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonChannelTests"],
       "paths": [
         "apps/api/src/Modules/Devices/**",
         "apps/api/tests/UniOver.Modules.Devices.Tests/**",

@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,devices-b,shopping,agent-protocol,guards,rest"
+all_parts="training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,tv-d,pc-control,pc-control-b,devices,devices-b,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -79,11 +79,11 @@ check "" "mudança em documentação, versão e scripts de release" \
   "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
-check "tv,tv-b,tv-c,agent-protocol,guards" "módulo único: código de produção de TV" \
+check "tv,tv-b,tv-c,tv-d,agent-protocol,guards" "módulo único: código de produção de TV" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
-check "tv,tv-b,tv-c" "módulo único: teste de integração de TV" \
+check "tv,tv-b,tv-c,tv-d" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
-check "tv,tv-b,tv-c" "módulo único: teste unitário de TV" \
+check "tv,tv-b,tv-c,tv-d" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
 check "training,training-b,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
@@ -114,16 +114,16 @@ check "training,training-b,identity,identity-b,identity-c,guards" "mapa de permi
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
 check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas as partes" \
   "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
-check "training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
+check "training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,tv-d,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
-check "tv,tv-b,tv-c,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
+check "tv,tv-b,tv-c,tv-d,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
 
 # Vários módulos
-check "training,training-b,tv,tv-b,tv-c,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,training-b,tv,tv-b,tv-c,tv-d,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
@@ -176,13 +176,13 @@ check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeament
   "apps/api/src/Modules/NovoModulo/Endpoint.cs"
 
 # Renomear: os dois caminhos chegam ao planejador (origem e destino)
-check "tv,tv-b,tv-c,devices,devices-b" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
+check "tv,tv-b,tv-c,tv-d,devices,devices-b" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
 
 # Argumentos posicionais, barra invertida e GITHUB_OUTPUT
 total=$((total + 1))
 : > "$work/output"
 GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
-if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,tv-b,tv-c,agent-protocol,guards' "$work/output"; then
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,tv-b,tv-c,tv-d,agent-protocol,guards' "$work/output"; then
   echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
 else
   echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"
