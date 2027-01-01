@@ -23,7 +23,7 @@ $file = $env:UNIOVER_TEST_INSTALLER
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
 $wanted = @('Get-DesktopPlan', 'Send-PresenceHandoff', 'Remove-PresenceHandoff',
-    'Set-SystemSettings')
+    'Get-AdministratorCommand', 'Set-SystemSettings')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     $account = '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'
     . ([scriptblock]::Create($fn.Extent.Text.Replace($account, "'S-1-5-21-1'")))
@@ -36,7 +36,7 @@ function Invoke-Native([scriptblock]$Run) {
     @{ Code = 0; Output = $case.output }
 }
 function Assert-InsideRoot([string]$Path) { return $Path }
-function Open-PresencePipe([byte[]]$Blob) {
+function Open-PresencePipe([byte[]]$Blob, [string]$Service) {
     $script:opened += [Text.Encoding]::ASCII.GetString($Blob)
     return 'the pipe'
 }

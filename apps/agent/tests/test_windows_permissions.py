@@ -54,7 +54,8 @@ $cases = [IO.File]::ReadAllText($env:UNIOVER_TEST_CASE, [Text.Encoding]::UTF8) |
 $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-$wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
+$wanted = @('Set-SystemSettings', 'Get-AdministratorCommand', 'Limit-AdministratorSteps',
+    'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
     'Get-DesktopPlan', 'Get-PresencePlan', 'Get-PackageBytes', 'Get-Sha256', 'Get-TvState',
     'Invoke-Native', 'Invoke-NativeLive', 'Invoke-AutomaticInstall', 'Remove-PresenceHandoff',
     'Get-FullPath', 'Test-InsideRoot', 'Assert-InsideRoot', 'Get-FolderAccounts',
@@ -317,6 +318,8 @@ MANIFESTS: dict[str, Any] = {
 }
 
 
+# The settings accept it, and with every service the command would pass what Windows accepts.
+LONG_ADDRESS = "https://api.example.test/".ljust(1500, "a")
 DESKTOP_CASES: dict[str, dict[str, Any]] = {
     "both": {},
     "desktop-only": {"grants": "off"},
@@ -351,6 +354,8 @@ DESKTOP_CASES: dict[str, dict[str, Any]] = {
     "prelogon-off-in-the-list": {"grants": "no-prelogon"},
     "prelogon-refused": {"credential": False},
     "prelogon-fails": {"ends": "5"},
+    "long-address": {"presence": True, "address": LONG_ADDRESS},
+    "longer-address": {"presence": True, "address": LONG_ADDRESS * 2},
 }
 
 
@@ -364,11 +369,11 @@ def _prelogon_handoff(folder: Path, name: str) -> Path:
     return folder / "temp" / f"{name} prelogon" / "handoff.bin"
 
 
-def _sealed_credential(folder: Path, name: str) -> list[str]:
+def _sealed_credential(folder: Path, name: str, changes: dict[str, str]) -> list[str]:
     sealed = _prelogon_handoff(folder, name)
     sealed.parent.mkdir(parents=True)
     sealed.write_text("other", encoding="ascii")
-    values = {"PrelogonHandoff": str(sealed), **PRELOGON_VALUES}
+    values = {"PrelogonHandoff": str(sealed), **PRELOGON_VALUES, **changes}
     return [part for key, value in values.items() for part in (f"-{key}", value)]
 
 
@@ -434,11 +439,13 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         handoff.parent.mkdir(parents=True)
         handoff.write_text("sealed", encoding="ascii")
         values = {**PRESENCE_VALUES, "Handoff": str(handoff), "Unexpected": "x"}
+        address = changes.get("address")
+        values |= {"ApiUrl": address} if address else {}
         arguments = [part for key, value in values.items() for part in (f"-{key}", value)]
         arguments += ["-AllowInsecure"] if changes.get("insecure") else []
         given = ["-Action", "install", *desktop_arguments]
         if changes.get("credential", True):
-            given += _sealed_credential(folder, name)
+            given += _sealed_credential(folder, name, {"PrelogonApi": address} if address else {})
         case = {
             "name": name,
             "manifest": json.dumps(manifest),
@@ -987,6 +994,25 @@ def test_without_the_sign_in_access_the_desktop_service_is_installed(
     assert ALL_TEXTS[PRELOGON] not in off
     (line,) = [line for line in results["prelogon-fails"]["summary"] if DESKTOP_TEXT in line]
     assert "segue desligado" in line
+
+
+@needs_windows
+def test_a_long_address_leaves_out_only_what_does_not_fit(results: dict[str, Any]) -> None:
+    for name, services in (("long-address", [PRESENCE, DESKTOP]), ("longer-address", [DESKTOP])):
+        result = results[name]
+        _asked_once(result, desktop=True)
+        _check(result, IDS)
+        assert result["length"] < 32767
+        assert result["said"] == [SYSTEM_OK]
+        page = html.unescape(result["shown"][0])
+        assert [i for i in (*SERVICES, PRELOGON) if ALL_TEXTS[i] in page] == services
+        assert result["prelogon"] == {}
+        assert f"  - {DESKTOP_OK}" in result["summary"]
+        assert (f"  - {PRESENCE_OK}" in result["summary"]) is (PRESENCE in services)
+        assert not result["prelogon_left"]
+        assert not result["handoff"]
+    assert results["long-address"]["presence"]["token"] == "sealed"
+    assert results["longer-address"]["presence"] is None
 
 
 def test_the_desktop_script_takes_the_values_of_the_sign_in_access() -> None:
