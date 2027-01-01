@@ -403,6 +403,4 @@ describe('PwaUpdateService', () => {
       expect(sessionStorage.getItem(UPDATE_REFRESHING_KEY)).toBeNull();
     });
   });
-
-
 });
