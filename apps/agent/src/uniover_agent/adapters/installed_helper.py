@@ -40,7 +40,12 @@ HELPER_CODE: Final = (
     "uniover_agent/ports/file_guard.py",
     "uniover_agent/ports/pc.py",
 )
-HELPER_SCRIPTS: Final = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+HELPER_SCRIPTS: Final = (
+    "install-desktop.ps1",
+    "install-prelogon.ps1",
+    "install-presence.ps1",
+    "unlock-trust.ps1",
+)
 # In `runtime`, from the agent to the tray icon: `HelperChange.note`. Without the
 # file, the helper is up to date or not installed.
 HELPER_CHANGE_FILE: Final = "helper-change"
