@@ -20,6 +20,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ControlPage } from './pages/control.page';
 import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
+import { TV_CHOICE_PARAM } from '../../core/tv-permission/tv-choice';
 import { AppHandover } from '../../core/native/app-handover/app-handover.service';
 import { AppHandoverTap } from '../../core/native/app-handover/app-handover-tap';
 import { SessionState } from '../../core/session/session-state';
@@ -156,6 +157,8 @@ export class TvPage {
   protected readonly addOpen = signal(false);
   /** Quem abriu o passo a passo (o título, pela folha de trocar de TV, ou os três pontos, pelo menu): o foco volta a ele. */
   protected readonly addOpener = signal<HTMLElement | null>(null);
+  /** The TV the step by step was opened to choose again, by the address. */
+  protected readonly addFor = signal<string | undefined>(undefined);
   /** "Conectar nova TV" foi tocado: o passo a passo abre quando a folha de trocar terminar de sair. */
   private addWanted = false;
   /** O botão dos três pontos: o menu devolve o foco a ele, e os painéis que abrem pelo menu também. */
@@ -341,7 +344,13 @@ export class TvPage {
       const requested = panelFromParam(params.get(TV_PANEL_PARAM));
       const cameBack = params.has(this.handover.mark);
       if (cameBack) this.handover.cameBack();
-      if (requested === null && !cameBack) return;
+      const choose = params.get(TV_CHOICE_PARAM);
+      if (requested === null && !cameBack && choose === null) return;
+      if (choose !== null && this.canAdd()) {
+        this.addFor.set(choose);
+        this.addOpener.set(null);
+        this.addOpen.set(true);
+      }
       // O endereço antigo não abre o que os botões escondem: sem permissão o painel não abre, mas o parâmetro sai igual.
       if (requested !== null && this.canOpen(requested)) {
         this.panelOpener.set(null);
@@ -349,7 +358,11 @@ export class TvPage {
       }
       void this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { [TV_PANEL_PARAM]: null, [this.handover.mark]: null },
+        queryParams: {
+          [TV_PANEL_PARAM]: null,
+          [TV_CHOICE_PARAM]: null,
+          [this.handover.mark]: null,
+        },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });
@@ -369,6 +382,7 @@ export class TvPage {
       if (now === who) return;
       who = now;
       this.addOpen.set(false);
+      this.addFor.set(undefined);
       this.pairOpen.set(false);
       this.addWanted = false;
       this.pendingChoice = null;
@@ -482,6 +496,11 @@ export class TvPage {
   protected openFirstAdd(opener: HTMLElement): void {
     this.addOpener.set(opener);
     this.addOpen.set(true);
+  }
+
+  protected addClosed(): void {
+    this.addOpen.set(false);
+    this.addFor.set(undefined);
   }
 
   protected switchClosed(): void {

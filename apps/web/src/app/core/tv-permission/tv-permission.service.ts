@@ -3,6 +3,7 @@ import { Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
+import { isTvNotSelected } from './tv-choice';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -26,6 +27,7 @@ export interface PermissionPending {
 /**
  * Como terminou o pedido do aviso:
  * - `asked`: o agente pediu e o aviso está na TV;
+ * - `elsewhere`: the PC drives another TV, and nothing was asked;
  * - `noanswer`: o servidor ou o computador da TV não respondeu;
  * - `unreachable`: a TV não respondeu ao computador;
  * - `unsupported`: o computador da TV é antigo demais para pedir;
@@ -34,7 +36,14 @@ export interface PermissionPending {
  * - `failed`: qualquer outra falha.
  */
 export type PermissionAsk =
-  'asked' | 'noanswer' | 'unreachable' | 'unsupported' | 'busy' | 'noscreen' | 'failed';
+  | 'asked'
+  | 'elsewhere'
+  | 'noanswer'
+  | 'unreachable'
+  | 'unsupported'
+  | 'busy'
+  | 'noscreen'
+  | 'failed';
 
 function readPending(value: unknown): PermissionPending[] {
   const items = (value as { items?: unknown } | null)?.items;
@@ -215,6 +224,7 @@ function askFailure(error: unknown): PermissionAsk {
     error instanceof HttpErrorResponse && error.error && typeof error.error === 'object'
       ? (error.error as { agentError?: unknown }).agentError
       : null;
+  if (isTvNotSelected(error)) return 'elsewhere';
   if (agentError === 'tv_unreachable') return 'unreachable';
   if (agentError === 'permission_in_progress') return 'busy';
   if (agentError === 'permission_screen_required') return 'noscreen';

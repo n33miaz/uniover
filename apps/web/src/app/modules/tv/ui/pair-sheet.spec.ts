@@ -2,12 +2,15 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TV_CHOICE_RIGHT } from '../../../core/tv-permission/tv-choice';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { ADD_CODE_MS } from '../data/tv-add-steps';
 import { TvApi } from '../data/tv-api';
+import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
-import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
+import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { PAIR_CONFIRM_MS, PAIR_DONE_CLOSE_MS, PairSheet } from './pair-sheet';
 
 function problem(status: number, body: Record<string, unknown>): HttpErrorResponse {
@@ -429,5 +432,46 @@ describe('PairSheet', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('a PC on another TV', () => {
+    async function refused(mayChoose: boolean, at: 'request' | 'code' = 'request') {
+      const right = vi.fn().mockResolvedValue(mayChoose);
+      TestBed.overrideProvider(TV_CHOICE_RIGHT, { useValue: right });
+      const no = problem(502, { agentError: 'tv_not_selected' });
+      if (at === 'request') api.pair.mockRejectedValueOnce(no);
+      TestBed.inject(TvSelection).setTvs([makeTv('tv-2')]);
+      await showCode();
+      if (at === 'code') {
+        api.pair.mockRejectedValueOnce(no);
+        await type('A1B2C3');
+      }
+      expect(title()).toBe('O PC Está em Outra TV');
+      expect(right).toHaveBeenCalledWith('tv-2');
+      expect(release).toHaveBeenCalled();
+      return vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    }
+
+    it.each(['request', 'code'] as const)(
+      'offers to choose the TV to who may, refused at the %s',
+      async (at) => {
+        const navigate = await refused(true, at);
+        expect(text()).toBe('Escolha esta TV e tente de novo.');
+        expect(navigate).not.toHaveBeenCalled();
+        named('Escolher Esta TV').click();
+        await settle();
+        await vi.waitFor(() =>
+          expect(navigate).toHaveBeenCalledWith(['/tv'], { queryParams: { escolher: 'tv-2' } }),
+        );
+        expect(closed).toHaveBeenCalledOnce();
+        expect(api.cancelPair).not.toHaveBeenCalled();
+      },
+    );
+
+    it('tells who may not choose it to ask who takes care of the PC', async () => {
+      await refused(false);
+      expect(text()).toBe('Peça a quem cuida do PC para escolher esta TV.');
+      expect(label()).toEqual(['Fechar']);
+    });
   });
 });

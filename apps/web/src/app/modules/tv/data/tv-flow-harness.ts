@@ -15,6 +15,7 @@ import { ConnectivityService, ServerState } from '../../../core/connectivity/con
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { TvPage } from '../tv-page';
+import { TV_CHOICE_RIGHT } from '../../../core/tv-permission/tv-choice';
 import { type PairPhase, PairSheet } from '../ui/pair-sheet';
 import { TvAddFlow } from '../ui/tv-add-flow';
 import { type FakeTvPlugin, createFakeTvPlugin } from './transport/fake-tv-plugin';
@@ -119,6 +120,8 @@ class World {
   /** The TVs this account paired on this phone: id of the app and TV of the account (`null`: only of the phone). */
   links: Record<string, string | null> = {};
   permissions: readonly string[] | null = null;
+  /** This account may choose the TV of the PC. */
+  mayChoose = false;
 
   readonly routes: Record<string, Route> = {
     'GET /tvs': { items: [CASA] },
@@ -383,10 +386,11 @@ export function describeFlow<S extends FlowState>(
       way.given?.(given);
       TestBed.configureTestingModule({
         providers: [
-          provideRouter([]),
+          provideRouter([{ path: 'tv', children: [] }]),
           provideHttpClient(),
           { provide: HttpBackend, useValue: given },
           { provide: StreamService, useValue: { open: () => given.events.asObservable() } },
+          { provide: TV_CHOICE_RIGHT, useValue: () => Promise.resolve(given.mayChoose) },
           {
             provide: ConnectivityService,
             useValue: {

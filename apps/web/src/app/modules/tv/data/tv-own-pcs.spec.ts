@@ -99,4 +99,17 @@ describe('TvOwnPcs', () => {
     await older;
     expect(own.drives('tv-ana')).toBe(true);
   });
+
+  it('lets the administrator choose the TV of a PC, and another account only of its own PC', async () => {
+    signIn('owner');
+    await expect(own.mayChoose('tv-casa')).resolves.toBe(true);
+    signIn('guest', 'bia');
+    await expect(own.mayChoose('tv-ana')).resolves.toBe(true);
+    await expect(own.mayChoose('tv-casa')).resolves.toBe(false);
+  });
+
+  it('lets nobody without the TV module choose the TV of a PC', async () => {
+    signIn('guest', 'ana', ['module:training']);
+    await expect(own.mayChoose('tv-ana')).resolves.toBe(false);
+  });
 });

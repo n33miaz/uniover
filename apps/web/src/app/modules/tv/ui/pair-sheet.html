@@ -89,6 +89,19 @@
           Fechar
         </button>
       }
+      @case ('choose') {
+        <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.close">
+          Fechar
+        </button>
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="chooseTvOfPc()"
+          i18n="@@tv.elsewhere.open"
+        >
+          Escolher Esta TV
+        </button>
+      }
       @default {
         <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.close">
           Fechar

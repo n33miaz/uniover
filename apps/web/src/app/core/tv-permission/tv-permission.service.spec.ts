@@ -141,6 +141,7 @@ describe('TvPermissionService', () => {
     ['permission-unsupported', 409, {}, 'unsupported'],
     ['command-failed', 502, { agentError: 'permission_in_progress' }, 'busy'],
     ['command-failed', 502, { agentError: 'permission_screen_required' }, 'noscreen'],
+    ['command-failed', 502, { agentError: 'tv_not_selected' }, 'elsewhere'],
     ['command-failed', 502, { agentError: 'outro' }, 'failed'],
     ['', 500, {}, 'failed'],
   ])('maps %s (%d) to %s', async (kind, status, extra, expected) => {

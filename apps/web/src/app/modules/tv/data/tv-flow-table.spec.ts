@@ -904,6 +904,27 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}`>, Row>> = {
     leave: 'Fechar',
     ways: [pairSheetRefuses('the PC is old', problem(409, 'pair-unsupported'))],
   },
+  'pair:elsewhere': {
+    shows: 'O PC Está em Outra TV',
+    tap: 'Escolher Esta TV',
+    ways: [
+      {
+        how: 'the PC drives another TV, and the account may choose this one',
+        given: (world) => {
+          world.mayChoose = true;
+          unpaired({ 'POST /pair': agentError('tv_not_selected') })(world);
+        },
+        reach: (tv) => tv.toPairCode(),
+      },
+    ],
+  },
+  'pair:elsewhereLocked': {
+    shows: 'Peça a quem cuida do PC para escolher esta TV.',
+    leave: 'Fechar',
+    ways: [
+      pairSheetRefuses('the PC drives another TV of someone else', agentError('tv_not_selected')),
+    ],
+  },
   'pair:forbidden': {
     shows: 'Só Quem Administra',
     leave: 'Fechar',

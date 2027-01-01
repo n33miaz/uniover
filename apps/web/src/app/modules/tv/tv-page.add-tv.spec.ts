@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { TvAddApi } from './data/tv-add-api';
 import { TvApi } from './data/tv-api';
@@ -226,5 +226,22 @@ describe('TvPage', () => {
         });
       });
     });
+  });
+
+  it('opens "Conectar nova TV" when the address asks to choose a TV, and cleans the address', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: 'tv-page-user',
+      email: 'tv@example.com',
+      displayName: 'TV',
+      role: 'owner',
+      permissions: ['module:tv', 'tv:control'],
+    });
+    await render();
+    const router = TestBed.inject(Router);
+    await router.navigate([], { queryParams: { escolher: 'casa' } });
+    await render();
+    await render();
+    expect(root.querySelector('app-tv-panel h2')?.textContent?.trim()).toBe('Conectar nova TV');
+    expect(router.url).not.toContain('escolher');
   });
 });

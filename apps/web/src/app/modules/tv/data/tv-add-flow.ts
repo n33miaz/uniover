@@ -90,6 +90,8 @@ export class TvAddFlowState implements OnDestroy {
   /** The page is already inside the app. */
   readonly inApp = readNativeShell(this.env.userAgent) !== null;
 
+  /** The TV the flow was opened for, to choose it again: the search starts by its PC. */
+  forTv: string | undefined;
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
   /** Quanto cada pedido ao PC ou à TV pode levar antes de o passo desistir e oferecer tentar de novo. */
@@ -267,11 +269,23 @@ export class TvAddFlowState implements OnDestroy {
     try {
       const list = await this.within(this.api.pcs());
       if (read !== this.pcsRun) return;
+      const own = this.forTv === undefined ? null : await this.pcOfTv(list, this.forTv);
+      if (read !== this.pcsRun) return;
       this.pcs.set(list);
-      this.pc.set(this.bestWay());
+      this.pc.set(own ?? this.bestWay());
     } catch {
       if (read === this.pcsRun) this.pcsFailed.set(true);
     }
+  }
+
+  /** The PC of that TV, while it can be chosen. */
+  private async pcOfTv(list: readonly AddPc[], tvId: string): Promise<AddPc | null> {
+    if (this.store.tvs() === null) {
+      await this.within(this.store.refreshTvs()).catch(() => undefined);
+    }
+    const slug = this.store.tvs()?.find((tv) => tv.id === tvId)?.agentSlug;
+    const own = list.find((pc) => pc.tvId === tvId || pc.slug === slug);
+    return own && this.pcChoosable(own) ? own : null;
   }
 
   /** Procura por este caminho: a procura que estava no meio é largada. */

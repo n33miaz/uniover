@@ -13,6 +13,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import {
   leaveDialog,
   onDialogBackdropClick,
@@ -20,6 +21,7 @@ import {
 } from '../../shared/ui/dialog-motion';
 import { TvScene, TvSceneName, TvScenePose } from '../../shared/ui/tv-scene';
 import { WAIT_FOR_PAINT } from './after-paint';
+import { TV_CHOICE_RIGHT, openTvChoice, tvElsewhereWords } from './tv-choice';
 import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from './tv-prompt-lease';
 
@@ -32,7 +34,10 @@ export type PermissionPhase =
   | 'unreachable'
   | 'unsupported'
   | 'timeout'
-  | 'failed';
+  | 'failed'
+  /** The PC drives another TV: for who may choose this one, and for who may not. */
+  | 'elsewhere'
+  | 'elsewhereLocked';
 
 /** Do toque até o aviso estar na TV, qualquer que seja o passo parado. Depois dele vale o prazo do aceite. */
 export const ASK_LIMIT_MS = 45_000;
@@ -56,11 +61,12 @@ interface PhaseView {
   readonly scene: TvSceneName;
   readonly title: string;
   readonly text: string;
-  readonly main: 'ask' | 'retry' | 'close' | null;
+  readonly main: 'ask' | 'retry' | 'choose' | 'close' | null;
   readonly problem?: true;
 }
 
 function phaseViews(): Record<PermissionPhase, PhaseView> {
+  const elsewhere = tvElsewhereWords();
   return {
     intro: {
       scene: 'preview',
@@ -115,6 +121,20 @@ function phaseViews(): Record<PermissionPhase, PhaseView> {
       main: 'retry',
       problem: true,
     },
+    elsewhere: {
+      scene: 'silent',
+      title: elsewhere.title,
+      text: elsewhere.choose,
+      main: 'choose',
+      problem: true,
+    },
+    elsewhereLocked: {
+      scene: 'locked',
+      title: elsewhere.title,
+      text: elsewhere.ask,
+      main: 'close',
+      problem: true,
+    },
   };
 }
 
@@ -140,6 +160,8 @@ export class TvPermissionSheet implements OnInit {
   private readonly permission = inject(TvPermissionService);
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
+  private readonly mayChoose = inject(TV_CHOICE_RIGHT);
+  private readonly router = inject(Router);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   /** O aval aberto desta vez e o número da vez: uma espera velha não mexe na tentativa nova. */
@@ -238,6 +260,11 @@ export class TvPermissionSheet implements OnInit {
         if (!stopped()) outcome = await this.permission.ask(this.tvId());
       }
       if (stopped()) return;
+      if (outcome === 'elsewhere') {
+        const may = await this.mayChoose(this.tvId()).catch(() => false);
+        if (!stopped()) this.show(may ? 'elsewhere' : 'elsewhereLocked');
+        return;
+      }
       const failure = this.failureOf(outcome);
       if (failure) {
         this.show(failure);
@@ -307,6 +334,13 @@ export class TvPermissionSheet implements OnInit {
   private lostLease(run: number): void {
     if (run !== this.run || this.leaving()) return;
     this.show('timeout');
+  }
+
+  /** "Escolher Esta TV": the person chooses it in "Conectar nova TV"; this sheet stays away for this visit. */
+  protected choose(): void {
+    if (this.leaving()) return;
+    openTvChoice(this.router, this.tvId());
+    this.postpone();
   }
 
   /** "Depois" e Esc: adia só nesta visita (o hospedeiro lembra). */
