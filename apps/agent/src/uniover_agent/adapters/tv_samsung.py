@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any, NoReturn, Protocol, TypeGuard
 
 import httpx
@@ -113,6 +113,8 @@ class SamsungClient(Protocol):
     def app_list(self) -> list[dict[str, Any]] | None: ...
 
     def app_icon(self, icon_path: str) -> str | None: ...
+
+    def icon_catalog(self, icon_paths: Collection[str]) -> None: ...
 
     def send_text(self, text: str) -> TextOutcome: ...
 
@@ -718,8 +720,16 @@ class SamsungTvDriver(SamsungRestApps):
             if listed:
                 self.apps_by_rest = False
                 apps: list[dict[str, Any]] = listed
+                catalog = {
+                    item["icon"]
+                    for item in apps
+                    if isinstance(item.get("icon"), str) and item["icon"]
+                }
+                client.icon_catalog(catalog)
                 return apps
         self.apps_by_rest = True
+        if self._client is not None:
+            self._client.icon_catalog(())
         return await self._rest_app_list()
 
     async def app_icon(self, icon_path: str) -> str | None:
