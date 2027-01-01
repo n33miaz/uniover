@@ -24,6 +24,21 @@ public sealed class DevicesGatewayCommandSenderTests
         gateway.Sent.Should().ContainSingle().Which.RequiredSessionId.Should().Be(session, "otherwise it could go out on another connection");
     }
 
+    [Theory]
+    [InlineData("0192f1e47b3a7c2e", "command.once.v1")]
+    [InlineData(null, null)]
+    public async Task ARequest_CarriesTheIdOfTheTouch_OnlyForAnAgentThatDoesItOnce(string? operation, string? capability)
+    {
+        var gateway = new RecordingGateway();
+        var message = new TvMessage("tv.key.v2", JsonSerializer.SerializeToElement(new { key = "OK" })) { OperationId = operation };
+
+        await new DevicesGatewayCommandSender(gateway, TimeProvider.System)
+            .RequestAsync("pc-casa", message, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+
+        var sent = gateway.Sent.Should().ContainSingle().Subject;
+        (sent.OperationId, sent.OperationCapability).Should().Be((operation, capability));
+    }
+
     private sealed class RecordingGateway : IAgentGateway
     {
         public List<OutboundMessage> Sent { get; } = [];

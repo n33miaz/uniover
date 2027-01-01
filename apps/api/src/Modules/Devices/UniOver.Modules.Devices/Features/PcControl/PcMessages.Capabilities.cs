@@ -1,3 +1,4 @@
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
@@ -130,6 +131,11 @@ internal static partial class PcMessages
     /// agente). O envelope de um agente anterior é fechado: sem a capacidade o campo nem sai.
     /// </summary>
     public const string OperationCapability = "pc.op.v1";
+
+    /// <summary>
+    /// The agent does the same operation only once, and takes it in the scroll too. A move never carries it.
+    /// </summary>
+    public const string OnceCapability = AgentOperations.OnceCapability;
 
     /// <summary>
     /// Capacidade de quem aceita <c>deviceId</c> e <c>deviceName</c> no envelope e faz o dono aprovar, no PC, o aparelho novo. Sem ela os campos

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Domain;
@@ -124,5 +125,9 @@ internal static class TvHttp
     }
 
     public static TvCommandOrigin? OriginOf(ICurrentUser current, HttpContext http) =>
-        current.UserId is { } userId ? new TvCommandOrigin(userId, ClientOf(http)) : null;
+        current.UserId is { } userId ? new TvCommandOrigin(userId, ClientOf(http), OperationId: OperationOf(http)) : null;
+
+    /// <summary>The id of the touch, as the app sent it; null without one (an earlier app) or with anything that is not an id.</summary>
+    private static string? OperationOf(HttpContext http) =>
+        http.Request.Headers[AgentOperations.Header].ToString() is var sent && AgentOperations.IsValid(sent) ? sent : null;
 }

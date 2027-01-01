@@ -27,6 +27,16 @@ internal static class TvMessages
     public static FrozenDictionary<string, TvKeyV2BodyDirection> Directions { get; } = Enum.GetValues<TvKeyV2BodyDirection>()
         .ToFrozenDictionary(WireName, direction => direction, StringComparer.Ordinal);
 
+    /// <summary>What a touch changes on the TV: these messages take the id of the touch, and the agent does the same one once.</summary>
+    private static readonly FrozenSet<string> OneTouch = new[]
+    {
+        AgentMessageTypes.TvKeyV1, AgentMessageTypes.TvKeyV2, AgentMessageTypes.TvKeyV3, AgentMessageTypes.TvTextV1,
+        AgentMessageTypes.TvAppLaunchV1, AgentMessageTypes.TvSettingsOpenV1, AgentMessageTypes.TvInputSelectV1,
+        AgentMessageTypes.TvPowerOffV1, AgentMessageTypes.TvPowerOnV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static bool IsOneTouch(string type) => OneTouch.Contains(type);
+
     /// <summary>
     /// A tecla vai no <c>tv.key.v2</c> quando ele a conhece (o agente de antes segue servido) e no <c>v3</c> só quando ela
     /// é nova (guia, ferramentas, cores, mídia...).

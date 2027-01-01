@@ -7,6 +7,9 @@ namespace UniOver.Modules.Tv.Ports;
 public sealed record TvMessage(string Type, JsonElement Body)
 {
     public Guid? RequiredSessionId { get; init; }
+
+    /// <summary>The id of the touch that asked for it: the agent does two messages with the same one only once.</summary>
+    public string? OperationId { get; init; }
 }
 
 public enum TvSendStatus

@@ -1,3 +1,4 @@
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Ports;
 
@@ -15,7 +16,7 @@ internal sealed class DevicesGatewayCommandSender(IAgentGateway gateway, TimePro
         ArgumentNullException.ThrowIfNull(message);
 
         var started = time.GetTimestamp();
-        var outbound = new OutboundMessage(message.Type, message.Body) { RequiredSessionId = message.RequiredSessionId };
+        var outbound = Outbound(message);
         var result = await gateway.RequestAsync(agentId, outbound, timeout, cancellationToken);
         var elapsed = Elapsed(started);
 
@@ -35,11 +36,18 @@ internal sealed class DevicesGatewayCommandSender(IAgentGateway gateway, TimePro
         ArgumentNullException.ThrowIfNull(message);
 
         var started = time.GetTimestamp();
-        var outbound = new OutboundMessage(message.Type, message.Body) { RequiredSessionId = message.RequiredSessionId };
+        var outbound = Outbound(message);
         var result = await gateway.SendAsync(agentId, outbound, cancellationToken);
         var elapsed = Elapsed(started);
         return result.IsSuccess ? TvSendOutcome.Ok(elapsed) : Map(result.Error.Code, elapsed);
     }
+
+    // The id of the touch goes only to an agent that does the same one once; the gateway looks at what it declares when the message leaves.
+    private static OutboundMessage Outbound(TvMessage message) => new(message.Type, message.Body, OperationId: message.OperationId)
+    {
+        RequiredSessionId = message.RequiredSessionId,
+        OperationCapability = message.OperationId is null ? null : AgentOperations.OnceCapability,
+    };
 
     private TimeSpan Elapsed(long started)
     {
