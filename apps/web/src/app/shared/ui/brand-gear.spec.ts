@@ -124,10 +124,12 @@ describe('BrandGear soft background', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     @Component({
       imports: [BrandGear],
-      providers: [{
-        provide: BRAND_STATE_MOTION,
-        useValue: { fadeMs: 17, spinMs: 23, turnMs: 310, glowInMs: 41, glowOutMs: 73 },
-      }],
+      providers: [
+        {
+          provide: BRAND_STATE_MOTION,
+          useValue: { fadeMs: 17, spinMs: 23, turnMs: 310, glowInMs: 41, glowOutMs: 73 },
+        },
+      ],
       template: `<app-brand-gear />`,
     })
     class SyntheticMotionHost {}
