@@ -154,6 +154,7 @@ public sealed partial class UnlockApprovalTests(PostgresFixture postgres)
     private static async Task SendCommonAsync(TransportApp app, string slug) =>
         await app.Gateway.SendAsync(slug, new("tv.key.v1", JsonSerializer.SerializeToElement(TransportApp.TvKeyBody())), Ct);
 
+    /// <summary>Um convidado com passkey que passa a ser quem pareou o PC do teste.</summary>
     private static async Task<(GuestSession Guest, VirtualAuthenticator Authenticator)> GuestOwnerAsync(
         TransportApp app, string permission = "module:pc")
     {
@@ -178,6 +179,7 @@ public sealed partial class UnlockApprovalTests(PostgresFixture postgres)
         done.StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    /// <summary>Desativa a conta que pareou o PC e passa do cache curto das permissões; o token de acesso segue válido.</summary>
     internal static async Task DisableOwnerAsync(TransportApp app)
     {
         await using var devices = app.App.Db();
@@ -221,6 +223,7 @@ public sealed partial class UnlockApprovalTests(PostgresFixture postgres)
         }
     }
 
+    /// <summary>O banco falha só na gravação da linha da aprovação.</summary>
     private sealed class ApprovalLineFailure : DbCommandInterceptor
     {
         private int _hits;
