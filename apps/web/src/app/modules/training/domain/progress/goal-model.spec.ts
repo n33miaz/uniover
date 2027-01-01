@@ -50,6 +50,15 @@ describe('goal model', () => {
       expect(validateGoal(kind, value, null)).toEqual([{ path: 'value', code: 'value-range' }]);
     });
 
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+      'refuses non-finite value %s',
+      (value) => {
+        expect(validateGoal('weekly_sessions', value, null)).toEqual([
+          { path: 'value', code: 'value-range' },
+        ]);
+      },
+    );
+
     it('accepts an e1RM goal with an exercise, from 1 to 1000 kg, with up to two decimals', () => {
       expect(validateGoal('exercise_e1rm', 55, 'supino')).toEqual([]);
       expect(validateGoal('exercise_e1rm', 55.25, 'supino')).toEqual([]);
@@ -76,6 +85,10 @@ describe('goal model', () => {
 
     it('reports every problem at once', () => {
       expect(validateGoal('exercise_e1rm', 0, null)).toHaveLength(2);
+      expect(validateGoal('exercise_e1rm', Number.NaN, null)).toEqual([
+        { path: 'value', code: 'value-range' },
+        { path: 'exerciseId', code: 'exercise-required' },
+      ]);
     });
   });
 });
