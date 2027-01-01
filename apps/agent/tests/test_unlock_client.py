@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tests.test_secure_desktop_client import RAWS, LoopChannel, _refuse
+from tests.secure_desktop_test_helpers import RAWS, LoopChannel, _refuse
 from tests.test_unlock_broker import SECRET, Clock, FakeDesktop, _gate, _sign
 from uniover_agent.adapters import secure_desktop_client as bridge
 from uniover_agent.adapters.pc_screen_capture import (
