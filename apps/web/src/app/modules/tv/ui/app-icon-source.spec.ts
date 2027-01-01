@@ -52,6 +52,17 @@ describe('knownIconSource', () => {
     expect(knownIconSource('roku.app.id999999')).toBeNull();
   });
 
+  it('gives no asset to a package that only resembles a stable alias', () => {
+    for (const name of [
+      'exemplo.roku.app.id12',
+      'roku.app.id12.exemplo',
+      'ROKU.APP.ID12',
+      'br.uniover.launcher.exemplo',
+    ]) {
+      expect(knownIconSource(name), name).toBeNull();
+    }
+  });
+
   it("uses the app's own icon for the UniOver launcher, whose APK only has a vector icon", () => {
     expect(knownIconSource('br.uniover.launcher')).toBe('/icons/icon-192.png');
   });
