@@ -10,6 +10,7 @@ using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Siri;
 
 namespace UniOver.IntegrationTests.Tv;
@@ -171,6 +172,38 @@ public sealed class TvOpenAroundTests(PostgresFixture postgres)
         }
 
         await ShouldPressAsync(app, agent, key);
+    }
+
+    [Fact]
+    public async Task ThePermissionOfThePhone_StaysValidForTheCheck_AfterAnOpenAndAfterTheWayBack()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var scene = await TvOpenScene.SetAsync(app);
+        await using var agent = await scene.Phone.ConnectAsync();
+
+        await scene.OpenAndSelectAsync(agent);
+        await ShouldKeepThePermissionAsync(scene);
+
+        await scene.OpenAndSelectAsync(agent, scene.Other, TvOpenScene.OtherTv);
+        await ShouldKeepThePermissionAsync(scene);
+
+        // The select is the next command: no drop was sent, and the permission is still the way to the PC.
+        await scene.OpenAndSelectAsync(agent);
+    }
+
+    /// <summary>The check runs as after a request about the PC and as the safety net does.</summary>
+    private static async Task ShouldKeepThePermissionAsync(TvOpenScene scene)
+    {
+        foreach (var slug in new[] { scene.Phone.Pc.Slug, null })
+        {
+            await using var scope = scene.App.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<PhoneAccessReconciler>().ReconcileAsync(slug, Ct)).Should().BeFalse();
+        }
+
+        var row = (await scene.Phone.RowsAsync()).Should().ContainSingle().Subject;
+        (row.TvId, row.AgentSlug, row.NearbyId).Should().Be((scene.Phone.Tv, scene.Phone.Pc.Slug, TvSharedPc.FoundTv));
+        row.ProvenAt.Should().NotBeNull();
+        row.DropAt.Should().BeNull();
     }
 
     private static async Task<string> AddKeyAsync(TvApp app, Guid person, Guid tv)
