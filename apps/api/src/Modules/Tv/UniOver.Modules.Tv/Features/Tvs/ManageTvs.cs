@@ -9,6 +9,7 @@ using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -24,7 +25,7 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 internal sealed partial class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
-    TvLinkedAgents linked, IAccountDirectory accounts, IEventBus? events = null)
+    TvLinkedAgents linked, IAccountDirectory accounts, PhoneAccessWorker phoneAccess, IEventBus? events = null)
 {
     /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
     public async Task<TvListResponse> DescribeAsync(IReadOnlyList<ListedTv> visible, CancellationToken cancellationToken)
@@ -292,8 +293,8 @@ internal sealed partial class ManageTvsHandler(
         var members = await db.TvMembers.Where(m => m.TvId == id).ToListAsync(cancellationToken);
         // O tipo vem antes de os atalhos (a última pista com o agente fora do ar) serem apagados.
         var kind = await ResolveKindAsync(tv, cancellationToken);
-        await DeleteDataAsync(db, id, cancellationToken);
-        await JoinedTvs.RemoveKeptAsync(db, id, cancellationToken);
+        await DeleteDataAsync(db, id, time.GetUtcNow(), cancellationToken);
+        await JoinedTvs.RemoveKeptAsync(db, id, time.GetUtcNow(), cancellationToken);
         db.TvMembers.RemoveRange(members);
         db.Tvs.Remove(tv);
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);
@@ -321,13 +322,18 @@ internal sealed partial class ManageTvsHandler(
             resolver.Invalidate();
         }
 
+        phoneAccess.Notify();
         await ReconcileCleanupAsync(tv.AgentSlug, cancellationToken);
         return true;
     }
 
-    /// <summary>What a TV leaves in the tables without a foreign key to it, memberships aside.</summary>
-    internal static async Task DeleteDataAsync(TvDbContext db, Guid id, CancellationToken cancellationToken)
+    /// <summary>
+    /// What a TV leaves in the tables without a foreign key to it, memberships aside. What a PC got from a phone stays until the PC says
+    /// that it dropped it.
+    /// </summary>
+    internal static async Task DeleteDataAsync(TvDbContext db, Guid id, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await PhoneAccessRows.QueueDropAsync(db, db.TvPhoneAccess.Where(access => access.TvId == id), now, cancellationToken);
         await db.TvLayouts.Where(layout => layout.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Shortcuts.Where(shortcut => shortcut.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.PowerSchedules.Where(schedule => schedule.TvId == id).ExecuteDeleteAsync(cancellationToken);
