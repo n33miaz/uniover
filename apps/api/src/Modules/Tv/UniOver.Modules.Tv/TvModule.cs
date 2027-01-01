@@ -156,6 +156,8 @@ public static class TvModule
         services.AddTvShareLinks();
         services.AddScoped<ChooseDefaultTvHandler>();
         services.AddScoped<ITvShortcutReader, EfShortcutReader>();
+        services.AddScoped<TvAppIcons>();
+        services.AddScoped<IUserAccessListener>(sp => sp.GetRequiredService<TvAppIcons>());
         // A trilha dos comandos entra numa fila e é gravada depois (o comando não espera o banco). A troca do computador e a
         // edição de atalhos seguem no ITvCommandAudit síncrono acima: gravam os próprios dados no mesmo SaveChanges.
         services.AddSingleton<TvAuditQueue>();

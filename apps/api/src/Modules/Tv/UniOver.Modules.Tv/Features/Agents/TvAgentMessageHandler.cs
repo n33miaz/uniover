@@ -35,6 +35,7 @@ internal sealed partial class TvAgentMessageHandler(
     TvLivreStore livreStore,
     ITvShortcutReader shortcutReader,
     IAgentPresenceReader presence,
+    TvAppIcons icons,
     TvDbContext db,
     IEventBus events,
     TimeProvider time,
@@ -193,7 +194,7 @@ internal sealed partial class TvAgentMessageHandler(
         {
             case AgentMessageTypes.TvAppsV1:
             case AgentMessageTypes.TvAppsV2:
-                await StoreAppsAsync(tvId, message, cancellationToken);
+                await StoreAppsAsync(tv, message, cancellationToken);
                 publishShortcuts = true;
                 break;
             case AgentMessageTypes.TvLivreStateV1:
@@ -336,22 +337,39 @@ internal sealed partial class TvAgentMessageHandler(
         persister.Observe(message.AgentId, snapshot);
     }
 
-    private async Task StoreAppsAsync(Guid tvId, InboundMessage message, CancellationToken cancellationToken)
+    private async Task StoreAppsAsync(ConfiguredTv tv, InboundMessage message, CancellationToken cancellationToken)
     {
         // `tv.apps.v1` não traz ícone; `tv.apps.v2` pode trazer, app por app. Sem o campo, o ícone guardado fica.
         var incoming = message.Body.GetProperty("apps").EnumerateArray()
             .Select(a => new IncomingApp(a.GetProperty("package").GetString()!, a.GetProperty("label").GetString(), ReadIcon(a, message.AgentId)))
             .ToList();
 
-        var existing = await db.Shortcuts.Where(s => s.TvId == tvId).ToListAsync(cancellationToken);
-        var (added, changed) = ShortcutCatalog.Merge(existing, incoming, time.GetUtcNow(), tvId);
+        var existing = await db.Shortcuts.Where(s => s.TvId == tv.Id).ToListAsync(cancellationToken);
+        var (added, changed) = ShortcutCatalog.Merge(existing, incoming, time.GetUtcNow(), tv.Id);
         db.Shortcuts.AddRange(added);
+        var owner = await icons.OwnerOfAsync(tv, cancellationToken);
+        var lacking = existing.Concat(added).Where(s => s.IconData is null).ToList();
+        if (owner is { } account && lacking.Count > 0)
+        {
+            var kept = await icons.ForAsync(account, lacking.Select(s => s.Package), cancellationToken);
+            foreach (var shortcut in lacking.Where(s => kept.ContainsKey(s.Package)))
+            {
+                changed |= shortcut.SetIcon(kept[shortcut.Package], time.GetUtcNow());
+            }
+        }
+
         IReadOnlyList<string> capabilities = presence.Get(message.AgentId)?.Capabilities ?? [];
         var foreign = existing.Where(shortcut => ShortcutFamily.IsForeignUninstalled(shortcut, capabilities)).ToList();
         db.Shortcuts.RemoveRange(foreign);
         if (changed || foreign.Count > 0)
         {
             await db.SaveChangesAsync(cancellationToken);
+        }
+
+        string[] sent = [.. incoming.Where(a => a.Icon is not null).Select(a => a.Package)];
+        if (owner is { } sender && sent.Length > 0)
+        {
+            await icons.KeepNewAsync(sender, tv.Id, sent, cancellationToken);
         }
     }
 
