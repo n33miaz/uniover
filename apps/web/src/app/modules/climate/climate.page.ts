@@ -12,7 +12,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ClockService } from '../../core/time/clock.service';
-import { PressFx } from '../../shared/ui/press-fx';
+import { PressFx, TV_PRESS_STILL } from '../../shared/ui/press-fx';
 import { ReceivedFrom } from '../../shared/ui/received-from';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
@@ -97,7 +97,11 @@ interface Blank {
     ScheduleClock,
     TvIcon,
   ],
-  providers: [ClimateStore],
+  providers: [
+    ClimateStore,
+    // The number and the arc are what moves with a touch on plus or minus: the keys only light.
+    { provide: TV_PRESS_STILL, useValue: new Set(['more', 'clock', 'plus', 'minus']) },
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate.page.html',
   styleUrls: ['../../shared/ui/remote-header.css', './climate.page.css', './climate-keys.css'],
@@ -176,6 +180,12 @@ export class ClimatePage {
   protected readonly windsFit = computed(() => fitsOneLine(this.winds()));
   protected readonly windOff = computed(() => !this.unit()?.state.power || !!this.fan()?.blocked);
   protected readonly windSheet = signal(false);
+  /** Where the present wind is between the weakest and the strongest of the unit, from 0 to 1; in the middle for "Auto". */
+  protected readonly strength = computed(() => {
+    const winds = this.winds().filter(({ id }) => id !== 'auto');
+    const at = winds.findIndex(({ id }) => id === this.wind());
+    return at < 0 || winds.length < 2 ? 0.5 : at / (winds.length - 1);
+  });
   /** The useful functions of the unit have a key each. */
   protected readonly hasQuick = computed(() => {
     const unit = this.reached();
@@ -195,6 +205,17 @@ export class ClimatePage {
     source: () => this.unit()?.id,
     computation: () => null,
   });
+  private readonly hidden = signal(false);
+  /** Nobody sees the ring, or a sheet is over it. */
+  protected readonly covered = computed(
+    () =>
+      this.hidden() ||
+      this.switching() ||
+      this.moreOpen() ||
+      this.windSheet() ||
+      this.offSheet() !== null ||
+      this.opened() !== null,
+  );
   /** What the unit has besides the keys of the page: what stays in sight below them, and what goes to the sheet "Mais". */
   private readonly reached = computed(() => {
     const unit = this.shown();
@@ -282,6 +303,7 @@ export class ClimatePage {
     const router = inject(Router);
     const availability = inject(ClimateAvailability);
     const seen = () => {
+      this.hidden.set(doc.visibilityState !== 'visible');
       if (doc.visibilityState === 'visible') void this.store.refresh();
       else this.store.flush();
     };

@@ -38,10 +38,9 @@
   border: 1px solid var(--a-line);
   background: var(--a-surface);
   box-shadow:
-    var(--shadow-1),
+    var(--shadow-2),
     inset 0 1px 0 var(--a-highlight);
 }
-.pill:has(.lit),
 .key.lit .disc,
 .key[aria-pressed='true'] .disc {
   border-color: var(--a-accent);
@@ -58,9 +57,12 @@
   display: grid;
   justify-items: center;
 }
-/* The half that is touched only lights up: smaller, it would leave a gap around it. */
+/* The half that is touched only lights up: nothing of it moves, and what moves is the number. */
+.bottom .pill-btn,
 .bottom .pill-btn:active {
   transform: none;
+  filter: none;
+  transition: none;
 }
 .pill-btn app-tv-icon {
   position: relative;
@@ -87,7 +89,7 @@
   pointer-events: none;
 }
 
-/* The light of a touch: it grows from the middle of the key and fades in its place. */
+/* The light of a touch: on a mode it grows from the middle of the key; on plus and minus it only lights and fades. */
 .pill-btn::before,
 .disc::before {
   content: '';
@@ -204,14 +206,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pill-btn::before,
+  .pill-btn::before {
+    transition: opacity var(--press-fade-ms, 900ms) var(--ease-out);
+  }
+  .pill-btn.lit::before {
+    transition-duration: 60ms;
+  }
   .disc::before {
     transform: scale(0.2);
     transition:
       opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
       transform 0s linear var(--press-fade-ms, 900ms);
   }
-  .pill-btn.lit::before,
   .key.lit .disc::before {
     transform: none;
     transition:
@@ -227,19 +233,10 @@
   .key[aria-pressed='true'] .fill {
     transform: none;
   }
-  .disc app-climate-icon,
-  .pill-btn app-tv-icon {
+  .disc app-climate-icon {
     transition: scale var(--dur-base) var(--ease-out);
   }
   .key:active app-climate-icon {
     scale: 0.84;
-  }
-  .pill-btn:active app-tv-icon {
-    scale: 0.93;
-  }
-}
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .pill-btn:not(:disabled):hover::before {
-    transform: none;
   }
 }

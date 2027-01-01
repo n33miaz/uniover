@@ -152,29 +152,54 @@ describe('ClimateDial', () => {
     expect(turn()).toBe(expected);
   });
 
-  it('brings a new number in from the side it comes from', () => {
-    render(makeUnit('sala'));
-    const move = () => el.querySelector('.number span')!.getAttribute('data-move');
-    expect(move()).toBeNull();
-    for (const [target, side] of [
-      [24, 'up'],
-      [20, 'down'],
-    ] as const) {
-      fixture.componentRef.setInput('unit', makeUnit('sala', { state: { target } }));
+  describe('with a new number', () => {
+    const number = () => el.querySelector('.number')!;
+    const change = (target: number, id = 'sala') => {
+      fixture.componentRef.setInput('unit', makeUnit(id, { state: { target } }));
       fixture.detectChanges();
-      expect(move()).toBe(side);
-    }
+    };
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('moves the number and the arc together, and both stop at the degrees', () => {
+      render(makeUnit('sala'));
+      expect(number().classList).not.toContain('gliding');
+      change(24);
+      // Who reads the page finds the chosen degrees at once.
+      expect(number().textContent?.trim()).toBe('24°');
+      vi.advanceTimersByTime(60);
+      const part = (Number(turn()) - 0.5) * 14;
+      expect(part).toBeGreaterThan(0);
+      expect(part).toBeLessThan(1);
+      const [low, high] = [...el.querySelectorAll<HTMLElement>('.roll')];
+      expect([low.dataset['text'], high.dataset['text']]).toEqual(['23°', '24°']);
+      expect(Number(low.style.getPropertyValue('--at'))).toBeCloseTo(-part, 3);
+      vi.advanceTimersByTime(300);
+      expect(Number(turn())).toBeCloseTo(8 / 14, 6);
+      expect(number().classList).not.toContain('gliding');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('ten quick touches end at the right degree with nothing left running', () => {
+      render(makeUnit('sala', { state: { target: 18 } }));
+      for (let target = 19; target <= 28; target++) {
+        change(target);
+        vi.advanceTimersByTime(60);
+      }
+      vi.advanceTimersByTime(700);
+      expect(number().textContent?.trim()).toBe('28°');
+      expect(Number(turn())).toBeCloseTo(12 / 14, 6);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
-  it('sends the light around the ring again only for another unit', () => {
+  it('sends the light around the ring on entry, and not again for another unit', () => {
     render(makeUnit('sala'));
     const light = () => el.querySelector('.ui-sweep.sweep');
     const first = light();
-    fixture.componentRef.setInput('unit', makeUnit('sala', { state: { target: 20 } }));
-    fixture.detectChanges();
-    expect(light()).toBe(first);
+    expect(first).not.toBeNull();
     fixture.componentRef.setInput('unit', makeUnit('quarto'));
     fixture.detectChanges();
-    expect(light()).not.toBe(first);
+    expect(light()).toBe(first);
   });
 });

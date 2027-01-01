@@ -160,6 +160,8 @@
         <div class="stage">
           <app-climate-dial
             [unit]="unit"
+            [strength]="strength()"
+            [paused]="covered()"
             (previewed)="store.preview(unit.id, $event)"
             (changed)="store.setTarget(unit.id, $event)"
             (nudged)="nudge($event)"

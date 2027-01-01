@@ -1,0 +1,21 @@
+/* The colour of each mode, from the tokens of the app: teal for the cold, amber for the heat, sand for the dry. */
+[data-mood='cool'],
+:host([data-mood='cool']) {
+  --mood: var(--a-ok);
+}
+[data-mood='heat'],
+:host([data-mood='heat']) {
+  --mood: color-mix(in srgb, var(--a-warn) 70%, var(--a-bad));
+}
+[data-mood='dry'],
+:host([data-mood='dry']) {
+  --mood: color-mix(in srgb, var(--a-warn) 50%, var(--a-ink3));
+}
+[data-mood='fan'],
+:host([data-mood='fan']) {
+  --mood: var(--a-accent);
+}
+[data-mood='auto'],
+:host([data-mood='auto']) {
+  --mood: color-mix(in srgb, var(--a-accent) 50%, var(--a-ok));
+}

@@ -199,6 +199,63 @@ test('the header and the pill sit where the TV has them', async ({ page }) => {
   expect(await places(page, keys)).toEqual(tvKeys);
 });
 
+/** What the eye compares in a header: the place, the letter and the colours of each piece, in the order of the page. */
+const looks = (page: Page) =>
+  page.evaluate(() => {
+    const pieces =
+      '.back, .circle.bare, .head app-status-dot, .power, .head app-tv-icon:not(.chevron)';
+    const head = document.querySelector('.head')!;
+    return [head, ...head.querySelectorAll(pieces)].map((piece) => {
+      const { left, top, width, height } = piece.getBoundingClientRect();
+      const { backgroundColor, borderColor, borderRadius } = getComputedStyle(piece);
+      const key = piece.matches('.circle');
+      const color = piece.matches('.power') ? getComputedStyle(piece).color : '';
+      const box = [left, top, width, height].map(Math.round).join(' ');
+      return [
+        piece.classList[0] ?? piece.localName,
+        box,
+        color,
+        backgroundColor,
+        key && borderColor,
+        borderRadius,
+      ];
+    });
+  });
+
+for (const [width, height] of [
+  [360, 640],
+  [412, 800],
+] as const)
+  test(`the header has the measures of the TV header, ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const title = () =>
+      page.locator('.head .title-text').evaluate((text) => {
+        const { top, left, width, height } = text.getBoundingClientRect();
+        const { fontSize, fontWeight, color } = getComputedStyle(text);
+        // The letters differ; the line they stand on, its middle and its type do not.
+        return [Math.round(top), height, Math.round(left + width / 2), fontSize, fontWeight, color];
+      });
+    await page.goto('/tv');
+    await expect(page.locator('app-directional-ring')).toBeVisible();
+    await uncovered(page);
+    const [tv, tvTitle] = [await looks(page), await title()];
+    await open(page);
+    expect(await looks(page)).toEqual(tv);
+    expect(await title()).toEqual(tvTitle);
+
+    // Off, the key that turns it on is green, as in the TV.
+    climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, power: false } };
+    await open(page);
+    const [power, green] = await page.locator('.head .power').evaluate((key) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--a-accent)';
+      const colors = [getComputedStyle(key).color, getComputedStyle(probe).color];
+      probe.remove();
+      return colors;
+    });
+    expect(power).toBe(green);
+  });
+
 for (const [width, height] of [
   [390, 664],
   [360, 640],
@@ -418,24 +475,175 @@ test('with reduced motion nothing moves, and the state is still clear', async ({
   expect(await moving()).toBe(0);
 });
 
-test('the arc glides to the degrees and only transform and opacity move', async ({ page }) => {
+/** Everything that starts to move in the page from now on, and where the arc and the number are in each frame. */
+async function watchMoves(page: Page) {
+  const seen = await page.evaluateHandle(() => {
+    const starts: string[] = [];
+    const turns: number[] = [];
+    let glides = 0;
+    const say = (event: Event) => {
+      const node = event.target as Element;
+      if (node.closest('app-climate-air')) return;
+      const what =
+        (event as TransitionEvent).propertyName ?? (event as AnimationEvent).animationName;
+      starts.push(`${node.classList[0] ?? node.localName} ${what}`);
+    };
+    document.addEventListener('transitionrun', say, true);
+    document.addEventListener('animationstart', say, true);
+    const dial = document.querySelector<HTMLElement>('app-climate-dial')!;
+    const number = dial.querySelector('.number')!;
+    let was = false;
+    new MutationObserver(() => {
+      const is = number.classList.contains('gliding');
+      if (is && !was) glides++;
+      was = is;
+    }).observe(number, { attributeFilter: ['class'] });
+    const frame = () => {
+      turns.push(Number(dial.style.getPropertyValue('--turn')));
+      requestAnimationFrame(frame);
+    };
+    frame();
+    return { read: () => ({ starts: [...new Set(starts)], turns: [...turns], glides }) };
+  });
+  return () => seen.evaluate((all) => all.read());
+}
+const onlyGrows = (turns: readonly number[]) =>
+  turns.every((turn, at) => at === 0 || turn >= turns[at - 1]);
+/** What still moves, besides the air behind the ring. */
+const stillMoving = (page: Page) =>
+  page.evaluate(() => [
+    ...document
+      .getAnimations()
+      .filter(({ playState }) => playState === 'running')
+      .filter(({ effect }) => !(effect as KeyframeEffect).target?.closest('app-climate-air'))
+      .map(({ playState }) => playState),
+    ...[...document.querySelectorAll('.gliding')].map(() => 'gliding'),
+  ]);
+
+test('one touch on plus starts one movement of the number and the arc, and the icon stays still', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page);
-  // Every transition the ring and the keys start, from now on.
-  const moved = await page.locator('.remote').evaluateHandle((remote) => {
-    const names = new Set<string>();
-    remote.addEventListener('transitionrun', (event) =>
-      names.add((event as TransitionEvent).propertyName),
-    );
-    return names;
-  });
-  const names = () => moved.evaluate((all) => [...all]);
+  const read = await watchMoves(page);
   await page.getByRole('button', { name: 'Mais um grau' }).click();
-  // `--turn` is the number that the transforms of the arc and of the knob read.
-  await expect.poll(names).toContain('--turn');
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await settle(page);
+  const { starts, turns, glides } = await read();
+  // The light of the key, and nothing else: no icon, no border, no second wave.
+  expect(starts).toEqual(['pill-btn opacity']);
+  expect(glides).toBe(1);
+  expect(onlyGrows(turns)).toBe(true);
+  expect(new Set(turns).size).toBeGreaterThan(4);
+  expect(turns.at(-1)).toBeCloseTo(7 / 14, 5);
+  expect(await stillMoving(page)).toEqual([]);
+});
+
+test('ten quick touches end at the right degree with no animation left running', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, target: 17 } };
+  await open(page);
+  const read = await watchMoves(page);
+  const more = page.getByRole('button', { name: 'Mais um grau' });
+  for (let touch = 0; touch < 10; touch++) await more.click({ noWaitAfter: true });
+  await expect(page.locator('.number')).toHaveText('27°');
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await settle(page);
+  const { turns } = await read();
+  expect(onlyGrows(turns)).toBe(true);
+  expect(turns.at(-1)).toBeCloseTo(11 / 14, 5);
+  expect(await stillMoving(page)).toEqual([]);
+  expect(commands().map(({ body }) => body)).toEqual([{ target: 27 }]);
+});
+
+test('a held key keeps one glide going until it is let go', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, target: 17 } };
+  await open(page);
+  const read = await watchMoves(page);
+  await page.getByRole('button', { name: 'Mais um grau' }).hover();
+  await page.mouse.down();
+  await page.waitForFunction(() => parseInt(document.querySelector('.number')!.textContent!) >= 22);
+  await page.mouse.up();
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  const { turns, glides } = await read();
+  const chosen = parseInt((await page.locator('.number').textContent())!);
+  expect(glides).toBe(1);
+  expect(onlyGrows(turns)).toBe(true);
+  expect(turns.at(-1)).toBeCloseTo((chosen - 16) / 14, 5);
+  expect(commands().map(({ body }) => body)).toEqual([{ target: chosen }]);
+});
+
+test('particles stop when the unit is off, the page is hidden, a sheet is open or motion is reduced', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page);
+  const grains = page.locator('app-climate-air i');
+  const moving = () =>
+    page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(({ effect }) => (effect as KeyframeEffect).target?.closest('app-climate-air'))
+          .length,
+    );
+  const runs = async () => {
+    await expect.poll(moving).toBeGreaterThan(0);
+    expect(await grains.count()).toBeLessThanOrEqual(24);
+  };
+  const stops = async () => {
+    await expect(grains).toHaveCount(0);
+    await expect.poll(moving).toBe(0);
+  };
+  await runs();
+  // They are under the degrees and take no touch.
+  expect(
+    await page.locator('.number').evaluate((number) => {
+      const air = document.querySelector('app-climate-air')!;
+      const after = air.compareDocumentPosition(number) & Node.DOCUMENT_POSITION_FOLLOWING;
+      return [after > 0, getComputedStyle(air).pointerEvents];
+    }),
+  ).toEqual([true, 'none']);
+
+  await page.getByRole('button', { name: 'Sala, trocar de ar' }).click();
+  await stops();
+  await page.keyboard.press('Escape');
+  await runs();
+
+  const visible = (state: string) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await visible('hidden');
+  await stops();
+  await visible('visible');
+  await runs();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stops();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await runs();
+
+  await page.getByRole('button', { name: 'Desligar Sala' }).click();
+  await page.getByRole('button', { name: 'Desligar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ligar Sala' })).toBeVisible();
+  await stops();
+});
+
+test('a change of mode moves only what the screen composes, and then all is still', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page);
+  const read = await watchMoves(page);
   await page.locator('.modes').getByRole('button', { name: 'Quente' }).click();
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
-  const allowed = ['--turn', 'opacity', 'transform', 'translate', 'scale', 'filter'];
-  expect((await names()).filter((key) => !allowed.includes(key))).toEqual([]);
+  const allowed = /(opacity|transform|translate|scale|filter|fx-pop|fade-in|fade-out)$/;
+  expect((await read()).starts.filter((start) => !allowed.test(start))).toEqual([]);
+  expect(await stillMoving(page)).toEqual([]);
 });
