@@ -245,12 +245,12 @@ export class ClipboardPage {
       if (!this.keepUnsent(text)) this.addNothingSent();
       return;
     }
-    const { failure, written } = await this.input.pasteText(text);
+    const { failure, written, typed: sent } = await this.input.pasteText(text);
     this.busy.set(false);
     // The keys were sent, but only the program in front knows if it pasted.
     const there = $localize`:@@pc.clipboard.paste-by-hand:O texto já está no PC. Se não apareceu, é só colar lá.`;
     if (!failure) {
-      this.notice.set(there);
+      this.notice.set(written ? there : $localize`:@@pc.clipboard.typed:Enviado ao PC.`);
       if (typed !== '' && this.draft() === typed) this.draft.set('');
       return;
     }
@@ -262,7 +262,7 @@ export class ClipboardPage {
     const kept = this.keepUnsent(text);
     // Sem conta ou PC para quem avisar: o pedido foi abandonado.
     if (failure.kind === 'cancelled') return;
-    if (!REFUSED.has(failure.kind)) {
+    if (sent || !REFUSED.has(failure.kind)) {
       const unconfirmed = $localize`:@@pc.clipboard.send-unconfirmed:Não foi possível confirmar o envio. Confira no PC antes de tentar de novo.`;
       this.error.update((message) => `${message} ${unconfirmed}`);
     } else if (!kept) {
