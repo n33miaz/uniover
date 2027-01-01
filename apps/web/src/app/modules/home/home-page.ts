@@ -22,6 +22,7 @@ import { SessionState } from '../../core/session/session-state';
 import { HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
 import { BrandGear } from '../../shared/ui/brand-gear';
+import { TvIcon } from '../../shared/ui/tv-icon';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
 import { HOME_CARD_CONTROLS } from './home-card-controls';
@@ -87,6 +88,7 @@ export function greetingFor(hour: number): string {
     VersionLine,
     RouterLink,
     BrandGear,
+    TvIcon,
     BrandStateMark,
     HomeDeck,
     HomeGlyph,

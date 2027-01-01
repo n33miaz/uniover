@@ -1474,6 +1474,12 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   height: 24px;
   border-radius: var(--radius-pill);
 }
+/* The size of the real gear; the margin gives back the 7 px it is wider than the dot, so the name stays centred. */
+.bs-gear {
+  width: 31px;
+  height: 31px;
+  margin-inline-end: -7px;
+}
 .bs-home-hero {
   display: flex;
   flex: none;
