@@ -20,7 +20,7 @@ from dataclasses import asdict, replace
 from typing import NamedTuple
 
 from uniover_agent.config import Settings
-from uniover_agent.core.tv.access import PhonePermission
+from uniover_agent.core.tv.access import PhonePermission, phone_token_fits
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.ports import SecretStore
 
@@ -339,17 +339,27 @@ def _phone_entry(secrets: SecretStore, tv_id: str) -> tuple[PhonePermission, boo
     try:
         entry = json.loads(raw)
         refused = entry.pop("refused")
-        return PhonePermission(**entry), refused is not False
+        permission = PhonePermission(**entry)
     except ValueError, TypeError, KeyError, AttributeError:
         return None
+    if not phone_token_fits(permission.token):
+        return None
+    return permission, refused is not False
+
+
+def phone_permission_ids(
+    secrets: SecretStore, tv_ids: Iterable[str], names: Iterable[str]
+) -> tuple[str, ...]:
+    """Every id a permission of one TV may be kept under: those its names lead to, then `tv_ids`."""
+    named = [found for name in names if (found := secrets.get(_phone_name_key(name)))]
+    return tuple(dict.fromkeys((*named, *tv_ids)))
 
 
 def find_phone_permission(
     secrets: SecretStore, tv_ids: Iterable[str], names: Iterable[str]
 ) -> tuple[str, PhonePermission] | None:
     """The one of this TV that no TV refused, and the id it is kept under."""
-    named = [found for name in names if (found := secrets.get(_phone_name_key(name)))]
-    for tv_id in dict.fromkeys((*named, *tv_ids)):
+    for tv_id in phone_permission_ids(secrets, tv_ids, names):
         entry = _phone_entry(secrets, tv_id)
         if entry is not None and not entry[1]:
             return tv_id, entry[0]
@@ -360,6 +370,8 @@ def change_phone_permission(
     secrets: SecretStore, tv_id: str, *, token: str | None = None, refused: bool = False
 ) -> None:
     """A renewed token or the mark; one that `drop` deleted does not come back."""
+    if token is not None and not phone_token_fits(token):
+        token = None
     if (entry := _phone_entry(secrets, tv_id)) is not None:
         permission = replace(entry[0], token=token) if token else entry[0]
         keep_phone_permission(secrets, tv_id, (), permission, refused=refused)

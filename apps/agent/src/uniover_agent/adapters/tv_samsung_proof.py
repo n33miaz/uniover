@@ -21,7 +21,13 @@ from uniover_agent.adapters.tv_samsung import (
 )
 from uniover_agent.adapters.tv_samsung_pin import SamsungCertificateMismatch, SamsungPin
 from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
-from uniover_agent.core.tv.access import FAILED, OK, PHONE_PERMISSION_REFUSED, PhonePermission
+from uniover_agent.core.tv.access import (
+    FAILED,
+    OK,
+    PHONE_PERMISSION_REFUSED,
+    PhonePermission,
+    phone_token_fits,
+)
 from uniover_agent.core.tv.locator import TvIdentity, TvKnown, normalize_id
 from uniover_agent.core.tv.pairing import TV_UNREACHABLE_CODE
 from uniover_agent.core.tv.permission import TV_STANDBY_CODE
@@ -69,7 +75,7 @@ class _ProofWs(_SamsungTvWs):
     def _check_for_token(self, response: dict[str, Any]) -> None:
         data = response.get("data")
         token = data.get("token") if isinstance(data, dict) else None
-        if isinstance(token, str) and token:
+        if phone_token_fits(token):
             self.token = token
 
 

@@ -134,11 +134,12 @@ class LocalTv:
         digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()  # noqa: S324
         data = {} if self.hands_out is None else {"token": self.hands_out}
         event = json.dumps({"event": "ms.channel.connect", "data": data}).encode()
-        assert len(event) < 126
+        size = len(event)
+        length = bytes([size]) if size < 126 else bytes([126]) + size.to_bytes(2, "big")
         return (
             b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             b"Sec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n\r\n"
-            b"\x81" + bytes([len(event)]) + event
+            b"\x81" + length + event
         )
 
     def wait_connection_end(self) -> None:

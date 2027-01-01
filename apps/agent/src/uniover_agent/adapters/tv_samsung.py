@@ -10,7 +10,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol, TypeGuard
 
 import httpx
 
@@ -40,6 +40,7 @@ from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_samsung_volume_follow import SamsungVolumeFollow
 from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
 from uniover_agent.core.domain import TvMode
+from uniover_agent.core.tv.access import phone_token_fits
 from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.core.tv.pairing import PAIR_TIMEOUT, TV_UNREACHABLE_CODE
 from uniover_agent.core.tv.permission import (
@@ -326,6 +327,12 @@ class SamsungTvDriver(SamsungRestApps):
         self._proven_token = None
         self._access.needed = True
 
+    def _takes(self, token: str | None) -> TypeGuard[str]:
+        """A new token of the TV to keep; one lent by the phone has the limit of the contract."""
+        if not token or token == self._token:
+            return False
+        return not self._lent or phone_token_fits(token)
+
     def tell_permission(self) -> None:
         self._tell_permission(self._access.needed)
 
@@ -411,7 +418,7 @@ class SamsungTvDriver(SamsungRestApps):
             self._mark(permission_reason(exc) or "timeout", None)
             return
         _log.info("a TV Samsung aceitou o UniOver depois da espera curta")
-        if client.token and client.token != self._token:
+        if self._takes(client.token):
             self._token = client.token
             if self._save_token is not None:
                 self._save_token(client.token)
@@ -500,7 +507,7 @@ class SamsungTvDriver(SamsungRestApps):
         self._client = client
         self._connected = True
         # A TV pode renovar o token no aceite do canal; guardar a versão nova evita novo aviso.
-        if client.token and client.token != self._token:
+        if self._takes(client.token):
             self._token = client.token
             if self._save_token is not None:
                 with self._steps.measure("token"):

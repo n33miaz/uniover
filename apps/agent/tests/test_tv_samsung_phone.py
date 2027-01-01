@@ -71,8 +71,9 @@ class ScriptedTv(LocalTv):
         handshake = super()._accept(request).split(b"\x81", 1)[0]
         data = {} if self.hands_out is None else {"token": self.hands_out}
         event = json.dumps({"event": self.event, "data": data}).encode()
-        assert len(event) < 126
-        return handshake + b"\x81" + bytes([len(event)]) + event
+        size = len(event)
+        header = bytes([size]) if size < 126 else bytes([126]) + size.to_bytes(2, "big")
+        return handshake + b"\x81" + header + event
 
     @property
     def tokens(self) -> list[str]:
