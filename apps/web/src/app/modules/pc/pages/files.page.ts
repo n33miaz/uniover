@@ -16,6 +16,7 @@ import {
 import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 import { PcFiles } from '../data/pc-files';
+import { PcFilesAccess } from '../data/pc-files-access';
 import {
   PcFilesManager,
   type PcFilesAnswer,
@@ -35,6 +36,7 @@ import { PcFilesNameSheet } from '../ui/files-name-sheet';
 import { PcFilesLeave } from '../ui/pc-files-leave';
 import { PcIcon } from '../ui/pc-icon';
 import { PcSheet } from '../ui/pc-sheet';
+import { PcFilesAccessRow } from './files-access';
 import { conflictHeading, wordsOf } from './files.page.words';
 
 type Sheet =
@@ -51,6 +53,7 @@ type Sheet =
   imports: [
     LoadingFrame,
     PcConfirmSheet,
+    PcFilesAccessRow,
     PcFilesBar,
     PcFilesList,
     PcFilesMenuSheet,
@@ -292,6 +295,7 @@ type Sheet =
         }
       }
     }
+    <app-pc-files-access />
   `,
   styleUrls: ['../../../shared/ui/edge-fade.css', './files.page.css'],
 })
@@ -301,6 +305,7 @@ export class FilesPage {
   protected readonly manager = inject(PcFilesManager);
   protected readonly files = inject(PcFiles);
   private readonly store = inject(PcStore);
+  private readonly access = inject(PcFilesAccess);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
 
@@ -333,7 +338,9 @@ export class FilesPage {
     if (!this.files.allowed()) {
       return $localize`:@@pc.files.forbidden:Sua conta não tem permissão para arquivos.`;
     }
-    return this.store.capabilities().includes(PC_FILES_CAPABILITY)
+    // Turned off a moment ago: the PC may still be about to say it no longer offers them.
+    const off = this.access.state()?.on === false;
+    return !off && this.store.capabilities().includes(PC_FILES_CAPABILITY)
       ? null
       : $localize`:@@pc.files.unsupported:Este PC ainda não troca arquivos. Ligue os arquivos no programa do PC.`;
   });

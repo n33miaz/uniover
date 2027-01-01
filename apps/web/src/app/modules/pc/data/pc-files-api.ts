@@ -8,6 +8,7 @@ type Schemas = components['schemas'];
 export type PcFilesRoots = Schemas['PcFilesRoots'];
 export type PcFilesPage = Schemas['PcFilesPage'];
 export type PcFilesItem = Schemas['PcFilesItem'];
+export type PcFilesAccessAnswer = Schemas['PcFilesAccess'];
 export type PcFilesRoot = Schemas['PcFilesRoot'];
 export type PcFilesChange = Schemas['PcFilesChangeRequest'];
 
@@ -87,6 +88,18 @@ export class PcFilesApi {
   /** `pc` names the PC of the transfer: the person may have moved to another one. */
   async cancel(targetId: string, pc: string | null): Promise<void> {
     await this.post('cancel', { targetId }, pc);
+  }
+
+  /** Whether the files are on at the PC; asks for no passkey, and works with them off. */
+  access(): Promise<PcFilesAccessAnswer> {
+    return firstValueFrom(
+      this.http.get<PcFilesAccessAnswer>('files/access', { headers: operation() }),
+    );
+  }
+
+  /** Turns the files off at the PC. Nothing here turns them on. */
+  accessOff(): Promise<PcFilesAccessAnswer> {
+    return this.post('access/off', null);
   }
 
   private post<T>(path: string, body: unknown, pc: string | null = null): Promise<T> {
