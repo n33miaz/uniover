@@ -17,11 +17,11 @@ namespace UniOver.IntegrationTests.Tv;
 [Collection(PostgresGroup.Name)]
 public sealed class TvJoinedTests(PostgresFixture postgres)
 {
-    private const string TvsUrl = TvRouteOwnership.TvsUrl;
-    private const string Follows = "?followsJoined=true";
+    internal const string TvsUrl = TvRouteOwnership.TvsUrl;
+    internal const string Follows = "?followsJoined=true";
     private const string MigrationBefore = "20261226120000_AddTvMemberConnectedOn";
 
-    private static readonly string[] Person = ["module:tv", "tv:control"];
+    internal static readonly string[] Person = ["module:tv", "tv:control"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -119,30 +119,18 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
         (await IdsAsync(app, person)).Should().Equal(from);
     }
 
-    [Theory]
-    [InlineData("", Follows)]
-    [InlineData(Follows, "")]
-    public async Task AnAppThatDoesNotFollow_StopsTheJoin_WhetherItRegisteredTheTvOrOnlySawIt(string registering, string listing)
+    [Fact]
+    public async Task TheOldAppOfAPersonWithTheShare_StopsTheJoinForFourteenDays_AndNotAfterThem()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var (owner, from, into) = await TwoRecordsAsync(app, registering);
-        await IdsAsync(app, owner, listing);
+        var (owner, from, into) = await TwoRecordsAsync(app);
+        var member = await SharedWithAsync(app, from);
+        await IdsAsync(app, member, listing: "");
 
         await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
-        // Another phone, up to date, does not vouch for the first one.
-        await IdsAsync(app, owner);
-        await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
-    }
-
-    [Theory]
-    [InlineData("", Follows)]
-    [InlineData(Follows, "")]
-    public async Task AnAppThatDoesNotFollow_StopsTheJoinForFourteenDays_AndNotAfterThem(string registering, string listing)
-    {
-        await using var app = await TvApp.StartAsync(postgres);
-        var (owner, from, into) = await TwoRecordsAsync(app, registering);
-        await IdsAsync(app, owner, listing);
-
+        // Another phone, up to date, does not vouch for the first one, and neither does an old one of the owner.
+        await IdsAsync(app, member);
+        await IdsAsync(app, owner, listing: "");
         await PassAsync(app, "13 days 23 hours 59 minutes");
         await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
 
@@ -152,31 +140,21 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task EachListGivenToTheOldApp_StartsTheDaysAgain_AndOneThatFollowsDoesNot()
+    public async Task EachListGivenToTheOldAppOfThatPerson_StartsTheDaysAgain_AndOneThatFollowsDoesNot()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var (owner, from, into) = await TwoRecordsAsync(app, registering: "");
+        var (owner, from, into) = await TwoRecordsAsync(app);
+        var member = await SharedWithAsync(app, from);
+        await IdsAsync(app, member, listing: "");
         await PassAsync(app, "10 days");
-        await IdsAsync(app, owner, listing: "");
+        await IdsAsync(app, member, listing: "");
 
         await PassAsync(app, "10 days");
-        await IdsAsync(app, owner);
+        await IdsAsync(app, member);
         await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
 
         await PassAsync(app, "5 days");
         await JoinAsync(app, owner, from, into);
-    }
-
-    [Fact]
-    public async Task TheOldAppOfAPersonWithTheShare_AlsoStopsTheJoin()
-    {
-        await using var app = await TvApp.StartAsync(postgres);
-        var (owner, from, into) = await TwoRecordsAsync(app);
-        var member = await app.NewGuestAsync("Primo", Person, 231);
-        await TvRouteOwnership.ShareAsync(app, from, member.UserId);
-        await IdsAsync(app, member, listing: "");
-
-        await ShouldBeRefusedAsync(app, owner, from, into, "phone-outdated");
     }
 
     [Fact]
@@ -225,7 +203,7 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
             $"INSERT INTO tv.tvs (id, name, owner_id, family, device_hash, is_default, created_at, updated_at, updated_by) VALUES ({id}, 'TV', {Guid.NewGuid()}, 'roku', 'x', false, now(), now(), {Guid.Empty})", Ct);
     }
 
-    private static async Task<(GuestSession Owner, Guid From, Guid Into)> TwoRecordsAsync(TvApp app, string registering = Follows)
+    internal static async Task<(GuestSession Owner, Guid From, Guid Into)> TwoRecordsAsync(TvApp app, string registering = Follows)
     {
         var owner = await app.NewGuestAsync("Sogro", Person, 230);
         using var response = await app.PostAsync(
@@ -237,31 +215,38 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
         return (owner, from, into);
     }
 
-    /// <summary>Moves the last time an app that does not follow had the TV, and not the clock, which would end the session.</summary>
-    private static Task PassAsync(TvApp app, string interval) =>
-        app.ExecuteSqlAsync($"UPDATE tv.tvs SET forgetting_app_at = forgetting_app_at - interval '{interval}'");
+    internal static async Task<GuestSession> SharedWithAsync(TvApp app, Guid tv)
+    {
+        var member = await app.NewGuestAsync("Primo", Person, 231);
+        await TvRouteOwnership.ShareAsync(app, tv, member.UserId);
+        return member;
+    }
 
-    private static async Task<JsonElement> ListAsync(TvApp app, GuestSession person, string listing)
+    /// <summary>Moves the last time an app that does not follow had the TV, and not the clock, which would end the session.</summary>
+    internal static Task PassAsync(TvApp app, string interval) =>
+        app.ExecuteSqlAsync($"UPDATE tv.tvs SET forgetting_app_at = forgetting_app_at - interval '{interval}', shared_forgetting_app_at = shared_forgetting_app_at - interval '{interval}'");
+
+    internal static async Task<JsonElement> ListAsync(TvApp app, GuestSession person, string listing)
     {
         using var response = await app.GetAsync(TvsUrl + listing, person.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return await TvApp.JsonAsync(response);
     }
 
-    private static async Task<List<Guid>> IdsAsync(TvApp app, GuestSession person, string listing = Follows) =>
+    internal static async Task<List<Guid>> IdsAsync(TvApp app, GuestSession person, string listing = Follows) =>
         [.. (await ListAsync(app, person, listing)).GetProperty("items").EnumerateArray().Select(t => t.GetProperty("id").GetGuid())];
 
-    private static async Task<List<(Guid, Guid)>> JoinedAsync(TvApp app, GuestSession person) =>
+    internal static async Task<List<(Guid, Guid)>> JoinedAsync(TvApp app, GuestSession person) =>
         [.. (await ListAsync(app, person, Follows)).GetProperty("joined").EnumerateArray()
             .Select(j => (j.GetProperty("id").GetGuid(), j.GetProperty("tvId").GetGuid()))];
 
-    private static async Task JoinAsync(TvApp app, GuestSession owner, Guid from, Guid into)
+    internal static async Task JoinAsync(TvApp app, GuestSession owner, Guid from, Guid into)
     {
         using var response = await app.SendAsync(HttpMethod.Patch, $"{TvsUrl}/{from}", new { sameAs = into }, owner.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    private static async Task ShouldBeRefusedAsync(TvApp app, GuestSession owner, Guid from, Guid into, string reason)
+    internal static async Task ShouldBeRefusedAsync(TvApp app, GuestSession owner, Guid from, Guid into, string reason)
     {
         using var response = await app.SendAsync(HttpMethod.Patch, $"{TvsUrl}/{from}", new { sameAs = into }, owner.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -272,7 +257,7 @@ public sealed class TvJoinedTests(PostgresFixture postgres)
     }
 
     /// <summary>Both kinds of route, by the TV of the request and by the TV of the path, still answer 404 and now say where it went.</summary>
-    private static async Task ShouldPointToAsync(TvApp app, GuestSession person, Guid from, Guid into)
+    internal static async Task ShouldPointToAsync(TvApp app, GuestSession person, Guid from, Guid into)
     {
         foreach (var url in new[] { $"/api/v1/tv/state?tvId={from}", $"{TvsUrl}/{from}/members" })
         {

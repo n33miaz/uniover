@@ -13,6 +13,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.Modules.Tv.Features.Selection;
@@ -76,7 +77,8 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 /// </para>
 /// </summary>
 internal sealed class TvSelectionService(
-    TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options)
+    TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options,
+    TimeProvider time)
 {
     private static readonly Dictionary<string, string> ScopeOf = new(StringComparer.Ordinal)
     {
@@ -141,20 +143,22 @@ internal sealed class TvSelectionService(
     /// The whole rows of the TVs the account sees, in the order of <see cref="ListVisibleAsync"/>. The one it opens on is the
     /// one <see cref="ResolveAsync"/> gives with none asked: its choice or, without one, the first of this order.
     /// </summary>
-    public async Task<IReadOnlyList<ListedTv>> ListAsync(Guid userId, CancellationToken cancellationToken)
+    /// <param name="toOldApp">The app does not follow a joined record, so the ones of the account are in its list, as before the join.</param>
+    public async Task<IReadOnlyList<ListedTv>> ListAsync(Guid userId, CancellationToken cancellationToken, bool toOldApp = false)
     {
         var reach = await ReachAsync(userId, cancellationToken);
-        var rows = await VisibleTo(reach)
+        var rows = await VisibleTo(reach, toOldApp ? t => t.OwnerId == userId : null)
             .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id)
             .Select(t => new
             {
                 Tv = t,
                 Chosen = db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id),
+                ChosenBefore = db.TvAccountDefaults.Any(d => d.UserId == userId && db.TvJoins.Any(j => j.IntoId == t.Id && j.FromId == d.TvId)),
                 IsMember = db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId),
                 Joined = db.TvJoins.Where(j => j.IntoId == t.Id).Select(j => j.FromId).ToList(),
             })
             .ToListAsync(cancellationToken);
-        var opensOn = (rows.Find(r => r.Chosen) ?? rows.FirstOrDefault())?.Tv.Id;
+        var opensOn = (rows.Find(r => r.Chosen) ?? rows.Find(r => r.ChosenBefore) ?? rows.FirstOrDefault())?.Tv.Id;
         return [.. rows.Select(r => new ListedTv(
             r.Tv,
             reach.Owns(userId, r.Tv.AgentSlug, r.Tv.OwnerId),
@@ -170,17 +174,19 @@ internal sealed class TvSelectionService(
     public async Task<TvTarget?> ResolveAsync(Guid userId, Guid? requestedId, CancellationToken cancellationToken)
     {
         var reach = await ReachAsync(userId, cancellationToken);
-        var visible = VisibleTo(reach);
         if (requestedId is { } id)
         {
-            return await Rows(visible.Where(t => t.Id == id), userId).SingleOrDefaultAsync(cancellationToken) is { } asked
+            // A record that was joined still answers to its owner while an old app may be using it.
+            var since = time.GetUtcNow() - options.Value.ForgettingAppWait;
+            return await Rows(VisibleTo(reach, t => t.OwnerId == userId && t.ForgettingAppAt >= since).Where(t => t.Id == id), userId).SingleOrDefaultAsync(cancellationToken) is { } asked
                 ? ToTarget(asked, reach)
                 : null;
         }
 
         var first = await Rows(
-            visible
-                .OrderByDescending(t => db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id))
+            VisibleTo(reach)
+                .OrderByDescending(t => db.TvAccountDefaults.Any(
+                    d => d.UserId == userId && (d.TvId == t.Id || db.TvJoins.Any(j => j.IntoId == t.Id && j.FromId == d.TvId))))
                 .ThenByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id),
             userId).FirstOrDefaultAsync(cancellationToken);
         if (first is not null || await db.Tvs.AnyAsync(cancellationToken))
@@ -199,6 +205,15 @@ internal sealed class TvSelectionService(
             ? (await ResolveAsync(userId, into, cancellationToken))?.Id
             : null;
 
+    /// <summary>
+    /// False for a record that was joined, except for what an old app of the owner does with the TV it had: read, rename and delete it.
+    /// A person or a PC is given to the TV that stayed.
+    /// </summary>
+    public async Task<bool> IsManagedAsync(Guid userId, Guid id, string method, CancellationToken cancellationToken) =>
+        !await db.IsJoinedAsync(id, cancellationToken)
+        || ((HttpMethods.IsGet(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method))
+            && await ResolveAsync(userId, id, cancellationToken) is not null);
+
     /// <summary>The TVs the account sees, for a read that filters or projects them in the same command.</summary>
     public async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken) =>
         VisibleTo(await ReachAsync(userId, cancellationToken));
@@ -212,7 +227,9 @@ internal sealed class TvSelectionService(
         return new Reach(userId, received.Count == 0 || await HasOwnModuleAsync(userId, cancellationToken), received, slugs);
     }
 
-    private IQueryable<ConfiguredTv> VisibleTo(Reach reach)
+    /// <param name="reach">What the account sees.</param>
+    /// <param name="kept">Which of the records that were joined are also in the answer; null: none.</param>
+    private IQueryable<ConfiguredTv> VisibleTo(Reach reach, Expression<Func<ConfiguredTv, bool>>? kept = null)
     {
         var userId = reach.UserId;
         Expression<Func<ConfiguredTv, bool>> visible = t => false;
@@ -233,7 +250,8 @@ internal sealed class TvSelectionService(
             visible = Or(visible, t => ofHolder.Any(h => h.Id == t.Id));
         }
 
-        return db.Tvs.AsNoTracking().Where(visible);
+        Expression<Func<ConfiguredTv, bool>> shown = t => !db.TvJoins.Any(j => j.FromId == t.Id);
+        return db.Tvs.AsNoTracking().Where(visible).Where(kept is null ? shown : Or(shown, kept));
     }
 
     private static Expression<Func<ConfiguredTv, bool>> Or(Expression<Func<ConfiguredTv, bool>> one, Expression<Func<ConfiguredTv, bool>> other) =>

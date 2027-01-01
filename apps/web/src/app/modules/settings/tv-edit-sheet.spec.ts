@@ -105,8 +105,40 @@ describe('TvEditSheet', () => {
       await pick('Sala');
       button('Juntar as Duas').click();
       await settle();
-      expect(api.mergeTv).toHaveBeenCalledExactlyOnceWith('tv-3', 'tv-1');
+      expect(api.mergeTv).toHaveBeenCalledExactlyOnceWith('tv-3', 'tv-1', expect.anything());
       expect(closed).toEqual([true]);
+    });
+
+    it.each([
+      ['an automatic name', null, 'tv-3'],
+      ['a typed name', 'Sala', 'tv-1'],
+    ])('starts on the name a person typed: the computer has %s', async (_, nickname, selected) => {
+      api.tvs.mockResolvedValue([{ ...DEFAULT_TV, nickname }, PHONE_TV]);
+      const { el, pick, button, settle } = await render(PHONE_TV, []);
+      const names = () =>
+        Array.from(el.querySelectorAll<HTMLInputElement>('[name="tv-edit-name-from"]'));
+      expect(names()).toEqual([]);
+
+      await pick('Sala');
+      expect(names().map((input) => input.value)).toEqual(['tv-3', 'tv-1']);
+      expect(names().find((input) => input.checked)?.value).toBe(selected);
+
+      const other = names().find((input) => !input.checked)!;
+      other.click();
+      await settle();
+      button('Juntar as Duas').click();
+      await settle();
+      expect(api.mergeTv).toHaveBeenCalledExactlyOnceWith('tv-3', 'tv-1', other.value);
+    });
+
+    it('asks for no name when both have the same', async () => {
+      api.tvs.mockResolvedValue([{ ...DEFAULT_TV, name: PHONE_TV.name }]);
+      const { el, pick, button, settle } = await render(PHONE_TV, []);
+      await pick(PHONE_TV.name);
+      expect(el.querySelector('[name="tv-edit-name-from"]')).toBeNull();
+      button('Juntar as Duas').click();
+      await settle();
+      expect(api.mergeTv).toHaveBeenCalledExactlyOnceWith('tv-3', 'tv-1', null);
     });
 
     it.each([
@@ -114,7 +146,7 @@ describe('TvEditSheet', () => {
       [undefined, 'Essas duas TVs não podem ser a mesma.'],
       [
         'phone-outdated',
-        'Um celular com o app antigo usou esta TV há pouco e a esqueceria. Abra o UniOver nos celulares da casa e tente de novo em até duas semanas.',
+        'Outra pessoa usa esta TV com o app antigo. Tente de novo em até duas semanas.',
       ],
       [
         'person-removed',

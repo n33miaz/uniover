@@ -484,11 +484,17 @@ export class SystemApi {
     await firstValueFrom(this.http.delete(`${BASE}/tvs/${encodeURIComponent(id)}`));
   }
 
-  /** Joins a TV without a PC to the same TV on a PC, which is the one that stays. It asks for the passkey. */
-  async mergeTv(id: string, intoId: string): Promise<TvItem> {
+  /**
+   * Joins a TV without a PC to the same TV on a PC, which is the one that stays. It asks for the passkey. `nameFrom` is the one of the
+   * two whose name stays; without it, the name of the one that stays.
+   */
+  async mergeTv(id: string, intoId: string, nameFrom: string | null = null): Promise<TvItem> {
     return readTvOrThrow(
       await firstValueFrom(
-        this.http.patch(`${BASE}/tvs/${encodeURIComponent(id)}`, { sameAs: intoId }),
+        this.http.patch(`${BASE}/tvs/${encodeURIComponent(id)}`, {
+          sameAs: intoId,
+          ...(nameFrom === null ? {} : { nameFrom }),
+        }),
       ),
     );
   }

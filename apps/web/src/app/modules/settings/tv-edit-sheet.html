@@ -88,6 +88,29 @@
             </li>
           }
         </ul>
+        @if (names().length > 0) {
+          <p class="ui-section-label" id="tv-edit-name-from" i18n="@@settings.system.tv.sheet.merge-name">
+            Nome que Fica
+          </p>
+          <ul class="ui-group" role="radiogroup" aria-labelledby="tv-edit-name-from">
+            @for (item of names(); track item.id) {
+              <li role="presentation">
+                <label class="choice ui-row">
+                  <input
+                    type="radio"
+                    name="tv-edit-name-from"
+                    [value]="item.id"
+                    [checked]="nameFrom() === item.id"
+                    (change)="nameFrom.set(item.id)"
+                  />
+                  <span class="ui-row-text">
+                    <span class="ui-row-title">{{ item.name }}</span>
+                  </span>
+                </label>
+              </li>
+            }
+          </ul>
+        }
         <button
           type="button"
           class="merge secondary ui-btn"

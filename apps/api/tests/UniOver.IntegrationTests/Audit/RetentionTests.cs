@@ -243,7 +243,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "vacuum.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "devices_pc_sharing", "tv_inbox", "tv_share_links");
+        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "vacuum.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "devices_pc_sharing", "tv_inbox", "tv_share_links", "tv_joined");
         results.Should().OnlyContain(r => r.Succeeded);
         foreach (var schema in new[] { Identity, Devices, Tv, Shopping, Vacuum })
         {

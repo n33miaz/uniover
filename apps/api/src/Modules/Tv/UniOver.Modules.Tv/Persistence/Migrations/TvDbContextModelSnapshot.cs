@@ -403,6 +403,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasDefaultValue("[]")
                         .HasColumnName("restricted_background_packages");
 
+                    b.Property<DateTimeOffset?>("SharedForgettingAppAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shared_forgetting_app_at")
+                        .HasDefaultValueSql("now()");
+
                     b.Property<bool>("ShortAnimationsEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

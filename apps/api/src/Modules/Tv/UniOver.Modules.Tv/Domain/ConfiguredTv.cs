@@ -110,6 +110,14 @@ public sealed class ConfiguredTv
     /// </summary>
     public bool MayBeJoined(DateTimeOffset now, TimeSpan wait) => ForgettingAppAt is not { } at || now - at > wait;
 
+    /// <summary>
+    /// <see cref="ForgettingAppAt"/> counting only the apps of accounts that do not own the TV. The record is kept for an old app of the
+    /// owner, and for nobody else: these still stop a join.
+    /// </summary>
+    public DateTimeOffset? SharedForgettingAppAt { get; private set; }
+
+    public bool IsForgottenByOthers(DateTimeOffset now, TimeSpan wait) => SharedForgettingAppAt is { } at && now - at <= wait;
+
     public bool IsDefault { get; private set; }
 
     /// <summary>Permite encerrar apps de fundo nesta TV; desligado até o dono optar explicitamente.</summary>
@@ -211,6 +219,14 @@ public sealed class ConfiguredTv
         DeviceHash = withoutPc.DeviceHash;
         UpdatedAt = now;
         UpdatedBy = updatedBy;
+    }
+
+    /// <summary>The owner chose the name of the other record of this TV.</summary>
+    public void TakeNameOf(ConfiguredTv other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        Nickname = other.Name;
+        Name = other.Name;
     }
 
     /// <summary>Takes over as the installation-wide default when the TV that was it is deleted.</summary>

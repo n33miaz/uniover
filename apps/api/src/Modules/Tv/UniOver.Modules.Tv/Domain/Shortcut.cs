@@ -73,6 +73,16 @@ public sealed class Shortcut
             UpdatedAt = now,
         };
 
+    /// <summary>The same app, as the owner left it, in another TV.</summary>
+    internal Shortcut CopyTo(Guid tvId, int position)
+    {
+        var copy = (Shortcut)MemberwiseClone();
+        copy.Id = IdGenerator.NewId();
+        copy.TvId = tvId;
+        copy.Position = position;
+        return copy;
+    }
+
     /// <summary>Compatibilidade dos testes e chamadas antigas enquanto a TV padrão é materializada na primeira configuração.</summary>
     public static Shortcut Create(string package, string? tvLabel, int position, DateTimeOffset now) =>
         Create(Guid.Empty, package, tvLabel, position, now);
