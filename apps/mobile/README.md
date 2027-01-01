@@ -173,10 +173,22 @@ phone on the TV, the token, the device id and the SHA-256 of the certificate, al
 the pairing does not change.
 
 The person types the code of the PC in a window of the app (`seal.CodeWindow`), and the app compares it with the one it computes
-from the values of the call (`seal.KeySeal`). The page gets neither. The fifth wrong code ends in `code_refused`. Closing the
-window, leaving the app, another page or a second call end in `cancelled`. Before the window: `invalid` (a value out of its form,
-or a key that is not a point of P-256), `unknown_tv`, `unsupported` (not a Samsung), `not_paired` (the TV does not accept this
-phone now), `no_identity` (the TV did not tell its id yet: the next session stores it) and `hidden`.
+from the values of the call (`seal.KeySeal`). The page gets neither.
+
+- **Which TV.** The window shows the name that this phone keeps for the TV of `id`, never a text of the page. Only that pairing
+  is sealed: when the code is right, the TV is read again, and the call ends in `unknown_tv` if it was forgotten, or in
+  `not_paired` if its name, family, device id or certificate is another. A new address or a renewed token is the same pairing.
+- **Five tries for each delivery.** Another window with the same `transferId` goes on with the count, also after a cancellation.
+  The fifth wrong code ends in `code_refused`, and so does every later call for that delivery, without a window. The count is
+  only in memory (`seal.WrongCodes`).
+- **What ends in `cancelled`:** closing the window, leaving the app, another page, another path of the site without loading a
+  page, a second call, and 5 minutes since the call. A call that was still waiting for its turn when the page or the path
+  changed opens nothing.
+- **Before the window:** `invalid` (a value out of its form, or a key that is not a point of P-256), `unknown_tv`, `unsupported`
+  (not a Samsung), `not_paired` (the TV does not accept this phone now), `no_identity` (the TV did not tell its id yet: the next
+  session stores it) and `hidden`.
+- **What stays in the window.** It is not in screenshots, recordings or the list of recent apps, and what is typed cannot be
+  copied. The arguments of the call are not in the log of Capacitor, even with it on (`QuietCalls`).
 
 ### ADB, a helper of the paired Android TV
 
@@ -209,7 +221,9 @@ How it is allowed:
 The bridge is at version 3 (`version` in `info`). TVs are opaque ids. A TV of a search gets a new one that expires, or the id
 it has in `list` when it proved to be a TV this phone paired. Keys, link schemes and settings screens are closed lists;
 `tests/tv-rules.test.mjs` compares the keys and the link schemes with the agent's. Every refusal is one of the codes in
-`TvError`, and nothing is logged.
+`TvError`, and nothing is logged. Every method answers `origin` unless the bridge in use is the listener that is bound to the
+origin of the site: when Capacitor cannot register it and falls back to a plain JavaScript interface, `SiteWebView` sees it. The
+other plugins of the app have the same rule.
 
 | Method | What it does |
 |---|---|
@@ -600,6 +614,8 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Pairing starts | 5 in 10 min | `pairStarts`, `pairWindowMs` |
 | Wait for the code or for "Allow" | 2 min | `pairWaitMs` |
 | Codes in one pairing, while the phone notices the mistake before sending | 3 | `pairTries` |
+| Giving the permission of a TV to a PC, from the call to the right code | 5 min | `permissionMs` |
+| Wrong codes of one delivery; deliveries remembered, time since the last wrong code | 5; 64, 1 h | `TRIES`, `DELIVERIES`, `KEEP_MS` in `WrongCodes` |
 | TLS handshake, or pairing messages on each side of the code | 15 s | `exchangeMs` |
 | Keys per second, commands waiting per TV | 12, 6 | `keysPerSecond`, `queue` |
 | Oldest key still sent | 1.5 s | `keyMaxAgeMs` |

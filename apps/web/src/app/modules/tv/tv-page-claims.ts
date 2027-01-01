@@ -11,10 +11,13 @@ import {
   otherTvButtonName,
   otherTvDetail,
   pairingDetail,
+  pcOfferDetail,
+  pcOfferLabel,
   permissionOwnerDetail,
   slowDetail,
   toastLabel,
 } from './data/tv-notice-texts';
+import { TvPcOffer } from './data/tv-pc-offer';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
 import { linkLabel, turnOnText } from './data/tv-status';
@@ -32,6 +35,9 @@ export interface TvPageView {
   /** No panel is open: the result of an action is for the page to tell. */
   readonly showToast: Signal<boolean>;
   readonly openPairing: () => void;
+  /** The permission of the phone can go to a PC, and the person did not answer yet. */
+  readonly offersPc: Signal<boolean>;
+  readonly openPcAccess: () => void;
 }
 
 /**
@@ -49,6 +55,7 @@ export class TvPageClaims {
   /** O "Tentar de Novo" (do aviso e das teclas com o PC desligado). */
   private readonly tries = inject(TvRetry);
   private readonly board = inject(TvNoticeBoard);
+  private readonly pcOffer = inject(TvPcOffer);
   private readonly slowWatch = inject(SlowCommandWatch);
   private readonly sessionNotice = inject(SessionNoticeState);
 
@@ -218,6 +225,19 @@ export class TvPageClaims {
       // What worked is already in front of the person: it is only spoken (`spoken` of the page).
       if (notice?.kind !== 'error') return null;
       return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
+    });
+    // The calmest of all: it waits for any other, and only the person sends it away.
+    this.board.claim('pc-offer', () => {
+      const tv = this.page.offersPc() ? this.pcOffer.tv() : null;
+      return (
+        tv && {
+          level: 'info',
+          label: pcOfferLabel(),
+          detail: pcOfferDetail(),
+          button: { text: noticeButton('show'), run: () => this.page.openPcAccess() },
+          dismiss: () => this.pcOffer.settle(tv.id),
+        }
+      );
     });
     this.board.claim('slow', () =>
       this.slowWatch.isSlow('tv')

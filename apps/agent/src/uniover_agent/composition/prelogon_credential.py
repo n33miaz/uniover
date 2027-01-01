@@ -25,6 +25,7 @@ async def request(
     *,
     api: HttpPresenceTokenApi | None = None,
     sealer: HandoffSealer | None = None,
+    intro: str = "O acesso antes de entrar no Windows segue desligado",
 ) -> tuple[str, ...]:
     """Os argumentos do passo; vazio, com o motivo na saída de erro, sem credencial."""
     try:
@@ -38,7 +39,7 @@ async def request(
         reason = str(exc)
     except InvalidURL, UnicodeError:  # só o cliente HTTP recusa; a mensagem cita o endereço
         reason = "o endereço da API não é válido"
-    print(f"O acesso antes de entrar no Windows segue desligado: {reason}.", file=sys.stderr)
+    print(f"{intro}: {reason}.", file=sys.stderr)
     return ()
 
 

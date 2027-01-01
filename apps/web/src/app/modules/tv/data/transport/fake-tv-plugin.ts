@@ -6,6 +6,7 @@ import type {
   UniOverTvLivreRequest,
   UniOverTvLivreState,
   UniOverTvPairing,
+  UniOverTvPermission,
   UniOverTvPlugin,
   UniOverTvStatus,
 } from '../../../../core/native/native-plugins';
@@ -20,6 +21,9 @@ export const REACHABLE: UniOverTvStatus = {
 };
 
 const AWAY: UniOverTvStatus = { ...REACHABLE, reachable: false, power: 'unknown', volume: null };
+
+/** What the app seals for a PC; only its form is real. */
+export const SEALED = 'c2VhbGVk'.repeat(20);
 
 /** What a cleanup reports, as the agent does. */
 export const CLEANED: UniOverTvCleanup = {
@@ -59,12 +63,13 @@ export function createFakeTvPlugin(
   const tvs: UniOverTvListed[] = [];
   const listeners = new Map<string, Set<(event: never) => void>>();
   const answer = <T>(value: T) => vi.fn<(options: never) => Promise<T>>().mockResolvedValue(value);
+  const info = (version: number, family: string) => ({
+    version,
+    needsPermission: false,
+    families: [{ id: family, features }],
+  });
   const plugin = {
-    info: vi.fn().mockResolvedValue({
-      version: 2,
-      needsPermission: false,
-      families: [{ id: 'android', features }],
-    }),
+    info: vi.fn().mockResolvedValue(info(2, 'android')),
     list: vi.fn(async () => ({ tvs: [...tvs] })),
     discover: answer({ tvs: [{ id: 'f1', family: 'android', name: 'Sala' }] }),
     pairStart: answer({ method: 'code' }),
@@ -114,6 +119,15 @@ export function createFakeTvPlugin(
       const selectInput = vi.fn<(options: never) => Promise<object>>().mockResolvedValue({});
       Object.assign(plugin, { inputs, selectInput });
       return { inputs, selectInput };
+    },
+    /** A version of the app that gives the permission of a Samsung TV to a PC. */
+    givesPermission: (version = 3) => {
+      const givePermission = vi
+        .fn<(options: UniOverTvPermission) => Promise<{ sealed: string }>>()
+        .mockResolvedValue({ sealed: SEALED });
+      plugin.info.mockResolvedValue(info(version, 'samsung'));
+      Object.assign(plugin, { givePermission });
+      return givePermission;
     },
     /** The app has this TV paired. */
     has: (id: string, name: string | null = 'Sala', family = 'android') =>

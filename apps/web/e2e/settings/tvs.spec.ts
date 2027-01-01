@@ -350,6 +350,22 @@ test.describe('Configurações > Sistema > TVs', () => {
         await names.getByRole('radio', { name: 'Samsung 3' }).check();
         await names.getByRole('radio', { name: 'Quarto do Raphael' }).check();
         await names.scrollIntoViewIfNeeded();
+
+        const label = dialog.locator('#tv-edit-name-from');
+        const legend = dialog.getByRole('group', { name: 'É a Mesma TV Que' }).locator('legend');
+        const textStart = (element: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getBoundingClientRect().x;
+        };
+        const offset = (await label.evaluate(textStart)) - (await legend.evaluate(textStart));
+        expect(Math.abs(offset)).toBeLessThanOrEqual(0.5);
+        const gap = await label.evaluate((element) => {
+          const previous = element.previousElementSibling!.getBoundingClientRect();
+          return element.getBoundingClientRect().top - previous.bottom;
+        });
+        expect(gap).toBeGreaterThanOrEqual(12);
+
         await check(page, info, `tvs-juntar-${width}`, scheme);
 
         await dialog.getByRole('button', { name: 'Juntar as Duas' }).click();

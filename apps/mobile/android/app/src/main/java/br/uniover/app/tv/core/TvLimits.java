@@ -18,6 +18,8 @@ public final class TvLimits {
     public int pairTries = 3;
     /** How long a TLS handshake, or the messages of a pairing on each side of the code, may take in all. */
     public long exchangeMs = 15_000;
+    /** How long giving the permission of a TV to a PC may take in all: the life of a delivery on the PC. */
+    public long permissionMs = 5 * 60_000;
     public int keysPerSecond = 12;
     /** Commands that may wait behind the one running, per TV. */
     public int queue = 6;

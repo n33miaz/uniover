@@ -71,7 +71,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 3600 segundos).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o
@@ -214,6 +214,13 @@ public static class TvModule
         services.AddScoped<PhoneAccessPcs>();
         services.AddScoped<BeginPhoneAccessHandler>();
         services.AddScoped<PutPhoneAccessHandler>();
+        services.AddScoped<DropPhoneAccessHandler>();
+        services.AddSingleton<PhoneAccessGate>();
+        services.AddScoped<PhoneAccessDrops>();
+        services.AddScoped<PhoneAccessReconciler>();
+        services.AddSingleton<PhoneAccessWorker>();
+        services.AddHostedService(sp => sp.GetRequiredService<PhoneAccessWorker>());
+        services.AddSingleton<IAgentPresenceListener>(sp => sp.GetRequiredService<PhoneAccessWorker>());
         services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;

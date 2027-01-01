@@ -14,6 +14,7 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
   Confere e prepara o mesmo passo, sem pedir nada: o instalador o leva no único UAC dele.
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
   (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
+- `secure-desktop prelogon-on | prelogon-off`: em `secure_desktop_prelogon`.
 - `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e se a
   cópia instalada é a deste agente, e deixa as diferenças para o ícone da bandeja avisar (e mostrar
   o item da trava). Nunca muda a trava, não reinstala nem pede elevação.
@@ -40,7 +41,7 @@ from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from uniover_agent.adapters import bitlocker, elevated_inputs
+from uniover_agent.adapters import bitlocker, elevated_inputs, prelogon_state
 from uniover_agent.adapters.installed_helper import (
     HELPER_CHANGE_FILE,
     HelperChange,
@@ -151,6 +152,10 @@ _HELPER_LATE: Final = (
 _PRELOGON_FAILED: Final = (
     "O controle na tela de bloqueio foi instalado. A parte que atende antes de entrar no Windows "
     "não foi, e segue desligada; veja prelogon-install.log em ProgramData\\UniOver."
+)
+_PRELOGON_CLOSED: Final = (
+    "A instalação desligou o acesso antes de entrar no Windows. Para ligá-lo de novo: "
+    "`uniover-agent secure-desktop prelogon-on`."
 )
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
 UPDATE_FIRST: Final = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
@@ -902,6 +907,7 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
     from uniover_agent.adapters.presence_pipe import PipeHandoffStore  # noqa: PLC0415
     from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
 
+    was_on = prelogon_state.prelogon_state() in {"on", "stopped"}
     store = PipeHandoffStore()
     given = await prelogon_credential.request(store)
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
@@ -910,6 +916,8 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
         result = await _elevated(step, elevator or _default_elevator())
     finally:
         prelogon_credential.discard(store, given)
+    if was_on and prelogon_state.prelogon_state() == "off":
+        print(_PRELOGON_CLOSED)
     outcome = result.outcome
     if first and outcome == "failed" and result.exit_code is None:
         # Sem código de saída, a espera acabou antes do passo: a janela da trava, que vem depois de
@@ -1056,6 +1064,7 @@ def status() -> int:
         "unknown": "estado desconhecido",
     }
     print(f"Serviço do desktop seguro: {texts[_service_state()]}.")
+    print(prelogon_state.describe(prelogon_state.prelogon_state()))
     change = _helper_change()
     if change is not None:
         print(change.message)

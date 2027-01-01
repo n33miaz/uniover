@@ -84,6 +84,19 @@ describe('TvAddApi', () => {
     ]);
   });
 
+  it('reads the PCs that may get a permission by the route of any account, also for the administrator', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: 'dono',
+      email: 'dono@example.com',
+      displayName: 'Dono',
+      role: 'owner',
+    });
+    const result = api.reachablePcs();
+    const shared = { slug: 'pc-dado', name: 'dado', online: true, tvId: null, shared: true };
+    http.expectOne('/api/v1/tv/config/agent').flush({ agents: [{ ...shared, inUse: true }] });
+    expect(await result).toEqual([{ ...shared, inUse: true }]);
+  });
+
   describe('a TV of this phone', () => {
     const TV = { name: 'Sala', family: 'android', deviceHash: 'a'.repeat(64) } as const;
     const problem = (kind: string, more: object = {}) => ({

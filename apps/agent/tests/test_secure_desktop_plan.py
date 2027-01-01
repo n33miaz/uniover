@@ -15,6 +15,7 @@ import pytest
 
 from uniover_agent.adapters import (
     elevated_inputs,
+    prelogon_state,
     presence_elevation,
     presence_files,
     secret_store_keyring,
@@ -95,6 +96,7 @@ def checked(monkeypatch: pytest.MonkeyPatch, folder: Path) -> list[str]:
 
     monkeypatch.setattr(secure_desktop, "ProgramFileGuard", lambda: Guard(installed))
     monkeypatch.setattr(secure_desktop, "_service_state", lambda: "not_installed")
+    monkeypatch.setattr(prelogon_state, "prelogon_state", lambda: "off")
     monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
     monkeypatch.setattr(secure_desktop, "_default_elevator", lambda: pytest.fail("elevated"))
     monkeypatch.setattr(secure_desktop, "agent_source_dir", lambda: folder)

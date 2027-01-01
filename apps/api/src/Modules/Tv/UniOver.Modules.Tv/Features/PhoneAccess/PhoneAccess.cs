@@ -22,6 +22,7 @@ internal static class PhoneAccess
     public const string Expired = "expired";
     public const string Failed = "failed";
     public const string Unknown = "unknown";
+    public const string Pending = "pending";
 
     /// <summary>Only a code of the closed list leaves the API.</summary>
     public static string ReasonOf(TvSendOutcome outcome, string[] reasons) =>
@@ -37,10 +38,13 @@ internal static class PhoneAccess
 /// <summary>The PCs that may get the permission: the ones the account paired and the ones shared with it, also while they drive a TV.</summary>
 internal sealed class PhoneAccessPcs(TvSharedPcs pcs)
 {
-    public async Task<bool> ReachesAsync(Guid userId, string agentSlug, CancellationToken cancellationToken)
+    public async Task<bool> ReachesAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>
+        (await ReachedAsync(userId, cancellationToken)).Contains(agentSlug);
+
+    public async Task<IReadOnlySet<string>> ReachedAsync(Guid userId, CancellationToken cancellationToken)
     {
         var agents = await pcs.ListWithOwnAsync(userId, cancellationToken);
-        return agents.Paired.Concat(agents.Shared).Any(a => a.Slug == agentSlug);
+        return agents.Paired.Concat(agents.Shared).Select(a => a.Slug).ToHashSet(StringComparer.Ordinal);
     }
 }
 
@@ -57,6 +61,7 @@ internal static partial class PhoneAccessEndpoints
     {
         Describe(group.MapPost("/tvs/{id:guid}/phone-access", BeginAsync)).Produces<BeginPhoneAccessResponse>();
         Describe(group.MapPost("/tvs/{id:guid}/phone-access/put", PutAsync)).Produces<PutPhoneAccessResponse>();
+        Describe(group.MapDelete("/tvs/{id:guid}/phone-access/{agentSlug}", DropAsync)).Produces<DropPhoneAccessResponse>();
     }
 
     private static RouteHandlerBuilder Describe(RouteHandlerBuilder route) =>
@@ -107,6 +112,17 @@ internal static partial class PhoneAccessEndpoints
         return await handler.PutAsync(origin, id, transferId, text, cancellationToken) is { } result
             ? TypedResults.Ok(result)
             : PcNotFound();
+    }
+
+    private static async Task<IResult> DropAsync(
+        Guid id, string agentSlug, ICurrentUser current, HttpContext http, DropPhoneAccessHandler handler, CancellationToken cancellationToken)
+    {
+        if (TvHttp.OriginOf(current, http) is not { } origin)
+        {
+            return TvProblems.Unauthenticated();
+        }
+
+        return await handler.DropAsync(origin, id, agentSlug, cancellationToken) is { } result ? TypedResults.Ok(result) : PcNotFound();
     }
 
     private static IResult PcNotFound() =>

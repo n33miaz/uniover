@@ -6,6 +6,7 @@ using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -171,6 +172,7 @@ internal sealed class TvsWithoutPcHandler(
             .Where(d => d.TvId == fromId && ((moves && d.UserId == userId) || db.TvMembers.Any(m => m.TvId == intoId && m.UserId == d.UserId)))
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, intoId), cancellationToken);
         await db.TvShareLinks.Where(l => l.TvId == fromId).ExecuteUpdateAsync(set => set.SetProperty(l => l.TvId, intoId), cancellationToken);
+        await PhoneAccessRows.MoveAsync(db, fromId, intoId, cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO "tv"."tv_layouts" (tv_id, document, updated_at)

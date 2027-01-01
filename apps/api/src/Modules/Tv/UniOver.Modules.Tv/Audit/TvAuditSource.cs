@@ -32,6 +32,7 @@ internal static class TvAuditNormalizer
         TvCommandNames.Select,
         TvCommandNames.AccessBegin,
         TvCommandNames.AccessPut,
+        TvCommandNames.AccessDrop,
         TvCommandNames.LivreRefresh,
         TvCommandNames.LivreInstall,
         TvCommandNames.LivreApply,

@@ -118,6 +118,9 @@ public sealed class TvModuleOptions
     /// </summary>
     public int DirectOverlapSeconds { get; set; } = 15;
 
+    /// <summary>How often it is checked whether who gave the permission of a phone to a PC still has the TV and the PC (ADR 0062).</summary>
+    public int PhoneAccessCheckSeconds { get; set; } = 60;
+
     /// <summary>
     /// Whether a PC shared with an account (ADR 0050) is offered to connect a TV while it drives none. Off, only the PCs the account
     /// paired are listed and accepted; the TVs already connected through a shared PC stay as they are.
@@ -134,6 +137,8 @@ public sealed class TvModuleOptions
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
+
+    public TimeSpan PhoneAccessCheck => TimeSpan.FromSeconds(PhoneAccessCheckSeconds);
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
@@ -193,6 +198,7 @@ public sealed class TvModuleOptions
             && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
             && options.ForgettingAppDays is >= 1 and <= 365
             && options.DirectOverlapSeconds is >= 1 and <= 60
+            && options.PhoneAccessCheckSeconds is >= 10 and <= 3600
             && options.Sse.IsValid();
     }
 }

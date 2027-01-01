@@ -10,6 +10,7 @@ import androidx.core.content.pm.PackageInfoCompat;
 import br.uniover.app.R;
 import br.uniover.app.seal.CodeWindow;
 import br.uniover.app.seal.KeySeal;
+import br.uniover.app.seal.WrongCodes;
 import br.uniover.app.tv.adb.AdbTools;
 import br.uniover.app.tv.adb.AdbTvs;
 import com.getcapacitor.Bridge;
@@ -18,12 +19,14 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginHandle;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -82,6 +85,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         }
     };
 
+    /** Of the whole run of the app: another activity goes on with the same count. */
+    static WrongCodes wrongCodes = new WrongCodes(SystemClock::elapsedRealtime);
+
     private final TvLimits limits = new TvLimits();
     private final Supplier<Activity> screen = this::getActivity;
     private final CodeWindow codeWindow = new CodeWindow(
@@ -89,11 +95,18 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         new CodeWindow.Words(
             R.string.tv_access_title,
             R.string.tv_access_code,
+            R.string.tv_access_unnamed,
             R.string.tv_access_wrong,
             R.string.tv_access_cancel,
             R.string.tv_access_confirm
-        )
+        ),
+        limits.permissionMs,
+        wrongCodes
     );
+    /** How many times the page, or its screen, became another one. */
+    private final AtomicInteger screensLeft = new AtomicInteger();
+    /** The same count, as the queue of the plugins reaches each change: behind it, a call is of a screen that is gone. */
+    private volatile int screensLeftInQueue;
     private TvStack stack;
     AndroidNetwork network;
     private AndroidNetwork.Watch watch;
@@ -498,7 +511,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     /**
      * Seals to one PC the permission that the TV {@code id} gave to this phone: {@code sealed}, which only that PC opens, and only
      * for this delivery. The person types the code of the PC in a window of the app, which the page neither fills nor reads.
-     * {@code tvId}: the one of the API. The network is not used. A second call cancels the first.
+     * The window has the name that this phone keeps for the TV. {@code tvId}: the one of the API. The network is not used. A
+     * second call cancels the first.
      */
     @PluginMethod
     public void givePermission(PluginCall call) {
@@ -506,6 +520,11 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             return;
         }
         CodeWindow.Request window = codeWindow.next();
+        // After next(), so that a screen that is left from here on ends this request.
+        if (screensLeft.get() != screensLeftInQueue) {
+            reject(call, TvError.CANCELLED);
+            return;
+        }
         KeySeal seal;
         try {
             seal = new KeySeal(
@@ -546,7 +565,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     @Override
     @PluginMethod
     public void requestPermissions(PluginCall call) {
-        reject(call, TvError.UNSUPPORTED);
+        if (!refused(call)) {
+            reject(call, TvError.UNSUPPORTED);
+        }
     }
 
     // --- answers ----------------------------------------------------------------------------------
@@ -653,11 +674,25 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     // --- life of the page and of the app ------------------------------------------------------------
 
+    /** The site shows another of its screens without loading a document. On the main thread. */
+    public static void screenChanged(Bridge bridge) {
+        PluginHandle handle = bridge.getPlugin(NAME);
+        if (handle != null) {
+            ((UniOverTv) handle.getInstance()).leaveScreen();
+        }
+    }
+
+    private void leaveScreen() {
+        int left = screensLeft.incrementAndGet();
+        codeWindow.cancel();
+        execute(() -> screensLeftInQueue = left);
+    }
+
     // Capacitor calls it when the WebView starts another page, a reload included.
     @Override
     public void removeAllListeners() {
         super.removeAllListeners();
-        codeWindow.cancel();
+        leaveScreen();
         if (sessions != null) {
             sessions.cancelPending();
         }

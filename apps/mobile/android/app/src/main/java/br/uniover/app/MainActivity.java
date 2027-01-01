@@ -29,6 +29,7 @@ import androidx.webkit.WebViewFeature;
 import br.uniover.app.phone.PhoneGuard;
 import br.uniover.app.phone.UniOverPhone;
 import br.uniover.app.schedule.UniOverRest;
+import br.uniover.app.tv.core.UniOverTv;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -36,6 +37,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
 import org.json.JSONObject;
 
@@ -70,7 +72,7 @@ public class MainActivity extends BridgeActivity {
         // Before super.onCreate, which builds the bridge.
         registerPlugin(FilesPlugin.class);
         registerPlugin(VolumeKeysPlugin.class);
-        registerPlugin(br.uniover.app.tv.core.UniOverTv.class);
+        registerPlugin(UniOverTv.class);
         registerPlugin(br.uniover.app.wake.UniOverWake.class);
         registerPlugin(br.uniover.app.climate.UniOverClimate.class);
         registerPlugin(br.uniover.app.vacuum.UniOverVacuum.class);
@@ -87,6 +89,7 @@ public class MainActivity extends BridgeActivity {
         if (bridge != null) {
             BackInside back = new BackInside(bridge.getWebView());
             back.listen(bridge.getServerUrl());
+            QuietCalls.listen(bridge, this);
             getOnBackPressedDispatcher().addCallback(this, back);
             bridge.setWebViewClient(new OfflinePageClient(bridge, back));
             // White by default, which flashes between the splash and the first paint of the site.
@@ -381,6 +384,8 @@ public class MainActivity extends BridgeActivity {
         private volatile String sitePage;
         private final BackInside back;
         private boolean offline;
+        /** The path of the screen that the site shows. */
+        private String screen;
 
         OfflinePageClient(Bridge bridge, BackInside back) {
             super(bridge);
@@ -404,6 +409,7 @@ public class MainActivity extends BridgeActivity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
             back.setDialogOpen(false);
+            screen = Uri.parse(url).getPath();
         }
 
         // Also runs when the site changes its address without loading a document, as after a sign-in.
@@ -412,6 +418,11 @@ public class MainActivity extends BridgeActivity {
             super.doUpdateVisitedHistory(view, url, isReload);
             CookieSaver.save();
             remember(url);
+            String path = Uri.parse(url).getPath();
+            if (!Objects.equals(path, screen)) {
+                screen = path;
+                UniOverTv.screenChanged(bridge);
+            }
             // Going back to the page that failed, or to the offline page, would open the offline page again and again.
             boolean wasOffline = offline;
             offline = url.equals(bridge.getErrorUrl());

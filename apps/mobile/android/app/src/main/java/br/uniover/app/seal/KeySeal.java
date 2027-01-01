@@ -51,20 +51,28 @@ public final class KeySeal {
     private static final int CODE_BYTES = 10;
     private static final int COORDINATE_BYTES = 32;
     private static final int POINT_BYTES = 1 + 2 * COORDINATE_BYTES;
+    /** Of a point in base64, with its padding. */
+    private static final int POINT_TEXT = ((POINT_BYTES + 2) / 3) * 4;
     /** The first byte of a point without compression. */
     private static final byte WHOLE = 4;
     private static final int NONCE_BYTES = 12;
     private static final int TAG_BITS = 128;
 
+    private final String delivery;
     private final byte[] text;
     private final PublicKey pc;
     private final String code;
 
     /** As the PC and the API say them, in the form of the contract. Anything else is {@link TvError#INVALID}. */
     public KeySeal(Purpose purpose, String agentId, String thingId, String transferId, String publicKey) throws TvError {
-        if (!is(AGENT, agentId) || !is(purpose.thing(), thingId) || !is(UUID, transferId) || publicKey == null) {
+        // The length first: a text of any size would be copied several times below.
+        if (publicKey == null || publicKey.length() != POINT_TEXT) {
             throw new TvError(TvError.INVALID);
         }
+        if (!is(AGENT, agentId) || !is(purpose.thing(), thingId) || !is(UUID, transferId)) {
+            throw new TvError(TvError.INVALID);
+        }
+        delivery = transferId;
         text = String.join("\n", purpose.format(), agentId, thingId, transferId, publicKey).getBytes(StandardCharsets.UTF_8);
         try {
             byte[] point = Base64.getDecoder().decode(publicKey);
@@ -77,6 +85,11 @@ public final class KeySeal {
         } catch (GeneralSecurityException | IllegalArgumentException e) {
             throw new TvError(TvError.INVALID);
         }
+    }
+
+    /** The id of this delivery, the same in each window that asks for its code. */
+    String delivery() {
+        return delivery;
     }
 
     private static boolean is(Pattern shape, String value) {
