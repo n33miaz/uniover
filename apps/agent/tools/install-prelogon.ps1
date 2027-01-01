@@ -3,7 +3,8 @@
 #
 # Reaproveita install-desktop.ps1 (que usa o da presenca) e nao traz codigo proprio: o servico roda o Python e o codigo que
 # o UniOverDesktop ja tem em %ProgramFiles%\UniOver\desktop, onde so administradores gravam. Por isso ele vem antes.
-#   - install: registra o servico e a regra do Firewall e termina sempre DESLIGADO. Sem -Handoff, nenhum prelogon.json fica.
+#   - install: registra o servico e a regra do Firewall e termina sempre DESLIGADO. Sem -Handoff, a credencial guardada
+#     fica (a API nao emite outra por cima dela); com -ExtraRanges, as faixas dela sao trocadas.
 #   - enable: liga, com a credencial de -Handoff ou a guardada, e so com o unlock.json valido (a trava, ADR 0042).
 #   - disable: desliga e guarda a credencial. uninstall: tira servico, regra, credencial, arquivos e o log deste script.
 #   - restore: so para install-desktop.ps1, desfaz um disable que guardou o estado em -Previous.
@@ -16,7 +17,7 @@ param(
     [string]$Handoff = '',
     [string]$ApiUrl = '',
     [string]$AgentId = '',
-    # Faixas de uma VPN roteada, separadas por virgula.
+    # Faixas de uma VPN roteada, separadas por virgula. Sem o parametro, as da credencial guardada ficam.
     [string]$ExtraRanges = '',
     # Onde disable guarda o estado de antes (Get-PrelogonState) e de onde restore o le. So no mesmo processo.
     [hashtable]$Previous,
@@ -56,6 +57,7 @@ if ($MyInvocation.InvocationName -ne '.') {
 
 # Os scripts carregados tem parametros com estes nomes e os trocariam pelos padroes deles.
 $PrelogonAction = $Action
+$RangesGiven = $PSBoundParameters.ContainsKey('ExtraRanges')
 $PrelogonGiven = @{ Handoff = $Handoff; ApiUrl = $ApiUrl; AgentId = $AgentId }
 $LoadAs = if (@('install', 'enable', 'restore') -ccontains $Action) { 'install' } else { 'uninstall' }
 . (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action $LoadAs -ServiceWaitSeconds $ServiceWaitSeconds
@@ -183,7 +185,14 @@ function Write-NewSettings([string]$Python) {
     $path = Join-Path $DataRoot $SettingsNew
     Remove-DataFile $path
     $ranges = @($ExtraRanges -split ',' | Where-Object { $_ })
-    $config = [ordered]@{ api_url = $ApiUrl; agent_id = $AgentId; credential = [Convert]::ToBase64String($HandoffBytes); extra_ranges = $ranges }
+    if ($Handoff) {
+        $config = [ordered]@{ api_url = $ApiUrl; agent_id = $AgentId; credential = [Convert]::ToBase64String($HandoffBytes); extra_ranges = $ranges }
+    } else {
+        # So as faixas mudam. A guardada passa antes pela conferencia da peca: uma aberta a outros nao vira protegida.
+        Get-CheckedRanges $Python $SettingsName | Out-Null
+        $config = Get-Content -LiteralPath (Join-Path $DataRoot $SettingsName) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $config.extra_ranges = $ranges
+    }
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes((ConvertTo-Json -InputObject $config -Compress))
     $security = New-UnlockSecurity
     $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($ServiceSid, 'Read', 'Allow')))
@@ -197,7 +206,8 @@ function Write-NewSettings([string]$Python) {
 
 function Switch-Settings {
     # O arquivo que valia vira *.previous; o novo, se ha um, entra no lugar. $before e o de Invoke-PrelogonChange: so volta ou
-    # sai o que esta execucao marcou nele.
+    # sai o que esta execucao marcou nele. Sem um novo, o que vale fica onde esta.
+    if (-not $SettingsCreated) { return }
     $path = Join-Path $DataRoot $SettingsName
     $aside = Join-Path $DataRoot $SettingsAside
     $stale = Join-Path $DataRoot $SettingsStale
@@ -339,7 +349,8 @@ function Install-Prelogon {
         if ($Handoff) { Read-Handoff }
         Initialize-DataFolders
         Remove-DataFile (Join-Path $DataRoot $SettingsNew)
-        $ranges = @(if ($Handoff) { Write-NewSettings $python })
+        $rewrite = $Handoff -or ($RangesGiven -and (Test-Path -LiteralPath (Join-Path $DataRoot $SettingsName)))
+        $ranges = @(if ($rewrite) { Write-NewSettings $python })
         Switch-Settings
         Register-PrelogonService $python
         Set-PrelogonRule $python $ranges $false

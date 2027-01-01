@@ -220,6 +220,7 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnName("platform");
 
                     b.Property<byte[]>("PrelogonCredentialHash")
+                        .IsConcurrencyToken()
                         .HasColumnType("bytea")
                         .HasColumnName("prelogon_credential_hash");
 

@@ -1,8 +1,9 @@
 """A credencial do acesso antes do logon (ADR 0046), pedida antes do pedido de administrador.
 
 Ela segue cifrada pela passagem do token de presença; os valores do passo levam só o nome dela. Na
-API, a que já está em uso vale até a nova ser usada, e recusar o pedido de administrador não a muda.
-Uma que foi emitida e nunca usada é trocada pela nova já na emissão.
+API, com uma em uso não se emite outra, porque o token do agente é legível por quem usa o PC e o
+arquivo da credencial não: o passo segue com a guardada. Uma que foi emitida e nunca
+usada é trocada pela nova já na emissão. Perdida a guardada, só tirar o PC no app e parear de novo.
 """
 
 import sys
@@ -16,7 +17,12 @@ from pydantic import ValidationError
 from uniover_agent.adapters.presence_files import DpapiSealer
 from uniover_agent.adapters.presence_http import HttpPrelogonCredentialApi, HttpPresenceTokenApi
 from uniover_agent.config import ConfigError, Settings, require_api_url
-from uniover_agent.ports.presence import HandoffSealer, HandoffStore, PresenceApiError
+from uniover_agent.ports.presence import (
+    HandoffSealer,
+    HandoffStore,
+    PrelogonCredentialInUseError,
+    PresenceApiError,
+)
 
 _HANDOFF: Final = "-PrelogonHandoff"
 
@@ -27,13 +33,21 @@ async def request(
     api: HttpPresenceTokenApi | None = None,
     sealer: HandoffSealer | None = None,
     intro: str = "O acesso antes de entrar no Windows segue desligado",
-) -> tuple[str, ...]:
-    """Os argumentos do passo; vazio, com o motivo na saída de erro, sem credencial."""
+) -> tuple[str, ...] | None:
+    """Os argumentos do passo; vazio, com o motivo na saída de erro, sem credencial. ``None``
+    quando já há uma em uso, e o passo segue com a guardada no PC."""
     try:
         url, agent_id, device_token = _pc()
         credential = await (api or HttpPrelogonCredentialApi(url, agent_id)).issue(device_token)
         path = store.write((sealer or DpapiSealer()).seal(credential))
         return (_HANDOFF, str(path), "-PrelogonApi", url, "-PrelogonAgent", agent_id)
+    except PrelogonCredentialInUseError:
+        print(
+            "A API já tem uma credencial em uso para este PC: vale a guardada nele. Se ela se "
+            "perdeu, tire este PC no app e pareie de novo.",
+            file=sys.stderr,
+        )
+        return None
     except OSError as exc:
         reason = f"não consegui preparar a passagem dele ({type(exc).__name__})"
     except (ConfigError, PresenceApiError) as exc:
@@ -44,7 +58,7 @@ async def request(
     return ()
 
 
-def discard(store: HandoffStore, values: tuple[str, ...]) -> None:
+def discard(store: HandoffStore, values: tuple[str, ...] | None) -> None:
     if values:
         store.discard(Path(values[values.index(_HANDOFF) + 1]))
 

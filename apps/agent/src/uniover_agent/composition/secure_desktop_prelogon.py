@@ -54,9 +54,10 @@ async def switch(  # noqa: PLR0913 - o pedido e as peças trocadas nos testes
         except UnlockCandidatesError as exc:
             print(f"{_UNCHANGED}: {exc}.", file=sys.stderr)
             return EXIT_FAILURE
-        given = await prelogon_credential.request(store, intro=_UNCHANGED)
-        if not given:
+        found = await prelogon_credential.request(store, intro=_UNCHANGED)
+        if found == ():
             return EXIT_FAILURE
+        given = found or ()  # None: o passo liga com a guardada
     print(f"O Windows vai pedir permissão de administrador para {'ligar' if on else 'desligar'}.")
     try:
         shell = elevator or desktop._default_elevator(desktop.ELEVATED_SCRIPTS, in_place=True)

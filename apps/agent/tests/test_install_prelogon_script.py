@@ -59,6 +59,7 @@ if ($env:UNIOVER_TEST_HANDOFF) {
         ExtraRanges = $env:UNIOVER_TEST_RANGES
     }
 }
+if ($env:UNIOVER_TEST_RANGES) { $given.ExtraRanges = $env:UNIOVER_TEST_RANGES }
 . $env:UNIOVER_TEST_SCRIPT @given
 $LockWaitSeconds = [int]$env:UNIOVER_TEST_WAIT
 Assert-PrelogonPaths
@@ -489,10 +490,9 @@ def test_a_data_folder_that_is_a_link_is_refused(pc: Pc) -> None:
 def test_a_reinstall_turns_the_mode_off(on: Pc, credential: str) -> None:
     assert on.run("install", credential) == "ok"
     assert on.mode == OFF
-    assert on.credential == (credential or None)
-    assert sorted(path.name for path in on.data.iterdir()) == sorted(
-        ["logs", *(["prelogon.json"] if credential else [])]
-    )
+    # Without a new one the stored one stays: the API does not issue another over it.
+    assert on.credential == (credential or FIRST)
+    assert sorted(path.name for path in on.data.iterdir()) == ["logs", "prelogon.json"]
 
 
 @pytest.mark.parametrize(
@@ -526,7 +526,13 @@ def test_a_refused_credential_leaves_no_copy_behind(on: Pc) -> None:
 def test_a_reinstall_does_not_use_a_credential_left_half_way(on: Pc) -> None:
     (on.data / "prelogon.json.new").write_bytes(on.file.read_bytes())
     assert on.run("install") == "ok"
-    assert [path.name for path in on.data.iterdir()] == ["logs"]
+    assert sorted(path.name for path in on.data.iterdir()) == ["logs", "prelogon.json"]
+
+
+def test_new_ranges_reach_the_stored_credential(on: Pc) -> None:
+    assert on.run("install", ranges=VPN) == "ok"
+    assert on.credential == FIRST
+    assert json.loads(on.file.read_bytes())["extra_ranges"] == VPN.split(",")
 
 
 def test_an_install_that_cannot_read_the_state_changes_nothing(on: Pc) -> None:
