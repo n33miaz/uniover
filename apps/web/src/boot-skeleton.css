@@ -1428,6 +1428,13 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   box-sizing: border-box;
 }
 
+/* The size of the real gear; the margin gives back the 7 px it is wider than the dot, so the name stays centred. */
+.bs-home-top > .bs-gear {
+  width: 31px;
+  height: 31px;
+  margin-inline-end: -7px;
+}
+
 /* ---- Início ---- */
 /* As medidas são as de home-page.css, home-hero.css, home-deck.css e home-module-bar.css: na troca nada muda de lugar. */
 .bs-page.bs-home {
@@ -1459,12 +1466,6 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   width: 24px;
   height: 24px;
   border-radius: var(--radius-pill);
-}
-/* The size of the real gear; the margin gives back the 7 px it is wider than the dot, so the name stays centred. */
-.bs-gear {
-  width: 31px;
-  height: 31px;
-  margin-inline-end: -7px;
 }
 .bs-home-hero {
   display: flex;
