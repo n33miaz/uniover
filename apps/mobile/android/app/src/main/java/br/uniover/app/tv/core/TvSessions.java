@@ -147,10 +147,7 @@ public final class TvSessions implements AutoCloseable {
     /** Which TV this is for an account: the same in all its phones. Nothing is asked to the TV. */
     public CompletableFuture<String> accountHash(String id, String account) {
         Task<String> task = new Task<>(() -> {
-            PairedTv tv = id == null ? null : tvs.get(id);
-            if (tv == null) {
-                throw new TvError(TvError.UNKNOWN_TV);
-            }
+            PairedTv tv = paired(id);
             String identity = families.get(tv.family()).identity(tv);
             if (identity == null) {
                 throw new TvError(TvError.NO_IDENTITY);
@@ -162,28 +159,48 @@ public final class TvSessions implements AutoCloseable {
     }
 
     /**
-     * The permission that a TV gave to this phone, sealed to one PC after {@code window} heard its code. The TV is looked for
-     * again then: it may have been forgotten, and nothing keeps its token while the window is open. No TV is asked.
+     * The permission that a TV gave to this phone, sealed to one PC after {@code window} heard its code. The window shows the name
+     * that this phone keeps for the TV. The TV is looked for again then: nothing keeps its token while the window is open. It may
+     * have been forgotten, or be another pairing under the same id, which nobody saw: {@link TvError#NOT_PAIRED}. No TV is asked.
      */
     CompletableFuture<String> givePermission(String id, KeySeal seal, CodeWindow.Request window) {
         Task<String> task = new Task<>(() -> {
             if (!visible) {
                 throw new TvError(TvError.HIDDEN);
             }
-            permission(id);
-            window.ask(seal);
-            return seal.seal(permission(id));
+            Pairing shown = givable(id);
+            window.ask(seal, shown.name());
+            PairedTv now = paired(id);
+            if (!shown.equals(pairing(now))) {
+                throw new TvError(TvError.NOT_PAIRED);
+            }
+            return seal.seal(families.get(now.family()).permission(now));
         });
         pool.execute(task);
         return task.answer;
     }
 
-    private String permission(String id) throws TvError {
+    private PairedTv paired(String id) throws TvError {
         PairedTv tv = id == null ? null : tvs.get(id);
         if (tv == null) {
             throw new TvError(TvError.UNKNOWN_TV);
         }
-        return families.get(tv.family()).permission(tv);
+        return tv;
+    }
+
+    /** What makes a pairing the one that the person saw. The address and the token are not here: both change during its life. */
+    private record Pairing(String family, String name, String identity, String certificate) {}
+
+    private Pairing pairing(PairedTv tv) throws TvError {
+        String identity = families.get(tv.family()).identity(tv);
+        return new Pairing(tv.family(), tv.name(), identity, tv.data().get(PairedTv.CERTIFICATE));
+    }
+
+    /** Refuses, before any window, a TV whose permission cannot be given now. */
+    private Pairing givable(String id) throws TvError {
+        PairedTv tv = paired(id);
+        families.get(tv.family()).permission(tv);
+        return pairing(tv);
     }
 
     boolean connecting(String id) {
