@@ -77,9 +77,6 @@ async function openSheet(
   asks: 'permission' | 'pair',
 ) {
   const tv = await setUp(page, context, may, asks);
-  // Only who paired the PC is offered the pairing: the other account loses the PC with the screen already open.
-  if (!may && asks === 'pair')
-    tv.ownPcs = [{ slug: 'pc-quarto', name: 'pc-do-quarto', online: true }];
   if (asks === 'permission') {
     await page.goto('/');
     const dialog = page.locator('app-tv-permission-sheet dialog');
@@ -99,8 +96,6 @@ async function openSheet(
       const pair = page
         .locator('.tv-notice.shown')
         .getByRole('button', { name: 'Parear', exact: true });
-      await expect(pair).toBeVisible();
-      tv.ownPcs = [];
       await pair.click();
     },
   };
@@ -116,8 +111,11 @@ async function check(page: Page, dialog: Locator, name: string) {
   expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0);
   expect(await smallTargets(page)).toEqual([]);
   await expectNoA11yViolations(page);
+  // Chromium only: a picture in WebKit breaks the security policy of the page.
   const directory = process.env['TV_ELSEWHERE_SCREENSHOTS'];
-  if (directory) await page.screenshot({ path: `${directory}/${name}.png` });
+  if (directory && test.info().project.name === 's23-fe') {
+    await page.screenshot({ path: `${directory}/${name}.png` });
+  }
 }
 
 const SIZES = [
@@ -128,7 +126,8 @@ const SIZES = [
 for (const asks of ['permission', 'pair'] as const) {
   for (const size of SIZES) {
     for (const colorScheme of ['light', 'dark'] as const) {
-      for (const may of [true, false]) {
+      // The pairing is only offered to who may choose the TV: its other text is left to the unit tests.
+      for (const may of asks === 'permission' ? [true, false] : [true]) {
         const who = may ? 'choose' : 'locked';
         test(`${asks}: ${who} at ${size.width}px in ${colorScheme}`, async ({ page, context }) => {
           await page.setViewportSize(size);
