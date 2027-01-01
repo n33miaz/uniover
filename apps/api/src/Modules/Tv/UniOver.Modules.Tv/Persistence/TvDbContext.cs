@@ -36,6 +36,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvJoin> TvJoins => Set<TvJoin>();
 
+    public DbSet<TvPhoneAccess> TvPhoneAccess => Set<TvPhoneAccess>();
+
     public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
 
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
@@ -213,6 +215,17 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.Name).HasMaxLength(ConfiguredTv.NameMax).IsRequired();
             // Also when the previous version deletes the TV.
             e.HasOne<ConfiguredTv>().WithMany().HasForeignKey(x => x.IntoId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TvPhoneAccess>(e =>
+        {
+            e.ToTable("tv_phone_access");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax).IsRequired();
+            e.Property(x => x.NearbyId).HasMaxLength(ConfiguredTv.NearbyIdMax).IsRequired();
+            e.HasIndex(x => x.AgentSlug);
+            e.HasIndex(x => x.TransferId).IsUnique();
         });
 
         modelBuilder.Entity<TvImplicitAccessEnd>(e =>

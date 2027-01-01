@@ -700,6 +700,69 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.ToTable("tv_joins", "tv");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvPhoneAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AgentSlug")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("agent_slug");
+
+                    b.Property<DateTimeOffset>("BegunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("begun_at");
+
+                    b.Property<DateTimeOffset?>("DropAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("drop_at");
+
+                    b.Property<bool>("MayHold")
+                        .HasColumnType("boolean")
+                        .HasColumnName("may_hold");
+
+                    b.Property<string>("NearbyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("nearby_id");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<DateTimeOffset?>("ProvenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proven_at");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<Guid>("TvId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tv_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tv_phone_access");
+
+                    b.HasIndex("AgentSlug")
+                        .HasDatabaseName("ix_tv_phone_access_agent_slug");
+
+                    b.HasIndex("TransferId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tv_phone_access_transfer_id");
+
+                    b.ToTable("tv_phone_access", "tv");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>
                 {
                     b.Property<short>("Id")
