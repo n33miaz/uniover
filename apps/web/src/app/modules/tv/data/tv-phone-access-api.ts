@@ -48,7 +48,7 @@ export interface AccessOffer {
 }
 
 /** `null`: no answer that says anything. */
-function refusalOf(error: unknown): Refusal | 'refused' | null {
+export function refusalOf(error: unknown): Refusal | 'refused' | null {
   const problem = problemOf(error);
   if (!problem || problem.isNetwork || problem.status >= 500) return null;
   return problem.status === 404 ? 'gone' : problem.status === 429 ? 'limit' : 'refused';

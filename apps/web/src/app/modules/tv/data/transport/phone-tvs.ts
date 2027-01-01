@@ -5,6 +5,7 @@ import {
   type UniOverTvAcceptNotice,
   type UniOverTvRef,
   type UniOverTvStatus,
+  givesTvPermission,
   readUniOverTv,
 } from '../../../../core/native/native-plugins';
 import { SessionState } from '../../../../core/session/session-state';
@@ -171,6 +172,13 @@ export class PhoneTvs {
   /** This version of the app says which TV of the account each one is, so a TV of this phone may enter the account. */
   readonly savesInAccount = computed(() => typeof this.plugin()?.accountHash === 'function');
 
+  private readonly version = signal(0);
+  /** This version of the app gives to a PC the permission of a Samsung TV. */
+  readonly givesPermission = computed(() => {
+    const plugin = this.plugin();
+    return plugin !== null && givesTvPermission(plugin, this.version());
+  });
+
   private readonly tvs = computed<readonly PhoneTv[]>(() => {
     const links = this.links();
     const plugin = this.plugin();
@@ -248,6 +256,7 @@ export class PhoneTvs {
     if (!plugin) return;
     try {
       const info = await withDeadline(plugin.info(), this.readMs);
+      this.version.set(info.version);
       this.families.set(new Map(info.families.map((family) => [family.id, family.features])));
       plugin.addListener('tvState', (event) => this.put(event.id, event));
       plugin.addListener('tvAccept', (event) => {

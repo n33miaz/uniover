@@ -189,6 +189,7 @@ export function createFakeTvStore() {
         return next !== null;
       }),
     askPermission: vi.fn<() => void>(),
+    tell: vi.fn<(kind: 'error' | 'info', text: string) => void>(),
     clearNotice: vi.fn(),
   };
 }
