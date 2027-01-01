@@ -286,7 +286,10 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   );
   await expect(okButton(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
-  expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+  // The page only asks the API, once, for the PC of the TV.
+  await expect
+    .poll(() => tv.requests.filter((request) => request.method !== 'GET'))
+    .toEqual([{ method: 'POST', path: `/tvs/${SALA.id}/open`, body: {}, tvId: null }]);
 });
 
 test('the owner of a TV without a computer has the way to share it', async ({ context, page }) => {
