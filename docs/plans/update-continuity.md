@@ -1,8 +1,7 @@
 # What keeps working while UniOver updates
 
 Four parts update on their own: the web, the server, the program of the PC (the agent) and the Android app. This page says what
-a person loses while each one does, for how long, what proves it and what is missing. It changes no product code and turns on no
-switch. It does not promise 100%: today nothing typed or trained was seen to be lost, but the PC stops for some seconds at each
+a person loses while each one does, for how long, what proves it and what is missing. It turns on no switch. It does not promise 100%: today nothing typed or trained was seen to be lost, but the PC stops for some seconds at each
 version of the agent, and the defects below are open.
 
 Read and measured on 01/01/2027, version 0.92.0, commit `1ca4d56d4`. How the agent installs and updates itself is in
@@ -15,7 +14,8 @@ without a source beside it is not a measure. Tests without a folder are in `apps
 
 - **Web:** a new version waits for the person. One exception: a key held on the TV remote for more than about 10 s (defect 4).
 - **Server:** the page reconnects alone in about 0.3 s when the next server already answers. A command in that instant arrives, or fails
-  with a notice. Two exceptions: the notice blames the internet of the phone (defect 3), and a command can be done twice (defect 5).
+  with a notice. One exception: the notice blames the internet of the phone (defect 3). A command is done once (defect 5, corrected),
+  with an agent that declares `command.once.v1`.
 - **Agent:** it is the one that stops. TV and PC control wait 5 to 15 s by the README, and the PC screen up to about 5 s more.
 - **Android app:** the remote closes while Android replaces it. Read, not exercised.
 
@@ -156,7 +156,8 @@ ended before it releases the keys: its 10 s may be shorter than the sum of its c
 ## Corrections
 
 In the order a person notices. Each one is independent and ready to be asked for. "Fails first" is the test to see failing; the
-ones marked **kept** are already in the repository as known failures, and removing the mark is part of the correction.
+ones marked **kept** are already in the repository as known failures, and removing the mark is part of the correction. A corrected one
+stays in the table, for the numbers to keep their meaning.
 
 | # | What the person notices | Cause | Files | Fails first | Size |
 |---|---|---|---|---|---|
@@ -164,7 +165,7 @@ ones marked **kept** are already in the repository as known failures, and removi
 | 2 | On the TV, "O PC está reconectando." stays over the remote after the PC is back | Nothing closes the sheet when its cause ends | `tv-store-failures.ts`, `failure-help.service.ts` | **Kept:** `agent-restart.spec.ts`, "the notice of the restart leaves by itself" | Small |
 | 3 | During a deploy, the TV says "Sem Internet" and "Confira a internet do celular." | A 502 of the proxy counts as no answer (`isUnanswered`), and no answer opens the sheet of the network | `api-problem.ts`, `tv-errors.ts`, `failure-help.ts` | New: a 502 with the phone online says that the server is coming back | Small |
 | 4 | Holding volume for more than about 10 s, the page reloads under the finger | Between two sends nothing says that the finger is down; the last use is the first touch | `key-button.ts` with `registerUnsavedWork`, and the touchpad | **Kept:** `new-version-in-use.spec.ts`, "a key held on the TV" | Small |
-| 5 | One touch counts twice, or the click repeats, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. The TV key has no number; a request to the PC repeats its `seq`, `epoch` and `X-Operation-Id`, and nobody uses them to refuse the second | An id per touch in `agent-carrier.ts` and `pc-api.ts`, refused when repeated by the API; the next server needs it too, or the agent must refuse it | **Kept:** `server-replaced.spec.ts`, "it is not done twice", two tests | Medium |
+| 5 | **Corrected.** One touch counted twice, or the click repeated, at the instant of a deploy | Chromium sends a request again when a connection it was reusing ends without an answer. Each touch now has an `X-Operation-Id`, the same in both, and the agent, the only point two servers share, does it once and answers both | `agent-carrier.ts`, `pc-api.ts`, `AgentGateway.cs`, `core/command_once.py` | `server-replaced.spec.ts`, "it is not done twice", two tests; `test_command_once.py`; `OneTouchDeliveryTests.cs` | Done |
 | 6 | When a restart passes 20 s, the PC screen stays away for up to 15 s more | The direct channel waits 5, 15 and 60 s between tries and does not hear that the PC returned | `direct-backoff.ts`, `direct-channel.ts`, `pc-return.ts` | New: in `agent-restart.spec.ts`, with 22 s without the program, the screen asks again within 2 s of the return | Small |
 | 7 | After an update, Alt or a mouse button may stay pressed on the PC | The supervisor ends the program by force, and only the swap without downtime releases what it held. Rare: the swap waits for 60 s without use, 10 minutes at most | `composition/connection_startup.py`, `connection.py` | **Kept:** `test_update_continuity.py::test_the_next_program_lets_go_of_what_the_killed_one_held` | Small |
 | 8 | A wrong reason after a new kind of refusal | An unknown 409 falls in the text of another one | `tv-errors.ts`, `pc-failure.ts`, `power-sheet.ts` | New: an unknown kind gives a general text, in the specs of the three files | Small |
@@ -179,6 +180,9 @@ ones marked **kept** are already in the repository as known failures, and removi
 
 - **Safari on a phone.** The times above are of Chromium. The same tests pass on WebKit for Linux, which did not send a command twice;
   a real iPhone was not tried.
+- **One touch, one time.** The agent remembers 512 touches for 2 minutes, in memory. A program that restarts between the two requests
+  has forgotten the first one. An older agent, or an older web, works as before the correction. Turning the TV on and choosing an input
+  send no id yet: the agent takes one, and repeating either leaves the TV in the same state.
 - **The public address.** The double send was seen on HTTP/1.1, against a server of the test. A separate trial on HTTP/2 gave the same
   result when the connection ended, with or without a warning before. What the proxy of the host does in a deploy was not measured.
 - **The server itself.** No test here runs the real API. Its answers during a restart were copied from `AgentGateway.cs`,
