@@ -5,7 +5,14 @@ import {
   type PcModifier,
   type PcTextEdit,
 } from '../data/pc-types';
-import { LiveTyper, MAX_TEXT, RATE_RETRY_MS, editRequests, textSteps } from './live-typing';
+import {
+  LiveTyper,
+  MAX_TEXT,
+  type PasteKeys,
+  RATE_RETRY_MS,
+  editRequests,
+  textSteps,
+} from './live-typing';
 import {
   PADDING_CHAR,
   diffText,
@@ -906,7 +913,7 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
       clipboard?: PcFailure | null;
       edit?: PcFailure | null;
       key?: PcFailure | null;
-      modifiers?: readonly PcModifier[];
+      keys?: PasteKeys;
     } = {},
   ) {
     const steps: string[] = [];
@@ -931,7 +938,7 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
           return Promise.resolve(options.clipboard ?? null);
         },
         canPaste: () => options.canPaste ?? true,
-        pasteModifiers: () => options.modifiers ?? ['CTRL'],
+        pasteKeys: () => options.keys ?? { key: 'V', modifiers: ['CTRL'] },
       },
       {
         failed: (failure, kind, dropped) => failures.push([failure, kind, dropped]),
@@ -954,11 +961,11 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
     expect(steps).toEqual(['clipboard', 'key:CTRL+V']);
   });
 
-  it('on a Mac the paste is Command+V', async () => {
-    const { typer, steps, flush } = lab({ modifiers: ['WIN'] });
+  it('the paste keys are the ones of the PC', async () => {
+    const { typer, steps, flush } = lab({ keys: { key: 'INSERT', modifiers: ['SHIFT'] } });
     typer.paste({ erase: 0, insert: TEXT });
     await flush();
-    expect(steps).toEqual(['clipboard', 'key:WIN+V']);
+    expect(steps).toEqual(['clipboard', 'key:SHIFT+INSERT']);
   });
 
   it('what the paste replaces is erased first, and the text typed before goes before it', async () => {

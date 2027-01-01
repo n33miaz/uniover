@@ -1,10 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
-import { FakePcStore, createFakePcStore } from '../pc-test-kit';
+import { FakePcStore, createFakePcStore, status } from '../pc-test-kit';
 import { PcArmed } from './pc-armed';
 import { PcInput } from './pc-input';
 import { PcStore } from './pc-store';
+import { PC_KEY_V2_CAPABILITY } from './pc-types';
 
 describe('PcInput', () => {
   let store: FakePcStore;
@@ -92,6 +94,23 @@ describe('PcInput', () => {
     expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
     expect(diverged).toHaveBeenCalledOnce();
   });
+
+  for (const [system, capabilities, keys] of [
+    ['windows', [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    ['linux', [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    [undefined, [PC_KEY_V2_CAPABILITY], ['INSERT', ['SHIFT']]],
+    ['macos', [PC_KEY_V2_CAPABILITY], ['V', ['WIN']]],
+    ['windows', [], ['V', ['CTRL']]],
+  ] as const) {
+    it(`the paste keys on ${system}, ${capabilities.length ? 'with' : 'without'} Insert`, async () => {
+      vi.spyOn(TestBed.inject(PcAvailability), 'status').mockReturnValue(status({ system }));
+      store.capabilities.set(capabilities);
+      const ended = input.pasteText('um\ndois');
+      await flush();
+      expect((await ended).failure).toBeNull();
+      expect(store.sendKey.mock.calls).toEqual([keys]);
+    });
+  }
 
   it('with a modifier held (the Alt of the window switcher) plain and gotoSlide send nothing, and held says so', async () => {
     expect(input.held()).toBe(false);

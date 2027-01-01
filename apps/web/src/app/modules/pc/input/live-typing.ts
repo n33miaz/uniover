@@ -155,6 +155,12 @@ function lineEditRequests(diff: TextDiff): PcTextEdit[] {
   return requests;
 }
 
+/** A key and its modifiers that paste on the PC. */
+export interface PasteKeys {
+  readonly key: PcKey;
+  readonly modifiers: readonly PcModifier[];
+}
+
 /** O que a digitação ao vivo pede ao PC (o `PcStore` já guarda a ordem e o prazo de cada pedido). */
 export interface TyperSender {
   /** `options` só vai quando a tecla leva `repeat` ou `action` (um toque comum chama como sempre). */
@@ -182,8 +188,8 @@ export interface TyperSender {
   clipboard?(text: string): Promise<PcFailure | null>;
   /** O PC aceita colar pela área de transferência agora, e este texto cabe nela? */
   canPaste?(text: string): boolean;
-  /** Os modificadores do colar no sistema do PC (Ctrl, ou ⌘ no macOS). */
-  pasteModifiers?(): readonly PcModifier[];
+  /** The keys that paste on the system of the PC; without it, Ctrl+V. */
+  pasteKeys?(): PasteKeys;
 }
 
 export interface TyperEvents {
@@ -389,8 +395,8 @@ export class LiveTyper {
     const failure = (await this.sender.clipboard?.(text)) ?? null;
     if (failure !== null) return { failure, written: false };
     if (generation !== this.generation) return { failure: CANCELLED, written: true };
-    const modifiers = this.sender.pasteModifiers?.() ?? ['CTRL'];
-    return { failure: await this.sender.key('V', modifiers), written: true };
+    const { key, modifiers } = this.sender.pasteKeys?.() ?? { key: 'V', modifiers: ['CTRL'] };
+    return { failure: await this.sender.key(key, modifiers), written: true };
   }
 
   private async run(op: Op, generation: number): Promise<PcFailure | null> {
