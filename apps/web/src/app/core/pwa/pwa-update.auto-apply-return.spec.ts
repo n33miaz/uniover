@@ -1,11 +1,5 @@
 import { LAST_RELOAD_KEY } from './pwa-update.service';
-import {
-  flush,
-  settle,
-  setup,
-  stubReload,
-  useAutoApplyFakes,
-} from './pwa-update.auto-apply-test-kit';
+import { settle, setup, stubReload, useAutoApplyFakes } from './pwa-update.auto-apply-test-kit';
 import { UnsavedWork } from './unsaved-work';
 
 describe('PwaUpdateService: troca automática do worker', () => {

@@ -4,7 +4,6 @@ import {
   navigate,
   settle,
   setup,
-  stubLocks,
   stubReload,
   takeOver,
   useAutoApplyFakes,

@@ -11,6 +11,10 @@ import {
 import { installFakeMessageChannel } from './sw-clients-test-kit';
 import { UnsavedWork } from './unsaved-work';
 
+/**
+ * A troca automática do worker novo: sem toque e sem esperar a pessoa parar, mas só num momento seguro (próxima navegação ou
+ * aba indo para segundo plano) e nunca sobre trabalho em curso, aqui ou noutra aba.
+ */
 export class FakeWorker extends EventTarget {
   state = 'installed';
   /** Janelas do app que o worker diz existir (a desta aba entre elas); `null`: não responde à pergunta. */

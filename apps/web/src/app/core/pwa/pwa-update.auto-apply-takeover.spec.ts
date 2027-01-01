@@ -4,18 +4,7 @@ import {
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
 } from './pwa-update.service';
-import { SHELL_QUERY_TIMEOUT_MS } from './sw-shell';
-import {
-  navigate,
-  settle,
-  setup,
-  stubReload,
-  takeOver,
-  useAutoApplyFakes,
-} from './pwa-update.auto-apply-test-kit';
-
-const ACTIVATE_WAIT_OVER_MS =
-  UPDATE_ACTIVATE_TIMEOUT_MS + SHELL_QUERY_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS;
+import { navigate, setup, stubReload, useAutoApplyFakes } from './pwa-update.auto-apply-test-kit';
 
 describe('PwaUpdateService: troca automática do worker', () => {
   useAutoApplyFakes();
