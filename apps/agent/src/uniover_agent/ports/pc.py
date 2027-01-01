@@ -36,6 +36,22 @@ class PcInputRefused(OSError):  # noqa: N818 - o nome diz o que aconteceu
         self.detail = detail
 
 
+class PcConsentWatch(Protocol):
+    """Diz se o PC está com uma pergunta de permissão aberta para o dono (a entrada remota espera).
+    Só observa: quem escuta não segura nem libera a entrada."""
+
+    @property
+    def asking(self) -> bool:
+        """Há uma pergunta aberta agora."""
+        ...
+
+    def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Chama `listener`, em outra thread, quando a primeira pergunta abre e quando a última
+        fecha. O aviso não leva o estado: quem ouve lê `asking`, e dois avisos fora de ordem dão no
+        mesmo. Devolve a função que deixa de escutar."""
+        ...
+
+
 class PcInput(Protocol):
     """Mouse e teclado do PC."""
 
