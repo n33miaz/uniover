@@ -381,7 +381,11 @@ arquivo vale o layout de sempre (`app` + `runtime\venv`). O supervisor, o lança
 - **Partida na entrada do Windows**: com o ambiente já conferido (`runtime\env-ready.txt`), o supervisor abre direto o
   `uniover-agent.exe` do ambiente, sem o `uv run` antes; se ele não abrir, usa o `uv`. O primeiro agente lê adiantado, em
   paralelo, os arquivos que a partida anterior carregou (`runtime\start-files.txt`, regravado depois de conectar). A linha
-  `partida:` de `logs\supervisor.log` traz os segundos de cada passo desde a entrada e `via=direct` ou `via=uv`.
+  `partida:` de `logs\supervisor.log` traz os segundos de cada passo desde a entrada e `via=direct` ou `via=uv`. A de
+  `logs\agent.log` sai logo depois da conexão e conta desde o primeiro passo conhecido: `task_s` (o programa da tarefa),
+  `launcher_s`, `supervisor_s`, `python_s`, `code_s`, `main_s`, `imports_s`, `ask_s` e `connected_s` (o PC já pode ser
+  controlado); num reinício (`kind=restart`) ela começa em `python_s`. O registro da tarefa, o lançador e o ajuste de
+  energia (`finish_windows_setup`) abrem programas do Windows e só rodam depois de conectar, ou 20 s depois sem rede.
 - **Nada espera sem prazo** (o travamento de 05/11/2026: disco cheio, um `uv` preso e ninguém reiniciando): o supervisor
   roda cada filho (`self-update`, `uv sync`) com prazo e dá sinal de vida (`runtime\supervisor-alive`) enquanto espera; o
   `self-update` nunca deixa `update-status.json` em "atualizando" e nem começa com menos de 600 MB livres; o ambiente

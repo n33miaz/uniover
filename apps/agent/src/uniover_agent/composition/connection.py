@@ -4,6 +4,7 @@ import asyncio
 import logging
 import random
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
@@ -17,7 +18,11 @@ from uniover_agent.adapters.cloud_link_thread import CloudLinkThread
 from uniover_agent.adapters.connection_marker import ConnectionMarker
 from uniover_agent.adapters.crash_trace import loop_exception_handler
 from uniover_agent.adapters.housekeeping import tidy
-from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.installation import (
+    anchor_dir,
+    finish_windows_setup,
+    installation_base,
+)
 from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.local_networks import (
     local_wake_target,
@@ -414,6 +419,11 @@ def build_relocator(  # noqa: PLR0913, PLR0915, PLR0917
 def _tidy_after_start(base: Path) -> None:
     start_ahead.save(base / "runtime")
     tidy(base)
+    # A thread of its own: the programs of Windows it opens may take minutes, and neither the
+    # deadline of the tidying nor the exit of the agent waits for them.
+    threading.Thread(
+        target=finish_windows_setup, args=(base, anchor_dir()), name="windows-setup", daemon=True
+    ).start()
 
 
 def _acquire_all(agent_id: str) -> bool:

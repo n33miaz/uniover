@@ -5,6 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol
 
+from uniover_agent import start_steps
 from uniover_agent.adapters.connection_marker import ConnectionMarker
 from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
 from uniover_agent.adapters.startup_trace import mark_session_started
@@ -69,6 +70,7 @@ class ConnectionEvents:
         self.link_lost = link_lost
         self._deferred_announce: list[asyncio.Task[None]] = []
         self._webrtc_warmup: asyncio.Task[None] | None = None
+        self._reported = False
 
     def on_disconnected(self) -> None:
         self.link_lost()
@@ -88,10 +90,14 @@ class ConnectionEvents:
             self._deferred_announce.pop().cancel()
 
     async def on_connected(self) -> None:
+        start_steps.note("connected")
         self.first_connection.set()
         mark_session_started()  # daqui em diante, o que cair não é falha de partida
         if not self._handover:
             self._connection_mark.connected()
+            if not self._reported:
+                self._reported = True
+                self._background.append(asyncio.create_task(asyncio.to_thread(start_steps.report)))
         # O primeiro hello já saiu. A oferta pode reutilizar a importação sem esperar neste laço.
         pc = self._pc
         if self._webrtc_warmup is None and pc is not None and pc.direct is not None:

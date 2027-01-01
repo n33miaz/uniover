@@ -390,7 +390,7 @@ def watch_order(monkeypatch: pytest.MonkeyPatch, *, takes_over: bool) -> list[st
         calls.append("acquire")
         return real_acquire()
 
-    def migrate() -> None:
+    def migrate(**_: object) -> None:
         calls.append("migrate")
         if takes_over:
             os.environ["UNIOVER_LEGACY_TAKEOVER"] = "1"  # o que `migrate_layout` faz no fim

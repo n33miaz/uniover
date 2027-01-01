@@ -160,6 +160,7 @@ _NT_PROCESS_IO_PRIORITY: Final = 33  # `ProcessIoPriority` (ntdll)
 _POWER_THROTTLING_EXECUTION_SPEED: Final = 0x1
 _PROCESS_SET_INFORMATION: Final = 0x0200
 _PROCESS_QUERY_INFORMATION: Final = 0x0400
+_PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
 _TH32CS_SNAPPROCESS: Final = 0x2
 # Quem vigia o agente: o lançador e o supervisor são scripts do Windows PowerShell.
 SUPERVISOR_IMAGES: Final = frozenset({"powershell.exe", "pwsh.exe"})
@@ -169,6 +170,8 @@ _FILETIME_TO_UNIX_SECONDS: Final = 11_644_473_600
 # um ancestral declarado, com a MESMA hora de criação, é tocado: um PowerShell interativo da pessoa
 # nunca se declara, e um pid reaproveitado por outro processo tem outra hora de criação.
 WATCHER_VARIABLES: Final = ("UNIOVER_LAUNCHER_PROCESS", "UNIOVER_SUPERVISOR_PROCESS")
+# The program the scheduled task opens: it stays up with the launcher (its parent).
+TASK_IMAGE: Final = "uniover.exe"
 _DECLARED: Final = re.compile(r"^(\d+):(\d+)$")
 
 
@@ -304,6 +307,20 @@ def _creation_time(api: tuple[Any, Any, Any, Any], handle: Any) -> int | None:
     ):
         return None
     return int(created.value)
+
+
+def _created_at(pid: int) -> int | None:
+    """The creation time of another process (FILETIME); `None` off Windows or when refused."""
+    if sys.platform != "win32":
+        return None
+    api = _api()
+    handle = api[2].OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        return _creation_time(api, handle)
+    finally:
+        api[2].CloseHandle(handle)
 
 
 def process_started_at() -> float | None:
@@ -507,6 +524,27 @@ def declared_watchers(environ: Mapping[str, str]) -> dict[int, int]:
         if match is not None:
             declared[int(match.group(1))] = int(match.group(2))
     return declared
+
+
+def launch_times(environ: Mapping[str, str]) -> dict[str, float]:
+    """When what opened this agent was created, in Unix seconds: `task` (the program the scheduled
+    task opens), `launcher` and `supervisor`. What cannot be known is left out: with the Script Host
+    in place of the program, the process of the task is already gone."""
+    times: dict[str, float] = {}
+    for step, name in zip(("launcher", "supervisor"), WATCHER_VARIABLES, strict=True):
+        for pid, created in declared_watchers({name: environ.get(name, "")}).items():
+            times[step] = created / 1e7 - _FILETIME_TO_UNIX_SECONDS
+            if step != "launcher":
+                continue
+            table = process_table()
+            parent = table.get(pid, (0, ""))[0]
+            if table.get(parent, (0, ""))[1].lower() != TASK_IMAGE:
+                continue
+            opened = _created_at(parent)
+            # A parent younger than its child is another process with a reused pid.
+            if opened is not None and opened <= created:
+                times["task"] = opened / 1e7 - _FILETIME_TO_UNIX_SECONDS
+    return times
 
 
 def _log_result(who: str, result: PriorityResult) -> None:

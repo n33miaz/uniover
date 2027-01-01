@@ -239,7 +239,7 @@ def test_main_records_an_unexpected_exception_and_lets_it_rise(
         lambda reason, detail, **_: seen.append((reason, detail)),
     )
 
-    def broken() -> None:
+    def broken(**_: object) -> None:
         raise PermissionError("negado")
 
     monkeypatch.setattr(main_module, "migrate_layout", broken)

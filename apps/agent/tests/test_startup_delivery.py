@@ -82,7 +82,7 @@ def test_describe_exception_keeps_only_the_type_and_the_place() -> None:
 
 
 def test_an_unexpected_exception_never_leaks_its_message(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken() -> None:
+    def broken(**_: object) -> None:
         raise RuntimeError("password hunter2")
 
     monkeypatch.setattr(main_module, "migrate_layout", broken)
