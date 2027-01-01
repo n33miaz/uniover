@@ -11,6 +11,11 @@ export const STALLED_FIRST_RETRY_MS = 1_500;
  * short time. Not again within this time (ms), so a channel that opens and drops in a loop follows the usual waits.
  */
 export const AT_ONCE_RETRY_GAP_MS = 10_000;
+/**
+ * The PC is back: the wait in progress is dropped, but the tries this causes are never closer than this (ms), the shortest wait
+ * after a failure. A PC that comes and goes does not make the app ask faster than a network that fails.
+ */
+export const RETURN_RETRY_GAP_MS = 5_000;
 /** O comando que não recebe a resposta do agente no canal: resultado incerto (a mesma regra da nuvem). */
 export const ACK_TIMEOUT_MS = 6_500;
 /** Quanto antes do fim da vida do canal o app abre outro (a vida vem do agente, no `ready`). */

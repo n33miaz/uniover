@@ -3,6 +3,7 @@ import { DirectBackoff } from './direct-backoff';
 import {
   AT_ONCE_RETRY_GAP_MS,
   DIRECT_BACKOFF_MS,
+  RETURN_RETRY_GAP_MS,
   STABLE_MS,
   STALLED_FIRST_RETRY_MS,
 } from './direct-channel-timing';
@@ -114,5 +115,29 @@ describe('DirectBackoff', () => {
     backoff.schedule('stalled');
     await vi.advanceTimersByTimeAsync(STALLED_FIRST_RETRY_MS);
     expect(retry).toHaveBeenCalledTimes(6);
+  });
+
+  it('brings the scheduled try forward when the PC is back, and never puts it off', async () => {
+    vi.useFakeTimers();
+    const retry = vi.fn();
+    const backoff = new DirectBackoff(retry);
+    backoff.hurry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(retry).not.toHaveBeenCalled();
+
+    backoff.schedule();
+    backoff.hurry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    // The next return comes soon after: its try waits for the gap, not for the whole wait.
+    backoff.schedule();
+    await vi.advanceTimersByTimeAsync(1_000);
+    backoff.hurry();
+    backoff.hurry();
+    await vi.advanceTimersByTimeAsync(RETURN_RETRY_GAP_MS - 1_001);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(retry).toHaveBeenCalledTimes(2);
   });
 });

@@ -25,6 +25,11 @@ test.describe.configure({ timeout: 60_000 });
 
 /** The README of the agent says from 5 to 15 s. */
 const RESTART_MS = 12_000;
+/**
+ * A restart past 20 s that ends with no try on its way: the screen asks by itself 20 s after the fall, the server holds that try
+ * for 5 s, and the next one would leave 3 to 4 s after the return. (At 22 s the held try gets the PC without any help.)
+ */
+const LONG_RESTART_MS = 26_000;
 /** `ImmediateReconnectWaitSeconds`: how long a command to the PC waits for it. */
 const PC_WAIT_MS = 5_000;
 /** `CommandTimeoutSeconds` of the TV: how long the answer to a key is waited for. */
@@ -156,6 +161,54 @@ test('PC screen: the picture comes back without a touch', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toHaveCount(0);
   expect(await samePage(page)).toBe(true);
 });
+
+/** What `GET /devices/events` tells of a PC: every one as it opens, and the one that changed. It names them by their slug. */
+const presence = (connectedSince: string, capabilities: readonly string[]) => ({
+  agents: [{ agentId: 'pc-inventado', connected: true, connectedSince, capabilities }],
+});
+
+for (const downMs of [RESTART_MS, LONG_RESTART_MS]) {
+  test(`PC screen: told that the PC is back after ${downMs / 1_000} s, it asks again at once`, async ({
+    page,
+    context,
+  }) => {
+    const id = '0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e77';
+    const capabilities = ['pc.rtc.v1', 'pc.screen.v1', 'pc.abs.v1'];
+    pc.status = { ...pc.status, agentId: id, capabilities };
+    await context.route('**/api/v1/devices/agents', (route) =>
+      route.fulfill({ json: [{ id, slug: 'pc-inventado' }] }),
+    );
+    await page.goto('/pc/tela');
+    const monitors = [{ id: 1, primary: true, width: 1920, height: 1080 }];
+    await injectRtcScreenMonitors(page, monitors);
+    await injectRtcScreenFrame(page);
+    const picture = page.locator('canvas[aria-label="Tela do PC"]');
+    await expect(picture).toBeVisible();
+    await uncovered(page);
+    await markPage(page);
+
+    const before = new Date().toISOString();
+    await restartAgent(page, downMs);
+    await page.waitForTimeout(downMs - 1_000);
+    // Within its grace the server still counts the PC as connected, since the connection that ended.
+    await emitSse(page, 'agent.presence.snapshot', presence(before, capabilities));
+    await back;
+    const returned = Date.now();
+    const asked = page.waitForRequest('**/api/v1/pc/rtc/offer', { timeout: 20_000 });
+    const now = new Date().toISOString();
+    await emitSse(page, 'agent.presence', presence(now, []));
+    await emitSse(page, 'agent.presence', presence(now, capabilities));
+    await asked;
+    const askedMs = Date.now() - returned;
+    measure(`screen asked again ${askedMs} ms after the program`);
+    await injectRtcScreenMonitors(page, monitors, 2);
+    await injectRtcScreenFrame(page);
+    await expect(picture).toBeVisible();
+    measure(`screen back ${Date.now() - returned} ms after the program`);
+    expect(askedMs).toBeLessThan(2_000);
+    expect(await samePage(page)).toBe(true);
+  });
+}
 
 test('PC files: a file on the way goes on from where it stopped', async ({ page }) => {
   pc.status = {
