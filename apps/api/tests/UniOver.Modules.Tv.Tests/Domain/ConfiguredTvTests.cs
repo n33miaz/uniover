@@ -357,4 +357,38 @@ public class ConfiguredTvTests
     {
         TvModuleOptions.IsValid(new TvModuleOptions { ForgettingAppDays = days }).Should().Be(valid);
     }
+
+    [Fact]
+    public void ThePcThatLeaves_IsRemembered_AndTheTvIsTheSameWhenItComesBack()
+    {
+        var tv = ConfiguredTv.CreateWithoutPc("Sala", "samsung", "hash", Admin, Now);
+        tv.TakePc("pc-casa", "a1b2", Admin, Now);
+        tv.SetHardware("Marca", "M1", []);
+        FluentActions.Invoking(() => tv.TakePc("pc-novo", "c3d4", Admin, Now)).Should().Throw<InvalidOperationException>();
+
+        tv.Park(null, Admin, Now.AddHours(1));
+
+        tv.AgentSlug.Should().BeNull();
+        tv.Should().BeEquivalentTo(
+            new { ParkedOn = "pc-casa", NearbyId = "a1b2", OwnerId = (Guid?)Admin, Family = "samsung", DeviceHash = "hash", Brand = "Marca" });
+        FluentActions.Invoking(() => tv.Park(null, Admin, Now)).Should().Throw<ArgumentException>();
+
+        tv.TakePc("pc-casa", "a1b2", Admin, Now.AddHours(2));
+
+        tv.Should().BeEquivalentTo(
+            new { AgentSlug = "pc-casa", NearbyId = "a1b2", OwnerId = (Guid?)null, DeviceHash = "hash", Brand = "Marca", Model = "M1", Name = "Sala" });
+        tv.ParkedOn.Should().BeNull();
+    }
+
+    [Fact]
+    public void AnotherPcGivenToAWaitingTv_EndsTheWait()
+    {
+        var tv = ConfiguredTv.Create("Sala", "pc-casa", isDefault: false, Admin, Now);
+        tv.Park("android", Admin, Now);
+
+        tv.Rebind("pc-novo", null, Admin, Now).Should().BeTrue();
+
+        tv.ParkedOn.Should().BeNull();
+        tv.OwnerId.Should().BeNull();
+    }
 }
