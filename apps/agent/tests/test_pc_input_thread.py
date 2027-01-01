@@ -324,26 +324,33 @@ async def test_posted_callbacks_run_in_order_on_the_thread_and_never_block_the_c
     host = PcInputThread(name="teste-entrada")
     host.start()
     seen: list[tuple[int, str]] = []
+    released: list[bool] = []  # True: o portão abriu; False: o limite da espera acabou
+    started = threading.Event()
     gate = threading.Event()
     try:
 
         def hold() -> None:
-            gate.wait(1)
+            started.set()
+            released.append(gate.wait(10))
 
         def note(n: int) -> None:
             seen.append((n, threading.current_thread().name))
 
         host.post(hold)  # a primeira trava o laço da entrada
-        began = time.monotonic()
+        await wait_for(started.is_set)
         for n in range(50):
             host.post(partial(note, n))
-        assert time.monotonic() - began < 0.1  # postar nunca espera a thread
+        # Postar nunca espera a thread: os 50 voltaram com a primeira ainda presa no portão.
+        assert released == []
+        assert seen == []
 
         gate.set()
-        await asyncio.sleep(0.1)
+        await wait_for(lambda: len(seen) == 50)
+        assert released == [True]
         assert [n for n, _ in seen] == list(range(50))
         assert {name for _, name in seen} == {"teste-entrada"}
     finally:
+        gate.set()  # uma falha acima não pode prender o encerramento
         await asyncio.to_thread(host.stop)
 
 
