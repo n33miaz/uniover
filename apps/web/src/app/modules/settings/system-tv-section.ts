@@ -42,7 +42,7 @@ interface OpenSheet {
   selector: 'app-system-tv-section',
   imports: [NgTemplateOutlet, RouterLink, SettingsGlyph, LoadingSkeleton, TvEditSheet],
   templateUrl: './system-tv-section.html',
-  styleUrls: ['./settings-shared.css', './system-tv-section.css'],
+  styleUrls: ['./settings-shared.css', './fold.css', './system-tv-section.css'],
 })
 export class SystemTvSection {
   private readonly api = inject(SystemApi);
@@ -52,6 +52,8 @@ export class SystemTvSection {
 
   protected readonly tvs = signal<readonly TvItem[] | null>(null);
   protected readonly computers = signal<readonly TvComputer[]>([]);
+  /** A lista já foi lida: a TV que chega agora abre o lugar dela. */
+  protected readonly settled = signal(false);
   protected readonly loadFailed = signal(false);
   protected readonly sheet = signal<OpenSheet | null>(null);
   protected readonly saved = signal(false);
@@ -80,6 +82,7 @@ export class SystemTvSection {
     this.loadFailed.set(false);
     try {
       const [tvs, config] = await Promise.all([this.api.tvs(), this.api.tvConfig()]);
+      this.settled.set(this.tvs() !== null);
       this.tvs.set(tvs);
       this.computers.set(config.agents);
     } catch {
