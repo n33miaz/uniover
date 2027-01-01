@@ -6132,6 +6132,47 @@
         ],
         "type": "object"
       },
+      "OpenTvRequest": {
+        "properties": {
+          "evenIfInUse": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "OpenTvResponse": {
+        "properties": {
+          "inUseTv": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "tvId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "OwnAgentSummary": {
         "properties": {
           "agentVersion": {
@@ -11563,6 +11604,10 @@
             "default": true,
             "type": "boolean"
           },
+          "away": {
+            "default": false,
+            "type": "boolean"
+          },
           "brand": {
             "type": [
               "null",
@@ -11643,6 +11688,13 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "sameAs": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "sharedBy": {
@@ -35183,6 +35235,82 @@
         ]
       }
     },
+    "/api/v1/tv/tvs/{id}/open": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OpenTvRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenTvResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "OpenTvEndpoint"
+        ]
+      }
+    },
     "/api/v1/tv/tvs/{id}/phone-access": {
       "post": {
         "parameters": [
@@ -35883,6 +36011,9 @@
     },
     {
       "name": "ManageTvsEndpoint"
+    },
+    {
+      "name": "OpenTvEndpoint"
     },
     {
       "name": "ChooseDefaultTvEndpoint"

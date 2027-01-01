@@ -180,6 +180,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("PATCH", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("DELETE", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
         ("PUT", "/api/v1/tv/tvs/{id:guid}/default", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs/{id:guid}/open", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access", RateLimitPolicies.Commands),
         ("POST", "/api/v1/tv/tvs/{id:guid}/phone-access/put", RateLimitPolicies.Commands),
         ("DELETE", "/api/v1/tv/tvs/{id:guid}/phone-access/{agentSlug}", RateLimitPolicies.Commands),

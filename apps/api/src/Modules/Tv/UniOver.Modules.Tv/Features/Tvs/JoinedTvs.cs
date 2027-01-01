@@ -17,7 +17,7 @@ internal static class JoinedTvs
     public const string JobName = "tv_joined";
 
     /// <summary>What the TV itself carries out. The other commands that succeed may end at the PC or at the server.</summary>
-    private static readonly string[] Answers =
+    internal static readonly string[] Answers =
     [
         TvCommandNames.Key, TvCommandNames.Text, TvCommandNames.AppLaunch, TvCommandNames.PowerOff, TvCommandNames.SettingsOpen,
         TvCommandNames.InputSelect,

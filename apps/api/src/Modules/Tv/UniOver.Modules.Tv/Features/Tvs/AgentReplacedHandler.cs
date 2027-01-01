@@ -24,6 +24,9 @@ internal sealed partial class AgentReplacedHandler(
 
         await PhoneAccessRows.ReplaceAgentAsync(db, integrationEvent.OldSlug, integrationEvent.NewSlug, time.GetUtcNow(), cancellationToken);
         phoneAccess.Notify();
+        // The TVs this PC left for another one still wait for it.
+        await db.Tvs.Where(t => t.ParkedOn == integrationEvent.OldSlug)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.ParkedOn, integrationEvent.NewSlug), cancellationToken);
         var ids = await db.Tvs.AsNoTracking()
             .Where(t => t.AgentSlug == integrationEvent.OldSlug)
             .Select(t => t.Id)

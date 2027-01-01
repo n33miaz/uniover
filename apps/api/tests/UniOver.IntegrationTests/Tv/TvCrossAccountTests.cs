@@ -90,6 +90,7 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
             OnOwnTv: HttpStatusCode.BadRequest),
         OnTvId("DELETE", ""),
         OnTvId("PUT", "/default"),
+        OnTvId("POST", "/open"),
         new("POST /api/v1/tv/tvs/{id:guid}/phone-access", HttpStatusCode.NotFound,
             t => new($"/api/v1/tv/tvs/{t.Tv}/phone-access", new { agentSlug = t.Pc }), OnOwnTv: HttpStatusCode.NotFound),
         OnTvId("POST", "/phone-access/put", new { transferId = Guid.NewGuid(), @sealed = new string('A', 128) }),

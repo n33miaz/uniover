@@ -157,7 +157,7 @@ internal sealed class SiriCommandHandler(
 
         if (target.IsAppOnly)
         {
-            return new SiriResult(SiriStatus.Ran, null, TvSendOutcome.Failed(TvSendStatus.AppOnly));
+            return new SiriResult(SiriStatus.Ran, null, target.WithoutPc);
         }
 
         current.Set(target);

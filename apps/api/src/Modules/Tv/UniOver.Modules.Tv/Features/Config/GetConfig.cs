@@ -17,7 +17,7 @@ internal sealed class GetConfigHandler(TvConfigView view, TvSelectionService sel
     public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken)
     {
         var tv = (await selection.ListVisibleAsync(userId, cancellationToken)).FirstOrDefault(t => t.IsDefault && !t.IsOnlyReceived);
-        var binding = tv is null ? TvAgentBinding.NotConfigured : new TvAgentBinding(tv.AgentSlug, tv.Name, TvAgentSource.Saved);
+        var binding = tv is null ? TvAgentBinding.NotConfigured : new TvAgentBinding(tv.IsAppOnly ? null : tv.AgentSlug, tv.Name, TvAgentSource.Saved);
         return await view.ReadAsync(binding, userId, cancellationToken);
     }
 

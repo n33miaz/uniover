@@ -21695,6 +21695,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/tv/tvs/{id}/open': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          'application/json': null | components['schemas']['OpenTvRequest'];
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['OpenTvResponse'];
+          };
+        };
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/tv/tvs/{id}/phone-access': {
     parameters: {
       query?: never;
@@ -24049,6 +24117,16 @@ export interface components {
     OpenSettingsRequest: {
       screen: null | components['schemas']['TvSettingsScreen'];
     };
+    OpenTvRequest: {
+      evenIfInUse?: null | boolean;
+    };
+    OpenTvResponse: {
+      inUseTv?: null | string;
+      pc?: null | string;
+      status: string;
+      /** Format: uuid */
+      tvId?: null | string;
+    };
     OwnAgentSummary: {
       agentVersion: null | string;
       canUnlock: boolean;
@@ -25341,6 +25419,8 @@ export interface components {
       appOnly: boolean;
       /** @default true */
       autoMaintenanceEnabled: boolean;
+      /** @default false */
+      away: boolean;
       brand?: null | string;
       capabilities: string[];
       /** @default false */
@@ -25363,6 +25443,8 @@ export interface components {
       /** @default false */
       permissionNeeded: boolean;
       restrictedBackgroundPackages?: null | string[];
+      /** Format: uuid */
+      sameAs?: null | string;
       sharedBy?: null | string;
       /** @default false */
       shortAnimationsEnabled: boolean;

@@ -200,4 +200,32 @@ public partial class TvLinkWatcherTests
 
         stream.Published.Should().ContainSingle().Which.State.Link!.State.Should().Be(TvLinkText.PcOffline);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhenThePcGoesToAnotherTv_TheFormerOneIsNoLongerWatched_AndItsReportsAreRefused(bool announced)
+    {
+        var (watcher, presence, stream) = Rig();
+        var parked = ConfiguredTv.Create("Sala", _agent, isDefault: false, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        watcher.Publish(parked.Id, _agent, ReadyView());
+        parked.Park("samsung", Guid.NewGuid(), DateTimeOffset.UtcNow);
+        stream.Published.Clear();
+
+        if (announced)
+        {
+            watcher.Announce(parked);
+            stream.Published.Should().ContainSingle().Which.State.AgentLinked.Should().BeFalse("its screens learn that it has no PC now");
+            stream.Published.Clear();
+        }
+        else
+        {
+            watcher.Rebind(parked.Id, parked.AgentSlug);
+        }
+
+        watcher.Publish(parked.Id, _agent, ReadyView());
+        presence.Fresh = false;
+        watcher.Check();
+        stream.Published.Should().BeEmpty();
+    }
 }
