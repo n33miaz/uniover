@@ -67,6 +67,26 @@ internal sealed record TvPhoneAccessScene(TvApp App, GuestSession Owner, Guid Tv
         return command;
     }
 
+    /// <summary>The time goes by, one hour at a time, with a moment for what each hour starts.</summary>
+    public static async Task PassAsync(TvApp app, TimeSpan time, Task? until = null)
+    {
+        for (var left = time; left > TimeSpan.Zero && until?.IsCompleted != true; left -= TimeSpan.FromHours(1))
+        {
+            app.Time.Advance(left < TimeSpan.FromHours(1) ? left : TimeSpan.FromHours(1));
+            await Task.WhenAny(until ?? Task.Delay(Timeout.Infinite, Ct), Task.Delay(200, Ct));
+        }
+    }
+
+    /// <summary>Nothing tells that there is a command for the PC: only the timer finds it.</summary>
+    public static async Task<JsonElement> ReceiveAtTheTimerAsync(TvApp app, FakeAgent agent, string type)
+    {
+        var next = TvApp.NextCommandAsync(agent);
+        await PassAsync(app, TimeSpan.FromHours(7), next);
+        var command = await TvSharedPc.Within(next);
+        command.GetProperty("type").GetString().Should().Be(type);
+        return command;
+    }
+
     public static Task OfferAsync(FakeAgent agent, JsonElement begin, Guid? transferId = null) =>
         agent.SendTextAsync(agent.Envelope(
             "tv.access.offer.v1",

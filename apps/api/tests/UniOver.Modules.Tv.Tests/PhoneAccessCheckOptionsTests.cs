@@ -6,14 +6,14 @@ namespace UniOver.Modules.Tv.Tests;
 public class PhoneAccessCheckOptionsTests
 {
     [Fact]
-    public void TheDefault_IsAMinute() => new TvModuleOptions().PhoneAccessCheck.Should().Be(TimeSpan.FromMinutes(1));
+    public void TheDefault_IsSixHours() => new TvModuleOptions().PhoneAccessCheck.Should().Be(TimeSpan.FromHours(6));
 
     [Theory]
     [InlineData(0, false)]
     [InlineData(9, false)]
     [InlineData(10, true)]
-    [InlineData(3600, true)]
-    [InlineData(3601, false)]
-    public void TheInterval_HasLimits(int seconds, bool valid) =>
-        TvModuleOptions.IsValid(new TvModuleOptions { PhoneAccessCheckSeconds = seconds }).Should().Be(valid);
+    [InlineData(1440, true)]
+    [InlineData(1441, false)]
+    public void TheInterval_HasLimits(int minutes, bool valid) =>
+        TvModuleOptions.IsValid(new TvModuleOptions { PhoneAccessCheckMinutes = minutes }).Should().Be(valid);
 }

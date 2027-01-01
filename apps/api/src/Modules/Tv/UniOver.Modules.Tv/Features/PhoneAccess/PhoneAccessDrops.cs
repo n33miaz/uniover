@@ -7,6 +7,7 @@ using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Tv.Features.PhoneAccess;
 
@@ -72,13 +73,51 @@ internal sealed class PhoneAccessGate
 }
 
 /// <summary>
+/// When a PC that did not confirm a drop, or a read that failed, is tried again. In memory: after a restart each PC says hello, and that
+/// looks anyway.
+/// </summary>
+internal sealed class PhoneAccessRetries(TimeProvider time)
+{
+    /// <summary>After the last one, only the safety net of the timer is left.</summary>
+    private static readonly TimeSpan[] _waits =
+        [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60)];
+
+    private readonly ConcurrentDictionary<string, (int Failures, DateTimeOffset Due)> _waiting = new(StringComparer.Ordinal);
+
+    public WakeSignal Wake { get; } = new();
+
+    public DateTimeOffset Next => _waiting.Values.Select(w => w.Due).DefaultIfEmpty(DateTimeOffset.MaxValue).Min();
+
+    public bool IsWaiting(string key) => _waiting.ContainsKey(key);
+
+    public void Done(string key) => _waiting.TryRemove(key, out _);
+
+    public void Failed(string key)
+    {
+        var now = time.GetUtcNow();
+        _waiting.AddOrUpdate(
+            key, _ => (1, now + _waits[0]),
+            (_, was) => (was.Failures + 1, was.Failures < _waits.Length ? now + _waits[was.Failures] : DateTimeOffset.MaxValue));
+        Wake.Notify();
+    }
+
+    /// <summary>What is due now, each only once: the outcome of the try says when the next one is.</summary>
+    public IReadOnlyList<string> TakeDue()
+    {
+        var now = time.GetUtcNow();
+        return [.. _waiting.Where(w => w.Value.Due <= now && _waiting.TryUpdate(w.Key, w.Value with { Due = DateTimeOffset.MaxValue }, w.Value))
+            .Select(w => w.Key)];
+    }
+}
+
+/// <summary>
 /// Sends the pending drops of a PC and erases the rows only after it confirms them (ADR 0062). While a row waits, no <c>begin</c> of that
 /// TV goes to that PC. So a copy can only erase a newer permission if it leaves after the confirmation of another copy: the gate excludes
 /// it in one instance. Between two, only the one with the connection of the PC sends, and it reads the row again just before.
 /// </summary>
 internal sealed partial class PhoneAccessDrops(
-    TvDbContext db, ITvCommandSender sender, IAgentPresenceReader presence, PhoneAccessGate gate, ITvCommandAudit audit, TimeProvider time,
-    ILogger<PhoneAccessDrops> logger)
+    TvDbContext db, ITvCommandSender sender, IAgentPresenceReader presence, PhoneAccessGate gate, PhoneAccessRetries retries,
+    ITvCommandAudit audit, TimeProvider time, ILogger<PhoneAccessDrops> logger)
 {
     /// <summary>A PC that is still at a <c>put</c> may take longer. The drop stays pending and goes again.</summary>
     public static readonly TimeSpan DropTimeout = TimeSpan.FromSeconds(15);
@@ -93,6 +132,9 @@ internal sealed partial class PhoneAccessDrops(
     public async Task DeliverAsync(string agentSlug, TvCommandOrigin? origin, CancellationToken cancellationToken)
     {
         using var turn = await gate.EnterAsync(agentSlug, cancellationToken);
+        // Counted before it is tried: whatever ends it before the PC confirms everything leaves the next try set.
+        retries.Failed(agentSlug);
+        var done = true;
         var ofThisPc = db.TvPhoneAccess.Where(a => a.AgentSlug == agentSlug);
         await PhoneAccessRows.EraseAbandonedAsync(ofThisPc, time.GetUtcNow(), cancellationToken);
         var pending = await ofThisPc.Where(a => a.DropAt != null).Select(a => a.NearbyId).Distinct().ToListAsync(cancellationToken);
@@ -121,6 +163,13 @@ internal sealed partial class PhoneAccessDrops(
             {
                 return;
             }
+
+            done &= outcome.IsDelivered;
+        }
+
+        if (done)
+        {
+            retries.Done(agentSlug);
         }
     }
 
