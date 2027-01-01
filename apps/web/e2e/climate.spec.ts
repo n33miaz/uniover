@@ -502,8 +502,10 @@ test('one touch on plus starts one movement of the number and the arc, and the i
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
   const { starts, turns, glides } = await read();
-  // The light of the key, and nothing else: no icon, no border, no second wave.
-  expect(starts).toEqual(['pill-btn opacity']);
+  // The light of the key, and nothing else: no icon, no border, no second wave. The message under the readings only fades.
+  const message = /^(said|line) \S*fade-(in|out)$/;
+  expect(starts.filter((start) => !message.test(start))).toEqual(['pill-btn opacity']);
+  expect(starts.some((start) => message.test(start))).toBe(true);
   expect(glides).toBe(1);
   expect(onlyGrows(turns)).toBe(true);
   expect(new Set(turns).size).toBeGreaterThan(4);

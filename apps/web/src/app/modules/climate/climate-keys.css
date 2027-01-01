@@ -1,6 +1,5 @@
 /* The keys under the ring, with the sizes, borders and lights of the lower keys of the TV (`bottom-keys.css`). */
 .bottom {
-  --round: clamp(64px, 8.6dvh, 84px);
   display: grid;
   flex: none;
   /* The pill keeps its place in a mode without degrees, so the modes do not run from under the finger. */
@@ -10,9 +9,10 @@
   /* The side distance of the bottom keys of the TV, so the pill stays put between the two remotes. */
   margin-inline: 2px;
 }
-@media (min-aspect-ratio: 6/5) {
+/* The modes, the wind and the distance between them (`climate.page.css`), and the pill along the two. */
+@media (min-height: 700px), (min-aspect-ratio: 6/5) {
   .bottom {
-    --round: clamp(60px, 12dvh, 92px);
+    min-height: calc(69px + 54px + var(--between));
   }
 }
 .bottom button {
@@ -28,7 +28,6 @@
   -webkit-touch-callout: none;
 }
 .bottom button:disabled {
-  opacity: 0.4;
   cursor: default;
 }
 
@@ -89,7 +88,7 @@
   pointer-events: none;
 }
 
-/* The light of a touch: on a mode it grows from the middle of the key; on plus and minus it only lights and fades. */
+/* The light of a touch: on a mode it grows from the middle of the key; on plus and minus it only lights and fades, and it is gone before the middle of the pill. */
 .pill-btn::before,
 .disc::before {
   content: '';
@@ -100,7 +99,13 @@
   opacity: 0;
 }
 .pill-btn::before {
-  background: color-mix(in srgb, var(--a-accent) 22%, transparent);
+  /* The middle of the drawing of the key. */
+  --from: 27px;
+  background: color-mix(in srgb, var(--a-accent) 30%, transparent);
+  mask: radial-gradient(52px 50% at 50% var(--from), #000, #000a 35%, #0003 70%, transparent);
+}
+.minus::before {
+  --from: calc(100% - 27px);
 }
 .pill-btn.lit::before,
 .key.lit .disc::before {

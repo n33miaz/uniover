@@ -127,8 +127,10 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
           >
             <span>{{ shown() }}</span>
             <!-- While it glides, the two degrees it is between (CSS writes them, so the text above stays the only one). -->
-            <i class="roll" aria-hidden="true"></i>
-            <i class="roll" aria-hidden="true"></i>
+            <i class="rolls" aria-hidden="true">
+              <i class="roll"></i>
+              <i class="roll"></i>
+            </i>
           </div>
         }
         @for (text of [label()]; track text) {

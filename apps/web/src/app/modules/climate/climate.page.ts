@@ -104,7 +104,13 @@ interface Blank {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate.page.html',
-  styleUrls: ['../../shared/ui/remote-header.css', './climate.page.css', './climate-keys.css'],
+  styleUrls: [
+    '../../shared/ui/remote-header.css',
+    './climate.page.css',
+    './climate-keys.css',
+    './climate-says.css',
+    './climate-off.css',
+  ],
 })
 export class ClimatePage {
   protected readonly store = inject(ClimateStore);
@@ -259,6 +265,8 @@ export class ClimatePage {
     if (note.kind === 'sending') return $localize`:@@climate.note.sending:Enviando`;
     return note.kind === 'confirmed' ? $localize`:@@climate.note.confirmed:Confirmado pelo ar` : '';
   });
+  /** What the line under the readings says now: each text fades in, and the last one fades out. */
+  protected readonly said = computed(() => this.told() ?? this.progress());
   protected readonly failure = computed(() => {
     const note = this.store.note();
     return note?.kind === 'failed' ? note.text : null;

@@ -1,0 +1,28 @@
+/* Off: flat, without a surface of their own, and in the quiet ink. What was chosen stays in a grey field. */
+.pill.off,
+.key:disabled .disc {
+  background: none;
+  box-shadow: none;
+}
+.bottom :is(.pill-btn, .key, .wind-key):disabled,
+.pill.off .scale,
+.wind-key:disabled strong {
+  color: var(--a-ink3);
+}
+.key:disabled[aria-pressed='true'] .disc {
+  border-color: var(--a-line);
+}
+.bottom .key:disabled[aria-pressed='true'],
+.key:disabled .fill {
+  color: var(--a-ink2);
+}
+.key:disabled .fill {
+  background: var(--a-elev);
+}
+
+/* A unit without connection: its power key is as quiet as the keys of a unit that is off. */
+.head .power:disabled {
+  background: none;
+  color: var(--a-ink3);
+  opacity: 1;
+}

@@ -154,6 +154,201 @@ for (const width of [320, 360, 412])
     }
   });
 
+const SIZES = [
+  [412, 915],
+  [1280, 800],
+] as const;
+
+for (const [width, height] of SIZES) {
+  test(`the readings stay in the same place while a change is sent and confirmed, ${width} x ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, allQuick());
+    const seen = await page.evaluateHandle(() => {
+      const places = new Set<string>();
+      const words = new Set<string>();
+      const frame = () => {
+        for (const piece of ['.room', '.ring', '.quick', '.bottom']) {
+          const { left, top } = document.querySelector(piece)!.getBoundingClientRect();
+          places.add(`${piece} ${left} ${top}`);
+        }
+        words.add(document.querySelector('.says')!.textContent!.trim());
+        requestAnimationFrame(frame);
+      };
+      frame();
+      return { read: () => ({ places: [...places], words: [...words].join() }) };
+    });
+    await page.getByRole('button', { name: 'Mais um grau' }).click();
+    await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+    await settle(page);
+    const { places, words } = await seen.evaluate((all) => all.read());
+    expect(words).toMatch(/^,.*Enviando.*Confirmado pelo ar/);
+    expect(places).toHaveLength(4);
+  });
+
+  test(`the groups under the ring have equal distances, ${width} x ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    for (const unit of [allQuick(), allQuick(false), fourWays(true)]) {
+      await open(page, unit);
+      const [quick, pill, modes, winds] = [
+        await box(page.locator('.quick')),
+        await box(page.locator('.pill')),
+        await box(page.locator('.modes')),
+        await box(page.locator('.bottom .winds')),
+      ];
+      const above = modes.y - quick.y - quick.height;
+      const below = winds.y - modes.y - modes.height;
+      expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+      expect(below).toBeGreaterThanOrEqual(12);
+      expect(below).toBeLessThanOrEqual(24);
+      // The pill begins with the modes and ends with the wind.
+      expect(pill.y).toBeCloseTo(modes.y, 0);
+      expect(pill.y + pill.height).toBeCloseTo(winds.y + winds.height, 0);
+    }
+  });
+}
+
+/** How much each line of pixels of `target` changes, from 0 to 255, when `change` runs. */
+async function linesChanged(page: Page, target: Locator, change: () => Promise<unknown>) {
+  const before = (await target.screenshot()).toString('base64');
+  await change();
+  const after = (await target.screenshot()).toString('base64');
+  return page.evaluate(
+    async (shots) => {
+      const [was, is] = await Promise.all(
+        shots.map(async (shot) => {
+          const bytes = Uint8Array.from(atob(shot), (letter) => letter.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+          canvas.drawImage(image, 0, 0);
+          return canvas.getImageData(0, 0, image.width, image.height);
+        }),
+      );
+      return Array.from({ length: is.height }, (_, line) => {
+        let most = 0;
+        for (let at = line * is.width * 4; at < (line + 1) * is.width * 4; at++)
+          most = Math.max(most, Math.abs(is.data[at] - was.data[at]));
+        return most;
+      });
+    },
+    [before, after],
+  );
+}
+
+for (const key of ['plus', 'minus'] as const)
+  test(`the light of a key does not reach the middle of the pill, ${key}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 412, height: 915 });
+    await open(page, allQuick());
+    const lines = await linesChanged(page, page.locator('.pill'), () =>
+      page.locator(`.pill-btn.${key}`).evaluate((button) => button.classList.add('lit')),
+    );
+    if (key === 'minus') lines.reverse();
+    const middle = lines.length / 2;
+    const strongest = Math.max(...lines);
+    expect(strongest).toBeGreaterThan(15);
+    // It is strongest at the key, and nothing of it is left from a little before the middle on.
+    expect(lines.indexOf(strongest)).toBeLessThan(middle * 0.66);
+    expect(Math.max(...lines.slice(Math.floor(middle * 0.92)))).toBeLessThanOrEqual(1);
+    // No line of pixels is a border: each one is close to the next.
+    const inside = lines.slice(Math.floor(middle * 0.5));
+    for (let at = 1; at < inside.length; at++)
+      expect(Math.abs(inside[at] - inside[at - 1])).toBeLessThanOrEqual(strongest / 6);
+  });
+
+test('the degrees that glide fade at the edges, without a cut', async ({ page }) => {
+  await open(page, allQuick());
+  const [clip, mask] = await page.locator('.number').evaluate((number) => {
+    number.classList.add('gliding');
+    const around = number.querySelector('.roll')!.parentElement!;
+    return [getComputedStyle(number).overflow, getComputedStyle(around).maskImage];
+  });
+  expect(clip).toBe('visible');
+  expect(mask).toMatch(/^linear-gradient\(.*rgba\(0, 0, 0, 0\)/);
+});
+
+/** The contrast of the words and drawings of each group with what is behind them, every opacity counted. */
+const contrasts = (page: Page, selectors: readonly string[]) =>
+  page.evaluate((all) => {
+    const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
+    const paint = (layers: readonly (readonly [string, number])[]) => {
+      canvas.globalAlpha = 1;
+      canvas.fillStyle = '#fff';
+      canvas.fillRect(0, 0, 1, 1);
+      for (const [color, alpha] of layers) {
+        canvas.globalAlpha = alpha;
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+      }
+      const [red, green, blue] = [...canvas.getImageData(0, 0, 1, 1).data].map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    return all.flatMap((selector) =>
+      [...document.querySelectorAll(selector)].map((word) => {
+        const line: Element[] = [];
+        for (let at: Element | null = word; at; at = at.parentElement) line.unshift(at);
+        let alpha = 1;
+        const layers = line.flatMap((element) => {
+          const style = getComputedStyle(element);
+          alpha *= Number(style.opacity);
+          const own: [string, number][] = [[style.backgroundColor, alpha]];
+          // The slide under the chosen wind is drawn by the switch.
+          if (element.matches('.wind[aria-pressed="true"]'))
+            own.push([getComputedStyle(element.parentElement!, '::before').backgroundColor, 1]);
+          return own;
+        });
+        const [ink, behind] = [
+          paint([...layers, [getComputedStyle(word).color, alpha]]),
+          paint(layers),
+        ];
+        const ratio = (Math.max(ink, behind) + 0.05) / (Math.min(ink, behind) + 0.05);
+        return { selector, ratio };
+      }),
+    );
+  }, selectors);
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the words of a unit that is off have a contrast of at least 4.5, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 412, height: 915 });
+    await open(page, allQuick(false));
+    const groups = ['.quick-key .word', '.bottom .key', '.wind', '.pill-btn app-tv-icon', '.scale'];
+    const found = await contrasts(page, [...groups, '.key[aria-pressed="true"] .fill']);
+    expect(found).toHaveLength(6 + 5 + 4 + 2 + 1 + 1);
+    expect(found.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+    // The same quiet look in the three groups: no dashes, no shadow, one ink for what is not chosen.
+    const looks = await page.evaluate(() =>
+      ['.quick-key:not(.on)', '.key[aria-pressed="false"] .disc', '.pill', '.winds'].map((key) => {
+        const { borderStyle, boxShadow } = getComputedStyle(document.querySelector(key)!);
+        return `${borderStyle} ${boxShadow}`;
+      }),
+    );
+    expect(new Set(looks)).toEqual(new Set(['solid none']));
+    const inks = await page.evaluate(() =>
+      [
+        '.quick-key:not(.on)',
+        '.key[aria-pressed="false"]',
+        '.wind[aria-pressed="false"]',
+        '.plus',
+      ].map((key) => getComputedStyle(document.querySelector(key)!).color),
+    );
+    expect(new Set(inks).size).toBe(1);
+
+    climate.units = [{ ...allQuick(), online: false }];
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Ar sem Conexão' })).toBeVisible();
+    await settle(page);
+    await expect(page.locator('.head .power')).toBeDisabled();
+    const [power] = await contrasts(page, ['.head .power app-tv-icon']);
+    expect(power.ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`every control is readable, blocked or not, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
