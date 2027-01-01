@@ -116,7 +116,7 @@ internal sealed class TvsWithoutPcHandler(
 
     /// <summary>
     /// The owner confirmed that both records are the same TV. The one of the PC stays, with its settings, and receives what the other
-    /// had: the people, the open links, who opens on it, the layout and the apps it lacks. The other is not erased here: it leaves the
+    /// had: the people, the open links, who opens on it, the layout, and the apps and icons it lacks. The other is not erased here: it leaves the
     /// lists, and an old app of the owner still finds it (<see cref="JoinedTvs"/>).
     /// </summary>
     /// <param name="nameFrom">Which of the two gives its name; null: the one of the PC.</param>
@@ -184,6 +184,12 @@ internal sealed class TvsWithoutPcHandler(
         var lacking = await db.Shortcuts.AsNoTracking()
             .Where(s => s.TvId == fromId && !db.Shortcuts.Any(o => o.TvId == intoId && o.Package == s.Package)).ToListAsync(cancellationToken);
         db.Shortcuts.AddRange(lacking.Select(s => s.CopyTo(intoId, s.Position + last)));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE "tv"."shortcuts" t SET icon_mime = s.icon_mime, icon_data = s.icon_data, icon_sha256 = s.icon_sha256, updated_at = {now}
+            FROM "tv"."shortcuts" s
+            WHERE t.tv_id = {intoId} AND s.tv_id = {fromId} AND s.package = t.package AND t.icon_data IS NULL AND s.icon_data IS NOT NULL
+            """, cancellationToken);
 
         into.TakeDeviceOf(from, userId, now);
         if (nameFrom == fromId) into.TakeNameOf(from);

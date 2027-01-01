@@ -186,6 +186,31 @@ public sealed class TvAppIconsTests(PostgresFixture postgres)
         (await KeptAsync(app)).Should().Be(0);
     }
 
+    [Fact]
+    public async Task JoiningTwoRecords_GivesTheIconOfTheSource_OnlyToAnAppWithoutOne()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var person = await app.NewGuestAsync("Sogro", Person, 232);
+        var bearer = person.Login.AccessToken;
+        using var created = await app.PostAsync(
+            TvRouteOwnership.TvsUrl + "?followsJoined=true", new { name = "Sala", family = "android", deviceHash = new string('a', 64) }, bearer);
+        var from = (await TvApp.JsonAsync(created)).GetProperty("id").GetGuid();
+        var into = await TvRouteOwnership.TvOfAsync(app, person.UserId, "TV do PC");
+        await SaveAsync(
+            app, Saved(app, from, 1), Saved(app, into, null), Saved(app, from, 2, "com.exemplo.b"), Saved(app, into, 3, "com.exemplo.b"));
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, person);
+
+        using var merged = await app.SendAsync(HttpMethod.Patch, $"{TvRouteOwnership.TvsUrl}/{from}", new { sameAs = into }, bearer);
+
+        merged.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var db = app.Db();
+        var joined = await db.Shortcuts.AsNoTracking().Where(s => s.TvId == into).ToDictionaryAsync(s => s.Package, Ct);
+        joined[App].IconData.Should().Equal(Png(1));
+        joined[App].IconMime.Should().Be(ShortcutIcon.Png);
+        joined[App].IconSha256.Should().HaveLength(Shortcut.IconSha256Length);
+        joined["com.exemplo.b"].IconData.Should().Equal(Png(3), "the TV that stays keeps its own");
+    }
+
     private static async Task ActAsync(TvApp app, Guid person, string action)
     {
         using var response = await app.PostAsync($"/api/v1/identity/guests/{person}/{action}");
