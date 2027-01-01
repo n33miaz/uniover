@@ -107,6 +107,53 @@ describe('HomePage', () => {
       expect(titles(el)).toEqual(WORKING);
     });
 
+    it('keeps the place of the PC in the bar until the answer, so no icon moves when it comes', async () => {
+      const ids = TestBed.inject(ModulePrefs).widgets();
+      const pc = ids.find((pref) => pref.id === 'pc')!;
+      const others = ids.filter((pref) => pref.id !== 'pc');
+      TestBed.inject(ModulePrefs).apply([others[0], pc, ...others.slice(1)]);
+      setPc(null);
+      pcRefresh.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
+      const { fixture, el } = await render();
+      const places = () =>
+        Array.from(el.querySelectorAll<HTMLElement>('app-home-module-bar li')).map(
+          (item) => item.dataset['id'],
+        );
+      const place = () => el.querySelector('app-home-module-bar [data-id="pc"]')!;
+      const before = places();
+      expect(before).toEqual(['tv', 'pc', 'training', 'shopping', 'videos']);
+      // An empty place: nothing to see, to press or to hear.
+      expect(place().childElementCount).toBe(0);
+      expect(place().getAttribute('aria-hidden')).toBe('true');
+      place().dispatchEvent(
+        new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', bubbles: true }),
+      );
+      place().dispatchEvent(
+        new PointerEvent('pointermove', {
+          pointerId: 1,
+          pointerType: 'mouse',
+          clientX: 40,
+          bubbles: true,
+        }),
+      );
+      await fixture.whenStable();
+      expect(el.querySelector('app-home-module-bar .held')).toBeNull();
+
+      setPc(true);
+      await fixture.whenStable();
+      expect(places()).toEqual(before);
+      expect(place().querySelector('button')).not.toBeNull();
+      expect(place().getAttribute('aria-hidden')).toBeNull();
+    });
+
+    it('keeps no place in the bar for a PC that the person hid', async () => {
+      TestBed.inject(ModulePrefs).setEnabled('pc', false);
+      setPc(null);
+      pcRefresh.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
+      const { el } = await render();
+      expect(el.querySelector('app-home-module-bar [data-id="pc"]')).toBeNull();
+    });
+
     it('draws the card as it is from the first render when this account remembers the last answer', async () => {
       setPc(null);
       pcRefresh.mockImplementationOnce(() => new Promise<boolean>(() => undefined));

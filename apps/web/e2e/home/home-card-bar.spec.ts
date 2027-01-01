@@ -316,6 +316,34 @@ test('the slides move only with transform and opacity', async ({ page }) => {
   ).toEqual([]);
 });
 
+test('no icon moves when the answer about the PC comes after the home is drawn', async ({
+  page,
+}) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/pc/status*', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(barIcon(page, 'videos')).toBeVisible();
+  await settle(page);
+  const places = () =>
+    page.locator('app-home-module-bar [data-id]').evaluateAll((items) =>
+      items.map((item) => {
+        const { x, width } = item.getBoundingClientRect();
+        return { id: item.getAttribute('data-id'), x, width };
+      }),
+    );
+  await expect(barIcon(page, 'pc')).toHaveCount(0);
+  const before = await places();
+  answer();
+  await expect(barIcon(page, 'pc')).toBeVisible();
+  await settle(page);
+  expect(await places()).toEqual(before);
+});
+
 for (const size of SIZES) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`the home at ${size.width} x ${size.height}, ${colorScheme}: nothing cut, nothing jumps`, async ({
@@ -324,6 +352,12 @@ for (const size of SIZES) {
       await page.addInitScript(() => {
         const w = window as unknown as { shift: number };
         w.shift = 0;
+        let pressed = Infinity;
+        window.addEventListener(
+          'pointerdown',
+          (event) => (pressed = Math.min(pressed, event.timeStamp)),
+          true,
+        );
         if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) return;
         new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
@@ -331,7 +365,9 @@ for (const size of SIZES) {
               value: number;
               hadRecentInput: boolean;
             };
-            if (!hadRecentInput) w.shift += value;
+            // The browser counts the change of the viewport size as input for half a second: before the first press nothing
+            // that moves was asked for by a person.
+            if (!hadRecentInput || entry.startTime < pressed) w.shift += value;
           }
         }).observe({ type: 'layout-shift', buffered: true });
       });
