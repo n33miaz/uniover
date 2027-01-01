@@ -67,6 +67,15 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.device.state.v1</c>.</summary>
     public const string PcDeviceStateV1 = "pc.device.state.v1";
 
+    /// <summary>Tipo de mensagem <c>pc.files.access.off.v1</c>.</summary>
+    public const string PcFilesAccessOffV1 = "pc.files.access.off.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.access.query.v1</c>.</summary>
+    public const string PcFilesAccessQueryV1 = "pc.files.access.query.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.access.v1</c>.</summary>
+    public const string PcFilesAccessV1 = "pc.files.access.v1";
+
     /// <summary>Tipo de mensagem <c>pc.files.cancel.v1</c>.</summary>
     public const string PcFilesCancelV1 = "pc.files.cancel.v1";
 
@@ -366,6 +375,9 @@ public static class AgentMessageTypes
         PcClipboardSetV1,
         PcClipboardV1,
         PcDeviceStateV1,
+        PcFilesAccessOffV1,
+        PcFilesAccessQueryV1,
+        PcFilesAccessV1,
         PcFilesCancelV1,
         PcFilesChangeV1,
         PcFilesGetBeginV1,

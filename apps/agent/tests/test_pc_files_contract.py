@@ -25,12 +25,15 @@ FROM_API: Final = {
     "pc.files.put.begin.v1",
     "pc.files.get.begin.v1",
     "pc.files.cancel.v1",
+    "pc.files.access.query.v1",
+    "pc.files.access.off.v1",
 }
 FROM_AGENT: Final = {
     "pc.files.roots.v1",
     "pc.files.list.v1",
     "pc.files.put.ready.v1",
     "pc.files.get.ready.v1",
+    "pc.files.access.v1",
 }
 
 EXAMPLES: Final = Path(__file__).resolve().parents[3] / "contracts" / "agent" / "examples"
@@ -319,6 +322,17 @@ def test_the_files_channel_is_its_own_and_hangs_on_the_pc_session(
         body["parentSessionId"] = OTHER_ID
     extra = {"deviceId": "3fa9c10d7be2465a"}
     assert accepts(gate, "pc.rtc.offer.v1", body, **extra) is expected
+
+
+def test_the_access_says_on_or_off_and_nothing_else(gate: EnvelopeGate) -> None:
+    for message_type in ("pc.files.access.query.v1", "pc.files.access.off.v1"):
+        assert accepts(gate, message_type, {})
+        assert not accepts(gate, message_type, {"state": "on"})
+    answer = "pc.files.access.v1"
+    assert accepts(gate, answer, {"state": "on", "since": NOW, "at": NOW})
+    assert accepts(gate, answer, {"state": "off", "at": NOW})
+    for body in ({"state": "ask", "at": NOW}, {"at": NOW}, {"state": "on", "since": 1, "at": NOW}):
+        assert not accepts(gate, answer, body)
 
 
 @needs_examples

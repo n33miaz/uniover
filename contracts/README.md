@@ -243,7 +243,7 @@ que não existe mais) e `failed` (o Windows recusou).
 
 ### Arquivos do PC (`pc.files.v1`)
 
-A troca de arquivos tem dois caminhos. O **controle** (listar, mudar, começar e cancelar) usa as mensagens abaixo pela nuvem; os **bytes** vão pelo canal WebRTC `files`, direto entre o app e o PC, e nunca passam pela API. As mensagens só vão ao agente que declarou `pc.files.v1`, o que ele só faz com os arquivos ligados no PC e depois de a API listar a capacidade em `features`.
+A troca de arquivos tem dois caminhos. O **controle** (listar, mudar, começar e cancelar) usa as mensagens abaixo pela nuvem; os **bytes** vão pelo canal WebRTC `files`, direto entre o app e o PC, e nunca passam pela API. As mensagens, menos as de `pc.files.access.*`, só vão ao agente que declarou `pc.files.v1`, o que ele só faz com os arquivos ligados no PC e depois de a API listar a capacidade em `features`.
 
 Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agente publicou e a lista de nomes abaixo dela. O caminho do sistema nunca viaja, em nenhum sentido. Cada nome segue `fileName` do `envelope.schema.json`; o agente confere de novo e soma o que o esquema não expressa (forma NFC, 255 unidades UTF-16 por nome e 240 no caminho inteiro).
 
@@ -259,6 +259,9 @@ Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agent
 | `pc.files.get.begin.v1` | API para agente | `transferId`, `folder`, `name` e `offset` (o que o app já tem conferido): trazer um arquivo do PC. |
 | `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. |
 | `pc.files.cancel.v1` | API para agente | `targetId`: o `transferId` ou o `changeId` do que está em andamento. |
+| `pc.files.access.query.v1` | API para agente | Sem corpo: pergunta se os arquivos estão ativos. Só ao agente que declarou `pc.files.access.v1`, com os arquivos ligados ou não. |
+| `pc.files.access.off.v1` | API para agente | Sem corpo: desliga os arquivos neste PC, na hora. Nenhuma mensagem os liga de novo: isso só se faz no PC. |
+| `pc.files.access.v1` | agente para API | `state` (`on` ou `off`), `since` opcional (desde quando valem para todos os aparelhos da conta que pareou o PC; ausente com `on`, cada aparelho novo ainda é perguntado no PC) e `at`. |
 
 `conflict` decide o nome repetido: `rename` (padrão, vira `nome (2).ext`), `replace` (só depois de a pessoa responder) ou `refuse` (nada muda e o erro é `exists`). Os códigos de recusa são os de `RefusalReason` do agente (`core/pc/files/paths.py`), mais `exists` e os gerais (`unsupported`, `failed`). Nomes, caminhos e conteúdo nunca vão para registro nem trilha de auditoria.
 
