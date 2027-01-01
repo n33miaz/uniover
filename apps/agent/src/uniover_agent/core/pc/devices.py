@@ -11,6 +11,11 @@ app recebe um 403 claro; a recusa vale por uma hora (para não incomodar a cada 
 aparelho pode pedir de novo. Enquanto a pergunta está aberta, o comando volta como pendente. Uma
 recusa feita assim continua valendo pelo prazo mesmo depois de desligar a pergunta.
 
+Os arquivos têm um registro à parte, com a pergunta sempre ligada e uma exceção (ADR 0063): a
+permissão que o dono deu uma vez para a conta (`OwnerGrant`). Ela só vale para um aparelho novo de
+verdade, sem registro e sem chave, e só no pedido que não prova chave; todo o resto é perguntado ou
+recusado como antes.
+
 O que o agente guarda é só um resumo do identificador (nunca o identificador em si) e o nome para
 mostrar, que a API tirou do navegador e que aqui é limpo de qualquer texto de controle.
 """
@@ -18,6 +23,7 @@ mostrar, que a API tirou do navegador e que aqui é limpo de qualquer texto de c
 import asyncio
 import hashlib
 import logging
+import math
 import re
 import time
 import unicodedata
@@ -25,7 +31,16 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Final
 
-from uniover_agent.ports.pc_devices import ApprovalPrompt, ApprovalScope, DeviceRecord, DeviceStore
+from uniover_agent.ports.pc_devices import (
+    ORIGIN_ASKED,
+    ORIGIN_GRANT,
+    ApprovalPrompt,
+    ApprovalScope,
+    CheckedDeviceStore,
+    DeviceRecord,
+    DeviceStore,
+    OwnerGrant,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -36,6 +51,7 @@ DEVICE_DENIED: Final = "device_denied"
 DEVICE_UNKNOWN: Final = "device_unknown"
 APPROVED: Final = "approved"
 DENIED: Final = "denied"
+RETIRED: Final = "retired"
 
 # A recusa vale por isto; depois o aparelho pode pedir de novo.
 DENIED_TTL_SECONDS: Final = 3600.0
@@ -49,6 +65,8 @@ REFRESH_EVERY_SECONDS: Final = 15.0
 ANNOUNCE_EVERY_SECONDS: Final = 10.0
 # Decisões guardadas no máximo (as mais antigas saem primeiro).
 MAX_RECORDS: Final = 200
+# Devices remembered only as not new (see `DeviceRecord`). Past it the grant ends, not the memory.
+MAX_RETIRED: Final = 5000
 # Perguntar no PC a cada aparelho novo. Desligado: a permissão veio da instalação (issue #1044).
 ASK_ON_PC: Final = False
 MAX_NAME: Final = 60
@@ -72,6 +90,11 @@ Announcer = Callable[[str, str], None]
 def device_key(device_id: str) -> str:
     """O identificador resumido (SHA-256 truncado): é o que fica no arquivo e no registro."""
     return hashlib.sha256(device_id.encode("utf-8")).hexdigest()[:32]
+
+
+def _device_of(key: str) -> str:
+    """The device of a record: its name without the scope and without the key of a channel."""
+    return key.partition(_PEER_MARK)[0].partition(":")[0]
 
 
 def session_code(device_id: str) -> str:
@@ -110,10 +133,14 @@ class DeviceApprovals:
         retry_after_seconds: float = RETRY_AFTER_SECONDS,
         announce_every_seconds: float = ANNOUNCE_EVERY_SECONDS,
         ask_on_pc: bool = ASK_ON_PC,
+        grant: OwnerGrant | None = None,
     ) -> None:
         self._store = store
         self._prompt = prompt
         self._ask_on_pc = ask_on_pc
+        self._grant = grant
+        # Turned off: nobody passes and nobody is asked about, whatever was decided before.
+        self._suspended = False
         self._now = now
         self._denied_ttl = denied_ttl_seconds
         self._retry_after = retry_after_seconds
@@ -157,6 +184,43 @@ class DeviceApprovals:
         except Exception:
             self._records = {}
             _log.warning("não consegui ler os aparelhos aprovados; recomeçando sem eles")
+            if self._grant is not None:
+                self._grant.distrust()
+        else:
+            # A store that cannot say so is not trusted to know who is new.
+            whole = isinstance(self._store, CheckedDeviceStore) and self._store.intact()
+            if self._grant is not None and not whole:
+                self._grant.distrust()
+
+    def suspend(self, suspended: bool) -> None:
+        """Turns the whole permission off or on again. Off, an open question closes unanswered."""
+        self._suspended = suspended
+        if suspended:
+            for _, task in self._asking.values():
+                task.cancel()
+
+    def forget_granted(self, before: float = math.inf) -> None:
+        """Takes back what the grant approved before this moment; the answers of the owner stay."""
+        kept = {
+            key: record
+            for key, record in self._records.items()
+            if record.origin != ORIGIN_GRANT or record.at >= before
+        }
+        if len(kept) != len(self._records):
+            self._records = kept
+            self._save()
+
+    def ever_refused(self, device: str) -> bool:
+        """Whether the owner refused this device (its summary), even if the refusal is over."""
+        return any(
+            record.state != APPROVED
+            for key, record in self._records.items()
+            if _device_of(key) == device
+        )
+
+    def knows(self, device: str) -> bool:
+        """Whether this device (its summary) has any record, in any scope, or a key."""
+        return any(_device_of(key) == device for key in self._records)
 
     def bind_api(
         self,
@@ -255,8 +319,16 @@ class DeviceApprovals:
             return DeviceDecision.UNKNOWN if bound else decision
         if bound:
             return self._check(device_id, device_name, ApprovalScope.CONTROL, peer)
-        name = self._records[device].name if device in self._records else clean_name(device_name)
-        self._records[f"{device}{_PEER_MARK}{peer}"] = DeviceRecord(APPROVED, name, self._now())
+        # The key is worth what the permission of the device is: it also leaves with it.
+        record = self._records.get(device)
+        name, origin = (
+            (record.name, record.origin)
+            if record is not None
+            else (clean_name(device_name), ORIGIN_ASKED)
+        )
+        self._records[f"{device}{_PEER_MARK}{peer}"] = DeviceRecord(
+            APPROVED, name, self._now(), origin
+        )
         self._trim()
         self._save()
         _log.info("permissão do aparelho ligada à chave dele (%s)", device[:8])
@@ -265,7 +337,7 @@ class DeviceApprovals:
     def _recorded(self, key: str) -> DeviceDecision | None:
         """The decision that still holds for this record, if any."""
         record = self._records.get(key)
-        if record is None:
+        if record is None or record.state == RETIRED:
             return None
         if record.state == APPROVED:
             return DeviceDecision.APPROVED
@@ -285,6 +357,8 @@ class DeviceApprovals:
         tenta de novo quando as duas pontas tiverem negociado. Energia sem aparelho nunca passa:
         ela sempre exige a aprovação local, que só existe por aparelho.
         """
+        if self._suspended:
+            return DeviceDecision.UNKNOWN
         control = scope is ApprovalScope.CONTROL
         if device_id is None:
             if scope is not ApprovalScope.POWER and self.api_without_approval():
@@ -304,10 +378,24 @@ class DeviceApprovals:
             self._announce(device_id, key, DENIED, force=False)
         if known is not None:
             return known
-        if not self._ask_on_pc:
-            self._decide(key, clean_name(device_name), device_id, scope, approved=True)
+        # The grant is for a call without a key: one that differs from the key kept for the device
+        # is another device, and is asked about.
+        if not self._ask_on_pc or (peer is None and control and self._granted(device)):
+            origin = ORIGIN_GRANT if self._ask_on_pc else ORIGIN_ASKED
+            name = clean_name(device_name)
+            self._decide(key, name, device_id, scope, approved=True, origin=origin)
             return DeviceDecision.APPROVED
         return self._ask_once(device, key, device_id, device_name, scope)
+
+    def _granted(self, device: str) -> bool:
+        """Whether the owner's grant approves this device: only one never seen here."""
+        grant = self._grant
+        return (
+            grant is not None
+            and device not in self._asking
+            and not self.knows(device)
+            and grant.allows(device)
+        )
 
     def _ask_once(
         self, device: str, key: str, device_id: str, device_name: str | None, scope: ApprovalScope
@@ -336,7 +424,7 @@ class DeviceApprovals:
         if device_id is None:
             return None
         record = self._records.get(device_key(device_id))
-        if record is None or record.state != APPROVED:
+        if self._suspended or record is None or record.state != APPROVED:
             return None
         return record.name
 
@@ -375,21 +463,34 @@ class DeviceApprovals:
             return
         self._decide(key, name, device_id, scope, approved=answer)
 
-    def _decide(
-        self, key: str, name: str, device_id: str, scope: ApprovalScope, *, approved: bool
+    def _decide(  # noqa: PLR0913 - a decisão e de onde ela veio
+        self,
+        key: str,
+        name: str,
+        device_id: str,
+        scope: ApprovalScope,
+        *,
+        approved: bool,
+        origin: str = ORIGIN_ASKED,
     ) -> None:
-        """Registra, grava e anuncia a decisão (da janela ou da permissão dada na instalação)."""
-        record = DeviceRecord(APPROVED if approved else DENIED, name, self._now())
+        """Registra, grava e anuncia a decisão (da janela, da permissão dada na instalação ou da
+        que o dono deu para os arquivos)."""
+        record = DeviceRecord(APPROVED if approved else DENIED, name, self._now(), origin)
         self._records[key] = record
         # The answer about a key also answers for what the same device sends through the API.
         self._records[key.partition(_PEER_MARK)[0]] = record
         self._retry_at.pop(key, None)
         self._trim()
         self._save()
-        how = "pelo dono" if self._ask_on_pc else "pela permissão da instalação"
+        if origin == ORIGIN_GRANT:
+            how = "pela permissão dos arquivos"
+        else:
+            how = "pelo dono" if self._ask_on_pc else "pela permissão da instalação"
         _log.info("aparelho %s %s (%s)", "aprovado" if approved else "recusado", how, key[:8])
         if scope is ApprovalScope.CONTROL:
             self._announce(device_id, key, APPROVED if approved else DENIED, force=True)
+        if origin == ORIGIN_GRANT and self._grant is not None:
+            self._grant.approved(key, name)
 
     def _save(self) -> None:
         try:
@@ -397,7 +498,35 @@ class DeviceApprovals:
         except Exception:
             _log.warning("não consegui gravar a decisão sobre o aparelho", exc_info=True)
 
+    def _trim_devices(self) -> None:
+        """With a grant, a device leaves whole, the one seen longest ago first. One that was refused
+        or had a key stays as `retired`: it must never look new to the grant again."""
+        devices: dict[str, list[str]] = {}
+        for key, record in self._records.items():
+            if record.state != RETIRED:
+                devices.setdefault(_device_of(key), []).append(key)
+        count = sum(map(len, devices.values()))
+        for device in sorted(devices, key=lambda d: max(self._records[k].at for k in devices[d])):
+            if count <= MAX_RECORDS or len(devices) == 1:
+                break
+            keys = devices.pop(device)
+            marked = any(_PEER_MARK in k or self._records[k].state == DENIED for k in keys)
+            latest = max(self._records[k].at for k in keys)
+            for key in keys:
+                del self._records[key]
+            count -= len(keys)
+            if marked:
+                self._records[device] = DeviceRecord(RETIRED, "", latest)
+        retired = [key for key, record in self._records.items() if record.state == RETIRED]
+        if len(retired) > MAX_RETIRED and self._grant is not None:
+            self._grant.distrust()
+            for key in sorted(retired, key=lambda k: self._records[k].at)[:-MAX_RETIRED]:
+                del self._records[key]
+
     def _trim(self) -> None:
+        if self._grant is not None:
+            self._trim_devices()
+            return
         extra = len(self._records) - MAX_RECORDS
         if extra > 0:
             for key in sorted(self._records, key=lambda k: self._records[k].at)[:extra]:

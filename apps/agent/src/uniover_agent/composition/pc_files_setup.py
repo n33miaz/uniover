@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 from functools import partial
 
-from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
 from uniover_agent.adapters.pc_files_changes import open_manager
+from uniover_agent.adapters.pc_files_grant import DEVICES_FILE, MANAGER_DEVICES_FILE
 from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits
 from uniover_agent.adapters.pc_files_worker import (
     FilesProcess,
@@ -13,13 +13,18 @@ from uniover_agent.adapters.pc_files_worker import (
     own_folders,
     runs_privileged,
 )
+from uniover_agent.composition.pc_files_access import FilesAccess
 from uniover_agent.composition.pc_files_approval import FilesApprovalPrompt, FilesReady
 from uniover_agent.composition.pc_input_isolation import InputIsolation
 from uniover_agent.config import Settings, require_pc_direct_extra_ranges
 from uniover_agent.core import Handler, PcDirectService
 from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.files.changes import Manager
-from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY, FilesEnvelopes
+from uniover_agent.core.pc.files.messages import (
+    PC_FILES_ACCESS_CAPABILITY,
+    PC_FILES_CAPABILITY,
+    FilesEnvelopes,
+)
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
 from uniover_agent.core.pc.files.transfer import INBOX
 from uniover_agent.ports import Clock
@@ -34,16 +39,38 @@ class PcFilesSetup:
     manager_approvals: DeviceApprovals | None = None
 
 
-def _files_approvals(*, manager: bool = False) -> DeviceApprovals:
-    """A permissão dos arquivos é outra, num registro próprio, e sempre vem de uma pergunta neste
-    PC: a dada na instalação (`pc_device_prompt` desligado) não vale para ela. A do gerenciador é
-    ainda outra: a primeira só promete a pasta de entrada."""
-    name = "pc-files-manager-devices.json" if manager else "pc-files-devices.json"
+def _files_approvals(access: FilesAccess, *, manager: bool = False) -> DeviceApprovals:
+    """A permissão dos arquivos é outra, num registro próprio, e a do controle não vale para ela.
+    Um aparelho novo da conta passa pela permissão que o dono deu uma vez (`FilesAccess`); sem ela,
+    ou em qualquer outro caso, vem de uma pergunta neste PC. A do gerenciador é ainda outra, com a
+    sua pergunta: a primeira só promete a pasta de entrada."""
     return DeviceApprovals(
-        JsonDeviceStore(installation_base() / "runtime" / name),
+        JsonDeviceStore(access.runtime / (MANAGER_DEVICES_FILE if manager else DEVICES_FILE)),
         FilesApprovalPrompt(manager=manager),
         ask_on_pc=True,
+        grant=access,
     )
+
+
+def _attach_access(  # noqa: PLR0913 - dependências da montagem
+    *,
+    settings: Settings,
+    iso: InputIsolation,
+    agent_id: str,
+    clock_now: Clock,
+    direct: PcDirectService | None,
+    handlers: dict[str, Handler],
+    capabilities: list[str],
+) -> FilesAccess | None:
+    """Se os arquivos estão ativos, e como desligá-los: existe também com eles desligados, mas só
+    num PC que poderia tê-los."""
+    if direct is None or iso.lane_gate is None:
+        return None
+    access = FilesAccess(settings, agent_id, to_main=iso.main_call)
+    envelopes = FilesEnvelopes(agent_id, iso.lane_gate, clock_now)
+    handlers.update(access.handlers(iso.sender, envelopes))
+    capabilities.append(PC_FILES_ACCESS_CAPABILITY)
+    return access
 
 
 def _open_own_manager(limits: Limits) -> Manager:
@@ -58,13 +85,14 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
     agent_id: str,
     clock_now: Clock,
     direct: PcDirectService | None,
+    access: FilesAccess | None,
     handlers: dict[str, Handler],
     capabilities: list[str],
     approvals: DeviceApprovals | None,
     manager_approvals: DeviceApprovals | None,
 ) -> PcFilesSetup | None:
     """Os arquivos entre o celular e o PC: só com o canal direto, que leva os bytes."""
-    if direct is None or iso.lane_gate is None or not settings.pc_files:
+    if direct is None or iso.lane_gate is None or access is None or not settings.pc_files:
         return None
     limits = Limits(
         max_bytes=settings.pc_files_max_bytes,
@@ -74,9 +102,9 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         part_hours=settings.pc_files_part_hours,
         max_parts=settings.pc_files_max_parts,
     )
-    approvals = approvals or _files_approvals()
+    approvals = approvals or _files_approvals(access)
     if settings.pc_files_manager:
-        manager_approvals = manager_approvals or _files_approvals(manager=True)
+        manager_approvals = manager_approvals or _files_approvals(access, manager=True)
     else:
         manager_approvals = None
     managed = manager_approvals is not None
@@ -102,6 +130,7 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         ),
     )
     service.attach(handlers)
+    access.govern(approvals, manager_approvals)
     capabilities.append(PC_FILES_CAPABILITY)
     ready = FilesReady(partial(open_own_inbox, limits), runs_privileged)
     return PcFilesSetup(service, approvals, ready, manager_approvals)

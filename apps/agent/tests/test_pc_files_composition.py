@@ -34,7 +34,7 @@ from uniover_agent.composition.system import EXIT_OK
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.pc.files.changes import Manager
-from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
+from uniover_agent.core.pc.files.messages import PC_FILES_ACCESS_CAPABILITY, PC_FILES_CAPABILITY
 from uniover_agent.core.pc.files.paths import FileRefusedError, Places
 from uniover_agent.core.pc.files.transfer import Root
 from uniover_agent.main import main
@@ -73,19 +73,29 @@ def test_the_files_are_on_by_default_with_the_limits_of_the_design() -> None:
 @pytest.mark.parametrize(
     ("settings", "options"),
     [
-        (Settings(pc_files=False), {}),
         (Settings(pc_direct=False), {}),
         (Settings(), {"available": False}),
         (Settings(), {"gate": False}),
     ],
 )
-def test_turned_off_or_without_the_direct_channel_nothing_about_files_exists(
+def test_without_the_direct_channel_nothing_about_files_exists(
     settings: Settings, options: dict[str, bool]
 ) -> None:
     built = setup(settings, **options)
     assert built.files is None
     assert PC_FILES_CAPABILITY not in built.capabilities
     assert not [name for name in built.handlers if name.startswith("pc.files.")]
+
+
+def test_turned_off_only_the_switch_of_the_files_exists() -> None:
+    built = setup(Settings(pc_files=False))
+    assert built.files is None
+    assert PC_FILES_CAPABILITY not in built.capabilities
+    assert PC_FILES_ACCESS_CAPABILITY in built.capabilities
+    assert {name for name in built.handlers if name.startswith("pc.files.")} == {
+        "pc.files.access.query.v1",
+        "pc.files.access.off.v1",
+    }
 
 
 def test_the_capability_waits_for_the_api_even_if_nobody_binds_it(
@@ -119,7 +129,7 @@ def test_the_capability_needs_the_inbox_and_an_agent_without_privilege(tmp_path:
     assert store.cleanings == 1
 
 
-async def test_the_question_is_always_asked_and_is_about_files(
+async def test_the_question_outside_the_grant_is_about_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("UNIOVER_HOME", str(tmp_path))

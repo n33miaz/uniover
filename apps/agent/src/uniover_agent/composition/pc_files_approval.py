@@ -74,6 +74,57 @@ def files_dialog(name: str, code: str, *, manager: bool = False) -> Dialog:
     return replace(dialog, heading=heading, text=f"{details}\n\n{permission}")
 
 
+class TurnOnPrompt:
+    """Asks at this PC whether the files may be turned on for the whole account. As in the other
+    questions, what comes from the app stays away from the window (`pc_input_guard`)."""
+
+    def __init__(self, *, manager: bool) -> None:
+        self._manager = manager
+        self._prompt = pc_approval_prompt.WindowsApprovalPrompt(message_box=self._show)
+
+    async def ask(self) -> bool | None:
+        return await self._prompt.ask("") if sys.platform == "win32" else None
+
+    async def aclose(self) -> None:
+        await self._prompt.aclose()
+
+    def _show(self, _question: str, title: str, _flags: int) -> int:
+        return show_dialog(turn_on_dialog(manager=self._manager), title)
+
+
+def turn_on_dialog(*, manager: bool) -> Dialog:
+    deadline = time.monotonic() + pc_approval_prompt.ASK_TIMEOUT_SECONDS
+    dialog = pc_approval_prompt.approval_dialog("", ApprovalScope.CONTROL, deadline)
+    yes, no = (button for button, _ in dialog.buttons)
+    if uses_portuguese():
+        heading = "Ligar os arquivos pelo celular?"
+        text = (
+            "Os celulares da conta que pareou este PC poderão ver, trazer e enviar arquivos, sem "
+            "outra pergunta aqui: os da pasta uniover, em Downloads"
+        )
+        text += (
+            ", e os da Área de trabalho, Documentos, Downloads, Imagens, Músicas e Vídeos, que "
+            "também poderão organizar, renomear, copiar, mover e mandar para a Lixeira."
+            if manager
+            else "."
+        )
+        names = ("Ligar", "Cancelar")
+    else:
+        heading = "Turn on files from the phone?"
+        text = (
+            "The phones of the account that paired this PC will be able to see, bring and send "
+            "files, with no other question here: the ones in the uniover folder, in Downloads"
+        )
+        text += (
+            ", and the ones in Desktop, Documents, Downloads, Pictures, Music, and Videos, which "
+            "they can also organize, rename, copy, move, and send to the Recycle Bin."
+            if manager
+            else "."
+        )
+        names = ("Turn on", "Cancel")
+    return replace(dialog, heading=heading, text=text, buttons=((yes, names[0]), (no, names[1])))
+
+
 class FilesReady:
     """Este PC pode trocar arquivos agora? O `hello` só declara `pc.files.v1` com a API listando a
     capacidade, o agente sem privilégio e a pasta de entrada aberta. O sim fica guardado; o não é

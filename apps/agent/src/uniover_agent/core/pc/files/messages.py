@@ -8,13 +8,19 @@ from uniover_agent.core.envelopes import EnvelopeFactory, serialized_size
 
 PC_FILES_CAPABILITY: Final = "pc.files.v1"
 SCOPE_FILES: Final = "files"
-FILES_PREFIX: Final = "pc.files."
+# Whether the files are on, and turning them off: declared with them on or off.
+PC_FILES_ACCESS_CAPABILITY: Final = "pc.files.access.v1"
+ACCESS_QUERY: Final = "pc.files.access.query.v1"
+ACCESS_OFF: Final = "pc.files.access.off.v1"
 ROOTS_QUERY: Final = "pc.files.roots.query.v1"
 LIST_QUERY: Final = "pc.files.list.query.v1"
 CHANGE: Final = "pc.files.change.v1"
 PUT_BEGIN: Final = "pc.files.put.begin.v1"
 GET_BEGIN: Final = "pc.files.get.begin.v1"
 CANCEL: Final = "pc.files.cancel.v1"
+# What needs the permission for the files before it runs (the lane matches the beginning of a type).
+# `pc.files.access.*` stays out: it reaches no file and has to work with the files off.
+FILES_PREFIX: Final = (ROOTS_QUERY, LIST_QUERY, CHANGE, PUT_BEGIN, GET_BEGIN, CANCEL)
 # The API drops a connection that sends a longer message.
 MAX_LIST_BYTES: Final = 64 * 1024
 
@@ -57,6 +63,13 @@ class FilesEnvelopes(EnvelopeFactory):
 
     def _answer(self, message_type: str, body: dict[str, Any], query: str) -> dict[str, Any]:
         return self._build(message_type, {**body, "at": self._utc_now()}, query)
+
+    def files_access(self, on: bool, since: float | None, query: str) -> dict[str, Any]:
+        """`since` only with the files on for the whole account."""
+        body: dict[str, Any] = {"state": "on" if on else "off"}
+        if on and since is not None:
+            body["since"] = _stamp(since)
+        return self._answer("pc.files.access.v1", body, query)
 
     def files_roots(self, roots: Sequence[tuple[str, str]], query: str) -> dict[str, Any]:
         items = [{"id": identifier, "label": label} for identifier, label in roots]
