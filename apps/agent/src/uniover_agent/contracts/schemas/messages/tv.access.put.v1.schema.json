@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uniover.dev/contracts/agent/messages/tv.access.put.v1.schema.json",
   "title": "tv.access.put.v1",
-  "description": "API para agente: a permissão da TV, selada pelo app para a chave pública desta entrega. O agente a abre, confere a TV, conecta uma vez para prová-la e só então passa a usá-la; responde com command.result.v1. A API não abre, não guarda e não registra o texto selado.",
+  "description": "API para agente: a permissão da TV, selada pelo app para a chave pública desta entrega. A entrega acaba aqui, mesmo se o pedido falhar. O agente a abre, confere a TV escolhida e o id que ela informa, conecta uma vez e compara o certificado nessa mesma conexão, antes de escrever nela o token. Só passa a usar a permissão se a TV a aceitar. Responde com command.result.v1. A API não abre, não guarda e não registra o texto selado.",
   "type": "object",
   "additionalProperties": false,
   "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
@@ -26,14 +26,16 @@
         "tvId": {
           "description": "O id opaco da TV em tv.discovery.v1. Se o PC controla outra, a resposta é tv_not_selected.",
           "type": "string",
-          "pattern": "^[0-9a-f]{16}$"
+          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+          "not": { "pattern": "\\n" }
         },
         "sealed": {
           "description": "Chave pública descartável (65 bytes), nonce (12 bytes), texto cifrado e etiqueta (16 bytes), nesta ordem, em base64 padrão com preenchimento. O README dá os parâmetros e contracts/tv/seal.v1.json, os vetores.",
           "type": "string",
           "minLength": 128,
           "maxLength": 2048,
-          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=|[A-Za-z0-9+/][AQgw]==)$",
+          "not": { "pattern": "\\n" }
         }
       }
     }

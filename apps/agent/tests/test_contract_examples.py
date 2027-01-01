@@ -46,7 +46,8 @@ def gate_for(document: dict[str, Any]) -> EnvelopeGate:
 def test_every_valid_example_is_accepted(name: str, document: dict[str, Any]) -> None:
     gate = gate_for(document)
     message_type = document["type"]
-    assert name == f"{message_type}.json"
+    # Mais de um exemplo do mesmo tipo: `<type>--<caso>.json`.
+    assert name.removesuffix(".json").partition("--")[0] == message_type
     MESSAGE_MODELS[message_type].model_validate(document)
     if document["source"] == "api":
         outcome = gate.check_inbound(json.dumps(document))

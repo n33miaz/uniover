@@ -1,7 +1,7 @@
 /* GERADO por `npm --prefix contracts run generate` — não editar. */
 
 /**
- * API para agente: apaga deste PC a permissão que veio do celular para esta TV. A permissão que o próprio PC ganhou fica. Responde com command.result.v1; não ter a permissão também é ok.
+ * API para agente: cancela a entrega aberta para esta TV e apaga deste PC a permissão que veio do celular para ela, antes de responder. A permissão que o próprio PC ganhou fica. Responde com command.result.v1; não ter nenhuma das duas também é ok.
  */
 export interface TvAccessDropV1Message {
   v: 1;

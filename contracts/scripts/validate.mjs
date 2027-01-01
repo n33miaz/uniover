@@ -30,28 +30,48 @@ const envelopeValidate = ajv.getSchema(envelope.$id);
 let failures = 0;
 const fail = (msg) => { failures++; console.error("FALHA: " + msg); };
 
-// resultado: null = aceito; string = motivo da rejeição
+// As regras que recusaram, sem repetir e em ordem: o campo, a palavra do esquema e, se houver, o nome que falta ou sobra.
+const rulesOf = (errors) => [...new Set(errors.map((e) =>
+  [e.instancePath || "/", e.keyword, e.params.missingProperty ?? e.params.additionalProperty].filter(Boolean).join(" ")))].sort();
+
+// resultado: null = aceito; objeto = motivo da rejeição (`text`) e as regras que recusaram (`rules`)
 function check(doc) {
-  if (!envelopeValidate(doc)) return "envelope: " + ajv.errorsText(envelopeValidate.errors);
+  if (!envelopeValidate(doc)) {
+    const rules = rulesOf(envelopeValidate.errors).map((rule) => `envelope ${rule}`);
+    return { text: "envelope: " + ajv.errorsText(envelopeValidate.errors), rules };
+  }
   const id = byType.get(doc.type);
-  if (!id) return `type desconhecido: ${doc.type}`;
+  if (!id) return { text: `type desconhecido: ${doc.type}`, rules: ["type"] };
   const v = ajv.getSchema(id);
-  return v(doc) ? null : `${doc.type}: ${ajv.errorsText(v.errors)}`;
+  return v(doc) ? null : { text: `${doc.type}: ${ajv.errorsText(v.errors)}`, rules: rulesOf(v.errors) };
 }
 
 for (const f of list("examples/valid")) {
   const doc = read(join(root, "examples/valid", f));
   const err = check(doc);
-  if (err) fail(`exemplo válido rejeitado (${f}): ${err}`);
-  if (f !== `${doc.type}.json`) fail(`nome do exemplo deve ser <type>.json (${f})`);
+  if (err) fail(`exemplo válido rejeitado (${f}): ${err.text}`);
+  if (f.replace(/(--[a-z0-9-]+)?\.json$/, "") !== doc.type) fail(`nome do exemplo deve ser <type>.json ou <type>--<caso>.json (${f})`);
 }
 for (const t of byType.keys()) {
   if (!list("examples/valid").includes(`${t}.json`)) fail(`falta exemplo válido para ${t}`);
 }
 const invalid = list("examples/invalid");
 if (invalid.length < 4) fail("são necessários ao menos 4 exemplos inválidos");
+// invalid-rules.json diz por qual regra cada exemplo é recusado. Obrigatório nos tipos `tv.access.*`; nos outros, só se citado.
+const invalidRules = read(join(root, "examples/invalid-rules.json"));
+for (const f of Object.keys(invalidRules)) {
+  if (!invalid.includes(f)) fail(`invalid-rules.json cita um exemplo que não existe (${f})`);
+}
 for (const f of invalid) {
-  if (check(read(join(root, "examples/invalid", f))) === null) fail(`exemplo inválido aceito (${f})`);
+  const doc = read(join(root, "examples/invalid", f));
+  const err = check(doc);
+  if (err === null) { fail(`exemplo inválido aceito (${f})`); continue; }
+  const expected = invalidRules[f];
+  if (!expected) {
+    if (String(doc.type).startsWith("tv.access.")) fail(`falta a regra do exemplo em invalid-rules.json (${f})`);
+  } else if (err.rules.join("; ") !== expected.join("; ")) {
+    fail(`exemplo inválido recusado por outra regra (${f}): ${err.rules.join("; ")}; esperado ${expected.join("; ")}`);
+  }
 }
 
 const asyncapi = readFileSync(join(root, "asyncapi.yaml"), "utf8");
@@ -174,6 +194,16 @@ function checkSeal(folder, purpose, fields) {
   return vectors.length;
 }
 const vacuumVectors = checkSeal("vacuum", "uniover-vacuum-key-v1", ["key", "device", "product", "version", "address"]);
+// O conteúdo da permissão da TV tem esquema próprio: os vetores passam, e cada caso de `contents` é aceito ou recusado pela sua regra.
+const tvContent = ajv.compile(read(join(root, "..", "tv", "content.v1.schema.json")));
+const tvSeal = read(join(root, "..", "tv", "seal.v1.json"));
+tvSeal.vectors.forEach((vector, i) => {
+  if (!tvContent(JSON.parse(vector.content))) fail(`tv: vetor ${i + 1}, content recusado: ${ajv.errorsText(tvContent.errors)}`);
+});
+for (const { case: name, rule, content } of tvSeal.contents) {
+  const found = tvContent(JSON.parse(content)) ? null : rulesOf(tvContent.errors).join("; ");
+  if (found !== rule) fail(`tv: conteúdo "${name}": ${found ?? "aceito"}; esperado ${rule ?? "aceito"}`);
+}
 const tvVectors = checkSeal("tv", "uniover-tv-access-v1", ["name", "token", "device", "certificate"]);
 
 if (failures) { console.error(`${failures} problema(s)`); process.exit(1); }
@@ -182,4 +212,4 @@ console.log(`ok: screen, ${byKind.size} esquemas, ${list("screen/examples/valid"
 console.log(`ok: secure-desktop, ${byOp.size} esquemas, ${list("secure-desktop/examples/valid").length} válidos, ${secureDesktopInvalid.length} inválidos`);
 console.log(`ok: tv-launcher config.v1, ${launcherList("valid").length} válidos, ${launcherInvalid.length} inválidos`);
 console.log(`ok: vacuum, ${vacuumVectors} vetores da chave selada`);
-console.log(`ok: tv, ${tvVectors} vetores da permissão selada`);
+console.log(`ok: tv, ${tvVectors} vetores da permissão selada, ${tvSeal.contents.length} casos de conteúdo`);

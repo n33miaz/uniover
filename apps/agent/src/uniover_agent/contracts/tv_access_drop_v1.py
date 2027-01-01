@@ -18,7 +18,7 @@ class TvAccessDropV1Body(BaseModel):
         str,
         Field(
             description='O id opaco da TV em tv.discovery.v1. Vale também para uma TV que o PC não controla agora.',
-            pattern='^[0-9a-f]{16}$',
+            pattern='^[A-Za-z0-9_-]{8,64}$',
         ),
     ]
 

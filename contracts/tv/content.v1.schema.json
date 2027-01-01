@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/tv/content.v1.schema.json",
+  "title": "tv.access content v1",
+  "description": "O conteúdo de `sealed` em tv.access.put.v1, depois de aberto. Fora deste formato, a resposta é sealed_invalid. Só o app e o agente o veem.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "token",
+    "device",
+    "certificate"
+  ],
+  "properties": {
+    "name": {
+      "description": "O nome com que o celular se apresenta à TV.",
+      "const": "UniOver Phone"
+    },
+    "token": {
+      "description": "O token que a TV deu ao celular. O limite é o mesmo do app.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "device": {
+      "description": "O id que a TV informa, em minúsculas e sem `uuid:`.",
+      "type": "string",
+      "pattern": "^[0-9a-z-]{8,64}$"
+    },
+    "certificate": {
+      "description": "O SHA-256 do certificado da TV.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

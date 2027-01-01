@@ -1,5 +1,5 @@
 {
-  "description": "Vetores da entrega da permissão de uma TV, do celular ao PC (ADR 0062), para o app e o agente. SÓ PARA TESTE: as chaves privadas, os tokens, os aparelhos e os certificados deste arquivo foram inventados para ele e não abrem nada. Chaves, nonce e texto selado em base64; as chaves privadas são o número de 32 bytes, do byte mais significativo ao menos. `values` são os cinco valores do texto, na ordem. A seção \"A permissão do celular no PC\" de contracts/README.md dá os parâmetros.",
+  "description": "Vetores da entrega da permissão de uma TV, do celular ao PC (ADR 0062), para o app e o agente. SÓ PARA TESTE: as chaves privadas, os tokens, os aparelhos e os certificados deste arquivo foram inventados para ele e não abrem nada. Chaves, nonce e texto selado em base64; as chaves privadas são o número de 32 bytes, do byte mais significativo ao menos. `values` são os cinco valores do texto, na ordem. A seção \"A permissão do celular no PC\" de contracts/README.md dá os parâmetros. `contents` são conteúdos abertos, para testar o que se aceita depois de abrir o selo: `rule` nulo é aceito; os outros são recusados só pela regra que `rule` diz (o campo e a palavra de content.v1.schema.json).",
   "vectors": [
     {
       "agentPrivateKey": "TO2qrPLuymOHESTgyV2hN7c0pHDPwMXD6vHgARJVHcE=",
@@ -34,6 +34,125 @@
       "content": "{\"certificate\":\"c4288511e675c7d39e65beabe91fc7a56c5ddea2fa9932f966ae2149811fb545\",\"device\":\"synthetic-device-0002\",\"token\":\"Another\\\"Token\\\\#</2\",\"name\":\"UniOver Phone\"}",
       "sealed": "BB/10bIDoBtGQ8Yv4ar9itoJ45rvUJIB3WEvmsJya/NiY1omHiVKK1tKdTi08wnhYd0J/sdZeYGcj3Q7rSb7gcEbWMJh6QHkHN0mYFJK8k0mZEfYg0y7kdhV9LDku73mdb+ZlEWanPimIefBUNlZWWLnCH8Jj+fMhy1w8tyEc7sePB/09V7JDnXIhsaxlytAzvBZGf7eMS3tkR1zy8NA649Hj3bxc2ELfyw22wr6CLiTQRuUFP/dZoawpQII4cqTxVizaiZu5paI6Q6FxnzscMKvpCA1XO8yR70grNDVCewIhLM1/xrzOLcRFSa7Vzb+FySBhdCBGc9w6NVF6kcz4CrvtOLDMA==",
       "code": "VZ83-0982-CSD8-ZJHX"
+    },
+    {
+      "agentPrivateKey": "TxsEqgrRJpLg7uKiMoogxghleaHMR3nmB/tK1Tzt0sM=",
+      "agentPublicKey": "BDoZRnziNw3Qjn8Ba3DkpW/tUPKWMZWD4W3EMhB4wrmvJaxz3jkNuBPfoSgMCxFx65Wy7I65Zbovq9Aq0FvVc2w=",
+      "ephemeralPrivateKey": "XObKdmBMW+r59MmkVkypy9vpRVwdUhZfe1KQCBxtYdk=",
+      "ephemeralPublicKey": "BFHoCIFRT7OwzoDChrk7wJn5mN4TfG/RM6oMESB1j5CexFxOpPJGvW1W6ypRt1Bm0mOGzCvOZNTy4ftgjVe0i6c=",
+      "nonce": "/mkbTaQpeINSpKED",
+      "values": [
+        "uniover-tv-access-v1",
+        "pc-casa",
+        "Sala_de-Estar_QLED55",
+        "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e06",
+        "BDoZRnziNw3Qjn8Ba3DkpW/tUPKWMZWD4W3EMhB4wrmvJaxz3jkNuBPfoSgMCxFx65Wy7I65Zbovq9Aq0FvVc2w="
+      ],
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}",
+      "sealed": "BFHoCIFRT7OwzoDChrk7wJn5mN4TfG/RM6oMESB1j5CexFxOpPJGvW1W6ypRt1Bm0mOGzCvOZNTy4ftgjVe0i6f+aRtNpCl4g1KkoQPpb5lHwOYOn+1rdiGfm1KtSsYDEt4E1e6HXnfjHqEBUyx9CdookcRwy+x8EA1+HjK7m2yxew3v5M0XIjmLAzRPHmx+2Q49X9Efl/g46PjVa3m5LsE1Dcus+japCaMC/xJLteNc4HZGvNuYKK35a1Q8Mc9AfyrMJN/mrhD813MxSZ0Lb3cJJancvhXIj8GJWgfKz0Cn3hX9qetSbPzKF6sbBWkP2W4XqJ6tM5kEAg==",
+      "code": "AV3Q-2QA1-TDDT-CEG4"
+    }
+  ],
+  "contents": [
+    {
+      "case": "shortest token and device",
+      "rule": null,
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"1\",\"device\":\"tv-00001\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "longest token and device",
+      "rule": null,
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\",\"device\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "empty token",
+      "rule": "/token minLength",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "token one character too long",
+      "rule": "/token maxLength",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "token that is not text",
+      "rule": "/token type",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":3,\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "empty device",
+      "rule": "/device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "device one character too short",
+      "rule": "/device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"tv-0001\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "device one character too long",
+      "rule": "/device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "device in upper case",
+      "rule": "/device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"SYNTHETIC-DEVICE-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "device with the uuid prefix",
+      "rule": "/device pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"uuid:synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "device that is not text",
+      "rule": "/device type",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":null,\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "name of the PC",
+      "rule": "/name const",
+      "content": "{\"name\":\"UniOver\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "certificate one digit too short",
+      "rule": "/certificate pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a904\"}"
+    },
+    {
+      "case": "certificate one digit too long",
+      "rule": "/certificate pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a90470\"}"
+    },
+    {
+      "case": "certificate in upper case",
+      "rule": "/certificate pattern",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"E49EF4BA0969C3C0E610390F44AF3A59B9009654181D3BB439923CB3C76A9047\"}"
+    },
+    {
+      "case": "no name",
+      "rule": "/ required name",
+      "content": "{\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "no token",
+      "rule": "/ required token",
+      "content": "{\"name\":\"UniOver Phone\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "no device",
+      "rule": "/ required device",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\"}"
+    },
+    {
+      "case": "no certificate",
+      "rule": "/ required certificate",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\"}"
+    },
+    {
+      "case": "one field too many",
+      "rule": "/ additionalProperties code",
+      "content": "{\"name\":\"UniOver Phone\",\"token\":\"00000003\",\"device\":\"synthetic-device-0003\",\"certificate\":\"e49ef4ba0969c3c0e610390f44af3a59b9009654181d3bb439923cb3c76a9047\",\"code\":\"V213-HX9Q-KTCE-B81H\"}"
     }
   ]
 }
