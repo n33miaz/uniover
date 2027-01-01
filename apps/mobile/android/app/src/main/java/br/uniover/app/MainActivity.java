@@ -55,16 +55,11 @@ public class MainActivity extends BridgeActivity {
     /** A second crash within this time opens the offline page, and not again the page that crashes. */
     private static final long CRASH_LOOP_MS = 60_000;
 
-    /**
-     * The activity opens the page of the one before it: Android is rebuilding it, and hands it again the intent that first
-     * opened it, or the app was updated.
-     */
+    /** Android is rebuilding the activity, and hands it again the intent that first opened it. */
     private boolean restoring;
 
     /** The last page of the site, as {@link #pageToSave} gives it; {@code null} while there was none. */
     private String page;
-
-    private PageBeforeUpdate beforeUpdate;
 
     /** The renderer ended and took the WebView with it: the activity has to be rebuilt. */
     private boolean pageGone;
@@ -85,13 +80,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UniOverPhone.class);
         registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);
         registerPlugin(UniOverRest.class);
-        beforeUpdate = new PageBeforeUpdate(this);
-        if (savedInstanceState != null) {
-            page = savedInstanceState.getString(SAVED_PAGE);
-        } else if (Intent.ACTION_MAIN.equals(getIntent().getAction())) {
-            page = beforeUpdate.find();
-        }
-        restoring = savedInstanceState != null || page != null;
+        restoring = savedInstanceState != null;
+        page = restoring ? savedInstanceState.getString(SAVED_PAGE) : null;
         super.onCreate(savedInstanceState);
         restoring = false;
         EdgeToEdge.enable(this);
@@ -136,15 +126,6 @@ public class MainActivity extends BridgeActivity {
         CookieSaver.save();
     }
 
-    // An update ends the process without this. After an activity that finished, the app starts again from the start page.
-    @Override
-    public void onDestroy() {
-        if (isFinishing()) {
-            beforeUpdate.forget();
-        }
-        super.onDestroy();
-    }
-
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         return VolumeKeysPlugin.handle(getBridge(), event) || super.dispatchKeyEvent(event);
@@ -175,7 +156,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (restoring) {
-            // The address comes from outside the process, so it passes the same check again.
+            // The state comes from outside the process, so its address passes the same check again.
             page = pageToSave(bridge.getServerUrl(), page);
             String next = recovery().next == null ? page : recovery().next;
             recovery().next = null;
@@ -243,7 +224,6 @@ public class MainActivity extends BridgeActivity {
         String found = pageToSave(getBridge().getServerUrl(), url);
         if (found != null) {
             page = found;
-            beforeUpdate.keep(found);
         }
     }
 
