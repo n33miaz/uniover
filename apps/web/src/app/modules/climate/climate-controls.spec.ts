@@ -32,6 +32,16 @@ describe('ClimatePage controls', () => {
       clean(node)!.startsWith(name),
     );
   const toggle = (name: string) => row(name)!.querySelector<HTMLInputElement>('[role=switch]')!;
+  /** A switch of "Mais" that has no quick key. */
+  const plain = (power = true) =>
+    withControl(fourWays(power), {
+      id: 'x',
+      kind: 'switch',
+      place: 'comfort',
+      label: 'Silêncio',
+      value: true,
+      ...(power ? {} : { blocked: 'Ligue o ar' }),
+    });
   const state = (unit: string) => http.expectOne(`${UNITS}/${unit}/state`);
 
   async function open(...units: readonly ClimateUnit[]) {
@@ -85,12 +95,14 @@ describe('ClimatePage controls', () => {
   it('says in the ring why there are no degrees, and draws the way of the air below', async () => {
     await open(heats());
     expect(clean(el.querySelector('.ring'))).toContain('Só no Frio e no Quente');
-    expect(all('.air .ui-row')).toEqual(['Sobe e Desce']);
-    toggle('Sobe e Desce').click();
+    fixture.destroy();
+    await open(fourWays(true));
+    expect(all('.air .ui-row')).toEqual(['Vento em Volta']);
+    toggle('Vento em Volta').click();
     await tick();
-    expect(toggle('Sobe e Desce').checked).toBe(true);
+    expect(toggle('Vento em Volta').checked).toBe(true);
     expect(clean(el.querySelector('.strip [role=status]'))).toBe('Enviando');
-    expect(state('Quarto').request.body).toEqual({ set: { swingVertical: true } });
+    expect(state('Loja').request.body).toEqual({ set: { swirl: true } });
   });
 
   it('sends the changes the page already had by the id of the control too', async () => {
@@ -107,69 +119,55 @@ describe('ClimatePage controls', () => {
   });
 
   it('puts the rest in one sheet, in its own words', async () => {
-    await open(fourWays(true));
+    await open(plain());
     expect(all('.air .ui-row')).toEqual(['Vento em Volta']);
     await more();
     expect(clean(el.querySelector('dialog h2'))).toBe('Mais');
     expect(all('dialog .ui-row')).toEqual([
-      'Econômico',
-      'Desligar em Sem hora',
+      'Silêncio',
       'Filtro 67%',
       'Defeito Nenhum',
       'Compartilhar',
     ]);
-    expect(toggle('Econômico').checked).toBe(true);
-    toggle('Econômico').click();
+    expect(toggle('Silêncio').checked).toBe(true);
+    toggle('Silêncio').click();
     await tick();
-    expect(state('Loja').request.body).toEqual({ set: { energySaving: false } });
+    expect(state('Loja').request.body).toEqual({ set: { x: false } });
   });
 
   it('puts a refused control back and says why by it, once', async () => {
-    await open(fourWays(true));
+    await open(plain());
     await more();
-    toggle('Econômico').click();
+    toggle('Silêncio').click();
     await tick();
-    expect(toggle('Econômico').checked).toBe(false);
+    expect(toggle('Silêncio').checked).toBe(false);
     state('Loja').flush(
       { type: 'https://uniover.app/problems/climate-not-supported' },
       { status: 422, statusText: 'x' },
     );
     await tick(60_000);
-    expect(toggle('Econômico').checked).toBe(true);
-    expect(clean(row('Econômico')!.querySelector('[role=alert]'))).toBe(
+    expect(toggle('Silêncio').checked).toBe(true);
+    expect(clean(row('Silêncio')!.querySelector('[role=alert]'))).toBe(
       'Este ar não aceita esse ajuste.',
     );
     expect(row('Filtro')!.querySelector('[role=alert]')).toBeNull();
   });
 
   it('turns a blocked control off with its reason', async () => {
-    await open(fourWays(false));
+    await open(plain(false));
     expect(clean(row('Vento em Volta'))).toBe('Vento em Volta Ligue o ar');
     expect(toggle('Vento em Volta').disabled).toBe(true);
     await more();
-    expect(toggle('Econômico').disabled).toBe(true);
-    expect((row('Desligar em') as HTMLButtonElement).disabled).toBe(true);
-    expect(clean(row('Desligar em'))).toContain('Ligue o ar');
+    expect(toggle('Silêncio').disabled).toBe(true);
     expect(clean(row('Filtro'))).toBe('Filtro 67%');
-  });
-
-  it('opens the present sheet to choose when to turn off', async () => {
-    await open(heats());
-    await more();
-    expect(clean(row('Desligar em'))).toBe('Desligar em 1 h 30 min');
-    row('Desligar em')!.click();
-    await tick();
-    expect(el.querySelector('app-power-window dialog')!.getAttribute('aria-label')).toBe(
-      'Desligar o ar?',
-    );
   });
 
   it('chooses the hours of another timer, inside its limit, and clears it', async () => {
     const timer = { kind: 'timer', place: 'time', label: 'x', max: 420 } as const;
-    await open(withControl(cools(), { ...timer, id: 'sleep', value: 60 }));
+    await open(withControl(cools(), { ...timer, id: 'onTimer', value: 60 }));
     await more();
-    expect(clean(row('Dormir'))).toBe('Dormir 1 h');
-    row('Dormir')!.click();
+    expect(clean(row('Ligar em'))).toBe('Ligar em 1 h');
+    row('Ligar em')!.click();
     await tick();
     expect(all('app-climate-options-sheet .ui-row')).toEqual([
       'Sem hora',
@@ -182,14 +180,14 @@ describe('ClimatePage controls', () => {
     await tick();
     expect(el.querySelector('app-climate-options-sheet')).toBeNull();
     const request = state('Sala');
-    expect(request.request.body).toEqual({ set: { sleep: 120 } });
-    request.flush(withControl(cools(), { ...timer, id: 'sleep', value: 120 }));
+    expect(request.request.body).toEqual({ set: { onTimer: 120 } });
+    request.flush(withControl(cools(), { ...timer, id: 'onTimer', value: 120 }));
     await tick();
-    row('Dormir')!.click();
+    row('Ligar em')!.click();
     await tick();
     button('Sem hora')!.click();
     await tick();
-    expect(state('Sala').request.body).toEqual({ set: { sleep: null } });
+    expect(state('Sala').request.body).toEqual({ set: { onTimer: null } });
   });
 
   it('draws an unknown control by its place and kind, and ignores an unknown kind', async () => {

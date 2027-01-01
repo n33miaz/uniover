@@ -84,17 +84,10 @@ app-loading-frame {
   inset: 0;
 }
 
-/*
- * The TV has one more row of small keys under its ring. Its room stays, while there is some to spare, so the ring is at the
- * same height in both.
- */
-.remote:not(.blank)::after {
-  content: '';
-  flex: 0 1000 44px;
-  order: 1;
-}
-.bottom {
-  order: 2;
+/* The quick keys, in the place where the TV has one more row of small keys under its ring. */
+.quick {
+  flex: none;
+  min-height: var(--tap);
 }
 /* An open sheet is on the top layer: it takes no gap of the column. */
 app-climate-switch-sheet,
@@ -106,7 +99,7 @@ app-climate-off-sheet {
 /* The room between the header and the ring. What is left over in height goes to the three gaps around the ring, as in the TV. */
 .strip {
   display: grid;
-  flex: 1 0 48px;
+  flex: 1 0 54px;
   align-content: center;
   justify-items: center;
   color: var(--a-ink2);
@@ -114,9 +107,15 @@ app-climate-off-sheet {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.says {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-3);
+}
 /* One line more: whose the unit is stays above what it does. */
 .strip.received {
-  flex-basis: 66px;
+  flex-basis: 70px;
 }
 .blank .strip {
   flex-grow: 0;
@@ -228,11 +227,8 @@ app-climate-off-sheet {
   .remote:not(.blank) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 1fr auto 1fr;
+    grid-template-rows: 1fr auto auto 1fr;
     column-gap: var(--space-4);
-  }
-  .remote:not(.blank)::after {
-    content: none;
   }
   .remote:not(.blank) .strip {
     grid-area: 1 / 2;
@@ -240,10 +236,14 @@ app-climate-off-sheet {
     padding-bottom: var(--space-2);
   }
   .stage {
-    grid-area: 1 / 1 / 4;
+    grid-area: 1 / 1 / 5;
+  }
+  .quick {
+    grid-area: 2 / 2;
+    min-height: 0;
   }
   .bottom {
-    grid-area: 2 / 2;
+    grid-area: 3 / 2;
   }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 500px) {

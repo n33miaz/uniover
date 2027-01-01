@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import {
+  allQuick,
   cools,
   fourWays,
   heats,
@@ -103,7 +104,7 @@ for (const [width, height] of [
     ];
     const before = await places();
 
-    for (const unit of [heats(), fourWays(true), everyKind()]) {
+    for (const unit of [fourWays(true), everyKind()]) {
       await open(page, unit);
       const keys = ['.ring', '.modes', '.winds >> nth=0'];
       if (unit.state.target !== null) keys.push('.pill');
@@ -132,6 +133,27 @@ for (const [width, height] of [
   });
 }
 
+for (const width of [320, 360, 412])
+  test(`no horizontal scroll at ${width} px, and every key is at least 44 px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 412 ? 800 : 640 });
+    for (const unit of [allQuick(), allQuick(false), fourWays(true), cools()]) {
+      await open(page, unit);
+      await expectNoHorizontalScroll(page);
+      expect(await smallTargets(page)).toEqual([]);
+      const keys = page.locator('app-climate-quick .quick-key');
+      const wanted = unit.id === 'Estudo' ? 6 : unit.id === 'Loja' ? 2 : 0;
+      await expect(keys).toHaveCount(wanted);
+      // One row, each word whole inside its key, and the whole control in sight.
+      const fits = await keys.evaluateAll((all) => [
+        new Set(all.map((key) => key.getBoundingClientRect().top)).size <= 1,
+        all.every((key) => key.querySelector('.word')!.clientWidth <= key.clientWidth),
+      ]);
+      expect(fits).toEqual([true, true]);
+      const bottom = await box(page.locator('.bottom'));
+      expect(bottom.y + bottom.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    }
+  });
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`every control is readable, blocked or not, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
@@ -156,16 +178,37 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('a unit with quick keys only has everything in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page, heats());
+  expect(await toScroll(page)).toBe(0);
+  await page.getByRole('button', { name: 'Sobe e Desce' }).click();
+  await expect(page.getByRole('button', { name: 'Sobe e Desce', pressed: true })).toBeVisible();
+  await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
+  await page.getByRole('button', { name: 'Timer para desligar' }).click();
+  await expect(page.getByRole('dialog', { name: 'Desligar o ar?' })).toBeVisible();
+  expect(commands()).toEqual([{ set: { swingVertical: true } }]);
+});
+
 test('the keyboard works each kind of control, and Escape closes one sheet at a time', async ({
   page,
 }) => {
   await open(page, everyKind());
-  const swing = page.getByRole('switch', { name: 'Sobe e Desce' });
+  const swing = page.getByRole('button', { name: 'Sobe e Desce' });
   await swing.focus();
   await page.keyboard.press('Space');
-  await expect(swing).toBeChecked();
+  await expect(swing).toHaveAttribute('aria-pressed', 'true');
+  const later = page.getByRole('button', { name: /^Timer para desligar/ });
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Menos Força' })).toBeFocused();
+  await expect(later).toBeFocused();
+  await page.keyboard.press('Enter');
+  const power = page.getByRole('dialog', { name: 'Desligar o ar?' });
+  await expect(power).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The window stays on top while it fades out, and a second Escape would still go to it.
+  await expect(power).toHaveCount(0);
+  await expect(later).toBeFocused();
+  await page.getByRole('button', { name: 'Menos Força' }).focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('group', { name: 'Força' }).getByRole('status')).toHaveText('3');
@@ -197,14 +240,6 @@ test('the keyboard works each kind of control, and Escape closes one sheet at a 
   await expect(options).toHaveCount(0);
   await expect(profile).toBeFocused();
   await expect(sheet).toBeVisible();
-  const later = sheet.getByRole('button', { name: /^Desligar em/ });
-  await later.click();
-  const power = page.getByRole('dialog', { name: 'Desligar o ar?' });
-  await expect(power).toBeVisible();
-  await page.keyboard.press('Escape');
-  // The window stays on top while it fades out, and a second Escape would still go to it.
-  await expect(power).toHaveCount(0);
-  await expect(later).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -218,16 +253,20 @@ test('a screen reader hears the name, the state and why a control is blocked', a
         - text: Vento em Volta Ligue o ar
         - switch "Vento em Volta Ligue o ar" [disabled]
   `);
+  await expect(page.locator('app-climate-quick')).toMatchAriaSnapshot(`
+    - group "Funções":
+      - button "Econômico, modo Eco" [disabled] [pressed]
+      - text: Ligue o ar
+      - button "Timer para desligar" [disabled]
+      - text: Ligue o ar
+  `);
+  await expect(
+    page.getByRole('button', { name: 'Econômico, modo Eco' }),
+  ).toHaveAccessibleDescription('Ligue o ar');
   await expect(await more(page)).toMatchAriaSnapshot(`
     - dialog "Mais":
       - heading "Mais" [level=2]
       - button "Fechar"
-      - list:
-        - listitem:
-          - switch "Econômico Ligue o ar" [checked] [disabled]
-      - list:
-        - listitem:
-          - button "Desligar em Ligue o ar Sem hora" [disabled]
       - list:
         - listitem: Filtro 67%
         - listitem: Defeito Nenhum
@@ -239,7 +278,7 @@ test('with reduced motion the new rows and sheets do not move', async ({ page })
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, everyKind());
   const moving = () => page.evaluate(() => document.getAnimations().length);
-  await page.getByRole('switch', { name: 'Sobe e Desce' }).click();
+  await page.getByRole('button', { name: 'Sobe e Desce' }).click();
   expect(await moving()).toBe(0);
   await page.getByRole('button', { name: 'Lado Dois' }).click();
   expect(await moving()).toBe(0);

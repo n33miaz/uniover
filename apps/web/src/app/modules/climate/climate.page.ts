@@ -31,10 +31,12 @@ import {
   minutesLeft,
   optionsOf,
   phaseOf,
+  roomText,
   stateLabel,
 } from './climate-labels';
 import { ClimateOffSheet } from './climate-off-sheet';
 import { ClimateOptionsSheet } from './climate-options-sheet';
+import { ClimateQuick } from './climate-quick';
 import { ClimateSheet } from './climate-sheet';
 import { ClimateSlide } from './climate-slide';
 import { ClimateStore } from './climate-store';
@@ -48,6 +50,7 @@ import {
   limitsOf,
   nudgedTarget,
   offAt,
+  quickControls,
   type ClimateOption,
   type ClimateUnit,
 } from './climate-types';
@@ -55,6 +58,9 @@ import {
 /** Up to how many letters a name fits in one line of the header, whole and a little smaller; the same as in the TV. */
 const SHORT_NAME = 6;
 const MEDIUM_NAME = 12;
+
+/** How long the page says why a blocked function does not work. */
+const TOLD_MS = 4000;
 
 /** What the page says in the place of the control. */
 interface Blank {
@@ -78,6 +84,7 @@ interface Blank {
     ClimateIcon,
     ClimateOffSheet,
     ClimateOptionsSheet,
+    ClimateQuick,
     ClimateSheet,
     ClimateSlide,
     ClimateSwitchSheet,
@@ -169,6 +176,25 @@ export class ClimatePage {
   protected readonly windsFit = computed(() => fitsOneLine(this.winds()));
   protected readonly windOff = computed(() => !this.unit()?.state.power || !!this.fan()?.blocked);
   protected readonly windSheet = signal(false);
+  /** The useful functions of the unit have a key each. */
+  protected readonly hasQuick = computed(() => {
+    const unit = this.reached();
+    return !!unit && quickControls(unit).length > 0;
+  });
+  /** Why the blocked function that was just touched does not work; it leaves by itself, or with another unit. */
+  protected readonly told = linkedSignal<unknown, string | null>({
+    source: () => [this.unit()?.id, this.unit()?.state.power, this.store.note()],
+    computation: () => null,
+  });
+  protected readonly room = computed(() => {
+    const unit = this.unit();
+    return unit?.online ? roomText(unit, this.now()) : '';
+  });
+  /** The control whose sheet is open, in the page or in "Mais"; another unit closes it. */
+  protected readonly opened = linkedSignal<unknown, string | null>({
+    source: () => this.unit()?.id,
+    computation: () => null,
+  });
   /** What the unit has besides the keys of the page: what stays in sight below them, and what goes to the sheet "Mais". */
   private readonly reached = computed(() => {
     const unit = this.shown();
@@ -263,6 +289,11 @@ export class ClimatePage {
     inject(DestroyRef).onDestroy(() => {
       doc.removeEventListener('visibilitychange', seen);
       this.store.flush();
+    });
+    effect((onCleanup) => {
+      if (!this.told()) return;
+      const leave = setTimeout(() => this.told.set(null), TOLD_MS);
+      onCleanup(() => clearTimeout(leave));
     });
     effect(() => {
       if (this.store.gone()) {
