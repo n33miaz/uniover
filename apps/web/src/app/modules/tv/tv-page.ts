@@ -32,7 +32,8 @@ import { TvPcOffer } from './data/tv-pc-offer';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
-import { TvStore, appOnlyText } from './data/tv-store';
+import { TvPcOpen } from './data/tv-pc-open';
+import { TvStore, appOnlyText, awayText } from './data/tv-store';
 import { AdbPermissionNotice } from './ui/adb-permission';
 import { WakeNotice } from './ui/wake-notice';
 import { KeyboardPanel } from './panels/keyboard-panel';
@@ -205,6 +206,7 @@ export class TvPage {
   protected readonly isOwner = computed(() => !this.isGuest());
   private readonly ownPcs = inject(TvOwnPcs);
   private readonly pcOffer = inject(TvPcOffer);
+  protected readonly pcOpen = inject(TvPcOpen);
   /** Who uses the screen: another account, or the same one with another role, starts over. */
   private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
   /** The account may connect a TV. Where the entry leads may change with the flow open, so that does not close it. */
@@ -236,10 +238,13 @@ export class TvPage {
   /** Uma TV sem PC que nada nesta tela alcança: `pair` se este celular pode parear com ela. */
   protected readonly withoutPc = computed<'pair' | 'elsewhere' | null>(() => {
     const status = this.store.status();
+    // Its PC took it and is starting again: until then the page stays as it was.
+    if (this.pcOpen.returning()) return 'elsewhere';
     if (status === 'app-unpaired' && this.access.control()) return 'pair';
     return status === 'app-only' || status === 'app-unpaired' ? 'elsewhere' : null;
   });
   protected readonly appOnly = appOnlyText();
+  protected readonly away = awayText();
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /**
@@ -341,6 +346,7 @@ export class TvPage {
     }).claim();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
+    this.pcOpen.start();
     inject(TvAutoCleanup).start(inject(DestroyRef));
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
@@ -495,7 +501,7 @@ export class TvPage {
 
   /** Escolheu uma TV: troca e fecha a folha (a tela de trás já mostra "conectando" até a nova responder). */
   protected pickTv(id: string, sheet: TvPanel): void {
-    this.store.selectTv(id);
+    this.pcOpen.choose(id);
     sheet.close();
   }
 

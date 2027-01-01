@@ -70,7 +70,7 @@ export {
   tvStateCacheKey,
 } from './tv-state-cache';
 export { QUIET_SHORTCUTS_REFRESH_MS } from './tv-store-shortcuts';
-export { type TvStatus, appOnlyText, tvOffText } from './tv-store-status';
+export { type TvStatus, appOnlyText, awayText, tvOffText } from './tv-store-status';
 export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
 export {
   TV_TEXT_MAX,
@@ -384,6 +384,8 @@ export class TvStore {
   /** Se já se tinha o controle quando o aquecimento rodou pela última vez: ganhar o controle depois aquece na hora. */
   private hadControl = false;
   private streamSub: Subscription | null = null;
+  /** The TV in use had no PC when the page connected, so there is no stream of it. */
+  private withoutStream = false;
   /** O pedido de ligar a TV em uso que ainda está aberto: outro toque e as chamadas da tela esperam por ele, sem pedir de novo. */
   private turningOn: Promise<void> | null = null;
   /** The TVs whose setting to be turned on by the network was already shown since the app opened. */
@@ -590,7 +592,8 @@ export class TvStore {
   private openStream(): void {
     this.streamSub?.unsubscribe();
     // O servidor não tem fluxo para uma TV que só este celular conhece: quem conta o estado dela é o app.
-    if (this.phone.only()) return;
+    this.withoutStream = this.phone.only();
+    if (this.withoutStream) return;
     this.streamSub = this.stream
       .open(tvEventsPath(this.selection.tvId()), STREAM_EVENTS)
       .subscribe((event) => {
@@ -1262,7 +1265,11 @@ export class TvStore {
       if (this.connected && this.phone.any) void this.wake(false);
       return;
     }
-    if (target === this.resolvedId) return;
+    if (target === this.resolvedId) {
+      // A PC took the TV: now the server has a state of it to tell.
+      if (this.withoutStream && !this.phone.only()) this.switchTo(target);
+      return;
+    }
     if (this.phone.entered(this.resolvedId, target)) {
       this.resolvedId = target;
       this.persistence.persist();
