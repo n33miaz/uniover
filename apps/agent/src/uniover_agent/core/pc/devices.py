@@ -212,13 +212,9 @@ class DeviceApprovals:
             if save:
                 self._save()
 
-    def ever_refused(self, device: str) -> bool:
-        """Whether the owner refused this device (its summary), even if the refusal is over."""
-        return any(
-            record.state != APPROVED
-            for key, record in self._records.items()
-            if _device_of(key) == device
-        )
+    def has_refusal(self) -> bool:
+        """A retired record can also represent a past refusal."""
+        return any(record.state != APPROVED for record in self._records.values())
 
     def knows(self, device: str) -> bool:
         """Whether this device (its summary) has any record, in any scope, or a key."""

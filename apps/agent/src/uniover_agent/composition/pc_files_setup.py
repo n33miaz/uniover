@@ -103,11 +103,10 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         max_parts=settings.pc_files_max_parts,
     )
     approvals = approvals or _files_approvals(access)
-    if settings.pc_files_manager:
-        manager_approvals = manager_approvals or _files_approvals(access, manager=True)
-    else:
-        manager_approvals = None
-    managed = manager_approvals is not None
+    # The manager's saved refusals still govern the inbox when the manager is off.
+    manager_list = manager_approvals or _files_approvals(access, manager=True)
+    managed = settings.pc_files_manager
+    manager_approvals = manager_list if managed else None
     service = PcFilesService(
         open_store=partial(open_own_inbox, limits),
         channel_factory=partial(
@@ -130,7 +129,7 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         ),
     )
     service.attach(handlers)
-    access.govern(approvals, manager_approvals)
+    access.govern(approvals, manager_list)
     capabilities.append(PC_FILES_CAPABILITY)
     ready = FilesReady(partial(open_own_inbox, limits), runs_privileged)
     return PcFilesSetup(service, approvals, ready, manager_approvals)
