@@ -36,7 +36,7 @@ describe('readInstallerOffer', () => {
     ).toEqual(CMD_OFFER);
     expect(CMD_OFFER).toEqual({
       kind: 'cmd',
-      file: 'conectar-uniover.cmd',
+      file: 'uniover.cmd',
       url: '/conectar/conectar-uniover.cmd',
       sha256: null,
     });

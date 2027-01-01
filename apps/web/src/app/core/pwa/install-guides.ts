@@ -2,6 +2,9 @@ import app from '../../../../public/instalar/app.json';
 
 export type System = 'Android' | 'iPhone' | 'Windows' | 'Mac';
 
+export const isPhoneSystem = (system: System): boolean =>
+  system === 'Android' || system === 'iPhone';
+
 /** How one system installs the app. The icons are strokes on a 24 grid. */
 export interface Guide {
   readonly name: System;
@@ -27,7 +30,7 @@ export interface Guide {
 export const ANDROID_GUIDE = {
   name: 'Android',
   icon: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM12 5.5h.01M10 18.5h4',
-  lead: $localize`:@@install.page.intro-devices:No celular e no computador, com as telas sempre atualizadas.`,
+  lead: $localize`:@@install.page.android.lead:O app do celular, com as telas sempre atualizadas.`,
   download: { label: $localize`:@@install.page.android.action:Baixar o app`, ...app.android },
   main: $localize`:@@install.page.android.main:Baixar o App para Android`,
   steps: [

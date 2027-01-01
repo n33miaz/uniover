@@ -22,6 +22,11 @@ describe('install guides', () => {
     expect(GUIDES.map((item) => item.name)).toEqual(['Android', 'iPhone', 'Windows', 'Mac']);
   });
 
+  it('introduces the Android app as the one of the phone, not of the computer', () => {
+    expect(guide('Android').lead).toContain('celular');
+    expect(guide('Android').lead).not.toContain('computador');
+  });
+
   it('hands the invite the same Android guide the page shows', () => {
     expect(guide('Android')).toBe(ANDROID_GUIDE);
   });

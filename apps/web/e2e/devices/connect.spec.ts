@@ -188,7 +188,7 @@ test.describe('conectar este PC', () => {
       await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
 
       const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
+      expect(download.suggestedFilename()).toBe('uniover.cmd');
       const bytes = await readFile((await download.path())!, 'utf8');
       // O arquivo baixado é o que está em public/: sem janela de console aberta e sem "pause".
       expect(bytes).toBe(await readFile(CONNECTOR_FILE, 'utf8'));

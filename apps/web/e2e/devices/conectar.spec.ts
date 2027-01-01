@@ -144,12 +144,12 @@ test.describe('página pública /conectar', () => {
       await page.goto('/conectar');
       const link = page.getByRole('link', { name: 'Baixar para Windows' });
       await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
-      await expect(page.locator('.file')).toHaveText('conectar-uniover.cmd · Windows 10 ou 11');
+      await expect(page.locator('.file')).toHaveText('uniover.cmd · Windows 10 ou 11');
       const check = page.locator('details.more', { hasText: 'Conferir o Arquivo' });
       await check.locator('summary').click();
       await expect(check.getByText('Bloco de Notas')).toBeVisible();
       const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
+      expect(download.suggestedFilename()).toBe('uniover.cmd');
     });
 
     test('sem login pede a conta antes do download e volta aqui', async ({ page }) => {
@@ -323,19 +323,16 @@ test.describe('página pública /conectar', () => {
       await screenshot(page, info.outputPath('conectar-edge-help.png'));
     });
 
-    test('com o conector, a ajuda mostra a captura real do aviso e ela cabe no cartão', async ({
+    test('com o conector, a ajuda desenha o aviso com o nome do arquivo e ele cabe no cartão', async ({
       page,
       context,
     }) => {
       await mockMissingInstaller(context);
-      const help = await openEdgeHelp(page, 'conectar-uniover.cmd');
-      await expect(help.locator('.drawing')).toHaveCount(0);
-      const shot = help.getByRole('img', { name: 'Captura real do aviso' });
-      await shot.scrollIntoViewIfNeeded();
-      await expect
-        .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
-        .toBe(360);
-      await expectInsideCard(page, shot);
+      const help = await openEdgeHelp(page, 'uniover.cmd');
+      const drawing = help.locator('.drawing');
+      await expect(drawing.locator('.name')).toHaveText('uniover.cmd');
+      await expect(drawing.locator('.pick')).toHaveText('Manter');
+      await expectInsideCard(page, drawing);
       await expectNoHorizontalScroll(page);
     });
   });

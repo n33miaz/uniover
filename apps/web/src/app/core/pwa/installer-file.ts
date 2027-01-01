@@ -4,3 +4,6 @@
  * baixa o arquivo.
  */
 export const INSTALLER_FILE_PATH = /^\/(?:conectar\/.+\.(?:cmd|exe)|instalar\/.+\.apk)$/;
+
+/** O nome com que o conector é salvo: o do produto, como o do instalador. O endereço dele não muda. */
+export const CONNECTOR_FILE = 'uniover.cmd';

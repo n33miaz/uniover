@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { CONNECTOR_FILE } from '../../core/pwa/installer-file';
 import { CONNECTOR_URL } from './windows-pc';
 
 /** O que a pessoa baixa no Windows: o instalador guiado (.exe) ou, sem a descrição dele, o conector (.cmd). */
@@ -20,15 +21,12 @@ export const INSTALLER_OFFER_PATH = '/conectar/instalador.json';
 /** O conector de sempre: é o que a página oferece até o site descrever outra coisa, e quando a descrição falha. */
 export const CMD_OFFER: InstallerOffer = {
   kind: 'cmd',
-  file: 'conectar-uniover.cmd',
+  file: CONNECTOR_FILE,
   url: CONNECTOR_URL,
   sha256: null,
 };
 
-const FILES: Readonly<Record<string, InstallerKind>> = {
-  'uniover.exe': 'exe',
-  'conectar-uniover.cmd': 'cmd',
-};
+const INSTALLER_FILE = 'uniover.exe';
 
 /** Só vale um arquivo do próprio site, em `/conectar/`. */
 function siteUrl(value: unknown): string | null {
@@ -38,15 +36,13 @@ function siteUrl(value: unknown): string | null {
 /** Lê a descrição; qualquer coisa fora do formato esperado volta ao conector, que sempre existe. */
 export function readInstallerOffer(json: unknown): InstallerOffer {
   const entry = (json as { windows?: Record<string, unknown> } | null)?.windows;
-  const file = typeof entry?.['file'] === 'string' ? entry['file'] : '';
-  // Só o nome próprio vale: "constructor" e cia. existem em qualquer objeto e não são instaladores.
-  const kind = Object.hasOwn(FILES, file) ? FILES[file] : undefined;
+  const file = entry?.['file'];
   const url = siteUrl(entry?.['url']);
   // O endereço tem de servir o arquivo nomeado, senão a página anuncia um nome e a pessoa baixa outro.
-  if (!entry || !kind || !url || !url.endsWith(`/${file}`)) return CMD_OFFER;
+  if (!entry || file !== INSTALLER_FILE || !url?.endsWith(`/${file}`)) return CMD_OFFER;
   const sha = entry['sha256'];
   return {
-    kind,
+    kind: 'exe',
     file,
     url,
     sha256: typeof sha === 'string' && /^[0-9a-f]{64}$/i.test(sha) ? sha.toLowerCase() : null,
