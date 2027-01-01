@@ -21,7 +21,9 @@ using UniOver.Modules.Tv.Ports;
 namespace UniOver.Modules.Tv.Features.Selection;
 
 /// <summary>TV escolhida para a requisição. O id vazio é a "ainda sem TV salva": a rota responde 503 em vez de 404.</summary>
-internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsDefault, ReceivedTv? Received = null, bool IsAway = false)
+/// <param name="OwnerId">The account that owns the TV, when it is the one asking or the one that shares it by the family; null: not known here.</param>
+internal sealed record TvTarget(
+    Guid Id, string AgentSlug, string Name, bool IsDefault, ReceivedTv? Received = null, bool IsAway = false, Guid? OwnerId = null)
 {
     /// <summary>The account sees the TV only because a family shares it: it uses the TV and changes nothing of the holder.</summary>
     public bool IsOnlyReceived => Received is { IsOnly: true };
@@ -272,7 +274,9 @@ internal sealed class TvSelectionService(
     private TvTarget ToTarget(Row tv, Reach reach)
     {
         phoneAccess.Seen(tv.Id, tv.AgentSlug);
-        return new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined), tv.IsAway);
+        var received = reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined);
+        var owner = reach.Owns(reach.UserId, tv.AgentSlug, tv.OwnerId) ? reach.UserId : received?.HolderId;
+        return new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, received, tv.IsAway, owner);
     }
 }
 

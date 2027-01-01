@@ -166,6 +166,9 @@ public sealed class TvAppIconsTests(PostgresFixture postgres)
 
         (await IconAsync(app, second)).Should().Be(Uri(9), "it is another TV of the same account");
         (await IconAsync(app, theirs, person.Login.AccessToken)).Should().BeNull();
+
+        await TvRouteOwnership.ShareAsync(app, second, person.UserId);
+        (await IconAsync(app, second, person.Login.AccessToken)).Should().Be(Uri(9), "the icon is of the owner of the TV, whoever looks");
     }
 
     [Fact]

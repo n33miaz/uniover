@@ -347,7 +347,7 @@ internal sealed partial class TvAgentMessageHandler(
         var existing = await db.Shortcuts.Where(s => s.TvId == tv.Id).ToListAsync(cancellationToken);
         var (added, changed) = ShortcutCatalog.Merge(existing, incoming, time.GetUtcNow(), tv.Id);
         db.Shortcuts.AddRange(added);
-        var owner = await icons.OwnerOfAsync(tv, cancellationToken);
+        var owner = await icons.OwnerOfAsync(tv.AgentSlug, tv.OwnerId, cancellationToken);
         var lacking = existing.Concat(added).Where(s => s.IconData is null).ToList();
         if (owner is { } account && lacking.Count > 0)
         {
