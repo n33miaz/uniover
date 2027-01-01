@@ -4,6 +4,7 @@ import { GUEST, IdentityMock, MockGuest, mockIdentityApi } from '../auth/identit
 import { mockClimateApi } from '../climate-mock';
 import { mockFamilyApi } from '../family/family-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import { bringModule } from '../home/open-module';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { installFakeVacuum } from '../vacuum-mock';
@@ -317,7 +318,9 @@ test.describe('Pessoas: mudar o que alguém pode fazer', () => {
 
     await guest.page.reload();
     await expect(guest.card('climate')).toBeVisible();
-    await guest.page.getByRole('link', { name: 'Ar: Abrir controle' }).click();
+    // Only the card in front can be opened: its icon in the bar brings it there.
+    await bringModule(guest.page, 'climate');
+    await guest.page.getByRole('link', { name: 'Abrir Ar', exact: true }).click();
     await expect(guest.page).toHaveURL(/\/ar$/);
     expect(guest.signIns()).toEqual([]);
     await context.close();
