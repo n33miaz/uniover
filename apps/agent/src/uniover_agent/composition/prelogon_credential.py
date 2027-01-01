@@ -1,7 +1,8 @@
 """A credencial do acesso antes do logon (ADR 0046), pedida antes do pedido de administrador.
 
 Ela segue cifrada pela passagem do token de presença; os valores do passo levam só o nome dela. Na
-API, a anterior vale até a nova ser usada: recusar o pedido de administrador não muda nada.
+API, a que já está em uso vale até a nova ser usada, e recusar o pedido de administrador não a muda.
+Uma que foi emitida e nunca usada é trocada pela nova já na emissão.
 """
 
 import sys

@@ -5,6 +5,7 @@ import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -130,6 +131,26 @@ async def test_on_asks_once_with_the_candidates_and_the_handoff(pc: Pc) -> None:
     assert elevator.runs == [(pc.script, ["-Lock", "prelogon-on", *LOCK, *HANDOFF])]
     assert len(pc.store.blobs) == 1
     assert pc.store.open == set()
+
+
+@pytest.mark.parametrize("first", ["cancelled", "ok"])
+async def test_on_always_asks_for_a_new_credential(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch, first: Literal["cancelled", "ok"]
+) -> None:
+    issued: list[str] = []
+
+    async def issue(_self: object, _token: str) -> str:
+        issued.append(f"{CREDENTIAL[:-1]}{len(issued)}")
+        return issued[-1]
+
+    monkeypatch.setattr(presence_http.HttpPrelogonCredentialApi, "issue", issue)
+    await pc.turn(Elevator(ElevationResult(first)))
+    elevator = Elevator()
+    assert await pc.turn(elevator) == EXIT_OK
+    # The API replaces one that was never used, so what is turned on is the last one issued.
+    assert len(issued) == 2
+    assert pc.store.blobs == [b"sealed:" + text[::-1].encode() for text in issued]
+    assert elevator.runs == [(pc.script, ["-Lock", "prelogon-on", *LOCK, *HANDOFF])]
 
 
 async def test_off_asks_once_and_needs_nothing_from_the_api(pc: Pc) -> None:
