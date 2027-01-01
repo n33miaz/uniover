@@ -6,8 +6,7 @@ import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { ShoppingMock, mockShoppingApi } from './shopping-mock';
 
-test.use({ serviceWorkers: 'block' });
-
+/** Onde vão os prints (quem roda o teste aponta uma pasta); sem a variável, ficam em `test-results`. */
 const SHOTS = process.env['SHOPPING_SHOTS'] ?? 'test-results';
 
 export let identity: IdentityMock;
@@ -23,14 +22,21 @@ export {
   test,
 };
 
-test.beforeEach(async ({ context, page }) => {
-  identity = await mockIdentityApi(context);
-  identity.loggedIn = true;
-  shopping = await mockShoppingApi(context, identity);
-  await mockTvApi(context, identity);
-  await installFakeEventSource(page);
-});
+/** Each spec file calls this: a hook at the top of a shared module only reaches the first file that imports it. */
+export function setUpShopping() {
+  // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
+  test.use({ serviceWorkers: 'block' });
 
+  test.beforeEach(async ({ context, page }) => {
+    identity = await mockIdentityApi(context);
+    identity.loggedIn = true;
+    shopping = await mockShoppingApi(context, identity);
+    await mockTvApi(context, identity);
+    await installFakeEventSource(page);
+  });
+}
+
+/** Um print só no iPhone 12 (o alvo do dono), tema claro. */
 export async function shot(page: Page, testInfo: TestInfo, name: string) {
   if (testInfo.project.name !== 'iphone-12') return;
   await settle(page);
@@ -45,6 +51,7 @@ export const line = (page: Page, name: string) =>
   });
 export const pick = (page: Page, name: string) => line(page, name).locator('button.pick');
 
+/** O botão de uma linha: o nome dele é a ação seguida de quem ela atinge (este trecho só o leitor de tela ouve). */
 export const rowButton = (page: Page, action: string, target: string) =>
   page.getByRole('button', { name: new RegExp(`^${action}\\s*: ${target}$`) });
 
@@ -54,6 +61,7 @@ export async function openList(page: Page) {
   await settle(page);
 }
 
+/** Põe na lista o que foi digitado; `shown` é o nome como a lista o mostra ("2 pão francês" vira "Pão francês"). */
 export async function add(page: Page, typed: string, shown = typed) {
   await listField(page).fill(typed);
   await page.getByRole('button', { name: 'Adicionar', exact: true }).click();
@@ -65,10 +73,12 @@ export async function put(page: Page, text: string) {
   await entryField(page).press('Enter');
 }
 
+/** Tudo o que a tela gravou já chegou ao servidor (o recado de "salvando" sumiu e a fila esvaziou). */
 export async function synced(page: Page) {
   await expect(page.locator('.sync')).toBeEmpty();
 }
 
+/** O servidor já tem uma lista e, se pedido, uma compra em andamento com metade no carrinho. */
 export function seedShopping(open: boolean) {
   const names = ['Leite', 'Pão francês', 'Detergente', 'Banana', 'Café', 'Sabonete'];
   names.forEach((name, at) => {
@@ -103,6 +113,7 @@ export function seedShopping(open: boolean) {
 
 export const boxOf = async (target: Locator) => (await target.boundingBox())!;
 
+/** O que toda tela do módulo cumpre: alvos de 44 px, nada do axe e nada de lado. */
 export async function expectStandard(page: Page) {
   await settle(page);
   expect(await smallTargets(page)).toEqual([]);

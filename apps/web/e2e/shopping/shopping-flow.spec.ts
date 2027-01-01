@@ -9,13 +9,16 @@ import {
   pick,
   put,
   rowButton,
+  settle,
+  setUpShopping,
   shopping,
   shot,
   smallTargets,
-  settle,
   synced,
   test,
 } from './shopping-helpers';
+
+setUpShopping();
 
 test.describe('Compras: a entrada', () => {
   test('três caminhos grandes e Detalhes, um toque cada', async ({ page }, testInfo) => {

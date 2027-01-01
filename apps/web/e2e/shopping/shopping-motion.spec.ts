@@ -5,10 +5,13 @@ import {
   pick,
   rowButton,
   seedShopping,
-  shopping,
+  setUpShopping,
   test,
 } from './shopping-helpers';
 
+setUpShopping();
+
+/** Quanto a linha ainda ocupa no último instante da saída, com a animação parada ali. */
 async function heightAtExit(page: Page, leave: () => Promise<void>): Promise<number> {
   await page.evaluate(() => {
     const win = window as unknown as Record<string, unknown>;
