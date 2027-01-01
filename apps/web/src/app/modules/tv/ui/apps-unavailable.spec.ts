@@ -57,6 +57,15 @@ describe('AppsUnavailable', () => {
     expect(store.refreshShortcuts).toHaveBeenCalledTimes(1);
   });
 
+  it('in the row the words are shorter and the button keeps its full name', () => {
+    mount();
+    fixture.componentRef.setInput('compact', true);
+    fixture.detectChanges();
+    expect(text()).toContain('A TV ainda não informou os apps.');
+    expect(fix()!.textContent?.trim()).toBe('Buscar apps');
+    expect(fix()!.getAttribute('aria-label')).toBe('Buscar Apps da TV');
+  });
+
   it('a missing ADB permission offers the one-tap request (the same as Atualizar lista)', () => {
     mount();
     setState({ adbPermission: 'missing' });

@@ -13,6 +13,7 @@
         class="ui-btn fix"
         [class.primary]="!compact()"
         [attr.aria-disabled]="blocked() ? 'true' : null"
+        [attr.aria-label]="compact() && action === 'search' ? searchName : null"
         (click)="run()"
       >
         @switch (action) {
@@ -23,7 +24,11 @@
             <span i18n="@@tv.apps-why.fix-accepted">Já aceitei</span>
           }
           @case ('search') {
-            <span i18n="@@tv.apps-why.fix-search">Buscar Apps da TV</span>
+            @if (compact()) {
+              <span i18n="@@tv.apps-why.fix-search-short">Buscar apps</span>
+            } @else {
+              <span i18n="@@tv.apps-why.fix-search">Buscar Apps da TV</span>
+            }
           }
           @case ('wake') {
             <span i18n="@@tv.apps-why.fix-wake">Ligar a TV</span>

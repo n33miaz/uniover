@@ -213,7 +213,7 @@ describe('ShortcutRow', () => {
       // Nunca uma faixa vazia sem explicação: o motivo e o conserto de um toque.
       expect(root.querySelector('.hint')).toBeNull();
       const why = root.querySelector('app-tv-apps-unavailable')!;
-      expect(why.textContent).toContain('A TV ainda não informou os apps instalados.');
+      expect(why.textContent).toContain('A TV ainda não informou os apps.');
       why.querySelector<HTMLButtonElement>('button')!.click();
       expect(store.refreshShortcuts).toHaveBeenCalledTimes(1);
     });

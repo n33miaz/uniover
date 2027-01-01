@@ -3239,7 +3239,7 @@ test.describe('ícones dos apps', () => {
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       const why = page.locator('app-tv-shortcut-row app-tv-apps-unavailable');
-      await expect(why.getByText('A TV ainda não informou os apps instalados.')).toBeVisible();
+      await expect(why.getByText('A TV ainda não informou os apps.')).toBeVisible();
       await expect(why.getByRole('button', { name: 'Buscar Apps da TV' })).toBeVisible();
       await expect(page.locator('.shortcuts .shortcut.suggestion')).toHaveCount(0);
       await print('row-empty');

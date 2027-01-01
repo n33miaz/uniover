@@ -28,6 +28,9 @@ export class AppsUnavailable {
 
   protected readonly busy = signal(false);
 
+  /** Na fileira o botão escreve menos; o nome acessível dele continua o completo. */
+  protected readonly searchName = $localize`:@@tv.apps-why.fix-search-name:Buscar Apps da TV`;
+
   readonly reason = computed<AppsAvailability>(() =>
     appsAvailability({
       shortcuts: this.store.shortcuts(),
@@ -56,7 +59,10 @@ export class AppsUnavailable {
         return $localize`:@@tv.apps-why.tv-off:A TV não está respondendo. Ligue a TV para ver os apps.`;
       case 'unlisted':
       case 'empty':
-        return $localize`:@@tv.apps-why.empty:A TV ainda não informou os apps instalados.`;
+        // Na fileira, ao lado do botão, a frase é mais curta para caber na altura de um azulejo.
+        return this.compact()
+          ? $localize`:@@tv.apps-why.empty-short:A TV ainda não informou os apps.`
+          : $localize`:@@tv.apps-why.empty:A TV ainda não informou os apps instalados.`;
       default:
         return null;
     }
