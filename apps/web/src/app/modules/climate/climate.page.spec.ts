@@ -271,6 +271,7 @@ describe('ClimatePage', () => {
 
   it('turns on at once when it is off', async () => {
     await open([makeUnit('Sala', { state: { power: false } })]);
+    expect(button('Ligar Sala')!.classList).toContain('turn-on');
     expect(button('Mais um grau')!.disabled).toBe(true);
     button('Ligar Sala')!.click();
     await tick();
