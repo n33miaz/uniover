@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -152,6 +153,45 @@ public sealed class PrelogonApprovalTests(PostgresFixture postgres)
             text.Should().NotContain(secret);
             app.App.Logs.Lines.Should().NotContain(l => l.Contains(secret, StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    [Fact]
+    public async Task TheAnswersToTheApp_HaveTheShapeOfTheSharedFile_AndTheTokenStaysOutOfTheAudit()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+        var authenticator = await PasskeyAsync(app);
+        var http = PrelogonPhoneContractTests.Http();
+        var (answer, challenge) = (
+            PrelogonPhoneContractTests.ExampleBody("prelogon.answer.v1"), PrelogonPhoneContractTests.ExampleBody("prelogon.challenge.v1"));
+
+        // The examples of the contract, with the connection and the key of this test.
+        var opening = OpenAsync(app);
+        var offer = await service.ReceiveAsync("prelogon.offer.v1");
+        await service.AnswerAsync(
+            offer, answer["sdp"]!.GetValue<string>(), challenge["code"]!.GetValue<string>(), IdOf(seed),
+            challenge["windowsSession"]!.GetValue<uint>());
+        using var opened = await Within(opening);
+
+        opened.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session = JsonNode.Parse(await opened.Content.ReadAsStringAsync(Ct))!;
+        var token = offer.GetProperty("body").GetProperty("token").GetString()!;
+        var expected = http["session"]!.DeepClone();
+        (expected["sessionId"], expected["token"]) = (FakePrelogonService.SessionOf(offer), token);
+        JsonNode.DeepEquals(session, expected).Should().BeTrue($"the app reads {expected}");
+
+        var sessionId = session["sessionId"]!.GetValue<Guid>();
+        await ConfirmAsync(app, authenticator, sessionId);
+        var approving = ApproveAsync(app, sessionId);
+        await service.SendResultAsync(await service.ReceiveAsync("prelogon.proof.v1"), true);
+        using var approved = await Within(approving);
+        JsonNode.DeepEquals(JsonNode.Parse(await approved.Content.ReadAsStringAsync(Ct)), http["accepted"]).Should().BeTrue();
+
+        await using var db = app.App.Db();
+        var lines = await db.PairingAudit.AsNoTracking().ToListAsync(Ct);
+        lines.Should().Contain(line => line.Event == "pc_prelogon_approved");
+        JsonSerializer.Serialize(lines).Should().NotContain(token);
     }
 
     [Fact]
