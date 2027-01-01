@@ -43,12 +43,17 @@
 #
 # Staleness (DEPLOY_MAX_STALE_MINUTES=M): with merges arriving faster than the gate runs, no push is still the tip and
 # none would publish. So a superseded push, at the start or during the grouping wait, publishes when the last successful
-# `deploy` job of the branch ended M minutes ago or more. It still stops when a newer run has already published: an older
-# commit never replaces a newer one. An unreadable answer or a value outside 0 to 1440 warns and publishes.
+# `deploy` job of the branch ended M minutes ago or more, and only when it is proved that no newer run has published: an
+# older commit never replaces a newer one. The proof reads the runs of the branch, newest first, 100 per page, until it
+# reaches this run, at most ORDER_PAGES pages. An answer that cannot be read is read once more; if that fails too, or the
+# pages end first, the order is unknown: the push warns and stops, and the newer one publishes. A value outside 0 to 1440
+# warns and sets no minimum age: the push publishes with the same proof.
 #
 # A checagem é só pelo assunto; a validação de VERSION, tags e metadados continua na etapa version do Deploy.
 set -euo pipefail
 
+# Pages of 100 runs read to prove that no newer run has published (see "Staleness").
+ORDER_PAGES=3
 RELEASE_SUBJECT='^chore: release [0-9]+\.[0-9]+\.[0-9]+$'
 
 event="${EVENT_NAME:-}"
@@ -93,45 +98,91 @@ superseded_by() {
   echo "$tip"
 }
 
-# Prints `<ended> <newer>`: when (epoch) the last successful `deploy` job of the branch ended, or 0 when none ended after
-# $1, and 1 when a run newer than this one has published, or else 0. Fails on an unreadable answer. A run is updated after
-# its jobs end, so the newest updates come first and the older ones are skipped, unless their run is newer than this one.
+# Runs a read and, when it fails, once more after a short pause.
+read_twice() {
+  "$@" && return 0
+  sleep 5
+  "$@"
+}
+
+# Prints when (epoch) the last successful `deploy` job of run $1 ended, or 0 when it has none. $2 is `latest` for the last
+# attempt of the run or `all` for every attempt. Fails on an unreadable answer, or when jobs are missing from it and none
+# of the others published.
+deploy_ended() {
+  local ended
+  ended=$(gh api "repos/$repo/actions/runs/$1/jobs?filter=$2&per_page=100" |
+    jq -r '([.jobs[] | select(.name == "deploy" and .conclusion == "success") | .completed_at | fromdateiso8601] | max // 0) as $ended
+      | if $ended == 0 and (.total_count // 0) > (.jobs | length) then error("incomplete list") else $ended end' |
+    tr -d '\r') || return 1
+  [[ "$ended" =~ ^[0-9]+$ ]] || return 1
+  echo "$ended"
+}
+
+# Prints when (epoch) the last successful `deploy` job of the branch ended, or 0 when none ended after $1. Fails on an
+# unreadable answer. A run is updated after its jobs end, so the newest updates come first and the older ones are skipped.
 last_publication() {
-  local since="$1" last=0 newer=0 runs id updated ended
+  local since="$1" last=0 runs id updated ended
   runs=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=$branch&per_page=100" |
     jq -r --argjson since "$since" --argjson run "${run:-0}" '
       [.workflow_runs[] | select(.id != $run and .status != "pending" and .status != "queued")
-        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since or .id > $run)]
+        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since)]
       | sort_by(-.updated)[] | "\(.id) \(.updated)"' | tr -d '\r') || return 1
   while read -r id updated; do
     [ -n "$id" ] || break
-    [ "$updated" -gt "$last" ] || { [ "$newer" -eq 0 ] && [ "$id" -gt "${run:-0}" ]; } || continue
-    ended=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" |
-      jq -r '[.jobs[] | select(.name == "deploy" and .conclusion == "success") | .completed_at | fromdateiso8601] | max // 0' |
-      tr -d '\r') || return 1
-    [[ "$ended" =~ ^[0-9]+$ ]] || return 1
+    [ "$updated" -gt "$last" ] || continue
+    ended=$(deploy_ended "$id" latest) || return 1
     [ "$ended" -le "$last" ] || last="$ended"
-    [ "$ended" -eq 0 ] || [ "$id" -le "${run:-0}" ] || newer=1
   done <<< "$runs"
-  echo "$last $newer"
+  echo "$last"
+}
+
+# Prints page $1 of the runs of the branch, newest first: `reached` or `more`, whether the page gets to this run or to an
+# older one, then the id of each run that may have published after $2 or is newer than this one. A run waiting for its
+# first attempt published nothing; one waiting to run again may have. Fails on an unreadable answer.
+order_page() {
+  local answer
+  answer=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=$branch&per_page=100&page=$1" |
+    jq -r --argjson since "$2" --argjson run "$run" '
+      (if any(.workflow_runs[]; .id <= $run) then "reached" else "more" end),
+      ([.workflow_runs[]
+        | select(.id != $run and ((.status != "pending" and .status != "queued") or (.run_attempt // 1) > 1))
+        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since or .id > $run)]
+      | sort_by(-.updated)[] | .id)' | tr -d '\r') || return 1
+  [ -n "$answer" ] || return 1
+  echo "$answer"
+}
+
+# Succeeds when it is proved that no run newer than this one has published and that no other run published after $1. Fails
+# with 1 when one has, and with 2 when that is unknown: an answer that failed twice, or more than ORDER_PAGES pages.
+none_published() {
+  local since="$1" page answer id ended
+  for ((page = 1; page <= ORDER_PAGES; page++)); do
+    answer=$(read_twice order_page "$page" "$since") || return 2
+    while read -r id; do
+      [[ "$id" =~ ^[0-9]+$ ]] || continue
+      ended=$(read_twice deploy_ended "$id" all) || return 2
+      [ "$ended" -gt 0 ] || continue
+      [ "$id" -lt "$run" ] && [ "$ended" -le "$since" ] || return 1
+    done <<< "$answer"
+    [ "${answer%%$'\n'*}" != reached ] || return 0
+  done
+  return 2
 }
 
 # Succeeds when this push, no longer the tip, publishes anyway (see "Staleness").
 publishes_stale() {
-  local value="${DEPLOY_MAX_STALE_MINUTES:-20}" window=0 now last newer
+  local value="${DEPLOY_MAX_STALE_MINUTES:-20}" window=0 status=0
   if [[ "$value" =~ ^0*([0-9]{1,4})$ ]] && [ "$((10#${BASH_REMATCH[1]}))" -le 1440 ]; then
     window=$((10#${BASH_REMATCH[1]} * 60))
     [ "$window" -gt 0 ] || return 1
   else
-    echo "::warning::DEPLOY_MAX_STALE_MINUTES must be a whole number from 0 to 1440, got '${value}': this push publishes unless a newer one already has."
+    echo "::warning::DEPLOY_MAX_STALE_MINUTES must be a whole number from 0 to 1440, got '${value}': this push publishes only if no newer one has."
   fi
-  now=$(date +%s)
-  if ! last=$(last_publication "$((now - window))"); then
-    echo "::warning::the last publication could not be read: this push publishes now."
-    return 0
+  none_published "$(($(date +%s) - window))" || status=$?
+  if [ "$status" -eq 2 ]; then
+    echo "::warning::it could not be proved that no newer run has published: this push does not publish, the newer push will."
   fi
-  read -r last newer <<< "$last"
-  [ "$newer" -eq 0 ] && [ "$last" -le "$((now - window))" ] || return 1
+  [ "$status" -eq 0 ] || return 1
   echo "::notice::no longer the tip, but the last publication is older than DEPLOY_MAX_STALE_MINUTES allows: this push publishes."
 }
 
@@ -160,7 +211,6 @@ wait_for_group() {
     echo "::warning::the last publication could not be read: this push publishes now."
     return 0
   fi
-  last="${last% *}"
   # A publication dated ahead of this clock counts as one that ended now.
   [ "$last" -le "$now" ] || last="$now"
   deadline=$((last + window))

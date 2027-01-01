@@ -9,8 +9,25 @@ failures=0
 total=0
 
 # The fake gh: the branch tip is FAKE_TIP (empty = API error) and FAKE_TIP_RUNS the ids of its Deploy runs, separated by
-# commas (unset = API error). The last publication ended just now. No call reaches the GitHub API.
+# commas (unset = API error). Run 40 made the last publication of the older runs, FAKE_AGE seconds ago (0 by default). The
+# run list, in pages of 100, also has this run and FAKE_NEWER newer ones (1 by default), which published nothing except
+# FAKE_LIVE ("<run id> [attempt that published]"; a later attempt is waiting). The first FAKE_FAILURES reads of FAKE_FAIL
+# (history or jobs) fail. Each read is a line of $calls. No call reaches the GitHub API and nothing sleeps.
+calls="$(mktemp)"
+trap 'rm -f "$calls"' EXIT
+export calls
+sleep() { echo "sleep $1" >> "$calls"; }
 gh() {
+  local kind='' page=1 live attempt
+  read -r live attempt <<< "${FAKE_LIVE:-0}"
+  case "$2" in
+    */runs\?branch=develop*) kind=history ;;
+    */jobs\?*) kind=jobs ;;
+  esac
+  if [ -n "$kind" ]; then
+    echo "$kind" >> "$calls"
+    if [ "${FAKE_FAIL:-}" = "$kind" ] && [ "$(grep -c "^$kind$" "$calls")" -le "${FAKE_FAILURES:-0}" ]; then return 1; fi
+  fi
   case "$2" in
     repos/owner/repo/git/ref/heads/develop)
       [ -n "${FAKE_TIP:-}" ] || return 1
@@ -21,15 +38,28 @@ gh() {
       jq -n --argjson ids "[$FAKE_TIP_RUNS]" '{workflow_runs: [$ids[] | {id: .}]}'
       ;;
     repos/owner/repo/actions/workflows/deploy.yml/runs\?branch=develop*)
-      jq -n '{workflow_runs: [{id: 40, status: "completed", updated_at: (now | floor | todateiso8601)}]}'
+      [[ "$2" =~ \&page=([0-9]+) ]] && page="${BASH_REMATCH[1]}"
+      jq -n --argjson run "$CURRENT_RUN_ID" --argjson newer "${FAKE_NEWER:-1}" --argjson live "$live" \
+        --argjson attempt "${attempt:-1}" --argjson age "${FAKE_AGE:-0}" --argjson page "$page" '
+        def at($ago): now - $ago | floor | todateiso8601;
+        [range($run + $newer; $run; -1) | if . == $live
+            then {id: ., status: (if $attempt < 2 then "completed" else "queued" end), run_attempt: $attempt, updated_at: at(5000)}
+            else {id: ., status: "pending", run_attempt: 1, updated_at: at(0)} end]
+        + [{id: $run, status: "in_progress", run_attempt: 2, updated_at: at(0)},
+           {id: 40, status: "completed", run_attempt: 1, updated_at: at($age)}]
+        | {total_count: length, workflow_runs: .[($page - 1) * 100:$page * 100]}'
       ;;
     repos/owner/repo/actions/runs/40/jobs*)
-      jq -n '{jobs: [{name: "deploy", conclusion: "success", completed_at: (now | floor | todateiso8601)}]}'
+      jq -n --argjson age "${FAKE_AGE:-0}" '{jobs: [{name: "deploy", conclusion: "success", completed_at: (now - $age | floor | todateiso8601)}]}'
+      ;;
+    repos/owner/repo/actions/runs/"$live"/jobs*)
+      if [ "${attempt:-1}" -ge 2 ] && [[ "$2" != *filter=all* ]]; then echo '{"jobs":[]}'; return; fi
+      jq -n '{jobs: [{name: "deploy", conclusion: "success", completed_at: (now - 5000 | floor | todateiso8601)}]}'
       ;;
     *) return 1 ;;
   esac
 }
-export -f gh
+export -f gh sleep
 export GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=50
 export HEAD_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 newer=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -128,7 +158,39 @@ FAKE_TIP='' check true false push 'fix(web): algo' 'superseded: an unreadable ti
 FAKE_TIP=null check true false push 'fix(web): algo' 'superseded: an unexpected tip deploys' continuous
 unset FAKE_TIP_RUNS
 check true false push 'fix(web): algo' 'superseded: an unreadable run list deploys' continuous
-unset FAKE_TIP
+
+# The order of the publications: a superseded push with an old last publication publishes only when no newer run has.
+# ordered <publish> <reads, in order> <text of the log or ''> <label>
+ordered() {
+  local expected="$1" reads="$2" text="$3" label="$4" output actual made
+  total=$((total + 1))
+  : > "$calls"
+  output="$(env -u GITHUB_OUTPUT EVENT_NAME=push HEAD_MESSAGE='fix(web): algo' DEPLOY_MODE=continuous PRODUCTION_QUEUE=true \
+    bash "$gate" 2>&1)" || output="exit $?: $output"
+  actual="$(printf '%s\n' "$output" | sed -n 's/^publish=//p')"
+  made="$(paste -sd' ' "$calls")"
+  if [ "$actual" = "$expected" ] && [ "$made" = "$reads" ] && [[ "$output" = *"$text"* ]]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: expected publish=$expected with '$reads' and '$text', got publish=${actual:-<empty>} with '$made'"
+    printf '%s\n' "$output" | sed 's/^/       /'
+    failures=$((failures + 1))
+  fi
+}
+export FAKE_TIP="$newer" FAKE_TIP_RUNS=51 FAKE_AGE=5400
+held='::warning::it could not be proved that no newer run has published'
+ordered true 'history' 'DEPLOY_MAX_STALE_MINUTES' 'order: no newer publication and an old last one publishes, with one page'
+FAKE_FAIL=history FAKE_FAILURES=1 ordered true 'history sleep 5 history' '' 'order: a run list that fails once is read again'
+FAKE_FAIL=history FAKE_FAILURES=2 ordered false 'history sleep 5 history' "$held" 'order: a run list that fails twice does not publish'
+FAKE_LIVE=51 FAKE_FAIL=jobs FAKE_FAILURES=1 ordered false 'history jobs sleep 5 jobs' 'no longer the tip' 'order: the jobs of a run that fail once are read again'
+FAKE_LIVE=51 FAKE_FAIL=jobs FAKE_FAILURES=2 ordered false 'history jobs sleep 5 jobs' "$held" 'order: the jobs of a run that fail twice do not publish'
+FAKE_NEWER=150 FAKE_LIVE=60 ordered false 'history history jobs' 'no longer the tip' 'order: a newer publication on the second page holds this push'
+FAKE_NEWER=150 FAKE_LIVE=160 ordered false 'history jobs' 'no longer the tip' 'order: a newer publication on the first page needs no other page'
+FAKE_NEWER=150 ordered true 'history history' '' 'order: no newer publication in two pages publishes'
+FAKE_NEWER=299 ordered true 'history history history' '' 'order: this run at the end of the last page still settles the order'
+FAKE_NEWER=300 ordered false 'history history history' "$held" 'order: more newer runs than the limit of pages does not publish'
+FAKE_LIVE='51 2' ordered false 'history jobs' 'no longer the tip' 'order: a newer run that published and is being run again counts'
+unset FAKE_TIP FAKE_TIP_RUNS FAKE_AGE
 
 # fails <mensagem> <fila> <descrição> [modo]: no push, o gate termina com erro (o notify avisa) em vez de responder publish
 fails() {
