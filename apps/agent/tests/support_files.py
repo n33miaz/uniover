@@ -1,15 +1,144 @@
 """A store in a temporary folder with the behaviour of `PcFilesStore`, for any system."""
 
+import ctypes
 import errno
 import hashlib
+import os
 import uuid
 from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Entry, Page
-from uniover_agent.core.pc.files.changes import Found, Give, Place
-from uniover_agent.core.pc.files.paths import FileRefusedError, check_path, numbered_name
+import pytest
+
+from uniover_agent.adapters import pc_files_changes
+from uniover_agent.adapters.pc_files_changes import PcFilesChanges
+from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Entry, Limits, Page, PcFilesStore
+from uniover_agent.core.pc.files.changes import Change, ChangeKind, Found, Give, Place
+from uniover_agent.core.pc.files.paths import FileRefusedError, Places, check_path, numbered_name
+from uniover_agent.core.pc.files.transfer import Conflict, Root
+
+HIDDEN, SYSTEM, OFFLINE = 0x2, 0x4, 0x1000
+WAIT = 10
+HOME, OTHER = Place("documents"), Place("desktop")
+
+
+def support_content(folder: Path) -> dict[str, bytes | None]:
+    return {
+        path.relative_to(folder).as_posix(): None if path.is_dir() else path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if ".uniover-partes" not in path.parts
+    }
+
+
+def support_fill(folder: Path, items: dict[str, bytes | None]) -> None:
+    for name, data in items.items():
+        path = folder / name
+        if data is None:
+            path.mkdir(parents=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+
+def support_carry(
+    kind: ChangeKind,
+    *names: str,
+    to: Place = OTHER,
+    conflict: Conflict = "rename",
+    folder: Place = HOME,
+) -> Change:
+    return Change(kind, folder, names, to=to, conflict=conflict)
+
+
+class Desk:
+    """Two roots of a user who does not exist, in the temporary folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.user = Path(os.path.realpath(folder)) / "Users" / "me"
+        self.home, self.other = self.user / "Documents", self.user / "Desktop"
+        self.outside = self.user / "outside"
+        for path in (self.home, self.other, self.outside):
+            path.mkdir(parents=True)
+        (self.outside / "file.txt").write_bytes(b"outside")
+        self.places = Places(
+            str(self.user.parent), str(self.user), (str(self.user.parent / "win"),)
+        )
+        self.disk = self.open()
+        self.links: list[Path] = []
+
+    def open(self, limits: Limits | None = None) -> PcFilesChanges:
+        return PcFilesChanges(
+            Root(name, name, PcFilesStore(path, self.places, limits or Limits()))
+            for name, path in (("documents", self.home), ("desktop", self.other))
+        )
+
+    def junction(self, link: Path, target: Path) -> None:
+        import _winapi  # noqa: PLC0415 - only exists on Windows
+
+        _winapi.CreateJunction(str(target), str(link))
+        self.links.append(link)
+
+    def untouched(self) -> bool:
+        return support_content(self.outside) == {"file.txt": b"outside"}
+
+    def parts(self) -> list[str]:
+        found = []
+        for root in (self.home, self.other):
+            if (root / ".uniover-partes").exists():
+                found += os.listdir(root / ".uniover-partes")
+        return found
+
+
+def set_attributes(path: Path, attributes: int) -> None:
+    assert ctypes.windll.kernel32.SetFileAttributesW(str(path), attributes)
+
+
+def symlink(link: Path, target: Path, *, folder: bool) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=folder)
+    except OSError:
+        pytest.skip("symbolic links need a privilege this account does not have")
+
+
+@pytest.fixture
+def desk(tmp_path: Path) -> Iterator[Desk]:
+    real_desk = Desk(tmp_path)
+    yield real_desk
+    for link in real_desk.links:
+        if link.is_junction():
+            link.unlink()
+
+
+@pytest.fixture
+def far(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> Desk:
+    """The two roots behave as if they are in different volumes."""
+    monkeypatch.setattr(PcFilesChanges, "same_volume", lambda *_: False)
+    return desk
+
+
+@pytest.fixture
+def kept(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder in the place of the bin, which takes anything."""
+    folder = desk.user / "bin"
+    folder.mkdir()
+
+    def send(path: str, allowed: Callable[[], bool]) -> None:
+        assert allowed()
+        os.rename(path, folder / Path(path).name)
+
+    monkeypatch.setattr(pc_files_changes, "_bin_room", lambda _: 10**9)
+    monkeypatch.setattr(pc_files_changes, "_send_to_bin", send)
+    return folder
+
+
+def everything(name: str, to: Place = OTHER, folder: Place = HOME) -> list[Change]:
+    return [
+        Change("rename", folder, (name,), "new"),
+        support_carry("move", name, to=to, folder=folder),
+        support_carry("copy", name, to=to, folder=folder),
+        Change("recycle", folder, (name,)),
+    ]
 
 
 class DiskFile:
