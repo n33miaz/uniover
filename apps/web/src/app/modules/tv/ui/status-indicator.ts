@@ -63,7 +63,10 @@ export class StatusIndicator {
   protected readonly busy = signal(false);
 
   protected readonly indicator = computed(() =>
-    deriveIndicator(this.store.status(), this.store.watchdog()?.kind ?? null),
+    deriveIndicator(
+      this.store.expectedPower() === 'on' ? 'tv-waking' : this.store.status(),
+      this.store.watchdog()?.kind ?? null,
+    ),
   );
   /**
    * A piscada de quando um botão do controle manda um comando. `a` e `b` se alternam a cada comando: o CSS tem uma

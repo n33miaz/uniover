@@ -20,7 +20,7 @@ import {
 import { TvPcOffer } from './data/tv-pc-offer';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRetry } from './data/tv-retry';
-import { linkLabel, turnOnText } from './data/tv-status';
+import { linkLabel, powerWaitText, turnOnText } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { offersTurnOn } from './ui/power-sheet';
 
@@ -95,6 +95,7 @@ export class TvPageClaims {
       // Both need a TV to talk about.
       return null;
     }
+    if (this.store.expectedPower()) return 'strip';
     if (this.page.strip() || this.store.status() === 'tv-off' || this.turnsOn()) return 'strip';
     const some = this.access.control() || this.access.power() || this.access.launch();
     return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
@@ -110,6 +111,8 @@ export class TvPageClaims {
   private stateContent(): NoticeContent | null {
     const kind = this.stateNotice();
     if (kind === null) return null;
+    const expected = this.store.expectedPower();
+    if (expected) return this.expectedContent(expected);
     const detail = this.store.disabledReason() ?? this.page.strip() ?? '';
     if (kind === 'reason') return this.reasonContent(detail);
     if (this.store.pcOff()) {
@@ -125,6 +128,24 @@ export class TvPageClaims {
     return this.store.status() === 'offline'
       ? { level: 'error', label: noticeLabel('offline'), detail }
       : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
+  }
+
+  /** The button stays in its place, where a second tap does nothing (`TvRetry.press`). */
+  private expectedContent(expected: 'on' | 'off'): NoticeContent {
+    return {
+      level: 'progress',
+      label: expected === 'on' ? noticeLabel('starting') : powerWaitText(expected),
+      detail: powerWaitText(expected),
+      busy: true,
+      button:
+        expected === 'on' && this.turnsOn()
+          ? {
+              text: noticeButton('turn-on'),
+              name: turnOnText(),
+              run: () => this.tries.press(),
+            }
+          : undefined,
+    };
   }
 
   /** What is known of a TV to turn on: only a reading calls it off. */
