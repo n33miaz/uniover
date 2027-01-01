@@ -24,8 +24,8 @@ from uniover_agent.core.domain import TvState
 from uniover_agent.core.tv.session import PowerOnResult
 
 from .support import AGENT_ID
+from .support_tv_samsung import FakeSamsungClient
 from .support_tv_time import LoopClock, SlowTv, run_virtual
-from .test_tv_samsung import FakeSamsungClient
 
 HOST = "192.0.2.11"
 TV_ID = "tv-de-teste"

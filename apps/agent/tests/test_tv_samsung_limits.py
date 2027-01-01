@@ -21,7 +21,7 @@ from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission
 from uniover_agent.adapters.tv_samsung_inputs import _InputsWs
 from uniover_agent.ports import TvUnreachable
 
-from .test_tv_samsung import FakeSamsungClient, factory, power_on
+from .support_tv_samsung import FakeSamsungClient, factory, power_on
 
 LIMIT = 4 * 1024 * 1024
 # The most the library asks of the socket at a time.

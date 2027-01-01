@@ -25,7 +25,7 @@ from uniover_agent.core import EnvelopeFactory, EnvelopeGate, TvIdentity, TvKnow
 
 from .conftest import REAL_WOL_SEND
 from .support import AGENT_ID
-from .test_tv_samsung import FakeSamsungClient, factory
+from .support_tv_samsung import FakeSamsungClient, factory
 
 HOST = "192.168.0.11"
 DUID = "12ce8c0c-730b-4300-84e7-3ae19e12e536"

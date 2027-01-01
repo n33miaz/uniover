@@ -24,7 +24,7 @@ from uniover_agent.core import TvSessionManager
 from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.ports import TvUnreachable
 
-from .test_tv_samsung import FakeSamsungClient, factory, power_on
+from .support_tv_samsung import FakeSamsungClient, factory, power_on
 from .test_tv_samsung_pin import ADDRESS, TOKEN, LocalTv
 
 SESSION_LOG = "uniover_agent.core.tv.session"
