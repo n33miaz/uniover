@@ -10,7 +10,7 @@ import { markPage, said, samePage, uncovered, useRestartServer } from './restart
 const server = useRestartServer();
 test.describe.configure({ timeout: 60_000 });
 
-/** How long a new server may leave the address without an answer in these tests. */
+/** How long nothing answers in `/replace?down=1` (`DOWN_MS` of `restart-server.mjs`). */
 const DOWN_MS = 2_500;
 const NOT_SENT = 'Sem conexão com o servidor.';
 
@@ -54,7 +54,7 @@ for (const downMs of [0, DOWN_MS]) {
     await expect.poll(async () => (await server.ask()).streams).toBe(1);
     const { streamsOpened } = await server.ask();
 
-    await server.ask(`/replace?downMs=${downMs}`);
+    await server.ask(`/replace?down=${downMs > 0 ? 1 : 0}`);
     const started = Date.now();
     await expect
       .poll(async () => (await server.ask()).streamsOpened, { timeout: 15_000, intervals: [50] })
@@ -73,7 +73,7 @@ for (const remote of REMOTES) {
   test.describe(`a command to ${remote.name} while the server is replaced`, () => {
     test('sent after the replacement, it arrives once', async ({ page }) => {
       await open(page, remote.path);
-      await server.ask('/replace?downMs=0');
+      await server.ask('/replace?down=0');
       await remote.press(page);
       await expect.poll(() => arrived(remote.route)).toMatchObject([{ instance: 2 }]);
       expect(await said(page)).not.toContain(NOT_SENT);
@@ -84,7 +84,7 @@ for (const remote of REMOTES) {
       page,
     }) => {
       await open(page, remote.path);
-      await server.ask(`/replace?downMs=${DOWN_MS}`);
+      await server.ask('/replace?down=1');
       await remote.press(page);
       await expect.poll(() => said(page)).toContain(NOT_SENT);
       await page.waitForTimeout(DOWN_MS + 1_000);

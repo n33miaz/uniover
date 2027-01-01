@@ -11,7 +11,7 @@
 //                            the connection ends before the PC gets it; the PC got it and the proxy answers 502; it waits
 //   GET /set?release=1       lets a held command go on
 //   GET /reset               back to the start: version `a`, the first instance, nothing delivered
-//   GET /replace?downMs=N    ends every connection; for N ms nothing answers, then the next instance does
+//   GET /replace?down=0|1    ends every connection, and the next instance answers: at once, or after `DOWN_MS` without any
 // `delivered` lists what reached the PC or the TV: the path, the body and the instance that carried it.
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
@@ -28,6 +28,8 @@ await mkdir(dirname(rootB), { recursive: true });
 await createNextVersion(rootA, rootB);
 
 const PERMISSIONS = ['module:tv', 'tv:control', 'tv:power', 'module:training', 'module:pc'];
+/** How long nothing answers in `/replace?down=1`; the same value is in `server-replaced.spec.ts`. */
+const DOWN_MS = 2_500;
 const fresh = () => ({
   version: 'a',
   next: 'none',
@@ -136,11 +138,11 @@ app.on('connection', (socket) => {
   socket.on('close', () => sockets.delete(socket));
 });
 
-function replace(downMs) {
+function replace(leavesAGap) {
   state.instance++;
-  state.down = downMs > 0;
+  state.down = leavesAGap;
   for (const socket of sockets) socket.destroy();
-  if (downMs > 0) setTimeout(() => (state.down = false), downMs);
+  if (leavesAGap) setTimeout(() => (state.down = false), DOWN_MS);
 }
 
 const control = createServer((req, res) => {
@@ -149,7 +151,7 @@ const control = createServer((req, res) => {
     for (const go of letGo.splice(0)) go();
     state = fresh();
   }
-  if (pathname === '/replace') replace(Number(searchParams.get('downMs') ?? 0));
+  if (pathname === '/replace') replace(searchParams.get('down') === '1');
   if (searchParams.has('version')) state.version = searchParams.get('version');
   if (searchParams.has('next')) state.next = searchParams.get('next');
   if (searchParams.has('release')) for (const go of letGo.splice(0)) go();
