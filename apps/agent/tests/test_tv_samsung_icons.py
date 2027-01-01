@@ -626,3 +626,64 @@ async def test_the_samsung_setup_asks_for_the_icons_after_the_list(
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     await setup.manager.aclose()
+
+
+# --- the cache is changed from the event loop while the icon thread uses it -----------------------
+
+
+def meanwhile(change: Callable[[], None]) -> threading.Thread:
+    """Runs `change` in another thread: to its end if nothing holds it back."""
+    other = threading.Thread(target=change, daemon=True)
+    other.start()
+    other.join(0.2)
+    return other
+
+
+def test_a_new_list_waits_for_the_icon_being_kept(tv: Tv, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = tv.client()
+    client._remember_icon_request("/1.png")
+    valid = client._valid_icon_reply
+    others: list[threading.Thread] = []
+
+    def and_the_list_changes(path: str, now: float, asked: bool = False) -> bool:
+        accepted = valid(path, now, asked)
+        others.append(meanwhile(lambda: client.icon_catalog(())))
+        return accepted
+
+    monkeypatch.setattr(client, "_valid_icon_reply", and_the_list_changes)
+    client._note_icon({"iconPath": "/1.png", "imageBase64": "aaaa"})
+    others[0].join(5)
+    assert client._icons == {}
+    assert client._icon_cache_bytes == 0
+
+
+def test_a_new_list_waits_for_the_requests_being_read(tv: Tv) -> None:
+    client = tv.client()
+    others: list[threading.Thread] = []
+
+    class Requests(dict[str, float]):
+        def items(self) -> Any:
+            for item in super().items():
+                if not others:
+                    others.append(meanwhile(lambda: client.icon_catalog(())))
+                yield item
+
+    client._icon_requests = Requests()
+    client._remember_icon_request("/1.png")
+    client._remember_icon_request("/2.png")
+    others[0].join(5)
+    assert client._icon_requests == {}
+    assert client._icon_paths == set()
+
+
+def test_an_icon_evicted_from_the_cache_is_no_longer_asked_for(
+    tv: Tv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tv_samsung_messages, "SAMSUNG_ICON_CACHE_MAX_BYTES", 6)
+    client = tv.client()
+    for path in ("/1.png", "/2.png"):
+        client._remember_icon_request(path)
+        client._note_icon({"iconPath": path, "imageBase64": "aaaa"})
+    assert list(client._icons) == ["/2.png"]
+    assert "/1.png" not in client._icon_paths
+    assert "/1.png" not in client._icon_requests

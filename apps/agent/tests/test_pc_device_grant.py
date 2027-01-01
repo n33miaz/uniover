@@ -47,6 +47,9 @@ class Grant:
     def distrust(self) -> None:
         self.distrusted += 1
 
+    def loss_saved(self) -> bool:
+        return True
+
 
 class Prompt:
     """The window of the PC; with no answer it stays open."""

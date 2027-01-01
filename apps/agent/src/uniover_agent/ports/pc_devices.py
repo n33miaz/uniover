@@ -45,6 +45,10 @@ class OwnerGrant(Protocol):
         """Past decisions were lost: who is new can no longer be known."""
         ...
 
+    def loss_saved(self) -> bool:
+        """Whether that loss is on disk, so what showed it may be written over."""
+        ...
+
 
 class DeviceStore(Protocol):
     """As decisões guardadas neste PC (sobrevivem ao reinício do agente)."""

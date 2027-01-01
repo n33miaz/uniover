@@ -74,10 +74,14 @@ def turn_off(file: FilesGrantFile, settings: Settings, how: GrantSource) -> None
 
 def reset_after_pairing(settings: Settings, api_url: str, agent_id: str) -> None:
     """A new pairing may be of another account: nothing of the permission before it stays. Files
-    that were off stay off. `OSError` when it could not be done."""
+    that were off, or may have been, stay off. `OSError` when it could not be done."""
     file = FilesGrantFile(installation_base())
     before = file.read()
-    off = not settings.pc_files or (before is not None and before.state == "off")
+    off = (
+        not settings.pc_files
+        or (before is None and file.used())
+        or (before is not None and before.state == "off")
+    )
     file.write("off" if off else "ask", "pairing", api_url=api_url, agent_id=agent_id)
     file.forget_devices()
 
@@ -177,8 +181,8 @@ class FilesAccess:
         self._tasks: set[asyncio.Task[None]] = set()
         self._asking: asyncio.Task[None] | None = None
         self._restarting = False
-        # Before the takeover the files of the lists belong to the process that is leaving.
-        self._owner = True
+        # Until `start` says so, the files of the lists may belong to another process.
+        self._owner = False
 
     # ---- the grant of the lists -----------------------------------------------------------------
 
@@ -213,6 +217,20 @@ class FilesAccess:
         _log.warning("decisões sobre os aparelhos perdidas: os arquivos voltam a perguntar no PC")
         with suppress(OSError):
             _write(self._file, self._settings, "ask", "lost")
+
+    def loss_saved(self) -> bool:
+        """Whether the record no longer gives what was lost; tries again to save that."""
+        grant = self._file.read()
+        if grant is None:
+            if self._file.used():
+                return False  # it may still say "on"
+        elif grant.state != "on" or self._in_force(grant):
+            return True
+        try:
+            _write(self._file, self._settings, "ask", "lost")
+        except OSError:
+            return False
+        return True
 
     def govern(self, *lists: DeviceApprovals | None) -> None:
         self._lists = tuple(one for one in lists if one is not None)
@@ -272,6 +290,10 @@ class FilesAccess:
         `owner`, another process still decides, until `take_over`."""
         self._on_lane = on_lane
         self._owner = owner
+        if owner:
+            # What `govern` took back without writing is read and taken back again.
+            for one in self._lists:
+                one.load_decisions()
         self._settle()
         self._read_record()
         self._report()
