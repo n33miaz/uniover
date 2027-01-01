@@ -278,6 +278,8 @@ describe('FamilyEnterPage and the accounts', () => {
       'De um computador seu, o administrador vê se está ligado e o registro técnico do programa (horários, erros e comandos). Pode ligar o computador, reiniciar ou atualizar o programa e remover a conexão. Sem você compartilhar, não vê a tela, os arquivos nem o que você digita.';
     const FAMILY_SEES =
       'A família vê o seu nome, e quem convidou pode mudar ou tirar o seu acesso.';
+    const INVITER_SEES =
+      'Quem convidou vê o tempo de uso e o que você faz nas TVs e PCs que compartilhar com você.';
 
     it('comes before the form of a new account', async () => {
       anonymous();
@@ -295,7 +297,7 @@ describe('FamilyEnterPage and the accounts', () => {
     it('also says what the family sees, in the link of a family', async () => {
       anonymous();
       await render(FAMILY);
-      expect(seen()).toEqual([FAMILY_SEES, USE, COMPUTER]);
+      expect(seen()).toEqual([FAMILY_SEES, INVITER_SEES, USE, COMPUTER]);
       expect(screen().querySelector('details')!.open).toBe(true);
     });
 
@@ -303,7 +305,13 @@ describe('FamilyEnterPage and the accounts', () => {
       api.me.mockResolvedValue(person(ANA, { role: 'owner' }));
       await render(FAMILY);
       await preview();
-      expect(seen()).toEqual([FAMILY_SEES]);
+      expect(seen()).toEqual([FAMILY_SEES, INVITER_SEES]);
+    });
+
+    it('says in the link of a family that who invited sees the usage and the activity', async () => {
+      anonymous();
+      await render(FAMILY);
+      expect(seen()).toContain(INVITER_SEES);
     });
 
     it('uses no dash nor emoji', async () => {
