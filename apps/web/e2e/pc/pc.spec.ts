@@ -23,6 +23,7 @@ import {
   hiddenControls,
   mockPcHouse,
 } from './pc-page';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -1076,10 +1077,7 @@ test.describe('Atalhos', () => {
     await arm(page, 'Alt');
     await expect(page.locator('.armed')).toContainText('Alt');
     await page.getByRole('link', { name: 'Voltar ao Início' }).click();
-    await page
-      .locator('article[data-module="pc"]')
-      .getByRole('link', { name: 'PC: Abrir controle' })
-      .click();
+    await openModule(page, 'pc');
     await expect(status(page)).toHaveText('Conectado');
     await expect(page.locator('.armed')).toHaveCount(0);
   });

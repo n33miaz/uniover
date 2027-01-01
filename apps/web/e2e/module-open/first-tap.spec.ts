@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
-import { MODULES, ModuleName, mockModules, preparePage } from './open-measure';
+import { MODULES, ModuleName, mockModules, preparePage, showCard } from './open-measure';
 
 // The mocks do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -55,6 +55,7 @@ test('after the first screen, the first tap on each module downloads no code bef
   for (const name of Object.keys(MODULES) as ModuleName[]) {
     const { card, content } = MODULES[name];
     const before = code.asked.length;
+    await showCard(page, name);
     await page.locator(card).click();
     await expect(page.locator(content)).toBeVisible();
     // The tour of the module is a file of its own, asked for once the screen is there.

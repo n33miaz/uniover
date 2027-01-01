@@ -5,6 +5,7 @@ import { finishInvite, openInvite } from '../auth/accept-invite';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -93,7 +94,7 @@ test.describe('head por módulo no cliente', () => {
     await expectHead(page, ROOT);
     await markDocument(page);
 
-    await page.getByRole('link', { name: 'Abrir controle' }).click();
+    await openModule(page, 'tv');
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
     await expectHead(page, TV);
@@ -105,7 +106,7 @@ test.describe('head por módulo no cliente', () => {
     await expectHead(page, ROOT);
     await expectTargetsRespond(page);
 
-    await page.getByRole('link', { name: 'Ver treino' }).click();
+    await openModule(page, 'training');
     await expect(page).toHaveURL(/\/treino\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();
     await expectHead(page, TRAINING);
@@ -159,7 +160,7 @@ test.describe('head por módulo no cliente', () => {
       );
       const link = page.locator(`a.card-link[href^="/${slug}"]`);
       await expect(link).toHaveAttribute('href', `/${slug}/`);
-      await link.click();
+      await openModule(page, slug === 'treino' ? 'training' : slug);
       await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute(
         'href',
         scopeOf(slug).manifest,
@@ -202,7 +203,7 @@ test.describe('head por módulo no cliente', () => {
 
     await expect(page).toHaveURL(/\/$/);
     await expectHead(page, ROOT);
-    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await openModule(page, 'tv');
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
     await expectHead(page, TV);

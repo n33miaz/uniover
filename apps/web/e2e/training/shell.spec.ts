@@ -1,5 +1,6 @@
 import { expect, expectNoHorizontalScroll, test, waitForServiceWorkerControl } from '../fixtures';
 import { SEED_EXERCISE_IDS, SEED_ROUTINE_IDS } from './support/training-seed';
+import { openModule } from '../home/open-module';
 import { openTraining, startTraining, waitForCatalog } from './support/training-pages';
 
 test.describe('casca do Treino', () => {
@@ -156,7 +157,7 @@ test.describe('casca do Treino', () => {
     const card = page.locator('article[data-module="training"]');
     await expect(card).toBeVisible();
     await expect(card).not.toContainText('Em Breve');
-    await card.getByRole('link', { name: 'Ver treino' }).click();
+    await openModule(page, 'training');
     await expect(page).toHaveURL(/\/treino\/$/);
     await expect(page.locator('app-training-page')).toBeVisible();
   });

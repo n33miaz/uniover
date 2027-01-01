@@ -11,6 +11,7 @@ import {
   TvMock,
   waitForTvStream,
 } from '../tv/tv-mock';
+import { openModule } from '../home/open-module';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker. E aqui a dica
 // do atalho na tela de início fica LIGADA (o padrão dos outros testes é silenciá-la).
@@ -767,7 +768,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
     });
     await signInAsOwner();
     await page.goto('/?uniover_app=root&uniover_rev=2');
-    await page.getByRole('link', { name: 'Ver treino' }).click();
+    await openModule(page, 'training');
     await expect(trainingHeading(page)).toBeVisible();
     await page.clock.fastForward(AFTER_DELAY_MS);
     await expectSheetClosed(page);
@@ -788,7 +789,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
     await page.evaluate(
       () => ((window as unknown as { sameDocument: boolean }).sameDocument = true),
     );
-    await page.getByRole('link', { name: 'Abrir controle' }).first().click();
+    await openModule(page, 'tv');
     await settleTv(page);
     expect(
       await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument),
@@ -918,7 +919,7 @@ test.describe('iPhone: quem já instalou ou já respondeu não é perguntado de 
       await signInAsOwner();
       await page.goto('/?uniover_app=root&uniover_rev=2');
       await homeReady(page);
-      await page.getByRole('link', { name: 'Ver treino' }).click();
+      await openModule(page, 'training');
       await expect(page.getByRole('heading', { level: 1, name: 'Treino' })).toBeVisible();
       await page.clock.fastForward(AFTER_DELAY_MS * 3);
       await expectSheetClosed(page);
