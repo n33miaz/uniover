@@ -100,7 +100,11 @@ class _SamsungTvWs(SamsungChannel):
         """O campo aberto no teclado da TV passa a ter este texto (vazio o limpa)."""
         if self.connection is None:
             raise ConnectionError("o canal da TV Samsung não está aberto")
-        self._take_notices(self.connection)
+        with self.before_icons():
+            return self._type(text, self.connection)
+
+    def _type(self, text: str, connection: websocket.WebSocket) -> TextOutcome:
+        self._take_notices(connection)
         first = not self._text_announced
         # Antes do primeiro texto, um erro da TV é de outro pedido. Depois, pode ser a recusa de um
         # texto cuja resposta já não era esperada: este a conta, mesmo com o teclado já fechado.

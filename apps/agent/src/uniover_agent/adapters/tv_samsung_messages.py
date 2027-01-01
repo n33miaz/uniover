@@ -9,8 +9,12 @@ Every channel of the TV reads through `SamsungSocket` and `receive`: a message h
 and must be whole before a deadline.
 """
 
+import contextlib
+import json
 import socket
+import threading
 import time
+from collections.abc import Iterator
 from typing import Any, cast
 
 import websocket
@@ -30,6 +34,7 @@ from samsungtvws.remote import ChannelEmitCommand
 MS_IME_START = "ms.remote.imeStart"
 MS_IME_UPDATE = "ms.remote.imeUpdate"
 MS_IME_END = "ms.remote.imeEnd"
+ED_APP_ICON_EVENT = "ed.apps.icon"
 # Avisos que podem chegar no meio de uma resposta esperada e não são ela.
 PASSING_EVENTS = frozenset(
     {
@@ -39,10 +44,17 @@ PASSING_EVENTS = frozenset(
         MS_IME_START,
         MS_IME_UPDATE,
         MS_IME_END,
+        # An icon that came after its wait ended is not the answer to anything else.
+        ED_APP_ICON_EVENT,
     }
 )
 PASSING_EVENTS_MAX = 20
 SAMSUNG_TEXT_SLICE_SECONDS = 0.05
+# How long an icon is waited for, and how long after being asked it may still come.
+SAMSUNG_ICON_SECONDS = 1.0
+SAMSUNG_ICON_LATE_SECONDS = 5.0
+# The wait for an icon stops this often to see if a text or the app list wants the channel.
+SAMSUNG_ICON_SLICE_SECONDS = 0.05
 # What the TV already said is on its way: reading all of it never takes longer than this.
 SAMSUNG_NOTICES_SECONDS = 1.0
 # The largest answers are an app icon in base64 and the app list, both well under 1 MiB.
@@ -131,37 +143,85 @@ class SamsungMessages(SamsungTVWS):
     # A TV disse um erro que nenhum texto contou ainda. Ela não diz de qual pedido ele é.
     _refused = False
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Who reads the channel, and who waits to: the icons give way to everybody else.
+        self._turn = threading.Lock()
+        self._ahead: list[None] = []
+        # The icons that arrived (empty when the TV has none), by the path they were asked with.
+        self._icons: dict[str, str] = {}
+        self._icon_paths: set[str] = set()
+        # The request whose answer has not come, and when it was made.
+        self._icon_asked: str | None = None
+        self._icon_asked_at = 0.0
+        # This TV says in the answer which icon it is.
+        self._icons_named = False
+
+    @contextlib.contextmanager
+    def before_icons(self) -> Iterator[None]:
+        """Takes the channel; the wait for an icon under way ends within one slice."""
+        self._ahead.append(None)
+        with self._turn:
+            self._ahead.pop()
+            yield
+
     def app_icon(self, icon_path: str) -> str | None:
-        # A resposta vem no mesmo socket síncrono usado pelo `app_list`; não iniciamos o loop de
-        # eventos porque o driver mantém a conexão quente e faz as chamadas numa thread.
-        self._ws_send(
-            {
-                "method": "ms.channel.emit",
-                "params": {
-                    "event": "ed.apps.icon",
-                    "to": "host",
-                    "data": {"iconPath": icon_path},
-                },
-            }
-        )
-        if self.connection is None:
+        """The icon in base64, empty if the TV has none; `None` if the answer has not come.
+
+        An answer that does not say which icon it is belongs to the last request. So the next one
+        is only made once the answer can no longer come, and a late one is kept for its own app.
+        """
+        if not self._turn.acquire(timeout=SAMSUNG_ICON_SECONDS):
             return None
         try:
-            response = self._answer()
-        except Exception:
-            return None
-        if response.get("event") != "ed.apps.icon":
-            return None
-        data = response.get("data")
+            if self._icon_asked is not None and not self._icons_named:
+                self._await_icon(self._icon_asked, self._icon_asked_at + SAMSUNG_ICON_LATE_SECONDS)
+            # Sent straight on the connection: the library would open a closed channel, and the TV
+            # could then show "Allow" with nobody asking.
+            connection = self.connection
+            if icon_path not in self._icons and connection is not None and not self._ahead:
+                self._icon_asked, self._icon_asked_at = icon_path, time.monotonic()
+                self._icon_paths.add(icon_path)
+                params = {
+                    "event": ED_APP_ICON_EVENT,
+                    "to": "host",
+                    "data": {"iconPath": icon_path},
+                }
+                connection.send(json.dumps({"method": "ms.channel.emit", "params": params}))
+                self._await_icon(icon_path, self._icon_asked_at + SAMSUNG_ICON_SECONDS)
+            return self._icons.pop(icon_path, None)
+        finally:
+            self._turn.release()
+
+    def _await_icon(self, icon_path: str, deadline: float) -> None:
+        while icon_path not in self._icons and not self._ahead and self.connection is not None:
+            now = time.monotonic()
+            if now >= deadline:
+                return
+            with contextlib.suppress(websocket.WebSocketTimeoutException):
+                data = receive(self.connection, min(deadline, now + SAMSUNG_ICON_SLICE_SECONDS))
+                self._note_event(samsung_helper.process_api_response(data))
+
+    def _note_icon(self, data: object) -> None:
         if not isinstance(data, dict):
-            return None
+            return
+        path = data.get("iconPath")
+        if isinstance(path, str) and path in self._icon_paths:
+            self._icons_named = True
+        else:
+            path = self._icon_asked
+        if path is None:
+            return
+        if path == self._icon_asked:
+            self._icon_asked = None
         image = data.get("imageBase64")
-        return image if isinstance(image, str) and image else None
+        self._icons[path] = image if isinstance(image, str) else ""
 
     def app_list(self) -> list[dict[str, Any]] | None:
         """Igual à da biblioteca, mas um aviso do teclado da TV na fila não vira "sem lista"."""
-        self._ws_send(ChannelEmitCommand.get_installed_app())
-        response = self._answer()
+        with self.before_icons():
+            self._ws_send(ChannelEmitCommand.get_installed_app())
+            response = self._answer()
         if response.get("event") != ED_INSTALLED_APP_EVENT:
             return None
         return parse_installed_app(response)
@@ -207,3 +267,5 @@ class SamsungMessages(SamsungTVWS):
             self._ime_open = False
         elif event == MS_ERROR_EVENT:
             self._refused = True
+        elif event == ED_APP_ICON_EVENT:
+            self._note_icon(response.get("data"))
