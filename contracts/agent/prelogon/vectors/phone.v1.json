@@ -1,0 +1,58 @@
+{
+  "description": "What the phone exchanges before the first sign-in (ADR 0046) beyond the prelogon.* messages: the two HTTP answers and the direct channel. sessionId, sdp and token are those of the examples of prelogon.offer.v1 and prelogon.answer.v1. The API, the PC side and the page are tested against this file.",
+  "http": {
+    "session": {
+      "sessionId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01",
+      "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+      "token": "q3Vx9Zk2mP7sT1wY4bN8cR5dF6gH0jLa"
+    },
+    "accepted": { "accepted": true, "reason": null },
+    "refused": [
+      { "accepted": false, "reason": "not_ready" },
+      { "accepted": false, "reason": "busy" },
+      { "accepted": false, "reason": "proof" },
+      { "accepted": false, "reason": "failed" }
+    ]
+  },
+  "channels": [
+    { "label": "input", "ordered": true, "auth": { "k": "auth", "tok": "q3Vx9Zk2mP7sT1wY4bN8cR5dF6gH0jLa" } },
+    { "label": "screen", "ordered": true, "auth": { "k": "auth", "token": "q3Vx9Zk2mP7sT1wY4bN8cR5dF6gH0jLa" } }
+  ],
+  "ready": {
+    "k": "ready",
+    "life": 300,
+    "caps": ["pc.key.v2", "pc.tap.v1", "pc.text.v2", "pc.text.v3"],
+    "sc": ["prelogon"]
+  },
+  "commands": [
+    { "k": "cmd", "i": "c1", "t": "pc.text.v2", "b": { "text": "Marca-9f3!" } },
+    { "k": "cmd", "i": "c2", "t": "pc.key.v2", "b": { "key": "ENTER" } },
+    { "k": "cmd", "i": "c3", "t": "pc.text.v3", "b": { "text": "Marca-9f3!" } },
+    {
+      "k": "cmd",
+      "i": "c4",
+      "t": "pc.tap.v1",
+      "b": { "m": 1, "l": 0, "u": 32768, "v": 32768, "w": 320, "h": 200, "button": "LEFT", "action": "CLICK" }
+    }
+  ],
+  "unsupported": [
+    { "k": "cmd", "i": "u1", "t": "pc.text.v1", "b": { "text": "Marca-9f3!" } },
+    { "k": "cmd", "i": "u2", "t": "pc.key.v1", "b": { "key": "ENTER" } },
+    { "k": "cmd", "i": "u3", "t": "pc.key.v2", "b": { "key": "SHIFT", "action": "DOWN" } }
+  ],
+  "acks": {
+    "accepted": { "k": "ack", "i": "c1", "ok": true },
+    "beforeTheProof": { "k": "ack", "i": "c1", "ok": false, "c": "unlock_required" },
+    "unsupported": { "k": "ack", "i": "u1", "ok": false, "c": "unsupported" }
+  },
+  "bye": {
+    "signedIn": { "k": "bye", "r": "signed_in" },
+    "others": [
+      { "k": "bye", "r": "api_lost" },
+      { "k": "bye", "r": "lifetime" },
+      { "k": "bye", "r": "proof" },
+      { "k": "bye", "r": "helper" },
+      { "k": "bye", "r": "shutdown" }
+    ]
+  }
+}

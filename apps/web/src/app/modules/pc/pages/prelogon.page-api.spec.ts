@@ -43,8 +43,8 @@ describe('PrelogonApi', () => {
     const offer = http.expectOne(`${BASE}/a1/prelogon/sessions`);
     expect(offer.request.method).toBe('POST');
     expect(offer.request.body).toEqual({ sdp: 'OFFER' });
-    offer.flush({ sessionId: 's1', sdp: 'ANSWER' });
-    await expect(opened).resolves.toEqual({ sessionId: 's1', sdp: 'ANSWER' });
+    offer.flush({ sessionId: 's1', sdp: 'ANSWER', token: 'tok' });
+    await expect(opened).resolves.toEqual({ sessionId: 's1', sdp: 'ANSWER', token: 'tok' });
 
     const approved = api.approve('a1', 's1');
     const approval = http.expectOne(`${BASE}/a1/prelogon/sessions/s1/approval`);
@@ -54,9 +54,12 @@ describe('PrelogonApi', () => {
     await expect(approved).resolves.toEqual({ accepted: false, reason: 'busy' });
   });
 
-  it('refuses an answer out of the format', async () => {
+  it.each([
+    { sdp: 'ANSWER', token: 'tok' },
+    { sessionId: 's1', sdp: 'ANSWER' },
+  ])('refuses an answer out of the format', async (answer) => {
     const opened = api.open('a1', 'OFFER');
-    http.expectOne(`${BASE}/a1/prelogon/sessions`).flush({ sdp: 'ANSWER' });
+    http.expectOne(`${BASE}/a1/prelogon/sessions`).flush(answer);
     await expect(opened).rejects.toThrow('fora do formato');
   });
 });

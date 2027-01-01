@@ -6,6 +6,7 @@ import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { type PcMock, READY, mockPcApi } from './pc-mock';
 import {
+  byeRtc,
   closeRtcScreen,
   injectRtcScreenFrame,
   injectRtcScreenMonitors,
@@ -72,7 +73,7 @@ test.beforeEach(async ({ context, page }) => {
   pc.status = { ...READY, agentId: PC, name: 'PC de casa' };
   await mockTvApi(context, identity);
   await installFakeEventSource(page);
-  await installFakeRtc(page);
+  await installFakeRtc(page, { caps: ['pc.key.v2', 'pc.tap.v1', 'pc.text.v2', 'pc.text.v3'] });
   await answerPasskeys(page);
   await context.route(`**/api/v1/devices/agents/${PC}/prelogon**`, (route) => {
     const path = new URL(route.request().url()).pathname.split('/prelogon')[1];
@@ -120,9 +121,9 @@ test('from the list of computers to the remote: one action, one passkey, typing,
   await field(page).pressSequentially(SECRET);
   await field(page).press('Enter');
   await expect(field(page)).toHaveValue('');
-  const sent = (await rtcLog(page))!.screen!.filter(({ k }) => k === 'cmd');
+  const sent = (await rtcLog(page))!.input.filter(({ k }) => k === 'cmd');
   expect(sent.map(({ b }) => (b as { text?: string }).text ?? '').join('')).toBe(SECRET);
-  expect(sent.at(-1)).toMatchObject({ t: 'pc.key.v1', b: { key: 'ENTER' } });
+  expect(sent.at(-1)).toMatchObject({ t: 'pc.key.v2', b: { key: 'ENTER' } });
   expect(calls.map(({ path }) => path)).toEqual(['/sessions', `/sessions/${SESSION}/approval`]);
   expect(JSON.stringify([calls, devices.requests, pc.requests])).not.toContain(SECRET);
   expect(
@@ -130,11 +131,7 @@ test('from the list of computers to the remote: one action, one passkey, typing,
   ).not.toContain(SECRET);
 
   waiting = false;
-  await page.evaluate(() =>
-    (window as unknown as { __rtcSendScreen: (data: string) => void }).__rtcSendScreen(
-      '{"k":"bye","r":"signed_in"}',
-    ),
-  );
+  await byeRtc(page, 'signed_in');
   await expect(
     page.getByRole('status').filter({ hasText: 'Alguém entrou no Windows' }),
   ).toBeVisible();
