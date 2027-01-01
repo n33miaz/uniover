@@ -48,6 +48,12 @@ public sealed class TvModuleOptions
     /// </summary>
     public int LinkStaleSeconds { get; set; } = 90;
 
+    /// <summary>Most app icons one account keeps apart from its TVs; over it, the oldest go.</summary>
+    public int AppIconsPerOwner { get; set; } = 500;
+
+    /// <summary>Most bytes of image in those icons of one account; over it, the oldest go.</summary>
+    public int AppIconBytesPerOwner { get; set; } = 8 * 1024 * 1024;
+
     /// <summary>Espera antes de gravar uma mudança de estado, para juntar oscilações rápidas numa escrita só.</summary>
     public int StateDebounceSeconds { get; set; } = 2;
 
@@ -206,6 +212,8 @@ public sealed class TvModuleOptions
             && options.LivreTimeoutSeconds > 0
             && options.StateDebounceSeconds >= 0
             && options.LinkStaleSeconds > 0
+            && options.AppIconsPerOwner > 0
+            && options.AppIconBytesPerOwner > 0
             && options.PowerOffReserveMinutes is >= 1 and <= 24 * 60
             && options.PowerOffStartupWindowMinutes is >= 0 and <= 60
             && options.PowerOffStartupPollSeconds is >= 1 and <= 600
