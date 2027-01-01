@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from . import test_install_folder as installer
+from . import support_install_script as installer
 from .support_install_folders import cloud_folder
 from .test_launcher_folder import (
     CONFIGURED,
