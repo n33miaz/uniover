@@ -202,6 +202,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         ("POST", "/api/v1/identity/household/invites/preview"),
         ("POST", "/api/v1/identity/household/invites/accept"),
         ("PUT", "/api/v1/identity/household/members/{userId:guid}"),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/usage"),
+        ("GET", "/api/v1/identity/household/members/{userId:guid}/activity"),
         ("POST", "/api/v1/identity/household/members/{userId:guid}/extend"),
         ("POST", "/api/v1/identity/household/members/{userId:guid}/pause"),
         ("POST", "/api/v1/identity/household/members/{userId:guid}/resume"),
