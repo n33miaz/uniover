@@ -85,3 +85,20 @@ export async function recordMotion(page: Page) {
 
 export const motionSeen = (page: Page) =>
   page.evaluate(() => (window as unknown as { seenMotion: string[] }).seenMotion.splice(0));
+
+/** The height of the bar of Salvar in each frame, from a tap on `name` until the bar has nothing left to move. */
+export const barHeights = (page: Page, name: string) =>
+  page.getByRole('switch', { name }).evaluate(async (field: HTMLElement) => {
+    const bar = () => document.querySelector<HTMLElement>('.save');
+    const opens = !bar();
+    const heights: number[] = [];
+    const start = performance.now();
+    field.click();
+    // Longer than the longest wait of a group plus the movement itself.
+    while (performance.now() - start < 700 && (opens || bar())) {
+      await new Promise(requestAnimationFrame);
+      const height = bar()?.getBoundingClientRect().height;
+      if (height !== undefined) heights.push(Math.round(height * 10) / 10);
+    }
+    return heights;
+  });
