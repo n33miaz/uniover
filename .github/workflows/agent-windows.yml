@@ -138,6 +138,7 @@ jobs:
             'test_run_agent_sync'
             'test_installer_swap'
             'test_windows_installer'
+            'test_windows_installer_shortcuts'
             'test_scheduled_task'
             'test_update_path'
           )
