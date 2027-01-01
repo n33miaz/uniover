@@ -49,6 +49,22 @@ describe('AppIcon', () => {
     expect(host.className).not.toContain('wide');
   });
 
+  it('follows `lazy` both ways on the same tile, keeping its image', () => {
+    const uri = pngIcon(96, 96);
+    show(makeShortcut(1, { iconDataUri: uri }));
+    const img = image()!;
+    for (const [lazy, loading] of [
+      [true, 'lazy'],
+      [false, 'eager'],
+    ] as const) {
+      fixture.componentRef.setInput('lazy', lazy);
+      fixture.detectChanges();
+      expect(image()).toBe(img);
+      expect(img.getAttribute('loading')).toBe(loading);
+      expect(img.getAttribute('src')).toBe(uri);
+    }
+  });
+
   it('also draws a WebP', () => {
     show(makeShortcut(1, { iconDataUri: webpIcon('lossless', 128, 128) }));
     expect(image()).not.toBeNull();
