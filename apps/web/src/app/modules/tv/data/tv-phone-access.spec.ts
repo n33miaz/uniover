@@ -269,6 +269,138 @@ describe('TvPhoneAccess', () => {
     expect(store.tell.mock.calls[0][0]).toBe('error');
   });
 
+  describe('what is shown belongs to one account and one TV', () => {
+    const COZINHA = makeTv('cozinha', { kind: 'samsung', appOnly: true, agentSlug: null });
+    const PCS = [
+      { ...PC, slug: 'pc-a', name: 'Escritório' },
+      { ...PC, slug: 'pc-b', name: 'Outro' },
+    ];
+    const shown = () => [
+      access.phase(),
+      access.names(),
+      access.found(),
+      access.stuck(),
+      access.codeUntil(),
+    ];
+    const NOTHING = ['choose', { pc: '', tv: '' }, [], false, null];
+    let answer: (value: unknown) => void;
+    /** Another person on the same phone, where this TV is linked too. */
+    const changeAccount = () => {
+      signIn('2');
+      TestBed.inject(PhoneTvs).move('n1', 'sala');
+    };
+    /** A delivery of the first account whose answer is still to come. */
+    const sending = async () => {
+      routes.put.mockReturnValueOnce(new Promise((done) => (answer = done)));
+      await start();
+      await tap(true);
+      expect(access.phase()).toBe('sending');
+    };
+
+    it('clears everything when the person leaves the account', async () => {
+      await start();
+      expect(access.phase()).toBe('code');
+      TestBed.inject(SessionState).clear();
+      expect(shown()).toEqual(NOTHING);
+    });
+
+    it('shows nothing of the former account during its delivery, nor at its end', async () => {
+      await sending();
+      changeAccount();
+      expect(shown()).toEqual(NOTHING);
+      access.open(SALA, PCS);
+      const own = ['choose', { pc: 'Escritório', tv: '' }, [], false, null];
+      expect(shown()).toEqual(own);
+      answer('phone_permission_refused');
+      await settle();
+      expect(shown()).toEqual(own);
+      expect(store.tell).not.toHaveBeenCalled();
+      expect(store.refreshTvs).not.toHaveBeenCalled();
+    });
+
+    it('starts the delivery of the new account after the former one ended', async () => {
+      await sending();
+      changeAccount();
+      access.open(SALA, [PC]);
+      await settle();
+      expect(access.phase()).toBe('finding');
+      expect(routes.begin).toHaveBeenCalledTimes(1);
+      answer('ok');
+      await settle();
+      expect(access.phase()).toBe('code');
+      expect(routes.begin).toHaveBeenCalledTimes(2);
+      await tap(true);
+      expect(access.phase()).toBe('put:ok');
+      expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+    });
+
+    it('a question of the former account does not hold the new one', async () => {
+      await start();
+      changeAccount();
+      access.open(SALA, [PC]);
+      await settle();
+      expect(access.phase()).toBe('code');
+      expect(routes.begin).toHaveBeenCalledTimes(2);
+      await tap(true);
+      expect(routes.put).toHaveBeenCalledTimes(1);
+      expect(access.phase()).toBe('put:ok');
+    });
+
+    it('the same account that closes and opens the sheet again still sees its delivery', async () => {
+      await sending();
+      const before = shown();
+      access.leave();
+      access.open(SALA, [PC]);
+      expect(shown()).toEqual(before);
+      answer('tv_standby');
+      await settle();
+      expect(access.phase()).toBe('put:tv_standby');
+      expect(store.tell).not.toHaveBeenCalled();
+    });
+
+    it('another TV of the same account starts clean, and the first one is told on the remote', async () => {
+      await sending();
+      access.leave();
+      access.open(COZINHA, PCS);
+      const own = ['choose', { pc: 'Escritório', tv: '' }, [], false, null];
+      expect(shown()).toEqual(own);
+      answer('tv_standby');
+      await settle();
+      expect(shown()).toEqual(own);
+      expect(store.tell).toHaveBeenCalledTimes(1);
+      expect(store.tell.mock.calls[0][0]).toBe('error');
+    });
+
+    it('goes back to the delivery of the first TV when its sheet opens again', async () => {
+      await sending();
+      access.leave();
+      access.open(COZINHA, [PC]);
+      access.leave();
+      access.open(SALA, [PC]);
+      expect(access.phase()).toBe('sending');
+      answer('ok');
+      await settle();
+      expect(access.phase()).toBe('put:ok');
+      // The one of the other TV was given up while it waited.
+      expect(routes.begin.mock.calls).toEqual([['sala', 'pc-sala']]);
+    });
+
+    it('puts the PC back on its TV out of the sight of another TV', async () => {
+      onAnotherTv();
+      await start();
+      await tap(true);
+      routes.put.mockReturnValueOnce(new Promise((done) => (answer = done)));
+      await tap(true);
+      access.leave();
+      access.open(COZINHA, PCS);
+      answer('tv_standby');
+      await settle();
+      expect(driven).toBe('nearby-quarto');
+      expect(access.phase()).toBe('choose');
+      expect(access.names()).toEqual({ pc: 'Escritório', tv: '' });
+    });
+  });
+
   describe('with the PC on another TV', () => {
     beforeEach(onAnotherTv);
 
