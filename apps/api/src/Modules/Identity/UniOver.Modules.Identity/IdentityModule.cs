@@ -77,8 +77,10 @@ public static class IdentityModule
             .Bind(configuration.GetSection(IdentityModuleOptions.SectionName + ":RecoveryEmail"))
             .Validate(o => o.IsValid(), "RecoveryEmail exige provedor, credenciais, remetente e URL HTTPS quando habilitado.")
             .ValidateOnStart();
-        services.AddHttpClient<ResendRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(8));
-        services.AddHttpClient<GmailRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(12));
+
+        // The senders write their own line, with a code only: the loggers of the factory would write the message of a network failure.
+        services.AddHttpClient<ResendRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(8)).RemoveAllLoggers();
+        services.AddHttpClient<GmailRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(12)).RemoveAllLoggers();
         services.AddSingleton<GmailAccessTokenCache>();
         services.AddTransient<IRecoveryEmailSender>(sp =>
             sp.GetRequiredService<IOptions<PasswordRecoveryEmailOptions>>().Value.UsesGmail
@@ -86,6 +88,7 @@ public static class IdentityModule
                 : sp.GetRequiredService<ResendRecoveryEmailSender>());
         services.AddSingleton<RecoveryEmailQueue>();
         services.AddSingleton<IHostedService, RecoveryEmailWorker>();
+        services.AddHostedService<RecoveryEmailStartupNotice>();
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddModuleDbContext<IdentityDbContext>(
@@ -161,6 +164,7 @@ public static class IdentityModule
         services.AddScoped<LoginHandler>();
         services.AddScoped<ChangePasswordHandler>();
         services.AddScoped<RequestPasswordRecoveryHandler>();
+        services.AddScoped<TestRecoveryEmailHandler>();
         services.AddScoped<CompletePasswordRecoveryHandler>();
         services.AddScoped<RecoverWithCodeHandler>();
         services.AddScoped<TotpEnrollmentHandler>();
@@ -243,6 +247,7 @@ public static class IdentityModule
         group.MapLogin();
         group.MapChangePassword();
         group.MapRequestPasswordRecovery();
+        group.MapTestRecoveryEmail();
         group.MapCompletePasswordRecovery();
         group.MapRecoverWithCode();
         group.MapTotpEnrollment();

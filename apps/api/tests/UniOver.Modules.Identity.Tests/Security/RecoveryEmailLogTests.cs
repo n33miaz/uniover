@@ -101,6 +101,7 @@ public sealed class RecoveryEmailLogTests
     {
         public bool Available => true;
         public Task<bool> TrySendAsync(string email, string token, CancellationToken cancellationToken) => send();
+        public Task<RecoveryEmailResult> SendTestAsync(string email, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class StubHandler(Func<HttpResponseMessage> send) : HttpMessageHandler

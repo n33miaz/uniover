@@ -28,6 +28,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
     [
         ("POST", "/api/v1/identity/auth/login", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/password/recovery", RateLimitPolicies.Login),
+        ("POST", "/api/v1/identity/auth/password/recovery/availability", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/password/reset", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/me/password/recover-with-code", RateLimitPolicies.Login),
         ("POST", "/api/v1/identity/auth/refresh", RateLimitPolicies.Refresh),
