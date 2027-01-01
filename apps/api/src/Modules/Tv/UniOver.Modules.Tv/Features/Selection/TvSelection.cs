@@ -360,22 +360,12 @@ internal static class TvSelectionEndpointFilter
             return refusal;
         }
 
-        if (selected.IsAppOnly && selected.IsAway && endpoint?.Metadata.GetMetadata<ConnectsChosenTvAttribute>() is not null)
-        {
-            await context.HttpContext.RequestServices.GetRequiredService<NearbyTvReplacement>()
-                .TakeAsync(userId, selected.Id, context.HttpContext.RequestAborted);
-            // Read again whatever happened: another request of the same person may have done it.
-            if (await selections.ResolveAsync(userId, selected.Id, context.HttpContext.RequestAborted) is not { } replaced)
-            {
-                return TvProblems.NotFound(null);
-            }
-
-            selected = replaced;
-        }
+        // Only for a TV that the request names, never for the one the account opens on. The route takes the PC after its own validation.
+        var mayConnect = requestedId is not null && selected.IsAway && endpoint?.Metadata.GetMetadata<ConnectsChosenTvAttribute>() is not null;
 
         // Decided once, for every route: reading is free, and what changes something goes to the PC unless the route says otherwise.
         if (selected.IsAppOnly && !HttpMethods.IsGet(context.HttpContext.Request.Method)
-            && endpoint?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
+            && !mayConnect && endpoint?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
         {
             return TvProblems.Fail(selected.WithoutPc);
         }

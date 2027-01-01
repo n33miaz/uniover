@@ -161,6 +161,7 @@ internal static class PermissionEndpoint
         HttpContext http,
         ITvCurrentSelection selection,
         PermissionHandler handler,
+        NearbyTvReplacement replacement,
         CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
@@ -174,12 +175,18 @@ internal static class PermissionEndpoint
                 new Dictionary<string, string[]> { ["leaseId"] = ["Informe o identificador da tela de espera."] });
         }
 
+        if (await replacement.ConnectAsync(origin, cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         var result = await handler.LeaseAsync(origin, selection.Current, request, cancellationToken);
         return result.Response is { } response ? TypedResults.Ok(response) : TvProblems.Fail(result.Failure!);
     }
 
     private static async Task<IResult> RequestAsync(
-        ICurrentUser current, HttpContext http, ITvCurrentSelection selection, PermissionHandler handler, CancellationToken cancellationToken)
+        ICurrentUser current, HttpContext http, ITvCurrentSelection selection, PermissionHandler handler, NearbyTvReplacement replacement,
+        CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
@@ -190,6 +197,11 @@ internal static class PermissionEndpoint
         if (!selection.Current.IsPersisted)
         {
             return TypedResults.NotFound();
+        }
+
+        if (await replacement.ConnectAsync(origin, cancellationToken) is { } refusal)
+        {
+            return refusal;
         }
 
         var result = await handler.RequestAsync(origin, selection.Current, cancellationToken);

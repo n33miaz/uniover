@@ -169,11 +169,27 @@ internal static class PairEndpoint
         PairHandler handler,
         TvLinkedAgents linked,
         TvSharedPcs sharedPcs,
+        NearbyTvReplacement replacement,
         CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
             return TvProblems.Unauthenticated();
+        }
+
+        var errors = PairValidator.Validate(request);
+        // A TV without a PC has nothing for the check below to ask about: it gets the PC first, and only by a valid request.
+        if (selection.Current.IsAppOnly)
+        {
+            if (errors.Count > 0)
+            {
+                return ProblemDetailsExtensions.ValidationProblem(errors);
+            }
+
+            if (await replacement.ConnectAsync(origin, cancellationToken) is { } refusal)
+            {
+                return refusal;
+            }
         }
 
         // The administrator pairs any TV it sees (its own or shared). Any other account only pairs a TV driven by a PC it paired itself: one it merely
@@ -194,7 +210,6 @@ internal static class PairEndpoint
             }
         }
 
-        var errors = PairValidator.Validate(request);
         if (errors.Count > 0)
         {
             return ProblemDetailsExtensions.ValidationProblem(errors);
