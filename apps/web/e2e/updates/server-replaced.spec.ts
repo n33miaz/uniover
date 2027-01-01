@@ -1,0 +1,117 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../fixtures';
+import { markPage, said, samePage, uncovered, useRestartServer } from './restart-kit';
+
+/**
+ * The server is replaced under an open page, as in a deploy: the live connection ends and another instance answers. The page
+ * comes back alone, and a command sent in between reaches the device once or says that it did not. Against a real server and
+ * the real `EventSource`; how long the PC screen takes is in `e2e/pc/server-restart.spec.ts`.
+ */
+const server = useRestartServer();
+test.describe.configure({ timeout: 60_000 });
+
+/** How long a new server may leave the address without an answer in these tests. */
+const DOWN_MS = 2_500;
+const NOT_SENT = 'Sem conexão com o servidor.';
+
+const REMOTES = [
+  {
+    name: 'the PC',
+    path: '/pc/',
+    route: '/pc/click',
+    press: (page: Page) => page.locator('.pad').click(),
+  },
+  {
+    name: 'the TV',
+    path: '/tv/',
+    route: '/tv/keys',
+    press: (page: Page) =>
+      page.getByRole('button', { name: 'Aumentar o volume', exact: true }).click(),
+  },
+] as const;
+
+async function open(page: Page, path: string): Promise<void> {
+  await page.goto(`${server.origin}${path}`);
+  await uncovered(page);
+  await expect(page.getByRole('button', { name: 'Mais opções', exact: true })).toBeVisible();
+  await markPage(page);
+}
+
+/** The commands of one route that reached the device. */
+const arrived = async (route: string) =>
+  (await server.ask()).delivered.filter(({ path }) => path === route);
+
+for (const downMs of [0, DOWN_MS]) {
+  test(`the live connection comes back alone after ${downMs} ms without a server`, async ({
+    page,
+  }) => {
+    await open(page, '/tv/');
+    await expect.poll(async () => (await server.ask()).streams).toBe(1);
+    const { streamsOpened } = await server.ask();
+
+    await server.ask(`/replace?downMs=${downMs}`);
+    const started = Date.now();
+    await expect
+      .poll(async () => (await server.ask()).streamsOpened, { timeout: 15_000, intervals: [50] })
+      .toBe(streamsOpened + 1);
+    const gap = Date.now() - started;
+    test.info().annotations.push({ type: 'measure', description: `stream back in ${gap} ms` });
+    expect(await samePage(page)).toBe(true);
+    expect(await said(page), 'nothing is said about a short replacement').toEqual([]);
+
+    await REMOTES[1].press(page);
+    await expect.poll(() => arrived('/tv/keys')).toMatchObject([{ instance: 2 }]);
+  });
+}
+
+for (const remote of REMOTES) {
+  test.describe(`a command to ${remote.name} while the server is replaced`, () => {
+    test('sent after the replacement, it arrives once', async ({ page }) => {
+      await open(page, remote.path);
+      await server.ask('/replace?downMs=0');
+      await remote.press(page);
+      await expect.poll(() => arrived(remote.route)).toMatchObject([{ instance: 2 }]);
+      expect(await said(page)).not.toContain(NOT_SENT);
+      expect(await samePage(page)).toBe(true);
+    });
+
+    test('sent with nobody answering, it does not arrive later and the person is told', async ({
+      page,
+    }) => {
+      await open(page, remote.path);
+      await server.ask(`/replace?downMs=${DOWN_MS}`);
+      await remote.press(page);
+      await expect.poll(() => said(page)).toContain(NOT_SENT);
+      await page.waitForTimeout(DOWN_MS + 1_000);
+      expect(await arrived(remote.route)).toEqual([]);
+      expect(await samePage(page)).toBe(true);
+    });
+
+    test('done by the old server, whose answer the proxy lost, it is not sent again and the person is told', async ({
+      page,
+    }) => {
+      await open(page, remote.path);
+      await server.ask('/set?next=bad-gateway');
+      await remote.press(page);
+      await expect.poll(() => said(page)).toContain(NOT_SENT);
+      await page.waitForTimeout(1_000);
+      expect(await arrived(remote.route)).toHaveLength(1);
+    });
+
+    test('done by the old server, whose connection ended before the answer, it is not done twice', async ({
+      page,
+      browserName,
+    }) => {
+      await open(page, remote.path);
+      await server.ask('/set?next=delivered');
+      await remote.press(page);
+      await expect.poll(async () => (await arrived(remote.route)).length).toBeGreaterThan(0);
+      await page.waitForTimeout(1_000);
+      // Known defect: Chromium sends a request again when a connection it was reusing ends without an answer, and nothing in
+      // the request lets the server or the agent tell the second one from a new touch.
+      if (browserName === 'chromium') test.fail();
+      expect(await arrived(remote.route)).toHaveLength(1);
+      await expect.poll(() => said(page)).toContain(NOT_SENT);
+    });
+  });
+}
