@@ -188,7 +188,7 @@ internal sealed class BindAgentHandler(
             }
             else
             {
-                watcher.Rebind(current.Id, current.AgentSlug!);
+                watcher.Rebind(current.Id, current.AgentSlug);
             }
         });
 

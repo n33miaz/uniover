@@ -34,6 +34,7 @@ internal sealed partial class ManageTvsHandler(
         var names = holders.Length == 0
             ? []
             : (await accounts.NamesAsync(holders, cancellationToken)).ToDictionary(n => n.UserId, n => n.DisplayName);
+        var same = await SameTvsAsync(visible, cancellationToken);
         return new([.. visible.Select(listed =>
         {
             var received = listed.Received is { IsOnly: true } only ? only : null;
@@ -44,6 +45,7 @@ internal sealed partial class ManageTvsHandler(
                 IsAccountDefault = listed.IsAccountDefault,
                 Until = received?.Until,
                 SharedBy = received is null ? null : names.GetValueOrDefault(received.HolderId),
+                SameAs = same.TryGetValue(listed.Tv.Id, out var onPc) ? onPc : null,
             };
         })]);
     }
@@ -255,7 +257,7 @@ internal sealed partial class ManageTvsHandler(
 
         if (request.AgentSlug is not null)
         {
-            await watcher.SynchronizeBindingAsync(db, tv, resolver, current => watcher.Rebind(current.Id, current.AgentSlug!));
+            await watcher.SynchronizeBindingAsync(db, tv, resolver, current => watcher.Rebind(current.Id, current.AgentSlug));
         }
 
         if (agentChanged)
@@ -400,7 +402,8 @@ internal sealed partial class ManageTvsHandler(
         if (tv.AgentSlug is null)
         {
             return new TvSummary(tv.Id, tv.Name, tv.IsDefault, null, tv.Family, Online: false, [],
-                StandardName: tv.StandardName, Nickname: tv.Nickname, AppOnly: true);
+                StandardName: tv.StandardName, Nickname: tv.Nickname, AppOnly: true,
+                Away: tv.ParkedOn is not null);
         }
 
         var info = presence.Get(tv.AgentSlug);

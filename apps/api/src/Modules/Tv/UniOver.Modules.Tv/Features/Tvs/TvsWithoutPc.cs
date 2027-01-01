@@ -99,7 +99,8 @@ internal sealed class TvsWithoutPcHandler(
         }
 
         if (await db.Tvs.CountAsync(
-            t => t.AgentSlug == null && t.OwnerId == origin.UserId && !db.TvJoins.Any(j => j.FromId == t.Id), cancellationToken)
+            // One that a PC connected and left for another TV is not of the app, and has no hash.
+            t => t.AgentSlug == null && t.DeviceHash != null && t.OwnerId == origin.UserId && !db.TvJoins.Any(j => j.FromId == t.Id), cancellationToken)
             >= options.Value.MaxTvsWithoutPcPerAccount)
         {
             return (null, null);
@@ -145,7 +146,8 @@ internal sealed class TvsWithoutPcHandler(
         }
 
         // Two families are two TVs. With the PC away its kind is not known, and the word of the owner is enough.
-        if (from.AgentSlug is not null || into.AgentSlug is null || (tvs.ToSummary(into).Kind is { } kind && kind != from.Family))
+        if (from.AgentSlug is not null || into.AgentSlug is null || (tvs.ToSummary(into).Kind is { } kind && kind != from.Family)
+            || !IsOfTheApp(from, into))
         {
             return (null, "not-the-same");
         }
@@ -191,6 +193,13 @@ internal sealed class TvsWithoutPcHandler(
         await transaction.CommitAsync(cancellationToken);
         return (tvs.ToSummary(into), null);
     }
+
+    /// <summary>
+    /// A TV that only a PC connected is no record of a phone. And the PC that left one TV for another tells that they are two, unless it
+    /// went back to the first one since.
+    /// </summary>
+    private static bool IsOfTheApp(ConfiguredTv from, ConfiguredTv into) =>
+        from.DeviceHash is not null && (from.ParkedOn is null || from.ParkedOn != into.AgentSlug || from.NearbyId == into.NearbyId);
 
     /// <summary>Whether another account has the TV, or may have it by the family, which the Identity does not tell by TV.</summary>
     private async Task<bool> IsReachedByOthersAsync(Guid tvId, Guid ownerId, CancellationToken cancellationToken) =>

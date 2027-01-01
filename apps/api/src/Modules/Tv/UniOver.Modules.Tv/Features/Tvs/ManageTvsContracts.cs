@@ -8,7 +8,9 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 /// account opens on: the one it chose or, until it chooses, the one it falls back to. <c>IsOwner</c> tells a TV of the account from
 /// one shared with it, and <c>AppOnly</c> marks a TV without a PC, which only the app controls, from the network of the TV.
 /// <c>SharedBy</c> is the name of who shares it by a family, and <c>Until</c> the first instant without that access (null: no end);
-/// both are null for a TV the account also reaches in another way.
+/// both are null for a TV the account also reaches in another way. <c>Away</c> goes with <c>AppOnly</c> when the TV has a PC that is on
+/// another TV now: opening it brings the PC back. <c>SameAs</c>, only for its owner, is the TV of a PC that was proven to be this same
+/// one, which has no PC: joining the two is safe.
 /// </summary>
 internal sealed record TvSummary(
     Guid Id, string Name, bool IsDefault, string? AgentSlug, string? Kind, bool Online, IReadOnlyList<string> Capabilities,
@@ -17,7 +19,7 @@ internal sealed record TvSummary(
     bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true,
     string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null,
     bool IsAccountDefault = false, bool IsOwner = false, bool AppOnly = false,
-    DateTimeOffset? Until = null, string? SharedBy = null);
+    DateTimeOffset? Until = null, string? SharedBy = null, bool Away = false, Guid? SameAs = null);
 
 /// <summary>The record <c>Id</c>, which had no PC, is now the TV <c>TvId</c> of the same list.</summary>
 internal sealed record TvJoined(Guid Id, Guid TvId);

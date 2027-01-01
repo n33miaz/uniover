@@ -100,13 +100,33 @@ internal sealed partial class TvLinkWatcher(
     }
 
     /// <summary>Registra a troca gravada, antes mesmo de haver uma observação do computador novo.</summary>
-    public void Rebind(Guid tvId, string agentSlug)
+    public void Rebind(Guid tvId, string? agentSlug)
     {
         lock (_gate)
         {
             _bindings[tvId] = new Binding(agentSlug);
             _watch.RemoveOtherAgents(tvId, agentSlug);
-            _watch.DetachOtherTv(tvId, agentSlug);
+            // Null: the PC already went to another TV.
+            if (agentSlug is not null) _watch.DetachOtherTv(tvId, agentSlug);
+        }
+    }
+
+    /// <summary>
+    /// The saved TV as it is now: with a PC, its screens get what is known of that PC and it is watched; without one, which happens when
+    /// the PC went to another TV, they learn that there is none.
+    /// </summary>
+    public void Announce(ConfiguredTv current)
+    {
+        lock (_gate)
+        {
+            Rebind(current.Id, current.AgentSlug);
+            if (current.AgentSlug is { } slug)
+            {
+                Publish(current.Id, slug, ReadState(slug));
+                return;
+            }
+
+            stream.PublishState(current.Id, TvState.From(null, agentOnline: false, agentLinked: false));
         }
     }
 
@@ -309,16 +329,12 @@ internal sealed partial class TvLinkWatcher(
                         return;
                     }
 
-                    // A TV that had a PC never goes back to having none.
-                    var slug = current.AgentSlug!;
                     if (current.IsDefault)
                     {
                         stream.CloseUnidentifiedStreams();
                     }
 
-                    var view = ReadState(slug);
-                    Rebind(tvId, slug);
-                    Publish(tvId, slug, view);
+                    Announce(current);
                 }
             }, cancellationToken);
         }
