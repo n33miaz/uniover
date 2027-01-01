@@ -23,6 +23,28 @@ internal static class PhoneAccessRows
             .Where(a => a.DropAt == null && lost.Any(l => l.AgentSlug == a.AgentSlug && l.NearbyId == a.NearbyId))
             .ExecuteUpdateAsync(set => set.SetProperty(a => a.DropAt, now), cancellationToken);
 
+    /// <summary>The record of a phone became the TV of a PC: what was given with it is known by the one that stays.</summary>
+    public static Task<int> MoveAsync(TvDbContext db, Guid fromId, Guid intoId, CancellationToken cancellationToken) =>
+        db.TvPhoneAccess.Where(a => a.TvId == fromId).ExecuteUpdateAsync(set => set.SetProperty(a => a.TvId, intoId), cancellationToken);
+
+    /// <summary>
+    /// The former agent never connects again, and the vault of the PC may still have what it got: the new one drops it. Nothing is left
+    /// with the old slug, so a repeated event changes nothing.
+    /// </summary>
+    public static async Task ReplaceAgentAsync(
+        TvDbContext db, string oldSlug, string newSlug, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var moved = await db.TvPhoneAccess.Where(a => a.AgentSlug == oldSlug).ExecuteUpdateAsync(
+            set => set.SetProperty(a => a.AgentSlug, newSlug).SetProperty(a => a.DropAt, a => a.DropAt ?? now), cancellationToken);
+        if (moved > 0)
+        {
+            await QueueDropAsync(db, db.TvPhoneAccess.Where(a => a.AgentSlug == newSlug && a.DropAt != null), now, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     /// <summary>Deliveries that nobody took in time: the PC ended them by itself and kept nothing, so there is nothing to drop either.</summary>
     public static Task<int> EraseAbandonedAsync(IQueryable<TvPhoneAccess> rows, DateTimeOffset now, CancellationToken cancellationToken)
     {

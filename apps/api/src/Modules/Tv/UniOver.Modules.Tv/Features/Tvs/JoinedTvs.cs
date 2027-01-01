@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.Modules.Tv.Features.Tvs;
@@ -33,11 +34,11 @@ internal static class JoinedTvs
     }
 
     /// <summary>With the TV goes the record kept for the old app. Saved by the caller, in its transaction.</summary>
-    public static async Task RemoveKeptAsync(TvDbContext db, Guid intoId, CancellationToken cancellationToken)
+    public static async Task RemoveKeptAsync(TvDbContext db, Guid intoId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         foreach (var kept in await db.Tvs.Where(t => db.TvJoins.Any(j => j.IntoId == intoId && j.FromId == t.Id)).ToListAsync(cancellationToken))
         {
-            await ManageTvsHandler.DeleteDataAsync(db, kept.Id, cancellationToken);
+            await ManageTvsHandler.DeleteDataAsync(db, kept.Id, now, cancellationToken);
             db.Tvs.Remove(kept);
         }
     }
@@ -64,7 +65,8 @@ internal static class JoinedTvs
                 .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, join.IntoId), cancellationToken);
             await db.SiriTokens.Where(t => t.TvId == id)
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.TvId, join.IntoId), cancellationToken);
-            await ManageTvsHandler.DeleteDataAsync(db, id, cancellationToken);
+            await PhoneAccessRows.MoveAsync(db, id, join.IntoId, cancellationToken);
+            await ManageTvsHandler.DeleteDataAsync(db, id, time.GetUtcNow(), cancellationToken);
             erased += await db.Tvs.Where(t => t.Id == id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
