@@ -19,6 +19,8 @@ export type PairPhase =
   | 'choose'
   | 'allow'
   | 'expired'
+  /** The TV accepted, but it does not have the certificate of the pairing it would replace: only the person saw which TV asked. */
+  | 'confirm'
   /** O aparelho achado já é outra TV da conta neste celular. */
   | 'another'
   /** The PC drives another TV: for who may choose this one, and for who may not. */
@@ -28,13 +30,13 @@ export type PairPhase =
 
 /**
  * What a phase shows: the drawing, the words and its main action. In `leave` the sheet works or waits and the only way is
- * out; the last four are problems.
+ * out; the others wait for the person.
  */
 interface PairView {
   readonly scene: TvSceneName;
   readonly title: string;
   readonly text: string;
-  readonly main: 'leave' | 'ready' | 'code' | 'retry' | 'choose' | 'close';
+  readonly main: 'leave' | 'ready' | 'code' | 'retry' | 'choose' | 'confirm' | 'close';
 }
 
 export function pairViews(): Record<PairPhase, PairView> {
@@ -105,6 +107,12 @@ export function pairViews(): Record<PairPhase, PairView> {
       title: $localize`:@@tv.pair.expired.title:Ninguém Aceitou na TV`,
       text: $localize`:@@tv.pair.expired.text:Tente de novo e escolha Permitir.`,
       main: 'retry',
+    },
+    confirm: {
+      scene: 'allow',
+      title: $localize`:@@tv.pair.confirm.title:Foi na Sua TV?`,
+      text: $localize`:@@tv.pair.confirm.text:O pedido apareceu na tela da sua TV e você aceitou?`,
+      main: 'confirm',
     },
     unreachable: {
       scene: 'silent',

@@ -516,8 +516,20 @@ export class PhoneTvs {
     await this.readList();
   }
 
-  /** Takes the place of a TV that needed a new pairing, whatever id the app gave it now. */
-  async replace(old: PhoneTv, tv: UniOverTvRef): Promise<string> {
+  /**
+   * Takes the place of a TV that needed a new pairing. The app gives the id of a pairing it has only to a TV with the same
+   * certificate: for any other one, whatever it says it is, `confirm` asks the person. Without a yes the new pairing is
+   * forgotten, the old one stays, and the answer is `null`.
+   */
+  async replace(
+    old: PhoneTv,
+    tv: UniOverTvRef,
+    confirm: () => Promise<boolean>,
+  ): Promise<string | null> {
+    if (this.recordOf(tv.id) !== old.tvId && !(await confirm())) {
+      void this.drop(tv.id);
+      return null;
+    }
     const tvId = isDeviceTv(old.tvId) ? null : old.tvId;
     await this.keep(tv, tvId);
     if (old.nativeId !== tv.id) {

@@ -813,6 +813,27 @@ const TABLE: Readonly<Record<Exclude<FlowState, `adb:${string}` | `pc:${string}`
       },
     ],
   },
+  'pair:confirm': {
+    shows: 'Foi na Sua TV?',
+    tap: 'Não',
+    ways: [
+      {
+        how: 'the TV that accepted does not have the saved certificate',
+        given: (world) => {
+          world.routes['GET /state'] = { ...AWAY, agentOnline: false };
+          const plugin = world.phone({ velha: 'casa' });
+          plugin.wake.mockRejectedValue(nativeError('not_paired'));
+          plugin.pairStart.mockResolvedValue({ method: 'allow' });
+        },
+        reach: async (tv) => {
+          await tv.tap('Parear');
+          const accepted = { id: 'n1', family: 'android', name: 'Sala' };
+          tv.world.plugin!.pairing({ id: 'f1', phase: 'done', tv: accepted });
+          await tv.pass(SECOND);
+        },
+      },
+    ],
+  },
   'pair:done': {
     shows: 'TV Pareada',
     tap: 'Pronto',
