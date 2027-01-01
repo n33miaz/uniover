@@ -41,10 +41,16 @@ internal static class PcSharingApp
 
     public static async Task<PcOwner> OwnerAsync(this TransportApp app, string label, params string[] capabilities)
     {
-        var session = await app.App.NewGuestAsync(Permissions, label);
+        return await app.ConnectOwnAsync(await app.App.NewGuestAsync(Permissions, label), label, createTv: false, capabilities);
+    }
+
+    /// <summary>The account connects a computer of its own, with a TV when asked for.</summary>
+    public static async Task<PcOwner> ConnectOwnAsync(
+        this TransportApp app, GuestSession session, string label, bool createTv, params string[] capabilities)
+    {
         await app.App.ConfirmWithPasswordAsync(session);
         var started = await app.App.StartAsync($"PC de {label}");
-        using var approved = await app.App.ApproveOwnRawAsync(session.Login, new { userCode = started.UserCode, createTv = false });
+        using var approved = await app.App.ApproveOwnRawAsync(session.Login, new { userCode = started.UserCode, createTv });
         approved.StatusCode.Should().Be(HttpStatusCode.OK);
         var id = (await DevicesApp.JsonAsync(approved)).GetProperty("id").GetGuid();
         using var poll = await app.App.PollRawAsync(started.PairingId, started.DeviceCode);
