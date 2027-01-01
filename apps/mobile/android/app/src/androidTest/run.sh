@@ -137,24 +137,26 @@ tests=passed
 update=br.uniover.app.tv.androidtv.AppUpdateDeviceTest
 page="$(dirname "$0")/remote-page.mjs"
 instrument -e class "$update#pairsTheTv" before-update.txt
-for order in old new; do
-  good=0 bad=0
-  for n in $(seq 15); do
+trylog() {
+  echo "TRY $order $n $1"
+  adb logcat -d -v time -b events,system,main,crash | grep "$app" | grep -E 'am_kill|am_proc_start|am_proc_died|am_crash|am_anr|am_finish|am_destroy|am_create|Killing|Force stop|START|PACKAGE_|FATAL|has died|replace' | cut -c1-240 | sed 's/^/TRYLOG /' | tail -40 || true
+}
+for order in new old new old; do
+  good=0 bad=0 setup=0
+  for n in $(seq 12); do
+    adb logcat -c 2>/dev/null || true
     adb shell am force-stop "$app"; open_app >/dev/null
-    node "$page" /tv/ >/dev/null
+    if ! node "$page" /tv/ >/dev/null 2>&1; then setup=$((setup + 1)); trylog "setup"; continue; fi
     if [ $((n % 2)) = 0 ]; then adb shell input keyevent KEYCODE_HOME; sleep 1; fi
-    adb logcat -c || true
     before="$(adb shell pidof "$app" || true)"
     adb install -r "$apks/app-device.apk" >/dev/null
-    [ "$order" = old ] || wait_update "$before"
+    [ "$order" = old ] || wait_update "$before" || trylog "no notice"
     open_app >/dev/null
     found="$(node "$page" 2>/dev/null || true)"
-    if [ "$found" = /tv/ ]; then good=$((good + 1)); else
-      bad=$((bad + 1)); echo "TRY $order $n: '$found'"
-      adb logcat -d -b events,system | grep "$app" | grep -E 'am_kill|am_proc_start|Killing|Force stop|am_proc_died|START' | cut -c1-230 | sed 's/^/TRYLOG /' || true
-    fi
+    if [ "$found" = /tv/ ]; then good=$((good + 1)); else bad=$((bad + 1)); trylog "'$found'"; fi
+    [ "$order $n" != "new 1" ] || trylog "sample of a good one"
   done
-  echo "TRY $order: $good good, $bad bad"
+  echo "TRY $order: $good good, $bad bad, $setup without setup"
 done
 # The APK that ships, shrunk with no exception for the tests, in a process that starts from nothing.
 remove
