@@ -15,6 +15,11 @@
   background: var(--a-accent-soft);
 }
 
+/* Durante um arrasto só a linha responde ao ponteiro: o que está dentro dela ainda desliza. */
+.rows:has(.dragging) .row > * {
+  pointer-events: none;
+}
+
 .row.off .ico {
   opacity: 0.55;
 }

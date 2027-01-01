@@ -178,7 +178,7 @@ describe('HomePage', () => {
       expect(card(el).querySelector('app-home-soon-badge')).toBeNull();
       const link = card(el).querySelector('a.card-link')!;
       expect(link.getAttribute('href')).toBe('/pc');
-      expect(link.getAttribute('aria-label')).toBe('PC: Abrir controle');
+      expect(link.textContent?.trim()).toBe('Abrir PC');
     });
 
     it('follows the PC as it appears while the screen is open', async () => {

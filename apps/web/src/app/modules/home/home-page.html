@@ -31,63 +31,45 @@
     [greeting]="greeting()"
   />
 
-  <div class="section-head">
-    <h2 id="modules-label" class="ui-section-label" i18n="@@home.modules">Módulos</h2>
-    <button #editButton type="button" class="edit" (click)="openEditor()">
-      <app-home-glyph name="pen-line" />
-      <span i18n="@@home.edit">Editar</span>
-    </button>
-  </div>
-
-  <ul
-    class="grid ui-stagger ui-plain"
-    [class.guest-grid]="isGuest()"
-    aria-labelledby="modules-label"
-  >
-    @for (widget of widgets(); track widget.definition.id; let last = $last) {
-      <li class="widget ui-rise" [class.centered-last]="last && widgets().length % 2 === 1">
-        <!-- Módulo sem tela ainda (sem caminho): cartão calmo, sem link nem resposta ao toque. -->
-        @let path = pathOf(widget.definition);
-        <article
-          class="card ui-card"
-          [class.ui-press]="path"
-          [class.calm]="!path"
-          [class.planned]="!path"
-          [attr.data-module]="widget.definition.id"
-        >
-          <app-module-app-icon class="ico" [icon]="widget.definition.icon" [planned]="!path" />
-          <h3>{{ widget.definition.title }}</h3>
-          @if (widget.definition.id === 'connect-pc' && nearbyNote(); as note) {
-            <p class="card-note">{{ note }}</p>
-          }
-          @if (stateOf(widget.definition) === 'soon') {
-            <app-home-soon-badge />
-          }
-          @if (path) {
-            <!-- O link se estende por cima do cartão inteiro: o cartão todo é o alvo de toque. -->
-            <a
-              class="card-link"
-              [routerLink]="path"
-              [attr.aria-label]="linkLabel(widget.definition)"
-            ></a>
-          }
-        </article>
-      </li>
-    } @empty {
-      <li class="empty">
-        <app-home-glyph class="empty-art" name="empty" />
-        <p i18n="@@home.empty">Nenhum Módulo na Início</p>
-        <button
-          type="button"
-          class="empty-action ui-btn primary"
-          (click)="openEditor()"
-          i18n="@@home.choose"
-        >
-          Escolher Módulos
-        </button>
-      </li>
-    }
-  </ul>
+  <h2 id="modules-label" class="ui-visually-hidden" i18n="@@home.modules">Módulos</h2>
+  @if (cards().length > 0) {
+    <app-home-deck
+      [cards]="cards()"
+      [current]="current()"
+      (chosen)="bring($event)"
+      (opened)="use($event)"
+    />
+    <div class="hint">
+      @if (canOrder()) {
+        <p class="hint-text" i18n="@@home.hold-hint">Segure um ícone para mover</p>
+      }
+      <button #editButton type="button" class="edit" (click)="openEditor()">
+        <app-home-glyph name="grip" />
+        <span i18n="@@home.order">Ordenar</span>
+      </button>
+    </div>
+    <app-home-module-bar
+      [items]="barItems()"
+      [current]="current()"
+      (chosen)="bring($event)"
+      (ordered)="order($event)"
+    />
+  } @else {
+    <div class="empty">
+      <app-home-glyph class="empty-art" name="empty" />
+      <p i18n="@@home.empty">Nenhum Módulo na Início</p>
+      <button
+        #editButton
+        type="button"
+        class="empty-action ui-btn primary"
+        (click)="openEditor()"
+        i18n="@@home.choose"
+      >
+        Escolher Módulos
+      </button>
+    </div>
+  }
+  <p class="said ui-visually-hidden" role="status">{{ said() }}</p>
 
   <app-version-line />
 

@@ -171,7 +171,6 @@ describe('HomePage', () => {
     const { el } = await render();
     // Sem PC conectado, o cartão "Conectar o PC" aparece no topo para o dono.
     expect(titles(el)).toEqual(['Conectar o PC', ...WORKING]);
-    expect(el.querySelectorAll('li.widget.wide')).toHaveLength(0);
     expect(el.querySelectorAll('app-home-soon-badge')).toHaveLength(0);
   });
 
@@ -223,7 +222,7 @@ describe('HomePage', () => {
     ).toEqual(['tv', 'training', 'shopping', 'videos']);
   });
 
-  it('does not show TV Livre in the grid or editor, even with an old saved preference', async () => {
+  it('does not show TV Livre in the cards or editor, even with an old saved preference', async () => {
     localStorage.setItem(KEY, JSON.stringify([{ id: 'tv-livre', size: 'small', enabled: true }]));
     const { fixture, el } = await render();
     expect(el.querySelector('article[data-module="tv-livre"]')).toBeNull();
@@ -234,7 +233,7 @@ describe('HomePage', () => {
     expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
   });
 
-  it('draws the air conditioners only while the module is on, in the grid and in the edit sheet', async () => {
+  it('draws the air conditioners only while the module is on, in the cards and in the edit sheet', async () => {
     showSoon(['climate']);
     const { fixture, el } = await render();
     expect(el.querySelector('[data-module="climate"]')).toBeNull();
@@ -281,13 +280,13 @@ describe('HomePage', () => {
       '/compras',
       '/videos',
     ]);
-    // O nome acessível leva a ação junto do nome que se vê.
-    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual([
-      'Conectar o PC: Abrir guia',
-      'TV: Abrir controle',
-      'Treino: Ver treino',
-      'Compras: Abrir compras',
-      'Vídeos: Abrir caixa',
+    // O que se vê no botão é o nome que o leitor de tela diz.
+    expect(links.map((a) => a.textContent?.trim())).toEqual([
+      'Abrir Guia',
+      'Abrir TV',
+      'Abrir Treino',
+      'Abrir Compras',
+      'Abrir Vídeos',
     ]);
     expect(el.querySelectorAll('article .card-action')).toHaveLength(0);
     expect(el.querySelector('article[data-module="tv"] app-home-soon-badge')).toBeNull();
@@ -358,14 +357,6 @@ describe('HomePage', () => {
     const { el } = await render();
     // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
     expect(titles(el)).toEqual(['Conectar o PC', 'Treino', 'TV', 'Compras', 'Vídeos', ...PLANNED]);
-    expect(
-      el
-        .querySelector('article[data-module="training"]')
-        ?.parentElement?.classList.contains('wide'),
-    ).toBe(false);
-    expect(
-      el.querySelector('article[data-module="tv"]')?.parentElement?.classList.contains('wide'),
-    ).toBe(false);
   });
 
   it('shows only the state dot of the agent, never a badge about another computer', async () => {
@@ -450,9 +441,9 @@ describe('HomePage', () => {
     expect(new Set(drawings).size).toBe(3);
   });
 
-  it('does not put a live state on the TV card', async () => {
+  it('puts no state on the TV card while nobody knows it', async () => {
     const { el } = await render();
-    expect(el.querySelector('article[data-module="tv"]')?.textContent?.trim()).toBe('TV');
+    expect(el.querySelector('article[data-module="tv"] .state')).toBeNull();
   });
 
   it('keeps Configurações no cartão também para convidado', async () => {
@@ -542,7 +533,6 @@ describe('HomePage', () => {
     expect(titles(el)).toEqual(['Treino']);
     expect(el.querySelector('.shortcuts')).toBeNull();
     expect(el.querySelector('.agent-status')).toBeNull();
-    expect(el.querySelector('.grid')?.classList.contains('guest-grid')).toBe(true);
     showSoon(['pc', 'network', 'backup']);
     await fixture.whenStable();
     expect(titles(el)).toEqual(['Treino', 'Rede da Casa', 'Backup de Fotos', 'PC']);
@@ -573,7 +563,7 @@ describe('HomePage', () => {
       });
       const { fixture, el } = await render();
       expect(titles(el)).toEqual(expected);
-      expect(el.querySelectorAll('.grid > .widget')).toHaveLength(expected.length);
+      expect(el.querySelectorAll('.track > .slot')).toHaveLength(expected.length);
       const edit = el.querySelector<HTMLButtonElement>('button.edit, .empty-action');
       edit?.click();
       await fixture.whenStable();
@@ -597,30 +587,7 @@ describe('HomePage', () => {
     ).toBe('/compras');
   });
 
-  it('marca o último cartão ímpar, em uso ou Em breve, para centralizar', async () => {
-    // Com PC conectado, o cartão "Conectar o PC" some e só TV fica (ímpar -> centralizado).
-    setPc(true);
-    storeAll((id) => id === 'tv');
-    const owner = await render();
-    const ownerLast = owner.el.querySelector<HTMLElement>('article[data-module="tv"]')!;
-    expect(ownerLast.parentElement?.classList.contains('centered-last')).toBe(true);
-    expect(ownerLast.classList.contains('planned')).toBe(false);
-
-    TestBed.inject(SessionState).setUser({
-      id: 'conta-convidado',
-      email: 'convidado@exemplo.com',
-      displayName: 'Convidado',
-      role: 'guest',
-      permissions: [],
-    });
-    showSoon(['pc', 'network', 'backup']);
-    const guest = await render();
-    const guestLast = guest.el.querySelector<HTMLElement>('article[data-module="pc"]')!;
-    expect(guestLast.parentElement?.classList.contains('centered-last')).toBe(true);
-    expect(guestLast.classList.contains('planned')).toBe(true);
-  });
-
-  it('troca os espaços reservados pelo conteúdo sem apagar a grade já disponível', async () => {
+  it('troca os espaços reservados pelo conteúdo sem apagar os cartões já disponíveis', async () => {
     loading.set(true);
     const { el } = await render();
     expect(el.querySelectorAll('.hero .ui-skeleton')).toHaveLength(2);
@@ -722,11 +689,14 @@ describe('HomePage', () => {
     expect(saved[1]).toMatchObject({ id: 'pc', enabled: false });
   });
 
-  it('titles the modules like the other sections of the app, with the edit beside it', async () => {
+  it('names the cards for a screen reader, with the order action below them', async () => {
     const { el } = await render();
-    const head = el.querySelector('.section-head')!;
-    expect(head.querySelector('h2.ui-section-label')?.textContent?.trim()).toBe('Módulos');
-    expect(head.querySelector('button.edit')?.textContent?.trim()).toBe('Editar');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Módulos');
+    expect(el.querySelector('.track')?.getAttribute('aria-labelledby')).toBe(
+      el.querySelector('h2')?.id,
+    );
+    expect(el.querySelector('.hint')?.textContent).toContain('Segure um ícone para mover');
+    expect(el.querySelector('.hint button.edit')?.textContent?.trim()).toBe('Ordenar');
   });
 
   describe('the Connect PC card', () => {

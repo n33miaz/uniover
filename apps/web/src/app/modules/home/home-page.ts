@@ -3,8 +3,11 @@ import {
   DestroyRef,
   ElementRef,
   computed,
+  afterNextRender,
   effect,
   inject,
+  Injector,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -21,13 +24,16 @@ import { ClockService } from '../../core/time/clock.service';
 import { BrandGear } from '../../shared/ui/brand-gear';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
-import { HomeEditSheet } from './home-edit-sheet';
+import { HOME_CARD_CONTROLS } from './home-card-controls';
+import { cardStateOf } from './home-card-state';
+import { HomeCard, HomeDeck } from './home-deck';
 import { devicesLabel } from './home-devices-label';
+import { HomeEditSheet } from './home-edit-sheet';
 import { HomeGlyph } from './home-glyph';
 import { HomeHero } from './home-hero';
+import { CardList, CardPlace, HomeLastCard, placeIn } from './home-last-card';
+import { HomeBarItem, HomeBarOrder, HomeModuleBar } from './home-module-bar';
 import { HomePcCard } from './home-pc-card';
-import { ModuleAppIcon } from './module-app-icon';
-import { HomeSoonBadge } from './home-soon-badge';
 
 type ChipTone = 'ok' | 'warn' | 'connecting';
 type DayPart = 'morning' | 'afternoon' | 'evening';
@@ -37,6 +43,10 @@ interface InfoChip {
   readonly label: string;
   readonly tone: ChipTone;
 }
+
+/** O cartão fixo que leva a conectar o primeiro PC; não faz parte da escolha da pessoa. */
+const CONNECT_PC = 'connect-pc';
+const CURRENT_ICON = 'app-home-module-bar [aria-current="true"]';
 
 /** O que a Início sabe de um módulo agora; `pending` é o cartão do PC antes de a API (ou a lembrança da conta) dizer. */
 type CardState = ModuleStatus | 'pending';
@@ -67,8 +77,9 @@ export function greetingFor(hour: number): string {
 }
 
 /**
- * Início: saudação com data e hora, estado discreto do agente e um bloco por módulo, que o usuário
- * reordena e redimensiona.
+ * Início: saudação com a data, estado discreto do agente, um cartão grande por vez e, embaixo, a barra com todos os
+ * módulos. A barra, o gesto no cartão e as setas trocam o cartão; segurar um ícone e arrastar muda a ordem, e "Ordenar"
+ * abre a folha que também mostra e esconde.
  */
 @Component({
   selector: 'app-home-page',
@@ -77,14 +88,15 @@ export function greetingFor(hour: number): string {
     RouterLink,
     BrandGear,
     BrandStateMark,
+    HomeDeck,
     HomeGlyph,
     HomeHero,
     HomeEditSheet,
-    ModuleAppIcon,
-    HomeSoonBadge,
+    HomeModuleBar,
   ],
   templateUrl: './home-page.html',
   styleUrl: './home-page.css',
+  host: { '(document:keydown)': 'key($event)' },
 })
 export class HomePage {
   private readonly clock = inject(ClockService);
@@ -95,6 +107,10 @@ export class HomePage {
   private readonly session = inject(SessionState);
   private readonly pcCard = inject(HomePcCard);
   private readonly climate = inject(ClimateAvailability);
+  private readonly lastCard = inject(HomeLastCard);
+  private readonly controls = inject(HOME_CARD_CONTROLS);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly registry = inject(ModuleRegistry);
 
   private readonly editButton = viewChild<ElementRef<HTMLButtonElement>>('editButton');
@@ -118,10 +134,9 @@ export class HomePage {
   }
 
   protected readonly editing = signal(false);
-  protected readonly isGuest = this.session.isGuest;
   private readonly canUsePc = computed(() => this.canUse('pc'));
   /**
-   * Os módulos da grade: os que já funcionam primeiro (cada grupo na ordem que a pessoa escolheu) e, depois, só os "em breve"
+   * Os módulos da Início: os que já funcionam primeiro (cada grupo na ordem que a pessoa escolheu) e, depois, só os "em breve"
    * que o administrador liberou para a Início. Quem ainda não se sabe como está (o PC, antes da primeira resposta) fica de
    * fora: assim o cartão nunca nasce com uma cara e muda para outra.
    *
@@ -138,10 +153,10 @@ export class HomePage {
     if (this.showConnectPcCard()) {
       const connectPcWidget = {
         definition: {
-          id: 'connect-pc',
+          id: CONNECT_PC,
           title: $localize`:@@home.connect-pc.title:Conectar o PC`,
           description: $localize`:@@home.connect-pc.description:Primeiro passo para usar o PC`,
-          actionLabel: $localize`:@@home.connect-pc.action:Abrir guia`,
+          actionLabel: $localize`:@@home.connect-pc.action:Abrir Guia`,
           icon: 'desktop' as const,
           // A mesma página de conexão que o botão "Conectar o PC" da aba PC abre (passos e download do conector).
           route: '/conectar',
@@ -154,6 +169,59 @@ export class HomePage {
     }
     return modules;
   });
+
+  /** O que cada cartão desenha. O estado só entra quando o app o sabe de verdade (ver `cardStateOf`). */
+  protected readonly cards = computed<readonly HomeCard[]>(() => {
+    const status = this.status();
+    return this.widgets().map(({ definition }) => {
+      const connect = definition.id === CONNECT_PC;
+      return {
+        id: definition.id,
+        title: definition.title,
+        icon: definition.icon,
+        path: this.pathOf(definition),
+        openLabel:
+          (connect && definition.actionLabel) ||
+          $localize`:@@home.open-module:Abrir ${definition.title}:title:`,
+        soon: this.stateOf(definition) === 'soon',
+        note: connect ? this.nearbyNote() : null,
+        state: this.pathOf(definition) ? cardStateOf(definition.id, status) : null,
+        controls: this.controls[definition.id] ?? null,
+      };
+    });
+  });
+
+  /** Os ícones da barra. Os prontos vêm sempre antes dos "em breve", então cada um só troca de lugar dentro do grupo. */
+  protected readonly barItems = computed<readonly HomeBarItem[]>(() =>
+    this.cards().map(({ id, title, icon, path, state }) => ({
+      id,
+      title,
+      icon,
+      planned: !path,
+      state,
+      group: id === CONNECT_PC ? null : this.isActive(id) ? 'active' : 'planned',
+    })),
+  );
+
+  /** Há dois módulos que podem trocar de lugar: só então a dica de segurar diz a verdade. */
+  protected readonly canOrder = computed(() => {
+    const groups = this.barItems().flatMap(({ group }) => group ?? []);
+    return new Set(groups).size < groups.length;
+  });
+
+  /** O cartão atual: o usado por último neste aparelho; se ele saiu da lista, o que vinha depois dele. */
+  private readonly place = linkedSignal<CardList, CardPlace>({
+    source: () => ({
+      account: this.session.accountId(),
+      ids: this.widgets().map(({ definition }) => definition.id),
+    }),
+    computation: (list, before) => placeIn(list, before, this.lastCard.read(list.account)),
+  });
+  protected readonly current = computed(() => this.place().id);
+
+  /** O que o leitor de tela ouve: o cartão que chegou ou o lugar novo de um módulo. */
+  protected readonly said = signal('');
+
   /** A folha de edição também não revela nem altera módulos fora do acesso da conta. */
   protected readonly allWidgets = computed(() => {
     const widgets = this.prefs.widgets().filter((widget) => this.canSeeModule(widget.id));
@@ -229,14 +297,57 @@ export class HomePage {
     () => this.canSeeModule('tv') || this.canSeeModule('pc'),
   );
 
-  /** Nome do link do cartão: o nome visível primeiro e a ação depois, para o leitor de tela dizer o que acontece. */
-  protected linkLabel(module: ModuleDefinition): string {
-    return module.actionLabel
-      ? $localize`:@@home.module-link:${module.title}:title:: ${module.actionLabel}:action:`
-      : module.title;
+  /** O cartão passa a ser o atual e o aparelho lembra dele. */
+  protected use(id: string): void {
+    this.place.set({ id, used: true });
+    this.lastCard.write(this.session.accountId(), id);
+  }
+
+  protected bring(id: string): void {
+    if (id === this.current()) return;
+    const focused = this.focusPlace();
+    this.use(id);
+    const at = this.cards().findIndex((card) => card.id === id);
+    const title = this.cards()[at]?.title;
+    this.said.set(
+      $localize`:@@home.said.card:${title}:title:, ${at + 1}:place: de ${this.cards().length}:total:`,
+    );
+    // O cartão que sai fica inerte e a seta pode sumir na ponta: o foco acompanha o cartão novo.
+    if (focused) {
+      afterNextRender(() => this.focusFirst(focused), {
+        injector: this.injector,
+      });
+    }
+  }
+
+  /** Setas do teclado: o cartão do lado, em qualquer ponto da Início que não use as setas. */
+  protected key(event: KeyboardEvent): void {
+    if (event.defaultPrevented || this.editing()) return;
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    const target = event.target as Node;
+    if (!delta || (target !== this.host.ownerDocument.body && !this.host.contains(target))) return;
+    const ids = this.cards().map((card) => card.id);
+    const next = ids[ids.indexOf(this.current() ?? '') + delta];
+    if (next === undefined) return;
+    event.preventDefault();
+    this.bring(next);
+  }
+
+  /** A ordem nova da barra, com a mesma gravação da folha; o cartão atual continua o atual. */
+  protected order({ ids, moved }: HomeBarOrder): void {
+    this.keepCurrent();
+    const known = new Map(this.prefs.widgets().map((pref) => [pref.id, pref]));
+    this.applyEdit(ids.flatMap((id) => known.get(id) ?? []));
+    const title = this.cards().find((card) => card.id === moved)?.title;
+    const place = ids.indexOf(moved) + 1;
+    this.said.set(
+      $localize`:@@home.said.order:${title}:title:, posição ${place}:place: de ${ids.length}:total:`,
+    );
   }
 
   protected openEditor(): void {
+    this.keepCurrent();
     this.editing.set(true);
   }
 
@@ -267,6 +378,32 @@ export class HomePage {
   protected pathOf(module: ModuleDefinition): string | null {
     if (this.stateOf(module) !== 'available') return null;
     return module.route ?? (module.slug ? `/${module.slug}` : null);
+  }
+
+  /** Mudar a ordem não troca o cartão que está na tela, mesmo que ninguém o tenha escolhido ainda. */
+  private keepCurrent(): void {
+    const id = this.current();
+    if (id !== null) this.place.set({ id, used: true });
+  }
+
+  /** De onde o foco vai sair com a troca do cartão, e para onde ele vai; `null` quando ele pode ficar onde está. */
+  private focusPlace(): readonly string[] | null {
+    const active = this.host.ownerDocument.activeElement;
+    if (!active || !this.host.contains(active)) return null;
+    if (active.closest('app-home-module-bar')) return [CURRENT_ICON];
+    if (active.closest('app-home-deck')) {
+      const arrow = active.closest('.arrow');
+      if (!arrow) return ['article.current a', CURRENT_ICON];
+      return [arrow.classList.contains('next') ? '.arrow.next' : '.arrow.previous', '.arrow'];
+    }
+    return null;
+  }
+
+  private focusFirst(places: readonly string[]): void {
+    for (const place of places) {
+      const element = this.host.querySelector<HTMLElement>(place);
+      if (element) return element.focus();
+    }
   }
 
   private canUse(id: string): boolean {

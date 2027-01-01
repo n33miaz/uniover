@@ -2,26 +2,27 @@
   display: contents;
 }
 
-/* Saudação: a faixa (fundo, borda, sombra e grão) é a `ui-hero` do styles.css, com a hora do dia desenhada ao fundo. */
+/* Saudação: a data e o cumprimento, com a cena da hora do dia ao lado. A superfície de destaque é do cartão grande. */
 .hero {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: end;
-  gap: var(--space-3);
-  min-height: clamp(136px, 21vw, 172px);
-  padding: clamp(var(--space-5), 3vw, var(--space-6));
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 52px;
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
 }
 
-/* A cena tem proporção 3:2; a altura acompanha a largura para ela ficar no alto, acima da saudação. */
+/* A cena tem proporção 3:2. Um nome comprido passa por cima dela, nunca é cortado por ela. */
 .scene {
-  --glyph-size: clamp(112px, 19vw, 156px);
+  --glyph-size: 72px;
   position: absolute;
-  top: 6px;
-  right: 18px;
+  top: 50%;
+  right: 0;
   height: calc(var(--glyph-size) * 2 / 3);
   color: var(--a-accent);
-  opacity: 0.22;
+  opacity: 0.35;
+  translate: 0 -50%;
   pointer-events: none;
 }
 
@@ -29,11 +30,8 @@
   position: relative;
 }
 
-/* Sobre a faixa verde o cinza padrão quase some: a espera usa a cor da marca, mais forte no meio do brilho. */
 .date-skeleton,
 .greeting-skeleton {
-  --skeleton-base: color-mix(in srgb, var(--a-accent) 16%, transparent);
-  --skeleton-glint: color-mix(in srgb, var(--a-accent) 6%, transparent);
   display: block;
 }
 
@@ -45,11 +43,11 @@
 
 .greeting-skeleton {
   width: clamp(9rem, 48vw, 14rem);
-  min-height: clamp(1.35rem, 5vw, 2rem);
+  min-height: clamp(1.35rem, 6vw, 1.75rem);
 }
 
 .date {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   color: var(--a-ink2);
   font-size: var(--fs-small);
   font-weight: 600;
@@ -60,24 +58,32 @@
 }
 
 h1 {
-  font-size: clamp(1.25rem, 6vw, 2.25rem);
+  font-size: clamp(1.25rem, 6vw, 1.75rem);
   font-weight: 750;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
-/* Celular deitado: a saudação encolhe para sobrar espaço aos cartões. */
+/* Celular deitado: a data ao lado da saudação deixa a altura para o cartão. */
 @media (max-height: 480px) and (orientation: landscape) {
   .hero {
     min-height: 0;
-    padding: var(--space-4);
+    margin-top: 0;
   }
 
-  /* Com a tela larga e baixa, a cena fica ao lado do texto. */
+  .hero-text {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: var(--space-3);
+  }
+
   .scene {
-    --glyph-size: 96px;
-    top: 50%;
-    right: 1.5rem;
-    translate: 0 -50%;
+    --glyph-size: 48px;
+  }
+
+  h1 {
+    font-size: 1.25rem;
   }
 }
