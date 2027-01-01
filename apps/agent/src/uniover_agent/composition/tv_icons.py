@@ -21,6 +21,11 @@ from uniover_agent.ports import Clock
 _log = logging.getLogger("uniover_agent")
 
 
+def icons_folder(settings: Settings) -> Path:
+    """Where the icons of every TV are kept."""
+    return Path(settings.icons_dir) if settings.icons_dir else default_icons_dir()
+
+
 def compose_icons(
     setup: TvSetup,
     settings: Settings,
@@ -42,7 +47,7 @@ def compose_icons(
         return None
     scratch = TempApkScratch()
     scratch.purge()
-    cache = FileIconCache(Path(settings.icons_dir) if settings.icons_dir else default_icons_dir())
+    cache = FileIconCache(icons_folder(settings))
     aapt: Path | Callable[[], Path | None] = found if found is not None else watch.path
     resolver = IconResolver(adb, Aapt2Inspector(aapt), cache, scratch)
     manager = setup.manager

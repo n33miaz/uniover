@@ -5,6 +5,7 @@ import base64
 import logging
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,6 +16,7 @@ from uniover_agent.adapters import tv_samsung_pairing as samsung_pairing
 from uniover_agent.adapters import tv_samsung_ssdp as ssdp_module
 from uniover_agent.adapters import tv_samsung_volume as volume_module
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
+from uniover_agent.adapters.tv_icon_files import TvIconFiles
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_KEYS,
     SAMSUNG_OPTIONAL_KEYS,
@@ -752,7 +754,28 @@ async def test_samsung_apps_use_a_valid_alias_but_launch_the_original_app_id() -
     assert apps.last_opened_app_id == "111299001912"
 
 
-async def test_samsung_ws_list_publishes_its_square_icon_in_the_v2_contract() -> None:
+def with_icons(
+    manager: TvSessionManager,
+    driver: SamsungTvDriver,
+    transport: FakeTransport,
+    envelopes: EnvelopeFactory,
+    folder: Path,
+) -> SamsungTvApps:
+    files = TvIconFiles(folder, "samsung")
+    return SamsungTvApps(
+        manager, driver, transport, envelopes, icon_source=driver, icon_files=files
+    )
+
+
+async def icons_asked(apps: SamsungTvApps) -> None:
+    """One pass of the background task that asks for the icons."""
+    assert apps.icons is not None
+    await apps.icons._pass()
+
+
+async def test_samsung_ws_list_publishes_its_square_icon_in_the_v2_contract(
+    tmp_path: Path,
+) -> None:
     client = FakeSamsungClient()
     client.apps = [{"appId": "111299001912", "name": "YouTube", "icon": "/icons/youtube.png"}]
     png = (
@@ -767,18 +790,21 @@ async def test_samsung_ws_list_publishes_its_square_icon_in_the_v2_contract() ->
     clock = FakeClock()
     envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock)
     transport = FakeTransport()
-    apps = SamsungTvApps(manager, driver, transport, envelopes)
+    apps = with_icons(manager, driver, transport, envelopes, tmp_path)
 
     listed = await apps.refresh()
     await apps.publish(listed)
+    await icons_asked(apps)
 
-    (message,) = transport.sent
+    (_, message) = transport.sent
     assert message["type"] == "tv.apps.v2"
     icon = message["body"]["apps"][0]["icon"]
     assert icon == {"mime": "image/png", "data": png}
 
 
-async def test_samsung_publishes_the_non_square_icon_the_tv_provides() -> None:
+async def test_samsung_publishes_the_non_square_icon_the_tv_provides(
+    tmp_path: Path,
+) -> None:
     client = FakeSamsungClient()
     client.apps = [{"appId": "111299001912", "name": "YouTube", "icon": "/icons/youtube.png"}]
     wide = base64.b64encode(png_bytes(32, 18)).decode()
@@ -788,11 +814,13 @@ async def test_samsung_publishes_the_non_square_icon_the_tv_provides() -> None:
     )
     envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), FakeClock())
     transport = FakeTransport()
-    apps = SamsungTvApps(TvSessionManager(FakeClock(), driver), driver, transport, envelopes)
+    manager = TvSessionManager(FakeClock(), driver)
+    apps = with_icons(manager, driver, transport, envelopes, tmp_path)
 
     await apps.publish(await apps.refresh())
+    await icons_asked(apps)
 
-    (message,) = transport.sent
+    (_, message) = transport.sent
     assert message["body"]["apps"][0]["icon"] == {"mime": "image/png", "data": wide}
 
 

@@ -4,7 +4,6 @@ import asyncio
 from pathlib import Path
 
 from uniover_agent.adapters.tv_samsung import (
-    SAMSUNG_ICON_MAX_FAILURES,
     SamsungTvDriver,
     TextOutcome,
 )
@@ -192,7 +191,7 @@ class IconCounting(FakeSamsungClient):
         return self.icons.get(icon_path)
 
 
-async def test_a_samsung_that_never_answers_the_icons_is_asked_only_a_few_times() -> None:
+async def test_listing_the_samsung_apps_does_not_wait_for_any_icon() -> None:
     client = IconCounting()
     driver = SamsungTvDriver(
         "192.168.0.11", "t", "U", factory=factory(client), fetch_power=power_on
@@ -200,21 +199,8 @@ async def test_a_samsung_that_never_answers_the_icons_is_asked_only_a_few_times(
     await driver.connect()
     listed = await driver.app_list()
     assert listed is not None
-    assert len(listed) == 10  # a lista sai completa, só sem imagens
-    assert client.icon_calls == SAMSUNG_ICON_MAX_FAILURES
-
-
-async def test_a_samsung_that_answers_every_icon_gets_them_all() -> None:
-    client = IconCounting()
-    client.icons = {f"/icone/{number}.png": "aWNvbmU=" for number in range(10)}
-    driver = SamsungTvDriver(
-        "192.168.0.11", "t", "U", factory=factory(client), fetch_power=power_on
-    )
-    await driver.connect()
-    listed = await driver.app_list()
-    assert listed is not None
-    assert client.icon_calls == 10
-    assert all(item.get("imageBase64") for item in listed)
+    assert len(listed) == 10
+    assert client.icon_calls == 0  # os ícones são pedidos depois, em tarefa de fundo
 
 
 async def test_connecting_the_samsung_session_never_lists_apps() -> None:
