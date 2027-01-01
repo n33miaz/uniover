@@ -46,3 +46,12 @@
   min-height: 48px;
   padding-inline: var(--space-2);
 }
+
+/* Each answer is at least as wide as its words, on one line; the two go one below the other when a row cannot hold them. */
+.answers {
+  flex-wrap: wrap;
+}
+
+.answers button {
+  min-width: fit-content;
+}
