@@ -273,6 +273,7 @@ public sealed class ConfiguredTv
             OwnerId = null;
             NearbyId = null;
             ParkedOn = null;
+            ForgetPermission();
         }
 
         AgentSlug = agentSlug;
@@ -289,6 +290,7 @@ public sealed class ConfiguredTv
         ArgumentException.ThrowIfNullOrWhiteSpace(AgentSlug);
         ParkedOn = AgentSlug;
         AgentSlug = null;
+        ForgetPermission();
         OwnerId = ownerId;
         Family = kind ?? Family;
         UpdatedAt = now;
@@ -308,6 +310,7 @@ public sealed class ConfiguredTv
         AgentSlug = agentSlug;
         NearbyId = nearbyId;
         ParkedOn = null;
+        ForgetPermission();
         OwnerId = null;
         UpdatedAt = now;
         UpdatedBy = updatedBy;
@@ -327,6 +330,13 @@ public sealed class ConfiguredTv
         PermissionNeeded = needed;
         PermissionChangedAt = at;
         return true;
+    }
+
+    /// <summary>The need is of one PC on this TV: it ends when that PC leaves, and the one that arrives tells its own.</summary>
+    private void ForgetPermission()
+    {
+        PermissionNeeded = false;
+        PermissionChangedAt = null;
     }
 
     /// <summary>

@@ -55,14 +55,15 @@ internal sealed class PermissionHandler(
     private const string LeaseCommandName = "tv.permission.lease";
 
     /// <summary>
-    /// As TVs que a conta vê e que precisam do aceite.
+    /// As TVs que a conta vê e que precisam do aceite. Only the ones with a PC: nothing can ask for it on a TV without one, and a record
+    /// parked by an older version may still say that it is needed.
     /// </summary>
     public async Task<PermissionPendingResponse> PendingAsync(Guid userId, CancellationToken cancellationToken)
     {
         var visible = await selection.VisibleToAsync(userId, cancellationToken);
         var tvs = await visible.OrderBy(tv => tv.Name).Select(tv => new { tv.Id, tv.Name, tv.AgentSlug, tv.PermissionNeeded }).ToListAsync(cancellationToken);
         tvs.ForEach(tv => phoneAccess.Seen(tv.Id, tv.AgentSlug));
-        return new PermissionPendingResponse([.. tvs.Where(tv => tv.PermissionNeeded).Select(tv => new PermissionPending(tv.Id, tv.Name))]);
+        return new PermissionPendingResponse([.. tvs.Where(tv => tv.AgentSlug is not null && tv.PermissionNeeded).Select(tv => new PermissionPending(tv.Id, tv.Name))]);
     }
 
     /// <summary>
