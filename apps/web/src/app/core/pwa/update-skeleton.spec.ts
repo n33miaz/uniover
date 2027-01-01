@@ -142,18 +142,21 @@ describe('UpdateSkeleton', () => {
     expect(el.querySelector('.bs-root')).toBeNull();
   });
 
-  it('draws the home page (brand, hero with settings and status, module grid, no shortcuts, no tab bar) when it is the page being updated', async () => {
+  it('draws the home page (brand with settings and status, greeting, one large card with the edge of the next, hint and bar of modules) when it is the page being updated', async () => {
     history.pushState({}, '', '/');
     const { service, fixture, el } = setup();
     service.applyingUpdate.set(true);
     await fixture.whenStable();
     expect(el.querySelector('.bs-home')).not.toBeNull();
-    expect(el.querySelector('.bs-home > .bs-brand')).not.toBeNull();
-    // Engrenagem e ponto de estado no cartão de cima, mais as duas linhas de texto.
-    expect(el.querySelectorAll('.bs-home-hero .bs-hero-actions .bone').length).toBe(2);
-    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(4);
+    expect(el.querySelector('.bs-home-top > .bs-brand')).not.toBeNull();
+    // A engrenagem e o ponto de estado dos lados da marca, e as duas linhas da saudação.
+    expect(el.querySelectorAll('.bs-home-top > .bone').length).toBe(3);
+    expect(el.querySelectorAll('.bs-home-hero .bone').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-deck > .bs-home-card').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-card:first-child > .bone').length).toBe(3);
+    expect(el.querySelectorAll('.bs-home-hint > .bone').length).toBe(2);
+    expect(el.querySelectorAll('.bs-home-bar > .bone').length).toBe(5);
     expect(el.querySelector('.bs-tv-shortcuts')).toBeNull();
-    expect(el.querySelectorAll('.bs-module').length).toBe(8);
     expect(el.querySelector('.bs-tabs')).toBeNull();
   });
 
