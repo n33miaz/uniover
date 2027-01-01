@@ -20,6 +20,7 @@ editados à mão.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
 - `agent/examples/files/frame.v1.json`: quadros binários do canal `files`, com os bytes que o agente e o app precisam ler e escrever igual.
 - `vacuum/`: a tabela dos produtos do robô aspirador (`products.json`) e os vetores da chave selada (`seal.v1.json`); ver "Robô aspirador".
+- `tv/seal.v1.json`: os vetores da permissão da TV selada pelo celular; ver "A permissão do celular no PC".
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -90,6 +91,51 @@ em `features`, e só manda `swapFrom` por causa do aviso.
 | `tv.adb.rebind.v1` | API para agente | `{}`: a pessoa confirmou no app que o aparelho que responde agora no endereço da TV é a mesma TV (trocou de Wi-Fi para cabo, por exemplo, e o MAC mudou). O agente refaz o registro da permissão do ADB para o MAC de agora (a permissão volta a `granted`, sem prova) e responde com `command.result.v1` (`ok: true`; erros `adb_identity`, `adb_unreachable`). Não conecta a nada: o pedido de permissão seguinte é o de sempre (`tv.apps.refresh.v1`). Sem este pedido o agente nunca troca o aparelho do registro, e com outro MAC no endereço se recusa a conectar (`adb_device_changed`). Capacidade `tv.adb.rebind.v1`, só declarada depois de a API listá-la em `features`. |
 | `tv.discover.v1` | API para agente | `requestId` (UUID gerado pela API): procura as TVs compatíveis na rede local do computador (só leitura de identificação). Responde com `tv.discovery.v1` e depois `command.result.v1`. A API só a usa quando o agente declara a capacidade `tv.discovery.v1`. |
 | `tv.discovery.v1` | agente para API | `requestId` (o do pedido), `tvs` (até 50 de `{ id, kind, name | null, controlled }`; `id` é opaco e estável, nunca o IP nem o MAC, e `controlled` diz se é a TV que o agente já controla) e `at`. Sai antes do `command.result.v1` do mesmo comando (`correlationId` = id do comando). |
+
+### A permissão do celular no PC
+
+As mensagens `tv.access.*` ([ADR 0062](../adr/0062-tv-permission-from-the-phone.md)) levam ao PC, selada, a permissão que uma TV
+Samsung já deu ao celular, para a TV não perguntar de novo. A capacidade é `tv.access.v1`, que o agente só vai declarar depois de
+a API listá-la em `features`. Por enquanto existe só o contrato: nenhuma parte as envia nem a declara.
+
+| `type` | Direção | Corpo |
+|---|---|---|
+| `tv.access.begin.v1` | API para agente | `transferId` (UUID criado pela API), `tvId` (o id opaco de `tv.discovery.v1`) e `name` (até 60, só para a janela do PC). O agente cria o par da entrega, que vale 5 minutos e um uso, mostra o código e manda a oferta. |
+| `tv.access.offer.v1` | agente para API | `transferId` e `publicKey` (o ponto P-256 sem compressão, 65 bytes em base64). O código não vai: só a tela do PC o mostra. |
+| `tv.access.put.v1` | API para agente | `transferId`, `tvId` e `sealed` (base64, até 2.048 caracteres). O agente abre, confere a TV, conecta uma vez e responde; `ok` quer dizer que a TV aceitou e a permissão está guardada e em uso. |
+| `tv.access.drop.v1` | API para agente | `tvId`: apaga a permissão que veio do celular para esta TV, mesmo que o PC controle outra agora. A que o próprio PC ganhou fica. Não ter a permissão também é `ok`. |
+
+A oferta sai **antes** do `command.result.v1` do mesmo pedido, com o `correlationId` igual ao `id` dele. Num erro ela não sai. Os
+corpos são fechados e não têm campo para o token, o código, o id que a TV informa nem o certificado: isso só existe em `sealed`,
+que a API não abre, não guarda e não registra.
+
+**`error.code`** do `command.result.v1`, que continua texto livre. `message` é uma frase fixa por código, nunca o texto de uma
+exceção. Valem também os códigos gerais do agente, como `agent_stopping`.
+
+| `error.code` | Em qual pedido | Quando | O token foi à TV? |
+|---|---|---|---|
+| `already_allowed` | `begin` | O PC já tem uma permissão que funciona nesta TV; nenhum código aparece | Não |
+| `busy` | `begin`, `put` | Já há uma entrega aberta neste PC, ou outro pedido de permissão em curso | Não |
+| `no_screen` | `begin` | Não há tela onde mostrar o código (sem sessão, ou sessão bloqueada) | Não |
+| `expired` | `put` | A entrega não está aberta: passou de 5 minutos, já foi usada, foi cancelada no PC ou nunca existiu | Não |
+| `sealed_invalid` | `put` | O texto selado não abre, é de outra entrega, PC ou TV, ou o conteúdo não tem os quatro campos | Não |
+| `tv_not_selected` | `begin`, `put` | O PC controla outra TV, ou a que responde mostra outro id ou outro certificado | Não |
+| `tv_unreachable` | `put` | A TV não respondeu | Não |
+| `tv_standby` | `put` | A TV está em espera | Não |
+| `phone_permission_refused` | `put` | A TV não aceitou do PC a permissão do celular. Ela fica guardada e marcada; o agente não tenta de novo nem pede outra sozinho | Sim |
+| `failed` | todos | Qualquer outra falha, inclusive a do cofre do PC | Talvez |
+
+O selo é o de "A chave selada", na seção "Robô aspirador" (código, chave do AES, AES-256-GCM e ordem de `sealed`), com duas
+diferenças:
+
+- **Texto:** `uniover-tv-access-v1`, o id do agente (sem o prefixo `agent:`), `tvId`, `transferId` (UUID em minúsculas, com hifens)
+  e `publicKey` como veio na oferta. A primeira linha é outra: um texto selado para um uso não abre no outro.
+- **Conteúdo:** um objeto JSON em UTF-8 com `name` (o nome com que o celular se apresenta à TV, só `UniOver Phone`), `token`,
+  `device` (o id que a TV informa, em minúsculas e sem `uuid:`) e `certificate` (o SHA-256 do certificado da TV, em 64 dígitos
+  hexadecimais minúsculos), todos texto. A ordem dos campos não importa; um campo a mais ou a menos é `sealed_invalid`.
+
+`tv/seal.v1.json` tem os vetores, no formato dos do robô, com valores inventados. O `npm run validate` refaz os dois arquivos com a
+mesma conta.
 
 ## Controle do PC
 

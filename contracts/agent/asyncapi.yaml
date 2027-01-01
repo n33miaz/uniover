@@ -180,6 +180,21 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.permission.request.v1.schema.json'
+      tvAccessBegin:
+        name: tv.access.begin.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.access.begin.v1.schema.json'
+      tvAccessPut:
+        name: tv.access.put.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.access.put.v1.schema.json'
+      tvAccessDrop:
+        name: tv.access.drop.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.access.drop.v1.schema.json'
       tvAdbRebind:
         name: tv.adb.rebind.v1
         contentType: application/json
@@ -469,6 +484,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.permission.v1.schema.json'
+      tvAccessOffer:
+        name: tv.access.offer.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.access.offer.v1.schema.json'
       tvDiscovery:
         name: tv.discovery.v1
         contentType: application/json
@@ -1000,6 +1020,34 @@ operations:
     summary: A API recebe o estado da permissão do UniOver na TV Samsung (precisa ou concedida).
     messages:
       - $ref: '#/channels/agentEvents/messages/tvPermission'
+  sendTvAccessBegin:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API pede ao agente uma chave pública para receber a permissão que a TV deu ao celular.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvAccessBegin'
+  sendTvAccessPut:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API entrega ao agente a permissão da TV, selada pelo app; a API não a abre.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvAccessPut'
+  sendTvAccessDrop:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API manda o agente apagar a permissão que veio do celular para uma TV.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvAccessDrop'
+  receiveTvAccessOffer:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe a chave pública de uma entrega da permissão da TV.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/tvAccessOffer'
   sendTvDiscover:
     action: send
     channel:

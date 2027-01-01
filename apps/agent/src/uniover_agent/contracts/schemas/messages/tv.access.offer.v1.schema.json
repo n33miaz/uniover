@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/tv.access.offer.v1.schema.json",
+  "title": "tv.access.offer.v1",
+  "description": "Agente para API: a chave pública desta entrega. Sai antes do command.result.v1 de tv.access.begin.v1 (correlationId = id do comando). O código não vai: só a tela do PC o mostra.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "tv.access.offer.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "publicKey"],
+      "properties": {
+        "transferId": {
+          "description": "O id desta entrega, criado pela API.",
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "publicKey": {
+          "description": "O ponto P-256 sem compressão (65 bytes, o primeiro é 04) em base64 padrão, com preenchimento.",
+          "type": "string",
+          "minLength": 88,
+          "maxLength": 88,
+          "pattern": "^B[A-P][A-Za-z0-9+/]{84}[AEIMQUYcgkosw048]=$"
+        }
+      }
+    }
+  }
+}

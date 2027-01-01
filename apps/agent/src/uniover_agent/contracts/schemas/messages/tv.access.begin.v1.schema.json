@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/tv.access.begin.v1.schema.json",
+  "title": "tv.access.begin.v1",
+  "description": "API para agente: começa a entrega, a este PC, da permissão que a TV Samsung deu ao celular. O agente cria um par P-256 só para ela, em memória, que vale 5 minutos e um uso, mostra o código na tela do PC e manda tv.access.offer.v1 antes do command.result.v1. Se o PC já tem uma permissão que funciona, responde already_allowed e não mostra código.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "tv.access.begin.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "oneOf": [{"$ref": "../envelope.schema.json#/$defs/uuid"}, {"type": "null"}] },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferId", "tvId", "name"],
+      "properties": {
+        "transferId": {
+          "description": "O id desta entrega, criado pela API.",
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "tvId": {
+          "description": "O id opaco da TV em tv.discovery.v1. Se o PC controla outra, a resposta é tv_not_selected.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "name": {
+          "description": "O nome da TV, só para a janela do PC.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" }
+        }
+      }
+    }
+  }
+}

@@ -138,38 +138,48 @@ for (const f of launcherInvalid) {
   if (launcherValidate(read(join(launcherRoot, "examples/invalid", f)))) fail(`tv-launcher: exemplo inválido aceito (${f})`);
 }
 
-// Robô aspirador (vacuum/): cada vetor é refeito só com os próprios valores, com os parâmetros do README. O app e o
-// agente leem o mesmo arquivo nos seus testes.
+// Entregas seladas do app ao PC (vacuum/ e tv/): cada vetor é refeito só com os próprios valores, com os parâmetros do
+// README. A primeira linha do texto separa um uso do outro. O app e o agente leem os mesmos arquivos nos seus testes.
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const sealVectors = read(join(root, "..", "vacuum", "seal.v1.json")).vectors;
-if (sealVectors.length < 2) fail("vacuum: são necessários ao menos 2 vetores");
-sealVectors.forEach((vector, i) => {
-  const same = (name, actual) => { if (actual !== vector[name]) fail(`vacuum: vetor ${i + 1}, ${name} não confere`); };
-  const agent = createECDH("prime256v1");
-  const ephemeral = createECDH("prime256v1");
-  agent.setPrivateKey(vector.agentPrivateKey, "base64");
-  ephemeral.setPrivateKey(vector.ephemeralPrivateKey, "base64");
-  same("agentPublicKey", agent.getPublicKey("base64"));
-  same("ephemeralPublicKey", ephemeral.getPublicKey("base64"));
-  if (vector.values.length !== 5 || vector.values[0] !== "uniover-vacuum-key-v1" || vector.values[4] !== vector.agentPublicKey) {
-    fail(`vacuum: vetor ${i + 1}, values fora do formato`);
-  }
+function checkSeal(folder, purpose, fields) {
+  const vectors = read(join(root, "..", folder, "seal.v1.json")).vectors;
+  if (vectors.length < 2) fail(`${folder}: são necessários ao menos 2 vetores`);
+  vectors.forEach((vector, i) => {
+    const same = (name, actual) => { if (actual !== vector[name]) fail(`${folder}: vetor ${i + 1}, ${name} não confere`); };
+    const agent = createECDH("prime256v1");
+    const ephemeral = createECDH("prime256v1");
+    agent.setPrivateKey(vector.agentPrivateKey, "base64");
+    ephemeral.setPrivateKey(vector.ephemeralPrivateKey, "base64");
+    same("agentPublicKey", agent.getPublicKey("base64"));
+    same("ephemeralPublicKey", ephemeral.getPublicKey("base64"));
+    if (vector.values.length !== 5 || vector.values[0] !== purpose || vector.values[4] !== vector.agentPublicKey) {
+      fail(`${folder}: vetor ${i + 1}, values fora do formato`);
+    }
+    const content = JSON.parse(vector.content);
+    if (Object.keys(content).sort().join() !== [...fields].sort().join() || Object.values(content).some((v) => typeof v !== "string")) {
+      fail(`${folder}: vetor ${i + 1}, content fora do formato`);
+    }
 
-  const text = Buffer.from(vector.values.join("\n"), "utf8");
-  const nonce = Buffer.from(vector.nonce, "base64");
-  const key = Buffer.from(hkdfSync("sha256", ephemeral.computeSecret(agent.getPublicKey()), "", text, 32));
-  const cipher = createCipheriv("aes-256-gcm", key, nonce).setAAD(text);
-  const parts = [ephemeral.getPublicKey(), nonce, cipher.update(vector.content, "utf8"), cipher.final(), cipher.getAuthTag()];
-  same("sealed", Buffer.concat(parts).toString("base64"));
+    const text = Buffer.from(vector.values.join("\n"), "utf8");
+    const nonce = Buffer.from(vector.nonce, "base64");
+    const key = Buffer.from(hkdfSync("sha256", ephemeral.computeSecret(agent.getPublicKey()), "", text, 32));
+    const cipher = createCipheriv("aes-256-gcm", key, nonce).setAAD(text);
+    const parts = [ephemeral.getPublicKey(), nonce, cipher.update(vector.content, "utf8"), cipher.final(), cipher.getAuthTag()];
+    same("sealed", Buffer.concat(parts).toString("base64"));
 
-  const bits = BigInt("0x" + createHash("sha256").update(text).digest("hex").slice(0, 20)).toString(2).padStart(80, "0");
-  const code = bits.match(/.{5}/g).map((five) => CROCKFORD[parseInt(five, 2)]).join("");
-  same("code", code.match(/.{4}/g).join("-"));
-});
+    const bits = BigInt("0x" + createHash("sha256").update(text).digest("hex").slice(0, 20)).toString(2).padStart(80, "0");
+    const code = bits.match(/.{5}/g).map((five) => CROCKFORD[parseInt(five, 2)]).join("");
+    same("code", code.match(/.{4}/g).join("-"));
+  });
+  return vectors.length;
+}
+const vacuumVectors = checkSeal("vacuum", "uniover-vacuum-key-v1", ["key", "device", "product", "version", "address"]);
+const tvVectors = checkSeal("tv", "uniover-tv-access-v1", ["name", "token", "device", "certificate"]);
 
 if (failures) { console.error(`${failures} problema(s)`); process.exit(1); }
 console.log(`ok: ${byType.size} esquemas, ${list("examples/valid").length} válidos, ${invalid.length} inválidos`);
 console.log(`ok: screen, ${byKind.size} esquemas, ${list("screen/examples/valid").length} válidos, ${screenInvalid.length} inválidos`);
 console.log(`ok: secure-desktop, ${byOp.size} esquemas, ${list("secure-desktop/examples/valid").length} válidos, ${secureDesktopInvalid.length} inválidos`);
 console.log(`ok: tv-launcher config.v1, ${launcherList("valid").length} válidos, ${launcherInvalid.length} inválidos`);
-console.log(`ok: vacuum, ${sealVectors.length} vetores da chave selada`);
+console.log(`ok: vacuum, ${vacuumVectors} vetores da chave selada`);
+console.log(`ok: tv, ${tvVectors} vetores da permissão selada`);
