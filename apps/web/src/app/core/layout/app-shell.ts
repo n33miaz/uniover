@@ -42,6 +42,8 @@ const TOURS: TourLoaders = {
   treino: () => import('../../modules/training/tour/training-tour').then((m) => m.TRAINING_TOUR),
   compras: () => import('../../modules/shopping/tour/shopping-tour').then((m) => m.SHOPPING_TOUR),
   videos: () => import('../../modules/videos/tour/videos-tour').then((m) => m.VIDEOS_TOUR),
+  ar: () => import('../../modules/climate/tour/climate-tour').then((m) => m.CLIMATE_TOUR),
+  aspirador: () => import('../../modules/vacuum/tour/vacuum-tour').then((m) => m.VACUUM_TOUR),
 };
 
 /** O módulo com tempo de uso em que este endereço está. */

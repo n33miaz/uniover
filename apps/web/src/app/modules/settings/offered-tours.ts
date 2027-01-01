@@ -23,9 +23,11 @@ const TOURS: readonly ListedTour[] = [
   { module: 'tv', glyph: 'tv', title: $localize`:@@tours.tv:Controle da TV` },
   { module: 'pc', glyph: 'desktop', title: $localize`:@@tours.pc:Controle do PC` },
   { module: 'training', glyph: 'dumbbell', title: $localize`:@@tours.training:Treino` },
+  { module: 'climate', glyph: 'climate', title: $localize`:@@tours.climate:Controle do Ar` },
+  { module: 'vacuum', glyph: 'vacuum', title: $localize`:@@tours.vacuum:Controle do Aspirador` },
 ];
 
-/** The tours this account can see now: only of modules it may use and that already open (the PC needs a computer). */
+/** The tours this account can see now: only of modules it may use and that already open (the PC needs a computer, the vacuum the app). */
 export function offeredTours(): Signal<readonly OfferedTour[]> {
   const { enabled } = inject(TOUR_CONFIG);
   const session = inject(SessionState);
