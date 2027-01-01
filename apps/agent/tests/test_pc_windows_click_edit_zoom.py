@@ -14,7 +14,7 @@ from uniover_agent.adapters.pc_inputs import (
 )
 from uniover_agent.adapters.pc_windows import PartialSendError, WindowsPcInput
 
-from .test_pc_windows import ALT_UP, Flaky, Recorder, Timers
+from .test_pc_windows_shared import ALT_UP, Flaky, Recorder, Timers
 
 CTRL_DOWN = RawInput("keyboard", vk=0x11)
 CTRL_UP = RawInput("keyboard", flags=KEY_UP, vk=0x11)
