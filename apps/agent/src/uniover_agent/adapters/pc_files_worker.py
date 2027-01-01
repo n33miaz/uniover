@@ -33,16 +33,18 @@ from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.pc_direct_aiortc import (
     create_local_answer,
     load_aiortc,
+    new_connection,
     prepare_offer,
     remote_is_lan,
 )
 from uniover_agent.adapters.pc_files_changes import recycle_file
 from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, open_inbox, open_root
-from uniover_agent.adapters.pc_files_types import OpenedFile, TransferStore
+from uniover_agent.adapters.pc_files_types import OpenedFile, TransferStore, ice_servers_to_wire
 from uniover_agent.adapters.pc_files_types import WorkerOffer as WorkerOffer  # noqa: PLC0414
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.config import agent_source_dir
+from uniover_agent.config_checks import IceServer
 from uniover_agent.core.pc.files.frames import (
     ABORT,
     ACK,
@@ -145,6 +147,7 @@ class FilesSession:
         self._extra_ranges: ExtraRanges = tuple(
             net for net in map(parse_extra_range, offer.extra_ranges) if net is not None
         )
+        self._ice_servers = offer.ice_servers
         self._ready = asyncio.Event()  # the phone proved who it is
         self._peer: Any = None
         self._channel: Any = None
@@ -170,7 +173,7 @@ class FilesSession:
     async def answer(self, sdp: str) -> str:
         prepared = prepare_offer(sdp, self._extra_ranges)
         aiortc = await load_aiortc()
-        self._peer = peer = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
+        self._peer = peer = new_connection(aiortc, self._ice_servers)
         peer.on("connectionstatechange", self._on_state)
         peer.on("datachannel", self.adopt)
         await peer.setRemoteDescription(aiortc.RTCSessionDescription(sdp=prepared, type="offer"))
@@ -547,7 +550,7 @@ async def main() -> None:
 class FilesProcess:
     """The worker as the agent sees it (`FilesChannel`): one process for each offer."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - what the worker is told, with defaults
         self,
         on_end: OnEnd,
         *,
@@ -555,12 +558,14 @@ class FilesProcess:
         idle_seconds: float,
         extra_ranges: ExtraRanges = (),
         roots: Sequence[str] = (INBOX,),
+        ice_servers: tuple[IceServer, ...] = (),
     ) -> None:
         self._on_end = on_end
         self._limits = limits
         self._idle = idle_seconds
         self._extra_ranges = extra_ranges
         self._roots = tuple(roots)
+        self._ice_servers = ice_servers
         self._process: asyncio.subprocess.Process | None = None
         self._life: ScreenJob | None = None
         self._reading: asyncio.Task[None] | None = None
@@ -596,6 +601,7 @@ class FilesProcess:
                     "limits": asdict(self._limits),
                     "job": job.to_wire(),
                     "roots": self._roots,
+                    "ice_servers": ice_servers_to_wire(self._ice_servers),
                 }
             )
             answer = await self._hear()

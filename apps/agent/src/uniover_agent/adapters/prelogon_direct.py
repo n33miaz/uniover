@@ -25,6 +25,7 @@ from typing import Any, Final
 from uniover_agent.adapters.pc_direct_aiortc import (
     create_local_answer,
     load_aiortc,
+    new_connection,
     prepare_offer,
     remote_is_lan,
 )
@@ -38,6 +39,7 @@ from uniover_agent.adapters.pc_inputs import (
 )
 from uniover_agent.adapters.pc_screen_frame import Capture, FrameRequest, encode_frame, frame_header
 from uniover_agent.adapters.pc_screen_monitors import Monitor, cap_monitors
+from uniover_agent.config_checks import IceServer
 from uniover_agent.core.envelope_gate import EnvelopeGate, Rejected
 from uniover_agent.core.pc.absolute import (
     STALE_LAYOUT,
@@ -121,6 +123,7 @@ class PrelogonPeer:
         agent_id: str,
         extra_ranges: ExtraRanges = (),
         *,
+        ice_servers: tuple[IceServer, ...] = (),
         messages_per_second: float = MESSAGES_PER_SECOND,
         max_pending_bytes: int = MAX_PENDING_BYTES,
     ) -> None:
@@ -128,6 +131,7 @@ class PrelogonPeer:
         self._gate = gate
         self._agent_id = agent_id
         self._extra_ranges = extra_ranges
+        self._ice_servers = ice_servers
         self._pc: Any = None
         self._channels: dict[str, Any] = {}
         self._known: set[str] = set()  # os canais que já apresentaram o token
@@ -146,7 +150,7 @@ class PrelogonPeer:
     async def accept_offer(self, sdp: str) -> str:
         offer = prepare_offer(sdp, self._extra_ranges)
         aiortc = await load_aiortc()
-        pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
+        pc = new_connection(aiortc, self._ice_servers)
         self._pc = pc
         pc.on("datachannel", self._adopt)
         pc.on("connectionstatechange", self._on_state)

@@ -175,7 +175,7 @@ internal sealed class RemoteIceRevoker(IRemoteIceProvider provider, PairingAudit
     }
 }
 
-/// <summary>Says at the start why no key is issued: the estimate of the ceiling was not accepted, or a value of the key is malformed.</summary>
+/// <summary>Says at the start why no key is issued: the estimate of the ceiling was not accepted, or a value of the key is missing or malformed.</summary>
 internal sealed partial class RemoteIceStartupNotice(
     IOptionsMonitor<DevicesModuleOptions> options, ILogger<RemoteIceStartupNotice> logger) : IHostedService
 {
@@ -184,6 +184,11 @@ internal sealed partial class RemoteIceStartupNotice(
         if (options.CurrentValue.RemoteIce is { Enabled: true, AcceptEstimatedCeiling: false })
         {
             LogNotAccepted();
+        }
+
+        if (options.CurrentValue.RemoteIce is { Issues: true, MissingOptions: { Count: > 0 } missing })
+        {
+            LogMissing(string.Join(", ", missing));
         }
 
         foreach (var option in options.CurrentValue.RemoteIce.MalformedOptions)
@@ -199,6 +204,10 @@ internal sealed partial class RemoteIceStartupNotice(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Modules:Devices:RemoteIce is enabled but issues no relay key: MonthlyGigabytes is an "
         + "estimate, real use can pass it and the provider can charge for the excess. Set AcceptEstimatedCeiling to true to accept this.")]
     private partial void LogNotAccepted();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Modules:Devices:RemoteIce is enabled without its key ({Missing}), so no relay key is "
+        + "issued and the channel stays direct. Set the missing values and restart the API.")]
+    private partial void LogMissing(string missing);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Modules:Devices:RemoteIce:{Option} has a character that is not accepted (a space, a line "
         + "break or a non-ASCII letter, for example), so no relay key is issued and the channel stays direct. Fix the value and restart the API.")]

@@ -63,6 +63,13 @@ public sealed class RemoteIceOptions
     /// <summary>Both values are there and a request can carry them.</summary>
     internal bool HasKey => !string.IsNullOrWhiteSpace(KeyId) && !string.IsNullOrWhiteSpace(ApiToken) && MalformedOptions.Count == 0;
 
+    /// <summary>The names of the values of the key that are not set.</summary>
+    internal IReadOnlyList<string> MissingOptions =>
+    [
+        .. string.IsNullOrWhiteSpace(KeyId) ? [nameof(KeyId)] : Array.Empty<string>(),
+        .. string.IsNullOrWhiteSpace(ApiToken) ? [nameof(ApiToken)] : Array.Empty<string>(),
+    ];
+
     /// <summary>
     /// The options with a character that an address or a header does not accept: the names, never the values. It is not part of
     /// <see cref="IsValid"/>, because a bad key leaves only this feature off and the API still starts.
