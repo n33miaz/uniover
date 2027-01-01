@@ -81,11 +81,19 @@ test('from the card of the home to a changed degree and a schedule', async ({ pa
   await expect(page.getByText(/Desliga em (29|30) min/)).toBeVisible();
 });
 
+/**
+ * Stops the time of the page, so that the rest of the degrees and the frames only pass with `runFor`, however slow the
+ * machine is. It needs `page.clock.install()` before the screen opens.
+ */
+async function holdTime(page: Page) {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+}
+
 /** To the TV and back, with no reload: the home opens again in the same start of the app. */
 async function leaveAndReturn(page: Page) {
   const start = () => page.evaluate(() => performance.timeOrigin);
   const before = await start();
-  await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+  await openModule(page, 'tv');
   await expect(page).toHaveURL(/\/tv\/?$/);
   await page.getByRole('link', { name: 'Voltar ao Início' }).click();
   await expect(page).toHaveURL('/');
@@ -373,13 +381,16 @@ test('the arrow keys turn the dial, and a failure puts it back with the reason',
 test('a mode without temperature keeps only the number, and the next one brings the dial back', async ({
   page,
 }) => {
+  await page.clock.install();
   await open(page);
   const mode = (name: string) => page.locator('.modes').getByRole('button', { name });
   const keys = page.getByRole('button', { name: /^(Mais|Menos) um grau$/ });
   for (const name of ['Seco', 'Vento']) {
     // Degrees that still rest when the mode changes do not reach a mode without temperature.
+    await holdTime(page);
     await page.getByRole('button', { name: 'Mais um grau' }).click();
     await mode(name).click();
+    await page.clock.resume();
     await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
     await expect(dial(page)).toHaveCount(0);
     await expect(keys).toHaveCount(0);
@@ -524,9 +535,18 @@ test('one touch on plus starts one movement of the number and the arc, and the i
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
   await open(page);
+  await holdTime(page);
   const read = await watchMoves(page);
-  await page.getByRole('button', { name: 'Mais um grau' }).click();
+  const more = page.getByRole('button', { name: 'Mais um grau' });
+  await more.click();
+  // The key lights and the browser takes that style before the time that puts it out passes.
+  await page.clock.runFor(16);
+  await more.evaluate((key) => getComputedStyle(key, '::before').opacity);
+  // The whole glide and the rest of the degrees, with every frame of the way.
+  await page.clock.runFor(1000);
+  await page.clock.resume();
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
   const { starts, turns, glides } = await read();
@@ -546,10 +566,18 @@ test('ten quick touches end at the right degree with no animation left running',
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   climate.units[0] = { ...climate.units[0], state: { ...climate.units[0].state, target: 17 } };
+  await page.clock.install();
   await open(page);
+  await holdTime(page);
   const read = await watchMoves(page);
   const more = page.getByRole('button', { name: 'Mais um grau' });
-  for (let touch = 0; touch < 10; touch++) await more.click({ noWaitAfter: true });
+  // A tenth of a second of the page between two touches, well inside the rest of the degrees.
+  for (let touch = 0; touch < 10; touch++) {
+    await more.click();
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(1000);
+  await page.clock.resume();
   await expect(page.locator('.number')).toHaveText('27°');
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
