@@ -7,7 +7,7 @@ describe('tvKeyName', () => {
     expect(tvKeyName('NUM_9')).toBe('Número 9');
   });
 
-  it.each(['NUM_', 'NUM_10', 'NUM_A', 'XNUM_1', 'num_1'])(
+  it.each(['NUM_', 'NUM_10', 'NUM_A', 'XNUM_1', 'num_1', 'NUM_1\n'])(
     'não lê "%s" como tecla de número',
     (key) => {
       expect(tvKeyName(key)).toBeNull();
