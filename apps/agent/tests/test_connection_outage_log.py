@@ -17,7 +17,7 @@ from uniover_agent.ports import TransportError
 from uniover_agent.ports.diagnostics import DiagnosticEvent
 
 from .support import AGENT_ID, TOKEN, FakeApi
-from .test_connection import _run_until, _supervisor, middle, settle
+from .support_connection import _run_until, _supervisor, middle, settle
 
 
 async def test_composition_passes_its_diagnostics_recorder_to_the_supervisor(

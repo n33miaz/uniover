@@ -11,7 +11,7 @@ from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate
 from uniover_agent.core.connection import UPTIME_SECONDS_MAX, ConnectionSupervisor
 
-from .test_connection import WaitingClock, settle
+from .support_connection import WaitingClock, settle
 
 AGENT_ID = "pc-casa"
 
