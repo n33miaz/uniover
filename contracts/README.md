@@ -27,6 +27,7 @@ editados à mão.
 - `vacuum/`: a tabela dos produtos do robô aspirador (`products.json`) e os vetores da chave selada (`seal.v1.json`); ver "Robô aspirador".
 - `tv/`: os vetores da permissão da TV selada pelo celular (`seal.v1.json`) e o esquema do que vai dentro dela
   (`content.v1.schema.json`); ver "A permissão do celular no PC".
+- `pc-cleanup/`: o relatório da verificação da limpeza do PC (`scan.v1.schema.json`); ver "Limpeza do PC".
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -509,6 +510,18 @@ seus testes.
 - O esquema é estrito para quem escreve (campo desconhecido é erro). O launcher é tolerante ao ler: ignora campo
   desconhecido e volta ao padrão num valor inválido, para uma home nunca cair por causa de um arquivo mal escrito.
 - `revision` cresce a cada escrita; com duas vias de entrega (arquivo e broadcast), vale a maior.
+
+## Limpeza do PC
+
+`pc-cleanup/scan.v1.schema.json` descreve o relatório que o agente monta ao medir o que uma limpeza do PC liberaria: um tamanho por
+categoria (`temp`, `recycleBin`, `browserCache`, `systemCache`). Não é uma mensagem do envelope: nenhuma parte o envia nem declara
+capacidade, e ele não tem tipos gerados. O `npm run validate` confere os exemplos de `pc-cleanup/examples`.
+
+- A verificação só lê: nada é apagado, movido nem gravado. O relatório leva só tamanhos e contagens, nunca um nome ou um caminho.
+- As pastas são uma lista fechada, abaixo dos dados locais do usuário do Windows. Documentos, downloads, histórico e senhas do navegador
+  ficam de fora, e nenhum atalho é seguido.
+- Um arquivo temporário com menos de 7 dias conta em `keptBytes`, fora de `bytes`. `complete: false` diz que o prazo acabou antes.
+- A lixeira guarda o que a pessoa apagou: quem mostrar o relatório não deve deixá-la marcada de início.
 
 ## Geração
 
