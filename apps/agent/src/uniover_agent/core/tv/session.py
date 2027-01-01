@@ -24,12 +24,15 @@ Gentileza com a TV: uma TV com a pilha de rede engasgada piora com cada tentativ
 """
 
 import asyncio
+import contextlib
 import logging
 import random
 from collections.abc import Awaitable, Callable, Coroutine
+from functools import partial
 from typing import Any, NoReturn, Protocol, TypeVar, runtime_checkable
 
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
+from uniover_agent.core.tv.power_timing import PowerTiming, PowerTimings, published_power
 from uniover_agent.core.tv.presence import (
     SLEEP_PASS_THROUGH_KEYS,
     ModeSource,
@@ -62,10 +65,11 @@ from uniover_agent.core.tv.session_defaults import (
     POWER_OFF_GONE_PAUSE_SECONDS,
     POWER_OFF_POLL_SECONDS,
     POWER_OFF_READER_POLL_SECONDS,
-    POWER_ON_SETTLE_POLL_SECONDS,
+    POWER_ON_FIRST_ANSWER_SECONDS,
     POWER_REPEAT_SECONDS,
     SLEEP_SCREEN_UNBOUNDED_SECONDS,
     VOLUME_KEYS,
+    PowerPace,
 )
 from uniover_agent.core.tv.session_types import (
     TV_NOT_PAIRED,
@@ -168,6 +172,7 @@ class TvSessionManager:
         paired: bool = True,
         retry_uncertain_keys: bool = KEY_RETRY_UNCERTAIN,
         opening: OpeningFailures | None = None,
+        pace: PowerPace | None = None,
     ) -> None:
         self._retry_uncertain_keys = retry_uncertain_keys
         self._clock = clock
@@ -175,7 +180,10 @@ class TvSessionManager:
         self._hibernate_seconds = hibernate_seconds
         self._backoff = backoff
         self._poll_seconds = poll_seconds
-        self._liveness = liveness
+        self._pace = pace or PowerPace()
+        self._timings = PowerTimings(clock.monotonic)
+        self._power_commands: list[Callable[[], None]] = []
+        self._liveness = None if liveness is None else self._noting_network(liveness)
         self._wake_on_lan = wake_on_lan
         # Consulta de energia na hora, para o driver que só informa o estado ao abrir a sessão (a
         # Samsung). Sem ela vale o aviso que a TV empurra na conexão atual (a Android).
@@ -399,6 +407,10 @@ class TvSessionManager:
         A reabertura sozinha (`unattended`) não avisa: é o próprio vigia que a pede."""
         self._wanted_unreachable.append(callback)
 
+    def on_power_command(self, callback: Callable[[], None]) -> None:
+        """Avisa a cada pedido de ligar, desligar ou `POWER`: a energia da TV está para mudar."""
+        self._power_commands.append(callback)
+
     def on_wake_failed(self, callback: Callable[[], None]) -> None:
         """Avisa quando o Wake-on-LAN saiu e a TV não respondeu dentro da espera."""
         self._network_wake.on_failed(callback)
@@ -529,23 +541,34 @@ class TvSessionManager:
           aqui ligaria a TV, que é o contrário do pedido;
         * sem confirmação depois da tecla o resultado é `uncertain`, e a tecla não é repetida.
         """
-        async with self._power_lock:
-            self.touch()
-            self._reopened_unattended = False
-            now = self._clock.monotonic()
-            if (early := await self._power_off_precheck(now)) is not None:
-                return early
-            sent_at = self._power_sent_at
-            repeated = sent_at is not None and now - sent_at < POWER_REPEAT_SECONDS
-            generation = self._connection_generation
-            power = await self._read_power(generation)
-            if power is None:
-                return PowerOffResult.UNCERTAIN
-            if not power:
-                return PowerOffResult.ALREADY_OFF
-            if repeated or generation != self._connection_generation or not self._is_hot():
-                return PowerOffResult.UNCERTAIN
-            return await self._press_power_once(generation)
+        timing = self._begin_power("desligar a TV", goal=False)
+        outcome = "erro"
+        try:
+            async with self._power_lock:
+                result = await self._turn_off()
+            outcome = result.value
+            return result
+        finally:
+            self._timings.end(timing, outcome)
+
+    async def _turn_off(self) -> PowerOffResult:
+        """`power_off`, com a fila da energia já ganha."""
+        self.touch()
+        self._reopened_unattended = False
+        now = self._clock.monotonic()
+        if (early := await self._power_off_precheck(now)) is not None:
+            return early
+        sent_at = self._power_sent_at
+        repeated = sent_at is not None and now - sent_at < POWER_REPEAT_SECONDS
+        generation = self._connection_generation
+        power = await self._read_power(generation)
+        if power is None:
+            return PowerOffResult.UNCERTAIN
+        if not power:
+            return PowerOffResult.ALREADY_OFF
+        if repeated or generation != self._connection_generation or not self._is_hot():
+            return PowerOffResult.UNCERTAIN
+        return await self._press_power_once(generation)
 
     async def _power_off_precheck(self, now: float) -> PowerOffResult | None:
         """O que impede desligar antes de qualquer leitura; `None` quando a sessão está pronta."""
@@ -565,34 +588,107 @@ class TvSessionManager:
         """Liga a TV a pedido de uma pessoa, pela rede ou com uma tecla.
 
         `POWER` é um interruptor em muitas TVs, então a tecla só sai com a TV lida como desligada na
-        conexão atual, uma vez, e respeita as mesmas guardas de `_send_power`. Fora da rede, ou em
-        standby sem aceitar a sessão, sai o Wake-on-LAN e a resposta não espera a TV: o resto segue
-        em `_turn_on_after_wake`. Nada no agente chama isto sozinho: só `tv.power.on.v1`.
+        conexão atual, uma vez, e respeita as mesmas guardas de `_send_power`. Uma TV calada recebe
+        o Wake-on-LAN já; a que se diz desligada, só se a sessão demora a abrir. Com o pacote fora a
+        resposta não espera a TV: o resto segue em `_turn_on_after_wake`, e tecla e pacote nunca
+        saem juntos. Nada no agente chama isto sozinho: só `tv.power.on.v1`.
         """
-        async with self._power_lock:
-            self._raise_if_closing()
-            self.touch()
-            self._reopened_unattended = False
-            if self._network_wake.guarding(self._clock.monotonic()):
-                on = self.snapshot().power == "on"
-                return PowerOnResult.ALREADY_ON if on else PowerOnResult.WAKING
-            if await self._off_the_network():
-                await self._power_by_wake_on_lan(turn_on=True)
-                return PowerOnResult.WAKING
+        timing = self._begin_power("ligar a TV", goal=True)
+        outcome = "erro"
+        try:
+            async with self._power_lock:
+                result = await self._turn_on(timing)
+            outcome = result.value
+            return result
+        finally:
+            # Com o pacote deste pedido fora, a linha sai quando a espera pela TV acabar.
+            if not timing.following:
+                self._timings.end(timing, outcome)
+
+    async def _turn_on(self, timing: PowerTiming) -> PowerOnResult:
+        """`power_on`, com a fila da energia já ganha."""
+        self._raise_if_closing()
+        self.touch()
+        self._reopened_unattended = False
+        if self._network_wake.guarding(self._clock.monotonic()):
+            on = self.snapshot().power == "on"
+            return PowerOnResult.ALREADY_ON if on else PowerOnResult.WAKING
+        # Uma pessoa pediu: a espera entre as aberturas de uma TV calada não vale para ela.
+        self._offline_backoff.end_wait()
+        if not await self._open_to_turn_on(timing):
+            return PowerOnResult.WAKING
+        generation = self._connection_generation
+        power = await self._read_power(generation)
+        if power:
+            return PowerOnResult.ALREADY_ON
+        if power is None or not self._may_press_on(generation):
+            return PowerOnResult.UNCERTAIN
+        return await self._press_on_once()
+
+    async def _open_to_turn_on(self, timing: PowerTiming) -> bool:
+        """Abre a sessão para a tecla (`True`) ou manda o pacote no lugar dela (`False`)."""
+        if self._is_hot() or self._wake_on_lan is None or self._liveness is None:
+            await self._ensure_hot()
+            return True
+        answered, power = await self._first_answer(self._liveness)
+        if not answered:
             try:
-                await self._ensure_hot()
-            except TvSessionError as exc:
-                if exc.code != TV_UNREACHABLE or not await self._off_without_session():
+                await self._power_by_wake_on_lan(timing)
+                return False
+            except TvSessionError:
+                # Sem pacote resta a sessão, se a TV só demorou a responder.
+                if await self._network_wake.off_the_network(self._liveness):
                     raise
-                await self._power_by_wake_on_lan(turn_on=True)
-                return PowerOnResult.WAKING
-            generation = self._connection_generation
-            power = await self._read_power(generation)
-            if power:
-                return PowerOnResult.ALREADY_ON
-            if power is None or not self._may_press_on(generation):
-                return PowerOnResult.UNCERTAIN
-            return await self._press_on_once()
+        # Em tarefa própria: cortar uma abertura no meio pode deixar um aviso na tela da TV.
+        opening = self._spawn(self._ensure_hot())
+        opening.add_done_callback(lambda task: task.cancelled() or task.exception())
+        if self._power_reader is not None:
+            await asyncio.wait({opening}, timeout=self._pace.open_before_packet_seconds)
+        if self._wants_packet(opening) and await self._says_off(power):
+            with contextlib.suppress(TvSessionError):
+                await self._power_by_wake_on_lan(timing)
+                return False
+        await asyncio.wait({opening})
+        self._raise_if_closing()
+        opening.result()
+        return True
+
+    async def _first_answer(
+        self, liveness: Callable[[], Awaitable[bool]]
+    ) -> tuple[bool, bool | None]:
+        """A TV dá algum sinal agora? `(respondeu, energia lida)`; o silêncio custa pouco tempo."""
+        known_off = published_power(self.snapshot()) is False
+        # A TV em standby há pouco ganha mais tempo: nela a tecla é mais rápida que o pacote.
+        limit = self._pace.open_before_packet_seconds if known_off else 0.0
+        limit = max(limit, POWER_ON_FIRST_ANSWER_SECONDS)
+        alive = asyncio.ensure_future(liveness())
+        power: bool | None = None
+        try:
+            async with asyncio.timeout(limit):
+                if self._power_reader is not None:
+                    power = await self._query_power(self._clock.monotonic() + limit)
+                return power is not None or await asyncio.shield(alive), power
+        except TimeoutError:
+            return alive.done() and alive.result(), power
+        finally:
+            alive.cancel()
+            await asyncio.gather(alive, return_exceptions=True)
+
+    def _wants_packet(self, opening: asyncio.Task[None]) -> bool:
+        """A sessão não abriu a tempo, ou não abriu porque a TV não a aceitou agora."""
+        if self._power_reader is None or self._closing or opening.cancelled():
+            return False
+        if not opening.done():
+            return True
+        failed = opening.exception()
+        return isinstance(failed, TvSessionError) and failed.code == TV_UNREACHABLE
+
+    async def _says_off(self, before: bool | None) -> bool:
+        """A TV se diz desligada agora; sem resposta nova, vale a leitura do começo do pedido."""
+        now = await self._query_power(
+            self._clock.monotonic() + self._power_off_read_timeout_seconds
+        )
+        return (before if now is None else now) is False
 
     def _may_press_on(self, generation: int) -> bool:
         """A leitura é da conexão atual, ainda aberta, e nenhum `POWER` saiu há pouco."""
@@ -611,13 +707,6 @@ class TvSessionManager:
         _log.info("POWER enviado, mas a TV não confirmou que ligou; não repito a tecla")
         return PowerOnResult.UNCERTAIN
 
-    async def _off_without_session(self) -> bool:
-        """Na rede e sem aceitar a sessão, a própria TV se diz desligada (standby da Samsung)."""
-        if self._power_reader is None or self._wake_on_lan is None or self._closing:
-            return False
-        deadline = self._clock.monotonic() + self._power_off_read_timeout_seconds
-        return self._liveness is not None and await self._query_power(deadline) is False
-
     async def _turn_on_after_wake(self, first: bool) -> bool:
         """A TV voltou à rede: abre a sessão e, se ela segue desligada, aperta `POWER` uma vez.
 
@@ -634,7 +723,9 @@ class TvSessionManager:
             while (power := await self._read_power(generation)) is False:
                 if self._clock.monotonic() >= until:
                     break
-                await self._clock.sleep(POWER_ON_SETTLE_POLL_SECONDS)
+                await self._clock.sleep(
+                    min(self._pace.settle_poll_seconds, until - self._clock.monotonic())
+                )
             if power is False:
                 if not self._may_press_on(generation):
                     return False
@@ -654,7 +745,7 @@ class TvSessionManager:
         """Depois da tecla: a TV avisou (ou respondeu) que está ligada, também numa sessão reaberta
         (há TV que derruba o canal enquanto liga)."""
         deadline = self._clock.monotonic() + self._power_off_confirmation_timeout_seconds
-        step = POWER_OFF_READER_POLL_SECONDS if self._power_reader else POWER_OFF_POLL_SECONDS
+        step = self._confirm_step()
         while True:
             if self._power_reader is not None:
                 if await self._query_power(deadline):
@@ -666,6 +757,9 @@ class TvSessionManager:
                 return False
             await self._clock.sleep(min(step, remaining))
 
+    def _confirm_step(self) -> float:
+        return self._pace.confirm_poll_seconds if self._power_reader else POWER_OFF_POLL_SECONDS
+
     async def _tap_power(self) -> bool | None:
         """Um `POWER` direto no driver, sem repetição. `None`: o canal caiu e ele pode ter chegado;
         `False`: o envio falhou."""
@@ -675,6 +769,9 @@ class TvSessionManager:
         # Marcado antes do envio: se a tecla chegou mas a resposta se perdeu, um segundo pedido
         # logo depois também é tratado como repetição.
         self._power_sent_at = self._clock.monotonic()
+        self._timings.mark("tecla")
+        # Uma leitura que saiu antes da tecla não diz nada sobre depois dela.
+        self._epoch += 1
         try:
             await self._remote.send_key(POWER_KEY, "SHORT")
         except TvChannelError:
@@ -743,7 +840,7 @@ class TvSessionManager:
     async def _confirm_off(self, generation: int, sent_sequence: int) -> bool:
         """Depois da tecla: a TV avisou (ou respondeu) que está desligada, ou saiu da rede."""
         deadline = self._clock.monotonic() + self._power_off_confirmation_timeout_seconds
-        step = POWER_OFF_READER_POLL_SECONDS if self._power_reader else POWER_OFF_POLL_SECONDS
+        step = self._confirm_step()
         while True:
             if self._power_reader is not None:
                 if await self._query_power(deadline) is False:
@@ -796,6 +893,20 @@ class TvSessionManager:
         Wake-on-LAN, e por `WAKE_ON_LAN_GUARD_SECONDS` a tecla é recusada: a TV está ligando e a
         tecla, que é um interruptor, a desligaria.
         """
+        before = published_power(self.snapshot())
+        timing = self._begin_power("apertar POWER", goal=None if before is None else not before)
+        outcome = "erro"
+        try:
+            sent = await self._send_power_once(timing, retry_uncertain)
+            outcome = "enviado" if sent else "ignorado"
+            return sent
+        finally:
+            if outcome != "enviado":
+                self._timings.end(timing, outcome)
+            elif not timing.following:
+                self._timings.end_when_published(timing, outcome)
+
+    async def _send_power_once(self, timing: PowerTiming, retry_uncertain: bool) -> bool:
         async with self._power_lock:
             now = self._clock.monotonic()
             sent_at = self._power_sent_at
@@ -806,12 +917,15 @@ class TvSessionManager:
                 _log.info("a TV está ligando (Wake-on-LAN); POWER não enviado para não desligá-la")
                 return False
             if await self._should_wake_on_lan():
-                await self._power_by_wake_on_lan()
+                await self._power_by_wake_on_lan(timing, turn_on=False)
             else:
-                await self._run(
-                    lambda remote: remote.send_key(POWER_KEY, "SHORT"),
-                    retry_uncertain=retry_uncertain,
-                )
+
+                async def press(remote: TvDriver) -> None:
+                    self._timings.mark("tecla")
+                    self._epoch += 1
+                    await remote.send_key(POWER_KEY, "SHORT")
+
+                await self._run(press, retry_uncertain=retry_uncertain)
                 self._expect_off = self._power is not False
             self._power_sent_at = self._clock.monotonic()
             return True
@@ -835,7 +949,7 @@ class TvSessionManager:
             return False
         return await self._network_wake.off_the_network(self._liveness)
 
-    async def _power_by_wake_on_lan(self, *, turn_on: bool = False) -> None:
+    async def _power_by_wake_on_lan(self, timing: PowerTiming, *, turn_on: bool = True) -> None:
         """Manda o pacote mágico e devolve na hora; em segundo plano ele se repete até ela atender.
 
         Esperar a TV subir aqui seguraria a fila de comandos (a execução é em série) por até
@@ -846,9 +960,49 @@ class TvSessionManager:
         assert self._liveness is not None  # noqa: S101 - garantido pelos chamadores
         self.touch()
         await self._network_wake.send(self._wake_on_lan)
+        self._timings.mark("pacote")
         self._expect_off = False
         answered = self._turn_on_after_wake if turn_on else self._warm_after_wake
-        self._spawn(self._network_wake.follow(self._wake_on_lan, self._liveness, answered))
+        timing.following = True
+        follow = partial(
+            self._network_wake.follow,
+            self._wake_on_lan,
+            self._liveness,
+            answered,
+            check_now=turn_on,
+        )
+        self._spawn(self._follow_wake(follow, timing))
+
+    async def _follow_wake(
+        self, follow: Callable[[], Awaitable[None]], timing: PowerTiming
+    ) -> None:
+        try:
+            await follow()
+        finally:
+            on = published_power(self.snapshot())
+            self._timings.end(timing, "on" if on else "sem_confirmar")
+
+    def _begin_power(self, action: str, *, goal: bool | None) -> PowerTiming:
+        timing = self._timings.begin(action, goal)
+        if self._is_hot():
+            self._timings.mark("sessao")
+        for callback in self._power_commands:
+            try:
+                callback()
+            except Exception:
+                _log.exception("falha no aviso de comando de energia da TV")
+        return timing
+
+    def _noting_network(
+        self, liveness: Callable[[], Awaitable[bool]]
+    ) -> Callable[[], Awaitable[bool]]:
+        async def alive() -> bool:
+            answered = await liveness()
+            if answered:
+                self._timings.mark("rede")
+            return answered
+
+        return alive
 
     async def _open_after_wake(self, first: bool) -> None:
         if first:
@@ -1006,6 +1160,7 @@ class TvSessionManager:
             try:
                 await self.hibernate_if_idle()
                 self._expire_sleep_screen()
+                self._timings.expire()
             except Exception:
                 # Sem este `try`, a falha matava o laço em silêncio e a TV nunca mais hibernava.
                 _log.exception("falha ao conferir a hibernação da sessão com a TV; sigo vigiando")
@@ -1229,6 +1384,7 @@ class TvSessionManager:
         self._log_opened(elapsed, attempt, before, network)
         self._offline_backoff.note_online()
         self._state = SessionState.HOT
+        self._timings.mark("sessao")
         self._set_connection("hot")
         if unattended:
             # Reabertura sem ninguém ter pedido: só mostra o estado. Não conta como uso (a sessão
@@ -1445,6 +1601,7 @@ class TvSessionManager:
         self._power = is_on
         self._power_generation = self._connection_generation
         self._power_sequence += 1
+        self._timings.mark("leu_ligada" if is_on else "leu_desligada")
         if is_on:
             self._expect_off = False
         self._emit()
@@ -1514,3 +1671,4 @@ class TvSessionManager:
                 listener(snapshot)
             except Exception:
                 _log.exception("falha ao publicar o estado da TV")
+        self._timings.published(snapshot)

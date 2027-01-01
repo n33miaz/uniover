@@ -3,6 +3,7 @@
 Valores puros, sem estado: `session` os importa e os reexporta para que a superfície pública do
 módulo não mude. `Settings` cobre alguns deles quando a TV real pedir números diferentes."""
 
+from dataclasses import dataclass
 from typing import Final
 
 DEFAULT_HIBERNATE_SECONDS: Final = 300.0
@@ -42,7 +43,9 @@ POWER_OFF_POLL_SECONDS: Final = 0.25
 # A TV que volta à rede pelo Wake-on-LAN pode se dizer desligada enquanto sobe: a tecla só sai se
 # ela seguir desligada por este tempo, com uma leitura nova a cada intervalo.
 DEFAULT_POWER_ON_SETTLE_SECONDS: Final = 5.0
-POWER_ON_SETTLE_POLL_SECONDS: Final = 1.0
+# Ligar: quanto se espera o primeiro sinal da TV (rede ou energia) antes de mandar o pacote. Uma TV
+# ligada que demore mais recebe um pacote que não faz nada nela.
+POWER_ON_FIRST_ANSWER_SECONDS: Final = 0.4
 # Quando a leitura é uma consulta de rede (Samsung), olha mais devagar para não martelar a TV.
 POWER_OFF_READER_POLL_SECONDS: Final = 1.0
 # A sessão caiu logo depois da tecla: a TV só conta como desligada se a rede também não a atende.
@@ -53,3 +56,17 @@ DEFAULT_CERTIFICATE_REFUSALS_NEEDED: Final = 3
 DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS: Final = 30.0
 DEFAULT_WARM_TIMEOUT_SECONDS: Final = 20.0
 DEFAULT_DISCONNECT_TIMEOUT_SECONDS: Final = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class PowerPace:
+    """O ritmo de ligar, desligar e acreditar no que a TV diz; cada valor vem de `Settings`."""
+
+    # A TV que se diz desligada: quanto a sessão tem para abrir antes de o pacote sair.
+    open_before_packet_seconds: float = 1.0
+    # De quanto em quanto tempo se lê a energia: antes da tecla, depois do pacote...
+    settle_poll_seconds: float = 0.5
+    # ... e depois da tecla.
+    confirm_poll_seconds: float = 0.5
+    # Leituras seguidas sem resposta até a TV contar como fora da rede.
+    silent_reads: int = 1

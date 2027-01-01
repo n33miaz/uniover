@@ -63,16 +63,19 @@ class NetworkWake:
         packet: Callable[[], Awaitable[bool]],
         liveness: Callable[[], Awaitable[bool]],
         answered: Callable[[bool], Awaitable[bool]],
+        *,
+        check_now: bool = False,
     ) -> None:
         """Repete o pacote até a TV atender e `answered` dar o pedido por encerrado.
 
         `answered` recebe se é a primeira resposta da TV; com `False` (o controle ainda não abriu)
         o pacote segue até o prazo. Um pacote que não sai não encerra a espera: o próximo pode sair.
+        `check_now`: o primeiro teste de vida sai junto do pacote, que não esperou por teste nenhum.
         """
         on_network = False
         sent_at = self._clock.monotonic()
         until = sent_at + WAKE_ON_LAN_WAIT_SECONDS
-        checking = 0.0
+        checking = WAKE_ON_LAN_REPEAT_SECONDS if check_now else 0.0
         while sent_at < until:
             # O teste de vida de uma TV calada demora: o tempo do anterior é descontado da pausa.
             await self._clock.sleep(max(WAKE_ON_LAN_REPEAT_SECONDS - checking, 0.0))
