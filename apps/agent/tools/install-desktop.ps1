@@ -306,13 +306,16 @@ function Install-Desktop {
     $first = $null -eq (Get-ServiceBinary)
     $offset = 0
     if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
-    $wasOn = Test-PrelogonOn
+    # O servico e a regra da tela de entrada como estavam. Vazio: nada mudou neles.
+    $prelogonState = @{}
     try {
-        if ($wasOn) { Invoke-PrelogonScript 'disable' }
+        if (Test-PrelogonOn) { Invoke-PrelogonScript 'disable' @{ Previous = $prelogonState } }
         Install-Presence
     } catch {
         $failure = $_
-        if ($wasOn) { try { Invoke-PrelogonScript 'enable' } catch { Write-Log ('tela de entrada, que estava ligada: ' + $_.Exception.Message) } }
+        if ($prelogonState.Count) {
+            try { Invoke-PrelogonScript 'restore' @{ Previous = $prelogonState } } catch { Write-Log ('tela de entrada, estado anterior: ' + $_.Exception.Message) }
+        }
         throw $failure
     }
     $prelogonDone = Install-PrelogonPart

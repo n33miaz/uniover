@@ -120,13 +120,17 @@ foreach ($case in $cases) {
 [IO.File]::WriteAllText((Join-Path $root 'results.json'), (ConvertTo-Json $results -Depth 4))
 """
 
-# Like the real one: `install` always ends off, `enable` needs an entry, `exit` carries the result.
+# Like the real one: `install` always ends off, `restore` returns what `disable` saved, `exit`
+# carries the result.
 STAND_IN = r"""
 param([string]$Action, [string]$Handoff = '', [string]$ApiUrl = '', [string]$AgentId = '',
-    [int]$ServiceWaitSeconds = 30)
+    [int]$ServiceWaitSeconds = 30, [hashtable]$Previous = $null)
 $Calls.Add("component $Action $Handoff $ApiUrl $AgentId $ServiceWaitSeconds".Trim())
+if ($Action -eq 'disable' -and $null -ne $Previous) { $Previous.mode = $Pc.mode }
 if ($case.fail -contains $Action -or $case.failComponent -eq $Action) { exit 1 }
-$Pc.mode = switch ($Action) { 'enable' { 'on' } 'uninstall' { $null } default { 'off' } }
+$Pc.mode = switch ($Action) {
+    'enable' { 'on' } 'restore' { $Previous.mode } 'uninstall' { $null } default { 'off' }
+}
 exit 0
 """
 PIPE = r"\\.\pipe\uniover-presence-x"
@@ -260,7 +264,7 @@ def test_an_update_with_the_mode_off_does_not_close_it_again(
 def test_a_failed_desktop_install_brings_the_mode_back(ran: dict[str, dict[str, Any]]) -> None:
     result = ran["desktop-fails-on"]
     assert (result["result"], result["mode"]) == ("failed: the desktop failed", "on")
-    assert _steps(result)[-1].startswith("component enable")
+    assert _steps(result)[-1].startswith("component restore")
     off = ran["desktop-fails-off"]
     assert (off["result"], off["mode"]) == ("failed: the desktop failed", "off")
     assert _steps(off) == ["desktop install, mode off"]

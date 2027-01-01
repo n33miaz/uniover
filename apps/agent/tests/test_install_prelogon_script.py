@@ -50,6 +50,8 @@ HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
 $given = @{ Action = $env:UNIOVER_TEST_ACTION; ServiceWaitSeconds = 5 }
+$DesktopUpdate = $given.Action -eq 'desktop update'
+if ($DesktopUpdate) { $given.Action = 'install' }
 if ($env:UNIOVER_TEST_HANDOFF) {
     $given += @{
         Handoff = $env:UNIOVER_TEST_HANDOFF; ApiUrl = $env:UNIOVER_TEST_API; AgentId = 'sala-pc'
@@ -139,7 +141,8 @@ function Get-Service {
     }
     if ($Name -ne 'UniOverPrelogon') { throw "unexpected service: $Name" }
     if ($null -eq $Pc.service) { return }
-    return [pscustomobject]@{ Status = $Pc.service.state } |
+    $start = if ($Pc.service.start -eq 'Auto') { 'Automatic' } else { $Pc.service.start }
+    return [pscustomobject]@{ Status = $Pc.service.state; StartType = $start } |
         Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { } -PassThru
 }
 function Stop-Service([string]$Name, [switch]$Force) {
@@ -256,10 +259,22 @@ function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
     $acl = New-ProtectedAcl ($Rules + (New-Rule $me 'FullControl'))
     (Get-Item -LiteralPath $Path).SetAccessControl($acl)
 }
+# The setup of the lock screen service, which fails after the sign-in access was closed.
+function Restore-UnlockPrevious { }
+function Install-Presence { Add-Call 'desktop install'; throw 'the desktop failed' }
+function Invoke-PrelogonScript([string]$Do, [hashtable]$Values = @{}) {
+    Add-Call "script $Do"
+    $PrelogonAction = $Do
+    foreach ($name in $Values.Keys) { Set-Variable -Name $name -Value $Values[$name] }
+    Invoke-PrelogonAction
+}
 try {
     if ($Fail -eq 'data folder') { $DataRoot = Join-Path $DataParent 'presence' }
     Assert-PrelogonPaths
-    Invoke-PrelogonAction
+    if ($DesktopUpdate) {
+        $HelperLog = Join-Path $root 'no-helper.log'
+        Install-Desktop
+    } else { Invoke-PrelogonAction }
     $result = 'ok'
 } catch { $result = 'failed: ' + $_.Exception.Message }
 [IO.File]::WriteAllText($State, (ConvertTo-Json $Pc -Depth 5))
@@ -542,6 +557,80 @@ def test_a_restore_that_fails_leaves_the_mode_off(on: Pc, action: str, fail: str
     assert "nao voltou por inteiro" in on.log.read_text("utf-8")
 
 
+# --- A failed setup of the lock screen service ---
+
+
+def _set_mode(pc: Pc, start: str, state: str, rule: bool) -> None:
+    found = pc.state
+    pc.change(
+        service=found["service"] | {"start": start, "state": state},
+        rule=found["rule"] | {"enabled": rule},
+    )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ("Manual", "Stopped", False),
+        ("Manual", "Stopped", True),
+        ("Manual", "Running", False),
+        ("Auto", "Stopped", False),
+        ("Disabled", "Running", True),
+        ON,
+    ],
+)
+def test_a_failed_desktop_setup_returns_the_state_it_found(
+    on: Pc, mode: tuple[str, str, bool]
+) -> None:
+    _set_mode(on, *mode)
+    before = on.snapshot
+    assert on.run("desktop update") == "failed: the desktop failed"
+    closed = on.calls[: on.calls.index("desktop install")]
+    assert {"rule disable", "sc config UniOverPrelogon start= disabled"} <= set(closed)
+    assert on.mode == mode
+    assert on.snapshot == before
+    if mode == ("Manual", "Stopped", False):
+        assert not {"start", "rule enable"} & set(on.calls)  # not even for a moment
+
+
+def test_a_desktop_setup_that_cannot_close_the_access_returns_its_state(on: Pc) -> None:
+    _set_mode(on, "Manual", "Running", False)
+    before = on.snapshot
+    fail = "sc config UniOverPrelogon start= disabled"
+    assert on.run("desktop update", fail=f"!{fail}").startswith("failed: ")
+    assert "desktop install" not in on.calls
+    assert on.snapshot == before
+
+
+def test_a_state_that_cannot_be_read_stops_the_desktop_setup(on: Pc) -> None:
+    before = on.snapshot
+    assert on.run("desktop update", fail="rule read").startswith("failed: failed on purpose")
+    assert on.snapshot == before
+    assert on.calls == ["script disable"]
+
+
+@pytest.mark.parametrize("spoil", ["lock", "program"])
+def test_a_failed_desktop_setup_does_not_open_what_it_cannot_trust(on: Pc, spoil: str) -> None:
+    if spoil == "lock":
+        on.lock.unlink()
+    else:
+        _open(on.shared / "app", "M")
+    assert on.run("desktop update") == "failed: the desktop failed"
+    assert on.mode == OFF
+
+
+def test_a_failed_return_leaves_the_access_off(on: Pc) -> None:
+    assert on.run("desktop update", fail="!start") == "failed: the desktop failed"
+    assert on.mode == OFF
+    assert "nao voltou por inteiro" in on.log.read_text("utf-8")
+
+
+def test_a_restore_without_a_saved_state_changes_nothing(on: Pc) -> None:
+    before = on.snapshot
+    assert on.run("restore").startswith("failed: ")
+    assert (on.snapshot, on.calls) == (before, [])
+
+
 def test_without_the_lock_screen_service_nothing_is_installed(pc: Pc) -> None:
     pc.change(desktop=False)
     before = pc.snapshot
@@ -573,7 +662,7 @@ def test_another_data_folder_is_refused(pc: Pc) -> None:
     assert pc.snapshot == before
 
 
-@pytest.mark.parametrize("action", ["install", "enable", "disable", "uninstall"])
+@pytest.mark.parametrize("action", ["install", "enable", "disable", "restore", "uninstall"])
 def test_nothing_happens_without_elevation(on: Pc, action: str) -> None:
     before = on.snapshot
     assert "elevacao" in on.run(action, fail="not-elevated")
