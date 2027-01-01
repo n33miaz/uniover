@@ -185,10 +185,10 @@ describe('system route', () => {
       const folds = [...el.querySelectorAll<HTMLDetailsElement>('details.config-group')];
       expect(folds.map((fold) => fold.open)).toEqual([false, false, false, false]);
       expect(folds.map((fold) => fold.querySelector('summary h3')?.id)).toEqual([
-        'system-contact-title',
         'system-devices-title',
         'system-home-title',
         'system-cleanup-title',
+        'system-contact-title',
       ]);
     });
 
