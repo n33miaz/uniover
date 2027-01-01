@@ -24,6 +24,43 @@ AGENT = Path(__file__).parents[1]
 WINDOWS_PART = "uniover_agent/adapters/secure_desktop_windows.py"
 COMPOSITION = "uniover_agent.composition.secure_desktop"
 INSTALL = "uniover-agent secure-desktop install"
+# Listed although the helper runs nothing from it: `pc_windows` loads it in the elevated process.
+LOADED_ONLY = {"uniover_agent/adapters/pc_window_targets.py"}
+# Imported by a listed module and left out: nothing reached from `run_service` or `run_helper`
+# runs their code, which the test of the list proves.
+_COMMANDS = "used by the agent and by the install and status commands, not by the helper"
+_PC_CONTROL = "used by the agent's PC control and screen readings, not by the helper"
+NOT_COUNTED = {
+    **dict.fromkeys(
+        (
+            "uniover_agent/adapters/elevated_inputs.py",
+            "uniover_agent/adapters/installed_helper.py",
+            "uniover_agent/adapters/maintenance_signals.py",
+            "uniover_agent/adapters/prelogon_state.py",
+            "uniover_agent/adapters/presence_files.py",
+            "uniover_agent/adapters/presence_pipe.py",
+            "uniover_agent/adapters/unlock_candidates.py",
+            "uniover_agent/adapters/update_basics.py",
+            "uniover_agent/composition/prelogon_credential.py",
+            "uniover_agent/composition/presence.py",
+            "uniover_agent/composition/secure_desktop_lock_state.py",
+            "uniover_agent/config.py",
+            "uniover_agent/core/presence_service.py",
+            "uniover_agent/ports/presence.py",
+        ),
+        _COMMANDS,
+    ),
+    **dict.fromkeys(
+        (
+            "uniover_agent/adapters/pc_input_guard.py",
+            "uniover_agent/adapters/pc_lid_windows.py",
+            "uniover_agent/adapters/pc_readings.py",
+            "uniover_agent/adapters/pc_screen_monitors.py",
+            "uniover_agent/core/pc/absolute.py",
+        ),
+        _PC_CONTROL,
+    ),
+}
 
 
 def _module_file(module: str) -> Path | None:
@@ -114,7 +151,19 @@ def _code_run_from(*entries: tuple[str, str | None]) -> set[str]:
 def test_the_list_has_every_module_the_helper_runs() -> None:
     run = _code_run_from((COMPOSITION, "run_service"), (COMPOSITION, "run_helper"))
     assert WINDOWS_PART in run
-    assert sorted(HELPER_CODE) == sorted(run)
+    assert sorted(set(HELPER_CODE) - LOADED_ONLY) == sorted(run)
+
+
+def _imported_files(name: str) -> set[str]:
+    """The files of the agent that one file imports, at the top or inside a function."""
+    _, imported = _module_names(name.removesuffix(".py").replace("/", "."))
+    files = (_module_file(module) for module, _ in imported.values())
+    return {path.relative_to(AGENT / "src").as_posix() for path in files if path is not None}
+
+
+def test_every_import_of_a_listed_module_is_listed_or_explained() -> None:
+    imported = set().union(*(_imported_files(name) for name in HELPER_CODE))
+    assert imported - set(HELPER_CODE) == set(NOT_COUNTED)
 
 
 @pytest.fixture
