@@ -33,7 +33,7 @@ from .support_handover_run import (
     store,
     wait_until,
 )
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 
 
 @pytest.mark.parametrize("isolate_input", [False, True], ids=["same-loop", "input-thread"])

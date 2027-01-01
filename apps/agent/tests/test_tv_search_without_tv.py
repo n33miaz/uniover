@@ -23,7 +23,7 @@ from uniover_agent.config import Settings, config_path
 
 from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
 from .support_handover_run import features_of
-from .test_pc_composition import run_until_rejected
+from .support_pc_composition import run_until_rejected
 from .test_tv_composition import TV_HOST, pair_fake_tv
 
 SAMSUNG = DiscoveredTv("192.168.0.50", "samsung", ("duid-1",), "Sala")

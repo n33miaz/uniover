@@ -24,7 +24,7 @@ from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED, silence_n
 from uniover_agent.config import Settings
 
 from .support import AGENT_ID, TOKEN, FakeApi, FakeAudio, dump, envelope
-from .test_pc_composition import FakeLauncher, FakePower
+from .support_pc_composition import FakeLauncher, FakePower
 
 # Uma lista de pedidos colada do chat: linhas, marcadores, tabulação, acentos e emoji.
 LINE = '- pedido número {n}: conferir (o) "campo"; ação — ok 😀\n\tdetalhe {n}\n'

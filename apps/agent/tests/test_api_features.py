@@ -14,7 +14,7 @@ from websockets.asyncio.client import ClientConnection
 
 from tests.support import AGENT_ID, TOKEN, BeatTicker, FakeApi, FakeAudio
 from tests.support_files import FolderStore
-from tests.test_pc_composition import FakeInput, FakeLauncher, FakePower
+from tests.support_pc_composition import FakeInput, FakeLauncher, FakePower
 from uniover_agent.adapters import pairing_http
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.composition import connection as connection_module

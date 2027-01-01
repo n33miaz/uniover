@@ -4,7 +4,7 @@ import pytest
 
 from uniover_agent.composition import connection as connection_module
 
-from .test_pc_composition import hello_body, hello_capabilities
+from .support_pc_composition import hello_body, hello_capabilities
 
 
 async def test_the_hello_declares_pc_key_v2_only_when_the_api_lists_it(

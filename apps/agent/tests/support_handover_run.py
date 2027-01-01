@@ -23,7 +23,7 @@ from uniover_agent.config import Settings
 from uniover_agent.core.api_features import HANDOVER_FEATURE
 
 from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
-from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 from .test_tv_composition import TV_HOST
 
 CANDIDATE_PATH = f"/api/v1/devices/agents/{AGENT_ID}/ws/handover"

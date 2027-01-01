@@ -24,7 +24,7 @@ from uniover_agent.core import (
 )
 
 from .support import AGENT_ID, FakeAudio, dump, envelope
-from .test_pc_composition import FakeLauncher, FakePower
+from .support_pc_composition import FakeLauncher, FakePower
 
 LANE_THREAD = "uniover-pc-input"
 # As funções de verdade, guardadas antes de o `conftest` trocá-las por dublês.
