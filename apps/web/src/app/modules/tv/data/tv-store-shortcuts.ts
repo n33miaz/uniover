@@ -9,6 +9,7 @@ import { adbNoPromptMessage, describeFailure } from './tv-errors';
 import { withOrder } from './tv-order';
 import { ReadWatch } from './tv-read-watch';
 import { TvSelection } from './tv-selection';
+import { TvShortcutsFill } from './tv-shortcuts-fill';
 import type { TvStoreFailures } from './tv-store-failures';
 import { TvStoreShortcutsOrder } from './tv-store-shortcuts-order';
 import type { TvShortcut } from './tv-types';
@@ -55,6 +56,12 @@ export interface TvStoreShortcutsHost {
   readonly sent: () => void;
   /** Shows a short notice of something done. */
   readonly notify: (message: string) => void;
+  /** The screen is open and in sight, and the server can be asked for the apps of a TV. */
+  readonly reachable: () => boolean;
+  /** The PC is on and the TV is there for it, with nothing missing in the permission. */
+  readonly pcTellsApps: () => boolean;
+  /** The list of TVs did not come, and nothing can be read before it: asks for it again. */
+  readonly relist: () => void;
 }
 
 /**
@@ -91,6 +98,18 @@ export class TvStoreShortcuts {
     reorderFailed: (error, ids) => this.host.reorderFailed(error, ids),
   });
 
+  /** The number of the request or event the list came from: an answer asked before it is older. */
+  private stamp = 0;
+  /** With no apps on the screen they are looked for again by themselves, in silence. */
+  private readonly fill = new TvShortcutsFill({
+    wanted: () => !this._list()?.length && this.host.reachable(),
+    run: () => {
+      if (this.host.ready()) this.fill.follow(this.seek());
+      else this.host.relist();
+    },
+    timeoutMs: () => this.config.readTimeoutMs,
+  });
+
   constructor(private readonly host: TvStoreShortcutsHost) {}
 
   /** What the store holds, whoever the account is; the screen reads `list`. */
@@ -110,9 +129,55 @@ export class TvStoreShortcuts {
     if (this._list() === null) this.watch.begin();
   }
 
+  /** What came was only the list of TVs: the apps have the whole deadline from now. */
+  extendWait(): void {
+    this.watch.extend();
+  }
+
+  /** Reads the list. Until there are apps in it, other tries follow. */
+  load(): Promise<void> {
+    const reading = this.read();
+    this.fill.follow(reading);
+    return reading;
+  }
+
+  /** The list of TVs is on its way, and the apps after it. */
+  follow(listing: Promise<unknown>): void {
+    this.fill.follow(listing);
+  }
+
+  /** The network, the PC or the TV is back. */
+  restart(): void {
+    this.fill.restart();
+  }
+
+  /** The screen is hidden or closed. */
+  rest(): void {
+    this.fill.stop();
+  }
+
+  private async read(): Promise<void> {
+    const epoch = this.host.begin();
+    const asked = this.host.ticket();
+    try {
+      const list = await this.api.shortcuts();
+      if (this.host.live(epoch)) this.receive(list, asked);
+    } catch {
+      // The next try, the stream or the next reading brings it.
+    }
+  }
+
+  /** One try: an empty list is asked of the PC, which is who fills it; without an answer from it, the server is read. */
+  private async seek(): Promise<void> {
+    const empty = this._list() !== null;
+    if (empty && this.host.pcTellsApps() && (await this.refresh({ quiet: true }))) return;
+    await this.read();
+  }
+
   /** The screen closed: the error of a reading with no answer does not stay for the next opening. */
   settle(): void {
     this.watch.done();
+    this.fill.stop();
   }
 
   /** Shows the list this device kept, until the server answers. */
@@ -120,11 +185,17 @@ export class TvStoreShortcuts {
     this._list.set(list);
   }
 
-  /** A list from the server (stream or reading): while an order is being sent it waits its turn. */
-  receive(list: TvShortcut[]): void {
+  /**
+   * A list from the server: while an order is being sent it waits its turn. `asked` is the number of the reading that brought it;
+   * without one it is an event, which is always the newest.
+   */
+  receive(list: TvShortcut[], asked = this.host.ticket()): void {
+    if (asked < this.stamp) return;
+    this.stamp = asked;
     this.watch.done();
-    if (this.order.hold(list)) return;
-    this.apply(list);
+    if (!this.order.hold(list)) this.apply(list);
+    if (this._list()?.length) this.fill.stop();
+    else this.fill.plan();
   }
 
   /** The TV or the account changed: nothing of the previous one stays. */
@@ -133,6 +204,7 @@ export class TvStoreShortcuts {
     this.watch.stop();
     this.watch.timedOut.set(false);
     this.order.forget();
+    this.fill.stop();
   }
 
   /**
@@ -204,16 +276,19 @@ export class TvStoreShortcuts {
     try {
       await this.api.refreshShortcuts();
       // A lista nova chega pelo fluxo; buscar de novo cobre o caso de o fluxo estar reconectando.
+      const read = this.host.ticket();
       const list = await this.api.shortcuts();
       if (!this.host.live(epoch)) return true;
       this.adbPermission.confirmed();
-      this.receive(list);
+      this.receive(list, read);
       // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
       if (!options.quiet) {
         this.host.notify($localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
       }
       return true;
     } catch (error) {
+      // What failed brought no list: it does not hold back the next routine reading.
+      if (this.shortcutsAskedAt.get(tvKey) === now) this.shortcutsAskedAt.delete(tvKey);
       if (!this.host.live(epoch) || quiet) {
         if (!quiet) this.adbPermission.disarm();
         return false;
@@ -253,6 +328,7 @@ export class TvStoreShortcuts {
     try {
       const updated = await this.api.updateShortcut(id, change);
       if (!this.host.live(epoch)) return true;
+      this.stamp = this.host.ticket();
       this._list.update((list) => list?.map((item) => (item.id === id ? updated : item)) ?? list);
       return true;
     } catch (error) {
@@ -279,14 +355,8 @@ export class TvStoreShortcuts {
   }
 
   private async resync(): Promise<void> {
-    const epoch = this.host.begin();
-    if (!this.host.editable()) return;
-    try {
-      const list = await this.api.shortcuts();
-      if (this.host.live(epoch)) this.receive(list);
-    } catch {
-      // No network now: the stream or the next reading brings the right list.
-    }
+    this.host.begin();
+    if (this.host.editable()) await this.read();
   }
 
   private apply(list: TvShortcut[]): void {
