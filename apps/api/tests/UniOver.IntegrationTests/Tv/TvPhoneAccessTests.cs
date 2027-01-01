@@ -231,9 +231,6 @@ public sealed class TvPhoneAccessTests(PostgresFixture postgres)
         await TvPhoneAccessScene.StatusAsync(scene.BeginAsync(), "unsupported");
 
         await scene.NothingElseReachedAsync(agent);
-        using var info = await app.GetAsync("/api/v1/devices/info");
-        (await TvApp.JsonAsync(info)).GetProperty("features").EnumerateArray().Select(f => f.GetString())
-            .Should().Contain("tv.select.v1").And.NotContain(f => f!.StartsWith("tv.access.", StringComparison.Ordinal), "no PC announces it before the agent can carry it out");
     }
 
     [Fact]

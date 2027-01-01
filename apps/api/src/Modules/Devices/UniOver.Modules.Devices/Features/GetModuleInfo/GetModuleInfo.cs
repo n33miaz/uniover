@@ -10,7 +10,7 @@ namespace UniOver.Modules.Devices.Features.GetModuleInfo;
 /// </summary>
 public sealed record DevicesModuleInfo(string Module, string Version, IReadOnlyList<string> Features);
 
-public sealed class GetModuleInfoHandler(string version, bool handoverEnabled = true, bool unlockApprovalEnabled = false, bool filesEnabled = false)
+public sealed class GetModuleInfoHandler(string version, bool handoverEnabled = true, bool unlockApprovalEnabled = false, bool filesEnabled = false, bool tvPhoneAccessEnabled = true)
 {
     /// <summary>Moving to the next instance before this one leaves. It enters by the route of <c>agent.handover.v1</c>: off with it.</summary>
     private const string SwapFeature = "transport.swap.v1";
@@ -27,11 +27,18 @@ public sealed class GetModuleInfoHandler(string version, bool handoverEnabled = 
     /// <summary>Ver se os arquivos estão ativos no PC, e desligá-los. Listada com <see cref="FilesFeature"/>.</summary>
     public const string FilesAccessFeature = "pc.files.access.v1";
 
+    /// <summary>
+    /// The PC takes the permission that a TV gave to the phone (ADR 0062). Listed unless turned off. <c>tv.access.v1</c> is never listed:
+    /// the agent that only knows it erases by the TV, whoever gave the permission.
+    /// </summary>
+    public const string TvPhoneAccessFeature = "tv.access.v2";
+
     private readonly IReadOnlyList<string> features =
     [
         .. AgentFeatures.Where(feature => handoverEnabled || feature is not ("agent.handover.v1" or SwapFeature)),
         .. unlockApprovalEnabled ? [UnlockFeature] : Array.Empty<string>(),
         .. filesEnabled ? [FilesFeature, FilesAccessFeature] : Array.Empty<string>(),
+        .. tvPhoneAccessEnabled ? [TvPhoneAccessFeature] : Array.Empty<string>(),
     ];
 
     public DevicesModuleInfo Handle() => new(DevicesModule.Name, version, features);

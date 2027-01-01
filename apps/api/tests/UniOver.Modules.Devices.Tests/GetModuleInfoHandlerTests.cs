@@ -70,4 +70,22 @@ public class GetModuleInfoHandlerTests
         info.Features.Should().NotContain("agent.handover.v1").And.NotContain("transport.swap.v1", "the swap enters by the same route");
         info.Features.Should().Contain("pc.rtc.v1");
     }
+
+    [Fact]
+    public void Handle_ListsThePermissionOfThePhone_AndNeverItsFirstVersion()
+    {
+        var info = new GetModuleInfoHandler("1.2.3").Handle();
+
+        info.Features.Should().Contain("tv.access.v2", "the agent only declares it after the API lists it");
+        info.Features.Should().NotContain("tv.access.v1", "that agent erases by the TV, whoever gave the permission");
+    }
+
+    [Fact]
+    public void Handle_OmitsThePermissionOfThePhoneWhenItIsTurnedOff()
+    {
+        var info = new GetModuleInfoHandler("1.2.3", tvPhoneAccessEnabled: false).Handle();
+
+        info.Features.Should().NotContain(f => f.StartsWith("tv.access.", StringComparison.Ordinal));
+        info.Features.Should().Contain("tv.select.v1");
+    }
 }

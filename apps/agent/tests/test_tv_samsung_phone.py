@@ -113,6 +113,30 @@ class ScriptedTv(LocalTv):
         return [line.split("?name=", 1)[1].split("&", 1)[0] for line in lines]
 
 
+class KeyedTv(ScriptedTv):
+    """Accepts, and then reads the keys until the client leaves."""
+
+    def __init__(self, folder: Path, name: str) -> None:
+        self.keys: list[str] = []
+        self.pressed = threading.Event()
+        super().__init__(folder, name)
+
+    def _talk(self, connection: ssl.SSLSocket) -> None:
+        with contextlib.suppress(OSError), connection.makefile("rb") as stream:
+            request = b"".join(iter(stream.readline, b"\r\n")) + b"\r\n"
+            self.received.append(request)
+            connection.sendall(self._accept(request))
+            while (head := stream.read(2)) and head[0] & 0x0F != 8:
+                size = head[1] & 0x7F
+                if size == 126:
+                    size = int.from_bytes(stream.read(2), "big")
+                mask, data = stream.read(4), stream.read(size)
+                if head[0] & 0x0F == 1:
+                    plain = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
+                    self.keys.append(json.loads(plain)["params"]["DataOfCmd"])
+                    self.pressed.set()
+
+
 class Home:
     """The PC of one person, through `build_tv`, and the TV it drives."""
 
@@ -219,6 +243,11 @@ class Home:
         name = message_type_of(kind)
         return await self.setup.handlers[name](Command(SECOND, name, body))
 
+    async def press(self, key: str) -> str:
+        """A key as the API sends it; the code of the answer, or `ok`."""
+        result = await self.setup.handlers["tv.key.v2"](Command(SECOND, "tv.key.v2", {"key": key}))
+        return result.code or result.status.value
+
     async def drop(self, delivery: str = FIRST, tv_id: str = TV_ID) -> str:
         """The code of the answer, or `ok`."""
         return (await self.command("drop", transferId=delivery, tvId=tv_id)).code or "ok"
@@ -315,6 +344,36 @@ async def test_an_accepted_permission_is_kept_and_the_agent_restarts_to_use_it(h
     assert home.tv.names == [PHONE_NAME, PHONE_NAME]
     again = await home.command("begin", transferId=FIRST, tvId=TV_ID, name="Sala")
     assert again.code == "already_allowed"
+
+
+@pytest.mark.parametrize("own", ["never allowed", "refused"])
+async def test_a_pc_the_tv_does_not_allow_sends_keys_after_the_delivery(
+    home: Home, tmp_path: Path, own: str
+) -> None:
+    """The phone was allowed and the PC was not: a key reaches the TV and the TV asks nothing."""
+    tv = KeyedTv(tmp_path, "keyed")
+    home.network.at[ADDRESS] = tv
+    if own == "refused":
+        save_samsung_token(home.store, "tv", (DEVICE,), OWN, tv.certificate)
+        mark_samsung_permission(home.store, "tv", (DEVICE,), needed=True)
+    home.start()
+    assert home.driver.permission_needed
+    assert await home.press("VOLUME_UP") == "tv_permission_needed"
+    assert tv.connections == 0
+
+    assert await home.deliver() == "ok"
+    assert home.restarts == 1
+    await home.close()
+    home.start()
+    assert not home.driver.permission_needed
+    assert await home.press("VOLUME_UP") == "ok"
+    assert await asyncio.to_thread(tv.pressed.wait, 5)
+
+    assert tv.keys == ["KEY_VOLUP"]
+    # Only the name and the token the TV already allowed: with any other it would ask.
+    assert (tv.names, tv.tokens) == ([PHONE_NAME] * 2, [TOKEN] * 2)
+    if own == "refused":
+        assert home.store.get("samsung:tv") == OWN
 
 
 async def test_the_token_the_tv_renews_in_the_proof_is_the_one_kept(home: Home) -> None:

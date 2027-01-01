@@ -107,3 +107,23 @@ async def test_the_open_delivery_ends_with_its_connection(
     assert len(hellos) >= 2
     said = {name for hello in hellos for name in hello["body"]["capabilities"]}
     assert not any(name.startswith("tv.access.") for name in said)
+
+
+async def test_the_agent_declares_only_the_version_it_carries_out(
+    monkeypatch: pytest.MonkeyPatch, window: FakeWindow
+) -> None:
+    listed = frozenset({"tv.access.v1", "tv.access.v2"})
+    monkeypatch.setattr(connection_module, "fetch_api_features", features_of(listed))
+    said: list[set[str]] = []
+
+    async def script(connection: ServerConnection) -> None:
+        # The first `hello` may leave before the API says what it accepts.
+        while not said or not any(name.startswith("tv.access.") for name in said[-1]):
+            hello = await next_frame(connection, "agent.hello.v1", [])
+            said.append(set(hello["body"]["capabilities"]))
+        await connection.close(4403, "revoked")
+
+    async with FakeApi(script) as api:
+        await asyncio.wait_for(run(settings_for(api, lane=False), store), 30)
+    assert {name for name in said[-1] if name.startswith("tv.access.")} == {"tv.access.v2"}
+    assert window.shown == []

@@ -13,6 +13,7 @@ import { PhoneTvs } from './transport/phone-tvs';
 import { type AddFoundTv, type AddPc, TvAddApi } from './tv-add-api';
 import { DELIVERY_MS, TvPhoneAccess } from './tv-phone-access';
 import { TvPhoneAccessApi } from './tv-phone-access-api';
+import { accessViews } from './tv-phone-access-texts';
 import { TvStore } from './tv-store';
 
 const PC: AddPc = { slug: 'pc-sala', name: 'Notebook', online: true };
@@ -140,6 +141,19 @@ describe('TvPhoneAccess', () => {
     expect(access.done()).toBe(true);
     expect(give).not.toHaveBeenCalled();
     expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for an update, and for no code, when the PC does not declare that it can take it', async () => {
+    routes.begin.mockResolvedValue('unsupported');
+    await start();
+    expect(access.phase()).toBe('begin:unsupported');
+    const shown = accessViews(access.names())['begin:unsupported'];
+    expect([shown.title, shown.main]).toEqual(['Atualize o PC', 'close']);
+    await tap(true);
+    expect(give).not.toHaveBeenCalled();
+    expect(routes.put).not.toHaveBeenCalled();
+    expect(pcs.scan).not.toHaveBeenCalled();
+    expect(access.done()).toBe(false);
   });
 
   it('keeps the same delivery when the window of the app closed before the end', async () => {
