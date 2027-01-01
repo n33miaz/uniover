@@ -11,6 +11,7 @@ const chart = [
   { width: 390, height: 844, large: false },
   { width: 320, height: 568, large: false },
   { width: 320, height: 568, large: true },
+  { width: 740, height: 360, large: false },
 ];
 
 async function openTv(page: Page, context: BrowserContext) {
@@ -61,6 +62,17 @@ async function measure(page: Page, dialog: Locator, title: string) {
   return [size.height, size.contentHeight];
 }
 
+/** The boxes stand clear of the TV above them and of the small line under them. */
+async function expectRoomAroundBoxes(dialog: Locator) {
+  const room = await dialog.evaluate((element) => {
+    const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+    const boxes = rect('.boxes');
+    return { above: boxes.top - rect('.time').bottom, below: rect('.tv-name').top - boxes.bottom };
+  });
+  expect(room.above).toBeGreaterThanOrEqual(8);
+  expect(Math.round(room.below * 10) / 10).toBeGreaterThanOrEqual(16);
+}
+
 for (const { width, height, large } of chart) {
   for (const theme of ['light', 'dark'] as const) {
     test(`the pairing sheet keeps its height at ${width}px in ${theme}${large ? ' with large text' : ''}`, async ({
@@ -86,6 +98,7 @@ for (const { width, height, large } of chart) {
       const dialog = page.locator('app-tv-pair-sheet dialog');
       const checkPhase = async (phase: string, title: string) => {
         const size = await measure(page, dialog, title);
+        if (['asking', 'entry', 'refused'].includes(phase)) await expectRoomAroundBoxes(dialog);
         if (!large) await capture(page, width, theme, phase);
         return size;
       };
