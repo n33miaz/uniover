@@ -284,7 +284,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Should().HaveCount(16, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do compartilhamento de PC, do inbox da TV, dos links de compartilhar a TV e dos convites de Compras");
+        results.Should().HaveCount(17, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do compartilhamento de PC, do inbox da TV, dos links de compartilhar a TV, dos registros de TV juntados e dos convites de Compras");
         results.Should().OnlyContain(r => !r.Succeeded && r.Error != null && !r.Error.Contains(' ', StringComparison.Ordinal));
     }
 

@@ -24506,6 +24506,8 @@ export interface components {
       focusModeEnabled?: null | boolean;
       focusPackages?: null | string[];
       name: null | string;
+      /** Format: uuid */
+      nameFrom?: null | string;
       restrictedBackgroundPackages?: null | string[];
       /** Format: uuid */
       sameAs?: null | string;

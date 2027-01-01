@@ -11611,6 +11611,13 @@
               "string"
             ]
           },
+          "nameFrom": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "restrictedBackgroundPackages": {
             "items": {
               "type": "string"

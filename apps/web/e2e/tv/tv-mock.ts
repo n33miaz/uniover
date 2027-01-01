@@ -475,6 +475,8 @@ async function handleTvs(
       allowBackgroundAppClosing: tv.allowBackgroundAppClosing ?? false,
       permissionNeeded: tv.permissionNeeded ?? false,
       isOwner: tv.isOwner,
+      appOnly: tv.appOnly,
+      nickname: tv.nickname,
       sharedBy: tv.sharedBy,
       until: tv.until,
     }));
@@ -615,6 +617,18 @@ async function handleTvs(
 
   if (!found) {
     await problem(route, { status: 404, kind: 'not-found' });
+    return true;
+  }
+
+  // Juntar: o registro do celular vira a TV do computador, com o nome que o dono escolheu e as pessoas das duas.
+  const into = tvs.find((tv) => tv.id === body?.['sameAs']);
+  if (!target[2] && method === 'PATCH' && into) {
+    if (body?.['nameFrom'] === found.id) into.name = found.name;
+    mock.tvs = tvs.filter((tv) => tv.id !== found.id);
+    const people = [...(mock.members[into.id] ?? []), ...(mock.members[found.id] ?? [])];
+    mock.members[into.id] = [...new Set(people)];
+    delete mock.members[found.id];
+    await json(route, 200, summary(into));
     return true;
   }
 

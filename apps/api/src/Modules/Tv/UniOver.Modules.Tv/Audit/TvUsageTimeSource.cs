@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.SharedKernel.Usage;
 
@@ -62,6 +63,9 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
             .Select(m => (m.TvId, From: m.First, To: m.Last, m.Actions))
             .Concat(Channels(direct, openings, access.Longest, options.Value.DirectOverlap).Where(c => c.To >= since))
             .ToList();
+        // What was done on a record that was joined counts under the name of the TV that stayed.
+        var joined = await db.JoinedAmongAsync(stretches.Select(s => s.TvId), cancellationToken);
+        stretches = [.. stretches.Select(s => s with { TvId = joined.GetValueOrDefault(s.TvId, s.TvId) })];
         var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
         var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);

@@ -21,6 +21,10 @@ export interface MockTv {
   capabilities: string[];
   /** De quem é a TV, como a API de hoje diz; ausentes, como na de antes, vale o computador dela. */
   isOwner?: boolean;
+  /** Registrada pelo app, sem computador; ausente vale que não. */
+  appOnly?: boolean;
+  /** O nome que alguém digitou; `null`: o nome é automático. */
+  nickname?: string | null;
   /** Quem a compartilhou e o fim do acesso (`null` ou ausente: sem fim). */
   sharedBy?: string;
   until?: string | null;
