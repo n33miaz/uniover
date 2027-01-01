@@ -1,6 +1,6 @@
 <!-- This address opens under the skeleton of Início, which leaves when it finds the mark of Início. -->
 <section class="climate" [class.free]="connecting()" [attr.data-screen-ready]="'home'">
-  <header class="head">
+  <header class="head" [style.--items]="shown() || waiting() || hasMore() ? 2 : 1">
     <div class="lead">
       <a
         routerLink="/"
@@ -59,6 +59,7 @@
         <button
           type="button"
           class="circle power"
+          [class.turn-on]="!unit.state.power"
           appPressFx="power"
           [attr.aria-label]="powerLabel()"
           [disabled]="!unit.online"
