@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { SessionState } from '../../../core/session/session-state';
 import type { PcFailureKind } from '../data/pc-failure';
 import { PcInput } from '../data/pc-input';
@@ -172,6 +180,8 @@ export class ClipboardPage {
   readonly tellsFailures = true;
   protected readonly store = inject(PcStore);
   protected readonly input = inject(PcInput);
+  private readonly choice = inject(PcChoice);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly phoneReads = canReadPhoneText();
   protected readonly max = PC_CLIPBOARD_MAX;
   protected readonly hasFiles = computed(() =>
@@ -226,7 +236,13 @@ export class ClipboardPage {
     tick();
     this.start();
     const typed = this.draft();
+    const asked = this.choice.scope();
     const text = typed === '' ? await readPhoneText() : typed;
+    // The page was closed, or the account or the PC changed, while the phone was read: the text was not for this one.
+    if (this.destroyRef.destroyed || this.choice.scope() !== asked) {
+      this.busy.set(false);
+      return;
+    }
     if (text === null) {
       this.busy.set(false);
       this.error.set(
