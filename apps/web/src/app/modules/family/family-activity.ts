@@ -14,7 +14,7 @@ import { ClockService } from '../../core/time/clock.service';
 import { PagedList } from '../../shared/usage/paged-list';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { FamilyActivityShape } from './family-activity-shape';
-import { type Activity, activityText, activityWhen } from './family-activity-words';
+import { type Activity, ONLY_YOURS, activityText, activityWhen } from './family-activity-words';
 import { FamilyApi } from './family-api';
 
 const FIRST = 3;
@@ -80,9 +80,7 @@ const PAGE = 10;
                 </button>
               }
               @if (!list.failed()) {
-                <p class="hint" i18n="@@family.activity.only-yours">
-                  Aqui só aparece o que foi feito nas suas coisas.
-                </p>
+                <p class="hint">{{ onlyYours }}</p>
               }
             }
           </div>
@@ -104,6 +102,7 @@ export class FamilyActivity {
   readonly entering = input(false);
 
   protected readonly first = FIRST;
+  protected readonly onlyYours = ONLY_YOURS;
   protected readonly list = new PagedList<Activity>((cursor) =>
     this.api.activity(this.userId(), cursor ? PAGE : FIRST, cursor),
   );

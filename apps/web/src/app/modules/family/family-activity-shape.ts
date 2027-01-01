@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
+import { ONLY_YOURS } from './family-activity-words';
 
 /** What is drawn while the activities load: three lines, the button and the last words, in the same places. */
 @Component({
@@ -17,7 +18,10 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       }
     </div>
     <span appSkeleton class="button"></span>
-    <span class="hint"><span appSkeleton></span></span>
+    <span class="hint">
+      <span class="said">{{ onlyYours }}</span>
+      <span appSkeleton></span>
+    </span>
   `,
   styleUrl: './family.css',
   styles: `
@@ -39,8 +43,12 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     .hint {
       position: relative;
     }
-    :is(.ui-row-title, .ui-row-sub, .hint)::before {
+    :is(.ui-row-title, .ui-row-sub)::before {
       content: '\\00a0';
+    }
+    /* The real words, unseen: with a wide font they take two lines, and the wait has to take them too. */
+    .said {
+      visibility: hidden;
     }
     .ui-skeleton:not(.button) {
       position: absolute;
@@ -53,4 +61,6 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     }
   `,
 })
-export class FamilyActivityShape {}
+export class FamilyActivityShape {
+  protected readonly onlyYours = ONLY_YOURS;
+}
