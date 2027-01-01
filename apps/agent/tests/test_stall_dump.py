@@ -240,35 +240,65 @@ async def test_run_ticks_until_cancelled_and_disarms(tmp_path: Path) -> None:
     assert harness.disarms == 1
 
 
-def _wait_for_text(path: Path, marker: str, timeout: float) -> str:
-    """Lê o arquivo até o marcador aparecer ou o prazo vencer; devolve a última leitura."""
-    import time  # noqa: PLC0415
+# O laço parado num processo só dele: o `faulthandler` grava no máximo 100 threads, as mais novas
+# primeiro, e corta a thread principal quando outros testes do mesmo worker deixam muitas vivas.
+_STALLED_LOOP = """
+import sys, time
+from pathlib import Path
 
-    deadline = time.monotonic() + timeout
-    text = path.read_text(encoding="utf-8")
-    while marker not in text and time.monotonic() < deadline:
-        time.sleep(0.05)
-        text = path.read_text(encoding="utf-8")
-    return text
+from uniover_agent.adapters.stall_dump import STALL_FILE, StallDumper
 
 
-def test_the_real_faulthandler_writes_every_thread_into_the_file(tmp_path: Path) -> None:
-    """Sem trocar nada: o cão do `faulthandler` dispara de verdade se o laço para."""
-    import faulthandler  # noqa: PLC0415
-    import time  # noqa: PLC0415
-
-    dumper = StallDumper(tmp_path, stall=0.15)
+def test_the_real_faulthandler_stalled_loop(logs):
+    dumper = StallDumper(logs, stall=0.15)
     try:
         dumper.tick()
         time.sleep(0.5)  # o laço parado, e o GIL preso por esta thread
         # A thread de C do cão grava o despejo aos pedaços, thread por thread, sem aviso de fim:
         # sob carga (CI no Windows com -n 4) ela pode ainda estar no meio quando o sono acaba. Por
         # isso espera, com prazo, a pilha desta thread aparecer em vez de ler uma vez só.
-        text = _wait_for_text(tmp_path / STALL_FILE, "test_the_real_faulthandler", timeout=10.0)
-        assert "test_the_real_faulthandler" in text
+        deadline = time.monotonic() + 10.0
+        while (
+            "test_the_real_faulthandler" not in (logs / STALL_FILE).read_text(encoding="utf-8")
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
     finally:
         dumper.close()
-        faulthandler.cancel_dump_traceback_later()
+
+
+test_the_real_faulthandler_stalled_loop(Path(sys.argv[1]))
+"""
+
+
+def test_the_real_faulthandler_writes_every_thread_into_the_file(tmp_path: Path) -> None:
+    """Sem trocar nada: o cão do `faulthandler` dispara de verdade se o laço para."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    # Mais de 100 threads vivas aqui: o resultado não pode depender das threads deste processo.
+    release = threading.Event()
+    idle = [threading.Thread(target=release.wait, daemon=True) for _ in range(120)]
+    try:
+        for thread in idle:
+            thread.start()
+        child = subprocess.run(  # noqa: S603 - o mesmo Python e um script fixo
+            [sys.executable, "-c", _STALLED_LOOP, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    finally:
+        release.set()
+        for thread in idle:
+            thread.join()
+
+    assert child.returncode == 0, child.stderr
+    text = (tmp_path / STALL_FILE).read_text(encoding="utf-8")
+    assert "test_the_real_faulthandler" in text
 
 
 def test_the_setting_is_on_by_default_and_the_environment_turns_it_off(
