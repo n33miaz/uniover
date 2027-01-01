@@ -2,10 +2,13 @@ using System.Net;
 using AwesomeAssertions;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
+using UniOver.IntegrationTests.Devices.UnlockApproval;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices;
+using UniOver.Modules.Identity.Domain;
 using static UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApp;
 using static UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonApprovalTests;
+using static UniOver.IntegrationTests.Devices.PrelogonAccess.PrelogonChannelTests;
 
 namespace UniOver.IntegrationTests.Devices.PrelogonAccess;
 
@@ -171,6 +174,56 @@ public sealed class PrelogonSessionEndTests(PostgresFixture postgres)
         var opening = OpenAsync(app, bearer: later.AccessToken);
         await service.SendResultAsync(await service.ReceiveAsync("prelogon.offer.v1"), false, "failed");
         (await Within(opening)).StatusCode.Should().Be(HttpStatusCode.BadGateway, "the offer reached the PC");
+    }
+
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("module")]
+    public async Task TheEndOfTheSignInOrOfThePcAccess_ClosesTheLiveConnection_AndKeepsTheCredential(string ending)
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        var guest = await app.App.NewGuestAsync(["module:pc"]);
+        await UnlockApprovalTests.SetOwnerAsync(app, guest.UserId);
+        var credential = await CredentialAsync(app);
+        await using var service = await FakePrelogonService.ConnectAsync(app, credential);
+        await service.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app, guest.Login.AccessToken), "available");
+        await SetUpAsync(app, service, seed, bearer: guest.Login.AccessToken);
+        await service.SendStateAsync("connected");
+
+        if (ending == "module")
+        {
+            await app.App.ConfirmStepUpAsync(app.Login, await PasskeyAsync(app), StepUpActions.PermissionsChange);
+        }
+
+        using var response = ending == "logout"
+            ? await app.App.SendAsync(HttpMethod.Post, "/api/v1/identity/auth/logout", bearer: guest.Login.AccessToken)
+            : await app.App.SendAsync(
+                HttpMethod.Put, $"/api/v1/identity/guests/{guest.UserId}/permissions",
+                new { permissions = new List<string> { "module:tv" } }, app.Login.AccessToken);
+        response.IsSuccessStatusCode.Should().BeTrue($"{ending}: {response.StatusCode}");
+
+        // A normal close: the PC drops the phone and comes back soon with the same credential.
+        (await service.WaitForCloseAsync()).Should().Be(1000);
+        (await HandshakeAsync(app, "prelogon", credential)).Should().Be(HttpStatusCode.BadRequest, "valid, but without the upgrade");
+    }
+
+    [Fact]
+    public async Task TheEndOfAnotherSignIn_KeepsTheLiveConnection()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(postgres, seed);
+        await using var service = await ReadyAsync(app);
+        await SetUpAsync(app, service, seed);
+        await service.SendStateAsync("connected");
+        var other = await app.App.LoginAsync();
+
+        using var logout = await app.App.SendAsync(HttpMethod.Post, "/api/v1/identity/auth/logout", bearer: other.AccessToken);
+        logout.IsSuccessStatusCode.Should().BeTrue();
+
+        await service.SendStateAsync("ready");
+        await TransportApp.WaitUntilAsync(() => AvailableAsync(app), "the same channel is still heard");
     }
 
     private static async Task IsBusyAsync(TransportApp app)
