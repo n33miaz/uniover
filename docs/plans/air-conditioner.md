@@ -36,13 +36,29 @@ The official cloud is the only one that works away from home with every computer
 
 ## Turning it on
 
-The module is **off**, and every route answers 404. It takes these settings, the last two as secrets of the host:
+The module is **on** in the repository and asks nothing of the host. The owner has it; another person needs the permission, which is one
+switch. Every setting is optional, and one that is set in the host wins over the repository:
 
-| Setting | Value |
+| Setting | Without it |
 |---|---|
-| `Modules__Climate__Enabled` | `true` |
-| `Modules__Climate__ApiKey` | The value of the `x-api-key` header |
-| `Modules__Climate__TokenKey` | 32 random bytes in base64. Changing it makes every person connect again |
+| `Modules__Climate__Enabled` | On. `false` is the emergency switch: every route answers 404 |
+| `Modules__Climate__ApiKey` | The `x-api-key` is the one the public SDK of the maker ships to everybody |
+| `Modules__Climate__TokenKey` | The server draws the key that protects the tokens and keeps it encrypted in the schema `climate` |
+| `Modules__Climate__ReplaceUnreadableKey` | `false`. `true` draws another key when the stored one cannot be opened |
+
+The generated key is encrypted under the signing key of the sessions, `Modules__Identity__Jwt__SigningKey`. So:
+
+| What happened | What the module does | What to do |
+|---|---|---|
+| The signing key changed, and the old one is in `PreviousSigningKey` | Goes on, and encrypts the key under the new one | Keep the previous until someone has used the module |
+| The signing key changed without the previous one; a copy of the database in another environment; a backup older than the last two signing keys | Nobody can connect (503, `climate-key-unavailable`), and who was connected reads `busy`. Nothing is erased or replaced | Set `PreviousSigningKey` to the key that was in use |
+| That signing key is lost for good | The same | Turn `ReplaceUnreadableKey` on, let one person connect again, and turn it off. Every person connects again |
+| A `TokenKey` is set after a key was generated | Reads the old tokens and writes them again with the configured key | Nothing |
+| A `TokenKey` that was in use is removed | Draws no other key while a connection is stored | Set it back |
+| The signing key is missing, so each start draws a temporary one | Uses only a configured `TokenKey` | Set the signing key |
+
+The log has one error for each of these, with the remedy and without any key. A backup restored with the same signing keys works, and can
+bring back a token that was erased after it.
 
 `Modules__Climate__Provider=Simulated` gives six units in memory, to build the screen: among them one that only
 cools and has no swing, one that also heats, and one with four ways. Production refuses to start with it.
@@ -51,8 +67,8 @@ cools and has no swing, one that also heats, and one with four ways. Production 
 
 - **The token is for personal and non-commercial use.** The [public page of the ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect),
   section "PAT (Personal Access Token)", read on 2026-12-31, asks for the written consent of LG Electronics for additional
-  services that it does not sanction. Without that consent the module stays off by default, and `module:climate` goes only to people of the
-  owner's home, each with their own token.
+  services that it does not sanction. The module is on, but only the owner has it until the permission is given. Without that consent
+  `module:climate` goes only to people of the owner's home, each with their own token.
 - **Storing the token on a server.** No rule about it was found. The terms were searched only by keyword, so this is not a
   permission.
 - **The limit of calls is not published** in the sources above. The 5 and 60 seconds are choices, both in the configuration.
@@ -75,4 +91,7 @@ cools and has no swing, one that also heats, and one with four ways. Production 
 1. Connect one real account in a test environment, and go through the list above with one unit.
 2. The screen, on the simulated units first.
 3. Move `module:climate` to the shared list of permissions and give it a name in the People screen.
-4. Erase the token when an account is revoked. Today it stays encrypted until the person disconnects.
+4. Say in the screen that the server cannot keep a token now (`climate-key-unavailable`), and offer to connect again when the stored token
+   does not open. Today both use the words of other failures.
+
+The token is erased when the person disconnects, when the module is taken away and when the account is removed. A pause keeps it.
