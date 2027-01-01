@@ -5,6 +5,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Nearby;
 using UniOver.Modules.Tv.Features.Selection;
 
 namespace UniOver.Modules.Tv.Features.Tvs;
@@ -62,19 +63,24 @@ internal static class ManageTvsEndpoint
     /// <param name="followsJoined">The same as in the list, said by the app that registers a TV without a PC.</param>
     private static async Task<IResult> CreateAsync(
         bool? followsJoined, CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc, TvLinkedAgents linked,
-        TvSharedPcs sharedPcs, SharedPcHolds holds, TvSelectionService selection, CancellationToken ct)
+        TvSharedPcs sharedPcs, SharedPcHolds holds, NearbyTvIds nearbyIds, TvSelectionService selection, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
         if (request.AgentSlug is null) return await RegisterWithoutPcAsync(request, followsJoined == true, origin, withoutPc, selection, ct);
         if (request.Family is not null || request.DeviceHash is not null || request.Separate is not null) return Result(null, "invalid");
         if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug, ct))
         {
-            return await CreateOnSharedPcAsync(request, origin, http, handler, sharedPcs, holds, selection, ct);
+            return await CreateOnSharedPcAsync(request, origin, http, handler, sharedPcs, holds, nearbyIds, selection, ct);
         }
 
         if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
-        if (tv is not null) holds.End(request.AgentSlug);
+        if (tv is not null)
+        {
+            holds.End(request.AgentSlug);
+            await nearbyIds.RegisteredAsync(tv.Id, request.AgentSlug, origin.UserId);
+        }
+
         return Result(await ForAccountAsync(tv, origin.UserId, selection, ct), error);
     }
 
@@ -84,7 +90,7 @@ internal static class ManageTvsEndpoint
     /// </summary>
     private static async Task<IResult> CreateOnSharedPcAsync(
         CreateTvRequest request, TvCommandOrigin origin, HttpContext http, ManageTvsHandler handler, TvSharedPcs sharedPcs,
-        SharedPcHolds holds, TvSelectionService selection, CancellationToken ct)
+        SharedPcHolds holds, NearbyTvIds nearbyIds, TvSelectionService selection, CancellationToken ct)
     {
         var slug = request.AgentSlug!;
         var access = await sharedPcs.AccessAsync(origin.UserId, slug, ct);
@@ -104,6 +110,8 @@ internal static class ManageTvsEndpoint
             if (tv is null) holds.Restore(slug, origin.UserId, before);
             else holds.End(slug);
         }
+
+        if (tv is not null) await nearbyIds.RegisteredAsync(tv.Id, slug, origin.UserId);
 
         return Result(await ForAccountAsync(tv, origin.UserId, selection, ct, isOwner: false), error);
     }

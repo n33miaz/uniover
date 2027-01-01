@@ -158,4 +158,15 @@ public class TvMessagesTests
         message.Type.Should().Be("tv.pair.v1");
         message.Body.GetRawText().Should().Be("{\"code\":\"A1B2C3\"}");
     }
+
+    [Fact]
+    public void TheTvARequestIsFor_GoesInTheBody_ExceptWhenGivingUp()
+    {
+        const string tvId = "a1b2c3d4e5f60718";
+
+        TvMessages.PermissionRequest(tvId).Body.GetRawText().Should().Be("{\"tvId\":\"a1b2c3d4e5f60718\"}");
+        TvMessages.Pair(null, tvId: tvId).Body.GetRawText().Should().Be("{\"tvId\":\"a1b2c3d4e5f60718\"}");
+        TvMessages.Pair("A1B2C3", tvId: tvId).Body.GetProperty("tvId").GetString().Should().Be(tvId);
+        TvMessages.Pair(null, cancel: true, tvId).Body.GetRawText().Should().Be("{\"cancel\":true}");
+    }
 }

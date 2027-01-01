@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -27,16 +26,14 @@ internal sealed record SelectNearbyTvResponse(string Status);
 /// a própria conta pareou (<see cref="TvLinkedAgents"/>) ou num compartilhado com ela e livre (<see cref="TvSharedPcs"/>), e nenhum
 /// endereço passa por aqui.
 /// </summary>
-internal sealed partial class SelectNearbyTvHandler(
-    ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
+internal sealed class SelectNearbyTvHandler(
+    ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit,
+    NearbyTvChoices choices, NearbyTvIds ids, TimeProvider time)
 {
     /// <summary>O agente procura de novo na rede (até uns 8 s por placa) antes de trocar.</summary>
     public static readonly TimeSpan SelectTimeout = TimeSpan.FromSeconds(30);
 
     public const string NotFoundCode = "tv_not_found";
-
-    [GeneratedRegex("^[0-9a-f]{16}$")]
-    public static partial Regex OpaqueId();
 
     public async Task<SelectNearbyTvResponse> SelectAsync(
         TvCommandOrigin origin, string agentSlug, string tvId, CancellationToken cancellationToken)
@@ -52,7 +49,7 @@ internal sealed partial class SelectNearbyTvHandler(
             return new SelectNearbyTvResponse("unsupported");
         }
 
-        var outcome = await sender.RequestAsync(agentSlug, TvMessages.Select(tvId), SelectTimeout, cancellationToken);
+        var outcome = await SwitchAsync(origin.UserId, agentSlug, tvId, cancellationToken);
         await audit.RecordAsync(
             CommandAuditEntry.Create(
                 origin.UserId, agentSlug, TvCommandNames.Select, null, outcome.IsDelivered,
@@ -64,8 +61,35 @@ internal sealed partial class SelectNearbyTvHandler(
             return new SelectNearbyTvResponse("ok");
         }
 
-        return new SelectNearbyTvResponse(string.Equals(outcome.ErrorCode, NotFoundCode, StringComparison.Ordinal) ? "not_found" : "failed");
+        return new SelectNearbyTvResponse(IsNotFound(outcome) ? "not_found" : "failed");
     }
+
+    /// <summary>Only a confirmed switch, or the certainty that there was none, leaves an id on the TV of the PC.</summary>
+    private async Task<TvSendOutcome> SwitchAsync(Guid userId, string agentSlug, string tvId, CancellationToken cancellationToken)
+    {
+        var attempt = choices.Begin(agentSlug, userId);
+        try
+        {
+            var former = await ids.ForgetAsync(agentSlug, cancellationToken);
+            var outcome = await sender.RequestAsync(agentSlug, TvMessages.Select(tvId), SelectTimeout, cancellationToken);
+            if (outcome.IsDelivered)
+            {
+                await ids.SwitchedAsync(attempt, former, tvId);
+            }
+            else if (IsNotFound(outcome))
+            {
+                await ids.StayedAsync(attempt, former);
+            }
+
+            return outcome;
+        }
+        finally
+        {
+            choices.Forget(attempt);
+        }
+    }
+
+    private static bool IsNotFound(TvSendOutcome outcome) => string.Equals(outcome.ErrorCode, NotFoundCode, StringComparison.Ordinal);
 }
 
 internal static class SelectNearbyTvEndpoint
@@ -95,7 +119,7 @@ internal static class SelectNearbyTvEndpoint
         }
 
         // Só o id opaco da procura: um endereço ou MAC nunca chega ao agente por aqui.
-        if (request.TvId is null || !SelectNearbyTvHandler.OpaqueId().IsMatch(request.TvId))
+        if (request.TvId is null || !NearbyTvIds.OpaqueId().IsMatch(request.TvId))
         {
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "TV inválida.");
         }

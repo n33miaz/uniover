@@ -8,6 +8,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Nearby;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
@@ -39,6 +40,7 @@ internal sealed class PermissionHandler(
     TvSelectionService selection,
     TvCommandRunner runner,
     IAgentPresenceReader presence,
+    NearbyTvIds nearbyIds,
     IOptions<TvModuleOptions> options)
 {
     /// <summary>
@@ -72,8 +74,9 @@ internal sealed class PermissionHandler(
             return new PermissionRequestResult(true, null);
         }
 
+        var tvId = await nearbyIds.ForRequestAsync(tv, cancellationToken);
         var outcome = await runner.RunAsync(
-            origin, TvCommandNames.PermissionRequest, null, TvMessages.PermissionRequest(), waitForReply: true, cancellationToken, ReplyTimeout);
+            origin, TvCommandNames.PermissionRequest, null, TvMessages.PermissionRequest(tvId), waitForReply: true, cancellationToken, ReplyTimeout);
         return new PermissionRequestResult(false, outcome);
     }
 

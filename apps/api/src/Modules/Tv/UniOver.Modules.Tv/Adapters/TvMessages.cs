@@ -102,9 +102,10 @@ internal static class TvMessages
     /// Pede à TV Samsung o aviso "Permitir" do UniOver. É o único caminho que faz o agente falar com a TV quando a
     /// permissão foi perdida: ele nunca repete o pedido sozinho. A API só a manda a agente com <c>tv.permission.v1</c>.
     /// </summary>
-    public static TvMessage PermissionRequest() =>
+    /// <param name="tvId">The opaque id of the TV it is for; only to an agent with <c>tv.target.v1</c>.</param>
+    public static TvMessage PermissionRequest(string? tvId = null) =>
         new(AgentMessageTypes.TvPermissionRequestV1, BodyOf(
-            new TvPermissionRequestV1Message { Body = new TvPermissionRequestV1Body() }.ToJson()));
+            new TvPermissionRequestV1Message { Body = new TvPermissionRequestV1Body { TvId = tvId } }.ToJson()));
 
     /// <summary>
     /// A pessoa confirmou que o aparelho que responde agora no endereço da TV é a mesma TV: o agente refaz o registro da
@@ -118,9 +119,10 @@ internal static class TvMessages
     /// O pareamento da Android TV em passos: sem <paramref name="code"/> a TV mostra o código na tela; com ele o agente
     /// conclui; com <paramref name="cancel"/> o agente larga o pareamento que esperava o código. A API só o manda a agente com <c>tv.pair.v1</c>, e só a pedido do dono.
     /// </summary>
-    public static TvMessage Pair(string? code, bool cancel = false) =>
+    /// <param name="tvId">As in <see cref="PermissionRequest"/>. Giving up shows nothing on a TV, so it names none.</param>
+    public static TvMessage Pair(string? code, bool cancel = false, string? tvId = null) =>
         new(AgentMessageTypes.TvPairV1, BodyOf(
-            new TvPairV1Message { Body = new TvPairV1Body { Code = code, Cancel = cancel ? true : null } }.ToJson()));
+            new TvPairV1Message { Body = new TvPairV1Body { Code = code, Cancel = cancel ? true : null, TvId = cancel ? null : tvId } }.ToJson()));
 
     /// <summary>Pede ao agente que procure TVs compatíveis na rede local dele. O <paramref name="requestId"/> volta na lista.</summary>
     public static TvMessage Discover(Guid requestId) =>
