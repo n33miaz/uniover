@@ -26,7 +26,7 @@ from uniover_agent.adapters.pc_screen_presence import (
 from uniover_agent.adapters.tray_assets import assets_dir
 from uniover_agent.adapters.tray_controller import TrayController
 from uniover_agent.adapters.update_basics import DRILL_ENV
-from uniover_agent.core.tray_model import TrayView
+from uniover_agent.core.tray_model import FilesItem, TrayView
 
 from .test_tray_comes_back import POWERSHELL
 
@@ -53,12 +53,14 @@ def test_host_state_keeps_the_menu_model_and_attention(tmp_path: Path) -> None:
     # Ninguém vendo a tela: o host esconde o item de parar.
     assert data["viewing"] is None
     assert data["lock"] is None
+    assert data["files"] is None
     assert [item["action"] for item in data["menu"] if item] == [
         "stop_screen",
         "open",
         "status",
         "log",
         "lock",
+        "files",
         "update",
         "restart",
         "quit",
@@ -133,6 +135,24 @@ def test_host_state_tells_the_script_which_viewing_the_stop_item_ends(tmp_path: 
     assert data["menu"][0] == {"action": "stop_screen", "label": "Parar de mostrar a tela"}
 
 
+@pytest.mark.parametrize(
+    ("item", "detail"),
+    [
+        (FilesItem("off", "01/01/2027"), "Desligar (desde 01/01/2027)"),
+        (FilesItem("off"), "Desligar"),
+        (FilesItem("on"), "Ligar"),
+    ],
+)
+def test_host_state_tells_the_script_what_the_files_item_does(
+    tmp_path: Path, item: FilesItem, detail: str
+) -> None:
+    state = tmp_path / "state.json"
+    tray_host._write_state(state, TrayView("connected", False, "UniOver", files=item), tmp_path)
+
+    data = json.loads(state.read_text(encoding="utf-8"))
+    assert data["files"] == {"step": item.step, "detail": detail}
+
+
 def test_host_state_tells_the_script_what_the_lock_item_does(tmp_path: Path) -> None:
     state = tmp_path / "state.json"
     tray_host._write_state(state, TrayView("connected", False, "UniOver", lock="off"), tmp_path)
@@ -177,6 +197,7 @@ class _FakeHost:
         ("ACTION stop_screen ", [("stop_screen", None)]),
         ("ACTION status", [("status", None)]),
         ("ACTION lock update", [("lock", "update")]),
+        ("ACTION files off", [("files", "off")]),
         ("ACTION apagar " + "a" * 32, []),
     ],
 )

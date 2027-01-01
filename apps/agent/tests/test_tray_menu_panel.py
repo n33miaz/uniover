@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.core.tray_model import LOCK_LABELS, LockStep, TrayView
+from uniover_agent.core.tray_model import LOCK_LABELS, FilesItem, LockStep, TrayView
 
 from .support_tray_menu import drive_menu
 from .test_tray_comes_back import POWERSHELL
@@ -474,6 +474,40 @@ def test_the_lock_row_has_an_icon_and_its_whole_text(tmp_path: Path, step: LockS
     assert 2 <= left < right <= 22
     # The text ends before the 190 px it may use: nothing was cut.
     assert text_left < text_right < 185
+
+
+@pytest.mark.parametrize(
+    "item", [FilesItem("off", "01/01/2027"), FilesItem("off"), FilesItem("on")]
+)
+def test_the_files_row_shows_its_date_and_the_click_says_what_it_showed(
+    tmp_path: Path, item: FilesItem
+) -> None:
+    said = drive_menu(
+        tmp_path,
+        TrayView("connected", False, "UniOver", files=item),
+        r"""
+        Open-Menu
+        $row = Get-Row 'files'
+        $p = Get-Picture
+        $b = $row.Bounds
+        $icon = New-Object System.Drawing.Rectangle(($b.X + 10), $b.Y, 24, $b.Height)
+        $text = New-Object System.Drawing.Rectangle(($b.X + 40), $b.Y, 200, $b.Height)
+        Say "$($row.AccessibleName)"
+        Say "$(Get-Ink $p $icon) $(Get-Ink $p $text)"
+        $console = [Console]::Out
+        $heard = New-Object IO.StringWriter
+        [Console]::SetOut($heard)
+        $row.PerformClick()
+        [Console]::SetOut($console)
+        Say ($heard.ToString() -split "`r?`n" | Where-Object { $_ -like 'ACTION*' })
+        """,
+    )
+    assert said[0] == f"Arquivos pelo celular: {item.detail}"
+    left, _, right, _, text_left, _, text_right, _ = map(int, said[1].split())
+    assert 2 <= left < right <= 22
+    # Both lines end before the 190 px they may use: nothing was cut.
+    assert text_left < text_right < 189
+    assert said[2] == f"ACTION files {item.step}"
 
 
 def test_the_shadow_alone_is_composed_without_drawing_the_panel(tmp_path: Path) -> None:
