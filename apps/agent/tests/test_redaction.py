@@ -93,6 +93,13 @@ def test_redact_excerpt_masks_presence_token() -> None:
     assert result == [f"presence ws error with {REDACTED} in log"]
 
 
+def test_a_bare_prelogon_credential_is_removed() -> None:
+    credential = "uo_pre_" + "c" * 43
+    line = f"valor {credential} fim"
+    for result in (redact_line(line), scrub_personal(line)):
+        assert result == f"valor {REDACTED} fim"
+
+
 @pytest.mark.parametrize(
     "line",
     [
