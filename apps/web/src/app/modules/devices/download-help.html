@@ -1,6 +1,8 @@
 <details class="help">
   <summary>
-    @if (from() === 'windows') {
+    @if (from() === 'windows' && ahead()) {
+      <ng-container i18n="@@devices.download-help.windows-ahead">Se o Windows Avisar</ng-container>
+    } @else if (from() === 'windows') {
       <ng-container i18n="@@devices.download-help.windows-title">O Windows Avisou?</ng-container>
     } @else if (browserLabel(); as name) {
       <ng-container i18n="@@devices.download-help.browser-title">O {{ name }} Avisou?</ng-container>
