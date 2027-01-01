@@ -143,6 +143,50 @@ describe('ClimatePage', () => {
     expect(text('h1')).toBe('Sala');
   });
 
+  it('lights a key of the degrees without moving its icon', async () => {
+    await open([makeUnit('Sala')]);
+    const more = button('Mais um grau')!;
+    more.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    more.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    more.click();
+    await tick(20);
+    expect(more.classList).toContain('lit');
+    expect(more.classList).not.toContain('fx');
+    await tick(TARGET_DELAY_MS);
+    http.expectOne(`${UNITS}/Sala/state`).flush(makeUnit('Sala', { state: { target: 24 } }));
+  });
+
+  it('particles stop when the unit is off, the page is hidden or a sheet is open', async () => {
+    const grains = () => el.querySelectorAll('app-climate-air i').length;
+    await open([makeUnit('Sala'), makeUnit('Quarto', { state: { power: false } })]);
+    await tick(200);
+    expect(grains()).toBeGreaterThan(0);
+
+    button('Sala, trocar de ar')!.click();
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+    button('Fechar')!.click();
+    await tick();
+    await tick(200);
+    expect(grains()).toBeGreaterThan(0);
+
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+    state.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(UNITS).flush({
+      connection: 'ok',
+      units: [makeUnit('Sala', { state: { power: false } })],
+    });
+    await tick();
+    await tick(200);
+    expect(grains()).toBe(0);
+  });
+
   it('repeats the degrees while a key is held, and sends only the last one', async () => {
     await open([makeUnit('Sala')]);
     const more = button('Mais um grau')!;

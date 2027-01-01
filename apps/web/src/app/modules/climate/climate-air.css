@@ -1,0 +1,73 @@
+/*
+ * Inside the disc and under everything else. The mask leaves the middle clean, where the degrees and the words are, and
+ * fades towards the border.
+ */
+:host {
+  position: absolute;
+  inset: 5px;
+  overflow: hidden;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  mask: radial-gradient(closest-side, transparent 52%, #000 70%, #000 90%, transparent);
+  --across: 0px;
+  --down: 0px;
+}
+:host(.shown) {
+  opacity: 1;
+}
+:host([data-mood='cool']) {
+  --down: 26cqmin;
+}
+:host([data-mood='heat']) {
+  --down: -26cqmin;
+}
+:host([data-mood='dry']) {
+  --across: 5cqmin;
+  --down: -12cqmin;
+}
+:host([data-mood='fan']) {
+  --across: 40cqmin;
+}
+:host([data-mood='auto']) {
+  --across: 16cqmin;
+  --down: 16cqmin;
+}
+i {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border-radius: var(--radius-pill);
+  background: var(--mood);
+  opacity: 0;
+}
+/* The wind is drawn in short strokes. */
+:host([data-mood='fan']) i {
+  width: calc(var(--size) * 4);
+  height: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :host {
+    transition: opacity 160ms var(--ease-out);
+  }
+  i {
+    animation: drift var(--seconds) linear var(--delay) infinite;
+  }
+}
+.rest {
+  visibility: hidden;
+}
+@keyframes drift {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--across) / -2), calc(var(--down) / -2));
+  }
+  35%,
+  65% {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--across) / 2), calc(var(--down) / 2));
+  }
+}
