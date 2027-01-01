@@ -2,6 +2,8 @@ package br.uniover.app.tv.samsung;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -33,6 +35,7 @@ import org.robolectric.annotation.ConscryptMode;
 @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SamsungPairAgainTest {
 
+    private static final String OTHER_DEVICE = "\"duid\":\"uuid:0a1b2c3d-0000-4000-8000-000000000002\",";
     private static final String WITH_TOKEN = "&token=" + FakeSamsungTv.TOKEN + " ";
 
     @Rule
@@ -111,6 +114,35 @@ public class SamsungPairAgainTest {
 
     private PairedTv renewed() throws TvError {
         return bench.tvs.get(SamsungBench.ID);
+    }
+
+    @Test
+    public void withOneOtherTvOfTheSameKindOnNoQuestionIsAskedOnIt() throws Exception {
+        bench.tv.identity = OTHER_DEVICE;
+        PairedTv old = renewed();
+        assertEquals(TvError.ANOTHER_TV, assertThrows(TvError.class, () -> bench.family.pair(SamsungBench.HERE, old)).code);
+        assertEquals("the channel, which asks, never opened", 0, bench.openings());
+    }
+
+    @Test
+    public void theSameTvWithANewCertificateIsPairedAgain() throws Exception {
+        try (FakeSamsungTv reset = new FakeSamsungTv(FakeSamsungTv.keys(new File(folder.getRoot(), "reset")))) {
+            reset.ports(bench.options);
+            try (TvPairing pairing = bench.family.pair(SamsungBench.HERE, renewed())) {
+                String before = renewed().data().get(PairedTv.CERTIFICATE);
+                assertNotEquals(before, pairing.finish(null).data().get(PairedTv.CERTIFICATE));
+            }
+        }
+    }
+
+    @Test
+    public void withoutAnIdentityOnEitherSideThePairingGoesOn() throws Exception {
+        PairedTv unknown = renewed().without(SamsungFamily.DEVICE);
+        bench.family.pair(SamsungBench.HERE, unknown).close();
+        bench.tv.identity = "";
+        bench.family.pair(SamsungBench.HERE, renewed()).close();
+        assertNotNull(bench.opening());
+        assertNotNull(bench.opening());
     }
 
     @Test
@@ -328,7 +360,7 @@ public class SamsungPairAgainTest {
 
     @Test
     public void anotherDeviceIsAskedWithoutTheToken() throws Exception {
-        bench.tv.identity = "\"duid\":\"uuid:0a1b2c3d-0000-4000-8000-000000000002\",";
+        bench.tv.identity = OTHER_DEVICE;
         try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
             pairing.finish(null);
         }

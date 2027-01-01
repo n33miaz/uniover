@@ -232,7 +232,7 @@ other plugins of the app have the same rule.
 | `list` | The paired TVs, each with its state |
 | `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
 | `discover` | Searches one `family`, or all of them: `tvs` with `id`, `family` and `name`. The `id` is the one of `list` for a TV already paired |
-| `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
+| `pairStart` | Starts the pairing with a TV of the search and answers its `method`. `of` (optional) is the paired TV being renewed: a TV that says it is another one answers `another_tv`, and no question is shown. A Samsung TV and a Roku tell it; an Android TV does not, and goes on |
 | `pairFinish` | Ends a pairing by code. With `retry`, a mistyped code answers `code_mismatch` and the pairing stays open for the right one; without it, or in the last try, it answers `wrong_code` and ends |
 | `pairCancel` | Gives up a pairing |
 | `wake` | Opens the session; with `power`, also turns the TV on (wake packet, then its button, once) and answers in `turnOn` what the TV said: `on`, `still_off` or `unknown`. `no_address` is a silent TV that never told its hardware address. A turn-on that another command, leaving the page or its time limit ends early answers `cancelled` or `expired` only when nothing was sent, and `uncertain` otherwise |

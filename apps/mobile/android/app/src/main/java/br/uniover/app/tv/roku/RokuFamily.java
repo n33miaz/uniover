@@ -92,7 +92,16 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public TvPairing pair(InetAddress address) throws TvError {
+        return pair(address, null);
+    }
+
+    @Override
+    public TvPairing pair(InetAddress address, PairedTv renewed) throws TvError {
         RokuInfo info = RokuInfo.read(http(address));
+        String known = renewed == null ? null : identity(renewed);
+        if (known != null && info.serial() != null && !known.equals(info.serial())) {
+            throw new TvError(TvError.ANOTHER_TV);
+        }
         if (info.blocked()) {
             help.run();
             throw new TvError(TvError.NOT_PAIRED);

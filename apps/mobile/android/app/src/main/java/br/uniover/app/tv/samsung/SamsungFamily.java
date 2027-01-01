@@ -222,9 +222,18 @@ public final class SamsungFamily implements TvFamily {
      */
     @Override
     public TvPairing pair(InetAddress address) throws TvError {
+        return pair(address, null);
+    }
+
+    /** Which TV it is comes from the plain page, before the channel, whose opening alone may put the question on the screen. */
+    @Override
+    public TvPairing pair(InetAddress address, PairedTv renewed) throws TvError {
         SamsungInfo info = info(address);
         if (info == null) {
             throw new TvError(TvError.UNREACHABLE);
+        }
+        if (renewed != null && isAnother(renewed, info)) {
+            throw new TvError(TvError.ANOTHER_TV);
         }
         for (PairedTv known : pairedAs(info.device())) {
             String certificate = known.data().get(PairedTv.CERTIFICATE);
@@ -237,6 +246,12 @@ public final class SamsungFamily implements TvFamily {
             }
         }
         return new AllowPairing(asking(address), null, null, address, info, pairAgain, limits);
+    }
+
+    /** Both told their id, and it is not the same. */
+    private boolean isAnother(PairedTv tv, SamsungInfo info) {
+        String device = identity(tv);
+        return device != null && info.device() != null && !device.equals(info.device());
     }
 
     /** The TVs of the list with this id: more than one when the TV changed its certificate. */
@@ -370,7 +385,7 @@ public final class SamsungFamily implements TvFamily {
         if (info == null) {
             return TvFamily.knock(dialer, tv, options.restPort, limits, left);
         }
-        if (identity(tv) != null && info.device() != null && !identity(tv).equals(info.device())) {
+        if (isAnother(tv, info)) {
             return TvLook.NOTHING;
         }
         return switch (info.power()) {
@@ -390,8 +405,7 @@ public final class SamsungFamily implements TvFamily {
     public boolean proves(PairedTv tv, InetAddress address, TimeLeft left) {
         String certificate = tv.data().get(PairedTv.CERTIFICATE);
         SamsungInfo info = certificate == null ? null : info(address, left);
-        String device = identity(tv);
-        if (info == null || (device != null && info.device() != null && !device.equals(info.device()))) {
+        if (info == null || isAnother(tv, info)) {
             return false;
         }
         try {

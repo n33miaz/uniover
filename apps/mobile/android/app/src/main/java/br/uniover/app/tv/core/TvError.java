@@ -17,6 +17,8 @@ public final class TvError extends Exception {
     public static final String WRONG_CODE = "wrong_code";
     /** The code cannot be the one on the TV. Nothing was sent, and the pairing still waits for the right one. */
     public static final String CODE_MISMATCH = "code_mismatch";
+    /** The TV found is not the one whose pairing is being renewed. Nothing was asked on its screen. */
+    public static final String ANOTHER_TV = "another_tv";
     public static final String PAIR_CLOSED = "pair_closed";
     public static final String RATE_LIMITED = "rate_limited";
     public static final String BUSY = "busy";

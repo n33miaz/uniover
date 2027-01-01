@@ -239,12 +239,13 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         });
     }
 
+    /** {@code of}: the id of the pairing being renewed. A TV that says it is another one answers {@code another_tv}. */
     @PluginMethod
     public void pairStart(PluginCall call) {
         if (refusedOffline(call)) {
             return;
         }
-        answer(call, sessions.pairStart(call.getString("id")), method ->
+        answer(call, sessions.pairStart(call.getString("id"), call.getString("of")), method ->
             new JSObject().put("method", method.name().toLowerCase(Locale.ROOT))
         );
     }

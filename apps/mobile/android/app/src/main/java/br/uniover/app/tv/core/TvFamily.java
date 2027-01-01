@@ -24,6 +24,15 @@ public interface TvFamily {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
+    /**
+     * The same for a TV of the list that needs a new pairing. One that tells, before any question, that it is another device
+     * ends in {@link TvError#ANOTHER_TV}. A TV that only changed its certificate is the same one, and without an identity on
+     * either side nothing is compared. {@code renewed} is {@code null} for a TV that is new here.
+     */
+    default TvPairing pair(InetAddress address, PairedTv renewed) throws TvError {
+        return pair(address);
+    }
+
     /** Every wait of the opening fits in {@code left}. With no time left it ends in {@link TvError#UNREACHABLE}. */
     default TvLink open(PairedTv tv, TvLink.Listener listener, TimeLeft left) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);

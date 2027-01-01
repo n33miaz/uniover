@@ -451,6 +451,16 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void tellsWhenTheTvIsNotTheRenewedOne() throws Exception {
+        String old = paired();
+        now.addAndGet(new TvLimits().searchGapMs);
+        String id = found();
+        family.another = true;
+        assertEquals(TvError.ANOTHER_TV, call(plugin::pairStart, "pairStart", "id", id, "of", old).outcome());
+        assertEquals("ok", call(plugin::pairStart, "pairStart", "id", id).outcome());
+    }
+
+    @Test
     public void refusesAnExpiredSearchId() throws Exception {
         String id = found();
         now.addAndGet(new TvLimits().foundTtlMs + 1);

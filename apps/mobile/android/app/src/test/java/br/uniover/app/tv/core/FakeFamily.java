@@ -36,6 +36,8 @@ public class FakeFamily implements TvFamily {
     volatile TvInput.Listed inputs;
     public volatile String certificate = "c1";
     public volatile int pairings;
+    /** The TV found says that it is not the one whose pairing is renewed. */
+    volatile boolean another;
     public volatile int pairingsClosed;
     public volatile String address = "192.168.40.50";
     /** What the search still does after it found the TV. */
@@ -90,6 +92,14 @@ public class FakeFamily implements TvFamily {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Override
+    public TvPairing pair(InetAddress address, PairedTv renewed) throws TvError {
+        if (renewed != null && another) {
+            throw new TvError(TvError.ANOTHER_TV);
+        }
+        return pair(address);
     }
 
     @Override

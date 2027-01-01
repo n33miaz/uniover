@@ -254,7 +254,15 @@ public final class TvSessions implements AutoCloseable {
      * Makes the TV with this search id show its code or question. A pairing already open is given up, and a search still
      * running ends with what it found: the person chose.
      */
-    public synchronized CompletableFuture<TvPairing.Method> pairStart(String foundId) {
+    public CompletableFuture<TvPairing.Method> pairStart(String foundId) {
+        return pairStart(foundId, null);
+    }
+
+    /**
+     * {@code of}: the id of the pairing being renewed, or {@code null}. A TV that says it is another one is not asked:
+     * {@link TvError#ANOTHER_TV}. An id that is not in the list compares nothing.
+     */
+    public synchronized CompletableFuture<TvPairing.Method> pairStart(String foundId, String of) {
         try {
             forgetOld();
             Seen tv = seen.get(foundId);
@@ -269,7 +277,7 @@ public final class TvSessions implements AutoCloseable {
                 search.end(null);
             }
             endPairing(TvError.CANCELLED);
-            PairingAttempt next = new PairingAttempt(this, foundId, tv, family);
+            PairingAttempt next = new PairingAttempt(this, foundId, tv, family, of);
             pairing = next;
             pool.execute(next::start);
             return next.started;
