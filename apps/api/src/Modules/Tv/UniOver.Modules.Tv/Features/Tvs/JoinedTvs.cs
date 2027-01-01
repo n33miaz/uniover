@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.PhoneAccess;
+using UniOver.Modules.Tv.Features.Siri;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.Modules.Tv.Features.Tvs;
@@ -63,8 +64,7 @@ internal static class JoinedTvs
 
             await db.TvAccountDefaults.Where(d => d.TvId == id)
                 .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, join.IntoId), cancellationToken);
-            await db.SiriTokens.Where(t => t.TvId == id)
-                .ExecuteUpdateAsync(set => set.SetProperty(t => t.TvId, join.IntoId), cancellationToken);
+            await MoveSiriKeysAsync(db, id, join.IntoId, cancellationToken);
             await PhoneAccessRows.MoveAsync(db, id, join.IntoId, cancellationToken);
             await ManageTvsHandler.DeleteDataAsync(db, id, time.GetUtcNow(), cancellationToken);
             erased += await db.Tvs.Where(t => t.Id == id).ExecuteDeleteAsync(cancellationToken);
@@ -72,6 +72,20 @@ internal static class JoinedTvs
         }
 
         return erased;
+    }
+
+    /// <summary>The ids of the apps go with the record, so its keys take the ones of the same packages in the TV that stayed.</summary>
+    private static async Task MoveSiriKeysAsync(TvDbContext db, Guid fromId, Guid intoId, CancellationToken cancellationToken)
+    {
+        var apps = await db.Shortcuts.AsNoTracking().Where(s => s.TvId == fromId)
+            .Join(db.Shortcuts.Where(s => s.TvId == intoId), o => o.Package, s => s.Package, (o, s) => new { From = o.Id, Into = s.Id })
+            .ToDictionaryAsync(a => SiriActions.AppCode(a.From), a => SiriActions.AppCode(a.Into), cancellationToken);
+        foreach (var key in await db.SiriTokens.Where(t => t.TvId == fromId).ToListAsync(cancellationToken))
+        {
+            key.MoveTo(intoId, SiriActions.Replace(key.Actions, apps));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>In the retention service that exists, once a day.</summary>
