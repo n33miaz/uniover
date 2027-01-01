@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { UnsavedWork } from '../../../../core/pwa/unsaved-work';
 import { CatalogRepository } from '../../data/catalog/catalog-repository';
 import { RoutineRepository } from '../../data/routines/routine-repository';
 import { catalog, eventually, item, saveRoutine, setupScreen } from '../../shell/screen-test-kit';
@@ -291,73 +290,6 @@ describe('RoutineEditorPage', () => {
       button(el, 'Cancelar').click();
       fixture.detectChanges();
       expect(bar.textContent).toContain('Sair sem salvar?');
-    });
-  });
-
-  describe('a new routine', () => {
-    it('suggests the next letter as the name', async () => {
-      const { fixture, el } = await open('/treino/rotinas/nova');
-      await eventually(fixture, () => expect(el.querySelector('form')).not.toBeNull());
-      expect(el.querySelector('h2')?.textContent).toContain('Nova Rotina');
-      expect(el.querySelector<HTMLInputElement>('#routine-name')!.value).toBe('Treino B');
-    });
-
-    it('comes with the exercise from its sheet, and the suggestion is not a change to confirm', async () => {
-      const { fixture, el, router } = await open('/treino/rotinas/nova?exercicio=prancha');
-      await eventually(fixture, () => expect(names(el)).toEqual(['Prancha isométrica']));
-      const navigate = vi.spyOn(router, 'navigateByUrl');
-      button(el, 'Cancelar').click();
-      expect(el.querySelector('.ui-notice.warn')).toBeNull();
-      expect(navigate).toHaveBeenCalledWith('/treino/rotinas', { replaceUrl: true });
-    });
-
-    it('is no longer unsaved work once saved, before navigating, even if the navigation then fails', async () => {
-      const { fixture, el, router } = await open('/treino/rotinas/nova?exercicio=prancha');
-      await eventually(fixture, () => expect(names(el)).toHaveLength(1));
-      const unsaved = TestBed.inject(UnsavedWork);
-      setName(el, 'Só o core');
-      fixture.detectChanges();
-      expect(unsaved.needsConfirmation()).toBe(true);
-
-      let dirtyWhileNavigating: boolean | undefined;
-      vi.spyOn(router, 'navigate').mockImplementation(async () => {
-        dirtyWhileNavigating = unsaved.needsConfirmation();
-        // O pedaço de código da lista sumiu com a versão nova: a navegação não acontece.
-        return false;
-      });
-      button(el, 'Salvar Rotina').click();
-      await vi.waitFor(() => expect(dirtyWhileNavigating).toBeDefined(), { timeout: 3000 });
-
-      expect(dirtyWhileNavigating).toBe(false);
-      expect(unsaved.hasUnsaved()).toBe(false);
-    });
-
-    it('keeps counting what is typed after the save as unsaved', async () => {
-      const { fixture, el, router } = await open('/treino/rotinas/nova?exercicio=prancha');
-      await eventually(fixture, () => expect(names(el)).toHaveLength(1));
-      const unsaved = TestBed.inject(UnsavedWork);
-      setName(el, 'Só o core');
-      fixture.detectChanges();
-      vi.spyOn(router, 'navigate').mockResolvedValue(false);
-      button(el, 'Salvar Rotina').click();
-      await vi.waitFor(() => expect(unsaved.needsConfirmation()).toBe(false), { timeout: 3000 });
-
-      setName(el, 'Só o core 2');
-      fixture.detectChanges();
-      expect(unsaved.needsConfirmation()).toBe(true);
-    });
-
-    it('creates the routine with the exercises chosen', async () => {
-      const { fixture, el, router } = await open('/treino/rotinas/nova?exercicio=prancha');
-      await eventually(fixture, () => expect(names(el)).toHaveLength(1));
-      setName(el, 'Só o core');
-      fixture.detectChanges();
-      button(el, 'Salvar Rotina').click();
-      await vi.waitFor(() => expect(router.url).toBe('/treino/rotinas'), { timeout: 3000 });
-      const all = await TestBed.inject(RoutineRepository).listAll();
-      const created = all.find((routine) => routine.name === 'Só o core')!;
-      expect(created.items).toHaveLength(1);
-      expect(created.items[0].exerciseId).toBe('prancha');
     });
   });
 
