@@ -348,13 +348,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
       await expect(page.getByRole('button', { name: ENTRY, exact: true })).toBeVisible();
       const title = page.locator('.ui-row-title', { hasText: ENTRY });
-      const { height, lineHeight, wide } = await title.evaluate((element) => ({
+      const { height, lineHeight, wide, room } = await title.evaluate((element) => ({
         height: element.getBoundingClientRect().height,
         lineHeight: parseFloat(getComputedStyle(element).lineHeight),
         wide: element.scrollWidth > element.clientWidth,
+        room: element.clientWidth / parseFloat(getComputedStyle(element).fontSize),
       }));
       expect(height).toBeLessThan(lineHeight * 1.5);
       expect(wide).toBe(false);
+      // The font is the system's: this label takes 12.4 em in DejaVu Sans Bold, a wide one.
+      expect(room).toBeGreaterThanOrEqual(12.4);
       await picture('menu');
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);

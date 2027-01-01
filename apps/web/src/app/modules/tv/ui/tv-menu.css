@@ -19,10 +19,17 @@
   padding-block: 4px;
 }
 
-/* The longest name of a row, on one line also at 320 px. */
+/* The longest name of a row, on one line also at 320 px, in the wide system fonts too. */
 .whole {
-  font-size: min(1em, 4.4vw);
+  font-size: min(1em, 4.3vw);
   white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .ui-row {
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
 }
 
 /* Título de um bloco e o que vem embaixo dele ficam juntos. */
