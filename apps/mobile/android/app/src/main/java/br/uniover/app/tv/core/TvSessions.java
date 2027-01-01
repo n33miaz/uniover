@@ -1,5 +1,7 @@
 package br.uniover.app.tv.core;
 
+import br.uniover.app.seal.CodeWindow;
+import br.uniover.app.seal.KeySeal;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -157,6 +159,31 @@ public final class TvSessions implements AutoCloseable {
         });
         pool.execute(task);
         return task.answer;
+    }
+
+    /**
+     * The permission that a TV gave to this phone, sealed to one PC after {@code window} heard its code. The TV is looked for
+     * again then: it may have been forgotten, and nothing keeps its token while the window is open. No TV is asked.
+     */
+    CompletableFuture<String> givePermission(String id, KeySeal seal, CodeWindow.Request window) {
+        Task<String> task = new Task<>(() -> {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
+            }
+            permission(id);
+            window.ask(seal);
+            return seal.seal(permission(id));
+        });
+        pool.execute(task);
+        return task.answer;
+    }
+
+    private String permission(String id) throws TvError {
+        PairedTv tv = id == null ? null : tvs.get(id);
+        if (tv == null) {
+            throw new TvError(TvError.UNKNOWN_TV);
+        }
+        return families.get(tv.family()).permission(tv);
     }
 
     boolean connecting(String id) {

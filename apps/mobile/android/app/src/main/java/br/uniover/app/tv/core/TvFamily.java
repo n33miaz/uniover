@@ -128,6 +128,15 @@ public interface TvFamily {
         return null;
     }
 
+    /**
+     * What a PC needs to use the permission that this TV gave to this phone, its token included: the content of {@code sealed} in
+     * {@code contracts/README.md}. Only {@link br.uniover.app.seal.KeySeal} may have it. The TV is not asked.
+     * {@link TvError#NOT_PAIRED}: it does not accept this phone now. {@link TvError#NO_IDENTITY}: it did not tell its id yet.
+     */
+    default String permission(PairedTv tv) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
     /** {@code false}: no TV of this family has an app with this id, so the TV is not even asked. */
     default boolean isApp(String id) {
         return true;

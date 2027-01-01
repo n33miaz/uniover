@@ -10,6 +10,11 @@
     <string name="tv_permission_why">Para achar e controlar a TV, o UniOver precisa falar com os aparelhos da sua rede Wi-Fi.</string>
     <string name="tv_permission_continue">Continuar</string>
     <string name="tv_permission_not_now">Agora não</string>
+    <string name="tv_access_title">Usar esta TV pelo PC</string>
+    <string name="tv_access_code">Digite o código que aparece na tela do PC.</string>
+    <string name="tv_access_wrong">Código incorreto. Confira na tela do PC.</string>
+    <string name="tv_access_cancel">Cancelar</string>
+    <string name="tv_access_confirm">Confirmar</string>
     <!-- Where the key that TVs know this phone by is kept: keystore, or wrapped (a software key, encrypted). -->
     <string name="tv_key_mode" translatable="false">keystore</string>
     <string name="asset_statements" translatable="false">[{\"include\": \"https://uniover.onrender.com/.well-known/assetlinks.json\"}]</string>
