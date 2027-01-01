@@ -21,6 +21,28 @@ public sealed class ClimateConnection
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>The key that protects the tokens, in a single row. It only exists encrypted under the signing key of the sessions.</summary>
+public sealed class ClimateTokenKey
+{
+    /// <summary>The id of the only row: a check of the table refuses another.</summary>
+    public const short OnlyId = 1;
+
+    public short Id { get; set; } = OnlyId;
+
+    public byte[]? Salt { get; set; }
+
+    /// <summary>Null while no key was generated: the row may exist only for <see cref="ConfiguredCheck"/>.</summary>
+    public byte[]? WrappedKey { get; set; }
+
+    /// <summary>The <c>kid</c> of the signing key that wrapped it, which every session already shows.</summary>
+    public string? WrappingKeyId { get; set; }
+
+    /// <summary>An HMAC of the last configured key that was used, never the key: it tells which one a token is waiting for.</summary>
+    public byte[]? ConfiguredCheck { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>O id opaco de um aparelho: o do fabricante nunca sai da API.</summary>
 public sealed class ClimateUnitId
 {
