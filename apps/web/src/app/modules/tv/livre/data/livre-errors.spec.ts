@@ -84,12 +84,29 @@ describe('describeLivreFailure', () => {
     expect(failure.code).toBe('install_failed');
   });
 
-  it('puts the TV without the capability first, whatever else came in the body', () => {
+  it.each([{}, { agentError: 'install_failed' }])(
+    'tv-livre-unsupported says that the PC needs an update, whatever else came in the body: %o',
+    (extra) => {
+      const failure = describeLivreFailure(http(409, 'tv-livre-unsupported', extra));
+      expect(failure.message).toBe(livreCodeMessage('unknown_action'));
+      expect(failure.message).toContain('precisa de uma atualização');
+      expect(failure.code).toBe('agent_outdated');
+    },
+  );
+
+  it('tells the TV apart when the PC itself looked at it and said that it does not fit', () => {
     const failure = describeLivreFailure(
-      http(409, 'tv-livre-unsupported', { agentError: 'install_failed' }),
+      http(409, 'tv-livre-unsupported', { agentError: 'unsupported' }),
     );
     expect(failure.message).toBe('Esta TV não é compatível com o TV Livre.');
     expect(failure.code).toBe('unsupported');
+  });
+
+  it('says that the PC is starting when it refuses for that', () => {
+    const failure = describeLivreFailure(
+      http(502, 'command-failed', { agentError: 'agent_starting' }),
+    );
+    expect(failure.message).toBe('O PC está iniciando. Tente de novo em instantes.');
   });
 
   it('asks a guest to call the owner when sleeping would need to install the launcher', () => {

@@ -106,6 +106,23 @@ const TABLE: Readonly<Record<Extract<FlowState, `adb:${string}`>, Row>> = {
     tap: 'Tentar',
     ways: [{ how: 'the API fails', given: adbAnswers(problem(500)), reach: asksAdb }],
   },
+  'adb:outdated': {
+    shows: 'Atualize o PC',
+    tap: 'Tentar',
+    ways: [
+      {
+        how: 'the PC is older than the question about the same TV',
+        given: adbAnswers(agentError('adb_device_changed'), {
+          'POST /adb/rebind': problem(409, 'adb-rebind-unsupported'),
+        }),
+        reach: async (tv) => {
+          await asksAdb(tv);
+          await tv.tap('É a Mesma TV');
+          await tv.tap('Sim, É a Mesma');
+        },
+      },
+    ],
+  },
   'adb:noprompt': {
     shows: 'A TV não mostrou o pedido.',
     tap: 'Tentar de Novo',

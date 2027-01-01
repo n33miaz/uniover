@@ -27,6 +27,9 @@ export type PcFailureKind =
 /** `type` (sufixo) do 503 que a API dá quando o agente caiu agora há pouco e ainda está dentro da janela de reconexão. */
 export const RECONNECTING_PROBLEM = 'agent-reconnecting';
 
+/** `type` (suffix) of the 409 of an account with no PC that has the control on. */
+const UNAVAILABLE_PROBLEM = 'pc-unavailable';
+
 /**
  * `type` (sufixo) do 409 que a API dá quando o toque precisa da `pc.key.v2` (tecla nova, repetição, segurar) e o agente
  * deste PC é de antes dela. Nada foi enviado: a pessoa precisa atualizar o agente.
@@ -83,6 +86,9 @@ export function acceptOnPc(): PcFailure {
     acceptOnPc: true,
   };
 }
+
+/** The new program of the PC is taking over and refused the command: nothing was done. */
+const AGENT_STARTING_CODE = 'agent_starting';
 
 /** Código do agente para a hibernação desligada neste PC (o Windows não tem o arquivo de hibernação). */
 export const HIBERNATION_UNAVAILABLE_CODE = 'hibernation_unavailable';
@@ -198,9 +204,13 @@ export function pcFailureOf(error: unknown): PcFailure {
     };
   }
   if (problem.status === 409) {
+    // Any refusal of the state of the PC makes the store read it again; only the known kind says that there is no PC.
     return {
       kind: 'unavailable',
-      message: $localize`:@@pc.error.unavailable:Nenhum PC com o controle ligado.`,
+      message:
+        problem.kind === UNAVAILABLE_PROBLEM
+          ? $localize`:@@pc.error.unavailable:Nenhum PC com o controle ligado.`
+          : $localize`:@@pc.error.unknown:Não deu certo. Tente de novo.`,
     };
   }
   if (problem.status === 503 && problem.kind === RECONNECTING_PROBLEM) {
@@ -224,6 +234,12 @@ export function pcFailureOf(error: unknown): PcFailure {
     };
   }
   const code = agentErrorOf(error);
+  if (code === AGENT_STARTING_CODE) {
+    return {
+      kind: 'reconnecting',
+      message: $localize`:@@pc.error.agent-starting:O PC está iniciando. Tente de novo em instantes.`,
+    };
+  }
   if (code === SESSION_LOCKED_CODE) {
     return {
       kind: 'locked',

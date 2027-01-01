@@ -300,6 +300,7 @@ describe('AdbPermissionNotice', () => {
     ['noanswer', 'Sem Resposta', 'O pedido ficou sem resposta'],
     ['unreachable', 'TV sem Resposta', 'desligada ou em outra rede'],
     ['failed', 'Falha ao Conectar', 'Tente de novo'],
+    ['outdated', 'Atualize o PC', 'precisa de uma atualização'],
   ] as const)(
     'says how the request ended (%s) and offers "Tentar"',
     async (phase, text, detail) => {

@@ -426,7 +426,7 @@ describe('TvAdbPermission', () => {
       expect(permission.phase()).toBe('noanswer');
       api.rebindAdb.mockRejectedValueOnce(failure(409, 'adb-rebind-unsupported'));
       await permission.confirmSameTv();
-      expect(permission.phase()).toBe('failed');
+      expect(permission.phase()).toBe('outdated');
     });
 
     it('another device still there after the rebind keeps the sheet on "TV não encontrada"', async () => {

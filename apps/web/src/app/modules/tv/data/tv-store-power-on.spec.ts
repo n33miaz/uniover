@@ -216,7 +216,7 @@ describe('TvStore', () => {
       expect(help()).toBeNull();
     });
 
-    it('a 202 changes nothing on the screen', async () => {
+    it('an answer without a result says that the PC needs an update', async () => {
       await startedOff();
       api.powerOn.mockResolvedValue(null);
       await store.wake();
@@ -225,7 +225,11 @@ describe('TvStore', () => {
       expect(api.wake).not.toHaveBeenCalled();
       expect(api.state).not.toHaveBeenCalled();
       expect(store.status()).toBe('tv-off');
-      expect(store.notice()).toBeNull();
+      expect(store.expectedPower()).toBeNull();
+      expect(store.notice()).toEqual({
+        kind: 'error',
+        text: 'Este computador precisa de uma atualização para fazer isso.',
+      });
       expect(help()).toBeNull();
     });
 

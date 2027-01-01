@@ -11,6 +11,7 @@ describe('failurePhase', () => {
     ['agent-offline', 'noanswer'],
     ['agent-reconnecting', 'noanswer'],
     ['timeout', 'noanswer'],
+    ['agent-outdated', 'outdated'],
     ['unknown', 'failed'],
   ] as const)('shows %s as %s', (kind, phase) => {
     expect(failurePhase(failure(kind))).toBe(phase);

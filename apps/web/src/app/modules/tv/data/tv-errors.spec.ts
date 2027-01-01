@@ -171,6 +171,41 @@ describe('describeFailure', () => {
     expect(failure.message).toBe('O agendamento mudou. Confira e tente de novo.');
   });
 
+  it.each([['a-kind-of-the-future'], ['']])(
+    'an unknown kind of 409 ("%s") gets a general text, never the one of another refusal',
+    (kind) => {
+      const failure = describeFailure(http(409, kind));
+      expect(failure.kind).toBe('refused');
+      expect(failure.message).toBe('Não deu certo.');
+      expect(failure.help).toBe('unknown');
+    },
+  );
+
+  it.each(['adb-rebind-unsupported', 'inputs-unsupported'])(
+    'the 409 %s says that the PC needs an update and never blames the TV',
+    (kind) => {
+      const failure = describeFailure(http(409, kind));
+      expect(failure.kind).toBe('agent-outdated');
+      expect(failure.message).toBe('Este computador precisa de uma atualização para fazer isso.');
+      expect(failure.message).not.toContain('TV');
+    },
+  );
+
+  it.each([undefined, 'power-off', 'cleanup'] as const)(
+    'agent_starting says that the PC is starting and to try again (context: %s)',
+    (context) => {
+      const failure = describeFailure(
+        http(502, 'command-failed', { agentError: 'agent_starting' }),
+        context,
+      );
+      // The PC refused it before the TV: it is not a failure that the permission of the TV explains.
+      expect(failure.kind).toBe('agent-reconnecting');
+      expect(failure.message).toBe('O PC está iniciando. Tente de novo em instantes.');
+      expect(failure.help).toBe('timeout');
+      expect(failure.code).toBe('agent_starting');
+    },
+  );
+
   it('maps 429 to one short text, keeping the Retry-After seconds for the wait', () => {
     const withWait = describeFailure(http(429, 'rate-limited', {}, { 'Retry-After': '7' }));
     expect(withWait.kind).toBe('rate-limited');

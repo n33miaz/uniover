@@ -1,4 +1,5 @@
 import type { AdbSheetPhase } from './tv-adb-permission';
+import { agentOutdatedMessage } from './tv-errors';
 import { adbDetail, noticeLabel } from './tv-notice-texts';
 
 /**
@@ -13,6 +14,8 @@ export function adbEndLabel(phase: AdbSheetPhase): string {
       return noticeLabel('silent');
     case 'failed':
       return noticeLabel('failed');
+    case 'outdated':
+      return $localize`:@@tv.access.begin.unsupported.title:Atualize o PC`;
     case 'expired':
       return $localize`:@@tv.adb.end.expired.label:Ninguém Aceitou`;
     default:
@@ -27,6 +30,8 @@ export function adbEndDetail(phase: AdbSheetPhase): string {
       return $localize`:@@tv.adb.end.noanswer:O pedido ficou sem resposta. Tente de novo.`;
     case 'unreachable':
       return $localize`:@@tv.adb.end.unreachable:A TV está desligada ou em outra rede. Ligue a TV e tente de novo.`;
+    case 'outdated':
+      return agentOutdatedMessage();
     case 'noprompt':
       return $localize`:@@tv.adb.end.noprompt:A TV não mostrou o pedido. Nela, abra Configurações > Sistema > Opções do desenvolvedor, ligue a Depuração USB e tente de novo.`;
     case 'refused':

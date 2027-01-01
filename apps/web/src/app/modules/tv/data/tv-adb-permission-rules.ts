@@ -24,6 +24,7 @@ export type AdbSheetPhase =
   | 'unreachable'
   | 'expired'
   | 'failed'
+  | 'outdated'
   | 'noprompt'
   | 'refused'
   | 'notfound'
