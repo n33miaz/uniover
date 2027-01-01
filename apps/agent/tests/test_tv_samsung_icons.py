@@ -1,17 +1,31 @@
 """The icons of a Samsung TV: how they are sent, kept, asked again and told in the log."""
 
+import asyncio
 import base64
+import logging
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
-from uniover_agent.adapters.fakes import FakeClock, FakeTransport
-from uniover_agent.core import AppEntry, EnvelopeFactory, EnvelopeGate
+from uniover_agent.adapters import tv_icon_files
+from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
+from uniover_agent.adapters.tv_icon_files import TvIconFiles
+from uniover_agent.adapters.tv_samsung import SamsungTvDriver
+from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition.samsung_tokens import samsung_token_name
+from uniover_agent.composition.tv import build_tv
+from uniover_agent.config import Settings
+from uniover_agent.core import AppEntry, Command, EnvelopeFactory, EnvelopeGate, ResultStatus
+from uniover_agent.core.domain import TvState
 from uniover_agent.core.envelopes import serialized_size
+from uniover_agent.core.tv import samsung_icons
 from uniover_agent.core.tv.apps import AppsMemory
 from uniover_agent.core.tv.icons import MAX_ENVELOPE_BYTES
 from uniover_agent.core.tv.samsung_apps import SamsungTvApps
@@ -19,6 +33,7 @@ from uniover_agent.ports import AppIcon
 
 from .support import AGENT_ID
 from .support_icons import png_bytes
+from .test_tv_samsung import FakeSamsungClient, factory, power_on
 from .test_tv_samsung_limits import CONNECTED, Tv, event
 
 REQUEST_ID = "0192f1e4-0000-7000-8000-000000000001"
@@ -74,6 +89,16 @@ async def test_icons_above_the_message_limit_go_in_several_messages() -> None:
         assert [app["package"] for app in message["body"]["apps"]] == [a.package for a in listed]
     received = {package: data for part in sent_icons(transport) for package, data in part.items()}
     assert received == {package: icon.data for package, icon in icons.items()}
+
+
+async def test_a_refresh_without_an_icon_keeps_the_known_one() -> None:
+    icon = png()
+    transport = FakeTransport()
+    memory = AppsMemory(icons={"samsung.app.id1": icon})
+    apps = SamsungTvApps(Awake(), Listing("2", "1"), transport, envelopes(), memory=memory)
+    await apps.publish(await apps.refresh())
+    assert sent_icons(transport) == [{"samsung.app.id1": icon.data}]
+    assert [app.label for app in apps.cache or []] == ["App 1", "App 2"]
 
 
 # --- the channel: whose answer it is, and who goes first ------------------------------------------
@@ -151,3 +176,328 @@ def test_a_closed_channel_is_not_opened_for_an_icon(
     monkeypatch.setattr(client, "open", lambda: opened.append(True))
     assert client.app_icon("/1.png") is None
     assert opened == []
+
+
+# --- the background pass --------------------------------------------------------------------------
+
+
+class Source(Listing):
+    """A TV with a channel: lists apps with a path, and answers for the icons it was given."""
+
+    def __init__(self, *app_ids: str) -> None:
+        super().__init__(*app_ids)
+        for item in self.items:
+            item["icon"] = f"/{item['appId']}.png"
+        self.connected = True
+        self.apps_by_rest = False
+        self.icons: dict[str, str] = {}
+        self.asked: list[str] = []
+        self.on_ask: Callable[[], None] = lambda: None
+
+    async def app_icon(self, icon_path: str) -> str | None:
+        self.asked.append(icon_path)
+        self.on_ask()
+        await asyncio.sleep(0)
+        return self.icons.get(icon_path)
+
+    def gives(self, app_id: str, data: bytes) -> None:
+        self.icons[f"/{app_id}.png"] = base64.b64encode(data).decode()
+
+
+class Bench:
+    def __init__(self, source: Source, folder: Path) -> None:
+        self.source = source
+        self.transport = FakeTransport()
+        self.apps = SamsungTvApps(
+            Awake(),
+            source,
+            self.transport,
+            envelopes(),
+            icon_source=source,
+            icon_files=TvIconFiles(folder, "samsung"),
+        )
+        assert self.apps.icons is not None
+        self.icons = self.apps.icons
+
+    async def list(self) -> None:
+        await self.apps.publish(await self.apps.refresh())
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[None]:
+        task = asyncio.create_task(self.icons.run())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def until(condition: Callable[[], bool]) -> None:
+    for _ in range(1000):
+        if condition():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("it did not happen in time")
+
+
+def package(app_id: str) -> str:
+    return f"samsung.app.id{app_id}"
+
+
+async def test_icons_survive_a_restart_even_when_the_list_comes_by_rest(tmp_path: Path) -> None:
+    source = Source("1")
+    source.gives("1", png().data)
+    before = Bench(source, tmp_path)
+    async with before.running():
+        await before.list()
+        await until(lambda: any(tmp_path.glob("*.icon")))
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        found = request.url.path.endswith("/1")
+        return httpx.Response(200, json={"name": "App 1"}) if found else httpx.Response(404)
+
+    driver = SamsungTvDriver(
+        "192.168.0.11",
+        "t",
+        "U",
+        factory=factory(FakeSamsungClient()),
+        fetch_power=power_on,
+        app_ids=("1",),
+        rest_transport=httpx.MockTransport(respond),
+    )
+    transport = FakeTransport()
+    files = TvIconFiles(tmp_path, "samsung")
+    after = SamsungTvApps(
+        Awake(), driver, transport, envelopes(), icon_source=driver, icon_files=files
+    )
+    await after.publish(await after.refresh())
+    assert driver.apps_by_rest
+    assert sent_icons(transport) == [{package("1"): png().data}]
+
+
+async def test_a_missing_icon_is_skipped_and_only_it_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(samsung_icons, "ICON_RETRY_SECONDS", (0.01, 0.02))
+    source = Source(*"123456")
+    for app_id in "56":  # four in a row do not come
+        source.gives(app_id, png().data)
+    bench = Bench(source, tmp_path)
+    async with bench.running():
+        await bench.list()
+        await until(lambda: len(source.asked) >= 14)
+        assert source.asked[:6] == [f"/{n}.png" for n in range(1, 7)]
+        assert set(source.asked[6:]) == {f"/{n}.png" for n in range(1, 5)}
+        for app_id in "1234":
+            source.gives(app_id, png(side=8).data)
+        await until(lambda: len(list(tmp_path.glob("*.icon"))) == 6)
+        asked = len(source.asked)
+        await asyncio.sleep(0.1)
+        assert len(source.asked) == asked  # nothing else is missing
+    assert set().union(*sent_icons(bench.transport)) == {package(n) for n in "123456"}
+
+
+async def test_a_known_icon_that_does_not_come_is_not_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(samsung_icons, "ICON_RETRY_SECONDS", (0.01,))
+    TvIconFiles(tmp_path, "samsung").store("1", png())
+    source = Source("1", "2")
+    bench = Bench(source, tmp_path)
+    async with bench.running():
+        await bench.list()
+        await until(lambda: len(source.asked) >= 5)
+    assert source.asked.count("/1.png") == 1
+
+
+async def test_the_pauses_grow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert list(samsung_icons.ICON_RETRY_SECONDS) == sorted(samsung_icons.ICON_RETRY_SECONDS)
+    pauses: list[float | None] = []
+
+    def timeout(seconds: float | None) -> asyncio.Timeout:
+        pauses.append(seconds)
+        return asyncio.Timeout(None if seconds is None else asyncio.get_running_loop().time())
+
+    bench = Bench(Source("1"), tmp_path)
+    monkeypatch.setattr(asyncio, "timeout", timeout)
+    async with bench.running():
+        await bench.list()
+        await until(lambda: len(pauses) >= 7)
+    assert pauses[1:7] == [30.0, 120.0, 600.0, 3600.0, 3600.0, 3600.0]
+
+
+async def test_a_closed_channel_waits_for_the_next_session(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = Source("1", "2")
+    source.gives("2", png().data)
+
+    def hang_up() -> None:
+        source.connected = False
+
+    source.on_ask = hang_up
+    bench = Bench(source, tmp_path)
+    with caplog.at_level(logging.INFO):
+        async with bench.running():
+            await bench.list()
+            await until(lambda: source.asked == ["/1.png"] and bench.icons._due)
+            bench.icons.on_state(TvState("off", None, None, "disconnected"))
+            await asyncio.sleep(0.02)
+            assert source.asked == ["/1.png"]
+            source.on_ask = lambda: None
+            source.connected = True
+            bench.icons.on_state(TvState("on", None, None, "hot"))
+            await until(lambda: bench.icons._round == 1)
+    assert sent_icons(bench.transport) == [{package("2"): png().data}]
+    assert caplog.text.count("ícones da TV Samsung: lista") == 1
+
+
+async def test_a_newer_list_replaces_the_pass_under_way(tmp_path: Path) -> None:
+    source = Source("1", "2")
+    bench = Bench(source, tmp_path)
+
+    def newer() -> None:
+        source.on_ask = lambda: None
+        bench.icons.listed({package("2"): "/2.png"})
+
+    source.on_ask = newer
+    async with bench.running():
+        await bench.list()
+        await until(lambda: bench.icons._round == 1)
+    assert source.asked == ["/1.png", "/2.png"]
+
+
+async def test_an_icon_that_changed_replaces_the_kept_one(tmp_path: Path) -> None:
+    source = Source("1")
+    source.gives("1", png().data)
+    bench = Bench(source, tmp_path)
+    async with bench.running():
+        for side in (4, 8, 8):
+            source.gives("1", png(side=side).data)
+            await bench.list()
+            await until(lambda: bench.icons._round == 1)
+    new = png(side=8).data
+    assert [icons[package("1")] for icons in sent_icons(bench.transport)][-2:] == [new, new]
+    assert TvIconFiles(tmp_path, "samsung").load("1") == new
+
+
+async def test_a_failure_does_not_end_the_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(samsung_icons, "ICON_RETRY_SECONDS", (0.01,))
+    source = Source("1")
+    source.gives("1", png().data)
+
+    def fail() -> None:
+        source.on_ask = lambda: None
+        raise RuntimeError
+
+    source.on_ask = fail
+    bench = Bench(source, tmp_path)
+    async with bench.running():
+        await bench.list()
+        await until(lambda: bool(sent_icons(bench.transport)))
+    assert "falha ao obter os ícones da TV Samsung" in caplog.text
+
+
+async def test_one_line_tells_what_happened_to_the_icons(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = Source(*"12345")
+    TvIconFiles(tmp_path, "samsung").store("2", png())
+    source.gives("1", png(1000).data)
+    source.gives("3", png(40_000).data)
+    source.gives("4", b"GIF89a")
+    source.icons["/5.png"] = "not base64!"
+    bench = Bench(source, tmp_path)
+    with caplog.at_level(logging.INFO):
+        await bench.list()
+        await bench.icons._pass()
+    (line,) = [r.getMessage() for r in caplog.records if "ícones da TV Samsung" in r.getMessage()]
+    assert line == (
+        "ícones da TV Samsung: lista por canal do controle, 5 apps, 5 pedidos, 1 recebidos, "
+        "1 reaproveitados do disco; recusados: 1 sem resposta, 1 grandes demais, "
+        "2 de outro formato; bytes: menor 6, mediana 1000, maior 40000"
+    )
+
+
+async def test_the_line_of_a_list_by_rest_says_so(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = Source("1")
+    del source.items[0]["icon"]
+    source.apps_by_rest = True
+    bench = Bench(source, tmp_path)
+    with caplog.at_level(logging.INFO):
+        await bench.list()
+        await bench.icons._pass()
+    assert "lista por REST, 1 apps, 0 pedidos" in caplog.text
+
+
+# --- the files ------------------------------------------------------------------------------------
+
+
+def test_the_kept_icons_are_bounded_and_leave_the_other_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tv_icon_files, "MAX_ICON_FILES", 3)
+    other = tmp_path / "com.app-1.r4.png"
+    other.write_bytes(b"x")
+    files = TvIconFiles(tmp_path, "samsung")
+    for n in range(5):
+        files.store(f"../{n}", png())
+        time.sleep(0.01)
+    assert [files.load(f"../{n}") is not None for n in range(5)] == [False, False, True, True, True]
+    assert TvIconFiles(tmp_path, "other").load("../4") is None
+    assert len(list(tmp_path.iterdir())) == 4
+    assert other.exists()
+
+
+def test_a_folder_that_cannot_be_used_is_only_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    blocked = tmp_path / "file"
+    blocked.write_bytes(b"x")
+    files = TvIconFiles(blocked, "samsung")
+    files.store("1", png())
+    assert "não foi possível guardar o ícone" in caplog.text
+
+
+async def test_a_damaged_file_is_not_published(tmp_path: Path) -> None:
+    files = TvIconFiles(tmp_path, "samsung")
+    files.store("1", AppIcon("image/png", b"damaged"))
+    bench = Bench(Source("1"), tmp_path)
+    await bench.list()
+    assert [message["type"] for message in bench.transport.sent] == ["tv.apps.v1"]
+
+
+# --- the whole agent side -------------------------------------------------------------------------
+
+
+async def test_the_samsung_setup_asks_for_the_icons_after_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeSamsungClient()
+    client.apps = [{"appId": "1", "name": "App 1", "icon": "/1.png"}]
+    client.icons["/1.png"] = base64.b64encode(png().data).decode()
+    remote = SamsungTvDriver(
+        "192.168.0.11", "t", "UniOver", factory=factory(client), fetch_power=power_on
+    )
+    monkeypatch.setattr(tv_module, "SamsungTvDriver", lambda *_args, **_kwargs: remote)
+    secrets = FakeSecretStore()
+    secrets.set(samsung_token_name("sala"), "t")
+    settings = Settings(
+        tv_kind="samsung", tv_host="192.168.0.11", tv_name="sala", icons_dir=str(tmp_path)
+    )
+    transport = FakeTransport()
+    setup = build_tv(settings, FakeClock(), transport, envelopes(), secrets)
+    assert setup is not None
+    tasks = [asyncio.create_task(job()) for job in setup.background]
+    refresh = setup.handlers["tv.apps.refresh.v1"]
+    assert (await refresh(Command(REQUEST_ID, "tv.apps.refresh.v1", {}))).status == ResultStatus.OK
+    await until(lambda: any(tmp_path.glob("tv-samsung-*.icon")))
+    assert sent_icons(transport)[-1] == {package("1"): png().data}
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await setup.manager.aclose()

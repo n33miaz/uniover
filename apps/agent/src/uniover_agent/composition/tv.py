@@ -22,6 +22,7 @@ from uniover_agent.adapters.tv_discovery import (
     find_tvs,
     tcp_probe,
 )
+from uniover_agent.adapters.tv_icon_files import TvIconFiles
 from uniover_agent.adapters.tv_locate import build_liveness, read_samsung
 from uniover_agent.adapters.tv_pairing import is_paired, pair_tv
 from uniover_agent.adapters.tv_remote_v2 import (
@@ -88,7 +89,7 @@ from uniover_agent.composition.tv_controls import (
     wake_known,
     watch_power,
 )
-from uniover_agent.composition.tv_icons import compose_icons
+from uniover_agent.composition.tv_icons import compose_icons, icons_folder
 from uniover_agent.composition.tv_identity import remember_tv_identity
 from uniover_agent.composition.tv_light_settings import compose_light_settings
 from uniover_agent.composition.tv_livre import compose_livre
@@ -554,11 +555,15 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         envelopes,
         drawn_app_ids=SAMSUNG_DRAWN_APP_IDS,
         memory=memory.apps,
+        icon_source=remote,
+        icon_files=TvIconFiles(icons_folder(settings), "samsung"),
     )
+    assert apps.icons is not None  # noqa: S101 - the two arguments above turn them on
     announcer = AppsAnnouncer(
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
     manager.subscribe(announcer.on_state)
+    manager.subscribe(apps.icons.on_state)
     permission = TvPermission(remote, manager, transport, envelopes, leases=leases)
     phone.connect(remote, manager, permission, use_own)
     reopening: set[asyncio.Task[None]] = set()
@@ -642,6 +647,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
         ],
         background=[
             announcer.run,
+            apps.icons.run,
             maintenance_scheduler.run,
             timings.run,
             loop_progress.run,

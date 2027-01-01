@@ -57,7 +57,6 @@ __all__ = [
     "SAMSUNG_APP_IDS",
     "SAMSUNG_CLIENT_NAME",
     "SAMSUNG_DRAWN_APP_IDS",
-    "SAMSUNG_ICON_MAX_FAILURES",
     "SAMSUNG_KEYS",
     "SAMSUNG_OPTIONAL_KEYS",
     "SAMSUNG_PERMISSION_TIMEOUT_SECONDS",
@@ -89,9 +88,8 @@ VOLUME_UNKNOWN = "tv.volume_unknown"
 SAMSUNG_TIMEOUT_SECONDS = 5.0
 SAMSUNG_APP_TIMEOUT_SECONDS = 3.0
 SAMSUNG_APP_LIST_TIMEOUT_SECONDS = 5.0
-SAMSUNG_APP_ICON_TIMEOUT_SECONDS = 1.0
-# Ícones seguidos sem resposta que encerram o pedido de ícones (a TV está sem fôlego).
-SAMSUNG_ICON_MAX_FAILURES = 3
+# The client ends its own wait for an icon well before this.
+SAMSUNG_APP_ICON_TIMEOUT_SECONDS = 10.0
 
 
 class SamsungClient(Protocol):
@@ -233,7 +231,8 @@ class SamsungTvDriver(SamsungRestApps):
         self._ws_timeout_seconds = ws_timeout_seconds
         self._app_timeout_seconds = app_timeout_seconds
         self._app_list_timeout_seconds = app_list_timeout_seconds
-        self._app_icon_timeout_seconds = SAMSUNG_APP_ICON_TIMEOUT_SECONDS
+        # The last list came by REST, which has no icons.
+        self.apps_by_rest = False
         self._client: SamsungClient | None = None
         # Canais perdidos que ainda estão fechando.
         self._closing: set[asyncio.Task[None]] = set()
@@ -710,33 +709,24 @@ class SamsungTvDriver(SamsungRestApps):
             except Exception:
                 listed = None
             if listed:
-                return await self._with_icons(client, listed)
+                self.apps_by_rest = False
+                apps: list[dict[str, Any]] = listed
+                return apps
+        self.apps_by_rest = True
         return await self._rest_app_list()
 
-    async def _with_icons(
-        self, client: SamsungClient, listed: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
-        """Acrescenta a imagem base64 que o EDEN devolve para cada caminho de ícone da lista."""
-        enriched: list[dict[str, Any]] = []
-        failures = 0
-        for item in listed:
-            copy = dict(item)
-            icon_path = item.get("icon")
-            # TV que não responde aos ícones: depois de algumas falhas seguidas, para de pedir.
-            if isinstance(icon_path, str) and icon_path and failures < SAMSUNG_ICON_MAX_FAILURES:
-                try:
-                    image = await self._call_client(
-                        client.app_icon, icon_path, wait_seconds=self._app_icon_timeout_seconds
-                    )
-                except Exception:
-                    image = None
-                if isinstance(image, str) and image:
-                    copy["imageBase64"] = image
-                    failures = 0
-                else:
-                    failures += 1
-            enriched.append(copy)
-        return enriched
+    async def app_icon(self, icon_path: str) -> str | None:
+        """Um ícone da lista, em base64; `None` se a TV não respondeu. Nunca abre o canal."""
+        client = self._client
+        if client is None or not self._connected:
+            return None
+        try:
+            image = await self._call_client(
+                client.app_icon, icon_path, wait_seconds=SAMSUNG_APP_ICON_TIMEOUT_SECONDS
+            )
+        except Exception:
+            return None
+        return image if isinstance(image, str) else None
 
     async def run_app(self, app_id: str) -> None:
         self._volume_used()
