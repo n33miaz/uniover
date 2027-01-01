@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -135,6 +136,52 @@ public sealed class TvPhoneAccessSleepTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [InlineData("list")]
+    [InlineData("state")]
+    [InlineData("permission")]
+    public async Task ARequestAboutTheTv_LooksAtItsPc_AtMostEveryFiveMinutes_WithoutWaiting(string request)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (theirs, agent, _) = await SharedAsync(app);
+        await using (agent)
+        {
+            await TvSharedPc.EndShareAsync(app, theirs.Pc, theirs.Owner.UserId);
+            await AskAsync(app, theirs, request);
+            await Task.Delay(300, Ct);
+            (await theirs.RowsAsync()).Should().ContainSingle().Which.DropAt.Should().BeNull("the hello looked less than 5 minutes ago");
+
+            app.Time.Advance(TimeSpan.FromMinutes(5));
+            await AskAsync(app, theirs, request);
+
+            // The answer came and the PC has not confirmed anything yet.
+            await TvPhoneAccessScene.ReceiveAsync(agent, DropType);
+        }
+    }
+
+    [Fact]
+    public async Task ARequestAboutAnotherTvOfThePc_LooksToo()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (theirs, agent, pcOwner) = await SharedAsync(app);
+        await using (agent)
+        {
+            await using (var db = app.Db())
+            {
+                db.Tvs.Add(ConfiguredTv.Create("Quarto", theirs.Pc.Slug, isDefault: false, Guid.NewGuid(), app.Time.GetUtcNow()));
+                await db.SaveChangesAsync(Ct);
+            }
+
+            await TvSharedPc.EndShareAsync(app, theirs.Pc, theirs.Owner.UserId);
+            app.Time.Advance(TimeSpan.FromMinutes(5));
+
+            using var answer = await app.GetAsync(TvRouteOwnership.TvsUrl, pcOwner.Login.AccessToken);
+
+            answer.StatusCode.Should().Be(HttpStatusCode.OK);
+            await TvPhoneAccessScene.ReceiveAsync(agent, DropType);
+        }
+    }
+
     /// <summary>Somebody gave the permission of a TV without a PC to the PC that is shared with them, which is connected and was looked at.</summary>
     private static async Task<(TvPhoneAccessScene Theirs, FakeAgent Agent, GuestSession PcOwner)> SharedAsync(TvApp app)
     {
@@ -146,6 +193,18 @@ public sealed class TvPhoneAccessSleepTests(PostgresFixture postgres)
         var agent = await scene.ConnectAsync();
         await scene.NothingElseReachedAsync(agent);
         return (theirs, agent, scene.Owner);
+    }
+
+    private static async Task AskAsync(TvApp app, TvPhoneAccessScene theirs, string request)
+    {
+        var url = request switch
+        {
+            "list" => TvRouteOwnership.TvsUrl,
+            "permission" => "/api/v1/tv/permission",
+            _ => $"/api/v1/tv/state?tvId={theirs.Tv}",
+        };
+        using var answer = await app.GetAsync(url, theirs.Owner.Login.AccessToken);
+        answer.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private sealed class FailingTable : DbCommandInterceptor

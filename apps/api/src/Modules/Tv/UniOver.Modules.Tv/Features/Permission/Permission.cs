@@ -9,6 +9,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Nearby;
+using UniOver.Modules.Tv.Features.PhoneAccess;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
@@ -41,6 +42,7 @@ internal sealed class PermissionHandler(
     TvCommandRunner runner,
     IAgentPresenceReader presence,
     NearbyTvIds nearbyIds,
+    PhoneAccessWorker phoneAccess,
     IOptions<TvModuleOptions> options)
 {
     /// <summary>
@@ -58,8 +60,9 @@ internal sealed class PermissionHandler(
     public async Task<PermissionPendingResponse> PendingAsync(Guid userId, CancellationToken cancellationToken)
     {
         var visible = await selection.VisibleToAsync(userId, cancellationToken);
-        var items = await visible.Where(tv => tv.PermissionNeeded).OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
-        return new PermissionPendingResponse(items);
+        var tvs = await visible.OrderBy(tv => tv.Name).Select(tv => new { tv.Id, tv.Name, tv.AgentSlug, tv.PermissionNeeded }).ToListAsync(cancellationToken);
+        tvs.ForEach(tv => phoneAccess.Seen(tv.Id, tv.AgentSlug));
+        return new PermissionPendingResponse([.. tvs.Where(tv => tv.PermissionNeeded).Select(tv => new PermissionPending(tv.Id, tv.Name))]);
     }
 
     /// <summary>
