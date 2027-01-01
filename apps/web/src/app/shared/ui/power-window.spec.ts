@@ -160,6 +160,86 @@ describe('PowerWindow', () => {
     expect(closed).toHaveBeenCalledTimes(1);
     expect(dialog.hasAttribute('open')).toBe(false);
   });
+
+  // Caixa fixa da janela; um toque em (0, 0) cai no fundo e um em (200, 200) cai dentro dela.
+  const tap = (at: number) => {
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 200, 200));
+    const init = { bubbles: true, clientX: at, clientY: at, button: 0, isPrimary: true };
+    dialog.dispatchEvent(new PointerEvent('pointerdown', init));
+    dialog.dispatchEvent(new MouseEvent('click', init));
+  };
+
+  // Uma saída com transição que só termina quando o teste manda.
+  const holdExit = () => {
+    let end!: () => void;
+    const finished = new Promise<void>((resolve) => (end = resolve));
+    const animation = { finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } };
+    dialog.getAnimations = () => [animation as unknown as Animation];
+    return async () => {
+      end();
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+  };
+
+  it('tocar no fundo fecha a janela', () => {
+    tap(0);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(dialog.hasAttribute('open')).toBe(false);
+  });
+
+  it('tocar dentro da janela não a fecha', () => {
+    tap(200);
+    expect(closed).not.toHaveBeenCalled();
+    expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('tocar no fundo não fecha enquanto há um pedido a caminho', () => {
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+    tap(0);
+    expect(closed).not.toHaveBeenCalled();
+    expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('ao sair devolve o foco a quem abriu a janela', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const other = TestBed.createComponent(Host);
+    other.componentRef.setInput('label', 'Desligar o PC?');
+    other.componentRef.setInput('foldHeading', 'Mais opções');
+    other.componentRef.setInput('foldName', 'outras-opcoes');
+    other.detectChanges();
+    await other.whenStable();
+    expect(document.activeElement).toBe(other.nativeElement.querySelector('dialog'));
+
+    other.debugElement.query(By.directive(PowerWindow)).componentInstance.leave();
+    expect(document.activeElement).toBe(opener);
+    other.destroy();
+    opener.remove();
+  });
+
+  it('só emite closed quando a saída termina, e ignora um segundo pedido no meio dela', async () => {
+    const finishExit = holdExit();
+    pw.leave();
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(closed).not.toHaveBeenCalled();
+    expect(dialog.hasAttribute('open')).toBe(true);
+
+    await finishExit();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(dialog.hasAttribute('open')).toBe(false);
+  });
+
+  it('destruída no meio da saída, não mexe mais na janela', async () => {
+    const finishExit = holdExit();
+    const close = vi.spyOn(dialog, 'close');
+    pw.leave();
+    fixture.destroy();
+
+    await finishExit();
+    expect(close).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  });
 });
 
 describe('PowerRow', () => {
@@ -245,6 +325,25 @@ describe('PowerRow', () => {
     fixture.detectChanges();
     expect(chosen).toHaveBeenCalledTimes(1);
   });
+
+  it('desabilitada, tocar não emite chosen', () => {
+    const chosen = vi.fn<() => void>();
+    host.chosen.subscribe(chosen);
+    fixture.componentRef.setInput('rowDisabled', true);
+    fixture.detectChanges();
+    button.click();
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
+  it('tira o destaque e o aria-busy quando deixam de valer', () => {
+    fixture.componentRef.setInput('rowWorking', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('rowWorking', false);
+    fixture.componentRef.setInput('rowDanger', false);
+    fixture.detectChanges();
+    expect(button.hasAttribute('aria-busy')).toBe(false);
+    expect(row.classList.contains('danger')).toBe(false);
+  });
 });
 
 describe('PowerFold', () => {
@@ -280,6 +379,14 @@ describe('PowerFold', () => {
     expect(body.hasAttribute('inert')).toBe(true);
     // O conteúdo é projetado, mas a linha colapsa a altura do corpo (0fr) e fica inerte.
     expect(body.querySelector('.opt-inner')?.textContent?.trim()).toBe('corpo da opção');
+  });
+
+  it('o nome distingue a classe do botão e os ids do título e do corpo', () => {
+    expect(toggle.classList.contains('mais-opcoes-toggle')).toBe(true);
+    expect(body.id).toBe('power-mais-opcoes-body');
+    expect(toggle.querySelector('#power-mais-opcoes-title')?.textContent?.trim()).toBe(
+      'Mais opções',
+    );
   });
 
   it('ao tocar abre no lugar, mostrando o corpo projetado', () => {
