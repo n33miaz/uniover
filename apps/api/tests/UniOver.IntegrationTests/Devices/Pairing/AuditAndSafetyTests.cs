@@ -148,6 +148,10 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
         // a rota é anônima porque o programa ainda não tem token e precisa de dois segredos: o do pareamento e o ticket de uso único
         anonymous.Should().Equal(
             "GET /api/v1/devices/info",
+            // Access before sign-in is off by default: these three are anonymous only to answer a fixed 404.
+            "POST /api/v1/devices/agents/prelogon-credential",
+            "POST /api/v1/devices/agents/{id:guid}/prelogon/sessions",
+            "POST /api/v1/devices/agents/{id:guid}/prelogon/sessions/{sessionId:guid}/approval",
             "POST /api/v1/devices/agents/{slug}/beacon",
             "POST /api/v1/devices/pairing/claim",
             "POST /api/v1/devices/pairing/poll",

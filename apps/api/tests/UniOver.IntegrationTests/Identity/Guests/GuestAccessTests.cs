@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using UniOver.BuildingBlocks.Web;
+using UniOver.IntegrationTests.Devices.PrelogonAccess;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Guards;
 using UniOver.IntegrationTests.Infrastructure;
@@ -183,6 +184,9 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/devices/agents/{id:guid}/prelogon/sessions",
         "/api/v1/devices/agents/{id:guid}/prelogon/sessions/{sessionId:guid}/approval",
     ];
+
+    /// <summary>Whether the PC is available before sign-in: same rule as <see cref="PrelogonApprovalRoutes"/>, only read.</summary>
+    private const string PrelogonAvailabilityCall = "GET /api/v1/devices/agents/{id:guid}/prelogon";
 
     /// <summary>Recusar um código: quem o tem já poderia aprová-lo, então recusar não dá poder novo nem pede senha.</summary>
     private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";
@@ -414,8 +418,9 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
 
         // Em Aparelhos o convidado alcança só a aprovação, a lista e a remoção do próprio computador e o relato de erros do app (o POST: o GET da mesma
         // rota é do dono); nada do que é do administrador.
+        // Access before sign-in is off here, so its routes are public and out of this scan.
         allowed.Where(p => p.Contains("/devices/", StringComparison.Ordinal)).Distinct()
-            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, DenyPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, .. PrelogonApprovalRoutes, ClientEventsRoute]);
+            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, DenyPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, ClientEventsRoute]);
         allowedCalls.Should().Contain($"POST {ClientEventsRoute}");
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
@@ -473,6 +478,47 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         var routes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
         (await TvPermissionMap.ViolationsAsync(routes, policies)).Should().BeEmpty();
         (await TrainingPermissionMap.ViolationsAsync(routes, policies)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WithPrelogonOn_NoRouteOfTheModeIsAnonymous_AndAGuestReachesOnlyItsAccountRoutes()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Modules:Devices:UnlockApproval:Enabled"] = "true",
+            ["Modules:Devices:UnlockApproval:SigningKey"] = PrelogonApp.NewSeed(),
+            ["Modules:Devices:PrelogonAccess:Enabled"] = "true",
+        };
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { Settings = settings });
+        var policies = app.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        using var scope = app.Services.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+
+        // Read from the metadata: RouteInspector.Classify goes by the public list, which names these patterns for the mode off.
+        var routes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => RouteInspector.Pattern(e).Contains("/prelogon", StringComparison.Ordinal))
+            .ToList();
+
+        routes.Should().HaveCount(5, "the credential, the channel, the availability, the session and the approval");
+        var allowed = new List<string>();
+        foreach (var endpoint in routes)
+        {
+            var label = RouteInspector.Describe(endpoint);
+            endpoint.Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull(label);
+            var data = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
+            data.Should().NotBeEmpty(label);
+
+            var policy = (await AuthorizationPolicy.CombineAsync(policies, data))!;
+            var roles = policy.Requirements.OfType<AccountRoleRequirement>().ToList();
+            if (roles.Count > 0 && (await authorization.AuthorizeAsync(Principal(AccountRoles.Guest), null, roles)).Succeeded)
+            {
+                allowed.Add(label);
+            }
+        }
+
+        // The credential and the channel belong to the PC and take no account role.
+        allowed.Should().BeEquivalentTo(
+            [PrelogonAvailabilityCall, .. PrelogonApprovalRoutes.Select(pattern => $"POST {pattern}")]);
     }
 
     [Fact]
