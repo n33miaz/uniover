@@ -62,6 +62,10 @@ export function permissionLabels(permissions: readonly string[]): readonly strin
   if (has('pc:files')) {
     labels.push($localize`:@@settings.permission.pc-files:Trocar arquivos com o PC`);
   }
+  if (has('module:climate')) labels.push($localize`:@@settings.permission.climate:Usar o Ar`);
+  if (has('module:vacuum')) {
+    labels.push($localize`:@@settings.permission.vacuum:Usar o Aspirador`);
+  }
   const known = new Set([
     'module:tv',
     ...tvActions,
@@ -71,6 +75,8 @@ export function permissionLabels(permissions: readonly string[]): readonly strin
     'module:pc',
     'pc:screen',
     'pc:files',
+    'module:climate',
+    'module:vacuum',
   ]);
   if (permissions.some((permission) => !known.has(permission))) {
     labels.push($localize`:@@settings.permission.additional:Permissão adicional`);

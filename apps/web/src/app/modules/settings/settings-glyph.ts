@@ -76,6 +76,29 @@ const GLYPHS = {
       ],
     ],
   },
+  // O Ar e o Aspirador (os mesmos desenhos da Início).
+  climate: {
+    layers: [
+      [
+        'fill',
+        'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z',
+      ],
+      [
+        'line',
+        'M5 4.5h14A2 2 0 0 1 21 6.5v4A2 2 0 0 1 19 12.5H5A2 2 0 0 1 3 10.5v-4A2 2 0 0 1 5 4.5z M6.5 9.5h11 M7.5 15.5c0 1.8-1.2 1.8-1.2 3.6 M12 15.5V20 M16.5 15.5c0 1.8 1.2 1.8 1.2 3.6',
+      ],
+    ],
+  },
+  vacuum: {
+    layers: [
+      ['fill', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'],
+      [
+        'line',
+        'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M6.2 9.2a6.5 6.5 0 0 1 11.6 0 M12 10.2a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z',
+      ],
+      ['solid', 'M12 18.2m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0'],
+    ],
+  },
   // Módulos planejados (os mesmos desenhos da Início).
   health: {
     layers: [

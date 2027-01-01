@@ -192,6 +192,50 @@ describe('PeoplePermissionsSheet', () => {
     expect(api.setPermissions).not.toHaveBeenCalled();
   });
 
+  it('a person may have only Ar, and turning both off with nothing else disables save', async () => {
+    const { flip, button, save } = await render({ ...GUEST, permissions: ['module:training'] });
+    await flip('Usar o Ar');
+    await flip('Usar o Treino');
+    expect(button('Salvar').disabled).toBe(false);
+    await flip('Usar o Aspirador');
+    await flip('Usar o Ar');
+    expect(button('Salvar').disabled).toBe(false);
+    await flip('Usar o Aspirador');
+    expect(button('Salvar').disabled).toBe(true);
+    await flip('Usar o Ar');
+    await save();
+    expect(api.setPermissions).toHaveBeenCalledWith('g1', ['module:climate']);
+  });
+
+  it('saves module:climate and module:vacuum in the order of the API', async () => {
+    const { el, flip, save } = await render({ ...GUEST, permissions: ['module:pc', 'pc:files'] });
+    await flip('Usar o Aspirador');
+    await flip('Usar o Ar');
+    expect(el.querySelector('.summary')?.textContent).toContain('Usar o Ar · Usar o Aspirador');
+    await save();
+    expect(api.setPermissions).toHaveBeenCalledWith('g1', [
+      'module:pc',
+      'pc:files',
+      'module:climate',
+      'module:vacuum',
+    ]);
+  });
+
+  it('the API refuses the change: the sheet stays open with the error and the person as before', async () => {
+    api.setPermissions.mockRejectedValue(problem(403, 'permission-not-held'));
+    const { el, flip, save, error, option, button, saved, closed } = await render();
+    await flip('Usar o Ar');
+    await save();
+    await vi.waitFor(() => expect(error()).toContain('Nada foi alterado'));
+    expect(el.querySelector('dialog')!.open).toBe(true);
+    expect([saved.length, closed()]).toEqual([0, 0]);
+    expect(button('Salvar').disabled).toBe(false);
+    // What the person has did not change: undoing the switch leaves nothing to save.
+    await flip('Usar o Ar');
+    expect(option('Usar o Ar').checked).toBe(false);
+    expect(button('Salvar').disabled).toBe(true);
+  });
+
   it('shows the saving state and keeps both buttons off until the answer arrives', async () => {
     let finish!: (guest: GuestPermissions) => void;
     api.setPermissions.mockReturnValue(

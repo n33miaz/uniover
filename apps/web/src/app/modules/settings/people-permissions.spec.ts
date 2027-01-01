@@ -32,7 +32,16 @@ describe('people permissions', () => {
         'module:pc',
         'pc:screen',
         'pc:files',
+        'module:climate',
+        'module:vacuum',
       ]);
+    });
+
+    it('no ready model turns on Ar or Aspirador', () => {
+      for (const model of [COMPLETE_ACCESS, TV_CONTROL_ONLY, TRAINING_ONLY]) {
+        expect(model).not.toContain('module:climate');
+        expect(model).not.toContain('module:vacuum');
+      }
     });
 
     it('"only control the TV" is what the API grants an invite without a list: the whole TV but editing shortcuts', () => {
@@ -139,6 +148,8 @@ describe('people permissions', () => {
       expect(hasModule(['module:training'])).toBe(true);
       expect(hasModule(['module:shopping'])).toBe(true);
       expect(hasModule(['module:pc'])).toBe(true);
+      expect(hasModule(['module:climate'])).toBe(true);
+      expect(hasModule(['module:vacuum'])).toBe(true);
     });
 
     it('names the model a list matches, and calls anything else custom', () => {
@@ -158,9 +169,29 @@ describe('people permissions', () => {
   describe('applying a model', () => {
     it('the complete model opens every module and action a screen offers, without the legacy history', () => {
       expect(applyModel(['module:training'], 'complete')).toEqual(COMPLETE_ACCESS);
-      expect(COMPLETE_ACCESS).toEqual(CATALOG.filter((item) => item !== 'tv:history'));
+      expect(COMPLETE_ACCESS).toEqual(
+        CATALOG.filter((item) => !['tv:history', 'module:climate', 'module:vacuum'].includes(item)),
+      );
       expect(modelOf(COMPLETE_ACCESS)).toBe('complete');
       expect(modelOf(CATALOG)).toBe('complete');
+    });
+
+    it('"complete" keeps Ar and Aspirador as they were, and is complete with or without them', () => {
+      expect(applyModel(['module:training', 'module:climate'], 'complete')).toEqual([
+        ...COMPLETE_ACCESS,
+        'module:climate',
+      ]);
+      const both = applyModel(['module:vacuum', 'module:climate'], 'complete');
+      expect(both).toEqual([...COMPLETE_ACCESS, 'module:climate', 'module:vacuum']);
+      expect(modelOf(both)).toBe('complete');
+    });
+
+    it('"only TV" and "only Treino" turn off Ar and Aspirador, which make the list custom', () => {
+      const both = ['module:climate', 'module:vacuum'];
+      expect(applyModel(both, 'tv-control')).toEqual(TV_CONTROL_ONLY);
+      expect(applyModel(both, 'training')).toEqual(TRAINING_ONLY);
+      expect(modelOf([...TV_CONTROL_ONLY, 'module:climate'])).toBe('custom');
+      expect(modelOf([...TRAINING_ONLY, 'module:vacuum'])).toBe('custom');
     });
 
     it('a complete list saved before the PC files existed keeps what it has and is no longer complete', () => {
@@ -240,6 +271,12 @@ describe('people permissions', () => {
       );
     });
 
+    it('names Ar and Aspirador, never as an additional permission', () => {
+      expect(permissionSummary(['module:climate', 'module:vacuum'])).toBe(
+        'Usar o Ar · Usar o Aspirador',
+      );
+    });
+
     it('lists the TV and the Training together', () => {
       expect(permissionSummary(['module:tv', 'tv:edit-shortcuts', 'module:training'])).toBe(
         'Editar atalhos · Usar o Treino',
@@ -265,6 +302,8 @@ describe('people permissions', () => {
       expect(permissionOptionLabel('module:pc')).toBe('Controlar o PC');
       expect(permissionOptionLabel('pc:screen')).toBe('Ver a tela do PC');
       expect(permissionOptionLabel('pc:files')).toBe('Trocar arquivos com o PC');
+      expect(permissionOptionLabel('module:climate')).toBe('Usar o Ar');
+      expect(permissionOptionLabel('module:vacuum')).toBe('Usar o Aspirador');
       expect(permissionOptionLabel('module:shopping')).toBe('Usar as Compras');
       expect(permissionOptionLabel('tv:control')).toBe('Usar o controle e o teclado');
       expect(permissionOptionLabel('tv:launch')).toBe('Abrir apps e atualizar a lista');

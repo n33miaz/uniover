@@ -60,10 +60,17 @@ export const ALL_PERMISSIONS = [
   'module:pc',
   'pc:screen',
   'pc:files',
+  'module:climate',
+  'module:vacuum',
 ] as const;
 
-/** O modelo "acesso completo" do convite: tudo o que a tela oferece (a permissão legada do histórico não aparece nela). */
-export const COMPLETE_ACCESS = ALL_PERMISSIONS.filter((item) => item !== 'tv:history');
+/**
+ * O modelo "acesso completo" do convite: tudo o que a tela oferece (a permissão legada do histórico não aparece nela), menos o
+ * Ar e o Aspirador, que se ligam um a um.
+ */
+export const COMPLETE_ACCESS = ALL_PERMISSIONS.filter(
+  (item) => !['tv:history', 'module:climate', 'module:vacuum'].includes(item),
+);
 
 /** O modelo "só controle da TV" da API: o que a convidada tem (a TV inteira, desligar inclusive, sem editar atalhos). */
 export const TV_CONTROL_ONLY = [
