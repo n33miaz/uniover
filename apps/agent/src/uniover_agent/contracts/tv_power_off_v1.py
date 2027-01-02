@@ -4,10 +4,17 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+class TvPowerOffV1Body(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    tvId: Annotated[str | None, Field(pattern='^[0-9a-f]{16}$')] = None
 
 
 class TvPowerOffV1Message(BaseModel):
@@ -28,4 +35,4 @@ class TvPowerOffV1Message(BaseModel):
             pattern='^[A-Za-z0-9_-]{8,40}$',
         ),
     ] = None
-    body: Annotated[dict[str, Any], Field(max_length=0, title='TvPowerOffV1Body')]
+    body: Annotated[TvPowerOffV1Body, Field(title='TvPowerOffV1Body')]
