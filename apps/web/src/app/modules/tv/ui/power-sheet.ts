@@ -3,9 +3,11 @@ import {
   DestroyRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
@@ -188,8 +190,13 @@ export class PowerSheet {
   /** O relógio da folha: o "em 25 min" se renova com a leitura periódica do agendamento. */
   protected readonly now = signal(Date.now());
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  /** The TV the window was opened for; `null` until there is one. */
+  private openedFor = this.store.selectedTv()?.id ?? null;
 
   constructor() {
+    effect(() => {
+      if (this.moved()) untracked(() => this.closed.emit());
+    });
     afterNextRender(() => {
       void this.schedules.refresh();
       // A folha pode ficar aberta no disparo; a leitura periódica traz o desfecho sem reenviar comando.
@@ -201,15 +208,22 @@ export class PowerSheet {
     });
   }
 
+  /** Another TV took its place: nothing asked here may reach it. */
+  private moved(): boolean {
+    const now = this.store.selectedTv()?.id ?? null;
+    this.openedFor ??= now;
+    return now !== this.openedFor;
+  }
+
   /** A janela sai na hora: quem conta como o pedido terminou é o aviso da tela. */
   protected turnOn(): void {
-    if (this.busy() || this.window().leaving) return;
+    if (this.busy() || this.window().leaving || this.moved()) return;
     this.tries.press();
     this.window().leave();
   }
 
   protected async confirm(): Promise<void> {
-    if (this.busy() || this.window().leaving) return;
+    if (this.busy() || this.window().leaving || this.moved()) return;
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -231,7 +245,7 @@ export class PowerSheet {
    * segundos, com o botão ocupado); o de um convidado volta pedindo que o dono prepare a TV. Como o desligamento, fecha a folha se der certo e explica aqui dentro se não der.
    */
   protected async blackOut(): Promise<void> {
-    if (this.busy() || this.window().leaving || this.sleepNeedsUpdate()) return;
+    if (this.busy() || this.window().leaving || this.moved() || this.sleepNeedsUpdate()) return;
     this.busy.set(true);
     this.sleeping.set(true);
     this.error.set(null);
@@ -303,7 +317,7 @@ export class PowerSheet {
   }
 
   protected async saveSchedule(chosen: Date): Promise<void> {
-    if (this.busy() || this.window().leaving) return;
+    if (this.busy() || this.window().leaving || this.moved()) return;
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -316,7 +330,7 @@ export class PowerSheet {
   }
 
   protected async cancelSchedule(): Promise<void> {
-    if (this.busy() || this.window().leaving) return;
+    if (this.busy() || this.window().leaving || this.moved()) return;
     this.busy.set(true);
     this.error.set(null);
     try {

@@ -412,7 +412,19 @@ const prepareSystem = async (context: BrowserContext) => {
 const SURFACES: readonly Surface[] = [
   { name: 'tv', open: openTv, path: '/tv', min: 6 },
   { name: 'pc', open: openPc, path: '/pc', min: 6 },
-  { name: 'home', open: openRoute('/'), path: '/', min: 6 },
+  {
+    name: 'home',
+    // A tap on the bar is remembered, and the next load would open on another card, with other controls.
+    prepare: (context) =>
+      context.addInitScript(() => {
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('uniover.home.card.v1.')) localStorage.removeItem(key);
+        }
+      }),
+    open: openRoute('/'),
+    path: '/',
+    min: 6,
+  },
   { name: 'settings', open: openRoute('/ajustes'), path: '/ajustes', min: 6 },
   screen('devices', '/ajustes/dispositivos', { prepare: prepareDevices }),
   screen('system', '/ajustes/sistema', { prepare: prepareSystem }),

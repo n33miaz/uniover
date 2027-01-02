@@ -274,6 +274,8 @@ export class TvHomeCard {
   constructor() {
     this.pcOpen.start();
     let following = false;
+    // Taken before the first effect runs: a card that is not in front asks the server for nothing.
+    let letPrefs: (() => void) | null = this.prefs.hold();
     const leave = () => {
       if (following) this.store.release();
       following = false;
@@ -284,17 +286,23 @@ export class TvHomeCard {
         if (!current) {
           this.switchOpen.set(false);
           this.powerOpen.set(false);
+          letPrefs ??= this.prefs.hold();
           return leave();
         }
+        letPrefs?.();
+        letPrefs = null;
         if (!following) this.store.start();
         following = true;
       });
     });
-    inject(DestroyRef).onDestroy(leave);
+    inject(DestroyRef).onDestroy(() => {
+      leave();
+      letPrefs?.();
+    });
     // What the person may no longer do closes, as in the remote.
     effect(() => {
       if (!this.store.multiple()) this.switchOpen.set(false);
-      if (!this.access.power() && !this.access.control()) this.powerOpen.set(false);
+      if (!this.power()) this.powerOpen.set(false);
     });
   }
 

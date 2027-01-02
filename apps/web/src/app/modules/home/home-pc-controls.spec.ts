@@ -5,6 +5,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { PcAvailability, PcStatus, PcSummary } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatus, HomeStatusPort } from '../../core/status/home-status.port';
+import { HomePcCard } from './home-pc-card';
 import { HomePcControls } from './home-pc-controls';
 
 const ALL = ['pc.screen.v1', 'pc.files.v1'];
@@ -152,6 +153,27 @@ describe('HomePcControls', () => {
     const { el, links } = await render();
     expect(links()).toEqual([]);
     expect(el.querySelectorAll('.ui-skeleton').length).toBeGreaterThan(0);
+  });
+
+  it('says that the PC could not be read, and reads it again on request', async () => {
+    status.set(null);
+    refresh.mockResolvedValue(false);
+    const { el, fixture, links } = await render();
+    await TestBed.inject(HomePcCard).refresh();
+    await fixture.whenStable();
+    expect(el.querySelector('.ui-skeleton')).toBeNull();
+    expect(el.textContent).toContain('Sem conexão com o servidor.');
+    const retry = el.querySelector('button')!;
+    expect(retry.textContent?.trim()).toBe('Tentar de Novo');
+    refresh.mockClear();
+    refresh.mockImplementation(() => {
+      pc();
+      return Promise.resolve(true);
+    });
+    retry.click();
+    await fixture.whenStable();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(links()).toContainEqual(MOUSE);
   });
 
   it('without the service, or without a network, it does not go on saying what it knew', async () => {

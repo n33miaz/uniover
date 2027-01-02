@@ -29,7 +29,7 @@ import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { VersionLine } from '../../core/version/version-line';
 import { HOME_CARD_CONTROLS } from './home-card-controls';
 import { cardStateOf } from './home-card-state';
-import { HomeCard, HomeDeck } from './home-deck';
+import { HomeCard, HomeDeck, OWN_GESTURES } from './home-deck';
 import { devicesLabel } from './home-devices-label';
 import { HomeEditSheet } from './home-edit-sheet';
 import { HomeGlyph } from './home-glyph';
@@ -136,6 +136,19 @@ export class HomePage {
       const account = this.session.accountId();
       if (account && this.session.isAuthenticated() && this.canUse('climate'))
         untracked(() => void this.climate.ask());
+    });
+    // A card may go away by itself, with the focus in it: the card that comes to the front takes it. Runs before the cards
+    // are drawn again, while the focus is still there.
+    effect(() => {
+      const ids = new Set(this.cards().map((card) => card.id));
+      untracked(() => {
+        const active = this.host.ownerDocument.activeElement;
+        const card = active?.closest<HTMLElement>('article[data-module]');
+        if (!card || !this.host.contains(card) || ids.has(card.dataset['module']!)) return;
+        afterNextRender(() => this.focusFirst(['article.current .card-link', CURRENT_ICON]), {
+          injector: this.injector,
+        });
+      });
     });
   }
 
@@ -354,8 +367,7 @@ export class HomePage {
   /** Setas do teclado: o cartão do lado, em qualquer ponto da Início que não use as setas. */
   protected key(event: KeyboardEvent): void {
     if (event.defaultPrevented || this.editing()) return;
-    // A window that the controls of a card opened has the arrows for itself.
-    if ((event.target as Element).closest?.('dialog')) return;
+    if ((event.target as Element).closest?.(OWN_GESTURES)) return;
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const target = event.target as Node;

@@ -62,6 +62,28 @@ describe('PowerSheet', () => {
     expect(named('Cancelar')).toBeUndefined();
   });
 
+  describe('a TV that takes the place of the one it opened for', () => {
+    beforeEach(async () => {
+      store.tvs.set([makeTv('sala'), makeTv('quarto')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    });
+
+    it('closes the window', async () => {
+      expect(closed).not.toHaveBeenCalled();
+      store.tvs.set([makeTv('quarto')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(closed).toHaveBeenCalled();
+    });
+
+    it('never gets "Desligar", even before the window is gone', () => {
+      store.tvs.set([makeTv('quarto')]);
+      named('Desligar').click();
+      expect(store.powerOff).not.toHaveBeenCalled();
+    });
+  });
+
   it('never names the target TV nor explains the reading: nothing but the options', async () => {
     store.tvs.set([makeTv('sala', { name: 'Sala' }), makeTv('quarto', { name: 'Quarto' })]);
     store.safePowerOff.set(true);
