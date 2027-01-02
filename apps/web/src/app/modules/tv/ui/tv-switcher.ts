@@ -8,6 +8,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  input,
   linkedSignal,
   output,
   signal,
@@ -93,6 +94,8 @@ export class TvSwitcher {
   );
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
+  /** "Conectar" is here only where the step by step opens. */
+  readonly connects = input(true);
   /** This account may connect a TV. */
   protected readonly entry = inject(TvOwnPcs).entry;
   /** O apelido do administrador vale para todos; o das outras contas, só para elas. */

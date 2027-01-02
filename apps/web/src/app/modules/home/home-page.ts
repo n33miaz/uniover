@@ -195,6 +195,7 @@ export class HomePage {
         soon: this.stateOf(definition) === 'soon',
         note: connect ? this.nearbyNote() : null,
         state: told ? cardStateOf(definition.id, status, this.pc.status()) : null,
+        stateInControls: definition.id === 'tv',
         about: connect ? null : definition.description,
         controls: (path && this.controls[definition.id]) || null,
       };
@@ -353,6 +354,8 @@ export class HomePage {
   /** Setas do teclado: o cartão do lado, em qualquer ponto da Início que não use as setas. */
   protected key(event: KeyboardEvent): void {
     if (event.defaultPrevented || this.editing()) return;
+    // A window that the controls of a card opened has the arrows for itself.
+    if ((event.target as Element).closest?.('dialog')) return;
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const target = event.target as Node;

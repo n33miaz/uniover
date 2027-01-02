@@ -1,8 +1,8 @@
-import { Component, Type } from '@angular/core';
+import { Component, Type, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { ModulePrefs } from '../../core/modules/module-prefs';
-import { HOME_CARD_CONTROLS } from './home-card-controls';
+import { GIVEN_CARD_CONTROLS, HOME_CARD_CONTROLS } from './home-card-controls';
 import { homeKit, pointer, saveModules } from './home-page-test-kit';
 
 @Component({ template: '<button type="button">+</button>' })
@@ -10,6 +10,14 @@ class FakeControls {}
 
 @Component({ template: '<a href="/x">+</a>' })
 class FakeLink {}
+
+@Component({
+  template: `<b>{{ current() }}</b>
+    <dialog open><input /></dialog>`,
+})
+class FakeFollower {
+  readonly current = input(false);
+}
 
 describe('HomePage: the large card', () => {
   let kit: ReturnType<typeof homeKit>;
@@ -276,6 +284,50 @@ describe('HomePage: the large card', () => {
       await home.settled();
       expect(load).toHaveBeenCalledTimes(1);
       expect(controls(home.el, 'tv')).toBeNull();
+    });
+
+    it('of another module are given by the app, beside the ones of the home', () => {
+      const load = () => Promise.resolve(FakeControls);
+      TestBed.resetTestingModule().configureTestingModule({
+        providers: [{ provide: GIVEN_CARD_CONTROLS, useValue: { tv: load } }],
+      });
+      expect(TestBed.inject(HOME_CARD_CONTROLS)).toEqual({ pc: expect.any(Function), tv: load });
+    });
+
+    it('that ask for it are told whether their card is the current one', async () => {
+      give({ tv: () => Promise.resolve(FakeFollower) });
+      const home = await kit.open();
+      await home.settled();
+      const told = () => controls(home.el, 'tv')?.querySelector('b')?.textContent;
+      expect(told()).toBe('true');
+      await home.tap('training');
+      expect(told()).toBe('false');
+      await home.tap('tv');
+      expect(told()).toBe('true');
+    });
+
+    it('that name the TV and its state leave the count of the home out of the card', async () => {
+      give({ tv: () => Promise.resolve(FakeControls) });
+      const home = await kit.open();
+      kit.status.set({ ...kit.status(), agent: 'online', tvs: { online: 1, total: 1 } });
+      await home.settled();
+      expect(home.el.querySelector('article[data-module="tv"] .state')).toBeNull();
+      expect(home.icon('tv').getAttribute('aria-label')).toBe('TV: 1 TV conectada');
+    });
+
+    it('keep the arrows and the finger of a window they open', async () => {
+      give({ tv: () => Promise.resolve(FakeFollower) });
+      const home = await kit.open();
+      await home.settled();
+      const field = controls(home.el, 'tv')!.querySelector('input')!;
+      document.body.append(home.el);
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      field.dispatchEvent(pointer('pointerdown', 300, 200));
+      field.dispatchEvent(pointer('pointermove', 100, 200));
+      field.dispatchEvent(pointer('pointerup', 100, 200));
+      await home.settled();
+      expect(home.current()).toBe('tv');
+      home.el.remove();
     });
 
     it('that do not load leave the card as one without controls', async () => {
