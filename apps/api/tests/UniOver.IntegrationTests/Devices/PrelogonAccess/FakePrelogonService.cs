@@ -21,7 +21,7 @@ internal sealed class FakePrelogonService : IAsyncDisposable
 {
     private readonly WebSocket _socket;
 
-    private FakePrelogonService(string slug, WebSocket socket)
+    internal FakePrelogonService(string slug, WebSocket socket)
     {
         Slug = slug;
         _socket = socket;
@@ -124,7 +124,14 @@ internal sealed class FakePrelogonService : IAsyncDisposable
             {
                 if (_socket.State == WebSocketState.CloseReceived)
                 {
-                    await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ok", timeout.Token);
+                    try
+                    {
+                        await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ok", timeout.Token);
+                    }
+                    catch (IOException ex) when (ex.InnerException is ObjectDisposedException)
+                    {
+                        // The server did not wait for the answer; its close status was already read.
+                    }
                 }
 
                 return (null, part.CloseStatus);
@@ -147,7 +154,8 @@ internal sealed class FakePrelogonService : IAsyncDisposable
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", timeout.Token);
             }
-            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException
+                or IOException { InnerException: ObjectDisposedException })
             {
                 // Already gone.
             }
