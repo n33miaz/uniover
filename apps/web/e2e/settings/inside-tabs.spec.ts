@@ -201,6 +201,7 @@ test.describe('what people change most comes first, and the dangerous comes last
       'TVs',
       'Saúde',
       'Erros dos Computadores',
+      'Por Que as Sessões Acabam',
       'Capacidade',
       'Configuração',
     ]);

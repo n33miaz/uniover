@@ -161,6 +161,25 @@ function view(mock: SystemMock) {
   };
 }
 
+/** Um motivo em cada período, como o servidor responde: 7 e 30 dias. */
+function sessionEnds() {
+  const period = (days: number, count: number) => ({
+    days,
+    total: count,
+    reasons: [
+      {
+        reason: 'expired',
+        count,
+        top: { browser: 'safari', platform: 'iphone', installed: 'yes', count },
+      },
+    ],
+    noCookie: 3,
+    signOuts: 1,
+    repeated: 0,
+  });
+  return { retentionDays: 90, windows: [period(7, 2), period(30, 5)] };
+}
+
 /**
  * Simula a configuração da TV no formato da API real: ler é só do administrador (token válido do mock de identidade) e
  * trocar o computador exige a confirmação com a passkey (lida do estado do mock de identidade e gasta ao trocar). Só
@@ -280,6 +299,24 @@ export async function mockSystemApi(
       contentType: 'application/json',
       headers: { 'cache-control': 'no-store' },
       body: JSON.stringify({ retentionDays: 7, items: mock.diagnostics }),
+    });
+  });
+
+  // Por que as sessões acabam: leitura só do dono, só contagens.
+  await context.route('**/api/v1/identity/session-ends', async (route) => {
+    if (identity.offline) return route.abort('internetdisconnected');
+    const bearer = route
+      .request()
+      .headers()
+      ['authorization']?.replace(/^Bearer /, '');
+    if (!bearer || !identity.issuedTokens.includes(bearer))
+      return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
+    if (identity.role !== 'owner') return route.fulfill({ status: 403 });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'cache-control': 'no-store' },
+      body: JSON.stringify(sessionEnds()),
     });
   });
 
