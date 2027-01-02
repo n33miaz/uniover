@@ -19,7 +19,13 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// API para agente: desliga a TV somente depois de ler que ela está ligada e nunca a liga.
     /// Só é enviada a agente que declara a capacidade tv.power.off.v1. O resultado é
     /// command.result.v1: ok=true significa off; ok=false usa em error.code um destes:
-    /// already_off, uncertain, offline ou failed.
+    /// already_off, uncertain, offline ou failed; tv_not_selected (o 'tvId' é de uma TV que o
+    /// computador não conhece), tv_permission_needed (não há permissão guardada que sirva para
+    /// essa TV, e nada foi enviado) ou outro código é falha. 'tvId' (opcional, só para quem
+    /// declara tv.power.off.target.v1) é o id opaco de tv.discovery.v1 da TV do pedido: se o
+    /// computador já controlou essa TV e hoje controla outra, só ela recebe a tecla, com a
+    /// permissão já guardada, e a que ele controla não recebe nada. Nenhum pedido faz uma TV
+    /// mostrar uma pergunta.
     /// </summary>
     public partial class TvPowerOffV1Message
     {
@@ -65,6 +71,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
 
     public partial class TvPowerOffV1Body
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("tvId")]
+        public string? TvId { get; set; }
     }
 
     public partial class TvPowerOffV1Message
