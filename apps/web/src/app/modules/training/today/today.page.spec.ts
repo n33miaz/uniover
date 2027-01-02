@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
@@ -202,6 +203,28 @@ describe('TodayPage', () => {
       fixture.destroy();
       kit.runtime.advance(2 * dayMs);
       expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('does not start the routine of a card drawn before the day turned', async () => {
+      const kit = await open();
+      await saveRoutine('Treino A', [item('a1', 'supino-reto', 0)]);
+      const { el, fixture } = await show(kit);
+      await eventually(fixture, () => expect(button(el, 'Iniciar Treino')?.disabled).toBe(false));
+      await fixture.whenStable();
+      const home = fixture.debugElement.query(By.directive(TodayHome));
+      const store = home.injector.get(TodayStore);
+      const screen = home.injector.get(ChangeDetectorRef);
+
+      // The store has read the new day, but the card on the screen is still the previous one when the tap lands.
+      screen.detach();
+      kit.runtime.time = kit.runtime.now() + dayMs;
+      await store.loadHome();
+      store.dismissProgramBeforeStart();
+      button(el, 'Iniciar Treino').click();
+      screen.reattach();
+
+      await eventually(fixture, () => expect(text(el)).toContain('O dia mudou'));
+      expect(await TestBed.inject(SessionRepository).activeSession()).toBeUndefined();
     });
 
     it('names an older workout "Último Treino" with its date', async () => {

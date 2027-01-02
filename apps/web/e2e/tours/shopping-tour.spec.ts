@@ -53,6 +53,10 @@ async function expectStep(page: Page, [title, text]: string[], index: number) {
   await expect(heading).toBeFocused();
   await expect(tour(page)).toHaveAccessibleDescription(text);
   await expect(tour(page).locator('.ring')).toBeVisible();
+  // O esmaecer acabou na tela, e não só no relógio da animação: com a máquina carregada o WebKit dá a animação por
+  // terminada com o cartão ainda meio transparente, e o axe mediria o contraste assim.
+  await expect(tour(page)).toHaveCSS('opacity', '1');
+  await expect(tour(page).locator('.card')).toHaveCSS('opacity', '1');
 }
 
 test('the first visit explains the entry, and the next ones never do by themselves', async ({

@@ -185,10 +185,12 @@
         </div>
       }
       <button
+        #go
         type="button"
         class="primary ui-btn block go"
+        [attr.data-plan-day]="store.planDay()"
         [disabled]="starting() || catalogMissing()"
-        (click)="start(current.routine.id)"
+        (click)="start(current.routine.id, go.dataset['planDay'])"
       >
         <app-today-glyph name="play" />
         <span i18n="@@training.today.start">Iniciar Treino</span>

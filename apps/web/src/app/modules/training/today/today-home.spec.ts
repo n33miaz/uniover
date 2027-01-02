@@ -156,7 +156,7 @@ describe('TodayHome', () => {
     suggestion.selected.emit(undefined as never);
 
     await eventually(fixture, () => expect(started).toHaveBeenCalledTimes(1));
-    expect(start).toHaveBeenCalledWith(id);
+    expect(start).toHaveBeenCalledWith(id, undefined);
     expect(el.querySelector('app-training-sheet')).toBeNull();
   });
 
@@ -221,7 +221,7 @@ describe('TodayHome', () => {
     await eventually(fixture, () =>
       expect(text(el.querySelector('p.ui-notice.warn')!)).toContain('sem espaço'),
     );
-    expect(start).toHaveBeenCalledWith(null);
+    expect(start).toHaveBeenCalledWith(null, undefined);
   });
 
   it('does not offer to end a recent workout open on another device', async () => {
