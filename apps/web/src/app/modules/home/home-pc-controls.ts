@@ -1,10 +1,11 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { PcAvailability, PcSummary } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatusPort } from '../../core/status/home-status.port';
 import { knownPc } from './home-card-state';
+import { HomePcCard } from './home-pc-card';
 
 interface Shortcut {
   readonly id: 'mouse' | 'keyboard' | 'screen' | 'files';
@@ -31,7 +32,8 @@ const ICONS = {
 
 /**
  * The PC in its card: straight to the mouse, the keyboard, the screen, the files and the power window (lock, suspend and
- * turn off, each with its own confirmation there). Everything comes from what the home already read; nothing is asked here.
+ * turn off, each with its own confirmation there). Everything comes from what the home already read; the only thing asked
+ * here is a new try of a reading that failed.
  */
 @Component({
   selector: 'app-home-pc-controls',
@@ -44,6 +46,8 @@ export class HomePcControls {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
   private readonly connectivity = inject(ConnectivityService);
+  private readonly card = inject(HomePcCard);
+  protected readonly retrying = signal(false);
 
   protected readonly powerIcon = ICONS.power;
   protected readonly places = [1, 2, 3, 4, 5];
@@ -53,7 +57,7 @@ export class HomePcControls {
     if (!this.connectivity.online()) return 'no-network';
     if (this.home().serviceDown) return 'no-service';
     const pc = this.pc();
-    if (!pc) return 'waiting';
+    if (!pc) return this.card.failed() ? 'failed' : 'waiting';
     return pc.online ? 'on' : 'off';
   });
 
@@ -112,6 +116,16 @@ export class HomePcControls {
     const others = pc.pcs?.filter(({ id }) => id !== undefined && id !== pc.agentId);
     return others?.find((other) => other.online && !other.shared) ?? null;
   });
+
+  protected async retry(): Promise<void> {
+    if (this.retrying()) return;
+    this.retrying.set(true);
+    try {
+      await this.card.refresh();
+    } finally {
+      this.retrying.set(false);
+    }
+  }
 
   /** A PC of the person has no limit; of a shared one, only what its owner is known to allow. */
   private allows(scope: 'screen' | 'power'): boolean {

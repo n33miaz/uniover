@@ -131,6 +131,8 @@ export class TvPrefs {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Muda a cada escrita no aparelho: `nameOf` lê de novo os apelidos das outras TVs. */
   private readonly storedVersion = signal(0);
+  /** Who shows the TV without using it yet: while there is one, the layout is not asked of the server. */
+  private readonly holds = signal(0);
 
   constructor() {
     effect(() => {
@@ -139,11 +141,18 @@ export class TvPrefs {
       if (selected && accountId) this.choices.writeLast(accountId, selected.id, selected.isDefault);
     });
     effect(() => {
+      if (this.holds() > 0) return;
       const { accountId, serverId } = this.owner();
       // Cada lista nova de TVs (abrir o app, voltar a ter rede) é uma nova leitura da base e reenvia a gravação pendente.
       this.selection.tvs();
       if (accountId && serverId) void this.load(accountId, serverId);
     });
+  }
+
+  /** Holds the reading of the layout back; the returned function lets it go. */
+  hold(): () => void {
+    this.holds.update((count) => count + 1);
+    return () => this.holds.update((count) => count - 1);
   }
 
   /** O apelido como foi guardado, com os espaços digitados (para o campo de edição). */
