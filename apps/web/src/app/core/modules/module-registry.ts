@@ -3,6 +3,7 @@ import { readUniOverVacuum } from '../native/native-plugins';
 import { ClimateAvailability } from './climate-availability';
 import { PcAvailability } from './pc-availability';
 import { ScopedModuleSlug } from './module-slugs';
+import { VacuumAvailability } from './vacuum-availability';
 
 /** `off`: a API está com o módulo desligado. Ele não existe para a pessoa, nem como "em breve". */
 export type ModuleStatus = 'available' | 'soon' | 'off';
@@ -63,8 +64,8 @@ function climateModule(climate: ClimateAvailability): ModuleDefinition {
   };
 }
 
-/** The robot vacuums exist only where the app controls them by itself: neither the API nor a browser reaches one. */
-function vacuumModule(win: Window | null): ModuleDefinition {
+/** The robot vacuums: where the app controls them by itself, and where the account has one that a PC may command. */
+function vacuumModule(win: Window | null, byPc: VacuumAvailability): ModuleDefinition {
   return {
     id: 'vacuum',
     route: '/aspirador',
@@ -73,7 +74,7 @@ function vacuumModule(win: Window | null): ModuleDefinition {
     actionLabel: $localize`:@@module.vacuum.action:Abrir controle`,
     icon: 'vacuum',
     get status() {
-      return win && readUniOverVacuum(win) ? 'available' : 'off';
+      return (win && readUniOverVacuum(win)) || byPc.available() ? 'available' : 'off';
     },
     defaultSize: 'small',
   };
@@ -131,7 +132,7 @@ export class ModuleRegistry {
       defaultSize: 'small',
     },
     climateModule(inject(ClimateAvailability)),
-    vacuumModule(inject(DOCUMENT).defaultView),
+    vacuumModule(inject(DOCUMENT).defaultView, inject(VacuumAvailability)),
     {
       id: 'health',
       title: $localize`:@@module.health.title:Saúde e Eventos`,

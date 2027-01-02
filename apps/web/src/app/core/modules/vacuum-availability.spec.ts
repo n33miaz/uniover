@@ -49,6 +49,19 @@ describe('the robot vacuum in a browser', () => {
     expect(available()).toBe(true);
   });
 
+  it('makes a second question wait for the one on its way', async () => {
+    open();
+    let answered = false;
+    const second = TestBed.inject(VacuumAvailability)
+      .ask()
+      .then(() => (answered = true));
+    await settle();
+    expect(answered).toBe(false);
+    http.expectOne(ROBOTS).flush({ robots: [{ id: 'r1' }] });
+    await second;
+    expect(available()).toBe(true);
+  });
+
   it('is not shown without a robot nor with the module off', async () => {
     open();
     http.expectOne(ROBOTS).flush({ robots: [] });

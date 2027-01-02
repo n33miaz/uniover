@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { PcAvailability } from '../../core/modules/pc-availability';
+import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { AccountRole, SessionState } from '../../core/session/session-state';
 import { DEFAULT_TOUR_CONFIG, TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
@@ -32,6 +33,7 @@ describe('ToursPage', () => {
         { provide: SessionState, useValue: { role, knownPermissions: permissions } },
         { provide: PcAvailability, useValue: { available: pc, refresh } },
         { provide: ClimateAvailability, useValue: { available: climate } },
+        { provide: VacuumAvailability, useValue: { available: () => false } },
         { provide: TourService, useValue: { requestIn } },
         { provide: TOUR_CONFIG, useValue: { ...DEFAULT_TOUR_CONFIG, enabled } },
       ],

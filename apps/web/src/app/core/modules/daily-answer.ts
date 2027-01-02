@@ -29,18 +29,23 @@ export abstract class DailyAnswer<T = unknown> {
     source: () => this.session.accountId(),
     computation: (account) => this.read(account),
   });
-  /** The account whose question is on its way. */
-  private asking: string | null = null;
+  /** The question on its way, and the account it is about. */
+  private asking: { readonly account: string; readonly done: Promise<void> } | null = null;
 
   readonly available = computed(() => this.answer()?.on === true);
 
   /** What an answer of the route says. */
   protected abstract isOn(body: T): boolean;
 
-  async ask(): Promise<void> {
+  /** Ends when the answer is in, also for who asks while the question is on its way. */
+  ask(): Promise<void> {
     const account = this.session.accountId();
-    if (account === null || account === this.asking || this.answer()?.day === today()) return;
-    this.asking = account;
+    if (account === null || this.answer()?.day === today()) return Promise.resolve();
+    if (this.asking?.account !== account) this.asking = { account, done: this.fetch(account) };
+    return this.asking.done;
+  }
+
+  private async fetch(account: string): Promise<void> {
     let on: boolean | null;
     try {
       on = this.isOn(
@@ -49,7 +54,7 @@ export abstract class DailyAnswer<T = unknown> {
     } catch (error) {
       on = problemOf(error)?.status === 404 ? false : null;
     }
-    if (this.asking === account) this.asking = null;
+    if (this.asking?.account === account) this.asking = null;
     if (on !== null && this.session.accountId() === account) this.tell(on);
   }
 
