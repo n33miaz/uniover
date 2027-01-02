@@ -5,7 +5,7 @@ import { VacuumAvailability } from '../../core/modules/vacuum-availability';
 import { SessionState } from '../../core/session/session-state';
 import { createFakeVacuumPlugin, nativeError, type FakeVacuumPlugin } from './fake-vacuum-plugin';
 import { VacuumStore } from './vacuum-store';
-import { PC, ROBOT, robotControls } from './vacuum-test-kit';
+import { ROBOT, robotControls } from './vacuum-test-kit';
 
 const ROBOTS = '/api/v1/vacuum/robots';
 const ROOM = { id: 'n1', family: 'tuya', name: 'Smart 700' };

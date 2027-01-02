@@ -3,7 +3,17 @@ import { mockIdentityApi } from './auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from './tv/tv-mock';
-import { CLEANING, OTHER, ROOM, calls, failWith, installFakeVacuum } from './vacuum-mock';
+import {
+  CLEANING,
+  OTHER,
+  ROBOT,
+  ROOM,
+  calls,
+  failWith,
+  installFakeVacuum,
+  mockVacuumApi,
+  robotControls,
+} from './vacuum-mock';
 import { openModule } from './home/open-module';
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
@@ -324,4 +334,108 @@ test('with reduced motion nothing moves, and the state is still clear', async ({
   await page.getByRole('button', { name: 'Conectar Outro Robô' }).click();
   await expect(page.getByRole('heading', { name: 'Procurando o Robô' })).toBeVisible();
   expect(await moving()).toBe(0);
+});
+
+test.describe('by a PC, in a browser', () => {
+  /** What the browser asked of the robot, without the readings of the list. */
+  const asked = (requests: readonly string[]) => requests.filter((one) => one !== 'GET');
+
+  async function openByPc(page: Page) {
+    await page.goto('/aspirador');
+    await expect(title(page)).toHaveText('Robô da Sala');
+    await expect(page.locator('.state')).toBeVisible();
+    await uncovered(page);
+  }
+
+  test('commands from the card of Início, and offers nothing of the phone', async ({
+    context,
+    page,
+  }) => {
+    const pc = await mockVacuumApi(context);
+    await page.goto('/');
+    await openModule(page, 'vacuum');
+    await expect(page.locator('.state')).toHaveText('Carregando');
+    await key(page, 'Limpar').click();
+    await expect(page.locator('.state')).toHaveText('Limpando');
+    await expect(page.getByText('Confirmado pelo robô')).toBeVisible();
+    expect(asked(pc.requests)).toEqual(['GET r1/state', 'POST r1/commands']);
+    await page.getByRole('button', { name: 'Mais opções' }).click();
+    const menu = page.getByRole('dialog', { name: 'Mais' });
+    await expect(menu.getByRole('button', { name: 'Achar o Robô' })).toBeVisible();
+    await expect(menu.getByText(/Conectar Outro Robô|Esquecer Este Robô/)).toHaveCount(0);
+  });
+
+  test('an account without a robot goes to Início', async ({ context, page }) => {
+    await mockVacuumApi(context, { robots: [] });
+    await page.goto('/aspirador');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+    await expect(page.locator('article[data-module="vacuum"]')).toHaveCount(0);
+  });
+
+  test('a robot that leaves the account takes the page to Início', async ({ context, page }) => {
+    const pc = await mockVacuumApi(context);
+    await openByPc(page);
+    pc.robots = [];
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a command without an answer is read again, and not sent again', async ({
+    context,
+    page,
+  }) => {
+    const pc = await mockVacuumApi(context, { uncertain: true });
+    await openByPc(page);
+    await key(page, 'Limpar').click();
+    await expect(page.getByRole('alert')).toContainText('O robô não confirmou');
+    pc.controls = robotControls(CLEANING);
+    await key(page, 'Ler de Novo').click();
+    await expect(page.locator('.state')).toHaveText('Limpando');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(asked(pc.requests)).toEqual(['GET r1/state', 'POST r1/commands', 'GET r1/state']);
+  });
+
+  test('the keyboard reaches the way out when the PC goes away', async ({ context, page }) => {
+    const pc = await mockVacuumApi(context);
+    await openByPc(page);
+    await page.getByRole('button', { name: 'Mais opções' }).press('Enter');
+    pc.refuse = 'agent_offline';
+    await page.getByRole('button', { name: 'Achar o Robô' }).press('Enter');
+    await expect(page.getByRole('alert')).toContainText('O PC está desligado.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mais opções' })).toHaveCount(0);
+    // The button that opened the menu is gone: a browser goes on from its place, or from the top.
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+    for (let tab = 0; tab < 4 && (await focused()) !== 'Tentar de Novo'; tab++)
+      await page.keyboard.press('Tab');
+    await expect(key(page, 'Tentar de Novo')).toBeFocused();
+    pc.refuse = null;
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.state')).toHaveText('Carregando');
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`every state is readable, ${colorScheme}`, async ({ context, page }) => {
+      await page.emulateMedia({ colorScheme });
+      const pc = await mockVacuumApi(context);
+      await openByPc(page);
+      for (const [width, height] of [
+        [360, 640],
+        [768, 1024],
+        [1280, 800],
+      ]) {
+        await page.setViewportSize({ width, height });
+        for (const code of [null, 'agent_offline', 'no_pc', 'not_paired', 'forbidden']) {
+          pc.refuse = code;
+          await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+          await expect(page.locator('.empty')).toHaveCount(code ? 1 : 0);
+          await settle(page);
+          await expectNoHorizontalScroll(page);
+          expect(await smallTargets(page)).toEqual([]);
+          await expectNoA11yViolations(page);
+        }
+      }
+    });
+  }
 });
