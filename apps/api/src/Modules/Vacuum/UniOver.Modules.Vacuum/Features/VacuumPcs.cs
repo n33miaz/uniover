@@ -25,10 +25,14 @@ internal static class VacuumCodes
     public const string NotPaired = "not_paired";
     public const string Failed = "failed";
 
+    /// <summary>Said by an agent that is still taking the PC over, before any handler reads the message.</summary>
+    public const string AgentStarting = "agent_starting";
+
     /// <summary>The codes of the agent that say that the robot received no command.</summary>
     public static readonly FrozenSet<string> NothingSent = new[]
     {
         Busy, Expired, "no_screen", "sealed_invalid", "unreachable", NotPaired, "not_known", "unknown_robot", Invalid, Failed,
+        AgentStarting, AgentErrors.InvalidMessageCode,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>The codes of the agent that say that it may have received it.</summary>
@@ -59,6 +63,9 @@ internal sealed class VacuumPcs(IAgentGateway gateway, IAgentPresenceReader pres
     public static bool Speaks(AgentPresenceInfo? pc) => IsConnected(pc) && pc!.Capabilities.Contains(Capability, StringComparer.Ordinal);
 
     public bool IsConnected(string slug) => IsConnected(presence.Get(slug));
+
+    /// <summary>The connection that is up now.</summary>
+    public Guid? SessionOf(string slug) => presence.Get(slug)?.SessionId;
 
     /// <summary>Why nothing can be sent to this PC now; null when it can.</summary>
     public string? WhyNot(string slug) => WhyNot(presence.Get(slug));
@@ -117,18 +124,71 @@ internal sealed class VacuumPcs(IAgentGateway gateway, IAgentPresenceReader pres
 /// </summary>
 internal sealed class VacuumPcTurns
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _turns = new(StringComparer.Ordinal);
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Turn> _turns = new(StringComparer.Ordinal);
 
-    public async Task<IDisposable> EnterAsync(string slug, CancellationToken cancellationToken)
+    internal int Count
     {
-        var turn = _turns.GetOrAdd(slug, _ => new SemaphoreSlim(1, 1));
-        await turn.WaitAsync(cancellationToken);
-        return new Turn(turn);
+        get
+        {
+            lock (_lock)
+            {
+                return _turns.Count;
+            }
+        }
     }
 
-    private sealed class Turn(SemaphoreSlim turn) : IDisposable
+    /// <summary>Waits for the turn of this PC, which ends with the <c>Dispose</c> of the result. Cancelled, it leaves the line.</summary>
+    public async Task<IDisposable> EnterAsync(string slug, CancellationToken cancellationToken)
     {
-        public void Dispose() => turn.Release();
+        Turn? turn;
+        lock (_lock)
+        {
+            if (!_turns.TryGetValue(slug, out turn))
+            {
+                _turns[slug] = turn = new Turn(slug, this);
+            }
+
+            turn.Users++;
+        }
+
+        try
+        {
+            await turn.Gate.WaitAsync(cancellationToken);
+            return turn;
+        }
+        catch
+        {
+            Leave(turn);
+            throw;
+        }
+    }
+
+    private void Leave(Turn turn)
+    {
+        lock (_lock)
+        {
+            if (--turn.Users == 0)
+            {
+                _turns.Remove(turn.Slug);
+                turn.Gate.Dispose();
+            }
+        }
+    }
+
+    private sealed class Turn(string slug, VacuumPcTurns owner) : IDisposable
+    {
+        public string Slug { get; } = slug;
+
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        public int Users { get; set; }
+
+        public void Dispose()
+        {
+            Gate.Release();
+            owner.Leave(this);
+        }
     }
 }
 

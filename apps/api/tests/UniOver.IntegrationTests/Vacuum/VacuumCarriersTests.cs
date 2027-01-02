@@ -287,13 +287,15 @@ public sealed class VacuumCarriersTests(PostgresFixture postgres)
         (await app.StatusAsync(HttpMethod.Post, $"/api/v1/devices/agents/{lost.Pc.Id}/revoke-own", new { })).Should().Be(HttpStatusCode.OK);
         (await app.CarriersAsync()).Should().Equal((pc.Slug, "ready"));
         await TransportApp.WaitUntilAsync(async () => await app.CountAsync("vacuum.carriers") == 1, "the row of the removed PC leaves");
+        var lists = pc.Received(Keep).Count;
 
         using var revoked = await app.App.SendAsync(
             HttpMethod.Post, $"/api/v1/identity/guests/{app.Holder.UserId}/revoke", null, app.Transport.Login.AccessToken);
         revoked.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await app.CountAsync("vacuum.carriers")).Should().Be(0);
         (await app.CountAsync("vacuum.robots")).Should().Be(0);
-        await TransportApp.WaitUntilAsync(() => Kept(pc)[^1].Length == 0, "the PC that stays connected hears the empty list");
+        await TransportApp.WaitUntilAsync(() => pc.Received(Keep).Count > lists, "the PC that stays connected hears a new list");
+        Kept(pc)[^1].Should().BeEmpty();
     }
 
     [Fact]

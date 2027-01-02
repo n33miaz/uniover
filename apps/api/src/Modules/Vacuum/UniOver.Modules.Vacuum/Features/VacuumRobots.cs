@@ -110,6 +110,10 @@ internal sealed class VacuumRobots(VacuumDbContext db, VacuumKeeper keeper, Time
     /// </summary>
     private async Task<List<string>> TakeCarriersAsync(List<Guid> robotIds, CancellationToken cancellationToken)
     {
+        // Locked in the order that every delete of several rows of this table follows, so that two never wait for each other.
+        await db.Database.SqlQuery<Guid>(
+            $"""SELECT robot_id AS "Value" FROM vacuum.carriers WHERE robot_id = ANY ({robotIds}) ORDER BY robot_id, agent_slug FOR UPDATE""")
+            .ToListAsync(cancellationToken);
         var slugs = await db.Database.SqlQuery<string>(
             $"""DELETE FROM vacuum.carriers WHERE robot_id = ANY ({robotIds}) RETURNING agent_slug AS "Value" """).ToListAsync(cancellationToken);
         return [.. slugs.Distinct(StringComparer.Ordinal)];

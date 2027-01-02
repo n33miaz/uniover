@@ -175,6 +175,8 @@ internal static partial class VacuumCarrierEndpoints
             AgentErrors.StalledCode => "O PC está lento e não respondeu.",
             AgentErrors.TimeoutCode => "O PC não respondeu a tempo.",
             VacuumCodes.AgentOutdated => "Atualize o UniOver no PC.",
+            VacuumCodes.AgentStarting => "O UniOver do PC está iniciando. Tente de novo em instantes.",
+            AgentErrors.InvalidMessageCode => "O PC recusou a mensagem sem ler. Tente de novo em instantes.",
             VacuumCodes.Busy => "O PC já está atendendo outro pedido.",
             VacuumCodes.Expired => "Esta entrega da chave não vale mais. Comece de novo.",
             "no_screen" => "O PC não tem uma tela aberta para mostrar o código.",

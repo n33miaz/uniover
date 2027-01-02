@@ -103,9 +103,14 @@ internal sealed partial class VacuumKeeper(
         }
         else if (gone.Count > 0)
         {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Database.SqlQuery<Guid>(
+                $"""SELECT robot_id AS "Value" FROM vacuum.carriers WHERE agent_slug = {slug} ORDER BY robot_id, agent_slug FOR UPDATE""")
+                .ToListAsync();
             await db.Carriers
                 .Where(c => c.AgentSlug == slug && c.State == VacuumCarrierStates.Removing && gone.Contains(c.RobotId))
                 .ExecuteDeleteAsync();
+            await transaction.CommitAsync();
         }
     }
 
@@ -116,9 +121,15 @@ internal sealed partial class VacuumKeeper(
 /// <summary>A PC that was removed, or replaced by another pairing, erases its keys by itself (ADR 0059): here only the rows leave.</summary>
 internal sealed class VacuumAgentRevokedHandler(VacuumDbContext db) : IIntegrationEventHandler<AgentRevoked>
 {
-    public Task HandleAsync(AgentRevoked integrationEvent, CancellationToken cancellationToken)
+    public async Task HandleAsync(AgentRevoked integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
-        return db.Carriers.Where(c => c.AgentSlug == integrationEvent.Slug).ExecuteDeleteAsync(cancellationToken);
+        var slug = integrationEvent.Slug;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.SqlQuery<Guid>(
+            $"""SELECT robot_id AS "Value" FROM vacuum.carriers WHERE agent_slug = {slug} ORDER BY robot_id, agent_slug FOR UPDATE""")
+            .ToListAsync(cancellationToken);
+        await db.Carriers.Where(c => c.AgentSlug == slug).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }
