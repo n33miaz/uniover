@@ -43,6 +43,9 @@ class Tray:
     def write(self, state: GrantState, at: float = AT) -> None:
         self.file.write(state, "update", api_url="https://a.test", agent_id="pc", at=at)
 
+    def note(self, device: str, name: str) -> None:
+        self.file.note_approved(device, name, api_url="https://a.test", agent_id="pc")
+
     @property
     def balloons(self) -> list[str]:
         return [text for text, title in self.world.balloons if title == FILES_TITLE]
@@ -96,7 +99,7 @@ def test_the_notice_comes_once_with_date_and_time_also_after_the_icon_opens_agai
 @pytest.mark.parametrize("state", ["ask", "off"])
 def test_without_the_grant_nothing_is_told(tray: Tray, state: GrantState) -> None:
     tray.write(state)
-    tray.file.note_approved("d1", "Phone")
+    tray.note("d1", "Phone")
     tray.controller.refresh()
     assert tray.balloons == []
 
@@ -104,8 +107,8 @@ def test_without_the_grant_nothing_is_told(tray: Tray, state: GrantState) -> Non
 def test_each_new_device_is_told_the_first_time(tray: Tray) -> None:
     tray.write("on")
     tray.controller.refresh()
-    tray.file.note_approved("d1", "Phone 1")
-    tray.file.note_approved("d2", "Phone 2")
+    tray.note("d1", "Phone 1")
+    tray.note("d2", "Phone 2")
     for _ in range(4):
         tray.controller.refresh()
     assert tray.balloons[1:] == [device_message("Phone 1"), device_message("Phone 2")]
@@ -113,9 +116,18 @@ def test_each_new_device_is_told_the_first_time(tray: Tray) -> None:
     for _ in range(3):
         tray.controller.refresh()
     assert len(tray.balloons) == 3
-    tray.file.note_approved("d3", "Phone 3")
+    tray.note("d3", "Phone 3")
     tray.controller.refresh()
     assert tray.balloons[3:] == [device_message("Phone 3")]
+
+
+def test_a_device_noted_under_another_pairing_is_never_told(tray: Tray) -> None:
+    tray.write("on")
+    tray.controller.refresh()
+    for api_url, agent_id in (("https://a.test", "before"), ("https://b.test", "pc")):
+        tray.file.note_approved("d1", "Phone", api_url=api_url, agent_id=agent_id)
+        tray.controller.refresh()
+    assert tray.balloons == [on_message(AT)]
 
 
 def test_a_notice_that_was_not_delivered_is_tried_again(tray: Tray) -> None:

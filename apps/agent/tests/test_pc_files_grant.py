@@ -26,6 +26,7 @@ from uniover_agent.adapters.pc_files_grant import (
     FilesGrantFile,
 )
 from uniover_agent.adapters.pc_input_guard import GUARD
+from uniover_agent.adapters.tray_files import FilesTray, on_message
 from uniover_agent.composition import pc_files_access, pc_files_approval
 from uniover_agent.composition.pc_files_access import FilesAccess, reset_after_pairing
 from uniover_agent.composition.pc_files_approval import TurnOnPrompt, turn_on_dialog
@@ -255,6 +256,26 @@ async def test_a_new_pairing_takes_the_grant_and_its_devices_before_it_is_valid(
     agent = pc.start(agent_id=OTHER_PC)
     assert pc.state() == ("ask", "pairing")
     assert await agent.ask("roots.query") == "device_pending"
+
+
+async def test_a_new_pairing_never_tells_a_device_of_the_one_before(pc: Pc) -> None:
+    agent = pc.start()
+    assert await agent.ask("roots.query") == "ok"
+    await pc.stop()
+    reset_after_pairing(Settings(api_url=API, agent_id=AGENT_ID), API, OTHER_PC)
+    pc.file.write("on", "pc", api_url=API, agent_id=OTHER_PC)
+    told: list[str] = []
+    tray = FilesTray(pc.runtime.parent)
+
+    def notify(text: str) -> bool:
+        told.append(text)
+        return True
+
+    for _ in range(3):
+        tray.tell(notify)
+    grant = pc.file.read()
+    assert grant is not None
+    assert told == [on_message(grant.at)]
 
 
 async def test_files_that_were_off_stay_off_after_a_new_pairing(pc: Pc) -> None:
@@ -642,20 +663,20 @@ def test_the_window_says_what_the_yes_gives(
 
 def test_each_device_is_noted_once_and_only_the_last_ones_stay(pc: Pc) -> None:
     for index in range(MAX_APPROVED + 5):
-        pc.file.note_approved(f"d{index}", f"Phone {index}")
-        pc.file.note_approved(f"d{index}", "again")
-    noted = pc.file.approved()
+        pc.file.note_approved(f"d{index}", f"Phone {index}", api_url=API, agent_id=AGENT_ID)
+        pc.file.note_approved(f"d{index}", "again", api_url=API, agent_id=AGENT_ID)
+    noted = pc.file.approved(API, AGENT_ID)
     assert len(noted) == MAX_APPROVED
     assert noted[-1] == (f"d{MAX_APPROVED + 4}", f"Phone {MAX_APPROVED + 4}")
     (pc.runtime / APPROVED_FILE).write_text("{", encoding="utf-8")
-    assert pc.file.approved() == []
+    assert pc.file.approved(API, AGENT_ID) == []
 
 
 async def test_a_device_is_noted_when_the_grant_approves_it_and_not_by_the_window(pc: Pc) -> None:
     agent = pc.start()
     assert await agent.ask("roots.query") == "ok"
     assert await agent.ask("list.query", folder=DOCUMENTS) == "ok"
-    assert pc.file.approved() == [(device_key("device"), "A")]
+    assert pc.file.approved(API, AGENT_ID) == [(device_key("device"), "A")]
 
 
 def test_taking_the_devices_back_leaves_everything_else_in_the_file(pc: Pc) -> None:
