@@ -9,6 +9,13 @@ internal static class TvCapabilities
     /// <summary>O agente entende <c>tv.power.off.v1</c>: desliga só com a TV lida como ligada e nunca a liga.</summary>
     public const string PowerOffV1 = "tv.power.off.v1";
 
+    /// <summary>
+    /// The agent takes the TV of <c>tv.power.off.v1</c> (<c>tvId</c>), also one that it drove before and does not drive now, which it turns
+    /// off only after reading it on. An agent without it would turn off the TV it drives, so it is never asked for another one. It does not
+    /// depend on <see cref="PowerOffV1"/>, which is about the TV the agent drives.
+    /// </summary>
+    public const string PowerOffTargetV1 = "tv.power.off.target.v1";
+
     /// <summary>O agente entende <c>tv.power.on.v1</c>: liga a TV pela rede ou com a tecla, e só envia a tecla com a TV lida como desligada.</summary>
     public const string PowerOnV1 = "tv.power.on.v1";
 
