@@ -1,0 +1,345 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
+import { SessionState } from '../../../core/session/session-state';
+import { HomeStatus, HomeStatusPort } from '../../../core/status/home-status.port';
+import { TvApi } from '../data/tv-api';
+import { TvStatus, TvStore, unsupportedKeyMessage } from '../data/tv-store';
+import { TvPcOpen } from '../data/tv-pc-open';
+import { TvSelection } from '../data/tv-selection';
+import type { TvSummary } from '../data/tv-types';
+import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { TvHomeCard } from './tv-home-card';
+
+const CONTROL = ['module:tv', 'tv:control', 'tv:power'];
+
+describe('TvHomeCard', () => {
+  let store: FakeTvStore;
+  const online = signal(true);
+  const slow = signal(false);
+  const home = signal<HomeStatus>({} as HomeStatus);
+
+  const signIn = (role: 'owner' | 'guest', permissions: string[]) =>
+    TestBed.inject(SessionState).setUser({
+      id: 'conta',
+      email: 'pessoa@exemplo.com',
+      displayName: 'Pessoa',
+      role,
+      permissions,
+    });
+
+  /** The list is in the store and, for the names, in the selection. */
+  const list = (tvs: TvSummary[]) => {
+    store.tvs.set(tvs);
+    TestBed.inject(TvSelection).setTvs(tvs);
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    online.set(true);
+    slow.set(false);
+    home.set({
+      userName: null,
+      agent: 'online',
+      watcher: 'unknown',
+      serviceDown: false,
+      agentLinked: true,
+    });
+    store = createFakeTvStore();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TvStore, useValue: store },
+        { provide: TvApi, useValue: {} },
+        { provide: HomeStatusPort, useValue: { status: home, loading: signal(false) } },
+        { provide: ConnectivityService, useValue: { online, serverState: signal('ok') } },
+        { provide: SlowCommandWatch, useValue: { isSlow: () => slow() } },
+      ],
+    });
+    signIn('guest', CONTROL);
+    list([makeTv('a', { name: 'Sala', standardName: 'Sala' })]);
+  });
+  afterEach(() => localStorage.clear());
+
+  async function render(current = true) {
+    const fixture = TestBed.createComponent(TvHomeCard);
+    fixture.componentRef.setInput('current', current);
+    const settled = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    await settled();
+    const el = fixture.nativeElement as HTMLElement;
+    const labelOf = (button: Element) =>
+      button.getAttribute('aria-label') ??
+      Array.from(button.querySelectorAll('.name, .title, .does'))
+        .map((part) => part.textContent?.trim())
+        .join('');
+    return {
+      el,
+      fixture,
+      settled,
+      view: () => el.querySelector<HTMLElement>('.box')!.dataset['view'],
+      buttons: () => Array.from(el.querySelectorAll('.box button')).map(labelOf),
+      button: (label: string) =>
+        Array.from(el.querySelectorAll<HTMLButtonElement>('.box button')).find(
+          (item) => labelOf(item) === label,
+        )!,
+      line: () => el.querySelector('.line')?.textContent?.trim(),
+      title: () => el.querySelector('.title')?.textContent?.trim(),
+      calm: () => el.querySelector('.calm p')?.textContent?.trim(),
+    };
+  }
+
+  const KEYS = ['Desligar a TV', 'Diminuir o volume', 'Aumentar o volume', 'Mudo', 'Início da TV'];
+
+  it('names the TV and sends the keys of the remote', async () => {
+    const card = await render();
+    expect(card.title()).toBe('Sala');
+    expect(card.line()).toBe('Conectada');
+    expect(card.buttons()).toEqual(KEYS);
+    expect(card.el.querySelector('.level')?.getAttribute('aria-label')).toBe('Volume 22');
+    for (const label of KEYS.slice(1)) card.button(label).click();
+    expect(store.sendKey.mock.calls.map(([key]) => key)).toEqual([
+      'VOLUME_DOWN',
+      'VOLUME_UP',
+      'MUTE',
+      'HOME',
+    ]);
+    await card.settled();
+    expect(card.button('Mudo').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a volume key that is held repeats as in the remote', async () => {
+    const card = await render();
+    vi.useFakeTimers();
+    try {
+      const press = (type: string) =>
+        card
+          .button('Aumentar o volume')
+          .dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'touch' }));
+      press('pointerdown');
+      await vi.advanceTimersByTimeAsync(1_000);
+      press('pointerup');
+      const sent = store.sendKey.mock.calls.length;
+      expect(sent).toBeGreaterThan(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(store.sendKey.mock.calls.length).toBe(sent);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('follows the TV only while its card is the one in front', async () => {
+    const card = await render(false);
+    expect(store.start).not.toHaveBeenCalled();
+    card.fixture.componentRef.setInput('current', true);
+    await card.settled();
+    expect(store.start).toHaveBeenCalledTimes(1);
+    card.fixture.componentRef.setInput('current', false);
+    await card.settled();
+    expect(store.release).toHaveBeenCalledTimes(1);
+    card.fixture.destroy();
+    expect(store.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the TV go when the home closes, in the way that lets the remote take it', async () => {
+    (await render()).fixture.destroy();
+    expect(store.release).toHaveBeenCalledTimes(1);
+    expect(store.stop).not.toHaveBeenCalled();
+  });
+
+  it('the power opens the window of the remote', async () => {
+    const card = await render();
+    card.button('Desligar a TV').click();
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
+    card.fixture.componentRef.setInput('current', false);
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  it('with other TVs the name opens the list of the remote, without connecting a new one', async () => {
+    expect((await render()).buttons()).not.toContain('Sala, trocar de TV');
+    list([
+      makeTv('a', { name: 'Sala', standardName: 'Sala' }),
+      makeTv('b', { name: 'Quarto', standardName: 'Quarto' }),
+    ]);
+    const card = await render();
+    const choose = vi.spyOn(TestBed.inject(TvPcOpen), 'choose');
+    card.button('Sala, trocar de TV').click();
+    await card.settled();
+    const rows = Array.from(
+      card.el.querySelectorAll<HTMLButtonElement>('app-tv-switcher button.ui-row'),
+    );
+    expect(card.el.querySelector('app-tv-switcher .add')).toBeNull();
+    rows.find((row) => row.textContent?.includes('Quarto'))!.click();
+    await card.settled();
+    expect(choose).toHaveBeenCalledWith('b');
+    expect(card.el.querySelector('app-tv-switcher')).toBeNull();
+    expect(store.selectTv).toHaveBeenCalledWith('b');
+  });
+
+  describe('a TV that is off', () => {
+    beforeEach(() => {
+      store.status.set('tv-off');
+      store.linkState.set('tv_off');
+      store.disabledReason.set('A TV está desligada ou fora da rede.');
+    });
+
+    it('has only the way to turn it on', async () => {
+      const card = await render();
+      expect(card.line()).toBe('TV desligada');
+      expect(card.buttons()).toEqual(['Ligar a TV']);
+      card.button('Ligar a TV').click();
+      await card.settled();
+      expect(store.wake).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the TV after the tap, and a second tap asks for nothing', async () => {
+      store.expectedPower.set('on');
+      const card = await render();
+      expect(card.line()).toBe('Ligando a TV');
+      expect(card.button('Ligar a TV').getAttribute('aria-disabled')).toBe('true');
+      card.button('Ligar a TV').click();
+      expect(store.wake).not.toHaveBeenCalled();
+    });
+
+    it('offers only a new try when nothing can turn it on', async () => {
+      store.canTurnOn.set(false);
+      expect((await render()).buttons()).toEqual(['Tentar de Novo']);
+    });
+
+    it('in standby says so, and can be turned on', async () => {
+      store.status.set('hot');
+      store.linkState.set('tv_standby');
+      store.state.set({ ...store.state()!, power: 'off' });
+      const card = await render();
+      expect(card.line()).toBe('TV em standby');
+      expect(card.buttons()).toEqual(['Ligar a TV']);
+    });
+
+    it('is not called off when nobody read it', async () => {
+      store.status.set('unresponsive');
+      store.disabledReason.set('O controle não recebeu resposta. Tente de novo.');
+      const card = await render();
+      expect(card.line()).toBe('Sem Resposta');
+      expect(card.calm()).toBe('O controle não recebeu resposta. Tente de novo.');
+      store.canTurnOn.set(false);
+      await card.settled();
+      expect(card.view()).toBe('silent');
+      expect(card.buttons()).toEqual(['Tentar de Novo']);
+    });
+
+    it('is not blamed on the computer, also when the computer does not reach it', async () => {
+      store.status.set('tv-unreachable');
+      const card = await render();
+      expect(card.view()).toBe('off');
+      expect(card.el.textContent).not.toMatch(/computador|\bPC\b/);
+    });
+  });
+
+  it('a TV that did not confirm that it is on keeps the keys, and the power turns it on', async () => {
+    store.unconfirmed.set(true);
+    const card = await render();
+    expect(card.view()).toBe('keys');
+    expect(card.line()).toBe('Sem Confirmação');
+    expect(card.button('Ligar a TV')).toBeDefined();
+  });
+
+  it.each<[TvStatus, string, string[]]>([
+    ['pc-off', 'silent', ['Tentar de Novo']],
+    ['agent-off', 'silent', ['Tentar de Novo']],
+    ['permission-needed', 'permission', ['Pedir']],
+    ['not-paired', 'away', []],
+    ['app-unpaired', 'away', []],
+    ['app-only', 'away', []],
+    ['unconfigured', 'no-tv', []],
+  ])('%s: a calm form with what can be done', async (status, view, buttons) => {
+    store.status.set(status);
+    store.canSend.set(false);
+    store.disabledReason.set('O motivo de agora.');
+    const card = await render();
+    expect(card.view()).toBe(view);
+    expect(card.buttons()).toEqual(buttons);
+    expect(card.calm()).toBeTruthy();
+  });
+
+  it('a TV that only an app reaches is not called one without pairing', async () => {
+    list([makeTv('a', { name: 'Sala', standardName: 'Sala', appOnly: true })]);
+    store.status.set('app-only');
+    expect((await render()).line()).toBe('Só pelo app Android');
+    list([makeTv('a', { name: 'Sala', standardName: 'Sala', appOnly: true, away: true })]);
+    expect((await render()).line()).toBe('PC em outra TV');
+  });
+
+  it('asks for the permission as the remote does', async () => {
+    store.status.set('permission-needed');
+    (await render()).button('Pedir').click();
+    expect(store.askPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('without any TV it says where to connect the first', async () => {
+    store.tvs.set([]);
+    store.status.set('agent-off');
+    const card = await render();
+    expect(card.calm()).toContain('Nenhuma TV conectada ainda.');
+    expect(card.title()).toBeUndefined();
+  });
+
+  it('before the answer it only keeps the place', async () => {
+    store.tvs.set(null);
+    store.status.set('loading');
+    const card = await render();
+    expect(card.view()).toBe('waiting');
+    expect(card.buttons()).toEqual([]);
+    expect(card.el.querySelectorAll('.ui-skeleton').length).toBeGreaterThan(0);
+  });
+
+  it('without a network, or without the service, it does not go on saying what it knew', async () => {
+    home.update((now) => ({ ...now, serviceDown: true }));
+    const card = await render();
+    expect(card.buttons()).toEqual([]);
+    expect(card.calm()).toContain('Sem conexão com o servidor.');
+    online.set(false);
+    store.status.set('offline');
+    await card.settled();
+    expect(card.calm()).toContain('Este aparelho está sem internet.');
+    expect(card.line()).toBe('Sem rede');
+  });
+
+  it('a TV this phone controls by itself works without the service and without the internet', async () => {
+    store.byPhone.set(true);
+    online.set(false);
+    home.update((now) => ({ ...now, serviceDown: true }));
+    expect((await render()).buttons()).toEqual(KEYS);
+  });
+
+  it('an account that only sees the TV gets no key, and one that turns it off gets the power', async () => {
+    signIn('guest', ['module:tv']);
+    const card = await render();
+    expect(card.view()).toBe('watch');
+    expect(card.buttons()).toEqual([]);
+    signIn('guest', ['module:tv', 'tv:power']);
+    await card.settled();
+    expect(card.buttons()).toEqual(['Desligar a TV']);
+    store.status.set('tv-off');
+    await card.settled();
+    expect(card.buttons()).toEqual([]);
+  });
+
+  it('tells a key that failed and a TV that does not answer, in the words of the remote', async () => {
+    const card = await render();
+    const spoken = () => card.el.querySelector('[role="status"]')?.textContent?.trim();
+    store.notice.set({ kind: 'error', text: unsupportedKeyMessage('MUTE') });
+    await card.settled();
+    expect(card.line()).toBe('Use o Controle da TV');
+    expect(spoken()).toBe(unsupportedKeyMessage('MUTE'));
+    store.notice.set(null);
+    slow.set(true);
+    await card.settled();
+    expect(card.line()).toBe('TV sem Resposta');
+    expect(spoken()).toBe('A TV não está respondendo.');
+  });
+});

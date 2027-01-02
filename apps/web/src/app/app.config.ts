@@ -31,6 +31,7 @@ import { ScopePathLocationStrategy } from './core/pwa/scope-location.strategy';
 import { unsavedWorkInterceptor } from './core/pwa/unsaved-work';
 import { telemetryInterceptor } from './core/telemetry/telemetry.interceptor';
 import { TV_CHOICE_RIGHT } from './core/tv-permission/tv-choice';
+import { GIVEN_CARD_CONTROLS } from './modules/home/home-card-controls';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -68,6 +69,13 @@ export const appConfig: ApplicationConfig = {
           const { TvOwnPcs } = await import('./modules/tv/data/tv-own-pcs');
           return injector.get(TvOwnPcs).mayChoose(tvId);
         };
+      },
+    },
+    // The controls of a module inside its card of the home, loaded when the card comes to the front.
+    {
+      provide: GIVEN_CARD_CONTROLS,
+      useValue: {
+        tv: () => import('./modules/tv/home-card/tv-home-card').then((m) => m.TvHomeCard),
       },
     },
     // No app Android, completa as funções de celular que o WebView não faz (compartilhar, tela acesa, colar).

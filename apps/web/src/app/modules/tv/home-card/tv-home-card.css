@@ -1,0 +1,373 @@
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Three rows as the free height lets them grow: the TV and its power, the volume, and the mute beside "Início". */
+.box {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(var(--tap), 4rem) minmax(0, 11rem);
+  gap: var(--space-2);
+  align-content: center;
+  min-width: 0;
+}
+
+/* The forms without a name of TV have the whole place. */
+.box:not(:has(> .top)) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.top > .ui-skeleton {
+  align-self: stretch;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--tap), 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ui-skeleton {
+  --skeleton-base: var(--a-surface);
+  flex: 1 1 auto;
+  border-radius: var(--radius);
+}
+
+button {
+  cursor: pointer;
+  font: inherit;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.tv {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--a-ink);
+  text-align: start;
+}
+
+.dot,
+.chevron {
+  flex: none;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.chevron {
+  color: var(--a-ink2);
+}
+
+.words {
+  display: grid;
+  min-width: 0;
+}
+
+.title,
+.line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* A long name takes smaller letters and the lines that the height allows. */
+.title.long {
+  display: -webkit-box;
+  font-size: var(--fs-small);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+@media (min-height: 720px) {
+  .title.long {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
+
+.line {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.25;
+}
+
+.key,
+.volume:not(.ui-skeleton) {
+  border: 1px solid var(--a-line);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  box-shadow: var(--shadow-1);
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  font-weight: 650;
+}
+
+.key app-tv-icon,
+.step app-tv-icon {
+  flex: none;
+  font-size: 1.15rem;
+}
+
+.key.start app-tv-icon,
+.key.mute:not(.active) app-tv-icon,
+.turn-on app-tv-icon {
+  color: var(--a-accent-ink);
+}
+
+.key.power {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  max-height: 100%;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--a-bad);
+}
+
+.key.active {
+  border-color: var(--a-accent);
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+}
+
+.volume {
+  grid-column: 1 / -1;
+}
+
+/* The line is drawn over it, and not as a border: the keys keep the whole height of the row. */
+.volume:not(.ui-skeleton) {
+  position: relative;
+  border: 0;
+  outline: 1px solid var(--a-line);
+  outline-offset: -1px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+/* The level fills the pill, as in the remote with the pills in a row. */
+.volume:not(.ui-skeleton)::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--level, 0) * 100%);
+  background: color-mix(in srgb, var(--a-accent) 64%, var(--a-surface));
+  pointer-events: none;
+}
+
+.volume.muted::before {
+  background: color-mix(in srgb, var(--a-ink3) 45%, var(--a-surface));
+}
+
+.step {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--a-ink);
+}
+
+.level {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.level.unread {
+  color: var(--a-ink3);
+  letter-spacing: 0.08em;
+}
+
+.muted .level {
+  color: var(--a-ink2);
+  text-decoration: line-through;
+}
+
+.step:is(.pressed, .lit) {
+  background: color-mix(in srgb, var(--a-accent) 22%, transparent);
+}
+
+.key:not(.active, .power):is(.pressed, .lit) {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+}
+
+@media (hover: hover) {
+  .key:not(:disabled):hover {
+    border-color: var(--a-accent);
+  }
+
+  .step:not(:disabled):hover {
+    background: color-mix(in srgb, var(--a-accent) 12%, transparent);
+  }
+}
+
+/* The pill cuts what is outside it. */
+.step:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .key,
+  .step {
+    transition: background-color var(--dur-base) var(--ease-out);
+  }
+
+  .volume::before {
+    transition: width 240ms var(--ease-out);
+  }
+
+  :is(.key, .step).pressed app-tv-icon {
+    scale: 0.9;
+  }
+}
+
+.calm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: center;
+}
+
+.calm p {
+  max-width: 26em;
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Phone lying down: one row, and the keys with only their drawing. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .box,
+  .box:not(:has(> .top)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--tap), 3.5rem);
+  }
+
+  .box:not(:has(> .top)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .keys {
+    grid-template-columns: 8.5rem var(--tap) var(--tap);
+    grid-auto-rows: minmax(var(--tap), 3.5rem);
+  }
+
+  .volume {
+    grid-column: auto;
+  }
+
+  /* The words say the state; without the dot they have room. */
+  .dot {
+    display: none;
+  }
+
+  .line {
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  .keys .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .box:has(> .top):has(> .calm) {
+    grid-template-columns: minmax(7rem, 2fr) minmax(0, 5fr);
+  }
+
+  /* Beside a button there is no room for the sentence: the line under the name says the same in short. */
+  .box:has(> .top):has(.ui-btn) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .calm:has(.ui-btn) p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .calm {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    text-align: start;
+  }
+
+  .calm .ui-btn {
+    flex: none;
+  }
+}

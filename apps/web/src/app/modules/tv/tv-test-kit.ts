@@ -176,6 +176,7 @@ export function createFakeTvStore() {
     hibernateMinutes: 5,
     start: vi.fn(),
     stop: vi.fn(),
+    release: vi.fn(),
     wake: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     refresh: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     sendKey: vi.fn<(key: string) => Promise<boolean>>().mockResolvedValue(true),

@@ -14,6 +14,7 @@
             [class.current]="card.id === current()"
             [class.planned]="!card.path"
             [class.with-controls]="controlled(card)"
+            [class.name-only]="controlled(card) && card.stateInControls"
             [attr.data-module]="card.id"
             [attr.inert]="card.id === current() ? null : ''"
           >
@@ -35,7 +36,7 @@
               @if (card.note) {
                 <p class="card-note">{{ card.note }}</p>
               }
-              @if (card.state; as state) {
+              @if (controlled(card) && card.stateInControls ? null : card.state; as state) {
                 <p class="state" [class.on]="state.on">
                   <span class="state-dot" aria-hidden="true"></span
                   ><span class="state-text" [title]="state.label">{{ state.label }}</span>
@@ -44,7 +45,12 @@
               @if (controlled(card)) {
                 <div class="controls">
                   @if (loaded().get(card.id); as controls) {
-                    <ng-container *ngComponentOutlet="controls" />
+                    <ng-container
+                      *ngComponentOutlet="
+                        controls.type;
+                        inputs: controls.follows ? { current: card.id === current() } : undefined
+                      "
+                    />
                   }
                 </div>
               }

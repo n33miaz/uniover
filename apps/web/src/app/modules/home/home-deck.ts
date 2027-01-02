@@ -11,6 +11,7 @@ import {
   inject,
   input,
   output,
+  reflectComponentType,
   signal,
   untracked,
   viewChild,
@@ -37,9 +38,18 @@ export interface HomeCard {
   readonly soon: boolean;
   readonly note: string | null;
   readonly state: HomeCardState | null;
+  /** Its controls name the device and say how it is: the card does not say it a second time. */
+  readonly stateInControls: boolean;
   /** What the module is for, in a card without controls. */
   readonly about: string | null;
   readonly controls: HomeCardControls | null;
+}
+
+/** The component with the controls of a card. */
+interface LoadedControls {
+  readonly type: Type<unknown>;
+  /** It declares the input `current`. */
+  readonly follows: boolean;
 }
 
 /** A finger that moved less than this has not chosen a direction yet. */
@@ -97,7 +107,7 @@ export class HomeDeck {
   protected readonly lit = signal<string | null>(null);
 
   /** The controls that came, by card; `null` for the ones that could not be loaded. */
-  protected readonly loaded = signal<ReadonlyMap<string, Type<unknown> | null>>(new Map());
+  protected readonly loaded = signal<ReadonlyMap<string, LoadedControls | null>>(new Map());
   private readonly asked = new Set<string>();
 
   private litAt = 0;
@@ -137,8 +147,10 @@ export class HomeDeck {
   }
 
   private async load(id: string, controls: HomeCardControls): Promise<void> {
-    const component = await controls().catch(() => null);
-    this.loaded.update((known) => new Map(known).set(id, component));
+    const type = await controls().catch(() => null);
+    const inputs = type && reflectComponentType(type)?.inputs;
+    const follows = inputs?.some(({ templateName }) => templateName === 'current') ?? false;
+    this.loaded.update((known) => new Map(known).set(id, type && { type, follows }));
   }
 
   protected lightEnded(event: AnimationEvent): void {
@@ -182,6 +194,8 @@ export class HomeDeck {
 
   private press(event: PointerEvent): void {
     this.swiped = false;
+    // A window that the controls opened covers the cards: what the finger does in it is not for them.
+    if ((event.target as Element).closest('dialog')) return;
     if (this.swipe || event.button !== 0 || this.cards().length < 2) return;
     const track = this.track().nativeElement;
     const drawn = drawnAt(track);
