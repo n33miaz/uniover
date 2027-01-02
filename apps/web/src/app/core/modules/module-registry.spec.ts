@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ModuleRegistry } from './module-registry';
 import { ClimateAvailability } from './climate-availability';
+import { VacuumAvailability } from './vacuum-availability';
 import { PcAvailability } from './pc-availability';
 import { SCOPED_MODULE_SLUGS } from './module-slugs';
 
@@ -114,6 +115,17 @@ describe('ModuleRegistry', () => {
     expect([registry().statusOf(climate), registry().path(climate)]).toEqual(['off', null]);
     available.set(true);
     expect(registry().path(climate)).toBe('/ar');
+  });
+
+  it('opens the robot vacuums in a browser once the account has one', () => {
+    const available = signal(false);
+    TestBed.configureTestingModule({
+      providers: [{ provide: VacuumAvailability, useValue: { available } }],
+    });
+    const vacuum = registry().find('vacuum')!;
+    expect(registry().statusOf(vacuum)).toBe('off');
+    available.set(true);
+    expect(registry().statusOf(vacuum)).toBe('available');
   });
 
   it('opens the robot vacuums only in an app that controls them', () => {
