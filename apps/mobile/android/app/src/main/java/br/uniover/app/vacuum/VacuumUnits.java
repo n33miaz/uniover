@@ -1,5 +1,7 @@
 package br.uniover.app.vacuum;
 
+import br.uniover.app.seal.CodeWindow;
+import br.uniover.app.seal.KeySeal;
 import br.uniover.app.tv.core.Futures;
 import br.uniover.app.tv.core.HomeUnits;
 import br.uniover.app.tv.core.NetworkAccess;
@@ -56,6 +58,39 @@ final class VacuumUnits extends HomeUnits {
 
     CompletableFuture<List<Control>> command(String id, String control, Object value) {
         return reach(id, robot -> family.command(robot, control, value));
+    }
+
+    /**
+     * The key of a robot sealed to one PC, after {@code window} heard its code. The window shows the name that this phone keeps for
+     * the robot. The robot is looked for again then: nothing keeps its key while the window is open. It may have been forgotten, or
+     * be another one under the same id, which nobody saw: {@link TvError#NOT_PAIRED}. No {@code seal} is busy, so a second one is
+     * not refused.
+     */
+    CompletableFuture<String> giveKey(String id, KeySeal seal, CodeWindow.Request window) {
+        return alone(seal, () -> {
+            shown();
+            Robot shown = givable(id);
+            window.ask(seal, shown.name());
+            PairedTv now = unit(id);
+            if (!shown.equals(seen(now))) {
+                throw new TvError(TvError.NOT_PAIRED);
+            }
+            return seal.seal(family.forPc(now));
+        });
+    }
+
+    /** What makes a robot the one that the person saw. The address and the key are not here: both may change. */
+    private record Robot(String family, String name, String identity) {}
+
+    private Robot seen(PairedTv robot) {
+        return new Robot(robot.family(), robot.name(), family.identity(robot));
+    }
+
+    /** Refuses, before any window, a robot whose key cannot be given now. */
+    private Robot givable(String id) throws TvError {
+        PairedTv robot = unit(id);
+        family.forPc(robot);
+        return seen(robot);
     }
 
     /**

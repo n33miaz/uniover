@@ -156,7 +156,7 @@ public class UniOverVacuumTest {
     @Test
     public void saysWhatTheAppCanDoAndWhatItFinds() throws Exception {
         JSObject info = call(plugin::info, "info").done();
-        assertEquals(2, info.getInt("version"));
+        assertEquals(3, info.getInt("version"));
         assertEquals("tuya", info.getJSONArray("families").getString(0));
         assertFalse(info.getBoolean("needsPermission"));
         JSONObject found = call(plugin::discover, "discover").done().getJSONArray("units").getJSONObject(0);

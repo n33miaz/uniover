@@ -16,8 +16,16 @@ final class QuietCalls implements MessageHandler.Interceptor {
 
     /** The type of a message that calls a plugin. */
     private static final String CALL = "message";
-    /** Plugin and method. */
-    private static final Set<String> QUIET = Set.of("UniOverTv.givePermission");
+    /** Plugin and method: each one that takes a key, a password, a code or what a person types. */
+    static final Set<String> QUIET = Set.of(
+        "UniOverClimate.sendWifi",
+        "UniOverTv.givePermission",
+        "UniOverTv.pairFinish",
+        "UniOverTv.text",
+        "UniOverVacuum.connect",
+        "UniOverVacuum.connectByProject",
+        "UniOverVacuum.giveKey"
+    );
 
     private final MessageHandler.Interceptor capacitor;
     private final CapConfig silent;

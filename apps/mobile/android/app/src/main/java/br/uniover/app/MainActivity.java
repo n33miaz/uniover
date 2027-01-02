@@ -29,14 +29,20 @@ import androidx.webkit.WebViewFeature;
 import br.uniover.app.phone.PhoneGuard;
 import br.uniover.app.phone.UniOverPhone;
 import br.uniover.app.schedule.UniOverRest;
+import br.uniover.app.seal.CodeWindow;
 import br.uniover.app.tv.core.UniOverTv;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
+import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.json.JSONObject;
@@ -71,6 +77,15 @@ public class MainActivity extends BridgeActivity {
 
     /** The offline page is there because the page crashed twice. Read also on the thread that serves the files. */
     private volatile boolean crashedAgain;
+
+    /** The plugins of the app: Capacitor only finds one by its name. */
+    private final List<Class<? extends Plugin>> plugins = new ArrayList<>();
+
+    @Override
+    public void registerPlugin(Class<? extends Plugin> plugin) {
+        plugins.add(plugin);
+        super.registerPlugin(plugin);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -237,6 +252,16 @@ public class MainActivity extends BridgeActivity {
     private static boolean isSite(String site, Uri url) {
         Uri origin = Uri.parse(site);
         return origin.getScheme().equals(url.getScheme()) && origin.getAuthority().equals(url.getAuthority());
+    }
+
+    /** The site shows another of its screens without loading a document: no window that the old one asked for stays open. */
+    private void leaveScreen(Bridge bridge) {
+        for (Class<? extends Plugin> plugin : plugins) {
+            PluginHandle handle = bridge.getPlugin(plugin.getAnnotation(CapacitorPlugin.class).name());
+            if (handle != null && handle.getInstance() instanceof CodeWindow.Owner owner) {
+                owner.codeWindow().leaveScreen();
+            }
+        }
     }
 
     private void remember(String url) {
@@ -441,7 +466,7 @@ public class MainActivity extends BridgeActivity {
             String path = Uri.parse(url).getPath();
             if (!Objects.equals(path, screen)) {
                 screen = path;
-                UniOverTv.screenChanged(bridge);
+                leaveScreen(bridge);
             }
             // Going back to the page that failed, or to the offline page, would open the offline page again and again.
             boolean wasOffline = offline;
