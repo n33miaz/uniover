@@ -69,9 +69,9 @@ internal sealed record FamilyModuleUsage(
 /// What the head of a family sees of a member (ADR 0064). The limits of the account, what is left of them and what they closed are not here:
 /// they are about the whole account, and would tell of use somewhere else.
 /// </summary>
-/// <param name="TimeZone">The time zone of the days (IANA): the one of the member.</param>
+/// <param name="TimeZone">The time zone of the days (IANA): the one of the member. Null with no shared device: there are no days to read.</param>
 internal sealed record FamilyTime(
-    string TimeZone, DateTimeOffset? LastActivityAt, IReadOnlyList<FamilyModuleUsage> Modules, IReadOnlyList<UsedDevice> Devices);
+    string? TimeZone, DateTimeOffset? LastActivityAt, IReadOnlyList<FamilyModuleUsage> Modules, IReadOnlyList<UsedDevice> Devices);
 
 /// <summary>Reads the limits and the use of one person, for the gate and for the panels.</summary>
 internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTimeSource> sources, IOptions<IdentityModuleOptions> options)
@@ -201,7 +201,8 @@ internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTi
                 module, IsMeasured(module), Whole(use.UsedToday), use.Last7Days, use.Last30Days, use.Days));
         }
 
-        return new FamilyTime(period.ZoneName, lastActivity, modules, [.. devices.OrderByDescending(d => d.LastUsedAt)]);
+        return new FamilyTime(
+            things.Count > 0 ? period.ZoneName : null, lastActivity, modules, [.. devices.OrderByDescending(d => d.LastUsedAt)]);
     }
 
     private async Task<Period> PeriodAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)

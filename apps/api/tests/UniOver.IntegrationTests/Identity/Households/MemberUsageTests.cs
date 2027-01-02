@@ -509,7 +509,35 @@ public sealed class MemberUsageTests(PostgresFixture postgres)
         await scene.FamilyAsync(ana, bia);
         await scene.UseTvAsync(bia, tv, scene.Now.AddHours(-3), 6);
 
-        Minutes(await scene.UsageAsync(ana, bia), TvPermission).Should().Be(0);
+        var usage = await scene.UsageAsync(ana, bia);
+        Minutes(usage, TvPermission).Should().Be(0);
+        usage.GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
+        (await scene.FamiliesAsync(bia)).Single().GetProperty("usage").GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
         (await scene.LinesAsync(ana, bia)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithNoSharedDevice_TheZoneOfTheMemberIsLeftOut(bool sharesEverything)
+    {
+        await using var scene = await StartAsync();
+        var (ana, bia) = (await scene.PersonAsync("Ana"), await scene.PersonAsync("Bia"));
+
+        // Either everything is shared by a head who has no device, or a head with a TV shares nothing.
+        if (sharesEverything)
+        {
+            await scene.FamilyAsync(ana, bia);
+        }
+        else
+        {
+            await scene.TvAsync(ana, "Sala");
+            await scene.EmptyFamilyAsync(ana, scene.Now.AddDays(-20), bia);
+        }
+
+        var usage = await scene.UsageAsync(ana, bia);
+
+        usage.GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
+        (await scene.FamiliesAsync(bia)).Single().GetProperty("usage").GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
     }
 }

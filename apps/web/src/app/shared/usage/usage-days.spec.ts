@@ -60,4 +60,9 @@ describe('weekOf', () => {
     const usage = { ...familyTime(familyModule('tv')), timeZone: 'Nowhere/Here' };
     expect(weekOf(usage, NIGHT)).toHaveLength(7);
   });
+
+  it('draws the week of an answer without a time zone', () => {
+    const usage = { ...familyTime(familyModule('tv')), timeZone: null };
+    expect(weekOf(usage, NIGHT)).toHaveLength(7);
+  });
 });
