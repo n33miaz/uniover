@@ -366,6 +366,7 @@ export class TvPermissionSheet implements OnInit {
         // Com o aviso já na tela da TV, esperar o aceite é o certo.
         return null;
       case 'noscreen':
+      case 'offline':
       case 'noanswer':
         return 'noanswer';
       case 'unreachable':

@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, InjectionToken, inject, linkedSignal } from '@angular/core';
+import { Injectable, InjectionToken, inject, linkedSignal, signal } from '@angular/core';
 import { SessionState } from '../session/session-state';
 
 const KEY = 'uniover.tv.waiting';
@@ -55,6 +55,8 @@ export class TvWaitingRequests {
     computation: (account) => this.read(account),
   });
   readonly all = this.kept.asReadonly();
+  /** The instant of the last reading: what ended is told by it. */
+  private readonly now = signal(Date.now());
 
   /** Keeps the request. One that already waits for this TV goes on, with the end it had. */
   keep(request: Pick<WaitingRequest, 'tvId' | 'nativeId' | 'name'>): void {
@@ -91,10 +93,20 @@ export class TvWaitingRequests {
     if (request) this.put(tvId, { ...request, notBefore: undefined });
   }
 
+  of(tvId: string): WaitingRequest | undefined {
+    return this.kept().find((item) => item.tvId === tvId);
+  }
+
+  /** The time of the request is over, and the TV never received it. */
+  isOver(request: WaitingRequest): boolean {
+    return request.until <= this.now();
+  }
+
   /** Another page of this device may have changed them. */
   reread(): readonly WaitingRequest[] {
     const stored = this.read(this.session.accountId(), this.kept());
     this.kept.set(stored);
+    this.now.set(Date.now());
     return stored;
   }
 
