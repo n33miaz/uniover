@@ -4,5 +4,6 @@
     "available": true,
     "active": false,
     "recoveryCodesRemaining": 0
-  }
+  },
+  "/api/v1/vacuum/robots": { "robots": [] }
 }
