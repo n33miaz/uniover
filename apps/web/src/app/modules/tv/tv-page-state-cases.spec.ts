@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { DEFAULT_FULL_WIDTH_NOTICES, FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
+import {
+  DEFAULT_FULL_WIDTH_NOTICES,
+  FULL_WIDTH_NOTICES,
+} from '../../core/connectivity/full-width-notices';
 import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { SessionState } from '../../core/session/session-state';
 import { TvAddApi } from './data/tv-add-api';
@@ -20,8 +23,7 @@ describe('TvPage', () => {
   let fixture: ReturnType<typeof TestBed.createComponent<TvPage>>;
   let root: HTMLElement;
 
-  const { render, byLabel, menuButton } =
-    tvPageActions(() => ({ fixture, root }));
+  const { render, byLabel, menuButton } = tvPageActions(() => ({ fixture, root }));
   const line = () => root.querySelector<HTMLElement>('.tv-notice.shown');
   const label = () => line()?.querySelector('.label')?.textContent?.trim() ?? null;
   const lineButton = () => line()?.querySelector<HTMLButtonElement>('.act') ?? null;
@@ -418,7 +420,9 @@ describe('TvPage', () => {
 
     it('asks the PC that is on by itself, instead of offering to connect one', async () => {
       const api = TestBed.inject(TvAddApi);
-      vi.mocked(api.pcs).mockResolvedValue([{ slug: 'pc', name: 'Sala', online: true }]);
+      api.reachablePcs = vi
+        .fn<TvAddApi['reachablePcs']>()
+        .mockResolvedValue([{ slug: 'pc', name: 'Sala', online: true }]);
       const scan = vi.fn<TvAddApi['scan']>().mockResolvedValue({ status: 'ok', items: [] });
       api.scan = scan;
       await show('app-only');

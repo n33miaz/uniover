@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { AddFoundTv, AddPc, TvAddApi } from '../data/tv-add-api';
 import { type PcOpenAnswer, TvPcApi } from '../data/tv-pc-api';
 import { TvPcOpen } from '../data/tv-pc-open';
@@ -17,7 +18,7 @@ const samsung = (id: string, controlled = false): AddFoundTv => ({
 describe('TvPcSearch', () => {
   let store: FakeTvStore;
   let api: {
-    pcs: ReturnType<typeof vi.fn<TvAddApi['pcs']>>;
+    reachablePcs: ReturnType<typeof vi.fn<TvAddApi['reachablePcs']>>;
     scan: ReturnType<typeof vi.fn<TvAddApi['scan']>>;
   };
   let fixture: ReturnType<typeof TestBed.createComponent<TvPcSearch>>;
@@ -29,24 +30,26 @@ describe('TvPcSearch', () => {
     await new Promise((done) => setTimeout(done));
     fixture.detectChanges();
   };
-  const open = async () => {
+  const open = async (tv = quarto) => {
     fixture = TestBed.createComponent(TvPcSearch);
     root = fixture.nativeElement;
-    fixture.componentRef.setInput('tv', quarto);
+    fixture.componentRef.setInput('tv', tv);
     fixture.detectChanges();
     await settle();
   };
   const text = () => root.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const button = () => root.querySelector('button');
+  const link = () => root.querySelector('a');
 
   beforeEach(() => {
     store = createFakeTvStore();
     api = {
-      pcs: vi.fn<TvAddApi['pcs']>().mockResolvedValue([PC]),
+      reachablePcs: vi.fn<TvAddApi['reachablePcs']>().mockResolvedValue([PC]),
       scan: vi.fn<TvAddApi['scan']>().mockResolvedValue({ status: 'ok', items: [] }),
     };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: TvStore, useValue: store },
         { provide: TvAddApi, useValue: api },
       ],
@@ -98,16 +101,79 @@ describe('TvPcSearch', () => {
   });
 
   it('mentions turning a PC on only when none is on', async () => {
-    api.pcs.mockResolvedValue([{ ...PC, online: false }]);
+    api.reachablePcs.mockResolvedValue([{ ...PC, online: false }]);
     await open();
     expect(api.scan).not.toHaveBeenCalled();
-    expect(text()).toContain('ligue um PC na mesma rede');
+    expect(text()).toContain('Para usar daqui, ligue o PC Sala na mesma rede da TV.');
+  });
+
+  it('names each PC that is off, and none of another person', async () => {
+    const off = { ...PC, online: false };
+    api.reachablePcs.mockResolvedValue([
+      off,
+      { ...off, slug: 'pc-b', name: 'Quarto' },
+      { ...off, slug: 'pc-c', name: 'Visita', shared: true },
+    ]);
+    await open();
+    expect(text()).toContain(
+      'Para usar daqui, ligue um destes PCs na mesma rede da TV: Sala, Quarto.',
+    );
+  });
+
+  it('asks for a PC when the account has none', async () => {
+    api.reachablePcs.mockResolvedValue([]);
+    await open();
+    expect(text()).toContain('Para usar daqui, ligue um PC na mesma rede da TV.');
+  });
+
+  describe('an own Samsung TV that a PC sees', () => {
+    const mine = { ...quarto, isOwner: true };
+    const sees = () => api.scan.mockResolvedValue({ status: 'ok', items: [samsung('a')] });
+
+    it('says that the PC needs an update, and leads to it', async () => {
+      sees();
+      await open(mine);
+      expect(text()).toContain('Atualize o UniOver no PC Sala para ele receber a permissão da TV.');
+      expect(link()?.textContent?.trim()).toBe('Atualizar o PC');
+      expect(link()?.getAttribute('href')).toBe('/ajustes/dispositivos');
+      expect(button()?.textContent?.trim()).toBe('Escolher a TV');
+    });
+
+    it('says that only the permission is missing when the PC takes it', async () => {
+      api.reachablePcs.mockResolvedValue([{ ...PC, takesPermission: true }]);
+      sees();
+      await open(mine);
+      expect(text()).toContain(
+        'Falta a permissão da TV no PC Sala. Abra esta TV no app do celular ou escolha a TV aqui.',
+      );
+      expect(link()).toBeNull();
+      expect(button()?.textContent?.trim()).toBe('Escolher a TV');
+    });
+
+    it('prefers the PC that takes the permission', async () => {
+      api.reachablePcs.mockResolvedValue([
+        PC,
+        { ...PC, slug: 'pc-b', name: 'Quarto', takesPermission: true },
+      ]);
+      sees();
+      await open(mine);
+      expect(text()).toContain('Falta a permissão da TV no PC Quarto.');
+    });
+
+    it('asks nobody to update the PC of another person', async () => {
+      api.reachablePcs.mockResolvedValue([{ ...PC, shared: true }]);
+      sees();
+      await open(mine);
+      expect(text()).toContain('O PC Sala vê uma TV deste tipo na rede dele.');
+      expect(link()).toBeNull();
+    });
   });
 
   it('says that the program of the PC is too old', async () => {
     api.scan.mockResolvedValue({ status: 'unsupported', items: [] });
     await open();
     expect(text()).toContain('Atualize o UniOver');
+    expect(link()?.getAttribute('href')).toBe('/ajustes/dispositivos');
   });
 
   it('a PC that did not finish the search did not say the TV is absent, and is asked again', async () => {
@@ -120,11 +186,8 @@ describe('TvPcSearch', () => {
     expect(text()).toContain('não encontrou esta TV');
   });
 
-  it('leaves out this phone and a shared PC in use', async () => {
-    api.pcs.mockResolvedValue([
-      { slug: 'phone:', name: 'Este celular', online: true },
-      { ...PC, slug: 'pc-b', shared: true, inUse: true },
-    ]);
+  it('leaves out a shared PC in use', async () => {
+    api.reachablePcs.mockResolvedValue([{ ...PC, slug: 'pc-b', shared: true, inUse: true }]);
     await open();
     expect(api.scan).not.toHaveBeenCalled();
     expect(text()).toContain('já controla outra TV');
@@ -152,7 +215,7 @@ describe('TvPcSearch', () => {
       await openMine(new Promise<never>(() => undefined));
       expect(openTv).toHaveBeenCalledExactlyOnceWith('quarto', false);
       expect(text()).toBe('Procurando esta TV pelo PC…');
-      expect(api.pcs).not.toHaveBeenCalled();
+      expect(api.reachablePcs).not.toHaveBeenCalled();
     });
 
     it('goes on waiting while the PC that took the TV comes back', async () => {
@@ -201,7 +264,7 @@ describe('TvPcSearch', () => {
       await openMine({ status: 'failed' });
       expect(text()).toContain('Não deu para abrir esta TV pelo PC agora.');
       expect(names()).toEqual(['Tentar de Novo']);
-      expect(api.pcs).not.toHaveBeenCalled();
+      expect(api.reachablePcs).not.toHaveBeenCalled();
       buttons()[0].click();
       await settle();
       expect(openTv).toHaveBeenCalledTimes(2);

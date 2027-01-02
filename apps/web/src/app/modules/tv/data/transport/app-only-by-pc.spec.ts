@@ -18,7 +18,7 @@ describe('a TV without a PC, by a PC that is on', () => {
   const FOUND = { id: '0123456789abcdef', kind: 'samsung', name: 'Samsung', controlled: false };
   let store: FakeTvStore;
   let ask: MockInstance<TvPermissionService['ask']>;
-  let api: Record<'pcs' | 'scan' | 'select' | 'create', ReturnType<typeof vi.fn>>;
+  let api: Record<'pcs' | 'reachablePcs' | 'scan' | 'select' | 'create', ReturnType<typeof vi.fn>>;
   let fixture: ReturnType<typeof TestBed.createComponent<TvPage>>;
   let root: HTMLElement;
 
@@ -65,6 +65,7 @@ describe('a TV without a PC, by a PC that is on', () => {
     store = createFakeTvStore();
     api = {
       pcs: vi.fn().mockResolvedValue([PC]),
+      reachablePcs: vi.fn().mockResolvedValue([PC]),
       scan: vi.fn().mockResolvedValue({ status: 'ok', items: [FOUND] }),
       select: vi.fn().mockResolvedValue('ok'),
       create: vi.fn().mockResolvedValue({ id: 'nova' }),

@@ -94,6 +94,8 @@ test.beforeEach(async ({ context, page }) => {
 const search = (page: Page) => page.locator('app-tv-pc-search');
 const line = (page: Page) => search(page).getByRole('status');
 const act = (page: Page) => search(page).getByRole('button');
+const updateLink = (page: Page) =>
+  search(page).getByRole('link', { name: 'Atualizar o PC', exact: true });
 const addDialog = (page: Page) => page.getByRole('dialog', { name: 'Conectar nova TV' });
 const readsOf = (path: string) => reads.filter((read) => read === path).length;
 
@@ -222,6 +224,7 @@ test('says that the program of the PC is too old', async ({ context, page }, inf
     'O PC precisa de atualização. Atualize o UniOver nele e tente de novo.',
     'Tentar de Novo',
   );
+  await expect(updateLink(page)).toBeInViewport({ ratio: 1 });
   await expectSearchAgain(page, '/tvs/nearby');
 });
 
@@ -232,10 +235,10 @@ test('asks for a PC to be turned on when none is', async ({ context, page }, inf
     page,
     info,
     'no-pc-on',
-    'Para usar daqui, ligue um PC na mesma rede da TV.',
+    'Para usar daqui, ligue o PC Notebook da Sala na mesma rede da TV.',
     'Tentar de Novo',
   );
-  await expectSearchAgain(page, '/config');
+  await expectSearchAgain(page, '/config/agent');
   expect(readsOf('/tvs/nearby')).toBe(0);
 });
 
@@ -268,7 +271,7 @@ test('a shared PC in use is not asked to look', async ({ context, page }, info) 
 });
 
 test('says when the list of PCs did not come', async ({ context, page }, info) => {
-  await context.route(/\/api\/v1\/tv\/config$/, (route) => route.fulfill({ status: 500 }));
+  await context.route(/\/api\/v1\/tv\/config\/agent$/, (route) => route.fulfill({ status: 500 }));
   await openVaranda(context, page);
   await expectState(
     page,
@@ -277,7 +280,7 @@ test('says when the list of PCs did not come', async ({ context, page }, info) =
     'Não deu para procurar. Veja a internet deste aparelho.',
     'Tentar de Novo',
   );
-  await expectSearchAgain(page, '/config');
+  await expectSearchAgain(page, '/config/agent');
 });
 
 for (const { state, items, text } of [
@@ -302,6 +305,53 @@ for (const { state, items, text } of [
     await act(page).click();
     await expect(addDialog(page)).toBeVisible();
     expectSent();
+  });
+}
+
+for (const { state, takesPermission, text } of [
+  {
+    state: 'old-pc',
+    takesPermission: false,
+    text: 'Atualize o UniOver no PC Notebook da Sala para ele receber a permissão da TV.',
+  },
+  {
+    state: 'no-permission',
+    takesPermission: true,
+    text: 'Falta a permissão da TV no PC Notebook da Sala. Abra esta TV no app do celular ou escolha a TV aqui.',
+  },
+]) {
+  test(`${state}: a Samsung TV says the one thing that is missing`, async ({
+    context,
+    page,
+  }, info) => {
+    listed = [CASA, { ...VARANDA, kind: 'samsung' }];
+    pcs = [{ ...PC, takesPermission }];
+    tv.nearby[PC.slug] = { status: 'ok', items: [{ ...found('a'), kind: 'samsung' }] };
+    await openVaranda(context, page);
+    await expectState(page, info, state, text, 'Escolher a TV');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      for (const width of [360, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await settle(page);
+        await expectNoHorizontalScroll(page);
+        await expectNoA11yViolations(page);
+        await expect(act(page)).toBeInViewport({ ratio: 1 });
+        if (SHOTS) {
+          const name = `${state}-${width}-${colorScheme}-${info.project.name}.png`;
+          await screenshot(page, join(SHOTS, name));
+        }
+      }
+    }
+    if (takesPermission) {
+      await expect(updateLink(page)).toHaveCount(0);
+      await act(page).click();
+      await expect(addDialog(page)).toBeVisible();
+    } else {
+      await updateLink(page).click();
+      await expect(page).toHaveURL(/\/ajustes\/dispositivos$/);
+    }
+    expect(opens).toEqual(expectedOpens);
   });
 }
 
