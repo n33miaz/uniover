@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -99,8 +100,10 @@ async def run_with(home: Home, script: Any, **settings: Any) -> int:
 
 @pytest.mark.usefixtures("debug")
 async def test_the_key_serves_until_the_credential_is_refused(
-    home: Home, caplog: pytest.LogCaptureFixture
+    home: Home, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
+    log = tmp_path / "robot.log"
+    log.write_text(f"before {' '.join(CONTENT.values())} after\n", encoding="utf-8")
     answers: list[dict[str, Any]] = []
     kept: list[bool] = []
     apis: list[Api] = []
@@ -121,14 +124,19 @@ async def test_the_key_serves_until_the_credential_is_refused(
         answers.append(await api.ask("agent.logs.request.v1", requestId=FIRST, lines=200))
         await connection.close(4403, "revoked")
 
-    assert await run_with(home, script) == EXIT_CREDENTIAL_REJECTED
+    code = await run_with(home, script, log_file=str(log))
+    assert code == EXIT_CREDENTIAL_REJECTED
     codes = [each.get("error", {}).get("code", "ok") for each in answers]
-    assert codes[:5] == ["ok", "ok", "ok", "uncertain", "failed"]
+    assert codes == ["ok", "ok", "ok", "uncertain", "failed", "ok"]
     assert kept == [True]
     (api,) = apis
     assert api.types_of(1) == ["vacuum.key.offer.v1", "command.result.v1"]
     assert api.types_of(3) == ["vacuum.state.v1", "command.result.v1"]
     assert api.types_of(4) == ["vacuum.state.v1", "command.result.v1"]
+    assert api.types_of(7) == ["agent.logs.v1", "command.result.v1"]
+    (sent,) = [each["body"] for each in api.seen if each["type"] == "agent.logs.v1"]
+    assert "before" in json.dumps(sent)
+    assert "after" in json.dumps(sent)
     assert home.kept() == set()
     assert home.window.ended
     said = "\n".join([caplog.text, json.dumps(api.seen), json.dumps(answers)])
