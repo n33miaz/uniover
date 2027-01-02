@@ -54,24 +54,15 @@ wait_network() { # up or none, then the error
   exit 1
 }
 
-# No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
-# A booted emulator may not have connected yet. It has no network then, but one comes up seconds later, even with
-# airplane mode already asked. So the network has to be there before it is taken away.
-airplane off
-wait_network up "the emulator did not connect to a network in time, so taking it away proves nothing."
-airplane on
-wait_network none "the emulator still has a network with airplane mode on."
-
-remove
-adb install "$apks/app-device.apk"
-adb install -t "$apks/app-tests.apk"
-timeout 600 adb shell am instrument -w -r "$app.test/androidx.test.runner.AndroidJUnitRunner" |
-  tr -d '\r' > "$report/instrumentation.txt" || echo "the instrumentation did not end by itself"
+instrument() { # the options of the runner, then the file of the result
+  local result="${!#}"
+  timeout 600 adb shell am instrument -w -r "${@:1:$#-1}" "$app.test/androidx.test.runner.AndroidJUnitRunner" |
+    tr -d '\r' > "$report/$result" || echo "the instrumentation did not end by itself"
+}
 
 # "am instrument" succeeds even when a test fails or the app crashes, so the result comes from what it wrote.
-# A failure waits for the end, so one run tells about the tests and about the APK that ships.
-tests=passed
-python3 -I - "$report/instrumentation.txt" <<'PY' || tests=failed
+check() { # the file of the result
+  python3 -I - "$report/$1" <<'PY'
 import os, sys
 
 text = open(sys.argv[1], encoding='utf-8', errors='replace').read()
@@ -110,6 +101,66 @@ if not finished or passed == 0 or passed + skipped != expected:
     print(text[-4000:])
     sys.exit(f'::error::the run did not end: {passed} of {expected} tests.')
 PY
+}
+
+open_app() { # as the icon of the app does
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$app/.MainActivity" |
+    grep -E 'Status|LaunchState'
+}
+
+# An update ends the process. Android then starts another one without a page, because the timers of the app hear of the update.
+wait_update() { # the process that had the page
+  local now
+  for _ in $(seq 60); do
+    now="$(adb shell pidof "$app" || true)"
+    [ -n "$now" ] && [ "$now" != "$1" ] && return
+    sleep 0.5
+  done
+  echo "::error::the update did not end the app, or the app did not hear of it."
+  return 1
+}
+
+# No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
+# A booted emulator may not have connected yet. It has no network then, but one comes up seconds later, even with
+# airplane mode already asked. So the network has to be there before it is taken away.
+airplane off
+wait_network up "the emulator did not connect to a network in time, so taking it away proves nothing."
+airplane on
+wait_network none "the emulator still has a network with airplane mode on."
+
+remove
+adb install "$apks/app-device.apk"
+adb install -t "$apks/app-tests.apk"
+# A failure waits for the end, so one run tells about the tests, the update and the APK that ships.
+tests=passed
+update=br.uniover.app.tv.androidtv.AppUpdateDeviceTest
+instrument -e notClass "$update" instrumentation.txt
+check instrumentation.txt || tests=failed
+
+# The app installed over itself with the remote open, on the screen and then behind another app, as behind the installer.
+# Android ends the process, so each side is a process of its own, and the opening is the one of the icon.
+page="$(dirname "$0")/remote-page.mjs"
+start=$SECONDS
+instrument -e class "$update#pairsTheTv" before-update.txt
+check before-update.txt || tests=failed
+open_app
+node "$page" --open || tests=failed
+for place in "on the screen" "in the background"; do
+  if [ "$place" = "in the background" ]; then
+    adb shell input keyevent KEYCODE_HOME
+    sleep 1
+  fi
+  before="$(adb shell pidof "$app" || true)"
+  adb install -r "$apks/app-device.apk"
+  wait_update "$before" || tests=failed
+  open_app
+  found="$(node "$page" || true)"
+  echo "Updated $place, the app opened ${found:-nothing}."
+  [ "$found" = /tv/ ] || { echo "::error::updated $place, the app did not return to the remote."; tests=failed; }
+done
+instrument -e class "$update#theTvTakesAKey" after-update.txt
+check after-update.txt || tests=failed
+echo "The update took $((SECONDS - start)) s."
 
 # The APK that ships, shrunk with no exception for the tests, in a process that starts from nothing.
 remove
