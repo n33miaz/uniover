@@ -44,7 +44,7 @@ public sealed class PcMediaAndClipboardStoreTests
     }
 
     [Fact]
-    public void WhatWasPlaying_IsDropped_WhenTheAgentDropsOrStartsANewConnection()
+    public void WhatWasPlaying_IsDropped_WhenTheAgentDrops()
     {
         var media = new PcMediaStates();
         media.Set("pc-casa", new PcNowPlaying("playing", "t", "a", "app", T0));
