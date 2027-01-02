@@ -4,6 +4,14 @@
 .winds.off {
   pointer-events: none;
 }
+/* The chosen one has a breath of the colour of the mode, where there is one. */
+.winds::before {
+  background: linear-gradient(
+    160deg var(--in-space,),
+    var(--a-surface),
+    color-mix(in srgb, var(--mood) calc(22% * var(--lit)), var(--a-surface))
+  );
+}
 /* Off: as the other keys of the page, flat and in the quiet ink. */
 .winds.off {
   background: none;
@@ -32,7 +40,7 @@
   -webkit-user-select: none;
 }
 .wind[aria-pressed='true'] {
-  color: var(--a-accent-ink);
+  color: var(--a-ink);
 }
 .wind:disabled {
   color: var(--a-ink3);

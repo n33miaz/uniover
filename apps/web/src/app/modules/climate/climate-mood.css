@@ -2,6 +2,7 @@
  * The colour of each mode, from the tokens of the app: blue and green for the cold, amber for the heat, sand for the dry.
  * `--lit` is 1 while the unit is on. Both are registered, so what is drawn with them goes from one mode to another, or to
  * sleep, as one transition; a browser that does not know `@property` changes at once.
+ * The page takes both from its ring (`.remote`), so the keys under it have the same colour.
  */
 @property --mood {
   syntax: '<color>';
@@ -14,22 +15,27 @@
   initial-value: 0;
 }
 [data-mood='cool'],
-:host([data-mood='cool']) {
+:host([data-mood='cool']),
+.remote:has(app-climate-dial[data-mood='cool']) {
   --mood: color-mix(in srgb, var(--a-ok) 42%, var(--a-cold));
 }
 [data-mood='heat'],
-:host([data-mood='heat']) {
+:host([data-mood='heat']),
+.remote:has(app-climate-dial[data-mood='heat']) {
   --mood: color-mix(in srgb, var(--a-warn) 62%, var(--a-bad));
 }
 [data-mood='dry'],
-:host([data-mood='dry']) {
+:host([data-mood='dry']),
+.remote:has(app-climate-dial[data-mood='dry']) {
   --mood: color-mix(in srgb, var(--a-warn) 55%, var(--a-ink3));
 }
 [data-mood='fan'],
-:host([data-mood='fan']) {
+:host([data-mood='fan']),
+.remote:has(app-climate-dial[data-mood='fan']) {
   --mood: var(--a-accent);
 }
 [data-mood='auto'],
-:host([data-mood='auto']) {
+:host([data-mood='auto']),
+.remote:has(app-climate-dial[data-mood='auto']) {
   --mood: color-mix(in srgb, var(--a-accent) 45%, var(--a-ok));
 }

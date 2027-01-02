@@ -1,3 +1,21 @@
+@import './climate-mood.css';
+
+/* The colour of the ring is the one of the keys too; grey while the unit is off. */
+.remote {
+  --mood: var(--a-ink3);
+  --lit: 0;
+}
+.remote:has(app-climate-dial[data-mood]) {
+  --lit: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .remote {
+    transition:
+      --mood 600ms var(--ease-out),
+      --lit 600ms var(--ease-out);
+  }
+}
+
 /* The keys under the ring, with the sizes, borders and lights of the lower keys of the TV (`bottom-keys.css`). */
 .bottom {
   display: grid;
@@ -42,7 +60,7 @@
 }
 .key.lit .disc,
 .key[aria-pressed='true'] .disc {
-  border-color: var(--a-accent);
+  border-color: var(--mood);
 }
 
 .pill {
@@ -95,13 +113,13 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--a-accent-soft);
+  background: color-mix(in srgb, var(--mood) 17%, var(--a-surface));
   opacity: 0;
 }
 .pill-btn::before {
   /* The middle of the drawing of the key. */
   --from: 27px;
-  background: color-mix(in srgb, var(--a-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--mood) 34%, transparent);
   mask: radial-gradient(52px 50% at 50% var(--from), #000, #000a 35%, #0003 70%, transparent);
 }
 .minus::before {
@@ -137,7 +155,7 @@
 }
 .wind-key strong {
   margin-inline: auto var(--space-2);
-  color: var(--a-accent-ink);
+  color: color-mix(in srgb, var(--mood) 50%, var(--a-ink));
 }
 .wind-key app-tv-icon {
   width: 1.2rem;
@@ -177,11 +195,15 @@
   --glyph-size: 28px;
   position: relative;
 }
-/* The chosen mode: the drawing once more, over the accent. */
+/* The chosen mode: the drawing once more, over the colour of the mode. */
 .fill {
   position: absolute;
   inset: -1px;
-  background: var(--a-accent);
+  background: linear-gradient(
+    160deg var(--in-space,),
+    color-mix(in srgb, var(--mood) 94%, var(--a-surface)),
+    var(--mood)
+  );
   color: var(--a-on-accent);
   opacity: 0;
 }

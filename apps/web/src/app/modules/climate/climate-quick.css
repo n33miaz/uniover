@@ -37,9 +37,9 @@
   --glyph-size: 20px;
 }
 .quick-key.on {
-  border-color: color-mix(in srgb, var(--a-accent) 45%, var(--a-line));
-  background: var(--a-accent-soft);
-  color: var(--a-accent-ink);
+  border-color: color-mix(in srgb, var(--mood) 45%, var(--a-line));
+  background: color-mix(in srgb, var(--mood) 17%, var(--a-surface));
+  color: color-mix(in srgb, var(--mood) 50%, var(--a-ink));
 }
 /* Blocked: as the keys below it when the unit is off, flat and in the quiet ink. */
 .quick-key[aria-disabled] {

@@ -323,9 +323,16 @@ test('the degrees that glide fade at the edges, without a cut', async ({ page })
   expect(mask).toMatch(/^linear-gradient\(.*rgba\(0, 0, 0, 0\)/);
 });
 
-/** The contrast of the words and drawings of each group with what is behind them, every opacity counted. */
+/**
+ * The contrast of the words and drawings of each group with what is behind them, every opacity counted. Over a gradient, the
+ * lower one of its two ends.
+ */
 const contrasts = (page: Page, selectors: readonly string[]) =>
   page.evaluate((all) => {
+    const ends = (style: CSSStyleDeclaration) => {
+      const stops = style.backgroundImage.match(/(?:rgba?|color|oklab|oklch)\([^()]*\)/g);
+      return stops ? [stops[0], stops.at(-1)!] : [style.backgroundColor];
+    };
     const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
     const paint = (layers: readonly (readonly [string, number])[]) => {
       canvas.globalAlpha = 1;
@@ -347,21 +354,26 @@ const contrasts = (page: Page, selectors: readonly string[]) =>
         const line: Element[] = [];
         for (let at: Element | null = word; at; at = at.parentElement) line.unshift(at);
         let alpha = 1;
+        let over = ['transparent'];
         const layers = line.flatMap((element) => {
           const style = getComputedStyle(element);
           alpha *= Number(style.opacity);
           const own: [string, number][] = [[style.backgroundColor, alpha]];
           // The slide under the chosen wind is drawn by the switch.
           if (element.matches('.wind[aria-pressed="true"]'))
-            own.push([getComputedStyle(element.parentElement!, '::before').backgroundColor, 1]);
+            over = ends(getComputedStyle(element.parentElement!, '::before'));
+          if (element.matches('.fill')) over = ends(style);
           return own;
         });
-        const [ink, behind] = [
-          paint([...layers, [getComputedStyle(word).color, alpha]]),
-          paint(layers),
-        ];
-        const ratio = (Math.max(ink, behind) + 0.05) / (Math.min(ink, behind) + 0.05);
-        return { selector, ratio };
+        const ratios = over.map((end) => {
+          const under = [...layers, [end, alpha] as const];
+          const [ink, behind] = [
+            paint([...under, [getComputedStyle(word).color, alpha]]),
+            paint(under),
+          ];
+          return (Math.max(ink, behind) + 0.05) / (Math.min(ink, behind) + 0.05);
+        });
+        return { selector, ratio: Math.min(...ratios) };
       }),
     );
   }, selectors);
@@ -402,6 +414,38 @@ for (const colorScheme of ['light', 'dark'] as const)
     await expect(page.locator('.head .power')).toBeDisabled();
     const [power] = await contrasts(page, ['.head .power app-tv-icon']);
     expect(power.ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the keys keep a contrast of at least 4.5 in the colour of every mode, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 412, height: 915 });
+    await open(page, allQuick());
+    const painted = new Set<string>();
+    for (const name of ['Quente', 'Seco', 'Vento', 'Auto', 'Frio']) {
+      const mode = page.locator('.modes').getByRole('button', { name });
+      await mode.click();
+      await expect(mode).toHaveAttribute('aria-pressed', 'true');
+      await settle(page);
+      const groups = ['.quick-key .word', '.bottom .key', '.wind', '.pill-btn app-tv-icon'];
+      const found = await contrasts(page, [...groups, '.key[aria-pressed="true"] .fill']);
+      expect(found.length, name).toBeGreaterThanOrEqual(6 + 5 + 4 + 1);
+      expect(
+        found.filter(({ ratio }) => ratio < 4.5),
+        name,
+      ).toEqual([]);
+      painted.add(
+        await page.evaluate(() => {
+          const look = (part: string, pseudo?: string) =>
+            getComputedStyle(document.querySelector(part)!, pseudo);
+          const wind = look('.winds', '::before').backgroundImage;
+          return `${look('.quick-key.on').backgroundColor} ${wind}`;
+        }),
+      );
+    }
+    expect(painted.size).toBe(5);
   });
 
 // One case for each unit: the scans of the four together do not fit in the time of one case.

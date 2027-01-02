@@ -14,7 +14,7 @@
     var(--shadow-2),
     0 18px 44px -18px color-mix(in srgb, var(--mood) calc(46% * var(--lit)), transparent);
 }
-.ring:not([data-mood]) {
+:host(:not([data-mood])) .ring {
   --mood: var(--a-ink3);
   --lit: 0;
 }

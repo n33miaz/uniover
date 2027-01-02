@@ -411,7 +411,7 @@ test('a mode without temperature keeps only the number, and the next one brings 
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`every mode wears the accent and nothing is out of place, ${colorScheme}`, async ({
+  test(`every mode wears its own colour and nothing is out of place, ${colorScheme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
@@ -423,17 +423,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(choice).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
       await settle(page);
-      // The fill of the chosen key has the accent, whatever the mode is.
-      const [fill, accent] = await choice.locator('.fill').evaluate((element) => {
-        const probe = document.body.appendChild(document.createElement('i'));
-        probe.style.color = 'var(--a-accent)';
-        const colors = [getComputedStyle(element).backgroundColor, getComputedStyle(probe).color];
-        probe.remove();
-        return colors;
-      });
-      expect(fill).toBe(accent);
       const arc = page.locator('.arc').first();
       ring.add(await arc.evaluate((element) => getComputedStyle(element).stroke));
+      // The chosen key has the same colour.
+      const moods = await page.evaluate(() =>
+        ['.ring', '.key[aria-pressed="true"] .fill'].map((part) =>
+          getComputedStyle(document.querySelector(part)!).getPropertyValue('--mood'),
+        ),
+      );
+      expect(new Set(moods).size).toBe(1);
+      const fill = await choice
+        .locator('.fill')
+        .evaluate((element) => getComputedStyle(element).backgroundImage);
+      expect(fill.endsWith(`${moods[0]})`), fill).toBe(true);
       await expectNoA11yViolations(page);
     }
     // The ring has a colour for each of them.
@@ -709,9 +711,9 @@ test('a change of mode moves only what the screen composes, and then all is stil
   await expect(page.getByText('Confirmado pelo ar')).toBeVisible();
   await settle(page);
   const allowed = /(opacity|transform|translate|scale|filter|fx-pop|fade-in|fade-out)$/;
-  // And the colour of the ring, which is one value.
+  // And the colour, which is one value for the ring and one for the keys.
   const painted = async () => (await read()).starts.filter((start) => !allowed.test(start));
-  expect(await painted()).toEqual(['ring --mood']);
+  expect((await painted()).sort()).toEqual(['remote --mood', 'ring --mood']);
   expect(await stillMoving(page)).toEqual([]);
 
   // To sleep, its light leaves with the colour.

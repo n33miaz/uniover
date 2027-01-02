@@ -58,13 +58,12 @@ function fractionOf({ state }: ClimateUnit, limits: ClimateLimits | null): numbe
   selector: 'app-climate-dial',
   imports: [ClimateAir, ClimateIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.held]': 'held() !== null' },
+  host: { '[class.held]': 'held() !== null', '[attr.data-mood]': 'mood()' },
   template: `
     <div
       #ring
       class="ring"
       [class.off]="!unit().state.power"
-      [attr.data-mood]="mood()"
       (pointerdown)="air().stir()"
     >
       <span class="rim ui-sweep sweep" aria-hidden="true"></span>
