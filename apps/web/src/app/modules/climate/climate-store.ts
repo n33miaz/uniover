@@ -34,6 +34,12 @@ export type ClimateNote =
       readonly change?: ClimateChange;
     };
 
+/** Why the account did not connect: the kind tells which step solves it. */
+export interface ClimateFailure {
+  readonly kind: string;
+  readonly text: string;
+}
+
 /** What waits to be sent to one unit. */
 interface Line {
   pending: ClimateChange;
@@ -197,14 +203,15 @@ export class ClimateStore {
   }
 
   /** Gives why it failed, or `null`. The token only passes through here. */
-  async connect(token: string, country: string): Promise<string | null> {
+  async connect(token: string): Promise<ClimateFailure | null> {
     try {
-      await firstValueFrom(this.http.put(`${BASE}/connection`, { token, country }));
+      await firstValueFrom(this.http.put(`${BASE}/connection`, { token }));
     } catch (error) {
-      return failureText(error);
+      return { kind: problemOf(error)?.kind ?? '', text: failureText(error) };
     }
     await this.refresh();
-    return null;
+    const note = this.note();
+    return note?.kind === 'failed' ? { kind: '', text: note.text } : null;
   }
 
   private send(id: string): Promise<string | null> {

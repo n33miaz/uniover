@@ -146,6 +146,10 @@ describe('climate labels', () => {
       new ApiProblem(401, 'climate-token-refused', 'token'),
       'A marca recusou este token. Confira se copiou tudo ou crie outro.',
     ],
+    [
+      new ApiProblem(422, 'climate-terms-pending', 'terms'),
+      'Falta aceitar os termos no aplicativo da marca. Aceite e tente de novo.',
+    ],
     [new ApiProblem(500, 'other', 'other'), 'Não deu certo. Tente de novo.'],
     [new Error('unknown'), 'Não deu certo. Tente de novo.'],
   ])('explains failure %s', (error, text) => {

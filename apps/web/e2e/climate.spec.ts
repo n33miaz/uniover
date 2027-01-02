@@ -447,29 +447,58 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 
   test(`the way to connect is readable, ${colorScheme}`, async ({ page }) => {
+    // Six steps, each at three sizes.
+    test.slow();
     climate.connection = 'none';
-    climate.units = [];
     await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 360, height: 640 });
     await page.goto('/ar');
-    const token = page.getByLabel('Token');
-    await expect(token).toHaveAttribute('type', 'password');
+    const title = (name: string) => page.getByRole('heading', { level: 2, name });
+    await expect(title('Qual É a Marca?')).toBeVisible();
     await uncovered(page);
-    await expectNoHorizontalScroll(page);
-    await expectNoA11yViolations(page);
+    const check = async () => {
+      for (const [width, height] of [
+        [360, 640],
+        [768, 1024],
+        [1280, 800],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        await expectNoHorizontalScroll(page);
+        expect(await smallTargets(page)).toEqual([]);
+        await expectNoA11yViolations(page);
+        const lines = await page
+          .locator('.step-title')
+          .evaluate((node) => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight));
+        expect(lines).toBeLessThan(1.5);
+      }
+    };
+    await check();
+    for (const [button, next] of [
+      ['LG', 'Deixe o Ar no App da LG'],
+      ['Continuar', 'Entre no Site da LG'],
+      ['Já Entrei', 'Crie um Token'],
+      ['Continuar', 'Cole o Token'],
+    ]) {
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await expect(title(next)).toBeFocused();
+      await check();
+    }
 
+    const token = page.getByLabel('Token', { exact: true });
+    await expect(token).toHaveAttribute('type', 'password');
     await token.fill('synthetic-token');
     await page.getByRole('button', { name: 'Conectar' }).click();
-    await expect(page.getByRole('heading', { name: 'Nenhum Ar Encontrado' })).toBeVisible();
-    await settle(page);
-    await expectNoA11yViolations(page);
+    await expect(title('Ar Conectado')).toBeFocused();
+    await check();
     expect(commands()).toEqual([
-      { method: 'PUT', path: 'connection', body: { token: 'synthetic-token', country: 'BR' } },
+      { method: 'PUT', path: 'connection', body: { token: 'synthetic-token' } },
     ]);
     const kept = await page.evaluate(() =>
-      JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+      JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]),
     );
     expect(kept).not.toContain('synthetic-token');
+    await page.getByRole('button', { name: 'Abrir o Controle' }).click();
+    await expect(dial(page)).toBeVisible();
   });
 }
 

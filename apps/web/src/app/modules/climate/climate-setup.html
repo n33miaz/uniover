@@ -1,5 +1,5 @@
 <div class="bar">
-  @if (at() > 0) {
+  @if (at() > 0 && step() !== 'done') {
     <button
       type="button"
       class="back"
@@ -20,7 +20,12 @@
   </span>
 </div>
 
-<section class="view">
+<section class="view" [attr.aria-busy]="busy()">
+  @if (problem(); as why) {
+    @if (why.step === step()) {
+      <p class="ui-notice bad" role="alert">{{ why.text }}</p>
+    }
+  }
   @switch (step()) {
     @case ('brand') {
       <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.brand">Qual É a Marca?</h2>
@@ -117,6 +122,80 @@
           i18n="@@climate.setup.open-site"
           >Abrir o Site</a
         >
+      </div>
+    }
+    @case ('paste') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.paste">Cole o Token</h2>
+      <p class="rise" i18n="@@climate.setup.paste-how">
+        No site, toque em <b lang="en">{{ site.copy }}</b> e volte aqui.
+      </p>
+      <form class="rise" (submit)="send($event)">
+        <div class="ui-field">
+          <label for="climate-token" i18n="@@climate.connect.token">Token</label>
+          <div class="line">
+            <input
+              #field
+              id="climate-token"
+              class="ui-input"
+              type="password"
+              autocomplete="off"
+              [value]="token()"
+              (input)="type(field.value)"
+            />
+            @if (canPaste) {
+              <button
+                type="button"
+                class="ui-btn"
+                [disabled]="busy()"
+                (click)="paste()"
+                i18n="@@climate.setup.paste-go"
+              >
+                Colar
+              </button>
+            }
+          </div>
+        </div>
+        <div class="foot">
+          <button type="submit" class="ui-btn primary" [disabled]="busy() || !token().trim()">
+            @if (busy()) {
+              <ng-container i18n="@@climate.setup.connecting">Conectando…</ng-container>
+            } @else {
+              <ng-container i18n="@@climate.connect.send">Conectar</ng-container>
+            }
+          </button>
+          @if (problem()?.token) {
+            <button
+              type="button"
+              class="alt"
+              (click)="step.set('create')"
+              i18n="@@climate.setup.another"
+            >
+              Criar Outro Token
+            </button>
+          }
+        </div>
+      </form>
+    }
+    @case ('done') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.done">Ar Conectado</h2>
+      <ul
+        class="found rise"
+        aria-label="Ares encontrados"
+        i18n-aria-label="@@climate.setup.done-list"
+      >
+        @for (unit of units(); track unit.id) {
+          <li><app-climate-icon [mode]="null" />{{ unit.name }}</li>
+        }
+      </ul>
+      <div class="foot rise">
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="finished.emit()"
+          i18n="@@climate.setup.done-go"
+        >
+          Abrir o Controle
+        </button>
       </div>
     }
   }
