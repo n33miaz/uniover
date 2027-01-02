@@ -107,7 +107,8 @@ describe('TvPage with the TV off or changing', () => {
     store.expectedPower.set('on');
     await render();
     expect(gray()).toBe(true);
-    expect(label()).toBe('Ligando');
+    expect(label()).toBeNull();
+    expect(root.querySelectorAll('.ui-spinner')).toHaveLength(1);
     expect(power().querySelector('.ui-spinner')).not.toBeNull();
     expect(power().getAttribute('aria-label')).toBe('Ligando a TV');
     expect(power().getAttribute('aria-disabled')).toBe('true');
@@ -125,7 +126,60 @@ describe('TvPage with the TV off or changing', () => {
     store.expectedPower.set('off');
     await render();
     expect(gray()).toBe(true);
-    expect(label()).toBe('Desligando a TV');
+    expect(label()).toBeNull();
+    expect(root.querySelectorAll('.ui-spinner')).toHaveLength(1);
+    expect(power().querySelector('.ui-spinner')).not.toBeNull();
     expect(power().getAttribute('aria-label')).toBe('Desligando a TV');
+    expect(power().getAttribute('aria-disabled')).toBe('true');
+    const spoken = [...root.querySelectorAll('p.ui-visually-hidden[role="status"]')];
+    expect(spoken.map((line) => line.textContent)).toContain('Desligando a TV');
+    power().click();
+    await render();
+    expect(root.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  it('the spinning power button is not dimmed when no command can leave', async () => {
+    store.canSend.set(false);
+    store.canTurnOn.set(false);
+    await render();
+    expect(power().disabled).toBe(true);
+    store.expectedPower.set('on');
+    await render();
+    expect(power().disabled).toBe(false);
+  });
+
+  it('a failure to turn off is told by the notice of the page, and the button stops', async () => {
+    store.powerOff.mockImplementationOnce(async () => {
+      store.expectedPower.set(null);
+      store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
+      return null;
+    });
+    power().click();
+    await render();
+    root.querySelector<HTMLButtonElement>('app-power-sheet button.now')!.click();
+    await render();
+    expect(root.querySelector('app-power-sheet')).toBeNull();
+    expect(root.querySelector('.tv-notice.shown')!.textContent).toContain(
+      'A TV não respondeu a tempo.',
+    );
+    expect(root.querySelector('.ui-spinner')).toBeNull();
+  });
+
+  it('who may only turn on a TV without Sleep Mode sees the wait on the power button too', async () => {
+    store.tvs.set([makeTv('tv1', { kind: 'samsung' })]);
+    TestBed.inject(SessionState).setUser({
+      id: 'tv-power-guest',
+      email: 'guest@example.com',
+      displayName: 'Guest',
+      role: 'guest',
+      permissions: ['module:tv', 'tv:control'],
+    });
+    turnOffTv();
+    await render();
+    expect(power()).toBeNull();
+    store.expectedPower.set('on');
+    await render();
+    expect(power().querySelector('.ui-spinner')).not.toBeNull();
+    expect(power().getAttribute('aria-label')).toBe('Ligando a TV');
   });
 });

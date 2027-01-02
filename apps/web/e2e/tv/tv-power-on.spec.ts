@@ -44,7 +44,13 @@ test('abrir a tela não liga a TV; o toque pede uma vez, e a leitura seguinte a 
   tv.powerOnGate = new Promise<void>((resolve) => (answer = resolve));
   await turnOn(page).click();
   await expect.poll(() => tv.count('/power/on')).toBe(1);
-  await turnOn(page).click();
+  // The notice gives its place to the power button, which takes no other tap.
+  const power = page.getByRole('button', { name: 'Ligando a TV', exact: true });
+  await expect(power.locator('.ui-spinner')).toBeVisible();
+  await expect(page.locator('.ui-spinner')).toHaveCount(1);
+  await expect(line(page)).toHaveCount(0);
+  await power.dispatchEvent('click');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   tv.state = { ...HOT_STATE };
   answer();
   await expect(line(page)).toHaveCount(0);
@@ -55,7 +61,10 @@ test('abrir a tela não liga a TV; o toque pede uma vez, e a leitura seguinte a 
 test('a TV fora da rede aparece ligando', async ({ page }) => {
   tv.powerOnOutcome = 'waking';
   await turnOn(page).click();
-  await expect(line(page)).toContainText('Ligando');
+  await expect(
+    page.getByRole('button', { name: 'Ligando a TV', exact: true }).locator('.ui-spinner'),
+  ).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
 });
 
 test('a TV que não diz se ligou ganha uma frase na linha de aviso, sem cobrir o nome dela', async ({

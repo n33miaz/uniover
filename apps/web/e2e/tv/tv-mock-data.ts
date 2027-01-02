@@ -172,6 +172,8 @@ export interface TvMock {
   powerOnOutcome: 'on' | 'already_on' | 'waking' | 'uncertain' | null;
   /** Enquanto houver uma promessa aqui, `POST /power/on` espera por ela (para ver a TV sendo ligada). */
   powerOnGate: Promise<void> | null;
+  /** The same for `POST /power/off`. */
+  powerOffGate: Promise<void> | null;
   /** Os PCs que a conta convidada da sessão pareou (`GET /config/agent`); a TV de cada um sai de `tvs`, se ela a vê. */
   ownPcs: { slug: string; name: string; online: boolean }[];
   /** As TVs que cada computador achou na rede dele, como `GET /tvs/nearby?agent=` devolve (sem entrada: lista vazia). */

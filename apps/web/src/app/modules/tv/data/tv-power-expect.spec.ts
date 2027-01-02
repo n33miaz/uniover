@@ -55,6 +55,41 @@ describe('TvStore after a power tap', () => {
     expect(api.powerOff).toHaveBeenCalledTimes(1);
   });
 
+  it('a TV in Sleep Mode, which says "off", is turning off until its state changes', async () => {
+    const sleeping = { ...hot, power: 'off', link: { version: 1, state: 'tv_sleep' } };
+    await started(sleeping);
+    api.powerOff.mockReturnValue(never());
+    void store.powerOff();
+    expect(store.expectedPower()).toBe('off');
+    emit('tv.state', sleeping);
+    expect(store.expectedPower()).toBe('off');
+    emit('tv.state', { ...sleeping, link: { version: 1, state: 'tv_standby' } });
+    expect(store.expectedPower()).toBeNull();
+  });
+
+  it('a tap to turn on never moves the border of the ring', async () => {
+    await started(off);
+    api.powerOn.mockReturnValue(never());
+    const retry = TestBed.inject(TvRetry);
+    retry.press();
+    expect(retry.spinning()).toBe(false);
+  });
+
+  it('a new tap to turn on does not wait for the reading of the one that failed', async () => {
+    await started(off);
+    api.state.mockReturnValue(never());
+    api.powerOn.mockRejectedValueOnce(problem(504, 'agent-timeout'));
+    const retry = TestBed.inject(TvRetry);
+    retry.press();
+    await flush();
+    expect(store.expectedPower()).toBeNull();
+    api.powerOn.mockReturnValue(never());
+    retry.press();
+    expect(store.expectedPower()).toBe('on');
+    await flush();
+    expect(api.powerOn).toHaveBeenCalledTimes(2);
+  });
+
   it('a second tap to turn on sends nothing while the TV starts', async () => {
     await started(off);
     api.powerOn.mockResolvedValue('waking');

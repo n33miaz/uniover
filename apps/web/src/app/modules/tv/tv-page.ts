@@ -59,7 +59,7 @@ import { AppsModal } from './ui/apps-modal';
 import type { AddPc } from './data/tv-add-api';
 import { TvShortcut, TvSummary, shortcutLabel } from './data/tv-types';
 import { PcOffPress } from './input/pc-off-press';
-import { stripText } from './data/tv-status';
+import { powerWaitText, stripText } from './data/tv-status';
 import { HardwareVolumeChoice } from '../../shared/input/hardware-volume';
 import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { AdminMark } from '../../shared/ui/admin-mark';
@@ -272,10 +272,12 @@ export class TvPage {
       this.picker() === null,
   );
 
-  /** What went well, for screen readers only. */
+  /** What went well, or the wait for a power tap, for screen readers only. */
   protected readonly spoken = computed(() => {
     const notice = this.showToast() ? this.store.notice() : null;
-    return notice?.kind === 'info' ? notice.text : null;
+    if (notice) return notice.kind === 'info' ? notice.text : null;
+    const expected = this.store.expectedPower();
+    return expected && powerWaitText(expected);
   });
 
   private readonly injector = inject(Injector);
@@ -312,6 +314,7 @@ export class TvPage {
   protected readonly expectedPower = this.header.expected;
   protected readonly tvGray = this.header.tvGray;
   protected readonly tvOffDim = inject(TV_CONFIG).tvOffDim;
+  protected readonly powerShown = this.header.powerShown;
   protected readonly powerEnabled = this.header.powerEnabled;
   protected readonly powerLabel = this.header.powerLabel;
   protected readonly sideCount = this.header.sideCount;

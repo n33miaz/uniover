@@ -55,8 +55,14 @@ export class TvPageHeader {
       tvLooksOff(store.status(), store.linkState(), store.state()?.power)
     );
   });
-  /** The sheet has something to send: a command to the TV, or the request to turn it on. */
-  readonly powerEnabled = computed(() => this.sources.store.canSend() || this.turnsOn());
+  /** The sheet has something to send (a command, or the request to turn on). While it spins it is not dimmed. */
+  readonly powerEnabled = computed(
+    () => this.expected() !== null || this.sources.store.canSend() || this.turnsOn(),
+  );
+  /** The wait for a power tap shows here also for who turned the TV on by the notice and has no power key. */
+  readonly powerShown = computed(
+    () => this.sources.access.power() || this.sleepOnly() || this.expected() !== null,
+  );
   readonly powerLabel = computed(() => {
     const expected = this.expected();
     if (expected) return powerWaitText(expected);
