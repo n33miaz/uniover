@@ -1,5 +1,87 @@
 # Changelog
 
+## [0.93.1](https://github.com/n33miaz/uniover/compare/v0.93.0...v0.93.1) (2027-01-02)
+
+
+### Devices 0.83.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+* **pc:** drop delivered copies after a delay
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **pc:** give ice servers to files and sign-in
+* **web:** keep focus and block closed file send
+* **devices:** bound the handover and the shutdown
+
+
+### TV 0.69.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **tv:** look on other networks and name the cause
+* **tv:** bound stored apps and guard json numbers
+* **tv:** ask before replacing a saved phone tv
+
+
+### Training 0.49.2
+
+#### Bug Fixes
+
+* **tv:** bound stored apps and guard json numbers
+
+
+### Shopping 0.5.2
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Web 0.90.0
+
+#### Features
+
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **web:** keep focus and block closed file send
+* **web:** renew again when the network returns
+
+
+### Agent 0.77.0
+
+#### Features
+
+* **tv:** announce the phone permission to pcs
+* **pc:** drop delivered copies after a delay
+* **agent:** size what a pc cleanup could free
+* **devices:** mark pc input from its owner
+
+#### Bug Fixes
+
+* **tv:** drop only the named phone permission
+* **tv:** look on other networks and name the cause
+* **pc:** give ice servers to files and sign-in
+* **pc:** keep file refusals and lock icon cache
+* **agent:** release keys held by an ended program
+* **pc:** bind file notices to the pairing
+
+#### Performance Improvements
+
+* **agent:** connect before the windows setup
+
 ## [0.93.0](https://github.com/n33miaz/uniover/compare/v0.92.0...v0.93.0) (2027-01-02)
 
 
