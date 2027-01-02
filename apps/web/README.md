@@ -68,7 +68,7 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   `/treino/` e `/pc/` são buscadas do servidor na instalação, já com o manifest do módulo e o nonce da CSP. Um roteador de
   navegação por escopo mantém o manifest certo ao recarregar dentro de um módulo, online ou offline.
 - **Abertura pela rede primeiro.** A navegação busca a página no servidor com prazo curto
-  (`NAVIGATION_NETWORK_TIMEOUT_MS`, 1,5 s, em `core/pwa/sw-navigation.ts`); sem rede, passado o prazo, com erro 5xx,
+  (`NAVIGATION_NETWORK_TIMEOUT_MS`, 1 s, em `core/pwa/sw-navigation.ts`); sem rede, passado o prazo, com erro 5xx,
   redirecionamento ou resposta que não é HTML, abre a página do precache do mesmo escopo. A resposta da rede nunca é gravada.
   Depois de um deploy a página nova abre sob o worker antigo (os arquivos com hash dela vêm da rede); quando o worker novo
   assume, a página pergunta se ele guarda os scripts dela (`core/pwa/sw-shell.ts`) e, se sim, não recarrega. O registro usa

@@ -10,8 +10,11 @@
  * A resposta da rede nunca é gravada: o precache continua sendo a casca do worker no comando, inteira, para abrir offline.
  */
 
-/** Quanto a abertura espera a página da rede antes de usar a do precache (o servidor pode estar acordando). */
-export const NAVIGATION_NETWORK_TIMEOUT_MS = 1_500;
+/**
+ * Quanto a abertura espera a página da rede antes de usar a do precache (o servidor pode estar acordando). O servidor
+ * acordado entrega a página em 0,2 a 0,75 s; acima disso a espera só atrasa quem encontra o servidor dormindo.
+ */
+export const NAVIGATION_NETWORK_TIMEOUT_MS = 1_000;
 
 /** Quanto uma página que chegou depois do prazo vale para a próxima abertura do mesmo endereço. */
 const LATE_PAGE_MAX_AGE_MS = 30_000;
