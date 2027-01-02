@@ -59,6 +59,7 @@ from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY
 from uniover_agent.core.tv.prompt_lease import LEASE_CAPABILITY
 from uniover_agent.core.tv.question_target import TARGET_CAPABILITY
+from uniover_agent.core.vacuum_keys import VACUUM_CAPABILITY
 
 # Quem entende o fechamento 4411 "reconecte já" (`ServerRestartNow`): a API só o usa com quem
 # declarou isto.
@@ -114,6 +115,7 @@ API_LISTED_CAPABILITIES = frozenset(
         SELECT_CAPABILITY,
         TARGET_CAPABILITY,
         ACCESS_CAPABILITY,
+        VACUUM_CAPABILITY,
     }
 )
 
@@ -146,6 +148,7 @@ def hello_capabilities(  # noqa: PLR0913 - composição
     tv: TvSetup | TvSearch,
     pc: PcSetup | None,
     tv_direct: Iterable[str],
+    vacuum: Iterable[str] = (),
 ) -> tuple[str, ...]:
     """As capacidades do `hello` de agora; montadas de novo a cada `hello`."""
     return (
@@ -171,4 +174,5 @@ def hello_capabilities(  # noqa: PLR0913 - composição
             else ()
         ),
         *declarable_capabilities(tv_direct, features.supports),
+        *declarable_capabilities(vacuum, features.supports),
     )

@@ -235,6 +235,9 @@ class Settings(BaseSettings):
     # teto de envios por hora para todos os MACs. Desligado, nem declara a capacidade.
     net_wake: bool = True
     net_wake_per_hour: int = Field(default=6, ge=1, le=60)
+    # The robot vacuum by this PC (`vacuum.v1`). Off, the capability is not declared and no key is
+    # received or used; one that is already in the vault stays there.
+    vacuum_control: bool = True
     # Favoritos que o app pode abrir: `Nome=destino` (programa, documento ou endereço). Só o nome e
     # um identificador viajam; o destino fica neste PC. Na variável de ambiente, separados por `;`.
     pc_apps: Annotated[list[str], NoDecode] = Field(default_factory=list)

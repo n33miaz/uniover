@@ -146,6 +146,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `update_handover` | `false` | passagem sem queda (ver a seção própria; `UNIOVER_UPDATE_HANDOVER=1`) |
 | `disk_warn_mb`, `disk_critical_mb` | `2048`, `600` | alarmes de espaço livre na pasta do agente (aviso e crítico) |
 | `net_wake`, `net_wake_per_hour` | `true`, `6` | acordar outro aparelho da rede local a pedido da API (`net.wake.v1`) e o teto de envios por hora |
+| `vacuum_control` | `true` | deixa o PC guardar a chave de um robô aspirador e comandá-lo (`vacuum.v1`); `false` não declara a capacidade |
 | `pc_clipboard_read` | `false` | permite ao app ler a área de transferência do PC |
 | `pc_direct_api_grace_seconds` | `30` | quanto o canal direto sobrevive à queda da conexão com a API |
 | `pc_direct_reconcile_seconds` | `10` | prazo da API para reconhecer o canal direto depois de o agente reconectar |
@@ -767,6 +768,20 @@ de novo. Ela guarda o id da entrega que a instalou, e só o `tv.access.drop.v2` 
 O pedido só responde `ok` quando a TV o recebeu. Quando nada pode aparecer na tela, a resposta diz por quê:
 `tv_unreachable`, `tv_standby`, `permission_refused`, `pair_timeout`, `pair_failed`, `tv_not_selected` (o `tvId` do pedido
 é de outra TV) ou `agent_stopping` (o PC acabou de trocar de TV e reinicia). Nenhum deles apaga o token guardado.
+
+### Robô aspirador pelo PC
+
+O PC pode guardar a chave de um robô aspirador da rede local para lê-lo e comandá-lo a pedido da API (`vacuum.*`, ADR 0059).
+O celular sela a chave para uma entrega só: o PC mostra um código, a pessoa o digita no app, e a chave só é guardada depois
+que o robô respondeu a ela. A entrega vale 5 minutos e um uso, e termina com a conexão.
+
+- **No cofre:** `vacuum:<id do robô na API>` tem a chave, o id no fabricante, o produto, a versão, o endereço e o `agentId`;
+  `vacuum-robots` tem a lista dos ids (até 8), porque o cofre não lista. A lista é gravada antes da entrada e apagada depois.
+- **Quando sai do cofre:** quando a lista de `vacuum.keep.v1` não traz o robô, quando a API recusa a credencial deste PC, e na
+  partida, se a entrada é de outro `agentId`.
+- **No registro:** só o tipo do pedido, o id do robô na API e o código da resposta.
+- **Para desfazer:** tire a chave pelo app e depois use `vacuum_control = false`, que não declara a capacidade nem apaga o que
+  já está guardado. A capacidade `vacuum.v1` só vai no `hello` quando a API a lista.
 
 ### Procura de TVs na rede
 

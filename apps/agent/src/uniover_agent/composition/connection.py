@@ -116,6 +116,7 @@ from uniover_agent.composition.system import (
 from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.composition.tv_lane import MainLoopTransport, TvLaneHop, build_tv_lane
 from uniover_agent.composition.tv_search import build_search
+from uniover_agent.composition.vacuum import VacuumSetup, build_vacuum
 from uniover_agent.config import (
     Settings,
     agent_source_dir,
@@ -153,6 +154,7 @@ from uniover_agent.core.api_features import (
     LoopLagGate,
 )
 from uniover_agent.core.connection import (
+    STOP_CREDENTIAL_REJECTED,
     STOP_DUPLICATE,
     STOP_HANDOVER,
 )
@@ -232,12 +234,13 @@ def log_file_path(settings: Settings) -> Path:
     return installation_base() / "logs" / "agent.log"
 
 
-def build_remote_care(
+def build_remote_care(  # noqa: PLR0913, PLR0917 - composição
     settings: Settings,
     transport: Transport,
     envelopes: EnvelopeFactory,
     secrets: SecretStore,
     agent_id: str,
+    more_secrets: Callable[[], list[str]] = list,
 ) -> dict[str, Handler]:
     """Manutenção remota: registro sem segredos e pedidos de atualizar ou reiniciar; com
     `net_wake`, acordar um vizinho da rede local."""
@@ -250,7 +253,7 @@ def build_remote_care(
 
     def known_secrets() -> list[str]:
         token = secrets.get(agent_id)
-        return [token] if token else []
+        return [*([token] if token else []), *more_secrets()]
 
     wake: dict[str, Handler] = {}
     if settings.net_wake:
@@ -496,7 +499,7 @@ async def run(
             await hop.stop()
 
 
-async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
+async def _shutdown(  # noqa: PLR0912, PLR0913 - tudo o que o encerramento fecha, nomeado
     exit_watch: asyncio.Task[None],
     takeover: asyncio.Task[None] | None,
     handover_tasks: list[asyncio.Task[None]],
@@ -513,6 +516,7 @@ async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
     owner: asyncio.Event,
     run_state: RunState,
     stopped_because: str,
+    vacuum: VacuumSetup | None = None,
 ) -> None:
     """O encerramento de `_serve`: fecha tudo na ordem em que foi aberto, cada passo com prazo."""
     # Ao encerrar, fecha a sessão com a TV de forma limpa (não deixa o canal pendurado).
@@ -544,6 +548,8 @@ async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
         await process.drain(HANDOVER_DRAIN_SECONDS)
     # Fecha a faixa no laço dela (solta as teclas e os botões lá) e depois para a thread.
     await _close_within("os comandos em curso", process.aclose())
+    if vacuum is not None:
+        await _close_within("a janela do robô", vacuum.aclose())
     if pc is not None:
         await _close_within("a thread da entrada do PC", pc.stop_input())
     if tv is not None:
@@ -670,6 +676,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         arrival_progress = None
     # Sem TV configurada, este PC ainda procura as da rede e passa a controlar a escolhida no app.
     tv_commands = tv if tv is not None else build_search(None, TvKnown(), transport, envelopes)
+    vacuum = build_vacuum(settings, agent_id, secrets, transport, gate, clock)
     lanes.append(tv_hop)
     tv_hop.start()
     if tv is None or (not handover and not tv.prepare):
@@ -767,13 +774,18 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         if tv is not None and tv.cleanup_scheduler is not None
         else None
     )
+    remote_care = build_remote_care(
+        settings, transport, envelopes, secrets, agent_id, vacuum.known_secrets
+    )
+    # The robot takes seconds, and its own limits: nothing waits behind it.
+    background_types = {*tv_commands.background_commands, *vacuum.handlers}
     process = ProcessMessage(
         agent_id,
         gate,
         build_handler(
             clock,
             tv_commands,
-            build_remote_care(settings, transport, envelopes, secrets, agent_id),
+            {**remote_care, **vacuum.handlers},
             pc,
             tv_hop if tv_hop.host is not None else None,
         ),
@@ -781,11 +793,11 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         transport,
         # Os ids de POWER já aceitos sobrevivem a reinício e hibernação (POWER alterna a TV).
         power_store=PowerIdFile(installation_base() / "runtime"),
-        background_types=tv_commands.background_commands,
+        background_types=background_types,
         silent_types=tv.silent_commands if tv is not None else (),
         # Comandos de fundo (limpeza, TV Livre, busca) são longos por natureza: só teclas têm teto.
         command_timeout_seconds=settings.tv_command_timeout_seconds if tv is not None else None,
-        uncapped_types=tv_commands.background_commands,
+        uncapped_types=background_types,
         observe_timestamp=api_clock.observe,
         timestamp_age=api_clock.age,
         # A faixa do PC (e o canal direto) tem o laço dela: o comando de entrada que chega pela
@@ -920,6 +932,15 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     preparing_delivery = asyncio.create_task(delivery.prepare(), name="diagnostics-prepare")
     await asyncio.wait({preparing_delivery}, timeout=DIAGNOSTICS_PREPARE_SECONDS)
     background: list[asyncio.Task[None]] = []
+    # In the loop of the TV, behind the commands that arrived before.
+    tv_link_lost: Callable[[], None] = (
+        tv_hop.to_tv(tv.connection_lost) if tv is not None else lambda: None
+    )
+
+    def link_lost() -> None:
+        tv_link_lost()
+        vacuum.connection_lost()
+
     events = ConnectionEvents(
         features=features,
         loop_lag_gate=loop_lag_gate,
@@ -935,8 +956,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         background=background,
         start_refresh=start_refresh,
         handover=handover,
-        # In the loop of the TV, behind the commands that arrived before.
-        link_lost=tv_hop.to_tv(tv.connection_lost) if tv is not None else lambda: None,
+        link_lost=link_lost,
     )
 
     update_source = FileUpdateStatus(default_status_path(), agent_source_dir())
@@ -969,7 +989,13 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         random.SystemRandom().random,
         agent_version=build_version(),
         capabilities=lambda: hello_capabilities(
-            settings, features, delivery, tv=tv_commands, pc=pc, tv_direct=tv_direct_capabilities
+            settings,
+            features,
+            delivery,
+            tv=tv_commands,
+            pc=pc,
+            tv_direct=tv_direct_capabilities,
+            vacuum=vacuum.capabilities,
         ),
         on_connected=events.on_connected,
         on_disconnected=events.on_disconnected,
@@ -1189,5 +1215,9 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             owner=owner,
             run_state=run_state,
             stopped_because=stopped_because,
+            vacuum=vacuum,
         )
+    if supervisor.stop_reason == STOP_CREDENTIAL_REJECTED:
+        # Only now: a key that was arriving can no longer be kept after this.
+        vacuum.forget_all()
     return _exit_code(supervisor, timed_out=timed_out, moved=moved)
