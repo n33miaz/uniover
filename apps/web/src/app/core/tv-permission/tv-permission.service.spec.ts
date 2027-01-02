@@ -138,6 +138,7 @@ describe('TvPermissionService', () => {
     ['agent-offline', 503, {}, 'noanswer'],
     ['agent-timeout', 504, {}, 'noanswer'],
     ['command-failed', 502, { agentError: 'tv_unreachable' }, 'unreachable'],
+    ['command-failed', 502, { agentError: 'tv_standby' }, 'standby'],
     ['permission-unsupported', 409, {}, 'unsupported'],
     ['command-failed', 502, { agentError: 'permission_in_progress' }, 'busy'],
     ['command-failed', 502, { agentError: 'permission_screen_required' }, 'noscreen'],

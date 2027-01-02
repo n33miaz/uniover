@@ -6,6 +6,7 @@ import type { AddScanOutcome } from './tv-add-steps';
 export type AddFailure =
   | 'taken'
   | 'unreachable'
+  | 'standby'
   | 'unsupported'
   | 'code'
   | 'wait'
@@ -74,6 +75,11 @@ export function addFailureText(failure: AddFailure): AddTrouble {
       return {
         title: $localize`:@@tv.add.fail.unreachable.title:A TV não respondeu`,
         how: lookAtTv,
+      };
+    case 'standby':
+      return {
+        title: $localize`:@@tv.add.fail.standby.title:A TV está desligada`,
+        how: $localize`:@@tv.add.fail.standby.how:Ligue a TV e tente de novo.`,
       };
     case 'unsupported':
       return {

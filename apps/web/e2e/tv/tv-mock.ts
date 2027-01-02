@@ -269,6 +269,13 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
           extra: { agentError: 'tv_unreachable' },
         });
       }
+      if (mock.permissionAnswer === 'standby') {
+        return problem(route, {
+          status: 502,
+          kind: 'command-failed',
+          extra: { agentError: 'tv_standby' },
+        });
+      }
       if (mock.permissionAnswer === 'busy') {
         return problem(route, {
           status: 502,

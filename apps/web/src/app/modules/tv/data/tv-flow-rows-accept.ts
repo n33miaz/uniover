@@ -173,6 +173,17 @@ export const ACCEPT_ROWS: Readonly<
       },
     ],
   },
+  'failure:standby': {
+    shows: 'A TV está desligada',
+    tap: 'Tentar de novo',
+    ways: [
+      {
+        how: 'the TV is in standby',
+        given: answers({ 'POST /permission/request': agentError('tv_standby') }),
+        reach: (tv) => tv.toAccept(),
+      },
+    ],
+  },
   'failure:unsupported': {
     shows: 'O PC precisa de atualização',
     tap: 'Tentar de novo',

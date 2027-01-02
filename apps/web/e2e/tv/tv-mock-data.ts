@@ -182,7 +182,7 @@ export interface TvMock {
    * O que `POST /permission/request` responde: `asked` (o aviso foi para a TV e, com `grantOnAsk`, o aceite já vale),
    * `unreachable` (a TV não respondeu), `unsupported` (computador antigo) ou `busy` (o aviso já está na TV).
    */
-  permissionAnswer: 'asked' | 'unreachable' | 'unsupported' | 'busy';
+  permissionAnswer: 'asked' | 'unreachable' | 'standby' | 'unsupported' | 'busy';
   /** Com `asked`, a TV passa a reconhecer o UniOver na hora (a pessoa aceitou). */
   grantOnAsk: boolean;
   /**

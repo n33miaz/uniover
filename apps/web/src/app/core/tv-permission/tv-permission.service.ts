@@ -30,6 +30,7 @@ export interface PermissionPending {
  * - `elsewhere`: the PC drives another TV, and nothing was asked;
  * - `noanswer`: o servidor ou o computador da TV não respondeu;
  * - `unreachable`: a TV não respondeu ao computador;
+ * - `standby`: the TV is off (in standby), and nothing was asked;
  * - `unsupported`: o computador da TV é antigo demais para pedir;
  * - `busy`: o aviso já está na tela da TV;
  * - `noscreen`: o aval do celular ainda não chegou ao computador, e nada foi pedido à TV;
@@ -40,6 +41,7 @@ export type PermissionAsk =
   | 'elsewhere'
   | 'noanswer'
   | 'unreachable'
+  | 'standby'
   | 'unsupported'
   | 'busy'
   | 'noscreen'
@@ -226,6 +228,7 @@ function askFailure(error: unknown): PermissionAsk {
       : null;
   if (isTvNotSelected(error)) return 'elsewhere';
   if (agentError === 'tv_unreachable') return 'unreachable';
+  if (agentError === 'tv_standby') return 'standby';
   if (agentError === 'permission_in_progress') return 'busy';
   if (agentError === 'permission_screen_required') return 'noscreen';
   return 'failed';

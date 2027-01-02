@@ -30,6 +30,7 @@ describe('tv-add-failure', () => {
     const texts: Readonly<Record<AddFailure, readonly [title: string, how: string]>> = {
       taken: ['Não deu para conectar', 'Este PC já controla uma TV.'],
       unreachable: ['A TV não respondeu', 'Veja se ela está ligada e no mesmo Wi-Fi.'],
+      standby: ['A TV está desligada', 'Ligue a TV e tente de novo.'],
       unsupported: ['O PC precisa de atualização', 'Atualize o UniOver nele e tente de novo.'],
       code: ['O código não serviu', 'Ele pode ter vencido. Peça outro.'],
       wait: ['Espere um pouco', 'Tente de novo em alguns segundos.'],
