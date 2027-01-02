@@ -1,0 +1,66 @@
+<app-card-sheet [heading]="heading" (closed)="closed.emit()">
+  <div class="body">
+    <p class="robot">{{ unit().name }}</p>
+    @if (problem(); as problem) {
+      <p class="ui-notice bad" role="alert">{{ problem }}</p>
+      <button type="button" class="ui-btn block" (click)="access.read()" i18n="@@vacuum.retry">
+        Tentar de Novo
+      </button>
+    } @else if (lead(); as lead) {
+      <p>{{ lead }}</p>
+      @if (rows().length > 0) {
+        <ul class="ui-group">
+          @for (pc of rows(); track pc.slug) {
+            <li class="ui-row" tabindex="-1">
+              <span class="ui-row-text">
+                <strong class="ui-row-title">{{ pc.name }} </strong>
+                @if (pc.said) {
+                  <span class="ui-row-sub">{{ pc.said }} </span>
+                }
+              </span>
+              @if (pc.take || pc.give) {
+                <span class="ways">
+                  @if (pc.take) {
+                    <button
+                      type="button"
+                      class="ui-btn"
+                      [attr.aria-disabled]="access.task() ? 'true' : null"
+                      [attr.aria-label]="pc.takeLabel"
+                      (click)="press('take', pc)"
+                      i18n="@@vacuum.pc.take"
+                    >
+                      Tirar do PC
+                    </button>
+                  }
+                  @if (pc.give) {
+                    <button
+                      type="button"
+                      class="ui-btn primary"
+                      [attr.aria-disabled]="access.task() ? 'true' : null"
+                      [attr.aria-label]="pc.giveLabel"
+                      (click)="press('give', pc)"
+                      i18n="@@vacuum.pc.give"
+                    >
+                      Entregar a Chave
+                    </button>
+                  }
+                </span>
+              }
+              @if (pc.refusal) {
+                <p class="ui-notice bad" role="alert">{{ pc.refusal }}</p>
+              }
+            </li>
+          }
+        </ul>
+      }
+      @if (waits()) {
+        <p i18n="@@vacuum.pc.lost">
+          Se este PC foi perdido ou vendido, pareie o robô de novo no app do fabricante.
+        </p>
+      }
+    } @else {
+      <div class="wait" aria-hidden="true">{{ reading }}</div>
+    }
+    <p class="ui-visually-hidden" role="status">{{ progress() }}</p>
+  </div>
+</app-card-sheet>

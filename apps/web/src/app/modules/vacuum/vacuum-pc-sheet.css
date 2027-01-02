@@ -1,0 +1,46 @@
+.body {
+  display: grid;
+  gap: var(--space-3);
+}
+p {
+  margin: 0;
+  color: var(--a-ink2);
+}
+.robot {
+  margin-top: calc(-1 * var(--space-2));
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+/* A narrow screen puts the buttons below the words. */
+.ui-row {
+  flex-wrap: wrap;
+}
+.ui-row:focus {
+  outline: none;
+}
+.ui-row-text {
+  flex-basis: 11rem;
+}
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+/* Two buttons that do not fit side by side take the whole row, one below the other. */
+.ways .ui-btn {
+  flex-grow: 1;
+}
+.ui-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.ui-notice {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  color: var(--a-ink);
+}
+.wait {
+  min-height: 7.5rem;
+  color: var(--a-ink2);
+}
