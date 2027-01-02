@@ -182,8 +182,14 @@ async def test_a_put_of_another_delivery_leaves_the_open_one(pc: Pc) -> None:
 async def test_a_delivery_serves_once(pc: Pc) -> None:
     await pc.begin()
     sealed = seal(pc.public_key)
-    answers = await asyncio.gather(pc.put(sealed), pc.put(sealed))
-    assert [code(answer) for answer in answers] == ["ok", "expired"]
+    meanwhile: list[str] = []
+
+    async def during() -> None:
+        meanwhile.append(code(await pc.put(sealed)))
+
+    pc.vacuum.during = during
+    assert code(await pc.put(sealed)) == "ok"
+    assert meanwhile == ["expired"]
     assert code(await pc.put(sealed)) == "expired"
     assert len(pc.vacuum.read_robots) == 1
 

@@ -1,5 +1,6 @@
 """The phone and the robot of a delivery, faked. Every value here is invented."""
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -64,6 +65,7 @@ class FakeVacuum:
         return CONTROLS
 
     async def _said(self) -> str:
+        await asyncio.sleep(0)  # like a real robot, lets the other tasks run
         if self.during is not None:
             await self.during()
         if isinstance(self.answer, Exception):
