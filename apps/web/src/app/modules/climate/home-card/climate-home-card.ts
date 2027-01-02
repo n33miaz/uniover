@@ -7,7 +7,7 @@ import {
   effect,
   inject,
   input,
-  signal,
+  linkedSignal,
   untracked,
 } from '@angular/core';
 import { ClimateAvailability } from '../../../core/modules/climate-availability';
@@ -123,7 +123,10 @@ export class ClimateHomeCard {
 
   protected readonly unit = computed<ClimateUnit | undefined>(() => this.store.units()[0]);
   /** The power was asked and has no answer yet: until then nothing else is sent. */
-  protected readonly switching = signal(false);
+  protected readonly switching = linkedSignal({
+    source: () => this.store.account(),
+    computation: () => false,
+  });
   /** The limits of the degrees, when there are degrees to change now; the same rule as the page. */
   protected readonly limits = computed(() => {
     const unit = this.unit();
@@ -211,6 +214,8 @@ export class ClimateHomeCard {
     });
     effect(() => {
       const current = this.current();
+      // Another account came in place: its units are others.
+      this.store.account();
       untracked(() => {
         if (current) void this.store.refresh();
         // The degrees that waited for the finger to rest leave with the card.
@@ -229,8 +234,9 @@ export class ClimateHomeCard {
 
   protected async power(unit: ClimateUnit): Promise<void> {
     if (this.switching()) return;
+    const account = this.store.account();
     this.switching.set(true);
     await this.store.change(unit.id, { power: !unit.state.power });
-    this.switching.set(false);
+    if (account === this.store.account()) this.switching.set(false);
   }
 }

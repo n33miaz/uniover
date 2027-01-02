@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ClimateAvailability } from '../../../core/modules/climate-availability';
+import { SessionState } from '../../../core/session/session-state';
 import { TARGET_DELAY_MS } from '../climate-store';
 import { NO_LIMITS, makeUnit } from '../climate-test-kit';
 import type { ClimateUnit } from '../climate-types';
@@ -204,5 +205,52 @@ describe('ClimateHomeCard', () => {
     press('Mais um grau');
     fixture.destroy();
     http.expectOne(STATE).flush(makeUnit('Sala'));
+  });
+
+  describe('when another account comes in place', () => {
+    const as = (id: string) =>
+      TestBed.inject(SessionState).setUser({ id, email: '', displayName: id, role: 'owner' });
+
+    beforeEach(async () => {
+      as('a');
+      await open([makeUnit('Sala')]);
+    });
+
+    it('shows nothing of the one before and reads again', async () => {
+      press('Desligar Sala');
+      await tick();
+      const late = http.expectOne(STATE);
+      as('b');
+      await tick();
+      expect(names()).toEqual([]);
+      http.expectOne(UNITS).flush({ connection: 'ok', units: [makeUnit('Quarto')] });
+      await tick();
+      expect(text('.name')).toBe('Quarto');
+      // The command of the one before, still without an answer, does not hold the keys.
+      expect(el.querySelector('.power')!.getAttribute('aria-disabled')).toBeNull();
+      late.flush(makeUnit('Sala'));
+      await tick();
+      expect(text('.name')).toBe('Quarto');
+    });
+
+    it('reads only when it comes back to the front', async () => {
+      bring(false);
+      as('b');
+      await tick();
+      http.expectNone(UNITS);
+      expect(el.textContent).not.toContain('Sala');
+      bring(true);
+      http.expectOne(UNITS).flush({ connection: 'ok', units: [] });
+      await tick();
+      expect(text('.title')).toBe('Nenhum Ar Encontrado');
+    });
+
+    it.each(['another card comes', 'the card leaves'])('sends nothing that waited: %s', (how) => {
+      press('Mais um grau');
+      as('b');
+      if (how === 'the card leaves') fixture.destroy();
+      else bring(false);
+      http.expectNone(STATE);
+    });
   });
 });

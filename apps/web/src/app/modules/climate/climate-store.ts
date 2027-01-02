@@ -1,9 +1,19 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { firstValueFrom, type Observable } from 'rxjs';
+import {
+  EnvironmentInjector,
+  Injectable,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { EMPTY, firstValueFrom, from, switchMap, type Observable } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { problemOf } from '../../core/auth/api-problem';
+import { AUTH_CONFIG, AuthService } from '../../core/auth/auth.service';
 import { APP_CONFIG } from '../../core/config/app-config';
+import { SessionState } from '../../core/session/session-state';
 import { failureText, stayedOnText } from './climate-labels';
 import {
   fitTarget,
@@ -46,15 +56,28 @@ const isEmpty = (change: ClimateChange) => Object.keys(change).length === 0;
 /**
  * The units as the screen shows them: the last read state with what the person has just chosen on top. Each unit has one
  * request at a time; the answer of a command is the state read again, and a failure drops what was chosen.
+ *
+ * All of it is of one account. When another one comes in place, what waited is dropped without being sent and a late answer
+ * says nothing. That is checked before every request and after every answer, because an effect may run later than a touch.
  */
 @Injectable()
 export class ClimateStore {
   private readonly http = inject(HttpClient);
+  private readonly session = inject(SessionState);
+  private readonly environment = inject(EnvironmentInjector);
+  private readonly minLeadMs = inject(AUTH_CONFIG).minLeadMs;
   private readonly read = signal<readonly ClimateUnit[]>([]);
   private readonly chosen = signal<Readonly<Record<string, ClimateChange>>>({});
   private readonly lines = new Map<string, Line>();
   /** Grows with every reading and command: a reading that left before the last one says nothing new. */
   private turn = 0;
+  /** The account that everything here is of. */
+  private owner = this.session.accountId();
+  /** Grows when the account changes: an answer to the one before is not for this one. */
+  private epoch = 0;
+
+  /** The account in use. Who shows the units reads them again when it changes. */
+  readonly account = this.session.accountId;
 
   /** `null` until the first reading. */
   readonly connection = signal<ClimateConnection | null>(null);
@@ -67,13 +90,24 @@ export class ClimateStore {
     this.read().map((unit) => withChange(unit, this.chosen()[unit.id] ?? {})),
   );
 
+  constructor() {
+    effect(() => {
+      this.account();
+      untracked(() => this.syncAccount());
+    });
+  }
+
   async refresh(): Promise<void> {
+    this.syncAccount();
+    // Signed out, there is nobody to read for.
+    if (this.session.status() === 'anonymous') return;
     if ([...this.lines.values()].some((line) => line.running || line.timer)) return;
     const turn = ++this.turn;
     try {
       const { connection, units } = await firstValueFrom(
         this.http.get<ClimateUnits>(`${BASE}/units`),
       );
+      this.syncAccount();
       if (turn !== this.turn) return;
       this.read.set(units);
       this.connection.set(connection);
@@ -81,6 +115,7 @@ export class ClimateStore {
       if (units.some(({ sharedBy }) => sharedBy && !this.holders()[sharedBy]))
         void this.readHolders();
     } catch (error) {
+      this.syncAccount();
       if (turn !== this.turn) return;
       if (problemOf(error)?.status === 404) this.gone.set(true);
       else this.note.set({ kind: 'failed', unit: null, text: failureText(error) });
@@ -89,10 +124,12 @@ export class ClimateStore {
 
   /** Without the names the units work the same; the next reading asks again. */
   private async readHolders(): Promise<void> {
+    const epoch = this.epoch;
     try {
       const { others } = await firstValueFrom(
         this.http.get<components['schemas']['HouseholdsResponse']>(FAMILY),
       );
+      if (!this.live(epoch)) return;
       const holders = others.flatMap(({ members }) => members.filter(({ isOwner }) => isOwner));
       this.holders.set(
         Object.fromEntries(holders.map(({ userId, displayName }) => [userId, displayName])),
@@ -118,6 +155,7 @@ export class ClimateStore {
 
   /** Shows a number now and sends it after a rest: quick touches become one request. */
   changeAfterRest(id: string, change: ClimateChange): void {
+    if (!this.has(id)) return;
     const line = this.line(id);
     clearTimeout(line.timer);
     line.pending = { ...line.pending, ...change };
@@ -128,6 +166,7 @@ export class ClimateStore {
 
   /** Sends now, with the degrees that were waiting. Gives why it failed, or `null`. */
   change(id: string, change: ClimateChange): Promise<string | null> {
+    if (!this.has(id)) return Promise.resolve(null);
     const line = this.line(id);
     line.pending = { ...line.pending, ...change };
     this.choose(id, change);
@@ -137,11 +176,14 @@ export class ClimateStore {
 
   /** The screen goes away: what was waiting leaves now. */
   flush(): void {
+    this.syncAccount();
     for (const [id, line] of this.lines) if (line.timer) void this.send(id);
   }
 
   /** Turns the unit off in `minutes`, or cancels it with `null`. Gives why it failed, or `null`. */
   async schedule(id: string, minutes: number | null): Promise<string | null> {
+    if (!this.has(id)) return null;
+    const epoch = this.epoch;
     const url = `${this.url(id)}/off-timer`;
     this.note.set({ kind: 'sending', unit: id });
     const failure = await this.command(
@@ -150,7 +192,7 @@ export class ClimateStore {
         ? this.http.delete<ClimateUnit>(url)
         : this.http.put<ClimateUnit>(url, { minutes }),
     );
-    if (failure === null) this.note.set({ kind: 'confirmed', unit: id });
+    if (failure === null && this.live(epoch)) this.note.set({ kind: 'confirmed', unit: id });
     return failure;
   }
 
@@ -159,6 +201,8 @@ export class ClimateStore {
    * not turn off are named in the note.
    */
   async turnAllOff(): Promise<string | null> {
+    if (this.syncAccount()) return null;
+    const epoch = this.epoch;
     // What still waited was for units that are on.
     for (const line of this.lines.values()) {
       clearTimeout(line.timer);
@@ -166,18 +210,20 @@ export class ClimateStore {
       line.pending = {};
     }
     await Promise.all([...this.lines.values()].map((line) => line.running));
+    if (!this.live(epoch)) return null;
     this.chosen.set({});
     this.turn++;
     const results = new Map<string, string>();
     try {
       const answer = await firstValueFrom(
-        this.http.post<ClimateOffAnswer>(`${BASE}/units/off`, null),
+        this.ofAccount(epoch, this.http.post<ClimateOffAnswer>(`${BASE}/units/off`, null)),
       );
+      if (!this.live(epoch)) return null;
       for (const { id, result } of answer.units) results.set(id, result);
     } catch (error) {
-      return failureText(error);
+      return this.live(epoch) ? failureText(error) : null;
     } finally {
-      this.turn++;
+      if (epoch === this.epoch) this.turn++;
     }
     const stayed = this.read().filter((unit) => {
       const result = results.get(unit.id);
@@ -191,17 +237,21 @@ export class ClimateStore {
       ),
     );
     await this.refresh();
-    if (stayed.length > 0)
+    if (stayed.length > 0 && this.live(epoch))
       this.note.set({ kind: 'failed', unit: null, text: stayedOnText(stayed) });
     return null;
   }
 
   /** Gives why it failed, or `null`. The token only passes through here. */
   async connect(token: string, country: string): Promise<string | null> {
+    if (this.syncAccount()) return null;
+    const epoch = this.epoch;
     try {
-      await firstValueFrom(this.http.put(`${BASE}/connection`, { token, country }));
+      await firstValueFrom(
+        this.ofAccount(epoch, this.http.put(`${BASE}/connection`, { token, country })),
+      );
     } catch (error) {
-      return failureText(error);
+      return this.live(epoch) ? failureText(error) : null;
     }
     await this.refresh();
     return null;
@@ -216,6 +266,7 @@ export class ClimateStore {
   }
 
   private async run(id: string, line: Line): Promise<string | null> {
+    const epoch = this.epoch;
     // Degrees still at rest (`timer`) wait for their own turn.
     while (!isEmpty(line.pending) && !line.timer) {
       const { target, ...rest } = line.pending;
@@ -228,6 +279,7 @@ export class ClimateStore {
         this.http.post<ClimateUnit>(`${this.url(id)}/state`, this.bodyOf(id, change)),
         change,
       );
+      if (!this.live(epoch)) return null;
       if (failure !== null) {
         clearTimeout(line.timer);
         line.timer = undefined;
@@ -246,21 +298,65 @@ export class ClimateStore {
     request: Observable<ClimateUnit>,
     sent: ClimateChange = {},
   ): Promise<string | null> {
+    const epoch = this.epoch;
     this.turn++;
     try {
-      const unit = await firstValueFrom(request);
+      const unit = await firstValueFrom(this.ofAccount(epoch, request));
+      if (!this.live(epoch)) return null;
       this.replace(id, () => unit);
       this.keepLater(id, unit, sent);
       return null;
     } catch (error) {
+      if (!this.live(epoch)) return null;
       const text = failureText(error);
       if (problemOf(error)?.kind === 'climate-unit-offline')
         this.replace(id, (unit) => ({ ...unit, online: false }));
       this.note.set({ kind: 'failed', unit: id, text, change: sent });
       return text;
     } finally {
-      this.turn++;
+      if (epoch === this.epoch) this.turn++;
     }
+  }
+
+  /**
+   * A request that changes something, for the account of `epoch` only. A token about to end is renewed first, because the
+   * renewal may bring the account that came in another tab: then nothing is sent.
+   */
+  private ofAccount<T>(epoch: number, request: Observable<T>): Observable<T> {
+    const { session } = this;
+    if (session.expiresAt() === null || session.bearer(Date.now() + this.minLeadMs) !== null)
+      return request;
+    return from(this.environment.get(AuthService).accessToken()).pipe(
+      switchMap(() => (this.live(epoch) ? request : EMPTY)),
+    );
+  }
+
+  /** The account is still the one of `epoch`. */
+  private live(epoch: number): boolean {
+    this.syncAccount();
+    return epoch === this.epoch;
+  }
+
+  /** Forgets everything when the account is another one; tells whether it was. */
+  private syncAccount(): boolean {
+    const next = this.account();
+    if (next === this.owner) return false;
+    this.owner = next;
+    this.epoch++;
+    this.turn++;
+    for (const line of this.lines.values()) {
+      clearTimeout(line.timer);
+      line.timer = undefined;
+      line.pending = {};
+    }
+    this.lines.clear();
+    this.read.set([]);
+    this.chosen.set({});
+    this.holders.set({});
+    this.connection.set(null);
+    this.note.set(null);
+    this.gone.set(false);
+    return true;
   }
 
   /** What was chosen meanwhile stays on top of the answer, with the degrees inside the limits it brought or without them. */
@@ -285,7 +381,14 @@ export class ClimateStore {
     return this.read().some((unit) => unit.id === id && unit.controls) ? { set: change } : change;
   }
 
+  /** The unit is one of the account in use. */
+  private has(id: string): boolean {
+    this.syncAccount();
+    return this.read().some((unit) => unit.id === id);
+  }
+
   private takesDegrees(id: string): boolean {
+    this.syncAccount();
     return this.read().some((unit) => unit.id === id && limitsOf(unit) !== null);
   }
 

@@ -5,6 +5,8 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { AuthService } from '../../core/auth/auth.service';
+import { SessionState } from '../../core/session/session-state';
 import { ClimateStore, TARGET_DELAY_MS } from './climate-store';
 import { NO_LIMITS, makeUnit } from './climate-test-kit';
 import type { ClimateUnit } from './climate-types';
@@ -41,8 +43,9 @@ describe('ClimateStore', () => {
     await read([makeUnit('sala'), makeUnit('quarto')]);
   });
   afterEach(() => {
-    http.verify();
     vi.useRealTimers();
+    localStorage.clear();
+    http.verify();
   });
 
   it('turns quick touches on the degrees into one request with the last value', async () => {
@@ -230,5 +233,115 @@ describe('ClimateStore', () => {
     http.expectOne(UNITS).flush({ connection: 'ok', units: [] });
     expect(await accepted).toBeNull();
     expect(store.units()).toEqual([]);
+  });
+
+  describe('when another account comes in place', () => {
+    const FAMILY = '/api/v1/identity/household';
+    const as = (id: string) =>
+      TestBed.inject(SessionState).setUser({ id, email: '', displayName: id, role: 'owner' });
+    const tokenOf = (id: string) => `x.${btoa(JSON.stringify({ sub: id }))}.x`;
+    const nothingSent = () => http.expectNone(({ url }) => url.startsWith(UNITS));
+
+    beforeEach(async () => {
+      as('a');
+      await read([makeUnit('sala'), makeUnit('quarto')]);
+    });
+
+    it.each<[string, () => unknown]>([
+      ['the timer', () => undefined],
+      ['what was waiting', () => store.flush()],
+      ['a tap', () => store.change('sala', { power: false })],
+      ['the degrees', () => store.setTarget('sala', 26)],
+      ['an off timer', () => store.schedule('sala', 30)],
+      ['turning all off', () => store.turnAllOff()],
+    ])('sends nothing of the one before: %s', async (_, act) => {
+      store.setTarget('sala', 25);
+      // No effect has run yet: the check is made before every request.
+      as('b');
+      act();
+      await vi.advanceTimersByTimeAsync(TARGET_DELAY_MS);
+      nothingSent();
+      expect(store.units()).toEqual([]);
+      expect([store.connection(), store.note(), store.holders()]).toEqual([null, null, {}]);
+    });
+
+    it('forgets what it showed without waiting for a touch', () => {
+      as('b');
+      TestBed.tick();
+      expect(store.units()).toEqual([]);
+      expect(store.connection()).toBeNull();
+    });
+
+    it('ignores a reading and the names that come late', async () => {
+      await read([makeUnit('sala', { sharedBy: 'x' })]);
+      const names = http.expectOne(FAMILY);
+      void store.refresh();
+      const late = http.expectOne(UNITS);
+      as('b');
+      late.flush({ connection: 'ok', units: [makeUnit('sala')] });
+      names.flush({ others: [{ members: [{ isOwner: true, userId: 'x', displayName: 'X' }] }] });
+      await settle();
+      expect(store.units()).toEqual([]);
+      expect(store.holders()).toEqual({});
+    });
+
+    it.each([200, 502])('ignores the answer %i of a command of the one before', async (status) => {
+      const sent = store.change('sala', { target: 26 });
+      const late = http.expectOne(STATE);
+      as('b');
+      void store.refresh();
+      const reading = http.expectOne(UNITS);
+      if (status === 200) late.flush(makeUnit('sala', { state: { target: 26 } }));
+      else late.flush({}, { status, statusText: 'x' });
+      await settle();
+      expect(await sent).toBeNull();
+      // The end of that command does not make the new reading old.
+      reading.flush({ connection: 'ok', units: [makeUnit('sala', { state: { target: 18 } })] });
+      await settle();
+      expect(target()).toBe(18);
+      expect(store.note()).toBeNull();
+    });
+
+    it('ignores the answer about turning all off', async () => {
+      const sent = store.turnAllOff();
+      await settle();
+      const late = http.expectOne(`${UNITS}/off`);
+      as('b');
+      late.flush({ units: [{ id: 'sala', result: 'failed' }] });
+      await settle();
+      expect(await sent).toBeNull();
+      nothingSent();
+      expect(store.note()).toBeNull();
+    });
+
+    it('sends nothing when the renewal of the token brings the other account', async () => {
+      const session = TestBed.inject(SessionState);
+      session.setToken(tokenOf('a'), 1);
+      const renewal = vi
+        .spyOn(TestBed.inject(AuthService), 'accessToken')
+        .mockImplementation(async () => {
+          session.setToken(tokenOf('b'), 900);
+          return session.bearer();
+        });
+      void store.change('sala', { power: false });
+      await settle();
+      expect(renewal).toHaveBeenCalledOnce();
+      nothingSent();
+      expect(store.units()).toEqual([]);
+    });
+
+    it('sends the command after a renewal that keeps the account', async () => {
+      const session = TestBed.inject(SessionState);
+      session.setToken(tokenOf('a'), 1);
+      vi.spyOn(TestBed.inject(AuthService), 'accessToken').mockImplementation(async () => {
+        session.setToken(tokenOf('a'), 900);
+        return session.bearer();
+      });
+      void store.change('sala', { power: false });
+      await settle();
+      http.expectOne(STATE).flush(makeUnit('sala', { state: { power: false } }));
+      await settle();
+      expect(store.units()[0].state.power).toBe(false);
+    });
   });
 });
