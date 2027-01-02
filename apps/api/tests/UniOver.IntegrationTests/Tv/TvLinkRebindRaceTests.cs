@@ -112,7 +112,7 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task RemoteRebind_DuringTransportWait_KeepsMaintenanceOff(bool reconnect, bool waitInGateway)
+    public async Task RemoteRebind_DuringTransportWait_KeepsMaintenanceOff(bool reconnect, bool resumeWithoutSession)
     {
         var barrier = new SendBarrier();
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
@@ -151,11 +151,13 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
                     (await ReadMaintenanceAsync(remote)).Should().BeFalse();
             }
 
-            if (waitInGateway)
+            if (resumeWithoutSession)
             {
+                var connections = app.Services.GetRequiredService<AgentConnections>();
+                await TvApp.WaitUntilAsync(() => !connections.TryGet(app.Agent.Slug, out _), "sessão original encerrada");
                 barrier.Resume.TrySetResult();
-                await barrier.EnteredGateway.Task.WaitAsync(FakeAgent.Patience, ct);
-                delivery.IsCompleted.Should().BeFalse("o gateway espera a religação");
+                // O relógio fica parado: a sessão encerrada não volta, então o envio termina sozinho.
+                await delivery.WaitAsync(FakeAgent.Patience, ct);
             }
 
             await using var returned = reconnect ? await app.ConnectAsync() : null;
@@ -195,8 +197,9 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
             {
                 services.ConfigureDbContext<TvDbContext>(builder => builder.AddInterceptors(connectionProbe, transactionProbe));
                 services.ConfigureDbContext<IdentityDbContext>(builder => builder.AddInterceptors(connectionProbe, transactionProbe));
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<CleanupSettingsPublisher>(provider));
                 services.AddSingleton<ITvCleanupSettingsPublisher>(provider =>
-                    new ObservedPublisher(ActivatorUtilities.CreateInstance<CleanupSettingsPublisher>(provider), inPublisher));
+                    new ObservedPublisher(provider.GetRequiredService<CleanupSettingsPublisher>(), inPublisher));
                 services.AddSingleton<ITvCommandSender>(provider =>
                 {
                     sender.Inner = ActivatorUtilities.CreateInstance<DevicesGatewayCommandSender>(provider);
@@ -223,7 +226,7 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
         var presenceExpiresAt = app.Time.GetUtcNow() + TimeSpan.FromSeconds(presenceGraceSeconds);
         app.Presence.Get(app.Agent.Slug)?.Connected.Should().BeTrue("a presença segue na graça sem sessão ativa");
         await TvApp.WaitUntilAsync(
-            () => sender.CompletedCalls == 1 && !listener.IsCleanupInFlight(app.Agent.Slug),
+            () => sender.StartedCalls == 1 && !listener.IsCleanupInFlight(app.Agent.Slug),
             "entrega do hello inicial concluída");
         connectionProbe.CurrentOpenConnections.Should().Be(0);
         transactionProbe.CurrentOpenTransactions.Should().Be(0);
@@ -233,64 +236,68 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
         sender.Reset();
 
         const int announcements = 20;
-        for (var i = 0; i < announcements; i++)
-        {
-            listener.OnPresenceChanged(new AgentPresenceInfo(
-                app.Agent.Slug, true, DateTimeOffset.UtcNow, $"2.0.{i}", [CleanupSettingsPublisher.Capability], null));
-        }
-
-        await sender.WaitForSendCallAsync(1, FakeAgent.Patience, ct);
-        connectionProbe.CurrentOpenConnections.Should().Be(0);
-        transactionProbe.CurrentOpenTransactions.Should().Be(0);
-
-        // Termina a primeira entrega (espera de 25 s sem sessão) e deixa a única reentrega coalescida entrar.
-        app.PassReconnectGrace();
-        await sender.WaitForSendCallAsync(2, FakeAgent.Patience, ct);
-        app.PassReconnectGrace();
-        await TvApp.WaitUntilAsync(
-            () => sender.CompletedCalls == 2 && !listener.IsCleanupInFlight(app.Agent.Slug),
-            "reentrega coalescida concluída");
-
-        sender.StartedCalls.Should().Be(2, "N anúncios seguidos coalescem em 1 entrega em voo e 1 reentrega");
-        sender.MaxOpenTransactionsDuringSend.Should().Be(0);
-        sender.MaxOpenConnectionsDuringSend.Should().Be(0);
-        connectionProbe.MaxOpenConnections.Should().Be(1);
-        transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
-
-        // Mesmo chamando o publicador diretamente em paralelo (sem passar pela coalescência do ouvinte), no máximo
-        // uma conexão do pool é aberta por vez e a transação nunca fica aberta durante o envio.
-        // A presença deve expirar no meio da primeira espera de reconexão.
-        var remainingGrace = app.Presence.ReconnectGrace / 2;
-        app.Time.Advance(presenceExpiresAt - app.Time.GetUtcNow() - remainingGrace);
-        app.Presence.Get(app.Agent.Slug)?.Connected.Should().BeTrue();
-
-        connectionProbe.ResetPeaks();
-        transactionProbe.ResetPeaks();
-        sender.Reset();
-
         var publisher = app.Services.GetRequiredService<ITvCleanupSettingsPublisher>();
-        var concurrent = Enumerable.Range(0, announcements)
-            .Select(_ => publisher.PublishAsync(app.Agent.Slug, ct))
-            .ToArray();
+        var serialized = app.Services.GetRequiredService<CleanupSettingsPublisher>();
+        try
+        {
+            // O envio fica retido enquanto o teste olha: nada depende de quanto tempo ele leva.
+            sender.Hold();
+            for (var i = 0; i < announcements; i++)
+            {
+                listener.OnPresenceChanged(new AgentPresenceInfo(
+                    app.Agent.Slug, true, DateTimeOffset.UtcNow, $"2.0.{i}", [CleanupSettingsPublisher.Capability], null));
+            }
 
-        await sender.WaitForSendCallAsync(1, FakeAgent.Patience, ct);
-        connectionProbe.CurrentOpenConnections.Should().Be(0);
-        transactionProbe.CurrentOpenTransactions.Should().Be(0);
+            serialized.PendingCountFor(app.Agent.Slug).Should().Be(1, "só uma entrega fica em voo durante N anúncios seguidos");
+            await sender.WaitForSendCallAsync(1, FakeAgent.Patience, ct);
+            sender.StartedCalls.Should().Be(1);
+            connectionProbe.CurrentOpenConnections.Should().Be(0);
+            transactionProbe.CurrentOpenTransactions.Should().Be(0);
 
-        // Expira primeiro a graça de presença enquanto a entrega inicial segue aguardando sessão, e depois encerra a espera
-        // de reconexão para as chamadas enfileiradas no semáforo saírem sem abrir conexão nem transação.
-        // O fim da graça consulta o banco antes de gravar a queda: o relógio fica parado aqui até ela ser anunciada.
-        app.Time.Advance(remainingGrace);
-        await presenceDrop.Dropped.WaitAsync(FakeAgent.Patience, ct);
-        app.Presence.Get(app.Agent.Slug)?.Connected.Should().BeFalse();
-        app.PassReconnectGrace();
-        await Task.WhenAll(concurrent).WaitAsync(FakeAgent.Patience, ct);
+            sender.Release();
+            await TvApp.WaitUntilAsync(() => !listener.IsCleanupInFlight(app.Agent.Slug), "reentrega coalescida concluída");
 
-        sender.StartedCalls.Should().Be(1);
-        sender.MaxOpenTransactionsDuringSend.Should().Be(0);
-        sender.MaxOpenConnectionsDuringSend.Should().Be(0);
-        connectionProbe.MaxOpenConnections.Should().Be(1);
-        transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
+            sender.StartedCalls.Should().Be(2, "N anúncios seguidos coalescem em 1 entrega em voo e 1 reentrega");
+            sender.MaxOpenTransactionsDuringSend.Should().Be(0);
+            sender.MaxOpenConnectionsDuringSend.Should().Be(0);
+            connectionProbe.MaxOpenConnections.Should().Be(1);
+            transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
+
+            // Mesmo chamando o publicador diretamente em paralelo (sem passar pela coalescência do ouvinte), no máximo
+            // uma conexão do pool é aberta por vez e a transação nunca fica aberta durante o envio.
+            connectionProbe.ResetPeaks();
+            transactionProbe.ResetPeaks();
+            sender.Reset();
+            sender.Hold();
+
+            var concurrent = Enumerable.Range(0, announcements)
+                .Select(_ => publisher.PublishAsync(app.Agent.Slug, ct))
+                .ToArray();
+
+            serialized.PendingCountFor(app.Agent.Slug).Should().Be(announcements, "todas as chamadas disputam a vez");
+            await sender.WaitForSendCallAsync(1, FakeAgent.Patience, ct);
+            connectionProbe.CurrentOpenConnections.Should().Be(0);
+            transactionProbe.CurrentOpenTransactions.Should().Be(0);
+
+            // A presença cai com o primeiro envio retido: quem ainda espera a vez só confere a presença quando a recebe.
+            // O fim da graça consulta o banco antes de gravar a queda: o relógio fica parado até ela ser anunciada.
+            app.Time.Advance(presenceExpiresAt - app.Time.GetUtcNow());
+            await presenceDrop.Dropped.WaitAsync(FakeAgent.Patience, ct);
+            app.Presence.Get(app.Agent.Slug)?.Connected.Should().BeFalse();
+            sender.Release();
+            await Task.WhenAll(concurrent).WaitAsync(FakeAgent.Patience, ct);
+
+            sender.StartedCalls.Should().Be(
+                1, "as chamadas vão uma de cada vez: as que esperavam atrás da retida já encontram o agente fora e não enviam");
+            sender.MaxOpenTransactionsDuringSend.Should().Be(0);
+            sender.MaxOpenConnectionsDuringSend.Should().Be(0);
+            connectionProbe.MaxOpenConnections.Should().Be(1);
+            transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
+        }
+        finally
+        {
+            sender.Release();
+        }
     }
 
     [Fact]
@@ -495,23 +502,38 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
     {
         private readonly object _gate = new();
         private readonly List<TaskCompletionSource> _callWaiters = [];
+        private TaskCompletionSource? _held;
         private int _started;
-        private int _completed;
         private int _maxTxDuringSend;
         private int _maxConnDuringSend;
 
         public DevicesGatewayCommandSender? Inner { get; set; }
         public int StartedCalls => Volatile.Read(ref _started);
-        public int CompletedCalls => Volatile.Read(ref _completed);
         public int MaxOpenTransactionsDuringSend => Volatile.Read(ref _maxTxDuringSend);
         public int MaxOpenConnectionsDuringSend => Volatile.Read(ref _maxConnDuringSend);
+
+        /// <summary>Retém os envios de limpeza seguintes antes de chegarem ao gateway, até <see cref="Release"/>.</summary>
+        public void Hold()
+        {
+            lock (_gate)
+            {
+                _held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void Release()
+        {
+            lock (_gate)
+            {
+                _held?.TrySetResult();
+            }
+        }
 
         public void Reset()
         {
             lock (_gate)
             {
                 _started = 0;
-                _completed = 0;
                 _maxTxDuringSend = 0;
                 _maxConnDuringSend = 0;
                 _callWaiters.Clear();
@@ -545,26 +567,20 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
             {
                 RecordPeak(ref _maxTxDuringSend, transactions.CurrentOpenTransactions);
                 RecordPeak(ref _maxConnDuringSend, connections.CurrentOpenConnections);
-                try
+                Task held;
+                lock (_gate)
                 {
-                    // Sem sessão, o gateway registra o timer de reconexão antes de devolver a tarefa pendente.
-                    var pending = Inner!.PostAsync(agentId, message, cancellationToken);
-                    lock (_gate)
-                    {
-                        _started++;
-                        for (var i = 0; i < Math.Min(_started, _callWaiters.Count); i++)
-                            _callWaiters[i].TrySetResult();
-                    }
+                    held = _held?.Task ?? Task.CompletedTask;
+                    _started++;
+                    for (var i = 0; i < Math.Min(_started, _callWaiters.Count); i++)
+                        _callWaiters[i].TrySetResult();
+                }
 
-                    var outcome = await pending;
-                    RecordPeak(ref _maxTxDuringSend, transactions.CurrentOpenTransactions);
-                    RecordPeak(ref _maxConnDuringSend, connections.CurrentOpenConnections);
-                    return outcome;
-                }
-                finally
-                {
-                    Interlocked.Increment(ref _completed);
-                }
+                await held.WaitAsync(cancellationToken);
+                var outcome = await Inner!.PostAsync(agentId, message, cancellationToken);
+                RecordPeak(ref _maxTxDuringSend, transactions.CurrentOpenTransactions);
+                RecordPeak(ref _maxConnDuringSend, connections.CurrentOpenConnections);
+                return outcome;
             }
 
             return await Inner!.PostAsync(agentId, message, cancellationToken);
@@ -584,7 +600,6 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
     private sealed class SendBarrier
     {
         public bool PauseEnabled { get; set; }
-        public TaskCompletionSource EnteredGateway { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Sending { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -600,9 +615,6 @@ public sealed partial class TvLinkRebindRaceTests(PostgresFixture postgres)
                 && barrier.Sending.TrySetResult())
             {
                 await barrier.Resume.Task.WaitAsync(cancellationToken);
-                var delivery = inner.PostAsync(agentId, message, cancellationToken);
-                barrier.EnteredGateway.TrySetResult();
-                return await delivery;
             }
 
             return await inner.PostAsync(agentId, message, cancellationToken);
