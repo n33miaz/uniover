@@ -352,18 +352,28 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(power.ratio).toBeGreaterThanOrEqual(4.5);
   });
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`every control is readable, blocked or not, ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 360, height: 640 });
-    for (const unit of [cools(), everyKind(), fourWays(true), fourWays(false)]) {
-      await open(page, unit);
+// One case for each unit: the scans of the four together do not fit in the time of one case.
+const READABLE: readonly (readonly [string, () => ClimateUnit])[] = [
+  ['a unit that cools', cools],
+  ['a unit with every kind of control', everyKind],
+  ['a unit with four ways that is on', () => fourWays(true)],
+  ['a unit with four ways that is off', () => fourWays(false)],
+];
+
+for (const colorScheme of ['light', 'dark'] as const)
+  for (const [which, unit] of READABLE) {
+    test(`every control is readable, blocked or not, ${which}, ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 360, height: 640 });
+      await open(page, unit());
       await expectNoA11yViolations(page);
-      if (!(await page.getByRole('button', { name: 'Mais opções' }).count())) continue;
+      if (!(await page.getByRole('button', { name: 'Mais opções' }).count())) return;
       const sheet = await more(page);
       await expectNoA11yViolations(page);
       const profile = sheet.getByRole('button', { name: /^Perfil/ });
-      if (!(await profile.count())) continue;
+      if (!(await profile.count())) return;
       climate.failNext = { status: 422, kind: 'climate-not-supported' };
       await profile.click();
       await settle(page);
@@ -372,9 +382,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(sheet.getByRole('alert')).toHaveText('Este ar não aceita esse ajuste.');
       await settle(page);
       await expectNoA11yViolations(page);
-    }
-  });
-}
+    });
+  }
 
 test('a unit with quick keys only has everything in sight', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
