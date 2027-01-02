@@ -10,6 +10,7 @@ using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv;
+using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Ports;
 
@@ -27,17 +28,33 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>A TV of the account on <c>Current</c>, and <c>Spare</c>, which has none.</summary>
+    /// <summary>A TV of the account on <c>Current</c>, and <c>Spare</c>, which has none and which the TV obeyed before.</summary>
     private sealed record Scene(TvApp App, GuestSession Owner, Guid Tv, PairedAgent Current, PairedAgent Spare)
     {
         public string Bearer => Owner.Login.AccessToken;
 
-        public static async Task<Scene> SetAsync(TvApp app, string nearbyId = TvSharedPc.FoundTv)
+        public static async Task<Scene> SetAsync(TvApp app, string nearbyId = TvSharedPc.FoundTv, bool spareObeyed = true)
         {
             var owner = await TvSharedPc.PersonAsync(app, "Sogro", 150);
             var current = await TvRouteOwnership.PcOfAsync(app, owner.UserId, "PC do Quarto");
             var spare = await TvRouteOwnership.PcOfAsync(app, owner.UserId, "PC da Sala");
-            return new(app, owner, await TvOpenScene.AddTvAsync(app, current.Slug, owner.UserId, nearbyId), current, spare);
+            var scene = new Scene(app, owner, await TvOpenScene.AddTvAsync(app, current.Slug, owner.UserId, nearbyId), current, spare);
+            if (spareObeyed)
+            {
+                await scene.ObeyedAsync(spare);
+            }
+
+            return scene;
+        }
+
+        /// <summary>The TV obeyed an order that went through this PC, so it gave it its permission.</summary>
+        public async Task ObeyedAsync(PairedAgent pc)
+        {
+            await using var db = App.Db();
+            db.CommandAudit.Add(CommandAuditEntry.Create(
+                Owner.UserId, pc.Slug, TvCommandNames.Key, "HOME", ok: true, errorCode: null, latencyMs: 20, new ClientInfo(null, null),
+                App.Time.GetUtcNow(), Tv));
+            await db.SaveChangesAsync(Ct);
         }
 
         /// <summary>The PC of the TV says where its TV is, as every agent does when it connects.</summary>
@@ -209,6 +226,7 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
         var neighbor = await TvSharedPc.PersonAsync(app, "Vizinha", 152);
         var shared = await TvRouteOwnership.PcOfAsync(app, neighbor.UserId, "PC da Vizinha");
         await TvSharedPc.ShareAsync(app, shared, scene.Owner.UserId);
+        await scene.ObeyedAsync(shared);
         await scene.TurnCurrentOffAsync();
         await using var agent = await TvSharedPc.ConnectAsync(app, shared, TvSharedPc.Free);
 
@@ -216,6 +234,47 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
 
         await scene.NothingReachedAsync(agent, shared, neighbor.Login.AccessToken);
         (await scene.PcAsync()).Should().Be(scene.Current.Slug);
+    }
+
+    [Fact]
+    public async Task APcTheTvNeverObeyed_IsNotAskedAndDoesNotTakeIt()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var scene = await Scene.SetAsync(app, spareObeyed: false);
+        await scene.TurnCurrentOffAsync();
+        await using var spare = await scene.ConnectSpareAsync();
+
+        (await TvSharedPc.Within(scene.TryAsync())).Should().BeFalse();
+
+        await scene.NothingReachedAsync(spare, scene.Spare);
+        (await scene.PcAsync()).Should().Be(scene.Current.Slug);
+    }
+
+    [Fact]
+    public async Task WithTwoFreePcs_OnlyTheOneTheTvObeyedCanTakeIt_EvenWhenTheOtherComesFirst()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var scene = await Scene.SetAsync(app, spareObeyed: false);
+        var third = await TvRouteOwnership.PcOfAsync(app, scene.Owner.UserId, "PC do Escritorio");
+        PairedAgent[] ordered = [.. new[] { scene.Spare, third }.OrderBy(pc => pc.Slug, StringComparer.Ordinal)];
+        var (never, allowed) = (ordered[0], ordered[1]);
+        await scene.ObeyedAsync(allowed);
+        await scene.TurnCurrentOffAsync();
+        await using var other = await TvSharedPc.ConnectAsync(app, never, TvSharedPc.Free);
+        await using var agent = await TvSharedPc.ConnectAsync(app, allowed, TvSharedPc.Free);
+
+        // While the allowed one does not find the TV, it stays: the other is not a second choice.
+        var looking = scene.TryAsync();
+        await FindAsync(agent);
+        (await TvSharedPc.Within(looking)).Should().BeFalse();
+        await scene.NothingReachedAsync(other, never);
+
+        var switching = scene.TryAsync();
+        await FindAsync(agent, (TvSharedPc.FoundTv, false));
+        await TvSharedPc.AnswerAsync(agent, "tv.select.v1");
+
+        (await TvSharedPc.Within(switching)).Should().BeTrue();
+        (await scene.PcAsync()).Should().Be(allowed.Slug);
     }
 
     /// <summary>The name is the same in every case.</summary>
@@ -342,7 +401,7 @@ public sealed class TvPcSwitchTests(PostgresFixture postgres)
             async () =>
             {
                 await using var db = app.Db();
-                return await db.CommandAudit.AnyAsync(c => c.AgentId == scene.Spare.Slug, Ct);
+                return await db.CommandAudit.AnyAsync(c => c.AgentId == scene.Spare.Slug && c.Command != TvCommandNames.Key, Ct);
             },
             "the look ends");
         await scene.UseAsync();

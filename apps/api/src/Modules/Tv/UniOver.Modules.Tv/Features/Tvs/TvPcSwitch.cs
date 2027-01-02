@@ -83,8 +83,8 @@ internal sealed partial class TvPcSwitchWorker(
 
 /// <summary>
 /// Gives a TV whose PC does not reach it to another PC that does. Only a PC that the same account paired, since the TV of a PC belongs to
-/// who paired it (ADR 0043), and only one that has no TV: taking it from another one is for a person to ask (<see cref="OpenTvHandler"/>).
-/// It is the same TV only by what identifies the device, never by its name or address.
+/// who paired it (ADR 0043), only one that the TV already obeyed, and only one that has no TV: taking it from another one is for a person
+/// to ask (<see cref="OpenTvHandler"/>). It is the same TV only by what identifies the device, never by its name or address.
 /// </summary>
 internal sealed class TvPcSwitch(
     TvDbContext db, TvPcSwitchWorker worker, TvAppIcons owners, TvLinkedAgents linked, IAgentPresenceReader presence, NearbyTvsHandler nearby,
@@ -150,7 +150,10 @@ internal sealed class TvPcSwitch(
     /// <summary>Nobody is connecting a TV through the PC, or switching it.</summary>
     private bool IsIdle(string agentSlug) => holds.Of(agentSlug) is null && choices.Mark(agentSlug) is not null;
 
-    /// <summary>The ones this TV already obeyed go first, since they have its permission.</summary>
+    /// <summary>
+    /// Only PCs that this TV already obeyed, since they have its permission. Another one would ask for it on the TV, and a TV that was
+    /// allowed once is never asked again.
+    /// </summary>
     private async Task<List<string>> FreePcsAsync(Guid tvId, string agentSlug, Guid owner, CancellationToken cancellationToken)
     {
         var able = (await linked.SlugsAsync(owner, cancellationToken))
@@ -159,7 +162,7 @@ internal sealed class TvPcSwitch(
         var obeyed = await db.CommandAudit
             .Where(c => c.TvId == tvId && c.Ok && c.AgentId != null && able.Contains(c.AgentId) && JoinedTvs.Answers.Contains(c.Command))
             .Select(c => c.AgentId!).Distinct().ToListAsync(cancellationToken);
-        return [.. able.Except(taken).OrderByDescending(obeyed.Contains).ThenBy(pc => pc, StringComparer.Ordinal)];
+        return [.. obeyed.Except(taken).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>
