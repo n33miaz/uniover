@@ -1,5 +1,231 @@
 # Changelog
 
+## [0.93.0](https://github.com/n33miaz/uniover/compare/v0.92.0...v0.93.0) (2027-01-02)
+
+
+### Features
+
+* **climate:** send the public api key by default
+* **climate:** turn the home modules on
+
+
+### Bug Fixes
+
+* **ci:** hold an old push of unknown order
+* **app:** keep a silent samsung tv paired
+* **app:** pair again only the tv of the record
+* **climate:** erase the token with the module
+* **contracts:** compare with the newest release
+* **tests:** create vacuum tables in people kit
+
+
+### Identity 0.53.0
+
+#### Features
+
+* **identity:** preview account invites
+* **people:** turn Ar and Aspirador on per person
+* **settings:** put the name first in profile
+* **settings:** start security by the sessions
+* **usage:** filter the use by thing
+* **family:** show a member's use to the head
+* **identity:** count and rank session ends
+* **identity:** prove the recovery e-mail works
+* **identity:** always confirm a qr sign-in
+
+#### Bug Fixes
+
+* **identity:** let family accounts use own pc
+* **identity:** first home save and gmail tokens
+
+
+### Devices 0.82.0
+
+#### Features
+
+* **web:** keep the step across an account change
+* **web:** word the windows help for before
+* **web:** show who will own the computer
+* **contracts:** add the pc files access messages
+* **api:** read and turn off the pc files
+* **web:** show if the pc files are on
+* **theme:** fade the colors of a theme choice
+* **settings:** open folds softly in one style
+* **devices:** keep versions inside more actions
+* **contracts:** carry one id for each touch
+* **usage:** filter the use by thing
+
+#### Bug Fixes
+
+* **web:** say accept on the pc while it waits
+* **pc:** drop the windows mouse label
+* **pc:** paste with shift and insert
+* **pc:** keep one paste button in the clipboard
+* **pc:** type a pasted line instead of pasting it
+* **web:** read again if the pc files are on
+* **web:** keep the turn off to the pc it asked
+* **api:** pass the id of a touch to the agent
+* **web:** send one id for each touch of the tv
+* **devices:** always end sign-in screen access
+* **pc:** cancel only the sign-in confirmation
+* **web:** say the real reason of a refusal
+* **api:** move the pc before the server leaves
+* **web:** use one name across install pages
+* **api:** keep replies when the server is replaced
+* **pc:** end the files bar with the screen
+* **pc:** paste only on the pc chosen at the tap
+
+
+### TV 0.68.0
+
+#### Features
+
+* **tv:** keep the app icons of an account
+* **tv:** expect the power state at the tap
+* **tv:** gray the remote of a tv that is off
+* **tv:** say that the pc is on another tv
+* **tv:** show one entry for the same tv
+* **tv:** open a tv through its pc by itself
+* **contracts:** carry one id for each touch
+* **usage:** filter the use by thing
+
+#### Bug Fixes
+
+* **tv:** end the permission need with its pc
+* **tv:** park a tv before its pc switches
+* **tv:** fit the menu entry on narrow screens
+* **tv:** look for the apps again by themselves
+* **tv:** draw the tile of an app without an icon
+* **tv:** take the missing icons when joining
+* **tv:** never pair another tv by itself
+* **tv:** know the tizen ids that have a dot
+* **tv:** keep the apps when the tv turns off
+* **api:** pass the id of a touch to the agent
+* **web:** send one id for each touch of the tv
+* **tv:** hold the update under the finger
+* **tv:** close the notice when the pc is back
+* **tv:** tell a returning server from no network
+* **tv:** keep phone data safe on a join
+* **tv:** show a delivery only to its account
+* **tv:** keep siri app keys after a join
+* **tv:** park a tv when its pc picks another
+* **tv:** do not show an unconfirmed tv as on
+* **web:** say the real reason of a refusal
+* **tv:** replace a tv only when it is named
+* **tv:** limit the app icons kept per account
+* **tv:** confirm a tv with a new certificate
+* **tv:** keep permission buttons in one line
+
+#### Performance Improvements
+
+* **tv:** list the apps in one command
+
+
+### Web 0.89.0
+
+#### Features
+
+* **web:** ask before leaving the open account
+* **web:** say who sees the account of an invite
+* **web:** link the last step to the own use
+* **contracts:** add the pc files access messages
+* **api:** read and turn off the pc files
+* **identity:** preview account invites
+* **climate:** make the token key on the server
+* **people:** turn Ar and Aspirador on per person
+* **theme:** fade the colors of a theme choice
+* **settings:** one theme card with the pc frame
+* **settings:** draw the new order while loading
+* **settings:** simple list with theme on top
+* **settings:** lap the theme light once a visit
+* **settings:** open folds softly in one style
+* **settings:** put the name first in profile
+* **settings:** start security by the sessions
+* **settings:** order the folds of the system
+* **home:** one large card and a bar with names
+* **pwa:** draw the new home while it loads
+* **home:** lift the icon that is dragged
+* **climate:** give daily functions a quick key
+* **climate:** match the header of the tv remote
+* **climate:** soften the remote and its motion
+* **contracts:** carry one id for each touch
+* **family:** show a member's use to the head
+* **family:** add icons, shapes and focus helpers
+* **family:** simpler screens with soft motion
+* **family:** draw the pc as a notebook
+* **usage:** add the shared week and paged list
+* **family:** show the time and acts of a person
+* **settings:** show what each family sees
+* **home:** use the settings icon of the remote
+* **family:** list the other accounts
+* **web:** add air and vacuum tours
+* **web:** refuse a dead invite before the form
+* **identity:** count and rank session ends
+* **identity:** prove the recovery e-mail works
+* **identity:** always confirm a qr sign-in
+
+#### Bug Fixes
+
+* **tv:** fit the menu entry on narrow screens
+* **web:** say accept on the pc while it waits
+* **tv:** never pair another tv by itself
+* **web:** ask again about an air found off
+* **home:** keep the room of the state line
+* **home:** align the cards and the drawing
+* **climate:** finish the soft look of the remote
+* **web:** send one id for each touch of the tv
+* **tv:** hold the update under the finger
+* **tv:** close the notice when the pc is back
+* **tv:** tell a returning server from no network
+* **pc:** cancel only the sign-in confirmation
+* **web:** name the member routes in telemetry
+* **web:** open a late bar without a flash
+* **family:** draw the wait as tall as the page
+* **usage:** make the whole day a target
+* **home:** keep the place of the pc in the bar
+* **web:** try the pc again as soon as it returns
+* **web:** use one name across install pages
+* **family:** keep the sign-in button in one line
+* **family:** keep the room of the last words
+* **web:** say the inviter sees member activity
+* **pc:** end the files bar with the screen
+* **web:** unblock owner sheet tests and shadow
+* **web:** expect the real reason of a refusal
+
+
+### Agent 0.76.0
+
+#### Features
+
+* **agent:** tell the app the pc waits
+* **contracts:** add the pc files access messages
+* **agent:** grant the pc files to the account
+* **agent:** switch the pc files in the tray
+* **agent:** list pc files in the install consent
+* **contracts:** carry one id for each touch
+
+#### Bug Fixes
+
+* **agent:** send the tv power signal sooner
+* **agent:** notice a tv turned on or off sooner
+* **agent:** split samsung icons by message size
+* **agent:** match each samsung icon to its app
+* **agent:** keep samsung icons and log them
+* **agent:** refuse with accept on pc code
+* **agent:** refuse an impossible grant date
+* **agent:** reload the files lists at takeover
+* **agent:** do a repeated touch only once
+* **agent:** keep sign-in access off when off
+* **agent:** say that giving up changed nothing
+* **agent:** keep logs when a copy fails
+* **agent:** drop a removed tv permission
+* **agent:** refuse unread tv app protection
+* **agent:** stop a timing failure in phone tests
+* **api:** move the pc before the server leaves
+* **agent:** bound samsung icon replies
+* **agent:** keep refusals of pc files in force
+* **agent:** use explicit test import
+
 ## [0.92.0](https://github.com/n33miaz/uniover/compare/v0.91.0...v0.92.0) (2027-01-01)
 
 
