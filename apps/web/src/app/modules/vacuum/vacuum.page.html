@@ -86,7 +86,7 @@
       <app-vacuum-icon />
       <h2>{{ blank.title }}</h2>
       <p [attr.role]="unit()?.way === 'pc' ? 'alert' : null">{{ blank.text }}</p>
-      <button type="button" class="ui-btn primary" (click)="leave(blank)">
+      <button #wayOut type="button" class="ui-btn primary" (click)="leave(blank)">
         {{ blank.action }}
       </button>
     </div>
@@ -156,7 +156,7 @@
     />
   }
   @if (moreOpen() && shown(); as unit) {
-    <app-card-sheet #sheet [heading]="moreTitle" (closed)="moreOpen.set(false)">
+    <app-card-sheet #sheet [heading]="moreTitle" (closed)="closeMore()">
       <div class="more">
         @if (more().length > 0) {
           <app-vacuum-rows [unit]="unit" [controls]="more()" [inSheet]="true" />

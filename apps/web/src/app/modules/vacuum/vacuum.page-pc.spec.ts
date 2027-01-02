@@ -117,6 +117,7 @@ describe('VacuumPage by the PC', () => {
     await tick(1_000);
     expect(el.querySelector('dialog')).toBeNull();
     expect(text('.empty [role=alert]')).toContain('O PC está desligado.');
+    expect(document.activeElement).toBe(button('Tentar de Novo'));
     await press('Tentar de Novo');
     http.expectOne(ROBOTS).flush({ robots: [ROBOT] });
     await tick();
