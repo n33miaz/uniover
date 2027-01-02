@@ -13,6 +13,7 @@ import {
   type Product,
 } from './shopping-model';
 import { ShoppingSession } from './shopping-session';
+import type { ShoppingStore } from './shopping-store';
 
 /** O texto da promoção marcada só com a palavra "promo" no campo do mercado. */
 export const PROMO_NOTE = $localize`:@@shopping.promo.note:promoção`;
@@ -55,11 +56,12 @@ export class ShoppingActions {
     const store = this.store();
     const clean = name.trim().replace(/\s+/g, ' ');
     if (!store || !clean) return null;
-    const found = findProduct(this.snapshot(), clean);
+    const found = findProduct(store.snapshot(), clean);
     if (found) return found;
     const id = uuidV7();
     await store.enqueue('product', id, { name: clean, section: categorize(clean), unit });
-    return this.snapshot().products.get(id) ?? null;
+    // From the same store: the account may have changed meanwhile, and the product is of the one that typed it.
+    return store.snapshot().products.get(id) ?? null;
   }
 
   /** A categoria de um nome digitado: a do produto que já existe com ele (escolhida pela pessoa) ou a da tabela. */
@@ -85,9 +87,17 @@ export class ShoppingActions {
    */
   async addToList(name: string, quantity?: number): Promise<Product | null> {
     const store = this.store();
+    return store ? store.writing(() => this.putOnList(store, name, quantity)) : null;
+  }
+
+  private async putOnList(
+    store: ShoppingStore,
+    name: string,
+    quantity?: number,
+  ): Promise<Product | null> {
     const product = await this.ensureProduct(name);
-    if (!store || !product) return null;
-    const item = this.listItemOf(product.id);
+    if (!product) return null;
+    const item = this.listItemOf(product.id, store.snapshot());
     if (item?.needed && (quantity === undefined || quantity === item.quantity)) return product;
     // Voltar à lista sem digitar quantidade só liga o "precisa": a de antes fica.
     const onlyNeeded = quantity === undefined;
@@ -144,8 +154,8 @@ export class ShoppingActions {
     }
   }
 
-  private listItemOf(productId: string): ListItem | undefined {
-    return [...this.snapshot().listItems.values()].find(
+  private listItemOf(productId: string, snapshot = this.snapshot()): ListItem | undefined {
+    return [...snapshot.listItems.values()].find(
       (candidate) => candidate.productId === productId && !candidate.deleted,
     );
   }

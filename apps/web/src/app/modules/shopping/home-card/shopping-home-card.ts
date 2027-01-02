@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   EnvironmentInjector,
   InjectionToken,
@@ -104,6 +105,8 @@ interface OpenList {
             name="product"
             autocomplete="off"
             maxlength="80"
+            [value]="typed()"
+            (input)="typed.set(field.value)"
             [attr.enterkeyhint]="'done'"
             placeholder="Adicionar à lista"
             i18n-placeholder="@@shopping.add.placeholder"
@@ -144,6 +147,8 @@ export class ShoppingHomeCard {
     listSections(this.snapshot()).flatMap((section) => section.rows),
   );
   protected readonly next = computed(() => this.rows().slice(0, NEXT));
+  /** What is in the field: it outlives the field, which leaves while the list opens again. */
+  protected readonly typed = signal('');
   /** What the screen reader hears of the last touch. */
   protected readonly said = signal('');
   /** The first talk with the server is over, well or not: only then an empty list means something. */
@@ -163,13 +168,19 @@ export class ShoppingHomeCard {
     return store?.state() === 'offline' ? `${left} · ${this.noSignal}` : left;
   });
 
+  private destroyed = false;
+
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
+    let typedBy = this.account();
     effect((onCleanup) => {
       const account = this.account();
       const current = this.current();
       untracked(() => {
         // Nothing of the account before stays on the screen.
         if (this.list()?.account !== account) this.list.set(null);
+        if (typedBy !== account) this.typed.set('');
+        typedBy = account;
         if (!current) return;
         const open = createEnvironmentInjector(this.providers, this.environment);
         onCleanup(() => open.destroy());
@@ -194,7 +205,9 @@ export class ShoppingHomeCard {
 
   /** The line leaves with the focus in it: the next one takes it, or the field. */
   protected async drop(row: ListRow): Promise<void> {
+    const account = this.account();
     await this.list()?.actions.dropFromList(row);
+    if (this.destroyed || this.account() !== account) return;
     const name = row.product.name;
     this.said.set($localize`:@@home-card.shopping.dropped:${name}:name: saiu da lista`);
     afterNextRender(
@@ -210,9 +223,18 @@ export class ShoppingHomeCard {
     const actions = this.list()?.actions;
     const entry = actions && parseEntry(field.value, actions.entryCategory);
     if (!entry) return;
-    field.value = '';
-    await actions.addToList(entry.name, typedQuantity(entry));
+    const [account, text] = [this.account(), field.value];
+    this.write(field, '');
+    const added = await actions.addToList(entry.name, typedQuantity(entry)).catch(() => null);
+    if (this.destroyed || this.account() !== account) return;
+    // The device did not keep it: it goes back to the field, before what was typed meanwhile.
+    if (!added) return this.write(field, [text, this.typed()].filter(Boolean).join(' '));
     const name = entry.name;
     this.said.set($localize`:@@home-card.shopping.added:${name}:name: entrou na lista`);
+  }
+
+  private write(field: HTMLInputElement, text: string): void {
+    this.typed.set(text);
+    field.value = text;
   }
 }

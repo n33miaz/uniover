@@ -8,6 +8,7 @@ import {
   type OperationResult,
   type ShoppingTransport,
 } from './shopping-store';
+import { storeBench } from './shopping-test-kit';
 
 /**
  * Um servidor de mentira com as três regras que importam aqui: aplica cada operação uma vez só (pelo UUID dela), numera
@@ -402,5 +403,30 @@ describe('ShoppingStore', () => {
 
     expect(server.batches.flat()).toEqual(['milk', 'bread']);
     expect(server.applied).toHaveLength(2);
+  });
+
+  it('a close waits for the write in course, and sends nothing more', async () => {
+    const bench = storeBench();
+    const store = await bench.open();
+    await store.settled();
+    bench.online = false;
+    await store.enqueue('product', 'p-1', { name: 'Arroz' });
+    bench.online = true;
+    const sending = store.sync();
+    const saving = store.enqueue('product', 'p-2', { name: 'Leite' });
+    store.close();
+    await saving;
+    await sending;
+    expect(bench.server.batches).toEqual([]);
+
+    // Closed for real after it: nothing else goes in.
+    await expect(store.enqueue('product', 'p-3', { name: 'Pão' })).rejects.toThrow();
+    bench.online = false;
+    const again = await bench.open();
+    expect([...again.snapshot().products.values()].map(({ name }) => name)).toEqual([
+      'Arroz',
+      'Leite',
+    ]);
+    bench.close();
   });
 });

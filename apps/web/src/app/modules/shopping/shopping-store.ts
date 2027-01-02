@@ -81,6 +81,8 @@ export class ShoppingStore {
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
+  /** The changes of the person that are being written now (see `writing`). */
+  private writes = 0;
   private readonly delivery: ShoppingDelivery;
 
   constructor(
@@ -125,12 +127,36 @@ export class ShoppingStore {
    * Guarda uma escrita no aparelho e a mostra na tela; o envio é tentado em seguida, sem a tela esperar por ele. Apagar
    * algo que nasceu aqui e ainda não saiu do aparelho só tira da fila o que foi feito com ele (ver `dropUnsent`).
    */
-  async enqueue(
+  enqueue(
     kind: OperationKind,
     entityId: string,
     body: Readonly<Record<string, unknown>>,
     purchaseId?: string,
     options: { readonly keepUnsent?: boolean } = {},
+  ): Promise<void> {
+    return this.writing(() => this.save(kind, entityId, body, purchaseId, options));
+  }
+
+  /**
+   * Runs one change of the person, which may take several writes: a `close` that comes in the middle waits for the last of
+   * them, so no change stays halfway.
+   */
+  async writing<T>(change: () => Promise<T>): Promise<T> {
+    this.writes++;
+    try {
+      return await change();
+    } finally {
+      this.writes--;
+      if (this.closed) this.closeDb();
+    }
+  }
+
+  private async save(
+    kind: OperationKind,
+    entityId: string,
+    body: Readonly<Record<string, unknown>>,
+    purchaseId: string | undefined,
+    options: { readonly keepUnsent?: boolean },
   ): Promise<void> {
     this.activity.update((count) => count + 1);
     // `keepUnsent`: o servidor precisa saber do registro apagado, então a criação não sai da fila junto com o "apagar".
@@ -237,11 +263,18 @@ export class ShoppingStore {
     while (this.running) await this.running;
   }
 
-  /** Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho. */
+  /**
+   * Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho: o banco só fecha
+   * depois das escritas em curso (ver `writing`).
+   */
   close(): void {
     this.closed = true;
     this.ports.retry?.close();
-    this.db.close();
+    this.closeDb();
+  }
+
+  private closeDb(): void {
+    if (this.writes === 0) this.db.close();
   }
 
   private async run(): Promise<void> {
@@ -386,6 +419,7 @@ export class ShoppingStore {
 
   /** Antes de cada pedido: a sessão em mãos ainda é da conta dona deste banco? Senão o envio para ali e a fila espera. */
   private guard(): void {
+    if (this.closed) throw new Error('Estas Compras já foram fechadas.');
     if (!this.ports.canSend()) throw new Error('A sessão em mãos não é desta conta.');
   }
 
@@ -433,6 +467,7 @@ export class ShoppingStore {
       );
     }
     for (;;) {
+      this.guard();
       const page = await this.transport.changes(this.cursor);
       if (this.groupId !== null && page.groupId !== this.groupId && this.cursor > 0) {
         // A pessoa trocou de grupo (entrou em outro, saiu, foi retirada): nada do grupo anterior continua na tela, e
