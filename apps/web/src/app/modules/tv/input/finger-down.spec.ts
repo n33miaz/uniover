@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FingerDown, FINGER_DOWN_MAX_MS } from './finger-down';
 
@@ -13,11 +13,7 @@ describe('FingerDown', () => {
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     TestBed.configureTestingModule({
-      providers: [
-        UnsavedWork,
-        FingerDown,
-        { provide: DestroyRef, useValue: { onDestroy: vi.fn() } },
-      ],
+      providers: [UnsavedWork, FingerDown],
     });
     unsaved = TestBed.inject(UnsavedWork);
     document = TestBed.inject(DOCUMENT);
@@ -109,20 +105,29 @@ describe('FingerDown', () => {
   });
 
   it('destroying the injector / component triggers DestroyRef.onDestroy and clears the active press and listeners', () => {
-    const destroyRef = TestBed.inject(DestroyRef);
-    const instance = createInstance();
+    const register = vi.spyOn(unsaved, 'register');
+    const host = createEnvironmentInjector([FingerDown], TestBed.inject(EnvironmentInjector));
+    const instance = host.get(FingerDown);
+    // Destroying also takes the source out of `unsaved`, so only the source itself tells that the press ended.
+    const isPressed = register.mock.calls[0][0];
+
+    const addToDocument = vi.spyOn(document, 'addEventListener');
+    const addToWindow = vi.spyOn(window, 'addEventListener');
     instance.begin();
+    expect(isPressed()).toBe(true);
     expect(unsaved.reasons()).toContain('live');
+    expect(addToDocument).toHaveBeenCalledExactlyOnceWith('visibilitychange', expect.any(Function));
+    expect(addToWindow).toHaveBeenCalledExactlyOnceWith('pagehide', expect.any(Function));
 
-    const visibilitySpy = vi.spyOn(document, 'removeEventListener');
-    const pageHideSpy = vi.spyOn(window, 'removeEventListener');
+    const removeFromDocument = vi.spyOn(document, 'removeEventListener');
+    const removeFromWindow = vi.spyOn(window, 'removeEventListener');
 
-    const onDestroyCallback = vi.mocked(destroyRef.onDestroy).mock.calls[0][0];
-    onDestroyCallback();
+    host.destroy();
 
+    expect(isPressed()).toBe(false);
     expect(unsaved.reasons()).not.toContain('live');
-    expect(visibilitySpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
-    expect(pageHideSpy).toHaveBeenCalledWith('pagehide', expect.any(Function));
+    expect(removeFromDocument).toHaveBeenCalledWith(...addToDocument.mock.calls[0]);
+    expect(removeFromWindow).toHaveBeenCalledWith(...addToWindow.mock.calls[0]);
   });
 
   it('does not wait forever for a press that never ends', async () => {
