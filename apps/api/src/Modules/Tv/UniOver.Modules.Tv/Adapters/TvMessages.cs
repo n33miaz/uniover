@@ -62,8 +62,9 @@ internal static class TvMessages
         new(AgentMessageTypes.TvPowerOffV1, BodyOf(new TvPowerOffV1Message { Body = new TvPowerOffV1Body() }.ToJson()));
 
     /// <summary>Liga a TV a pedido de uma pessoa. A API só o manda a agente que declarou a capacidade <c>tv.power.on.v1</c>.</summary>
-    public static TvMessage PowerOn() =>
-        new(AgentMessageTypes.TvPowerOnV1, BodyOf(new TvPowerOnV1Message { Body = new TvPowerOnV1Body() }.ToJson()));
+    /// <param name="tvId">The opaque id of the TV, only for an agent with <c>tv.power.on.target.v1</c>; null: the TV it drives.</param>
+    public static TvMessage PowerOn(string? tvId = null) =>
+        new(AgentMessageTypes.TvPowerOnV1, BodyOf(new TvPowerOnV1Message { Body = new TvPowerOnV1Body { TvId = tvId } }.ToJson()));
 
     /// <summary>
     /// Abre na TV uma tela da lista fechada (<c>WIFI</c> ou <c>SETTINGS</c>, os nomes do contrato). A API só a manda a agente
