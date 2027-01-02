@@ -7,7 +7,7 @@ import {
   createFakeTvPlugin,
   nativeError,
 } from '../data/transport/fake-tv-plugin';
-import { PhoneTvs } from '../data/transport/phone-tvs';
+import { PhoneTvs, phoneTvsStorageKey } from '../data/transport/phone-tvs';
 import { TV_LINK_QUESTION, TV_SAME_QUESTION } from '../data/transport/tv-link-question';
 import { TvApi } from '../data/tv-api';
 import { TvSelection } from '../data/tv-selection';
@@ -237,6 +237,56 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     },
   );
 
+  it('asks before a TV that shows nothing takes the place of the saved one', async () => {
+    plugin.pairStart.mockResolvedValue({ method: 'none' });
+    await open();
+    plugin.pairing({ id: 'f1', phase: 'done', tv: { id: 'n1', family: 'android', name: 'Sala' } });
+    await settle();
+    expect(title()).toBe('Foi na Sua TV?');
+    keepsTheOld();
+  });
+
+  const LATE = { id: 'n1', family: 'android', name: 'Sala' };
+  /** The sheet is gone: the old pairing stays, and the one that came late is forgotten by the app. */
+  const leftNothing = async () => {
+    for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+    expect(phones.linked()).toEqual({ velha: 'casa' });
+    expect(plugin.forget).toHaveBeenCalledWith({ id: 'n1' });
+    expect(plugin.forget).not.toHaveBeenCalledWith({ id: 'velha' });
+    expect(store.selectTv).not.toHaveBeenCalled();
+  };
+
+  it('a code answered after the person left saves no pairing', async () => {
+    let answer!: (value: unknown) => void;
+    plugin.pairFinish.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    await type('A3F09C');
+    await tap('Cancelar');
+    answer({ tv: LATE });
+    await leftNothing();
+  });
+
+  it.each(['allow', 'none'])(
+    'a TV that accepts (%s) after the person left leaves no pairing',
+    async (method) => {
+      plugin.pairStart.mockResolvedValue({ method });
+      await open();
+      fixture.destroy();
+      plugin.pairing({ id: 'f1', phase: 'done', tv: LATE });
+      await leftNothing();
+    },
+  );
+
+  it('a TV that accepted before its late start answer leaves no pairing', async () => {
+    let started!: (value: unknown) => void;
+    plugin.pairStart.mockReturnValue(new Promise((resolve) => (started = resolve)));
+    await open();
+    plugin.pairing({ id: 'f1', phase: 'done', tv: LATE });
+    fixture.destroy();
+    started({ method: 'none' });
+    await leftNothing();
+  });
+
   it('says nobody accepted, and offers another try', async () => {
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
     await open();
@@ -359,6 +409,35 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     await open();
     expect(plugin.pairStart).toHaveBeenCalledTimes(1);
     expect(title()).toBe('Aceite na TV');
+  });
+
+  it('asks before replacing a saved pairing the phone could not read', async () => {
+    localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify({ velha: 'sala' }));
+    TestBed.inject(SessionState).setUser({
+      id: '2',
+      email: '2@example.com',
+      displayName: '2',
+      role: 'guest',
+    });
+    expect(phones.linked()).toEqual({});
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: '1@example.com',
+      displayName: '1',
+      role: 'guest',
+    });
+    expect(phones.linked()).toEqual({ velha: 'sala' });
+    expect(phones.find('sala')).toBeNull();
+    TestBed.inject(TvSelection).setTvs([
+      makeTv('sala', { appOnly: true, agentSlug: null, online: false, capabilities: [] }),
+    ]);
+    plugin.pairStart.mockResolvedValue({ method: 'allow' });
+    await open();
+    plugin.pairing({ id: 'f1', phase: 'done', tv: { id: 'n1', family: 'android', name: 'Sala' } });
+    await settle();
+    expect(title()).toBe('Foi na Sua TV?');
+    expect(phones.linked()).toEqual({ velha: 'sala' });
+    expect(plugin.forget).not.toHaveBeenCalled();
   });
 
   it('does not take the place of another TV of the account', async () => {
