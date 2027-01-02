@@ -40,7 +40,7 @@
       (opened)="use($event)"
     />
     <div class="hint">
-      @if (canOrder()) {
+      @if (teachesOrder()) {
         <p class="hint-text" i18n="@@home.hold-hint">Segure um ícone para mover</p>
       }
       <button #editButton type="button" class="edit" (click)="openEditor()">

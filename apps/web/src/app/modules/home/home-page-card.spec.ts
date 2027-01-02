@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { ModulePrefs } from '../../core/modules/module-prefs';
@@ -7,6 +7,9 @@ import { homeKit, pointer, saveModules } from './home-page-test-kit';
 
 @Component({ template: '<button type="button">+</button>' })
 class FakeControls {}
+
+@Component({ template: '<a href="/x">+</a>' })
+class FakeLink {}
 
 describe('HomePage: the large card', () => {
   let kit: ReturnType<typeof homeKit>;
@@ -233,14 +236,14 @@ describe('HomePage: the large card', () => {
     for (const id of ['training', 'shopping', 'videos']) expect(state(id), id).toBeUndefined();
   });
 
-  it('keeps the line of the state in every card, empty when there is nothing to say', async () => {
+  it('says nothing of the state in a card whose module has none', async () => {
     TestBed.inject(ModulePrefs).soonVisible.set(['health']);
     const home = await kit.open();
     const lines = () =>
       Object.fromEntries(
         Array.from(home.el.querySelectorAll('article.card')).map((card) => [
           card.getAttribute('data-module'),
-          card.querySelector('h3 ~ .says')?.textContent?.trim(),
+          card.querySelector('h3 ~ .says .state')?.textContent?.trim() ?? '',
         ]),
       );
     const empty = { tv: '', training: '', shopping: '', videos: '', pc: '', health: '' };
@@ -250,13 +253,90 @@ describe('HomePage: the large card', () => {
     expect(lines()).toEqual({ ...empty, tv: '1 TV conectada' });
   });
 
-  it('keeps one place for the controls of each module, and draws nothing there today', async () => {
+  describe('the controls of a module', () => {
+    const give = (controls: Record<string, () => Promise<Type<unknown>>>) =>
+      Object.assign(TestBed.inject(HOME_CARD_CONTROLS), { pc: undefined, ...controls });
+    const controls = (el: HTMLElement, id: string) =>
+      el.querySelector<HTMLElement>(`article[data-module="${id}"] .controls`);
+
+    it('come only with the card that is the current one, and are asked for once', async () => {
+      const load = vi.fn(() => Promise.resolve(FakeControls));
+      give({ training: load });
+      const home = await kit.open();
+      const card = home.el.querySelector('article[data-module="training"]')!;
+      // The neighbour shows its edge: it already has the shape it will have.
+      expect(card.classList).toContain('with-controls');
+      expect(load).not.toHaveBeenCalled();
+      await home.tap('training');
+      await home.settled();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(controls(home.el, 'training')?.querySelector('button')).not.toBeNull();
+      await home.tap('tv');
+      await home.tap('training');
+      await home.settled();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(controls(home.el, 'tv')).toBeNull();
+    });
+
+    it('that do not load leave the card as one without controls', async () => {
+      give({ tv: () => Promise.reject(new Error('gone')) });
+      const home = await kit.open();
+      await home.settled();
+      const card = home.el.querySelector('article[data-module="tv"]')!;
+      expect(card.classList).not.toContain('with-controls');
+      expect(controls(home.el, 'tv')).toBeNull();
+      expect(card.querySelector('a.card-link')?.textContent?.trim()).toBe('Abrir TV');
+    });
+
+    it('take a tap without opening the module or changing the card', async () => {
+      give({ tv: () => Promise.resolve(FakeControls) });
+      const home = await kit.open();
+      await home.settled();
+      const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      controls(home.el, 'tv')!.querySelector('button')!.click();
+      controls(home.el, 'tv')!.click();
+      await home.settled();
+      expect(go).not.toHaveBeenCalled();
+      expect(home.current()).toBe('tv');
+    });
+
+    it('are not shown by a module in Em Breve', async () => {
+      TestBed.inject(ModulePrefs).soonVisible.set(['health']);
+      const load = vi.fn(() => Promise.resolve(FakeControls));
+      give({ health: load });
+      const home = await kit.open();
+      await home.tap('health');
+      await home.settled();
+      expect(load).not.toHaveBeenCalled();
+      expect(home.el.querySelector('article.current.with-controls')).toBeNull();
+    });
+
+    it('do not keep the focus from going to the open button of the next card', async () => {
+      give({ tv: () => Promise.resolve(FakeControls), training: () => Promise.resolve(FakeLink) });
+      const home = await kit.open();
+      document.body.append(home.el);
+      await home.tap('training');
+      await home.settled();
+      await home.tap('tv');
+      await home.settled();
+      const button = controls(home.el, 'tv')!.querySelector('button')!;
+      button.focus();
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await home.settled();
+      expect(home.current()).toBe('training');
+      expect(document.activeElement?.classList).toContain('card-link');
+      home.el.remove();
+    });
+  });
+
+  it('a card without controls says what its module is for', async () => {
+    Object.assign(TestBed.inject(HOME_CARD_CONTROLS), {
+      tv: () => Promise.resolve(FakeControls),
+    });
     const home = await kit.open();
-    expect(home.el.querySelector('article .controls')).toBeNull();
-    home.fixture.destroy();
-    Object.assign(TestBed.inject(HOME_CARD_CONTROLS), { tv: FakeControls });
-    const next = await kit.open();
-    expect(next.el.querySelectorAll('article .controls')).toHaveLength(1);
-    expect(next.el.querySelector('article[data-module="tv"] .controls button')).not.toBeNull();
+    const about = (id: string) =>
+      home.el.querySelector(`article[data-module="${id}"] .about`)?.textContent?.trim();
+    expect(about('shopping')).toBe('Lista da casa e mercado');
+    expect(about('tv')).toBeUndefined();
   });
 });

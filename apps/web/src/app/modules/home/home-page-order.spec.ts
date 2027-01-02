@@ -53,6 +53,16 @@ describe('HomePage: the order of the modules', () => {
     await home.settled();
   };
 
+  it('the hint about holding an icon leaves once the person has an order of their own', async () => {
+    const home = await kit.open();
+    const hint = () => home.el.querySelector('.hint-text');
+    expect(hint()?.textContent).toContain('Segure um ícone para mover');
+    await drag(home, 'tv', 25, 60, 130);
+    await release(home, 'tv', 130);
+    expect(hint()).toBeNull();
+    expect(home.el.querySelector('.hint button.edit')).not.toBeNull();
+  });
+
   it('holding and dragging an icon changes the order, and it is there after reloading', async () => {
     const home = await kit.open();
     await drag(home, 'tv', 25, 60, 130);

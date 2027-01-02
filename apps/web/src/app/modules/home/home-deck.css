@@ -196,6 +196,18 @@ app-home-soon-badge + .says {
   background: var(--a-ok);
 }
 
+/* Para que serve o módulo, num cartão sem controles: só onde a altura sobra (ver o fim do arquivo). */
+.about {
+  display: none;
+  flex: none;
+  max-width: 100%;
+  margin: var(--space-2) 0 0;
+  color: var(--a-ink2);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 /* A linha que explica o PC da casa nesta rede, no cartão "Conectar o PC". */
 .card-note {
   max-width: 26em;
@@ -206,13 +218,77 @@ app-home-soon-badge + .says {
   text-wrap: pretty;
 }
 
-/* O lugar dos controles de cada módulo (`HOME_CARD_CONTROLS`): por cima do link que cobre o cartão. */
+/*
+ * Cartão com controles (`HOME_CARD_CONTROLS`): o ícone pequeno com o nome e o estado ao lado, no alto, e a altura que sobra
+ * para os controles. O alto tem altura fixa (o estado cabe em duas linhas) e o lugar dos controles é o do cartão, não o do
+ * que está nele: quando o estado ou eles chegam, nada muda de lugar.
+ */
+.card.with-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(1.75rem, 1fr) minmax(2.25rem, 1fr) minmax(0, 100fr) auto;
+  column-gap: var(--space-3);
+  padding-top: var(--space-4);
+  text-align: start;
+}
+
+.with-controls::before {
+  content: none;
+}
+
+.with-controls .ico {
+  grid-row: 1 / 3;
+  width: 56px;
+  min-height: 0;
+  --module-icon-radius: var(--radius);
+}
+
+.with-controls h3 {
+  align-self: end;
+  margin: 0;
+  font-size: 1.375rem;
+  text-wrap: wrap;
+}
+
+.with-controls .says {
+  display: contents;
+}
+
+.with-controls .state {
+  grid-row: 2;
+  grid-column: 2;
+  align-items: baseline;
+  align-self: start;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.25;
+}
+
+.with-controls .state-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* Por cima do link que cobre o cartão: nem o toque num controle nem o que cai entre eles abre o módulo. */
 .controls {
   position: relative;
   z-index: 1;
-  flex: none;
-  width: 100%;
-  margin-top: var(--space-4);
+  display: flex;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  margin-block: var(--space-2);
+}
+
+.with-controls .card-link {
+  grid-row: 4;
+  grid-column: 1 / -1;
 }
 
 .card-link {
@@ -346,21 +422,61 @@ app-home-soon-badge + .says {
 
   app-home-soon-badge,
   .state,
-  .card-note,
-  .controls {
+  .card-note {
     grid-row: 3;
     grid-column: 2;
     margin-block: var(--space-1) 0;
-  }
-
-  .controls {
-    grid-row: 4;
   }
 
   .card-link {
     grid-row: 1 / -1;
     grid-column: 3;
     margin: 0;
+  }
+
+  /* Com controles: eles embaixo do nome, e o botão continua ao lado de tudo. */
+  .card.with-controls {
+    grid-template-columns: auto minmax(0, 1fr) minmax(8rem, auto);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    padding-block: var(--space-2);
+  }
+
+  .with-controls .ico {
+    width: 44px;
+    --module-icon-radius: var(--radius-sm);
+  }
+
+  .with-controls h3 {
+    grid-row: 1;
+    font-size: 1.25rem;
+  }
+
+  .with-controls .state {
+    grid-row: 2;
+    min-height: 1.25em;
+    margin: 0;
+  }
+
+  .with-controls .state-text {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .controls {
+    grid-row: 3;
+    grid-column: 1 / 3;
+    margin-block: var(--space-1) 0;
+  }
+
+  .with-controls .card-link {
+    grid-row: 1 / -1;
+    grid-column: 3;
+  }
+}
+
+@media (min-height: 720px) {
+  .about {
+    display: block;
   }
 }
 
