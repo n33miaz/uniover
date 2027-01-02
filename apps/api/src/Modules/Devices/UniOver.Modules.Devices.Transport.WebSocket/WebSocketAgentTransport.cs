@@ -125,13 +125,12 @@ internal sealed class WebSocketAgentTransport(
     /// </summary>
     private async Task CloseIfNobodyDoesAfterStoppingAsync(WebSocketAgentSession session, CancellationToken done)
     {
-        var settings = options.Value;
         var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
         try
         {
             await stopping.Task.WaitAsync(done);
-            await Task.Delay(settings.DrainWait + (settings.CloseGrace * 3) + TimeSpan.FromSeconds(1), done);
+            await Task.Delay(options.Value.StopLimit, done);
         }
         catch (OperationCanceledException)
         {

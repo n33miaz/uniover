@@ -59,6 +59,12 @@ public sealed class DevicesTransportOptions
     public int SwapWaitSeconds { get; set; } = 3;
 
     /// <summary>
+    /// On shutdown, how long the database has to take the last signal of every connected agent. It runs beside the swap and the drain
+    /// waits, and the default is their sum, so a slow database does not make the shutdown longer.
+    /// </summary>
+    public int StopRecordWaitSeconds { get; set; } = 8;
+
+    /// <summary>
     /// Quanto o agente sem socket ainda aparece conectado (verde): a queda só é mostrada quando se confirma. Cobre os 118 s
     /// medidos; um comando da TV enviado nesse intervalo espera a reconexão (<see cref="ReconnectGraceSeconds"/>) e, se ela não
     /// vem, falha dizendo que o PC está reconectando. Um comando do PC falha na hora, mesmo com a presença ainda verde.
@@ -137,6 +143,18 @@ public sealed class DevicesTransportOptions
 
     public TimeSpan SwapWait => TimeSpan.FromSeconds(SwapWaitSeconds);
 
+    public TimeSpan StopRecordWait => TimeSpan.FromSeconds(StopRecordWaitSeconds);
+
+    /// <summary>On shutdown, how long the agents have to move and the commands to answer, before the last closes.</summary>
+    public TimeSpan StopDrain => SwapWait + DrainWait;
+
+    /// <summary>
+    /// The longest the orderly close of every agent is given, with one second to spare: after it the transport closes what is left,
+    /// and the shutdown limit of the host may not be shorter.
+    /// </summary>
+    public TimeSpan StopLimit =>
+        (StopDrain > StopRecordWait ? StopDrain : StopRecordWait) + (CloseGrace * 3) + TimeSpan.FromSeconds(1);
+
     public TimeSpan PresenceGrace => TimeSpan.FromSeconds(PresenceGraceSeconds);
 
     public TimeSpan StartWindow => TimeSpan.FromSeconds(StartWindowSeconds);
@@ -170,6 +188,7 @@ public sealed class DevicesTransportOptions
             && o.ReplyHoldSeconds is >= 0 and <= 60
             && o.DrainWaitSeconds is >= 0 and <= 60
             && o.SwapWaitSeconds is >= 0 and <= 60
+            && o.StopRecordWaitSeconds is >= 1 and <= 60
             && o.PresenceGraceSeconds is >= 0 and <= 3600
             && o.StartWindowSeconds is >= 0 and <= 600
             && o.StartWaitSeconds is >= 0 and <= 60

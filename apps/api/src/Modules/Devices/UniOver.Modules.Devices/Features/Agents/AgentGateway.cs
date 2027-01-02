@@ -270,7 +270,9 @@ internal sealed partial class AgentGateway(
             // Na partida do servidor o agente pode ainda estar vindo da instância anterior: aí a espera é a da chegada.
             var inGrace = connections.IsInGrace(agentId);
             wait = inGrace ? options.Value.ImmediateReconnectWait : connections.StartWaitFor(agentId);
-            if (!inGrace && wait <= TimeSpan.Zero)
+            // The link that refused the command was replaced meanwhile: the new one is already here, with nothing to wait for.
+            var replaced = connections.TryGet(agentId, out var current) && !ReferenceEquals(current, connected);
+            if (!inGrace && wait <= TimeSpan.Zero && !replaced)
             {
                 return false;
             }

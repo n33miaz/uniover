@@ -34,12 +34,11 @@ internal sealed partial class AgentHub
         // tenham ou não o 4411: quem assume o agente não pode ver um sinal de dias atrás e abrir uma queda. Corre junto com o
         // resto (não atrasa o aviso aos agentes) e é esperado no fim.
         var seenAt = time.GetUtcNow();
-        var stamping = Task.Run(() => Task.WhenAll(
-            sessions.Select(session => persistedPresence.RecordSeenAsync(session.AgentId, seenAt, CancellationToken.None))),
-            CancellationToken.None);
+        using var stampLimit = new CancellationTokenSource(options.Value.StopRecordWait, time);
+        var stamping = Task.Run(() => StampAsync(sessions, seenAt, stampLimit.Token), CancellationToken.None);
 
         var swapWait = options.Value.SwapWait;
-        var deadline = seenAt + swapWait + options.Value.DrainWait;
+        var deadline = seenAt + options.Value.StopDrain;
         using var swapDeadline = new CancellationTokenSource(swapWait, time);
         using var swapping = CancellationTokenSource.CreateLinkedTokenSource(swapDeadline.Token, cancellationToken);
         if (swapWait > TimeSpan.Zero)
@@ -94,6 +93,19 @@ internal sealed partial class AgentHub
 
         LogSwapNotified(told);
         return told;
+    }
+
+    /// <summary>A database that does not answer costs the last signal, never the shutdown.</summary>
+    private async Task StampAsync(IReadOnlyList<IAgentSession> sessions, DateTimeOffset seenAt, CancellationToken limit)
+    {
+        try
+        {
+            await Task.WhenAll(sessions.Select(session => persistedPresence.RecordSeenAsync(session.AgentId, seenAt, limit)));
+        }
+        catch (OperationCanceledException)
+        {
+            LogStampTimedOut();
+        }
     }
 
     /// <summary>A notice that fails never costs the close that makes every agent reconnect.</summary>
@@ -184,6 +196,9 @@ internal sealed partial class AgentHub
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Desligamento: ainda havia comandos esperando resposta; os agentes foram avisados mesmo assim.")]
     private partial void LogDrainTimedOut();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Desligamento: o banco não respondeu no prazo; o último sinal de algum agente não foi gravado.")]
+    private partial void LogStampTimedOut();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível avisar os agentes da troca de instância ({ErrorType}).")]
     private partial void LogSwapNoticeFailed(string errorType);

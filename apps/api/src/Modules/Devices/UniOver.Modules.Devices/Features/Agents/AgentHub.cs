@@ -115,7 +115,6 @@ internal sealed partial class AgentHub(
 
         // Voltou: o resultado de um comando que ficou esperando na queda ainda pode chegar por esta sessão.
         correlator.Release(agentId);
-        await persistedPresence.RecordConnectedAsync(agentId, connectedAt, cancellationToken);
         using var heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var helloAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var heartbeat = SendKeepAlivesAsync(session, helloAccepted.Task, heartbeatStop.Token);
@@ -124,6 +123,8 @@ internal sealed partial class AgentHub(
 
         try
         {
+            // Started here and awaited below: if it is cancelled, the link still leaves the table and the previous one is closed.
+            var recording = persistedPresence.RecordConnectedAsync(agentId, connectedAt, cancellationToken);
             if (previous is not null)
             {
                 // Um dono da conexão por agente, e a troca já aconteceu (atômica, no Attach): a antiga sai com "handover" se a
@@ -142,6 +143,7 @@ internal sealed partial class AgentHub(
                 }
             }
 
+            await recording;
             var refusals = new Queue<DateTimeOffset>();
             while (true)
             {

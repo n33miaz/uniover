@@ -116,6 +116,8 @@ internal sealed partial class AgentHub
     /// </summary>
     private async Task CloseAfterItsRepliesAsync(IAgentSession previous, CancellationToken cancellationToken)
     {
+        // A command that had chosen this link and has not left yet goes through the new one: here its reply could be lost.
+        correlator.StopSending(previous);
         try
         {
             await correlator.WaitForRepliesOnAsync(previous.AgentId, previous, options.Value.DrainWait, cancellationToken);
