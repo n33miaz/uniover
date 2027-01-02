@@ -24,6 +24,9 @@ cd "$here/../../apps/api"
 # jq no Windows (para quem rodar este script no Git Bash) termina as linhas com CRLF; o tr o tira em qualquer sistema.
 jqr() { jq -r "$@" | tr -d '\r'; }
 
+# Before any dotnet test, so a failing registry is retried here and not seen as failed tests.
+bash "$here/pull-test-images.sh" "$(jqr .project "$cfg")" "${@:2}"
+
 # Pasta fixa: o upload da cobertura procura apps/api/TestResults/*.cobertura.xml, rode a parte em solução ou em projeto.
 # --output Detailed lista cada teste com a duração: o log do job dá o tempo por classe para equilibrar as partes.
 common=("${@:2}" --coverage --coverage-output-format cobertura --results-directory "$PWD/TestResults" --output Detailed)

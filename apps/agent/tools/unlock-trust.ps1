@@ -239,8 +239,8 @@ function Invoke-UnlockTrust {
     if ($prelogon -or $Lock -eq 'on') {
         $attempt = New-UnlockAttempt $Device ($Keys -split ',')
         if ($prelogon) {
-            if (-not $PrelogonHandoff) { throw 'falta a credencial do acesso' }
-            if ($PrelogonAgent -cne $attempt.Device) { throw 'a credencial e de outro PC' }
+            # Sem -PrelogonHandoff a API ja tem uma em uso: liga com a guardada, que enable confere.
+            if ($PrelogonHandoff -and $PrelogonAgent -cne $attempt.Device) { throw 'a credencial e de outro PC' }
             if ($PrelogonRanges) { Invoke-ServicePython 'confere as faixas extras' $RangesCheck @($PrelogonRanges) }
         }
     } elseif ($Device -or $Keys) {
@@ -264,7 +264,9 @@ function Invoke-UnlockTrust {
     }
     if (-not $attempt.Accepted) { throw 'o codigo nao foi conferido' }
     $open = if ($prelogon) { {
-            Invoke-PrelogonScript 'install' @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent; ExtraRanges = $PrelogonRanges }
+            $values = @{ ExtraRanges = $PrelogonRanges }
+            if ($PrelogonHandoff) { $values += @{ Handoff = $PrelogonHandoff; ApiUrl = $PrelogonApi; AgentId = $PrelogonAgent } }
+            Invoke-PrelogonScript 'install' $values
             Invoke-PrelogonScript 'enable'
         } }
     Set-UnlockFile $attempt.Device $attempt.Keys $open | Out-Null

@@ -895,7 +895,7 @@ async def plan(*, load: LoadCandidates = load_candidates, prelogon: bool = False
     from uniover_agent.composition import prelogon_credential  # noqa: PLC0415
 
     store = TempHandoffStore()
-    given = await prelogon_credential.request(store) if prelogon else ()
+    given = (await prelogon_credential.request(store) if prelogon else ()) or ()
     try:
         data = elevated_inputs.step_data(
             pinned.script, ELEVATED_SCRIPTS, (*pinned.arguments, *given)
@@ -913,7 +913,7 @@ async def install(  # noqa: PLR0911 - um retorno por desfecho
 ) -> int:
     """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda.
     A credencial do acesso antes do logon não é pedida aqui: quem o escolhe usa `prelogon-on`, que
-    sempre pede uma nova."""
+    pede uma nova ou, com uma já em uso, segue com a guardada."""
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE

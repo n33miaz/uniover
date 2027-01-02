@@ -1,4 +1,4 @@
-"""Bordas e recusas do salto espalhado; o caminho comum pela faixa está em `test_pc_lane.py`."""
+"""Bordas e recusas do salto espalhado; o caminho pela faixa está em `test_pc_lane_jump.py`."""
 
 import asyncio
 from typing import Any

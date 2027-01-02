@@ -135,4 +135,25 @@ describe('ModuleAppIcon drawings', () => {
       expect((box.top + box.bottom) / 2).toBeCloseTo(256);
     }
   });
+
+  it('updates the drawing when the module identifier changes on the same fixture', () => {
+    const fixture = TestBed.createComponent(ModuleAppIcon);
+    fixture.componentRef.setInput('icon', 'tv');
+    fixture.detectChanges();
+
+    const before = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<SVGPathElement>('svg path'),
+    ];
+    const previousDrawings = before.map((path) => path.getAttribute('d'));
+
+    fixture.componentRef.setInput('icon', 'video');
+    fixture.detectChanges();
+
+    const after = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<SVGPathElement>('svg path'),
+    ];
+    const renderedDrawings = after.map((path) => path.getAttribute('d'));
+    expect(renderedDrawings).not.toEqual(previousDrawings);
+    expect(renderedDrawings.every((drawing) => !previousDrawings.includes(drawing))).toBe(true);
+  });
 });

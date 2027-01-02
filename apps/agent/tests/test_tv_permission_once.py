@@ -23,7 +23,7 @@ from uniover_agent.ports import (
 from .support_adb import HOST
 from .support_tv import write_certificate
 from .support_tv_remote import FakeLibrary
-from .test_tv_samsung import FakeSamsungClient, power_on
+from .support_tv_samsung import FakeSamsungClient, power_on
 from .test_tv_samsung_permission import CountingFactory
 
 

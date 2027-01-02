@@ -103,4 +103,16 @@ describe('isEstimable and isLoadSet', () => {
     expect(estimateSet1RM(work(42.5, 12))).toBeNull();
     expect(estimateSet1RM(work(42.5, 8), 'brzycki')).toBeCloseTo(52.7586, 4);
   });
+
+  it('rejects a work set with a weight that is not finite', () => {
+    for (const weightKg of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(isLoadSet(work(weightKg, 8))).toBe(false);
+      expect(estimateSet1RM(work(weightKg, 8))).toBeNull();
+    }
+  });
+
+  it('rejects a failure set with a repetition count that is not whole', () => {
+    expect(isLoadSet(work(40, 8.5, 'failure'))).toBe(false);
+    expect(estimateSet1RM(work(40, 8.5, 'failure'))).toBeNull();
+  });
 });
