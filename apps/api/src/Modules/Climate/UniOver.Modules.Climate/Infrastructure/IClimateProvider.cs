@@ -6,6 +6,9 @@ internal enum ClimateStatus
 {
     Ok,
     TokenRefused,
+
+    /// <summary>The account has not accepted the terms of the maker.</summary>
+    TermsPending,
     Offline,
     Busy,
     NotSupported,
