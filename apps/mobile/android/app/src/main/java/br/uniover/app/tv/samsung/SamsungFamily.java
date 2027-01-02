@@ -346,7 +346,17 @@ public final class SamsungFamily implements TvFamily {
     @Override
     public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
         return !isLeftAlone(tv.data().get(PairedTv.CERTIFICATE))
-            && TvFamily.isGone(dialer, tv, options.remotePort, limits, left);
+            && (TvFamily.isGone(dialer, tv, options.remotePort, limits, left) || isAnotherAt(tv, left));
+    }
+
+    /** Its address went to another Samsung TV. */
+    private boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        try {
+            SamsungInfo info = info(InetAddress.getByName(tv.address()), left);
+            return info != null && isAnother(tv, info);
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 
     private boolean isLeftAlone(String certificate) {

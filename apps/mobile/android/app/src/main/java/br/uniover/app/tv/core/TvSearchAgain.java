@@ -50,7 +50,9 @@ final class TvSearchAgain {
         Long last = soughtAt;
         boolean rests = last != null && clock.getAsLong() - last < limits.findAgainGapMs;
         PairedTv tv = tvs.get(id);
-        if (!TvError.UNREACHABLE.equals(why.code) || why.refused || rests || tv == null || !host.awaited()) {
+        // With another device at its address, the TV may look like one that needs a new pairing.
+        boolean gone = TvError.UNREACHABLE.equals(why.code) || TvError.NOT_PAIRED.equals(why.code);
+        if (!gone || why.refused || rests || tv == null || !host.awaited()) {
             return false;
         }
         if (!host.atHome() || !family.mayHaveMoved(tv, left) || !host.awaited()) {

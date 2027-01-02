@@ -199,8 +199,36 @@ public class PairAgainTest {
     }
 
     @Test
-    public void aRefusalStaysAlsoAfterALongTimeAndARestart() throws Exception {
+    public void oneRefusalEndsWithItsRestAndAnAcceptForgetsIt() throws Exception {
         now = 5_000;
+        open().add(TV);
+        now += options.unansweredRestMs - 1;
+        assertTrue(open().refused(TV));
+        now++;
+        PairAgain rested = open();
+        assertFalse(rested.refused(TV));
+        assertFalse(rested.has(TV));
+        rested.accepted(TV);
+        rested.add(TV);
+        now += options.unansweredRestMs;
+        assertFalse("counted from the start", open().refused(TV));
+    }
+
+    @Test
+    public void silenceAfterARefusalIsNotAnotherRefusal() throws Exception {
+        now = 5_000;
+        open().add(TV);
+        now += options.unansweredRestMs;
+        assertTrue(open().silent(TV, true));
+        now += options.unansweredRestMs;
+        assertFalse(open().refused(TV));
+    }
+
+    @Test
+    public void aSecondRefusalStaysAlsoAfterALongTimeAndARestart() throws Exception {
+        now = 5_000;
+        open().add(TV);
+        now += options.unansweredRestMs;
         open().add(TV);
         now += TimeUnit.DAYS.toMillis(365);
         assertTrue(open().has(TV));
@@ -213,12 +241,11 @@ public class PairAgainTest {
     }
 
     @Test
-    public void aRefusalDuringTheRestOfASilentTvStays() throws Exception {
+    public void aRefusalDuringTheRestOfASilentTvCounts() throws Exception {
         PairAgain pairAgain = open();
         listUnanswered(pairAgain);
         pairAgain.add(TV);
-        now += TimeUnit.DAYS.toMillis(365);
-        assertTrue(open().has(TV));
+        assertTrue(open().refused(TV));
     }
 
     @Test

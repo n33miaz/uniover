@@ -153,6 +153,12 @@ public class AndroidTvMovedTest {
     }
 
     @Test
+    public void aTvWhoseAddressShowsAnotherCertificateMayHaveMoved() throws Exception {
+        PairedTv here = tvs.get(TV).withAddress(HERE.getHostAddress());
+        assertTrue(family.mayHaveMoved(here.with(PairedTv.CERTIFICATE, "00")));
+    }
+
+    @Test
     public void aTvThatAnswersOrRefusesWhereItWasDidNotMove() throws Exception {
         PairedTv paired = tvs.get(TV);
         assertTrue(family.mayHaveMoved(paired));

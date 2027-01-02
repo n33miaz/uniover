@@ -179,7 +179,17 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
-        return TvFamily.isGone(dialer, tv, options.port(), limits, left);
+        return TvFamily.isGone(dialer, tv, options.port(), limits, left) || isAnotherAt(tv, left);
+    }
+
+    /** Its address went to another Roku. */
+    private boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        try {
+            String serial = RokuInfo.read(http(InetAddress.getByName(tv.address())).within(left)).serial();
+            return serial != null && !serial.equals(identity(tv));
+        } catch (TvError | UnknownHostException e) {
+            return false;
+        }
     }
 
     /** There is no lasting connection to tell anything. */

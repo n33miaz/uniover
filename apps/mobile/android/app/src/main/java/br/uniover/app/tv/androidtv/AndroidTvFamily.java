@@ -209,7 +209,20 @@ public final class AndroidTvFamily implements TvFamily {
 
     @Override
     public boolean mayHaveMoved(PairedTv tv, TimeLeft left) {
-        return TvFamily.isGone(dialer, tv, ports.remote(), limits, left);
+        return TvFamily.isGone(dialer, tv, ports.remote(), limits, left) || isAnotherAt(tv, left);
+    }
+
+    /** Its address shows another certificate: another TV, or this one after a factory reset, which no search finds. */
+    private boolean isAnotherAt(PairedTv tv, TimeLeft left) {
+        try {
+            Socket plain = dialer.open(InetAddress.getByName(tv.address()), ports.remote(), limits.connectMs, left);
+            Dialer.closeQuietly(PinnedTls.over(plain, identity, identity(tv), limits, left));
+            return false;
+        } catch (TvError e) {
+            return TvError.NOT_PAIRED.equals(e.code);
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 
     /**
