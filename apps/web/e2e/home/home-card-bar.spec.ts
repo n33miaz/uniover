@@ -399,7 +399,7 @@ for (const size of SIZES) {
         '.home-topbar',
         'article.card.current .ico',
         'article.card.current h3',
-        'article.card.current .state',
+        'article.card.current app-tv-home-card',
         'article.card.current .card-link',
         '.hint .edit',
         'app-home-module-bar .bar',
@@ -469,6 +469,16 @@ for (const size of [SIZES[1], SIZES[3], SIZES[4]]) {
     identity.soonModules = ['health'];
     await page.setViewportSize(size);
     await openHome(page);
+    // Only the TV and the PC have a state, and both have controls: without the code of its own the card of the TV has the
+    // form of the others, with the state.
+    await bringModule(page, 'training');
+    await page.reload();
+    await expect(barIcon(page, 'tv')).toBeVisible();
+    await settle(page);
+    await page.route('**/*.js', (route) => route.abort());
+    await bringModule(page, 'tv');
+    await expect(current(page).locator('.state')).toBeVisible();
+    await settle(page);
     const cards = await page.locator('article.card:not(.with-controls)').evaluateAll((all) =>
       all.map((card) => {
         const top = (selector: string) => card.querySelector(selector)!.getBoundingClientRect().top;
@@ -653,11 +663,16 @@ for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
       ['.bs-home-window', 'app-home-deck .window'],
       ['.bs-home-card:first-child', 'article.card.current'],
       ['.bs-home-card:nth-child(2)', '.slot:nth-child(2) article.card'],
-      ['.bs-home-card .bs-app', 'article.card.current .ico'],
-      ['.bs-home-open', 'article.card.current .card-link'],
       ['.bs-home-bar', 'app-home-module-bar .bar'],
       ['.bs-home-arrow', 'app-home-deck .arrow.next'],
+      // The drawing does not know which card comes: it has the icon and the button of one without controls.
+      ['.bs-home-card .bs-app', 'article.card.current[data-module="training"] .ico'],
+      ['.bs-home-open', 'article.card.current[data-module="training"] .card-link'],
     ] as const) {
+      if (bone === '.bs-home-card .bs-app') {
+        await bringModule(page, 'training');
+        await settle(page);
+      }
       const bones = drawing.locator(`#boot-skeleton ${bone}`);
       await expect(bones, bone).toHaveCount(1);
       const drawn = await bones.boundingBox();
@@ -671,6 +686,8 @@ for (const size of [SIZES[0], SIZES[1], SIZES[3], SIZES[4]]) {
       expect(Math.abs(drawn.x - real.x), `${block}: left`).toBeLessThanOrEqual(room);
       expect(Math.abs(drawn.width - real.width), `${block}: width`).toBeLessThanOrEqual(room);
     }
+    await bringModule(page, 'tv');
+    await settle(page);
     // The next card fades in the same way, or ends at the edge of the screen in both.
     const mask = (element: Element) => getComputedStyle(element).maskImage;
     expect(await drawing.locator('#boot-skeleton .bs-home-window').evaluate(mask)).toBe(

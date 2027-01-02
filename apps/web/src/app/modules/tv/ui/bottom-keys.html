@@ -17,16 +17,16 @@
       type="button"
       class="aux mute"
       appPressFx="mute"
-      [class.active]="muted()"
-      [attr.aria-pressed]="muted()"
+      [class.active]="volume.muted()"
+      [attr.aria-pressed]="volume.muted()"
       [appKey]="'MUTE'"
       aria-label="Mudo"
       i18n-aria-label="@@tv.key.mute"
-      (keySent)="muteSent($event)"
+      (keySent)="volume.muteSent($event)"
     >
       <app-tv-icon class="state off" name="speaker" [fillWhenLit]="true" />
       <!-- Mudo ativo: o alto-falante cortado com o corpo pintado, sobre o acento cheio. -->
-      <app-tv-icon class="state on" name="mute" [fillWhenLit]="true" [filled]="muted()" />
+      <app-tv-icon class="state on" name="mute" [fillWhenLit]="true" [filled]="volume.muted()" />
     </button>
     <app-tv-input-button />
     @if (access.text()) {
@@ -69,11 +69,11 @@
 <ng-template #volumePill>
   <div
     class="pill volume"
-    [class.muted]="muted()"
+    [class.muted]="volume.muted()"
     role="group"
     aria-label="Volume"
     i18n-aria-label="@@tv.volume.label"
-    [style.--level]="volumePercent() / 100"
+    [style.--level]="volume.percent() / 100"
     [style.--press-show-ms]="quick.showMs + 'ms'"
     [style.--press-grow-ms]="quick.growMs + 'ms'"
     [style.--press-fade-ms]="quick.fadeMs + 'ms'"
@@ -91,7 +91,7 @@
             [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_UP'"
             [repeat]="true"
-            (keySent)="volumeSent($event, 1)"
+            (keySent)="volume.sent($event, 1)"
             aria-label="Aumentar o volume"
             i18n-aria-label="@@tv.key.volume-up"
           >
@@ -102,14 +102,14 @@
           <span
             class="level"
             role="img"
-            [class.known]="volumeKnown()"
-            [attr.aria-label]="volumeLabel()"
-            [attr.title]="volumeWhy()"
+            [class.known]="volume.known()"
+            [attr.aria-label]="volume.label()"
+            [attr.title]="volume.why()"
           >
-            @if (volumeText() !== '') {
+            @if (volume.text() !== '') {
               <!-- Cada número novo é um elemento novo: a entrada (de baixo ao subir, de cima ao descer) toca a cada troca. -->
-              @for (text of [volumeText()]; track text) {
-                <strong aria-hidden="true" [attr.data-move]="volumeMove()">{{ text }}</strong>
+              @for (text of [volume.text()]; track text) {
+                <strong aria-hidden="true" [attr.data-move]="volume.move()">{{ text }}</strong>
               }
             } @else if (store.stateLoading()) {
               <!--
@@ -119,7 +119,7 @@
               <span class="level-skeleton" aria-hidden="true"></span>
             } @else {
               <!-- Sem leitura: traços no lugar do número, um por algarismo, para mostrar que ali haveria um nível. -->
-              <strong class="unread" aria-hidden="true">{{ volumeDashes() }}</strong>
+              <strong class="unread" aria-hidden="true">{{ volume.dashes() }}</strong>
             }
           </span>
         }
@@ -132,7 +132,7 @@
             [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_DOWN'"
             [repeat]="true"
-            (keySent)="volumeSent($event, -1)"
+            (keySent)="volume.sent($event, -1)"
             aria-label="Diminuir o volume"
             i18n-aria-label="@@tv.key.volume-down"
           >

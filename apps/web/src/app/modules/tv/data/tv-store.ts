@@ -397,6 +397,8 @@ export class TvStore {
   readonly watchdogNote = this.repair.note;
 
   private started = false;
+  /** Counts the calls to `start`: a late `release` stops nothing that somebody took since. */
+  private turn = 0;
   /** A conta de quem são o estado, a lista de TVs e o fluxo de agora (`null` = nenhuma): é a dona das chaves do aparelho. */
   private account: string | null = this.session.accountId();
   /** Já houve uma conta aqui: a seguinte espera a lista de TVs dela antes de pedir qualquer coisa. */
@@ -513,6 +515,7 @@ export class TvStore {
   }
 
   start(): void {
+    this.turn++;
     if (this.started) return;
     this.syncAccount();
     this.started = true;
@@ -553,6 +556,17 @@ export class TvStore {
     this.shortcutList.settle();
     // A folha de ajuda é da tela que falhou: sair do controle a leva junto (o "Tentar de Novo" dela agiria de fora).
     this.help.close();
+  }
+
+  /**
+   * The home leaves the TV. The remote that opens in the same navigation starts right after, and goes on with what is
+   * already open instead of asking for everything again; without it the store stops.
+   */
+  release(): void {
+    const turn = this.turn;
+    queueMicrotask(() => {
+      if (turn === this.turn) this.stop();
+    });
   }
 
   /**

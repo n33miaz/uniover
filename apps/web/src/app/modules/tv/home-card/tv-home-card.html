@@ -1,0 +1,176 @@
+<div class="box" [attr.data-view]="view()">
+  @if (named()) {
+    <div class="top">
+      @if (store.multiple()) {
+        <button
+          #opener
+          type="button"
+          class="tv switcher"
+          [attr.aria-haspopup]="'dialog'"
+          aria-describedby="tv-home-line"
+          (click)="openSwitch(opener)"
+        >
+          <ng-container [ngTemplateOutlet]="who" [ngTemplateOutletContext]="{ inLabel: true }" />
+        </button>
+      } @else {
+        <div class="tv"><ng-container [ngTemplateOutlet]="who" /></div>
+      }
+      @if (power()) {
+        <button
+          type="button"
+          class="key power"
+          appPressFx="power"
+          [attr.aria-label]="powerLabel()"
+          [attr.aria-haspopup]="'dialog'"
+          [disabled]="!powerEnabled()"
+          [attr.aria-disabled]="store.expectedPower() ? true : null"
+          (click)="openPower()"
+        >
+          @if (store.expectedPower()) {
+            <span class="ui-spinner" aria-hidden="true"></span>
+          } @else {
+            <app-tv-icon name="power" />
+          }
+        </button>
+      }
+    </div>
+  }
+
+  @switch (view()) {
+    @case ('keys') {
+      <div class="keys" appPcOffPress>
+        <div
+          class="volume"
+          role="group"
+          aria-label="Volume"
+          i18n-aria-label="@@tv.volume.label"
+          [class.muted]="volume.muted()"
+          [style.--level]="volume.percent() / 100"
+        >
+          <button
+            type="button"
+            class="step"
+            appPressFx="minus"
+            [appKey]="'VOLUME_DOWN'"
+            [repeat]="true"
+            (keySent)="volume.sent($event, -1)"
+            aria-label="Diminuir o volume"
+            i18n-aria-label="@@tv.key.volume-down"
+          >
+            <app-tv-icon name="minus" />
+          </button>
+          <span
+            class="level"
+            role="img"
+            [class.unread]="!volume.known()"
+            [attr.aria-label]="volume.label()"
+            [attr.title]="volume.why()"
+            ><span aria-hidden="true">{{ volume.text() || volume.dashes() }}</span></span
+          >
+          <button
+            type="button"
+            class="step"
+            appPressFx="minus"
+            [appKey]="'VOLUME_UP'"
+            [repeat]="true"
+            (keySent)="volume.sent($event, 1)"
+            aria-label="Aumentar o volume"
+            i18n-aria-label="@@tv.key.volume-up"
+          >
+            <app-tv-icon name="plus" />
+          </button>
+        </div>
+        <button
+          type="button"
+          class="key mute"
+          appPressFx="mute"
+          [appKey]="'MUTE'"
+          [class.active]="volume.muted()"
+          [attr.aria-pressed]="volume.muted()"
+          (keySent)="volume.muteSent($event)"
+        >
+          <app-tv-icon [name]="volume.muted() ? 'mute' : 'speaker'" />
+          <span class="name" i18n="@@tv.key.mute">Mudo</span>
+        </button>
+        <button
+          type="button"
+          class="key start"
+          appPressFx="home"
+          [appKey]="'HOME'"
+          aria-label="Início da TV"
+          i18n-aria-label="@@tv.key.home"
+        >
+          <app-tv-icon name="home" />
+          <span class="name" aria-hidden="true" i18n="@@tv.home.start">Início</span>
+        </button>
+      </div>
+    }
+    @case ('waiting') {
+      <div class="top" aria-hidden="true"><span class="ui-skeleton"></span></div>
+      <div class="keys" aria-hidden="true">
+        <span class="ui-skeleton volume"></span>
+        <span class="ui-skeleton"></span>
+        <span class="ui-skeleton"></span>
+      </div>
+      <p class="ui-visually-hidden" i18n="@@tv.home.waiting">Procurando a TV</p>
+    }
+    @default {
+      <div class="calm">
+        @if (sentence(); as text) {
+          <p>{{ text }}</p>
+        }
+        @if (action(); as button) {
+          <button
+            type="button"
+            class="ui-btn secondary"
+            [class.turn-on]="button.power"
+            [attr.aria-disabled]="busy() ? true : null"
+            (click)="act()"
+          >
+            @if (busy()) {
+              <span class="ui-spinner" aria-hidden="true"></span>
+            } @else if (button.power) {
+              <app-tv-icon name="power" />
+            }
+            <span class="name">{{ button.text }}</span>
+          </button>
+        }
+      </div>
+    }
+  }
+  <p class="ui-visually-hidden" role="status">{{ spoken() }}</p>
+</div>
+
+<!-- In the button the state is its description, and its name says what the tap does. -->
+<ng-template #who let-inLabel="inLabel">
+  <app-status-dot class="dot" [phase]="phase()" />
+  <span class="words">
+    <span class="title-row">
+      <strong class="title" [class.long]="longName()" [title]="prefs.title()">{{
+        prefs.title()
+      }}</strong>
+      @if (inLabel) {
+        <span class="ui-visually-hidden does" i18n="@@tv.home.switch">, trocar de TV</span>
+        <app-tv-icon class="chevron" name="down" />
+      }
+    </span>
+    <span class="line" id="tv-home-line" [attr.aria-hidden]="inLabel ? true : null">{{
+      line()
+    }}</span>
+  </span>
+</ng-template>
+
+@if (switchOpen()) {
+  <app-tv-panel
+    #sheet
+    [heading]="switchTitle"
+    [opener]="switchOpener()"
+    (closed)="switchOpen.set(false)"
+  >
+    <app-tv-switcher [connects]="false" (pick)="pick($event, sheet)" />
+  </app-tv-panel>
+}
+
+@if (powerOpen()) {
+  <app-power-sheet (closed)="powerOpen.set(false)" />
+}
