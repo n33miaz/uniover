@@ -318,6 +318,9 @@ export class AuthService {
    * Executa uma chamada autenticada: garante token válido, renova **uma** vez e repete se vier 401, e, se vier
    * 403 de confirmação pendente, pede a passkey e repete **uma** vez. Nunca entra em laço.
    *
+   * A repetição é só da conta que fez a primeira tentativa (`isSessionOf`): se a sessão saiu ou passou a ser de outra,
+   * nada é reenviado e quem chamou recebe a primeira recusa.
+   *
    * Um 403 de acesso (a conta não tem o papel ou a permissão da rota) também faz a conta ser relida em segundo plano
    * (`refreshUser('forbidden')`), para a tela parar de oferecer o que a API recusa; o erro sobe igual, sem esperar.
    */
@@ -332,6 +335,9 @@ export class AuthService {
         throw error;
       });
     const token = await this.validToken();
+    const owner = this.session.sessionAccountId();
+    // Sem conta conhecida (token sem `sub` e `/me` por vir) não há com o que comparar.
+    const sameAccount = () => owner === null || this.session.isSessionOf(owner);
     try {
       return await call(token);
     } catch (error) {
@@ -341,8 +347,12 @@ export class AuthService {
       if (problem.status === 401) {
         // Outra chamada pode já ter renovado enquanto esta voava: então basta repetir com o token novo.
         const current = this.session.bearer();
-        if (current && current !== token) return final(call(current));
+        if (current && current !== token) {
+          if (!sameAccount()) throw error;
+          return final(call(current));
+        }
         const outcome = await this.renew();
+        if (!sameAccount()) throw error;
         const fresh = this.session.bearer();
         // Quem diz se a sessão acabou é a renovação: sem resposta dela, este 401 só quer dizer "ainda não sei".
         if (outcome === 'unavailable') throw networkProblem();
@@ -356,7 +366,10 @@ export class AuthService {
         const { action, target } = problem;
         if (!stepUp || !(await (target ? stepUp.confirm(action, target) : stepUp.confirm(action))))
           throw error;
-        return final(call(await this.validToken()));
+        // Antes e depois: o diálogo demora, e o token pedido agora pode vir de uma renovação que trouxe outra conta.
+        const again = sameAccount() ? await this.validToken() : null;
+        if (again === null || !sameAccount()) throw error;
+        return final(call(again));
       }
       this.noteDenied(error, options);
       throw error;
