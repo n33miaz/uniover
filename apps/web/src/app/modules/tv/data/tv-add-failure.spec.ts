@@ -1,5 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { AddFailure, addFailureText, addScanText, createFailureOf } from './tv-add-failure';
+import {
+  AddFailure,
+  addFailureText,
+  addScanText,
+  createFailureOf,
+  isTvOff,
+  phoneAnswerFailure,
+} from './tv-add-failure';
 
 const refusal = (status: number, body: Record<string, unknown> = {}) =>
   createFailureOf(new HttpErrorResponse({ status, error: body }));
@@ -39,8 +46,35 @@ describe('tv-add-failure', () => {
       gone: ['A TV sumiu da rede', 'Ligue a TV e procure de novo.'],
       switch: ['O PC não trocou de TV', 'Veja se o PC e a TV estão ligados.'],
       permission: ['Sua conta não conecta TVs', 'Peça a quem cuida da casa.'],
+      refused: ['A TV recusou este celular', 'Tente de novo e escolha Permitir na TV.'],
+      blocked: [
+        'A TV recusou sem perguntar',
+        'Nas Configurações da TV, abra Gerenciador de Conexão de Dispositivos, Lista de Dispositivos, e libere UniOver Phone.',
+      ],
+      'tv-off': ['A TV está desligada', 'Ligue a TV e tente de novo.'],
       failed: ['Não deu para conectar', 'Tente de novo.'],
     };
+
+    it('names the TV that did not answer or is off', () => {
+      const silent = 'Veja se “Sala” está ligada e no mesmo Wi-Fi.';
+      expect(addFailureText('unreachable', 'Sala').how).toBe(silent);
+      expect(addFailureText('timeout', 'Sala').how).toBe(silent);
+      expect(addFailureText('tv-off', 'Sala').how).toBe('Ligue “Sala” e tente de novo.');
+    });
+
+    it('reads each answer of the app, and takes any other code for a question without answer', () => {
+      expect(
+        ['refused', 'refused_at_once', 'unreachable', 'tv_off', 'failed'].map(phoneAnswerFailure),
+      ).toEqual(['refused', 'blocked', 'unreachable', 'tv-off', 'failed']);
+      expect([null, 'no_answer', 'pair_closed', 'toString'].map(phoneAnswerFailure)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+      expect(isTvOff(new HttpErrorResponse({ error: { agentError: 'tv_off' } }))).toBe(true);
+      expect(isTvOff(new Error('tv_off'))).toBe(false);
+    });
 
     it.each(Object.entries(texts) as [AddFailure, (typeof texts)[AddFailure]][])(
       'says in a title and one sentence what to do on %s',

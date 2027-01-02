@@ -81,7 +81,8 @@ export function phonePairFailure(code: string): HttpErrorResponse {
     case 'permission':
       return refused('tv_unreachable');
     case ANOTHER_TV:
-      return refused(ANOTHER_TV);
+    case 'tv_off':
+      return refused(code);
     default:
       return refused('failed');
   }

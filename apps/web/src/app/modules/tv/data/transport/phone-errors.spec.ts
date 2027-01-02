@@ -97,5 +97,6 @@ describe('phonePairFailure', () => {
     expect(isAnotherTv(phonePairFailure('another_tv'))).toBe(true);
     expect(isAnotherTv(phonePairFailure('failed'))).toBe(false);
     expect(isAnotherTv(new Error('another_tv'))).toBe(false);
+    expect(phonePairFailure('tv_off').error).toEqual({ agentError: 'tv_off' });
   });
 });
