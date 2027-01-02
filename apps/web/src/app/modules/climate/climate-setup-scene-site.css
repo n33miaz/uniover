@@ -1,0 +1,155 @@
+/* The pages of the maker: the window, its fields, and the number of what to touch. */
+.quiet,
+.small {
+  fill: var(--a-ink2);
+}
+.small {
+  font-size: 11px;
+}
+.mid {
+  text-anchor: middle;
+}
+.edge,
+.lights {
+  stroke: var(--a-line);
+  stroke-width: 1.5;
+}
+.lights {
+  stroke-width: 7;
+}
+.address {
+  fill: var(--a-elev);
+}
+.field {
+  fill: var(--a-surface-2);
+  stroke: var(--a-line);
+  stroke-width: 1.5;
+}
+.field.on {
+  fill: var(--a-accent-soft);
+  stroke: var(--a-accent);
+  stroke-width: 2;
+}
+.arrow {
+  stroke: var(--a-ink2);
+  stroke-width: 1.8;
+}
+.typed,
+.pasted {
+  stroke: var(--a-ink2);
+  stroke-width: 5;
+  opacity: 0;
+}
+/* The dots of a hidden text. */
+.secret {
+  stroke-width: 6;
+  stroke-dasharray: 0 10;
+}
+.order {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.order circle {
+  fill: var(--a-accent-soft);
+}
+.order text {
+  fill: var(--a-accent-ink);
+}
+.order.now {
+  transform: scale(1.18);
+}
+.order.now circle {
+  fill: var(--a-accent);
+}
+.order.now text {
+  fill: var(--a-on-accent);
+}
+
+/* The site: the country changes from Korea to Brazil. */
+.brazil {
+  opacity: 0;
+  transform: translateY(9px);
+}
+:host(.b2) .brazil {
+  opacity: 1;
+  transform: none;
+}
+:host(.b2) .korea {
+  opacity: 0;
+  transform: translateY(-9px);
+}
+:host(.b3) .typed {
+  opacity: 1;
+}
+:host(.b3) .empty {
+  opacity: 0;
+}
+
+/* The site makes the token: the list gives its place to the form, and comes back with the token. */
+.form {
+  opacity: 0;
+  transform: translateX(302px);
+}
+:host(.b2:not(.b5)) .form {
+  opacity: 1;
+  transform: none;
+}
+:host(.b2:not(.b5)) .list {
+  opacity: 0;
+  transform: translateX(-302px);
+}
+.made,
+:host(.b5) .none,
+:host(.b2) .hint {
+  opacity: 0;
+}
+:host(.b5) .made {
+  opacity: 1;
+}
+.name {
+  clip-path: inset(0 100% 0 0);
+}
+:host(.b2) .name {
+  clip-path: inset(0);
+}
+
+/* The token goes from the site to the field. */
+.chip {
+  opacity: 0;
+  transform: translate(95px, 105px) scale(0.7);
+}
+.chip rect {
+  fill: var(--a-accent);
+}
+.chip path {
+  stroke: var(--a-on-accent);
+}
+:host(.b1) .chip {
+  opacity: 1;
+  transform: translate(95px, 68px);
+}
+:host(.b2) .chip {
+  opacity: 0;
+  transform: translate(240px, 111px) scale(0.85);
+}
+:host(.b2) .pasted {
+  opacity: 1;
+}
+
+/* Each piece waits for the finger to arrive. */
+@media (prefers-reduced-motion: no-preference) {
+  :host(.b2) .name {
+    transition: clip-path 0.8s 0.55s steps(7);
+  }
+  :host(.b1) .chip {
+    transition-delay: 0.45s;
+  }
+  :host(.b2) .chip {
+    transition:
+      transform 0.6s 0.35s var(--ease-out),
+      opacity 0.2s 0.85s;
+  }
+  :host(.b2) .pasted {
+    transition-delay: 0.9s;
+  }
+}

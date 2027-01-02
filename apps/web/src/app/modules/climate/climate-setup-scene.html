@@ -50,6 +50,137 @@
           </g>
         </svg>
       }
+      @case ('site') {
+        <ng-container [ngTemplateOutlet]="browser" />
+        <rect class="field" x="48" y="53" width="120" height="30" rx="9" />
+        <text class="quiet mid" x="108" y="72.3">{{ 'Korea / Korean' }}</text>
+        <rect class="field" [class.on]="beat() > 0" x="176" y="53" width="122" height="30" rx="9" />
+        <text class="strong mid" x="237" y="72.3">{{ site.english }}</text>
+        <rect class="field" [class.on]="beat() > 1" x="48" y="93" width="250" height="34" rx="9" />
+        <text class="korea" x="61" y="114.3">{{ site.korea }}</text>
+        <text class="brazil strong" x="61" y="114.3">{{ site.brazil }}</text>
+        <path class="arrow" [attr.d]="'M279 107.5l5 5 5-5'" />
+        <rect class="field" x="48" y="137" width="121" height="30" rx="9" />
+        <rect class="field" x="177" y="137" width="121" height="30" rx="9" />
+        <g class="empty">
+          <text class="quiet" x="59" y="156">{{ 'Email id' }}</text>
+          <text class="quiet" x="188" y="156">{{ 'Password' }}</text>
+        </g>
+        <path class="typed" [attr.d]="'M60 152h84'" />
+        <path class="typed secret" [attr.d]="'M190 152h60'" />
+        <g [class.press]="beat() === 3">
+          <rect class="go" x="48" y="179" width="250" height="34" rx="10" />
+          <text class="go-text" x="173" y="200.3">{{ site.login }}</text>
+        </g>
+        <text class="small mid" x="173" y="233">{{ site.code }}</text>
+        <ng-container *ngTemplateOutlet="order; context: { rows: [68, 110, 196], first: 1 }" />
+      }
+      @case ('create') {
+        <ng-container [ngTemplateOutlet]="browser" />
+        <svg x="9" y="43" width="302" height="200" [attr.viewBox]="'9 43 302 200'">
+          <g class="list">
+            <text class="strong" x="24" y="68">{{ 'PAT (Personal Access Token)' }}</text>
+            <text class="none quiet mid" x="160" y="118">{{ 'There are no tokens.' }}</text>
+            <g class="made">
+              <rect class="field" x="22" y="86" width="276" height="50" rx="12" />
+              <text class="strong" x="36" y="115.5">{{ 'UniOver' }}</text>
+              <rect class="soft" x="198" y="96" width="88" height="30" rx="9" />
+              <text class="strong mid" x="242" y="115.3">{{ site.copy }}</text>
+            </g>
+            <g [class.press]="beat() === 1">
+              <rect class="go" x="58" y="158" width="238" height="36" rx="11" />
+              <text class="go-text" x="177" y="180.3">{{ site.newToken }}</text>
+            </g>
+            <ng-container *ngTemplateOutlet="order; context: { rows: [176], first: 1, x: 38 }" />
+          </g>
+          <g class="form">
+            <text class="strong" x="24" y="66">{{ 'New permission token' }}</text>
+            <rect class="field" x="48" y="77" width="250" height="32" rx="9" />
+            <text class="hint quiet" x="61" y="97.3">{{ 'Token Name' }}</text>
+            <text class="name strong" x="61" y="97.3">{{ 'UniOver' }}</text>
+            <rect class="box" x="48" y="121" width="20" height="20" rx="5" />
+            <path class="mark" [attr.pathLength]="1" [attr.d]="'M53 131l3.5 3.5 7-7.5'" />
+            <text class="strong" x="76" y="135.3">{{ site.all }}</text>
+            @for (y of [150, 171]; track y) {
+              @for (x of [52, 136, 220]; track x) {
+                <g [attr.transform]="'translate(' + x + ' ' + y + ')'">
+                  <rect class="box" width="13" height="13" rx="4" />
+                  <path class="mark" [attr.pathLength]="1" [attr.d]="'M3 6.5l2.3 2.3 4.7-5'" />
+                  <path class="words" [attr.d]="'M21 6.5h48'" />
+                </g>
+              }
+            }
+            <g [class.press]="beat() === 4">
+              <rect class="go" x="48" y="196" width="250" height="34" rx="10" />
+              <text class="go-text" x="173" y="217.3">{{ site.create }}</text>
+            </g>
+            <ng-container *ngTemplateOutlet="order; context: { rows: [93, 131, 213], first: 2 }" />
+          </g>
+        </svg>
+      }
+      @case ('paste') {
+        <rect class="window" x="6" y="14" width="178" height="128" rx="16" />
+        <path class="lights" [attr.d]="'M22 31h0M33 31h0M44 31h0'" />
+        <path class="edge" [attr.d]="'M6 46h178'" />
+        <text class="strong" x="20" y="72">{{ 'UniOver' }}</text>
+        <g [class.press]="beat() === 1">
+          <rect class="soft" x="20" y="86" width="136" height="38" rx="11" />
+          <text class="strong mid" x="88" y="109.3">{{ site.copy }}</text>
+        </g>
+        <rect class="device" x="166" y="38" width="148" height="240" rx="26" />
+        <rect class="screen" x="174" y="46" width="132" height="226" rx="19" />
+        <text class="strong mid" x="240" y="78">{{ 'UniOver' }}</text>
+        <rect
+          class="field"
+          [class.on]="beat() > 1"
+          x="184"
+          y="94"
+          width="112"
+          height="34"
+          rx="10"
+        />
+        <path class="pasted secret" [attr.d]="'M197 111h62'" />
+        <g [class.press]="beat() === 2">
+          <rect class="soft" x="184" y="138" width="112" height="34" rx="10" />
+          <text class="strong mid" x="240" y="159.3" i18n="@@climate.setup.paste-go">Colar</text>
+        </g>
+        <g [class.press]="beat() === 3">
+          <rect class="go" x="184" y="184" width="112" height="36" rx="12" />
+          <text class="go-text" x="240" y="206.3" i18n="@@climate.connect.send">Conectar</text>
+        </g>
+        <g class="chip">
+          <rect x="-38" y="-14" width="76" height="28" rx="14" />
+          <path class="secret" [attr.d]="'M-22 0h46'" />
+        </g>
+      }
+      @case ('link') {
+        <rect class="home" x="16" y="88" width="74" height="74" rx="24" />
+        <path class="home-mark" [attr.d]="'M40 125.5l9 9 17-19'" />
+        <path class="beam" [attr.d]="'M104 125h56'" />
+        @if (refused()) {
+          <circle class="bad" cx="132" cy="125" r="17" />
+          <path class="bad-mark" [attr.d]="'M126 119l12 12M138 119l-12 12'" />
+        }
+        <rect class="case" x="174" y="94" width="138" height="56" rx="15" />
+        <path class="flap" [attr.d]="'M190 139h106'" />
+        <text class="maker" x="190" y="122">{{ 'LG' }}</text>
+        <circle class="lamp" cx="290" cy="117" r="4.5" />
+      }
+      @case ('done') {
+        <circle class="halo" cx="160" cy="100" r="92" />
+        <g class="party">
+          <rect class="case" x="62" y="62" width="196" height="76" rx="20" />
+          <path class="flap cold" [attr.d]="'M84 123h152'" />
+          <text class="maker" x="84" y="98">{{ 'LG' }}</text>
+          <text class="degrees" x="206" y="98">{{ '22°' }}</text>
+        </g>
+        <path class="air" [attr.d]="'M100 150c-5 18 8 30 0 56M180 150c-5 20 8 36 0 66'" />
+        <path class="air slow" [attr.d]="'M140 150c-5 20 8 36 0 66M220 150c-5 18 8 30 0 56'" />
+        <g class="tick big">
+          <circle cx="252" cy="62" r="22" />
+          <path [attr.pathLength]="1" [attr.d]="'M242 63l7 7 13-14.5'" />
+        </g>
+      }
     }
     <g
       class="finger"
@@ -63,3 +194,28 @@
     </g>
   </svg>
 }
+@if (scene() === 'done') {
+  @for (bit of bits; track $index) {
+    <i class="bit" [style.--x]="bit.x" [style.--y]="bit.y"></i>
+  }
+}
+
+<ng-template #browser>
+  <svg:rect class="window" x="8" y="4" width="304" height="242" rx="18" />
+  <svg:path class="lights" [attr.d]="'M26 23h0M37 23h0M48 23h0'" />
+  <svg:rect class="address" x="62" y="12" width="236" height="22" rx="11" />
+  <svg:text class="small mid" x="180" y="27">{{ address }}</svg:text>
+  <svg:path class="edge" [attr.d]="'M8 42h304'" />
+</ng-template>
+
+<!-- The numbers of the lines of the step: the present one lights up. -->
+<ng-template #order let-rows="rows" let-first="first" let-x="x">
+  @for (y of rows; track y) {
+    <svg:g class="order" [class.now]="beat() === first + $index">
+      <svg:circle [attr.cx]="x ?? 28" [attr.cy]="y" r="11" />
+      <svg:text class="strong mid" [attr.x]="x ?? 28" [attr.y]="y + 4.3">
+        {{ first + $index }}
+      </svg:text>
+    </svg:g>
+  }
+</ng-template>

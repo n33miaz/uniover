@@ -15,7 +15,7 @@ describe('ClimateSetupScene', () => {
     await vi.advanceTimersByTimeAsync(ms);
     fixture.detectChanges();
   }
-  function draw(scene: SetupScene, inputs: { missing?: boolean } = {}) {
+  function draw(scene: SetupScene, inputs: { missing?: boolean; refused?: boolean } = {}) {
     fixture = TestBed.createComponent(ClimateSetupScene);
     el = fixture.nativeElement;
     for (const [name, value] of Object.entries({ scene, ...inputs }))
@@ -69,20 +69,44 @@ describe('ClimateSetupScene', () => {
   it('starts from the beginning in another drawing, and stops with the page', async () => {
     draw('app');
     await wait(700);
-    fixture.componentRef.setInput('scene', 'brand');
+    fixture.componentRef.setInput('scene', 'site');
     fixture.detectChanges();
-    expect([reached(), el.dataset['scene']]).toEqual([0, 'brand']);
-    fixture.componentRef.setInput('scene', 'app');
-    fixture.detectChanges();
+    expect([reached(), el.dataset['scene']]).toEqual([0, 'site']);
     await wait(700);
     expect(reached()).toBe(1);
     fixture.destroy();
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('numbers what to touch on the site, and lights the present one', async () => {
+    draw('site');
+    const numbers = () =>
+      [...el.querySelectorAll('.order')].map((node) => node.textContent?.trim());
+    expect(numbers()).toEqual(['1', '2', '3']);
+    await wait(700);
+    await wait(1900);
+    expect(el.querySelector('.order.now')?.textContent?.trim()).toBe('2');
+    draw('create');
+    expect(numbers()).toEqual(['1', '2', '3', '4']);
+  });
+
   it('stays still where there is nothing to touch', async () => {
-    draw('brand');
-    await wait(10_000);
-    expect([reached(), has('.finger.on')]).toEqual([0, false]);
+    for (const scene of ['brand', 'link', 'done'] as const) {
+      draw(scene);
+      await wait(10_000);
+      expect([scene, reached(), has('.finger.on')]).toEqual([scene, 0, false]);
+      fixture.destroy();
+    }
+  });
+
+  it('says in red that the token was refused, and celebrates the end', () => {
+    draw('link');
+    expect(has('.bad')).toBe(false);
+    fixture.componentRef.setInput('refused', true);
+    fixture.detectChanges();
+    expect([has('.bad'), el.classList.contains('refused')]).toEqual([true, true]);
+    expect(has('.bit')).toBe(false);
+    draw('done');
+    expect(el.querySelectorAll('.bit')).toHaveLength(18);
   });
 });

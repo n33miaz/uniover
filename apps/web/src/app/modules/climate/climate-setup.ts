@@ -76,10 +76,13 @@ export class ClimateSetup {
   protected readonly opened = signal(false);
   protected readonly token = signal('');
   protected readonly busy = signal(false);
-  protected readonly scene = computed<SetupScene | null>(() => {
-    const step = this.step();
-    return step === 'brand' || step === 'app' ? step : null;
-  });
+  protected readonly refusedToken = computed(
+    () => this.step() === 'paste' && !this.busy() && this.problem()?.token === true,
+  );
+  /** The wait for the maker, and its refusal, have a drawing of their own. */
+  protected readonly scene = computed<SetupScene>(() =>
+    this.busy() || this.refusedToken() ? 'link' : this.step(),
+  );
 
   constructor() {
     registerUnsavedWork(() => this.token() !== '');
