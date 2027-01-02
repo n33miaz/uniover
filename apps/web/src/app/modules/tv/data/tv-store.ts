@@ -1016,8 +1016,8 @@ export class TvStore {
   }
 
   /**
-   * Desliga a TV com um único pedido (sem passkey: decisão do dono). Devolve a falha, se houver, para a folha
-   * mostrar dentro dela. Depois disso a tela não promete que a TV volta: o estado vem do servidor.
+   * Desliga a TV com um único pedido (sem passkey: decisão do dono). A falha, se houver, vira o aviso da
+   * tela (a folha já fechou) e volta para quem chamou. Depois disso a tela não promete que a TV volta: o estado vem do servidor.
    *
    * Com agente que declara o desligamento com leitura o pedido é explícito ("desligar", nunca a tecla às cegas): o
    * agente só aperta `POWER` com a TV lida como ligada, e o aviso diz o que de fato aconteceu. Com agente antigo, ou sem
@@ -1025,14 +1025,18 @@ export class TvStore {
    */
   async powerOff(): Promise<TvFailure | null> {
     const epoch = this.begin();
-    if (!this.access.power()) return forbidden();
+    const tell = (failure: TvFailure) => {
+      if (failure.message) this.notices.show('error', failure.message);
+      return failure;
+    };
+    if (!this.access.power()) return tell(forbidden());
     if (!this.canSend() || this.account === null || this.listFirst()) {
-      return {
+      return tell({
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
         help: this.byPhone() ? 'unknown' : 'pc-off',
-      };
+      });
     }
     if (this.power.waiting) return null;
     this.power.begin('off');
@@ -1057,6 +1061,7 @@ export class TvStore {
       if (this.live(epoch)) {
         this.power.end('off');
         this.absorb(failure, asked);
+        tell(failure);
       }
       return failure;
     } finally {

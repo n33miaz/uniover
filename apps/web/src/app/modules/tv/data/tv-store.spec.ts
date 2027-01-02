@@ -1136,12 +1136,13 @@ describe('TvStore', () => {
       expect(store.notice()?.text).toContain('Se o app não a ligar');
     });
 
-    it('returns the failure so the sheet can show it, and never repeats the request', async () => {
+    it('tells the failure by the notice of the page, and never repeats the request', async () => {
       await started();
       api.powerOff.mockRejectedValueOnce(problem(504, 'agent-timeout'));
       const failure = await store.powerOff();
       expect(failure?.kind).toBe('timeout');
       expect(failure?.message).toContain('A TV não respondeu a tempo');
+      expect(store.notice()).toEqual({ kind: 'error', text: failure?.message });
       await vi.advanceTimersByTimeAsync(10_000);
       expect(api.powerOff).toHaveBeenCalledTimes(1);
     });
@@ -1294,7 +1295,7 @@ describe('TvStore', () => {
         });
       });
 
-      it('returns the agent reason to the sheet and never repeats the request', async () => {
+      it('tells the agent reason and never repeats the request', async () => {
         api.tvs.mockResolvedValue([safeTv]);
         api.powerOff.mockRejectedValueOnce(
           new HttpErrorResponse({
@@ -1306,6 +1307,7 @@ describe('TvStore', () => {
         const failure = await store.powerOff();
         expect(failure?.kind).toBe('command-failed');
         expect(failure?.message).toBe('Veja se a TV desligou.');
+        expect(store.notice()).toEqual({ kind: 'error', text: 'Veja se a TV desligou.' });
         await vi.advanceTimersByTimeAsync(10_000);
         expect(api.powerOff).toHaveBeenCalledTimes(1);
       });

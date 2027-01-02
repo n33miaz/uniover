@@ -193,6 +193,23 @@ describe('TvStore with a TV the phone carries', () => {
     expect(store.expectedPower()).toBe('on');
   });
 
+  it('goes on waiting, with no gap, while the phone tries for longer than the wait', async () => {
+    plugin.wake.mockRejectedValue(nativeError('unreachable'));
+    await start('casa', { ...AGENT_HOT, power: 'off', link: 'tv_off' });
+    plugin.wake.mockReturnValue(new Promise(() => undefined));
+    api.powerOn.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      void store.wake();
+      for (let second = 0; second < 45; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(store.expectedPower(), `${second + 1} s`).toBe('on');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('turning the TV on', () => {
     const advice = () => TestBed.inject(FailureHelpService).view()?.help.message ?? null;
     const recorded = () => {

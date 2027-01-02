@@ -25,7 +25,8 @@ export class TvRetry {
   }
 
   async run(): Promise<void> {
-    if (this._retrying()) return;
+    // A request to turn the TV on does not wait for the reading of the one before: the store takes one at a time.
+    if (this._retrying() && !this.store.turnsOn()) return;
     this._retrying.set(true);
     const run = ++this.runs;
     const end = () => {
@@ -46,9 +47,15 @@ export class TvRetry {
     }
   }
 
-  /** Um toque com o PC desligado (uma tecla, o OK ou o "Tentar de Novo" da faixa). */
+  /** Um toque com o PC desligado (uma tecla, o OK ou o "Tentar de Novo" da faixa), ou o de ligar a TV. */
   press(): void {
-    if (this._spinning() || this.store.expectedPower() !== null) return;
+    if (this.store.expectedPower() !== null) return;
+    // Turning on is told by the power button alone: the border of the ring stays still.
+    if (this.store.turnsOn()) {
+      void this.run();
+      return;
+    }
+    if (this._spinning()) return;
     this._spinning.set(true);
     // Sem anel na tela, ou com menos movimento, não há fim de animação: o tempo fecha a volta.
     this.timer = setTimeout(() => this.spinEnded(), this.config.retrySpinMs + SPIN_GRACE_MS);
