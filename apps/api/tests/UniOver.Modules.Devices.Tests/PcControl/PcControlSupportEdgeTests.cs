@@ -95,6 +95,8 @@ public sealed class PcControlSupportEdgeTests
         states.OnPresenceChanged(Presence("pc", true, T0));
         states.Get("pc").Should().Be(playing);
         states.OnPresenceChanged(Presence("pc", true, null));
+        states.Get("pc").Should().Be(playing, "a new connection may still owe the result of the reading");
+        states.OnPresenceChanged(Presence("pc", false, null));
         states.Get("pc").Should().BeNull();
         states.Get("other").Should().Be(playing);
         states.OnPresenceChanged(Presence("unknown", false, null));
@@ -208,10 +210,9 @@ public sealed class PcControlSupportEdgeTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Clipboard_PresenceWithoutAFreshHello_DropsOnlyThatAgent(bool connected, bool hasHello)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clipboard_APcThatDrops_LosesOnlyItsOwn(bool hasHello)
     {
         var inbox = new PcClipboardInbox(new FakeTimeProvider(T0));
         var mine = Guid.NewGuid();
@@ -222,11 +223,30 @@ public sealed class PcControlSupportEdgeTests
         using var e3 = inbox.Expect("pc", pending, TestContext.Current.CancellationToken);
         inbox.Set("pc", mine, "a");
         inbox.Set("other", theirs, "b");
-        inbox.OnPresenceChanged(Presence("pc", connected, hasHello ? T0 : null));
+        inbox.OnPresenceChanged(Presence("pc", false, hasHello ? T0 : null));
         inbox.Take("pc", mine).Should().BeNull();
         inbox.Take("other", theirs).Should().Be("b");
         // a espera ainda aberta do agente que caiu também foi esquecida
         inbox.Set("pc", pending, "c");
+        inbox.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void Clipboard_ANewConnection_KeepsWhatWaits_UntilTheRequestEnds()
+    {
+        var inbox = new PcClipboardInbox(new FakeTimeProvider(T0));
+        var arrived = Guid.NewGuid();
+        var pending = Guid.NewGuid();
+        var first = inbox.Expect("pc", arrived, TestContext.Current.CancellationToken);
+        var second = inbox.Expect("pc", pending, TestContext.Current.CancellationToken);
+        inbox.Set("pc", arrived, "a");
+
+        inbox.OnPresenceChanged(Presence("pc", true, null));
+        inbox.Set("pc", pending, "b");
+
+        inbox.Count.Should().Be(2);
+        first.Dispose();
+        second.Dispose();
         inbox.Count.Should().Be(0);
     }
 

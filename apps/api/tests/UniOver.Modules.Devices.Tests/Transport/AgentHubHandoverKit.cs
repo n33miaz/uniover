@@ -96,14 +96,14 @@ internal static class AgentHubHandoverKit
 
     internal sealed class Rig
     {
-        public Rig(bool handoverEnabled = true, params IAgentMessageHandler[] handlers)
+        public Rig(bool handoverEnabled = true, IAgentPresenceListener[]? listeners = null, params IAgentMessageHandler[] handlers)
         {
             Time = new FakeTimeProvider(Start);
             Correlator = new ReplyCorrelator();
             LogReports = new InMemoryAgentLogReports(Time);
             var options = Options.Create(new DevicesTransportOptions { HandoverHelloWaitSeconds = (int)HelloWait.TotalSeconds });
             Presence = new InMemoryPresenceStore(Time, options);
-            Connections = new AgentConnections(Presence, new SseBroadcaster<PresenceUpdate>(new SseStreamOptions()), null, Time, options);
+            Connections = new AgentConnections(Presence, new SseBroadcaster<PresenceUpdate>(new SseStreamOptions()), listeners, Time, options);
             var services = new ServiceCollection();
             foreach (var handler in handlers)
             {
