@@ -44,6 +44,15 @@ The server forwards the PC, the TV, the delivery and the public key, so it can c
 
 For this reason the app must compute the code itself. A code, or an "equal", that came from the server would come from who the code protects against.
 
+## The way without the code
+
+The app has a second way, in which the person types nothing. It is **off**, and only the owner of the product may turn it on.
+
+- **What the code stops.** A taken API swaps the public key of the PC in the offer for its own, opens the sealed text and reads the token of the TV. Without the code nothing in the app notices the swap, and "What the code proves" no longer holds.
+- **Where it is.** `TV_PERMISSION_WITHOUT_CODE` is a constant of the build of the Android app. It is not an option of the page, a setting of the account or an answer of the API: the page comes from the server that the code protects against, so an option there would end the protection even while off. Turning it on takes a change of the code and a new version of the app.
+- **Only for a PC of the same account.** The page says it in `sameAccount`, and a PC shared by another account still needs the code. The app cannot check what the page says: this keeps the rule while the server is honest, and is no defense against a taken one.
+- **What stays.** The app has to be open, on the same page, and the TV has to be paired. The text is still sealed to the key of the offer, and a delivery refused by its wrong codes stays refused.
+
 ## Who may send
 
 | Rule | Who enforces it |
@@ -89,7 +98,7 @@ The type of the message, the ids of the PC, of the TV and of the delivery, and t
 
 ## Alternatives considered
 
-- **Seal without a code:** one step less, but the server could read the token by swapping the key.
+- **Seal without a code:** one step less, but the server could read the token by swapping the key. It is built and off: see "The way without the code".
 - **A fixed pair for the PC:** the code would be typed once for each PC, but a removed delivery could be replayed, and who takes the PC would open recorded ones.
 - **The PC with the phone's name and no token:** the TV would ask again.
 - **Put the permission in the PC's own slot:** a refusal would lose the permission that the PC had.
