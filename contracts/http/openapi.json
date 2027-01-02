@@ -13439,10 +13439,16 @@
             "items": {
               "$ref": "#/components/schemas/VacuumCarrierResponse"
             },
-            "type": "array"
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "hash": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -13453,14 +13459,26 @@
           },
           "owned": {
             "type": "boolean"
+          },
+          "sharedBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "until": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "id",
           "name",
-          "owned",
-          "hash",
-          "carriers"
+          "owned"
         ],
         "type": "object"
       },

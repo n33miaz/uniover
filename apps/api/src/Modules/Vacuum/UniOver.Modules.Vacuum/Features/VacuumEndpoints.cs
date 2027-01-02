@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -9,12 +10,26 @@ using UniOver.Modules.Vacuum.Domain;
 namespace UniOver.Modules.Vacuum.Features;
 
 /// <param name="Owned">Whether the robot is of the account that asks.</param>
-/// <param name="Hash">What the app calculated for this robot in this account.</param>
-/// <param name="Carriers">The PCs of the holder with the key of this robot.</param>
-internal sealed record VacuumRobotResponse(Guid Id, string Name, bool Owned, string Hash, IReadOnlyList<VacuumCarrierResponse> Carriers)
+/// <param name="Hash">What the app calculated for this robot in this account. Only in an own one.</param>
+/// <param name="Carriers">The PCs of the holder with the key of this robot. Only in an own one.</param>
+/// <param name="Until">The first instant without a received robot; absent with no end.</param>
+/// <param name="SharedBy">Who holds a received robot.</param>
+internal sealed record VacuumRobotResponse(
+    Guid Id,
+    string Name,
+    bool Owned,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Hash = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<VacuumCarrierResponse>? Carriers = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? Until = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SharedBy = null)
 {
     public static VacuumRobotResponse Of(VacuumRobot robot, ILookup<Guid, VacuumCarrierResponse> carriers) =>
         new(robot.Id, robot.Name, Owned: true, robot.Hash, [.. carriers[robot.Id]]);
+
+    public static VacuumRobotResponse Of(VacuumReach reach, ILookup<Guid, VacuumCarrierResponse> carriers) =>
+        reach.Owned
+            ? Of(reach.Robot, carriers)
+            : new(reach.Robot.Id, reach.Robot.Name, Owned: false, Until: reach.Until, SharedBy: reach.Robot.OwnerId);
 }
 
 internal sealed record VacuumRobotsResponse(IReadOnlyList<VacuumRobotResponse> Robots);
@@ -25,7 +40,7 @@ internal sealed record VacuumRobotNameRequest(string? Name);
 
 internal static class VacuumEndpoints
 {
-    /// <summary>Every route asks for <c>module:vacuum</c>, and only reaches the robots of the account that calls.</summary>
+    /// <summary>Every route asks for <c>module:vacuum</c>. Who received a robot only lists, reads and commands it.</summary>
     public static void MapVacuum(this IEndpointRouteBuilder group)
     {
         group.MapGet("/robots", ListAsync)
@@ -41,6 +56,7 @@ internal static class VacuumEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPatch("/robots/{id:guid}", RenameAsync)
             .RequireAuthorization(VacuumAccess.Policy)
+            .AddEndpointFilter<VacuumHolderFilter>()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -48,6 +64,7 @@ internal static class VacuumEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapDelete("/robots/{id:guid}", RemoveAsync)
             .RequireAuthorization(VacuumAccess.Policy)
+            .AddEndpointFilter<VacuumHolderFilter>()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -65,7 +82,7 @@ internal static class VacuumEndpoints
 
         var pcs = await carriers.ListAsync(userId, cancellationToken);
         return TypedResults.Ok(new VacuumRobotsResponse(
-            [.. (await robots.ListAsync(userId, cancellationToken)).Select(robot => VacuumRobotResponse.Of(robot, pcs))]));
+            [.. (await robots.ReachableAsync(userId, cancellationToken)).Select(reach => VacuumRobotResponse.Of(reach, pcs))]));
     }
 
     private static async Task<IResult> AddAsync(
