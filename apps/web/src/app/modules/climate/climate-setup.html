@@ -1,0 +1,123 @@
+<div class="bar">
+  @if (at() > 0) {
+    <button
+      type="button"
+      class="back"
+      aria-label="Voltar"
+      i18n-aria-label="@@climate.setup.back"
+      (click)="back()"
+    >
+      <app-tv-icon name="back-1" />
+    </button>
+  }
+  <span class="ui-visually-hidden" [attr.aria-live]="'polite'" i18n="@@climate.setup.count"
+    >Passo {{ at() + 1 }} de {{ steps.length }}</span
+  >
+  <span class="dots" aria-hidden="true">
+    @for (item of steps; track item) {
+      <i [class.on]="item === step()"></i>
+    }
+  </span>
+</div>
+
+<section class="view">
+  @switch (step()) {
+    @case ('brand') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.brand">Qual É a Marca?</h2>
+      @for (brand of ready; track brand.name) {
+        <button type="button" class="brand rise" (click)="next()">
+          {{ brand.name }}<app-tv-icon name="right" />
+        </button>
+      }
+      <h3 id="climate-soon" class="soon" i18n="@@climate.setup.soon">Em Breve</h3>
+      <ul class="brands rise" aria-labelledby="climate-soon">
+        @for (brand of soon; track brand.name) {
+          <li>{{ brand.name }}</li>
+        }
+      </ul>
+    }
+    @case ('app') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.app">
+        Deixe o Ar no App da LG
+      </h2>
+      <p class="rise" i18n="@@climate.setup.app-how">
+        Ele precisa aparecer no LG ThinQ, com os termos da LG aceitos.
+      </p>
+      <div class="foot rise">
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="next()"
+          i18n="@@climate.setup.continue"
+        >
+          Continuar
+        </button>
+      </div>
+    }
+    @case ('site') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.site">Entre no Site da LG</h2>
+      <p class="rise" i18n="@@climate.setup.site-how">
+        Ele é em inglês e começa com a Coreia: troque o país para o Brasil antes de entrar.
+      </p>
+      <details class="rise">
+        <summary i18n="@@climate.setup.social">Entro com Google ou Apple</summary>
+        <p i18n="@@climate.setup.social-how">
+          No site, toque em <b lang="en">{{ site.code }}</b>. No app da LG, abra o menu, as
+          configurações e o compartilhamento da conta. Leia o código ou digite o número.
+        </p>
+      </details>
+      <div class="foot rise">
+        <a
+          [class]="opened() ? 'alt' : 'ui-btn primary'"
+          [href]="site.url"
+          target="_blank"
+          [attr.rel]="'noopener noreferrer'"
+          (click)="opened.set(true)"
+          i18n="@@climate.setup.open-site"
+          >Abrir o Site</a
+        >
+        <button
+          type="button"
+          [class]="opened() ? 'ui-btn primary' : 'alt'"
+          (click)="next()"
+          i18n="@@climate.setup.signed-in"
+        >
+          Já Entrei
+        </button>
+      </div>
+    }
+    @case ('create') {
+      <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.create">Crie um Token</h2>
+      <ol class="rise">
+        <li i18n="@@climate.setup.create-new">
+          Toque em <b lang="en">{{ site.newToken }}</b>
+        </li>
+        <li i18n="@@climate.setup.create-name">Dê um nome, como UniOver</li>
+        <li i18n="@@climate.setup.create-all">
+          Marque <b lang="en">{{ site.all }}</b>: são todas as permissões de uma vez
+        </li>
+        <li i18n="@@climate.setup.create-send">
+          Toque em <b lang="en">{{ site.create }}</b>
+        </li>
+      </ol>
+      <div class="foot rise">
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="next()"
+          i18n="@@climate.setup.continue"
+        >
+          Continuar
+        </button>
+        <a
+          class="alt"
+          [href]="site.url"
+          target="_blank"
+          [attr.rel]="'noopener noreferrer'"
+          i18n="@@climate.setup.open-site"
+          >Abrir o Site</a
+        >
+      </div>
+    }
+  }
+</section>
