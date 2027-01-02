@@ -174,10 +174,9 @@ describe('AuthApi', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     function fakeWindow(userAgent: string, standalone?: boolean): void {
-      vi.stubGlobal('window', {
-        navigator: { userAgent, standalone, maxTouchPoints: 5, platform: 'iPhone' },
-        matchMedia: () => ({ matches: false }),
-      });
+      // `window` itself cannot be redefined in the `vmThreads` pool: stub only what the app reads from it.
+      vi.stubGlobal('navigator', { userAgent, standalone, maxTouchPoints: 5, platform: 'iPhone' });
+      vi.stubGlobal('matchMedia', () => ({ matches: false }));
     }
 
     it('the refresh and the login carry the device and whether the app is installed', async () => {
