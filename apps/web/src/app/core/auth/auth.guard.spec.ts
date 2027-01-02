@@ -18,6 +18,7 @@ describe('authGuard', () => {
   const api = { refresh: vi.fn(), me: vi.fn() };
 
   beforeEach(() => {
+    localStorage.clear();
     api.refresh.mockReset();
     api.me.mockReset().mockResolvedValue({ id: '1', email: 'a@b.c', displayName: 'A' });
     TestBed.configureTestingModule({

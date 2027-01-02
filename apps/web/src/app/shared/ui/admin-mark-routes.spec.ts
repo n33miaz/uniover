@@ -92,7 +92,10 @@ describe('what only the administrator opens', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(blank),
-        { provide: AuthService, useValue: { init: () => Promise.resolve() } },
+        {
+          provide: AuthService,
+          useValue: { init: () => Promise.resolve(), admit: () => Promise.resolve() },
+        },
       ],
     });
     const session = TestBed.inject(SessionState);
