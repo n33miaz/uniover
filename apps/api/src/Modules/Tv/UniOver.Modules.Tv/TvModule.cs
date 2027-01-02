@@ -71,7 +71,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 1440 minutos; TV em uso de 10 a 3600 segundos; app que saiu da TV depois de 1 a 10 listas, com 0 a 1440 minutos entre elas; limites de ícones por conta positivos).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos; conferência da permissão do celular de 10 a 1440 minutos; TV em uso de 10 a 3600 segundos; PC fora do alcance da TV de 30 a 3600 segundos, com 1 a 1440 minutos entre as procuras por outro PC; app que saiu da TV depois de 1 a 10 listas, com 0 a 1440 minutos entre elas; limites de ícones por conta positivos).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o
@@ -208,6 +208,8 @@ public static class TvModule
         services.AddScoped<ManageTvsHandler>();
         services.AddScoped<TvsWithoutPcHandler>();
         services.AddScoped<OpenTvHandler>();
+        services.AddSingleton<TvPcSwitchWorker>();
+        services.AddScoped<TvPcSwitch>();
         services.AddScoped<PermissionHandler>();
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
