@@ -6406,6 +6406,9 @@
           "slug": {
             "type": "string"
           },
+          "takesPermission": {
+            "type": "boolean"
+          },
           "tvId": {
             "format": "uuid",
             "type": [
@@ -6421,7 +6424,8 @@
           "online",
           "tvId",
           "shared",
-          "inUse"
+          "inUse",
+          "takesPermission"
         ],
         "type": "object"
       },
