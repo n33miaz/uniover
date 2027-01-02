@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.94.0](https://github.com/n33miaz/uniover/compare/v0.93.1...v0.94.0) (2027-01-02)
+
+### Bug Fixes
+
+* **app:** keep secrets out of the bridge log
+
+
+### Devices 0.84.0
+
+#### Bug Fixes
+
+* **devices:** keep the sign-in credential in use
+* **api:** keep replies of a replaced link
+* **api:** stop waiting for an ended link
+* **api:** keep a clipboard read on a swap
+
+
+### TV 0.69.1
+
+#### Bug Fixes
+
+* **tv:** discard a pairing accepted too late
+* **tv:** switch to another connected pc
+* **tv:** switch only to an allowed pc
+* **api:** keep a delivery that a mute pc missed
+
+
+### Training 0.49.3
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Web 0.91.0
+
+#### Bug Fixes
+
+* **devices:** keep the sign-in credential in use
+* **web:** retry only for the same account
+* **web:** send only for the same account
+
+
+### Agent 0.78.0
+
+#### Features
+
+* **agent:** keep the key of a robot vacuum and read and command it
+
+#### Bug Fixes
+
+* **devices:** keep the sign-in credential in use
+* **agent:** ask features with only net wake
+
 ## [0.93.1](https://github.com/n33miaz/uniover/compare/v0.93.0...v0.93.1) (2027-01-02)
 
 
