@@ -1,6 +1,9 @@
 import type { UniOverVacuumControl } from '../../core/native/native-plugins';
 import type { TvPhase } from '../../shared/ui/status-phase';
 
+/** Who takes a request to the robot: the app of this phone, or a PC of the account. */
+export type VacuumWay = 'phone' | 'pc';
+
 export interface VacuumUnit {
   readonly id: string;
   readonly name: string;
@@ -8,6 +11,10 @@ export interface VacuumUnit {
   readonly controls: readonly UniOverVacuumControl[] | null;
   /** Why there is no state to show: a code of the app. */
   readonly failure: string | null;
+  /** This phone has the robot; the others are only of the account. */
+  readonly phone?: boolean;
+  /** Who brought the state, or the failure, that is shown; absent until the first answer. */
+  readonly way?: VacuumWay;
 }
 
 /** One thing asked of a robot; an action has no `value`. */

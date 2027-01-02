@@ -69,3 +69,19 @@ export function robotControls(
 }
 
 export const CLEANING = { cleaning: true, state: 'cleaning', battery: 64 } as const;
+
+/** A PC of the account with the key of the robot, as the API tells it. */
+export const PC = {
+  agentId: 'pc-sala',
+  name: 'Sala',
+  since: '2027-01-01T10:00:00Z',
+  state: 'ready',
+} as const;
+/** A robot of the account; its hash is the one of the robot `n1` of the phone. */
+export const ROBOT = {
+  id: 'r1',
+  name: 'Robô da Sala',
+  owned: true,
+  hash: 'h-n1',
+  carriers: [PC],
+} as const;

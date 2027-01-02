@@ -4,10 +4,12 @@ import {
   Component,
   DestroyRef,
   computed,
+  effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { CardSheet } from '../../shared/ui/card-sheet';
 import { PressFx } from '../../shared/ui/press-fx';
 import { LOADING_TIMING, LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
@@ -42,7 +44,7 @@ const READING_MS = 45_000;
 
 /**
  * "Aspirador": one robot at a time, in the shape of the TV and "Ar" remotes, commanded by the app of this phone with no server
- * between them. The state is read when the page opens and when it comes back to the front, and every command answers with it.
+ * between them, or by a PC of the account. The state is read when the page opens and when it comes back to the front, and every command answers with it.
  */
 @Component({
   selector: 'app-vacuum-page',
@@ -98,6 +100,7 @@ export class VacuumPage {
   );
   protected readonly switching = signal(false);
   protected readonly moreOpen = signal(false);
+  private readonly moreSheet = viewChild<CardSheet>('sheet');
   /** The robot that the window asks about. */
   protected readonly forgetting = signal<VacuumUnit | null>(null);
 
@@ -141,17 +144,27 @@ export class VacuumPage {
   protected readonly dock = computed(() => controlOf(this.unit(), 'dock'));
   protected readonly inSight = computed(() => controlsInSight(this.unit()));
   protected readonly more = computed(() => controlsInMore(this.unit()));
+  /** Without the app, a robot that does not answer leaves the menu without rows. */
+  protected readonly hasMenu = computed(
+    () => !!this.shown() && (this.store.byPhone || this.more().length > 0),
+  );
+
+  /** A browser has nothing to show to an account without a robot, and nothing to look for one with. */
+  private readonly nothing = computed(
+    () => !this.store.byPhone && this.store.units()?.length === 0 && !this.store.failure(),
+  );
 
   protected readonly waiting = computed(() => {
     const unit = this.unit();
     if (unit) return !unit.controls && !unit.failure;
-    return this.store.units() === null && !this.store.failure();
+    return this.nothing() || (this.store.units() === null && !this.store.failure());
   });
   /** Why there is no control to show, or `null` with one. */
   protected readonly blank = computed<VacuumBlank | null>(() => {
-    const failure = this.unit() ? this.unit()?.failure : this.store.failure();
-    if (failure) return blankOf(failure);
-    if (this.unit()) return null;
+    const unit = this.unit();
+    const failure = unit ? unit.failure : this.store.failure();
+    if (failure) return blankOf(failure, unit?.way ?? (this.store.byPhone ? 'phone' : 'pc'));
+    if (unit) return null;
     return {
       title: $localize`:@@vacuum.none.title:Nenhum Robô Conectado`,
       text: this.store.needsPermission()
@@ -170,6 +183,13 @@ export class VacuumPage {
     doc.addEventListener('visibilitychange', seen);
     inject(DestroyRef).onDestroy(() => doc.removeEventListener('visibilitychange', seen));
     void this.store.open();
+    const router = inject(Router);
+    effect(() => {
+      if (this.nothing()) void router.navigateByUrl('/', { replaceUrl: true });
+    });
+    effect(() => {
+      if (!this.hasMenu()) this.moreSheet()?.close();
+    });
   }
 
   protected leave({ way }: VacuumBlank): void {
