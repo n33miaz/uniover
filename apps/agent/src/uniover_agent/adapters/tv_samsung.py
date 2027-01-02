@@ -225,6 +225,8 @@ class SamsungTvDriver(SamsungRestApps):
         )
         self._on_identity = on_identity
         self._save_token = save_token
+        # The vault did not take the token in use: the next session saves it.
+        self._unsaved = False
         self._access = access or SamsungAccess(needed=permission_needed)
         self._request_token = request_token
         self._permission_lock = asyncio.Lock()
@@ -341,6 +343,18 @@ class SamsungTvDriver(SamsungRestApps):
             return False
         return not self._lent or phone_token_fits(token)
 
+    def _keep_token(self, token: str) -> None:
+        """The TV accepted this token: it works from now on, even if the vault does not save it."""
+        self._token = token
+        if self._save_token is None:
+            return
+        try:
+            self._save_token(token)
+            self._unsaved = False
+        except Exception as exc:
+            self._unsaved = True
+            _log.warning("não guardei o token da TV Samsung (%s)", type(exc).__name__)
+
     def tell_permission(self) -> None:
         self._tell_permission(self._access.needed)
 
@@ -400,9 +414,7 @@ class SamsungTvDriver(SamsungRestApps):
                     self._mark("timeout", None)
                 raise
             if token != self._token:
-                self._token = token
-                if self._save_token is not None:
-                    self._save_token(token)
+                self._keep_token(token)
             self._recover_permission("pedido da pessoa", None)
             self._reopen.clear()
 
@@ -427,9 +439,7 @@ class SamsungTvDriver(SamsungRestApps):
             return
         _log.info("a TV Samsung aceitou o UniOver depois da espera curta")
         if self._takes(client.token):
-            self._token = client.token
-            if self._save_token is not None:
-                self._save_token(client.token)
+            self._keep_token(client.token)
         # Fechá-la e abrir outra faria a TV perguntar de novo: a sessão continua nesta.
         self._accepted = (client, self._monotonic())
         self._prompted = None
@@ -516,10 +526,10 @@ class SamsungTvDriver(SamsungRestApps):
         self._connected = True
         # A TV pode renovar o token no aceite do canal; guardar a versão nova evita novo aviso.
         if self._takes(client.token):
-            self._token = client.token
-            if self._save_token is not None:
-                with self._steps.measure("token"):
-                    self._save_token(client.token)
+            with self._steps.measure("token"):
+                self._keep_token(client.token)
+        elif self._unsaved and self._token:
+            self._keep_token(self._token)
         self._proven_token = self._token
         # A TV pode ter mudado de endereço de serviço desde a conexão anterior: descobre de novo.
         if self._slept:
