@@ -3,6 +3,9 @@
 import asyncio
 import json
 import logging
+import time
+from collections.abc import Awaitable
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -10,6 +13,7 @@ import pytest
 
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.adapters.vacuum_seal import SealKey
+from uniover_agent.adapters.vacuum_tuya import TuyaVacuum, products
 from uniover_agent.core import Command, CommandResult, EnvelopeGate
 from uniover_agent.core.tv.access import DELIVERY_SECONDS
 from uniover_agent.core.vacuum_keys import (
@@ -20,7 +24,7 @@ from uniover_agent.core.vacuum_keys import (
     VacuumVault,
 )
 from uniover_agent.ports import TransportError
-from uniover_agent.ports.vacuum import Refusal, VacuumRefused, VacuumRobot
+from uniover_agent.ports.vacuum import Refusal, RobotVacuum, VacuumRefused, VacuumRobot
 
 from .support_tv_access import FakeWindow
 from .support_vacuum_keys import (
@@ -46,7 +50,7 @@ PRIVATE = (CONTENT["key"], CONTENT["device"], CONTENT["address"], MOVED)
 class Pc:
     """The real rules, seal and vault; the robot, the window, the store and the API are fakes."""
 
-    def __init__(self) -> None:
+    def __init__(self, robot: RobotVacuum | None = None) -> None:
         self.clock, self.window, self.vacuum = FakeClock(), FakeWindow(), FakeVacuum()
         self.store = BrokenStore()
         self.vault = VacuumVault(self.store, AGENT)
@@ -54,13 +58,13 @@ class Pc:
         self.offline = False
         self.keys = VacuumKeys(
             self.vault,
-            self.vacuum,
+            robot or self.vacuum,
             self.window,
             partial(SealKey, AGENT),
             self,  # type: ignore[arg-type]
             VacuumEnvelopes(AGENT, EnvelopeGate(AGENT), self.clock),
             self.clock.monotonic,
-            proof_seconds=0.2,
+            robot_seconds=0.2,
         )
 
     async def send(self, envelope: dict[str, Any]) -> None:
@@ -215,6 +219,43 @@ async def test_a_new_key_that_does_not_serve_leaves_the_old_one(pc: Pc) -> None:
 
 async def test_a_reading_longer_than_the_api_waits_keeps_nothing(pc: Pc) -> None:
     pc.vacuum.during = asyncio.Event().wait
+    await pc.begin()
+    assert code(await pc.put(seal(pc.public_key))) == "unreachable"
+    assert pc.store.names == set()
+
+
+async def test_a_robot_out_of_reach_is_told_in_time_and_lets_everything_go() -> None:
+    robot = TuyaVacuum(heard=(0,), listen=5.0, home=lambda: lambda _address: False)
+    pc = Pc(robot)
+    pc.vault.keep(ROBOT, replace(KEPT, product=next(iter(products()))))
+    async with asyncio.timeout(3):
+        # The second one needs the robot and the ports that the first one had.
+        assert [code(await pc.read()), code(await pc.read())] == ["unreachable"] * 2
+    assert pc.sent == []
+
+
+async def test_the_wait_for_its_turn_counts_in_the_time_of_a_put(pc: Pc) -> None:
+    offered = asyncio.Event()
+
+    async def send(envelope: dict[str, Any]) -> None:
+        pc.sent.append(envelope)
+        offered.set()
+        await asyncio.sleep(0.3)  # the phone has the offer, and `begin` still holds the turn
+
+    pc.send = send  # type: ignore[method-assign]
+    beginning = asyncio.create_task(pc.begin())
+    await offered.wait()
+    assert code(await pc.put(seal(pc.public_key))) == "unreachable"
+    assert code(await beginning) == "ok"
+    assert pc.store.names == set()
+
+
+async def test_an_answer_read_after_the_pc_stopped_for_too_long_keeps_nothing(pc: Pc) -> None:
+    def during() -> Awaitable[object]:
+        time.sleep(0.3)  # the whole program stops: no timer runs before the answer is there
+        return asyncio.sleep(0)
+
+    pc.vacuum.during = during
     await pc.begin()
     assert code(await pc.put(seal(pc.public_key))) == "unreachable"
     assert pc.store.names == set()

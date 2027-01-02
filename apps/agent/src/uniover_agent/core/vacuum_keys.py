@@ -19,15 +19,23 @@ from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.tv.access import DELIVERY_SECONDS, CodeWindow, SealedInvalid
 from uniover_agent.core.tv.permission import SEND_TIMEOUT_SECONDS
 from uniover_agent.ports import SecretStore, Transport
-from uniover_agent.ports.vacuum import Controls, Refusal, RobotVacuum, VacuumRefused, VacuumRobot
+from uniover_agent.ports.vacuum import (
+    Controls,
+    Refusal,
+    RobotVacuum,
+    VacuumReading,
+    VacuumRefused,
+    VacuumRobot,
+)
 
 _log = logging.getLogger(__name__)
 
 VACUUM_CAPABILITY: Final = "vacuum.v1"
 LIST_NAME: Final = "vacuum-robots"
 MAX_ROBOTS: Final = 8
-# The API waits 20 s for the answer: a key kept after that would be one that it does not know.
-PROOF_SECONDS: Final = 18.0
+# From the arrival of a request to the answer of the robot. The API waits 20 s, and a key kept after
+# that would be one that it does not know: 5 s are left for the vault and for both ways.
+ROBOT_SECONDS: Final = 15.0
 OK: Final = "ok"
 BUSY: Final = "busy"
 EXPIRED: Final = "expired"
@@ -171,11 +179,11 @@ class VacuumKeys:
         transport: Transport,
         envelopes: VacuumEnvelopes,
         monotonic: Callable[[], float],
-        proof_seconds: float = PROOF_SECONDS,
+        robot_seconds: float = ROBOT_SECONDS,
     ) -> None:
         self._vault, self._vacuum, self._window = vault, vacuum, window
         self._new_key, self._transport, self._envelopes = new_key, transport, envelopes
-        self._monotonic, self._proof_seconds = monotonic, proof_seconds
+        self._monotonic, self._robot_seconds = monotonic, robot_seconds
         self._open: _Delivery | None = None
         self._putting = False
         self._connection = 0
@@ -198,14 +206,14 @@ class VacuumKeys:
         self._end(self._open)
 
     def _in_turn(
-        self, step: Callable[[Command, int], Awaitable[str]], while_putting: str = ""
+        self, step: Callable[[Command, int, float], Awaitable[str]], while_putting: str = ""
     ) -> Handler:
         async def turn(command: Command) -> str:
             if self._putting and while_putting:
                 return while_putting
-            connection = self._connection
+            connection, limit = self._connection, self._limit()
             async with self._turn:
-                return await step(command, connection)
+                return await step(command, connection, limit)
 
         return self._handler(turn)
 
@@ -235,6 +243,25 @@ class VacuumKeys:
         finally:
             self._working.discard(robot_id)
 
+    def _limit(self) -> float:
+        """Until when a request that arrives now may wait for the robot."""
+        return asyncio.get_running_loop().time() + self._robot_seconds
+
+    async def _reading(self, robot: VacuumRobot, limit: float) -> VacuumReading:
+        """What the robot says until `limit`; what it says later is not used."""
+        timer = asyncio.timeout_at(limit)
+        try:
+            async with timer:
+                reading = await self._vacuum.read(robot)
+        except TimeoutError:
+            if not timer.expired():
+                raise
+        else:
+            # After a stop of the whole program the answer may be seen before the timer.
+            if asyncio.get_running_loop().time() < limit:
+                return reading
+        raise VacuumRefused(Refusal.UNREACHABLE)
+
     def _current(self) -> _Delivery | None:
         if self._open and self._monotonic() - self._open.created >= DELIVERY_SECONDS:
             self._end(self._open)
@@ -261,7 +288,7 @@ class VacuumKeys:
             return NO_SCREEN
         return FAILED if connection != self._connection else None
 
-    async def _begin(self, command: Command, connection: int) -> str:
+    async def _begin(self, command: Command, connection: int, _limit: float) -> str:
         robot_id, transfer_id = _robot_id(command), command.body["transferId"].lower()
         if refusal := self._refusal(robot_id, connection):
             return refusal
@@ -281,7 +308,7 @@ class VacuumKeys:
             if not offered:
                 self._end(delivery)
 
-    async def _put(self, command: Command, _connection: int) -> str:
+    async def _put(self, command: Command, _connection: int, limit: float) -> str:
         robot_id, delivery = _robot_id(command), self._current()
         if delivery is None or delivery.transfer_id != command.body["transferId"].lower():
             return EXPIRED
@@ -292,27 +319,23 @@ class VacuumKeys:
                 return SEALED_INVALID
             with self._alone_with(robot_id):
                 robot = delivery.key.open(command.body["sealed"])
-                try:
-                    async with asyncio.timeout(self._proof_seconds):
-                        reading = await self._vacuum.read(robot)
-                except TimeoutError:
-                    return Refusal.UNREACHABLE.value
+                reading = await self._reading(robot, limit)
                 self._vault.keep(robot_id, replace(robot, address=reading.address))
                 return OK
         finally:
             self._putting = False
 
-    async def _keep(self, command: Command, _connection: int) -> str:
+    async def _keep(self, command: Command, _connection: int, _limit: float) -> str:
         self._vault.retain(robot_id.lower() for robot_id in command.body["robotIds"])
         return OK
 
     async def _read(self, command: Command) -> str:
-        robot_id = _robot_id(command)
+        robot_id, limit = _robot_id(command), self._limit()
         with self._alone_with(robot_id):
             robot = self._vault.get(robot_id)
             if robot is None:
                 return UNKNOWN_ROBOT
-            reading = await self._vacuum.read(robot)
+            reading = await self._reading(robot, limit)
             # A list may have erased the key meanwhile: it must not come back.
             if reading.address != robot.address and self._vault.get(robot_id) == robot:
                 self._vault.keep(robot_id, replace(robot, address=reading.address))
