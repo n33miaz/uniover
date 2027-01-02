@@ -59,7 +59,12 @@ final class FakeAndroidTv implements AutoCloseable {
     }
 
     FakeAndroidTv(String commonName) throws Exception {
-        identity = newIdentity(commonName);
+        this(newIdentity(commonName));
+    }
+
+    /** A TV that was there before: the phone knows its certificate. */
+    FakeAndroidTv(TlsIdentity identity) throws Exception {
+        this.identity = identity;
         pairing = listen(false, 0);
         remote = listen(true, 0);
         serve(pairing, this::pair);

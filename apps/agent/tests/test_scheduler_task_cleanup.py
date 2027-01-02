@@ -234,8 +234,8 @@ def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
 @pytest.mark.parametrize(
     "node",
     [
-        "test_update_path.py::test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failure",
-        "test_update_path.py::test_task_rename_keeps_the_old_task_until_the_new_one_is_verified",
+        "test_update_path_tasks.py::test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failure",
+        "test_update_path_tasks.py::test_task_rename_keeps_the_old_task_until_the_new_one_is_verified",
         "test_scheduled_task.py::test_the_real_scheduler_task_is_seen_flagged_repaired_and_always_removed",
     ],
 )
