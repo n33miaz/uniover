@@ -458,6 +458,18 @@ describe('TvHomeCard', () => {
     expect(card.el.querySelectorAll('.ui-skeleton').length).toBeGreaterThan(0);
   });
 
+  it('leaves no waiting shape pulsing once another card is in front before the answer', async () => {
+    store.tvs.set(null);
+    store.status.set('loading');
+    const card = await render();
+    card.fixture.componentRef.setInput('current', false);
+    await card.settled();
+    expect(card.el.querySelectorAll('.ui-skeleton').length).toBe(0);
+    card.fixture.componentRef.setInput('current', true);
+    await card.settled();
+    expect(card.el.querySelectorAll('.ui-skeleton').length).toBeGreaterThan(0);
+  });
+
   it('without a network, or without the service, it does not go on saying what it knew', async () => {
     home.update((now) => ({ ...now, serviceDown: true }));
     const card = await render();
