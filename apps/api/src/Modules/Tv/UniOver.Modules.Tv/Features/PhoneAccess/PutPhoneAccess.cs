@@ -69,7 +69,8 @@ internal sealed class PutPhoneAccessHandler(
         {
             await ProveAsync(delivery);
         }
-        else if (status == PhoneAccess.Offline || _nothingKept.Contains(status))
+        else if ((status == PhoneAccess.Offline || _nothingKept.Contains(status))
+            && !(Stalled(outcome) && await PutBackAsync(delivery)))
         {
             await ForgetAsync(delivery);
         }
@@ -112,11 +113,30 @@ internal sealed class PutPhoneAccessHandler(
     private Task<int> ForgetAsync(TvPhoneAccess delivery) =>
         db.TvPhoneAccess.Where(a => a.Id == delivery.Id && a.DropAt == null).ExecuteDeleteAsync(CancellationToken.None);
 
+    /// <summary>
+    /// Opens again a delivery that did not leave. Not when another one began for this PC meanwhile, nor when there is something to drop
+    /// or its time ended.
+    /// </summary>
+    /// <returns>False when it was not opened again.</returns>
+    private async Task<bool> PutBackAsync(TvPhoneAccess delivery)
+    {
+        var limit = time.GetUtcNow() - BeginPhoneAccessHandler.Abandoned;
+        return await db.TvPhoneAccess
+            .Where(a => a.Id == delivery.Id && a.DropAt == null && a.BegunAt > limit
+                && !db.TvPhoneAccess.Any(d => d.Id != a.Id && d.AgentSlug == a.AgentSlug && d.BegunAt >= a.BegunAt))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(a => a.TransferId, delivery.TransferId).SetProperty(a => a.MayHold, delivery.MayHold),
+                CancellationToken.None) == 1;
+    }
+
+    /// <summary>Connected but silent: the gateway refused before it sent.</summary>
+    private static bool Stalled(TvSendOutcome outcome) =>
+        outcome.Status == TvSendStatus.AgentOffline && outcome.ErrorCode == AgentErrors.StalledCode;
+
     private static string StatusOf(TvSendOutcome outcome) => outcome.Status switch
     {
         TvSendStatus.Delivered => PhoneAccess.Ok,
-        // Connected but silent: the gateway refused before it sent.
-        TvSendStatus.AgentOffline when outcome.ErrorCode == AgentErrors.StalledCode => PhoneAccess.Offline,
+        _ when Stalled(outcome) => PhoneAccess.Offline,
         // The connection may have fallen after the text left.
         TvSendStatus.AgentOffline or TvSendStatus.AgentTimeout => PhoneAccess.Unknown,
         _ => PhoneAccess.ReasonOf(outcome, _reasons),
