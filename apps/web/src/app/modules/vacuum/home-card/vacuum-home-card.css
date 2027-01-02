@@ -1,0 +1,141 @@
+/* The room comes from the card (`home-card`): one line, about 112 px, or from 180 px on. */
+:host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.name,
+.title,
+.text,
+.alert {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.name,
+.title {
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.says,
+.text,
+.alert {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+}
+
+.says {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alert {
+  color: var(--a-ink);
+}
+
+.wait {
+  width: 60%;
+  height: 20px;
+  /* No running light: while the cards slide, nothing else of them moves. */
+  animation: none;
+}
+
+.wait.key {
+  width: 100%;
+  height: var(--tap);
+  border-radius: var(--radius);
+}
+
+.keys {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.keys .ui-btn {
+  min-height: 48px;
+  padding: 0 var(--space-2);
+  border-radius: 18px;
+  font-size: 0.9375rem;
+  line-height: 1.15;
+}
+
+.keys app-tv-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.ui-btn[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+@container home-card (height >= 180px) {
+  .keys {
+    grid-auto-flow: row;
+  }
+
+  .keys .ui-btn {
+    min-height: 52px;
+  }
+}
+
+@container home-card (width < 260px) {
+  .keys app-tv-icon {
+    display: none;
+  }
+}
+
+@container home-card (height < 100px) {
+  :host {
+    gap: 0;
+  }
+
+  .name,
+  .text {
+    display: none;
+  }
+
+  .says {
+    font-size: 0.75rem;
+  }
+
+  .keys .ui-btn {
+    min-height: var(--tap);
+  }
+
+  .alert,
+  .title {
+    -webkit-line-clamp: 1;
+  }
+}
+
+@container home-card (100px <= height < 180px) {
+  :host {
+    gap: var(--space-1);
+  }
+
+  .keys .ui-btn {
+    min-height: var(--tap);
+  }
+}
