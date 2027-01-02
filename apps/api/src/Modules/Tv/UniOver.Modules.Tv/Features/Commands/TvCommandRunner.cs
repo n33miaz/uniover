@@ -52,7 +52,11 @@ internal sealed partial class TvCommandRunner(
     /// </param>
     /// <param name="auditCommand">
     /// <c>false</c> omite avisos técnicos e partes do transporte da foto do TV Livre. A ação concluída pode ser registrada
-    /// com <see cref="RecordAsync(TvCommandOrigin, string, string?, TvSendOutcome)"/>.
+    /// com <see cref="RecordAsync(TvCommandOrigin, string, string?, TvSendOutcome, string?)"/>.
+    /// </param>
+    /// <param name="parkedOn">
+    /// For a TV without a PC, the one that left it for another TV and that carries this command out for it. Who calls checked that the
+    /// account still has that PC and that the message names the TV. Null: the PC of the TV.
     /// </param>
     public async Task<TvSendOutcome> RunAsync(
         TvCommandOrigin origin,
@@ -62,7 +66,8 @@ internal sealed partial class TvCommandRunner(
         bool waitForReply,
         CancellationToken cancellationToken,
         TimeSpan? replyTimeout = null,
-        bool auditCommand = true)
+        bool auditCommand = true,
+        string? parkedOn = null)
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentNullException.ThrowIfNull(message);
@@ -74,7 +79,7 @@ internal sealed partial class TvCommandRunner(
 
         var settings = options.Value;
         var target = await ResolveTargetAsync(cancellationToken);
-        var agentId = target.AgentSlug;
+        var agentId = parkedOn ?? target.AgentSlug;
 
         TvSendOutcome outcome;
         if (string.IsNullOrWhiteSpace(agentId))
@@ -106,7 +111,11 @@ internal sealed partial class TvCommandRunner(
             outcome = presence.IsOnline(agentId)
                 ? TvSendOutcome.Failed(TvSendStatus.AgentOffline, AgentReconnectingCode, latency: outcome.Latency)
                 : outcome;
-            AnnounceOffline(target);
+            if (parkedOn is null)
+            {
+                // What is known of that PC is about the TV it drives, and would go out as the state of this one.
+                AnnounceOffline(target);
+            }
         }
 
         if (auditCommand)
@@ -121,13 +130,13 @@ internal sealed partial class TvCommandRunner(
     /// Deixa a linha de um comando que foi enviado com <c>auditCommand: false</c> (ou que falhou no meio de uma sequência de
     /// mensagens), apontando para a TV e o agente desta requisição.
     /// </summary>
-    internal async Task RecordAsync(TvCommandOrigin origin, string command, string? detail, TvSendOutcome outcome)
+    internal async Task RecordAsync(TvCommandOrigin origin, string command, string? detail, TvSendOutcome outcome, string? parkedOn = null)
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentNullException.ThrowIfNull(outcome);
 
         var target = await ResolveTargetAsync(CancellationToken.None);
-        await RecordAsync(origin, target.Id, target.AgentSlug, command, detail, outcome);
+        await RecordAsync(origin, target.Id, parkedOn ?? target.AgentSlug, command, detail, outcome);
     }
 
     /// <summary>A TV (e o agente) a que o comando desta requisição se destina: a escolhida, ou a de reserva.</summary>
