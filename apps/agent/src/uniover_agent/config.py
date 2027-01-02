@@ -164,6 +164,8 @@ class Settings(BaseSettings):
     # Reencontro da TV: depois de tantas buscas caras seguidas sem achá-la, só uma por intervalo.
     tv_locator_empty_searches: int = Field(default=6, ge=1, le=100)
     tv_locator_slow_search_seconds: float = Field(default=1800.0, ge=60, le=86400)
+    # The TVs of `tvs.json` this PC is not driving: one is looked for per interval (0: none is).
+    tv_parked_check_seconds: float = Field(default=600.0, ge=0, le=86400)
     tv_certificate_refusals_needed: int = Field(default=3, ge=1, le=10)
     tv_certificate_refusal_gap_seconds: float = Field(default=30.0, ge=0, le=600)
     # Samsung: a marked TV rests this long before a person's command tries it once, and after this

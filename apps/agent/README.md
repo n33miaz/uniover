@@ -137,6 +137,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `tv_session_disconnect_timeout_seconds` | `5` | prazo para fechar a sessão com a TV |
 | `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
 | `tv_locator_empty_searches`, `tv_locator_slow_search_seconds` | `6`, `1800` | depois de tantas buscas seguidas sem achar a TV, só uma por intervalo |
+| `tv_parked_check_seconds` | `600` | de quanto em quanto tempo procura uma das TVs de `tvs.json` que não controla agora (só leitura; `0` desliga) |
 | `tv_certificate_refusals_needed`, `tv_certificate_refusal_gap_seconds` | `3`, `30` | recusas do certificado da TV (e o intervalo entre elas) até virar "não pareada" |
 | `tv_permission_rest_seconds`, `tv_permission_refusals_needed` | `1800`, `2` | descanso de uma TV Samsung marcada antes de um comando da pessoa tentar uma vez, e recusas da própria TV até só o pedido do celular valer |
 | `adb_kill_server` | `false` | permite derrubar o servidor do `adb` (compartilhado pelo PC); opt-in |
