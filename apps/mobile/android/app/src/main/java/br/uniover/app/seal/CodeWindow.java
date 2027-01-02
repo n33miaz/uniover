@@ -15,6 +15,8 @@ import androidx.appcompat.widget.AppCompatEditText;
 import androidx.lifecycle.Lifecycle;
 import br.uniover.app.tv.core.TvError;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -23,6 +25,11 @@ import java.util.function.Supplier;
  * fill nor read it.
  */
 public final class CodeWindow {
+
+    /** A plugin with a window of these. The main activity tells every one of them when the site shows another screen. */
+    public interface Owner {
+        CodeWindow codeWindow();
+    }
 
     /**
      * Ids of texts. {@code text} has to say that the code is on the screen of the PC, and its {@code %1$s} is the name of what is
@@ -37,21 +44,44 @@ public final class CodeWindow {
     private final Words words;
     private final long lifeMs;
     private final WrongCodes wrongCodes;
+    private final Executor queue;
     private final AtomicReference<Request> last = new AtomicReference<>();
+    /** How many times the page, or its screen, became another one. */
+    private final AtomicInteger screensLeft = new AtomicInteger();
+    /** The same count, as the queue of the plugins reaches each change: behind it, a call is of a screen that is gone. */
+    private volatile int screensLeftInQueue;
 
-    /** {@code lifeMs}: how long a request may take in all. {@code wrongCodes}: the one of the app. */
-    public CodeWindow(Supplier<AppCompatActivity> screen, Words words, long lifeMs, WrongCodes wrongCodes) {
+    /**
+     * {@code lifeMs}: how long a request may take in all. {@code wrongCodes}: the one of the app. {@code queue}: where the calls
+     * of the page wait for their turn.
+     */
+    public CodeWindow(Supplier<AppCompatActivity> screen, Words words, long lifeMs, WrongCodes wrongCodes, Executor queue) {
         this.screen = screen;
         this.words = words;
         this.lifeMs = lifeMs;
         this.wrongCodes = wrongCodes;
+        this.queue = queue;
     }
 
-    /** From here on {@link #cancel} and the next request end this one, even before its window opens. */
-    public Request next() {
+    /**
+     * From here on {@link #cancel} and the next request end this one, even before its window opens. Only from the queue.
+     * {@link TvError#CANCELLED}: the call is of a screen that is gone.
+     */
+    public Request next() throws TvError {
         Request next = new Request();
         cancel(last.getAndSet(next));
+        // After the request is the last one, so that a screen that is left from here on ends it.
+        if (screensLeft.get() != screensLeftInQueue) {
+            throw new TvError(TvError.CANCELLED);
+        }
         return next;
+    }
+
+    /** The page, or its screen, became another one. Ends the request of the old one and the calls that it left in the queue. */
+    public void leaveScreen() {
+        int left = screensLeft.incrementAndGet();
+        cancel();
+        queue.execute(() -> screensLeftInQueue = left);
     }
 
     public void cancel() {
@@ -83,13 +113,16 @@ public final class CodeWindow {
          */
         public void ask(KeySeal seal, String name) throws TvError {
             AppCompatActivity activity = screen.get();
+            if (activity == null) {
+                throw new TvError(TvError.HIDDEN);
+            }
             Handler main = new Handler(Looper.getMainLooper());
             Runnable late = () -> end.complete(TvError.CANCELLED);
             main.postDelayed(late, Math.max(0, left()));
             activity.runOnUiThread(() -> {
                 if (wrongCodes.isRefused(seal.delivery())) {
                     end.complete(TvError.CODE_REFUSED);
-                } else if (!activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
+                } else if (!canShow(activity)) {
                     end.complete(TvError.HIDDEN);
                 } else if (!end.isDone()) {
                     open(activity, seal, name);
@@ -100,6 +133,12 @@ public final class CodeWindow {
             if (refusal != null) {
                 throw new TvError(refusal);
             }
+        }
+
+        /** An activity that is ending may still be started, and a window over it would end the app. */
+        private static boolean canShow(AppCompatActivity activity) {
+            boolean started = activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
+            return started && !activity.isFinishing() && !activity.isDestroyed();
         }
 
         private void open(AppCompatActivity activity, KeySeal seal, String name) {
@@ -118,6 +157,8 @@ public final class CodeWindow {
             // Not in a screenshot, a recording or the list of recent apps.
             window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             window.show();
+            // The message is the name of the field for a screen reader.
+            window.findViewById(android.R.id.message).setLabelFor(field.getId());
             // Set after the window is shown, or the button would close it by itself.
             window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
                 if (left() <= 0) {
@@ -131,11 +172,16 @@ public final class CodeWindow {
                     field.setError(activity.getString(words.wrong()));
                 }
             });
-            end.thenRun(() -> activity.runOnUiThread(window::dismiss));
+            end.thenRun(() ->
+                activity.runOnUiThread(() -> {
+                    field.getText().clear();
+                    window.dismiss();
+                })
+            );
         }
     }
 
-    /** What is typed stays in the window: the keyboard does not learn it, no service fills or saves it and it is not copied. */
+    /** What is typed stays in the window: the keyboard does not learn it, nothing fills or saves it and it is not copied. */
     private static final class CodeField extends AppCompatEditText {
 
         CodeField(Context context) {
@@ -147,6 +193,7 @@ public final class CodeWindow {
             );
             setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
             setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            setSaveEnabled(false);
             // After the type of the text, which turns it on. A long press would drag the text, or offer it to other apps.
             setLongClickable(false);
         }

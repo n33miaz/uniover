@@ -237,10 +237,15 @@ public final class TuyaFamily implements VacuumFamily {
     @Override
     public String forPc(PairedTv robot) throws TvError {
         known(robot);
+        String key = robot.data().get(KEY);
+        String device = identity(robot);
+        if (key == null || device == null || robot.address() == null) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
         return new JSONObject(
             Map.of(
-                "key", robot.data().get(KEY),
-                "device", identity(robot),
+                "key", key,
+                "device", device,
                 "product", robot.data().get(TuyaAnnouncement.PRODUCT),
                 "version", robot.data().get(VERSION),
                 "address", robot.address()

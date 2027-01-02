@@ -29,7 +29,7 @@ public interface VacuumFamily extends UnitFamily {
 
     /**
      * What a PC needs to talk to this robot, its key included: the content of {@code sealed} in {@code contracts/README.md}. Only
-     * {@link br.uniover.app.seal.KeySeal} may have it.
+     * {@link br.uniover.app.seal.KeySeal} may have it. {@link TvError#NOT_PAIRED}: a part of it is not stored.
      */
     String forPc(PairedTv robot) throws TvError;
 
