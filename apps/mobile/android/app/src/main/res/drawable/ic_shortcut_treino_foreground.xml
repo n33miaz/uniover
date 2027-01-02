@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Treino icon of the home (module-app-icon.ts): its 512 grid fills the 72 dp that a mask shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.140625"
+        android:scaleY="0.140625"
+        android:translateX="18"
+        android:translateY="18">
+        <group android:translateY="3">
+            <path
+                android:pathData="M81 228V284"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M124 176H140A16 16 0 0 1 156 192V320A16 16 0 0 1 140 336H124A16 16 0 0 1 108 320V192A16 16 0 0 1 124 176Z" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M372 176H388A16 16 0 0 1 404 192V320A16 16 0 0 1 388 336H372A16 16 0 0 1 356 320V192A16 16 0 0 1 372 176Z" />
+            <path
+                android:pathData="M431 228V284"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+            <path
+                android:pathData="M156 256H196L222 320L262 184L290 256H356"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+        </group>
+    </group>
+</vector>

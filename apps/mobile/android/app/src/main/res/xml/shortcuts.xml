@@ -3,7 +3,7 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="tv"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_shortcut_tv"
         android:shortcutShortLabel="@string/shortcut_tv">
         <intent
             android:action="android.intent.action.VIEW"
@@ -13,7 +13,7 @@
     </shortcut>
     <shortcut
         android:shortcutId="pc"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_shortcut_pc"
         android:shortcutShortLabel="@string/shortcut_pc">
         <intent
             android:action="android.intent.action.VIEW"
@@ -23,7 +23,7 @@
     </shortcut>
     <shortcut
         android:shortcutId="treino"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_shortcut_treino"
         android:shortcutShortLabel="@string/shortcut_treino">
         <intent
             android:action="android.intent.action.VIEW"

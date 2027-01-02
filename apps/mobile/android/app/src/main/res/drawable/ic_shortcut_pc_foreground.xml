@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PC icon of the home (module-app-icon.ts): its 512 grid fills the 72 dp that a mask shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.140625"
+        android:scaleY="0.140625"
+        android:translateX="18"
+        android:translateY="18">
+        <group android:translateY="-6">
+            <path
+                android:pathData="M126 128H386A30 30 0 0 1 416 158V314A30 30 0 0 1 386 344H126A30 30 0 0 1 96 314V158A30 30 0 0 1 126 128Z"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+            <path
+                android:pathData="M256 344V396"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+            <path
+                android:pathData="M186 396H326"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="26" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M188 166L324 228L266 249L243 306Z" />
+        </group>
+    </group>
+</vector>

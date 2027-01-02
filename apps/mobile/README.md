@@ -28,6 +28,9 @@ reviewing that.
 - `android/`: the native project. `MainActivity` opens App Links and shortcuts (TV, PC, Treino) inside the app. It also
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
+- Each shortcut has the icon that the home draws for its module: `res/drawable/ic_shortcut_*_foreground.xml` holds the
+  paths of `module-app-icon.ts` (a test compares them) on the brand colour of the light or dark theme of the phone. The app
+  starts at Android 8, so the adaptive icons need no plain fallback.
 
 ## Opening again where the person was
 
