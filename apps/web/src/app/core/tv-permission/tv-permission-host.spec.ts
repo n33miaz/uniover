@@ -98,6 +98,56 @@ describe('TvPermissionHost', () => {
     expect(request()).toEqual([]);
   });
 
+  describe('a request that waits for the TV', () => {
+    const KEY = `uniover.tv.waiting.${RAPHAEL.id}`;
+    const keep = (until: number) =>
+      localStorage.setItem(KEY, JSON.stringify([{ tvId: 'tv-9', name: 'Sala', until }]));
+    const title = (el: HTMLElement) => el.querySelector('h2')?.textContent?.trim();
+    afterEach(() => localStorage.removeItem(KEY));
+
+    it('reaches the TV by itself after the app opens again, and ends with Pronto', async () => {
+      keep(Date.now() + 60_000);
+      const { el, settle } = mount(RAPHAEL);
+      const lists = http.match('/api/v1/tv/permission');
+      expect(lists).toHaveLength(2);
+      for (const list of lists) list.flush({ items: [] });
+      await settle();
+      expect(title(el)).toBe('Esperando a TV Ligar');
+      await vi.waitFor(() =>
+        http.expectOne('/api/v1/tv/state?tvId=tv-9').flush({ connection: 'not_paired' }),
+      );
+      await vi.waitFor(() => {
+        const [opened] = lease();
+        expect(opened).toBeDefined();
+        opened.flush({ supported: false, seconds: 0 });
+      });
+      await vi.waitFor(() => {
+        const [sent] = request();
+        expect(sent).toBeDefined();
+        sent.flush({ ok: true });
+      });
+      await vi.waitFor(async () => {
+        await settle();
+        expect(title(el)).toBe('Aceite na TV');
+      });
+      expect(el.querySelector('.tv-name')?.textContent?.trim()).toBe('Sala');
+      expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([]);
+      expect(request()).toEqual([]);
+    });
+
+    it('says when one ended, and never sends it', async () => {
+      keep(Date.now() - 1);
+      const { el, settle } = mount(RAPHAEL);
+      http.expectOne('/api/v1/tv/permission').flush({ items: [] });
+      await settle();
+      expect(title(el)).toBe('O Pedido Venceu');
+      el.querySelector<HTMLButtonElement>('.footer button')!.click();
+      await settle();
+      expect(el.querySelector('dialog')).toBeNull();
+      expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([]);
+    });
+  });
+
   it('a sheet that opens for another reason waits for Pedir Agora', async () => {
     const { el } = await openAgain(false);
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Permissão da TV');

@@ -170,11 +170,10 @@ test.describe('a folha de permissão ao entrar', () => {
     await page.goto('/');
     await sheet(page).getByRole('button', { name: 'Pedir Agora' }).click();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('A TV Não Respondeu');
-    await expect(sheet(page)).toContainText(
-      'Ligue a TV na mesma rede do computador e tente de novo.',
-    );
+    await expect(sheet(page)).toContainText('O pedido vai aparecer quando a TV ligar.');
+    // The TV turned on, and the person comes back to the app: nothing else is tapped.
     tv.permissionAnswer = 'asked';
-    await sheet(page).getByRole('button', { name: 'Tentar de Novo' }).click();
+    await page.reload();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Pronto', {
       timeout: 15_000,
     });

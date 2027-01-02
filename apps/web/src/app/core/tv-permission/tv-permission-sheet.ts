@@ -7,10 +7,12 @@ import {
   afterNextRender,
   afterRenderEffect,
   computed,
+  effect,
   inject,
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -24,6 +26,8 @@ import { WAIT_FOR_PAINT } from './after-paint';
 import { TV_CHOICE_RIGHT, openTvChoice, tvElsewhereWords } from './tv-choice';
 import { GRANT_TIMEOUT_MS, PermissionAsk, TvPermissionService } from './tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from './tv-prompt-lease';
+import { TvWaitingRequests } from './tv-waiting-requests';
+import type { DeliveredRequest } from './tv-waiting-watch';
 
 /** Em que ponto a folha está: explicando, esperando o aceite na TV, concluída ou com um problema a contar. */
 export type PermissionPhase =
@@ -33,6 +37,9 @@ export type PermissionPhase =
   | 'noanswer'
   | 'unreachable'
   | 'standby'
+  /** The request waits for the TV to turn on, and the one that waited too long. */
+  | 'kept'
+  | 'ended'
   | 'unsupported'
   | 'timeout'
   | 'failed'
@@ -64,10 +71,18 @@ interface PhaseView {
   readonly text: string;
   readonly main: 'ask' | 'retry' | 'choose' | 'close' | null;
   readonly problem?: true;
+  /** The request waits for the TV, and may be cancelled. */
+  readonly kept?: true;
 }
 
 function phaseViews(): Record<PermissionPhase, PhaseView> {
   const elsewhere = tvElsewhereWords();
+  const later = {
+    scene: 'off',
+    text: $localize`:@@tv.permission.kept.text:O pedido vai aparecer quando a TV ligar. Deixe o UniOver aberto.`,
+    main: 'close',
+    kept: true,
+  } as const;
   return {
     intro: {
       scene: 'preview',
@@ -95,17 +110,24 @@ function phaseViews(): Record<PermissionPhase, PhaseView> {
       problem: true,
     },
     unreachable: {
-      scene: 'off',
+      ...later,
       title: $localize`:@@tv.permission.unreachable.title:A TV Não Respondeu`,
-      text: $localize`:@@tv.permission.unreachable.text:Ligue a TV na mesma rede do computador e tente de novo.`,
-      main: 'retry',
       problem: true,
     },
     standby: {
-      scene: 'off',
+      ...later,
       title: $localize`:@@tv.permission.standby.title:A TV Está Desligada`,
-      text: $localize`:@@tv.permission.standby.text:Ligue a TV e tente de novo.`,
-      main: 'retry',
+      problem: true,
+    },
+    kept: {
+      ...later,
+      title: $localize`:@@tv.permission.kept.title:Esperando a TV Ligar`,
+    },
+    ended: {
+      scene: 'expired',
+      title: $localize`:@@tv.permission.ended.title:O Pedido Venceu`,
+      text: $localize`:@@tv.permission.ended.text:A TV não ligou a tempo. Ligue a TV e peça de novo.`,
+      main: 'ask',
       problem: true,
     },
     unsupported: {
@@ -170,6 +192,7 @@ export class TvPermissionSheet implements OnInit {
   private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly mayChoose = inject(TV_CHOICE_RIGHT);
   private readonly router = inject(Router);
+  private readonly requests = inject(TvWaitingRequests);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   /** O aval aberto desta vez e o número da vez: uma espera velha não mexe na tentativa nova. */
@@ -183,6 +206,8 @@ export class TvPermissionSheet implements OnInit {
   readonly tvName = input.required<string>();
   /** The tap that opened the sheet was the request of the person: it asks by itself. Read once, on opening. */
   readonly askNow = input(false);
+  /** A kept request that reached the TV: the sheet follows it, and asks nothing. */
+  readonly delivered = input<DeliveredRequest | null>(null);
   readonly closeAfterMs = input(GRANTED_CLOSE_MS);
   readonly stillNeeded = input<(() => Promise<boolean>) | null>(null);
   /** A request starts now: the tap that opened the sheet is spent. */
@@ -224,6 +249,20 @@ export class TvPermissionSheet implements OnInit {
       dialog.querySelector<HTMLElement>('button:not([disabled])')?.focus();
       if (this.askNow()) void this.send();
     });
+    effect(() => {
+      const request = this.delivered();
+      if (request) untracked(() => void this.receive(request));
+    });
+    effect(() => {
+      if (this.delivered()?.lease.lost()) untracked(() => this.lostLease(this.run));
+    });
+    // The time of a kept request ends, or the TV accepts in another way, with the sheet open.
+    effect(() => {
+      const request = this.requests.of(this.tvId());
+      if (!this.view().kept) return;
+      if (this.permission.accepted() === this.tvId()) untracked(() => this.show('granted'));
+      else if (request && this.requests.isOver(request)) untracked(() => this.show('ended'));
+    });
     afterRenderEffect(() => {
       this.phase();
       this.keepFocus();
@@ -232,7 +271,9 @@ export class TvPermissionSheet implements OnInit {
 
   /** Asking by itself, the sheet is born waiting: the first screen never flashes before the drawing of the request. */
   ngOnInit(): void {
-    if (this.askNow()) this.phase.set('waiting');
+    const request = this.requests.of(this.tvId());
+    if (this.askNow() || this.delivered()) this.phase.set('waiting');
+    else if (request) this.phase.set(this.requests.isOver(request) ? 'ended' : 'kept');
   }
 
   /**
@@ -245,7 +286,26 @@ export class TvPermissionSheet implements OnInit {
     await this.send();
   }
 
-  private async send(): Promise<void> {
+  private send(): Promise<void> {
+    return this.permission.follow(() => this.request());
+  }
+
+  private receive({ lease, stillNeeded }: DeliveredRequest): Promise<void> {
+    return this.permission.follow(async () => {
+      const run = ++this.run;
+      clearTimeout(this.limit);
+      this.lease = lease;
+      this.show('waiting');
+      try {
+        await this.untilAccepted(run, lease, stillNeeded);
+      } finally {
+        lease.release();
+        if (this.lease === lease) this.lease = null;
+      }
+    });
+  }
+
+  private async request(): Promise<void> {
     const run = ++this.run;
     this.asking.emit();
     this.show('waiting');
@@ -267,33 +327,63 @@ export class TvPermissionSheet implements OnInit {
         await new Promise<void>((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
         if (!stopped()) outcome = await this.permission.ask(this.tvId());
       }
+      const failure = this.failureOf(outcome);
+      // Also with the screen gone to the background meanwhile: the request is never lost.
+      if (failure && this.views[failure].kept && run === this.run && !this.leaving()) {
+        this.keep();
+        this.show(failure);
+        return;
+      }
       if (stopped()) return;
       if (outcome === 'elsewhere') {
         const may = await this.mayChoose(this.tvId()).catch(() => false);
         if (!stopped()) this.show(may ? 'elsewhere' : 'elsewhereLocked');
         return;
       }
-      const failure = this.failureOf(outcome);
       if (failure) {
         this.show(failure);
         return;
       }
+      this.requests.end(this.tvId());
       clearTimeout(this.limit);
-      const check = this.stillNeeded() ?? (() => this.permission.stillPending(this.tvId()));
-      this.countDown(GRANT_TIMEOUT_MS);
-      const granted = await this.permission.waitForGrant(check, {
-        timeoutMs: GRANT_TIMEOUT_MS,
-        stop: stopped,
-      });
-      if (run !== this.run || this.leaving()) return;
-      if (granted) this.show('granted');
-      // A lost lease already showed it, and the person may be reading the steps.
-      else if (this.busy()) this.show('timeout');
+      const check = this.stillNeeded() ?? this.permission.acceptReader(this.tvId());
+      await this.untilAccepted(run, lease, check);
     } finally {
       if (run === this.run) clearTimeout(this.limit);
       lease.release();
       if (this.lease === lease) this.lease = null;
     }
+  }
+
+  /** The question is on the TV: follows the accept, up to its deadline. */
+  private async untilAccepted(
+    run: number,
+    lease: PromptLeaseHandle,
+    stillNeeded: () => Promise<boolean>,
+  ): Promise<void> {
+    this.countDown(GRANT_TIMEOUT_MS);
+    const granted = await this.permission.waitForGrant(stillNeeded, {
+      timeoutMs: GRANT_TIMEOUT_MS,
+      stop: () => run !== this.run || this.leaving() || lease.lost(),
+    });
+    if (run !== this.run || this.leaving()) return;
+    if (granted) this.show('granted');
+    // A lost lease already showed it, and the person may be reading the steps.
+    else if (this.busy()) this.show('timeout');
+  }
+
+  /** The TV got nothing: the request stays on this device until the TV turns on. */
+  private keep(): void {
+    this.permission.accepted.set(null);
+    this.requests.keep({ tvId: this.tvId(), name: this.tvName() });
+    this.requests.giveBack(this.tvId());
+  }
+
+  /** "Cancelar Pedido": nothing else is sent to the TV. */
+  protected cancelRequest(): void {
+    if (this.leaving()) return;
+    this.requests.end(this.tvId());
+    this.postpone();
   }
 
   /** Every change of phase goes through here: no clock of the phase before stays. */
@@ -303,6 +393,7 @@ export class TvPermissionSheet implements OnInit {
     this.left.set(1);
     this.phase.set(phase);
     if (phase === 'granted') {
+      this.permission.accepted.set(this.tvId());
       this.closing = setTimeout(() => this.leave(true), this.closeAfterMs());
     }
   }
@@ -355,6 +446,7 @@ export class TvPermissionSheet implements OnInit {
   protected postpone(event?: Event): void {
     event?.preventDefault();
     if (this.leaving()) return;
+    if (this.phase() === 'ended') this.requests.end(this.tvId());
     if (this.phase() !== 'granted') this.later.emit();
     this.leave(this.phase() === 'granted');
   }

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { beforeEach, vi } from 'vitest';
@@ -57,7 +58,13 @@ export function setupTvEditSheet() {
     nearbyTvs: vi.fn(),
     tvs: vi.fn(),
   };
-  const permission = { ask: vi.fn(), waitForGrant: vi.fn(), stillPending: vi.fn() };
+  const permission = {
+    ask: vi.fn(),
+    waitForGrant: vi.fn(),
+    acceptReader: vi.fn(),
+    follow: <T>(work: () => Promise<T>) => work(),
+    accepted: signal<string | null>(null),
+  };
   const tvPeople = { people: vi.fn(), change: vi.fn() };
 
   beforeEach(() => {
@@ -81,7 +88,7 @@ export function setupTvEditSheet() {
     api.tvs.mockReset().mockResolvedValue([]);
     permission.ask.mockReset().mockResolvedValue('asked');
     permission.waitForGrant.mockReset().mockResolvedValue(true);
-    permission.stillPending.mockReset().mockResolvedValue(true);
+    permission.acceptReader.mockReset().mockReturnValue(() => Promise.resolve(true));
     tvPeople.people
       .mockReset()
       .mockImplementation(async (tvId: string | null) => [
