@@ -415,7 +415,7 @@ do canal direto.
 
 As mensagens `vacuum.*` ([ADR 0059](../adr/0059-aspirador-pelo-agente.md)) levam a chave de um robô do app ao PC, selada, e
 deixam o PC ler e comandar o robô. A capacidade é `vacuum.v1`, que o agente só declara depois de a API listá-la em
-`features`. A API já as envia a quem a declara; nenhuma versão do agente a declara ainda.
+`features`. A API já as envia a quem a declara; o agente a declara a partir da versão 0.78.0.
 
 | `type` | Direção | Corpo |
 |---|---|---|
