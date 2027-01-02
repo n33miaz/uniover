@@ -18,6 +18,7 @@ import { canReadPhoneText, readPhoneText } from '../../shared/input/phone-clipbo
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { CLIMATE_BRANDS, LG_SITE } from './climate-brands';
 import { ClimateIcon } from './climate-icon';
+import { ClimateSetupScene, type SetupScene } from './climate-setup-scene';
 import type { ClimateFailure } from './climate-store';
 import type { ClimateUnit } from './climate-types';
 
@@ -38,7 +39,7 @@ interface Problem {
  */
 @Component({
   selector: 'app-climate-setup',
-  imports: [ClimateIcon, TvIcon],
+  imports: [ClimateIcon, ClimateSetupScene, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './climate-setup.html',
   styleUrl: './climate-setup.css',
@@ -75,6 +76,10 @@ export class ClimateSetup {
   protected readonly opened = signal(false);
   protected readonly token = signal('');
   protected readonly busy = signal(false);
+  protected readonly scene = computed<SetupScene | null>(() => {
+    const step = this.step();
+    return step === 'brand' || step === 'app' ? step : null;
+  });
 
   constructor() {
     registerUnsavedWork(() => this.token() !== '');

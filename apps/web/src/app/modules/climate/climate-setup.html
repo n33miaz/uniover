@@ -20,6 +20,10 @@
   </span>
 </div>
 
+@if (scene(); as drawn) {
+  <app-climate-setup-scene [scene]="drawn" [missing]="problem()?.step === 'app'" />
+}
+
 <section class="view" [attr.aria-busy]="busy()">
   @if (problem(); as why) {
     @if (why.step === step()) {
@@ -45,9 +49,10 @@
       <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.app">
         Deixe o Ar no App da LG
       </h2>
-      <p class="rise" i18n="@@climate.setup.app-how">
-        Ele precisa aparecer no LG ThinQ, com os termos da LG aceitos.
-      </p>
+      <ol class="rise">
+        <li i18n="@@climate.setup.app-seen">Veja se o ar aparece no LG ThinQ</li>
+        <li i18n="@@climate.setup.app-terms">Aceite os termos da LG, se o app pedir</li>
+      </ol>
       <div class="foot rise">
         <button
           type="button"
@@ -61,9 +66,17 @@
     }
     @case ('site') {
       <h2 class="step-title rise" tabindex="-1" i18n="@@climate.setup.site">Entre no Site da LG</h2>
-      <p class="rise" i18n="@@climate.setup.site-how">
-        Ele é em inglês e começa com a Coreia: troque o país para o Brasil antes de entrar.
-      </p>
+      <ol class="rise">
+        <li i18n="@@climate.setup.site-language">
+          Site em inglês: toque em <b lang="en">{{ site.english }}</b>
+        </li>
+        <li i18n="@@climate.setup.site-country">
+          Troque <b lang="en">{{ site.korea }}</b> por <b lang="en">{{ site.brazil }}</b>
+        </li>
+        <li i18n="@@climate.setup.site-login">
+          Entre com a conta LG e toque em <b lang="en">{{ site.login }}</b>
+        </li>
+      </ol>
       <details class="rise">
         <summary i18n="@@climate.setup.social">Entro com Google ou Apple</summary>
         <p i18n="@@climate.setup.social-how">
@@ -99,7 +112,7 @@
         </li>
         <li i18n="@@climate.setup.create-name">Dê um nome, como UniOver</li>
         <li i18n="@@climate.setup.create-all">
-          Marque <b lang="en">{{ site.all }}</b>: são todas as permissões de uma vez
+          Marque <b lang="en">{{ site.all }}</b>: todas as permissões
         </li>
         <li i18n="@@climate.setup.create-send">
           Toque em <b lang="en">{{ site.create }}</b>

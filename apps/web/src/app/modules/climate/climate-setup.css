@@ -46,6 +46,14 @@
   background: var(--a-accent);
 }
 
+/* The drawing takes the room the words leave, between these two sizes. */
+app-climate-setup-scene {
+  min-height: 96px;
+  max-height: 290px;
+  flex: 99 1 0;
+  margin-top: var(--space-2);
+}
+
 .view,
 form {
   display: flex;
@@ -115,7 +123,7 @@ ol {
 }
 .brands li {
   display: grid;
-  min-height: 56px;
+  min-height: 48px;
   place-items: center;
   border: 1.5px dashed var(--a-line);
   border-radius: var(--radius);
@@ -202,6 +210,40 @@ summary {
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+/* A wide window: the drawing on the left, the words on the right. */
+@media (min-width: 900px) {
+  :host {
+    display: grid;
+    max-width: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-6);
+  }
+  .bar {
+    grid-column: 1 / -1;
+  }
+  /* A step without a drawing stays in the middle. */
+  .bar + .view {
+    width: min(100%, 30rem);
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  app-climate-setup-scene {
+    max-height: 380px;
+    align-self: center;
+    height: 100%;
+  }
+  .view {
+    align-self: center;
+  }
+  form {
+    flex: none;
+  }
+  .foot {
+    margin-top: 0;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

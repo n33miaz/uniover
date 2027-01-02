@@ -1,0 +1,65 @@
+@for (drawn of [scene()]; track drawn) {
+  <svg [attr.viewBox]="drawn === 'brand' ? '0 0 320 150' : '0 0 320 250'">
+    @switch (drawn) {
+      @case ('brand') {
+        @for (x of [4, 254]; track x) {
+          <rect class="soon" [attr.x]="x" y="42" width="62" height="28" rx="9" />
+          <path class="soon" [attr.d]="'M' + (x + 10) + ' 61h42'" />
+        }
+        <rect class="case" x="82" y="18" width="156" height="60" rx="16" />
+        <path class="flap cold" [attr.d]="'M100 66h120'" />
+        <text class="maker" x="100" y="47">{{ 'LG' }}</text>
+        <text class="degrees" x="222" y="47">{{ '22°' }}</text>
+        <path class="air" [attr.d]="'M112 88c-4 14 6 22 0 42M176 88c-4 16 6 28 0 50'" />
+        <path class="air slow" [attr.d]="'M144 88c-4 16 6 28 0 50M208 88c-4 14 6 22 0 42'" />
+      }
+      @case ('app') {
+        <rect class="device" x="62" y="5" width="196" height="270" rx="30" />
+        <svg x="70" y="13" width="180" height="237" [attr.viewBox]="'70 13 180 237'">
+          <rect class="screen" x="70" y="13" width="180" height="262" rx="22" />
+          <text class="strong" x="86" y="43">{{ 'LG ThinQ' }}</text>
+          <rect
+            class="soft"
+            [class.on]="beat() === 1"
+            x="82"
+            y="56"
+            width="156"
+            height="72"
+            rx="16"
+          />
+          <rect class="case" x="94" y="68" width="54" height="22" rx="7" />
+          <path class="flap" [attr.d]="'M101 84h40'" />
+          <text class="strong" x="94" y="114" i18n="@@climate.scene.unit">Ar da Sala</text>
+          <g class="tick">
+            <circle cx="218" cy="80" r="11" />
+            <path [attr.d]="'M213 80.5l3.5 3.5 6.5-7'" />
+          </g>
+          <rect class="blank" x="82" y="138" width="74" height="60" rx="14" />
+          <rect class="blank" x="164" y="138" width="74" height="60" rx="14" />
+          <g class="terms">
+            <rect class="window" x="70" y="118" width="180" height="170" rx="20" />
+            <text class="strong" x="86" y="145" i18n="@@climate.scene.terms">Termos da LG</text>
+            <path class="words" [attr.d]="'M88 159h138M88 170h104'" />
+            <rect class="box" x="86" y="183" width="19" height="19" rx="5" />
+            <path class="mark" [attr.pathLength]="1" [attr.d]="'M90.5 192.5l3.5 3.5 6.5-7'" />
+            <text x="113" y="197" i18n="@@climate.scene.agree">Li e aceito</text>
+            <g [class.press]="beat() === 4">
+              <rect class="go" x="86" y="212" width="148" height="28" rx="14" />
+              <text class="go-text" x="160" y="230.5" i18n="@@climate.scene.accept">Aceitar</text>
+            </g>
+          </g>
+        </svg>
+      }
+    }
+    <g
+      class="finger"
+      [class.on]="finger()"
+      [style.transform]="'translate(' + (finger() ?? '160px, 225px') + ')'"
+    >
+      @for (now of [beat()]; track now) {
+        <circle class="wave" r="13" />
+        <circle class="tip" r="11" />
+      }
+    </g>
+  </svg>
+}
