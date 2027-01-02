@@ -53,7 +53,7 @@ from uniover_agent.core.tv.session import TV_PERMISSION_NEEDED, TvSessionError
 from uniover_agent.ports import TvNotPaired, TvPermissionNeeded, TvUnreachable
 
 from .support import AGENT_ID
-from .test_tv_samsung import FakeSamsungClient, power_on
+from .support_tv_samsung import FakeSamsungClient, power_on
 
 HOST = "192.168.0.11"
 COMMAND_ID = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea1"

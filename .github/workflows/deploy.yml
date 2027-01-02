@@ -61,6 +61,9 @@ run-name: ${{ inputs.image_only && !inputs.alert_drill && 'Build image only' || 
 #   web-assets or windows-installer fail on the production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
 #   triggers a GitHub notification and e-mail even without watching the repository); the first complete publication that
 #   succeeds comments on it and closes it. No other job posts to issues.
+# - A release also stops in gate when the phone app the site offers misses product changes of apps/mobile already merged (rules in
+#   .github/scripts/app-release-gate.mjs). Publish the newest app in app.json, or accept the older one with a reason:
+#   `gh workflow run deploy.yml --ref <production branch> -f stale_app_reason="<reason>"`.
 # - Alert drill: `gh workflow run deploy.yml -f alert_drill=true` publishes nothing (the gate and channel stages run, version and
 #   everything after it are skipped), fails the alert-drill job, and notify opens and closes a "Deploy alert drill" issue
 #   with the mention.
@@ -89,6 +92,10 @@ on:
         description: "Only build the image and push it to the registry: no migration, no hook, no release"
         type: boolean
         default: false
+      stale_app_reason:
+        description: "Release with a phone app older than apps/mobile: why (public, kept in the log). Empty: such a release stops"
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -233,6 +240,13 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
+      # The site offers the phone app of a fixed build (apps/web/public/instalar/app.json): a release with product changes of
+      # apps/mobile merged after that build stops here, naming them. A manual run with stale_app_reason lets it go on.
+      - name: Require the newest phone app in a release
+        if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
+        env:
+          STALE_APP_REASON: ${{ inputs.stale_app_reason }}
+        run: node .github/scripts/app-release-gate.mjs
       # A release publishes only when the latest completed Nightly run on NIGHTLY_BRANCH succeeded; a red one gets its
       # failed jobs re-run NIGHTLY_RETRIES time(s) first (rules in .github/scripts/nightly-gate.sh). A block here is
       # reported as the version stage. Repository variables override each default; NIGHTLY_GATE=off skips the check.

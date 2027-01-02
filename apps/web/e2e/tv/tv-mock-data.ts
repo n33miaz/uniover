@@ -43,6 +43,8 @@ export interface MockTv {
   focusPackages?: string[];
   /** O histórico de comandos (o mais novo primeiro), como `GET /commands/recent?tvId=` devolve ao administrador. */
   history?: MockHistoryRow[];
+  /** O elo desta TV na lista, como a API o manda; ausente, um servidor que ainda não o conta. */
+  link?: MockTvState['link'];
   state?: MockTvState;
   shortcuts?: MockShortcut[];
 }

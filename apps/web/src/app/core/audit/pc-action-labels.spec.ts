@@ -30,5 +30,7 @@ describe('pcActionLabel', () => {
   it('leaves the other sources and the codes it does not know to whoever asked', () => {
     expect(pcActionLabel('tv.key')).toBeNull();
     expect(pcActionLabel('pc_something_new')).toBeNull();
+    expect(pcActionLabel(' pc_lock')).toBeNull();
+    expect(knownActionLabel(' pc_lock')).toBeNull();
   });
 });

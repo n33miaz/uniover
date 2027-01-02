@@ -86,7 +86,7 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 /// </summary>
 internal sealed class TvSelectionService(
     TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate, IFamilyAccess family, IAccessGrants grants, IOptions<TvModuleOptions> options,
-    PhoneAccessWorker phoneAccess, TimeProvider time)
+    PhoneAccessWorker phoneAccess, TvPcSwitchWorker pcSwitch, TimeProvider time)
 {
     private static readonly Dictionary<string, string> ScopeOf = new(StringComparer.Ordinal)
     {
@@ -275,6 +275,7 @@ internal sealed class TvSelectionService(
     private TvTarget ToTarget(Row tv, Reach reach)
     {
         phoneAccess.Seen(tv.Id, tv.AgentSlug);
+        pcSwitch.Seen(tv.Id, tv.AgentSlug);
         var received = reach.Receives(tv.Id, tv.AgentSlug, tv.OwnerId, tv.IsMember, tv.Joined);
         var owner = reach.Owns(reach.UserId, tv.AgentSlug, tv.OwnerId) ? reach.UserId : received?.HolderId;
         return new(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault, received, tv.IsAway, owner);

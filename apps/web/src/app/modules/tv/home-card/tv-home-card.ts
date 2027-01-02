@@ -7,6 +7,7 @@ import {
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
@@ -92,6 +93,7 @@ export class TvHomeCard {
   /** The name that opened the list: the focus goes back to it. */
   protected readonly switchOpener = signal<HTMLElement | null>(null);
   protected readonly powerOpen = signal(false);
+  private readonly powerSheet = viewChild(PowerSheet);
 
   private readonly turnsOn = computed(() => offersTurnOn(this.store, this.access));
   /** A request to turn the TV on, or a new try, that has no answer yet. */
@@ -274,6 +276,8 @@ export class TvHomeCard {
   constructor() {
     this.pcOpen.start();
     let following = false;
+    // Taken before the first effect runs: a card that is not in front asks the server for nothing.
+    let letPrefs: (() => void) | null = this.prefs.hold();
     const leave = () => {
       if (following) this.store.release();
       following = false;
@@ -284,17 +288,25 @@ export class TvHomeCard {
         if (!current) {
           this.switchOpen.set(false);
           this.powerOpen.set(false);
+          letPrefs ??= this.prefs.hold();
           return leave();
         }
+        letPrefs?.();
+        letPrefs = null;
         if (!following) this.store.start();
         following = true;
       });
     });
-    inject(DestroyRef).onDestroy(leave);
+    inject(DestroyRef).onDestroy(() => {
+      leave();
+      letPrefs?.();
+    });
     // What the person may no longer do closes, as in the remote.
     effect(() => {
       if (!this.store.multiple()) this.switchOpen.set(false);
-      if (!this.access.power() && !this.access.control()) this.powerOpen.set(false);
+      // A change of state may take the key away while the window still has an answer to give.
+      const allowed = this.access.power() || this.access.control();
+      if (!this.power() && !(allowed && this.powerSheet()?.holding())) this.powerOpen.set(false);
     });
   }
 

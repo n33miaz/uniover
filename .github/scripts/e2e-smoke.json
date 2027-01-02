@@ -10,6 +10,7 @@
     "e2e/screens/home-status.spec.ts",
     "e2e/training/shell.spec.ts",
     "e2e/tv/tv-menu.spec.ts",
-    "e2e/tv/tv-not-paired.spec.ts"
+    "e2e/tv/tv-not-paired.spec.ts",
+    "e2e/tv/tv-journeys.spec.ts"
   ]
 }

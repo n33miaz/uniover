@@ -17,8 +17,9 @@ namespace UniOver.Modules.Devices.Features.PrelogonAccess;
 internal sealed record PrelogonCredentialResponse(string Credential);
 
 /// <summary>
-/// Creates or replaces the credential of the network component (ADR 0046). The agent of that PC asks for it with its own token. The
-/// previous one gives its place when the channel opens with the new one, so a refused administrator request changes nothing on the PC.
+/// Creates the credential of the network component (ADR 0046). The agent of that PC asks for it with its own token, which a program of
+/// whoever uses the PC can read, unlike the file that keeps the credential. So while a channel has already opened with one, there is no
+/// other: the installed one stays until the access ends or the owner removes the PC. One never used is replaced by the next.
 /// </summary>
 internal static class PrelogonCredentialEndpoint
 {
@@ -36,6 +37,7 @@ internal static class PrelogonCredentialEndpoint
             .Produces<PrelogonCredentialResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> IssueAsync(
@@ -50,6 +52,12 @@ internal static class PrelogonCredentialEndpoint
             return Refused();
         }
 
+        if (agent.PrelogonCredentialHash is not null)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status409Conflict, title: "Este PC já tem uma credencial da tela de entrada em uso.");
+        }
+
         var (credential, hash) = DeviceSecrets.NewPrelogonCredential();
         agent.IssuePrelogonCredential(hash);
         audit.Add(PairingEvents.PrelogonTokenIssued, ClientInfo.From(http), agentId: agent.Id);
@@ -59,7 +67,7 @@ internal static class PrelogonCredentialEndpoint
         }
         catch (DbUpdateConcurrencyException)
         {
-            // The revocation of the agent won.
+            // The revocation of the agent won, or a channel opened with the one issued before.
             return Refused();
         }
 

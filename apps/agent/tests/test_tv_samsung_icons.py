@@ -33,7 +33,7 @@ from uniover_agent.ports import AppIcon
 
 from .support import AGENT_ID
 from .support_icons import png_bytes
-from .test_tv_samsung import FakeSamsungClient, factory, power_on
+from .support_tv_samsung import FakeSamsungClient, factory, power_on
 from .test_tv_samsung_limits import CONNECTED, Tv, event
 
 REQUEST_ID = "0192f1e4-0000-7000-8000-000000000001"

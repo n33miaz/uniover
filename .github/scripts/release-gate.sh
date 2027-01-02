@@ -39,7 +39,11 @@
 #   - a manual run or a release is pending in the production queue: this push publishes at once and frees the queue. It
 #     does not leave its commit to a manual run, which publishes nothing when VERSION already has a tag on another commit.
 # A release, a manual run and the alert drill never wait. SKIP_SUPERSEDED=off deploys each push, so it never waits either.
-# An unreadable answer or a value outside 0 to 60 warns and publishes.
+# An unreadable queue or tip, or a value outside 0 to 60, warns and publishes. The last publication is read once more when
+# it cannot be read; if that fails too, nothing says that a newer version is not already live, so the tip is read again:
+#   - this push is still the tip: it warns and publishes;
+#   - a newer push will publish: this one follows the superseded rule (see "Staleness");
+#   - it is not known to be the tip and no newer run is known to carry it: the gate fails, so that somebody looks at it.
 #
 # Staleness (DEPLOY_MAX_STALE_MINUTES=M): with merges arriving faster than the gate runs, no push is still the tip and
 # none would publish. So a superseded push, at the start or during the grouping wait, publishes when the last successful
@@ -83,13 +87,20 @@ branch="${GH_BRANCH:-${GITHUB_REF_NAME:-}}"
 run="${CURRENT_RUN_ID:-${GITHUB_RUN_ID:-}}"
 workflow="${DEPLOY_WORKFLOW:-deploy.yml}"
 
+# Prints the commit at the tip of the branch. Fails on an unreadable answer.
+branch_tip() {
+  local tip
+  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 1
+  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || return 1
+  echo "$tip"
+}
+
 # Succeeds and prints the tip of the branch when a newer Deploy run will publish it instead of this commit. Otherwise it
 # fails and this run goes on: 1 when there is no such run, 2 when that could not be read (API error, unexpected answer).
 superseded_by() {
   local tip newer
   [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$branch" ] && [[ "$run" =~ ^[0-9]+$ ]] || return 2
-  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 2
-  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || return 2
+  tip=$(branch_tip) || return 2
   [ "$tip" != "$sha" ] || return 1
   newer=$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$tip&event=push&branch=$branch&per_page=20" |
     jq -r --argjson run "$run" '[.workflow_runs[] | select(.id > $run)] | length' | tr -d '\r') || return 2
@@ -199,7 +210,7 @@ urgent_pending() {
 
 # Waits until this push may publish (see "Grouping"). Sets `superseded` when a newer push takes over instead.
 wait_for_group() {
-  local value="${DEPLOY_GROUP_MINUTES:-0}" window now last deadline pause status urgent
+  local value="${DEPLOY_GROUP_MINUTES:-0}" window now last deadline pause status urgent tip
   if [[ ! "$value" =~ ^0*([0-9]{1,2})$ ]] || [ "$((10#${BASH_REMATCH[1]}))" -gt 60 ]; then
     echo "::warning::DEPLOY_GROUP_MINUTES must be a whole number from 0 to 60, got '${value}': this push publishes now."
     return 0
@@ -207,9 +218,19 @@ wait_for_group() {
   window=$((10#${BASH_REMATCH[1]} * 60))
   [ "$window" -gt 0 ] || return 0
   now=$(date +%s)
-  if ! last=$(last_publication "$((now - window))"); then
-    echo "::warning::the last publication could not be read: this push publishes now."
-    return 0
+  if ! last=$(read_twice last_publication "$((now - window))"); then
+    # The tip may have moved since the first look.
+    tip=$(read_twice branch_tip) || tip=""
+    if [ -n "$tip" ] && [ "$tip" = "$sha" ]; then
+      echo "::warning::the last publication could not be read: this push is the tip of the branch and publishes now."
+      return 0
+    fi
+    if superseded=$(superseded_by); then
+      ! publishes_stale || superseded=""
+      return 0
+    fi
+    echo "::error::the last publication could not be read and this commit is not known to be the tip of the branch: nothing is published. Re-run the Deploy."
+    exit 1
   fi
   # A publication dated ahead of this clock counts as one that ended now.
   [ "$last" -le "$now" ] || last="$now"

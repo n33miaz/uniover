@@ -85,6 +85,9 @@ export class TvAddFlowState implements OnDestroy {
   private readonly pairing = inject(PhonePairing);
   private readonly env = inject(INSTALL_ENV);
 
+  /** Whose pairings a late answer of the TV must not touch, even after a change of account. */
+  private readonly account = this.session.accountId();
+
   /** An Android device: the app is what connects a TV on it, with no PC. */
   readonly android = isAndroid(this.env);
   /** The page is already inside the app. */
@@ -536,14 +539,20 @@ export class TvAddFlowState implements OnDestroy {
       return;
     }
     this.phase.set('asking');
+    let gaveUp = false;
     try {
-      const accepted = await this.send(run, () =>
-        this.within(finishWithCode(this.phones.plugin(), tv.id, code)),
+      const finishing = finishWithCode(this.phones.plugin(), tv.id, code);
+      // An answer after the person left, even past the deadline, leaves no pairing behind.
+      void finishing.then(
+        (late) => late && (gaveUp || run !== this.run) && this.discard(late),
+        () => undefined,
       );
+      const accepted = await this.send(run, () => this.within(finishing));
       if (run !== this.run) return;
       if (accepted) await this.keepOnPhone(accepted);
       else this.waitForCode(true);
     } catch (error) {
+      gaveUp = error instanceof StepTimeout;
       if (run === this.run) this.failPhone(tv, error);
     } finally {
       if (run === this.run) this.code.set('');
@@ -557,12 +566,21 @@ export class TvAddFlowState implements OnDestroy {
 
   private failPhone(tv: AddFoundTv, error: unknown): void {
     if (error instanceof StepTimeout) {
-      this.pairing.cancel(tv.id);
+      this.abandon(tv.id);
       this.fail('timeout');
       return;
     }
     const why = pairFailureOf(error);
     this.fail(why === 'forbidden' ? 'failed' : why);
+  }
+
+  /** Gives up the pairing of a TV: one that accepts anyway is forgotten. */
+  private abandon(foundId: string): void {
+    this.pairing.cancel(foundId, (tv) => this.discard(tv));
+  }
+
+  private discard(tv: UniOverTvRef): void {
+    this.phones.discard(tv.id, this.account);
   }
 
   async askAllow(): Promise<void> {
@@ -815,10 +833,12 @@ export class TvAddFlowState implements OnDestroy {
     this.requestingCode = false;
     const tv = this.tv();
     if (this.byPhone()) {
-      // A full code may be on its way, and a mistyped one leaves the TV waiting.
-      const open = asked || this.phase() === 'waiting' || this.codeOk();
+      // The TV may still accept: asked and not answered, waiting, or past the countdown. A full code may be on its way,
+      // and a mistyped one leaves the TV waiting.
+      const open =
+        asked || ['asking', 'waiting', 'expired'].includes(this.phase()) || this.codeOk();
       if (this.step() === 'accept' && tv && open) {
-        this.pairing.cancel(tv.id);
+        this.abandon(tv.id);
       }
       return;
     }

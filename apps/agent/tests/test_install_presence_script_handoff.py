@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_install_presence_script import (
+from tests.support_presence_script import (
     SCRIPT,
     Layout,
     Run,

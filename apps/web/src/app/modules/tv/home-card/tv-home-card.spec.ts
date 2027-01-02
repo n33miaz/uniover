@@ -8,6 +8,7 @@ import { TvApi } from '../data/tv-api';
 import { TvStatus, TvStore, unsupportedKeyMessage } from '../data/tv-store';
 import { TvPcOpen } from '../data/tv-pc-open';
 import { TvSelection } from '../data/tv-selection';
+import { TvLivreApi } from '../livre/data/livre-api';
 import type { TvSummary } from '../data/tv-types';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvHomeCard } from './tv-home-card';
@@ -17,6 +18,22 @@ const CONTROL = ['module:tv', 'tv:control', 'tv:power'];
 describe('TvHomeCard', () => {
   let store: FakeTvStore;
   const online = signal(true);
+  const sleep = vi.fn<() => Promise<void>>();
+  /** Every name of the API that somebody called: none while the card is not in front. */
+  let asked: string[];
+  const api = () =>
+    new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          typeof name !== 'string' || name === 'then' || name === 'ngOnDestroy'
+            ? undefined
+            : () => {
+                asked.push(name);
+                return Promise.resolve(null);
+              },
+      },
+    );
   const slow = signal(false);
   const home = signal<HomeStatus>({} as HomeStatus);
 
@@ -47,10 +64,12 @@ describe('TvHomeCard', () => {
       agentLinked: true,
     });
     store = createFakeTvStore();
+    asked = [];
     TestBed.configureTestingModule({
       providers: [
         { provide: TvStore, useValue: store },
-        { provide: TvApi, useValue: {} },
+        { provide: TvApi, useFactory: api },
+        { provide: TvLivreApi, useValue: { sleep } },
         { provide: HomeStatusPort, useValue: { status: home, loading: signal(false) } },
         { provide: ConnectivityService, useValue: { online, serverState: signal('ok') } },
         { provide: SlowCommandWatch, useValue: { isSlow: () => slow() } },
@@ -144,6 +163,48 @@ describe('TvHomeCard', () => {
     expect(store.release).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps no key repeating, and sends none, once another card is in front', async () => {
+    const card = await render();
+    vi.useFakeTimers();
+    try {
+      const volume = card.button('Aumentar o volume');
+      volume.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'touch' }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(store.sendKey).toHaveBeenCalled();
+      card.fixture.componentRef.setInput('current', false);
+      card.fixture.detectChanges();
+      const sent = store.sendKey.mock.calls.length;
+      // The finger stays down: an inert card gets no `pointerup`.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(store.sendKey.mock.calls.length).toBe(sent);
+      volume.click();
+      card.button('Mudo').click();
+      expect(store.sendKey.mock.calls.length).toBe(sent);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each<'owner' | 'guest'>(['guest', 'owner'])(
+    'asks the server for nothing until its card is in front (%s)',
+    async (role) => {
+      signIn(role, CONTROL);
+      const card = await render(false);
+      list([makeTv('a', { name: 'Sala', standardName: 'Sala' })]);
+      await card.settled();
+      expect(asked).toEqual([]);
+      card.fixture.componentRef.setInput('current', true);
+      await card.settled();
+      expect(asked).toContain('layout');
+      card.fixture.componentRef.setInput('current', false);
+      await card.settled();
+      asked.length = 0;
+      list([makeTv('a', { name: 'Sala', standardName: 'Sala' })]);
+      await card.settled();
+      expect(asked).toEqual([]);
+    },
+  );
+
   it('lets the TV go when the home closes, in the way that lets the remote take it', async () => {
     (await render()).fixture.destroy();
     expect(store.release).toHaveBeenCalledTimes(1);
@@ -156,6 +217,106 @@ describe('TvHomeCard', () => {
     await card.settled();
     expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
     card.fixture.componentRef.setInput('current', false);
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  const openPower = async () => {
+    const card = await render();
+    card.button('Desligar a TV').click();
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
+    return card;
+  };
+
+  it('closes the power window when another TV takes the place of the one it opened for', async () => {
+    const card = await openPower();
+    list([makeTv('b', { name: 'Quarto', standardName: 'Quarto' })]);
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    expect(store.powerOff).not.toHaveBeenCalled();
+  });
+
+  it('closes the power window when the card has no power control any more', async () => {
+    const card = await openPower();
+    store.status.set('tv-off');
+    await card.settled();
+    expect(card.el.querySelector('app-power-sheet')).toBeNull();
+  });
+
+  const option = (card: { el: HTMLElement }, name: 'now' | 'sleep') =>
+    card.el.querySelector<HTMLButtonElement>(`app-power-row[name="${name}"] button`)!;
+  const failure = {
+    kind: 'agent-offline' as const,
+    message: 'O computador da TV está sem conexão.',
+    retryAfterSeconds: null,
+    help: 'pc-off' as const,
+  };
+  const alertIn = (card: { el: HTMLElement }) =>
+    card.el.querySelector('app-power-sheet [role="alert"]')?.textContent?.trim();
+  const escape = (card: { el: HTMLElement }) =>
+    card.el
+      .querySelector('app-power-sheet dialog')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+
+  it('keeps the power window and its message when turning off fails and the control is gone', async () => {
+    let answer!: (value: typeof failure) => void;
+    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    store.status.set('agent-off');
+    await card.settled();
+    expect(card.view()).toBe('silent');
+    expect(card.el.querySelector('app-power-sheet')).not.toBeNull();
+    answer(failure);
+    await card.settled();
+    expect(alertIn(card)).toBe(failure.message);
+    escape(card);
+    await vi.waitFor(async () => {
+      await card.settled();
+      expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    });
+  });
+
+  it('keeps the power window and its message when the sleep mode fails and the control is gone', async () => {
+    let refuse!: (reason: unknown) => void;
+    sleep.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const card = await openPower();
+    option(card, 'sleep').click();
+    await card.settled();
+    store.status.set('agent-off');
+    await card.settled();
+    refuse(new Error('offline'));
+    await card.settled();
+    expect(card.view()).toBe('silent');
+    expect(alertIn(card)).toBeTruthy();
+  });
+
+  it('a turn off that works while the control is gone closes the window by itself', async () => {
+    const errors = vi.spyOn(console, 'error');
+    let answer!: (value: null) => void;
+    store.powerOff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    store.status.set('tv-off');
+    await card.settled();
+    answer(null);
+    await vi.waitFor(async () => {
+      await card.settled();
+      expect(card.el.querySelector('app-power-sheet')).toBeNull();
+    });
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('losing the permission closes the power window even with a request on its way', async () => {
+    store.powerOff.mockReturnValueOnce(new Promise(() => undefined));
+    const card = await openPower();
+    option(card, 'now').click();
+    await card.settled();
+    signIn('guest', ['module:tv']);
     await card.settled();
     expect(card.el.querySelector('app-power-sheet')).toBeNull();
   });

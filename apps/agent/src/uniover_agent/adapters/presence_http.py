@@ -11,7 +11,7 @@ from typing import Final
 import httpx
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
-from uniover_agent.ports.presence import PresenceApiError
+from uniover_agent.ports.presence import PrelogonCredentialInUseError, PresenceApiError
 
 # A API grátis dorme: a primeira chamada pode levar minutos.
 _TIMEOUT: Final = httpx.Timeout(connect=30.0, read=300.0, write=30.0, pool=30.0)
@@ -64,6 +64,12 @@ class HttpPrelogonCredentialApi(HttpPresenceTokenApi):
     _route, _field = "prelogon-credential", "credential"
     _service = "da tela de entrada"
     _format = re.compile(r"uo_pre_[A-Za-z0-9_-]{43}")
+
+    async def _send(self, method: str, device_token: str) -> httpx.Response:
+        response = await super()._send(method, device_token)
+        if response.status_code == HTTPStatus.CONFLICT:
+            raise PrelogonCredentialInUseError("a API já tem uma credencial em uso para este PC")
+        return response
 
 
 def _raise_for_status(

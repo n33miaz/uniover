@@ -19,6 +19,13 @@ class FakeFollower {
   readonly current = input(false);
 }
 
+@Component({
+  template: `<input /><textarea></textarea
+    ><select></select>
+    <div contenteditable="true"><b></b></div>`,
+})
+class FakeFields {}
+
 describe('HomePage: the large card', () => {
   let kit: ReturnType<typeof homeKit>;
 
@@ -128,6 +135,18 @@ describe('HomePage: the large card', () => {
     await home.settled();
     expect(home.current()).toBe('training');
     expect(document.activeElement).toBe(open());
+    home.el.remove();
+  });
+
+  it('gives the focus to the new card when the focused one goes away by itself', async () => {
+    const home = await kit.open();
+    document.body.append(home.el);
+    await home.tap('shopping');
+    home.el.querySelector<HTMLAnchorElement>('article.current a.card-link')!.focus();
+    kit.signIn('guest', ['module:tv', 'module:training']);
+    await home.settled();
+    expect(home.cards()).not.toContain('shopping');
+    expect(document.activeElement).toBe(home.el.querySelector('article.current a.card-link'));
     home.el.remove();
   });
 
@@ -348,6 +367,28 @@ describe('HomePage: the large card', () => {
       field.dispatchEvent(pointer('pointerup', 100, 200));
       await home.settled();
       expect(home.current()).toBe('tv');
+      home.el.remove();
+    });
+
+    it('keep the arrows and the finger of their text fields', async () => {
+      give({ tv: () => Promise.resolve(FakeFields) });
+      const home = await kit.open();
+      await home.settled();
+      document.body.append(home.el);
+      for (const selector of ['input', 'textarea', 'select', 'b']) {
+        const field = controls(home.el, 'tv')!.querySelector(selector)!;
+        const arrow = new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+        });
+        field.dispatchEvent(arrow);
+        field.dispatchEvent(pointer('pointerdown', 300, 200));
+        field.dispatchEvent(pointer('pointermove', 100, 200));
+        field.dispatchEvent(pointer('pointerup', 100, 200));
+        await home.settled();
+        expect([selector, arrow.defaultPrevented, home.current()]).toEqual([selector, false, 'tv']);
+      }
       home.el.remove();
     });
 

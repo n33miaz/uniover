@@ -1,6 +1,7 @@
-"""Bordas e erros do módulo `tv_samsung_volume` que os testes de `test_tv_samsung.py` não cobrem:
-níveis fora da faixa, XML torto, descrições forjadas, espera entre tentativas, diagnóstico com
-erro inesperado e as respostas estranhas do SSDP. Nada de rede: transporte e soquete são dublês."""
+"""Bordas e erros do módulo `tv_samsung_volume` que os testes de `test_tv_samsung_volume_read.py`
+não cobrem: níveis fora da faixa, XML torto, descrições forjadas, espera entre
+tentativas, diagnóstico com erro inesperado e as respostas estranhas do SSDP. Nada de rede:
+transporte e soquete são dublês."""
 
 import socket
 import ssl

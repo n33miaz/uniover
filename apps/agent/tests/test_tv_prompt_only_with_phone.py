@@ -24,7 +24,7 @@ from uniover_agent.core.tv.session import TV_PERMISSION_NEEDED, TvSessionError
 from uniover_agent.ports import TvUnreachable
 
 from .support import AGENT_ID
-from .test_tv_samsung import FakeSamsungClient
+from .support_tv_samsung import FakeSamsungClient
 
 HOST = "192.168.0.11"
 REQUEST = "tv.permission.request.v1"

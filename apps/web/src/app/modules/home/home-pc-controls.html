@@ -44,6 +44,21 @@
       }
     </div>
   }
+  @case ('failed') {
+    <div class="calm">
+      <p i18n="@@home.pc.no-service">
+        Sem conexão com o servidor. Os atalhos voltam quando ele responder.
+      </p>
+      <button
+        type="button"
+        class="ui-btn secondary"
+        [attr.aria-disabled]="retrying() ? true : null"
+        (click)="retry()"
+      >
+        <span class="name" i18n="@@shared.loading.retry">Tentar de Novo</span>
+      </button>
+    </div>
+  }
   @case ('no-service') {
     <div class="calm">
       <p i18n="@@home.pc.no-service">

@@ -28,6 +28,7 @@ describe('validateRoutine', () => {
 
     it('refuses a note over 500 characters', () => {
       expect(validateRoutine(routine({ note: 'x'.repeat(500) }))).toEqual([]);
+      expect(validateRoutine(routine({ note: `  ${'x'.repeat(500)}  ` }))).toEqual([]);
       expect(codes(validateRoutine(routine({ note: 'x'.repeat(501) })))).toEqual(['note-length']);
     });
   });
@@ -77,6 +78,9 @@ describe('validateRoutine', () => {
     });
 
     it('refuses an item note over 300 characters', () => {
+      expect(
+        validateRoutine(routine({ items: [item('a', 0, { note: 'x'.repeat(300) })] })),
+      ).toEqual([]);
       expect(
         codes(validateRoutine(routine({ items: [item('a', 0, { note: 'x'.repeat(301) })] }))),
       ).toEqual(['item-note-length']);
