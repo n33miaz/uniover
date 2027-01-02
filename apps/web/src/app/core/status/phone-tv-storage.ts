@@ -21,11 +21,7 @@ export function phoneTvEndsStorageKey(accountId: string): string {
 }
 
 export function readPhoneTvLinks(win: Window | null, accountId: string): PhoneTvLinks {
-  return readEntries(
-    win,
-    phoneTvsStorageKey(accountId),
-    (tvId): tvId is string | null => tvId === null || typeof tvId === 'string',
-  );
+  return readEntries(win, phoneTvsStorageKey(accountId), isLink);
 }
 
 export function readPhoneTvEnds(win: Window | null, accountId: string): PhoneTvEnds {
@@ -34,6 +30,33 @@ export function readPhoneTvEnds(win: Window | null, accountId: string): PhoneTvE
     phoneTvEndsStorageKey(accountId),
     (end): end is number => typeof end === 'number',
   );
+}
+
+/** Some account of this device other than `accountId` paired this TV too: the app has one pairing for all of them. */
+export function phoneTvLinkedByOthers(
+  win: Window | null,
+  nativeId: string,
+  accountId: string | null,
+): boolean {
+  const own = accountId === null ? null : phoneTvsStorageKey(accountId);
+  return storedKeys(win)
+    .filter(
+      (key) =>
+        key.startsWith(`${LINKS_KEY}.`) && !key.startsWith(`${LINKS_KEY}.until.`) && key !== own,
+    )
+    .some((key) => Object.hasOwn(readEntries(win, key, isLink), nativeId));
+}
+
+function isLink(tvId: unknown): tvId is string | null {
+  return tvId === null || typeof tvId === 'string';
+}
+
+function storedKeys(win: Window | null): string[] {
+  try {
+    return Object.keys(win?.localStorage ?? {});
+  } catch {
+    return [];
+  }
 }
 
 /** The valid entries of the object kept under `key`; none without storage or with something else there. */
