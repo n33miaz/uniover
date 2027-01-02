@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "break": "answer VacuumRobotResponse.carriers: type changed from array to array, null",
+    "reason": "The holder of a robot still receives its PCs; only a robot received from the family leaves them out. 0.94.0 has no vacuum page on the web and no robot shared with the family.",
+    "since": "0.94.1"
+  },
+  {
+    "break": "answer VacuumRobotResponse.hash: type changed from string to null, string",
+    "reason": "The holder of a robot still receives its hash; only a robot received from the family leaves it out. 0.94.0 has no vacuum page on the web and no robot shared with the family.",
+    "since": "0.94.1"
+  }
+]
