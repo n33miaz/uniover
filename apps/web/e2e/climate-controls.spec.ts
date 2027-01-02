@@ -95,6 +95,8 @@ for (const [width, height] of [
   test(`the keys are whole without scrolling and the rows come below, ${width} x ${height}`, async ({
     page,
   }) => {
+    // Layout only. Without motion the opening skeleton and the entrances leave no animation to wait for.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height });
     await open(page, cools());
     expect(await toScroll(page)).toBe(0);
@@ -365,7 +367,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     test(`every control is readable, blocked or not, ${which}, ${colorScheme}`, async ({
       page,
     }) => {
-      await page.emulateMedia({ colorScheme });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.setViewportSize({ width: 360, height: 640 });
       await open(page, unit());
       await expectNoA11yViolations(page);
