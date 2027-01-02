@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,13 @@ import pytest
 from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.composition import connection as connection_module
+from uniover_agent.composition import connection_startup
 from uniover_agent.composition import vacuum as vacuum_module
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED, silence_noisy_loggers
 from uniover_agent.config import Settings
 from uniover_agent.core import api_features
+from uniover_agent.core.link_swap import HANDOVER_ACCEPTED_TYPE, RESTART_NOTICE_TYPE
 from uniover_agent.core.vacuum_keys import LIST_NAME, VacuumVault
 from uniover_agent.ports.vacuum import VacuumRobot
 
@@ -193,6 +196,85 @@ async def test_a_key_proved_after_the_connection_fell_is_not_kept(home: Home) ->
 
     await run_with(home, script)
     assert kept == [set()]
+
+
+@pytest.mark.parametrize("old_closes", [True, False], ids=["old closed", "old open"])
+async def test_after_a_swap_a_key_is_kept_only_if_its_link_can_still_answer(
+    home: Home, old_closes: bool
+) -> None:
+    proved, swapped, checked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    kept: list[set[str]] = []
+    results: list[dict[str, Any]] = []
+    home.vacuum.during = proved.wait
+
+    async def old(connection: ServerConnection) -> None:
+        api = Api(connection)
+        await api.hello()
+        giving = asyncio.create_task(api.give_key())
+        await wait_until(lambda: bool(home.vacuum.read_robots))
+        giving.cancel()
+        await asyncio.gather(giving, return_exceptions=True)
+        await connection.send(dump(envelope(RESTART_NOTICE_TYPE, {"serverInstance": "old"})))
+        await swapped.wait()
+        if old_closes:
+            await connection.close(4411, "server-restart")
+            await asyncio.sleep(0.5)  # the agent lets its side go
+            proved.set()
+        else:
+            proved.set()
+            results.append(await next_frame(connection, "command.result.v1", api.seen))
+        await checked.wait()
+
+    async def new(connection: ServerConnection) -> None:
+        api = Api(connection)
+        hello = await api.hello()
+        body = {"instanceId": hello["body"]["instanceId"]}
+        accepted = envelope(HANDOVER_ACCEPTED_TYPE, body, correlation_id=hello["id"])
+        await connection.send(dump(accepted))
+        swapped.set()
+        if old_closes:
+            results.append(await next_frame(connection, "command.result.v1", api.seen))
+        else:
+            await wait_until(lambda: bool(results))
+        kept.append(home.kept())
+        checked.set()
+        await connection.close(4403, "revoked")
+
+    async def script(connection: ServerConnection) -> None:
+        assert connection.request is not None
+        await (new if connection.request.path.endswith("/handover") else old)(connection)
+
+    await run_with(home, script)
+    assert results[0]["body"]["ok"] is not old_closes
+    assert kept == [set() if old_closes else {LIST_NAME, ENTRY}]
+
+
+async def test_a_slow_clean_up_neither_stops_the_loop_nor_the_handover(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    go = threading.Event()
+    released: list[bool] = []
+    real_get = home.store.get
+
+    def slow_get(name: str) -> str | None:
+        if name == LIST_NAME and not released:
+            released.append(go.wait(3))
+        return real_get(name)
+
+    monkeypatch.setattr(home.store, "get", slow_get)
+    monkeypatch.setattr(connection_startup, "VACUUM_TAKE_OVER_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(connection_module, "acquire_slug", lambda agent_id: True)
+    monkeypatch.setattr(connection_module, "fetch_api_features", features_of(LISTED | VACUUM))
+
+    async def script(connection: ServerConnection) -> None:
+        await accept(connection, await Api(connection).hello())
+        await wait_until(ready_mark_written)
+        go.set()
+        await wait_until(lambda: bool(released))
+        await connection.close(4403, "revoked")
+
+    await run_with(home, script, handover=True, update_handover=True)
+    assert released == [True]  # the loop ran while the vault did not answer
 
 
 async def test_a_handover_erases_only_after_the_other_process_left(

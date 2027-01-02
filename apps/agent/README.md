@@ -780,7 +780,8 @@ que o robô respondeu a ela. A entrega vale 5 minutos e um uso, e termina com a 
 - **Quando sai do cofre:** quando a lista de `vacuum.keep.v1` não traz o robô, quando a API recusa a credencial deste PC, e na
   partida, se a entrada é de outro `agentId` (na passagem sem queda, só depois da posse).
 - **Prazo:** uma entrega e uma leitura esperam o robô por até 15 s, contados da chegada do pedido; depois a resposta é
-  `unreachable` e nada é guardado. Também não é guardada a chave de uma entrega cuja conexão caiu antes do fim da leitura.
+  `unreachable` e nada é guardado. Também não é guardada a chave de uma entrega cuja conexão caiu, ou, numa troca de conexão,
+  foi fechada antes do fim da leitura.
 - **No registro:** só o tipo do pedido, o id do robô na API e o código da resposta.
 - **Para desfazer:** tire a chave pelo app e depois use `vacuum_control = false`, que não declara a capacidade nem apaga o que
   já está guardado. A capacidade `vacuum.v1` só vai no `hello` quando a API a lista.

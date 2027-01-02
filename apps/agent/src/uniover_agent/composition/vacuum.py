@@ -41,14 +41,14 @@ class VacuumSetup:
         """This process owns the vault now. Before, in a handover, the other one may be between the
         two writes of a key, and the line that it has just written would be erased."""
         # Its own lines: what goes are the entries of another agent id.
-        _erase_others(self.vault, self.vault.ids)
+        _erase_others(self.vault, None)
 
     def known_secrets(self) -> list[str]:
         return self.vault.secrets()
 
     def forget_all(self) -> None:
         """The credential was refused: this PC is of nobody."""
-        _erase_others(self.vault, lambda: [])
+        _erase_others(self.vault, [])
 
 
 def build_vacuum(  # noqa: PLR0913, PLR0917 - what the robot talks to
@@ -82,9 +82,9 @@ def build_vacuum(  # noqa: PLR0913, PLR0917 - what the robot talks to
     )
 
 
-def _erase_others(vault: VacuumVault, allowed: Callable[[], list[str]]) -> None:
+def _erase_others(vault: VacuumVault, allowed: list[str] | None) -> None:
     """A vault that fails stops nothing: the next start tries again."""
     try:
-        vault.retain(allowed())
+        vault.retain(allowed)
     except Exception as exc:  # its text could carry what is private
         _log.warning("não consegui apagar chaves de robô do cofre (%s)", type(exc).__name__)

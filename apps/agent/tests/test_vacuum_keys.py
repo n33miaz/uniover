@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import threading
 import time
 from collections.abc import Awaitable
 from dataclasses import replace
@@ -13,7 +14,7 @@ import pytest
 
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.adapters.vacuum_seal import SealKey
-from uniover_agent.adapters.vacuum_tuya import TuyaVacuum, products
+from uniover_agent.adapters.vacuum_tuya import TuyaVacuum, open_port, products
 from uniover_agent.core import Command, CommandResult, EnvelopeGate
 from uniover_agent.core.tv.access import DELIVERY_SECONDS
 from uniover_agent.core.vacuum_keys import (
@@ -225,12 +226,17 @@ async def test_a_reading_longer_than_the_api_waits_keeps_nothing(pc: Pc) -> None
 
 
 async def test_a_robot_out_of_reach_is_told_in_time_and_lets_everything_go() -> None:
-    robot = TuyaVacuum(heard=(0,), listen=5.0, home=lambda: lambda _address: False)
+    with open_port(0) as probe:  # one free port, the same in both readings
+        port = probe.getsockname()[1]
+    robot = TuyaVacuum(heard=(port,), listen=5.0, home=lambda: lambda _address: False)
     pc = Pc(robot)
     pc.vault.keep(ROBOT, replace(KEPT, product=next(iter(products()))))
     async with asyncio.timeout(3):
         # The second one needs the robot and the ports that the first one had.
         assert [code(await pc.read()), code(await pc.read())] == ["unreachable"] * 2
+    await asyncio.sleep(0)  # a closed socket leaves on the next turn of the loop
+    with open_port(port):  # fails while a reading still holds it
+        pass
     assert pc.sent == []
 
 
@@ -248,6 +254,51 @@ async def test_the_wait_for_its_turn_counts_in_the_time_of_a_put(pc: Pc) -> None
     assert code(await pc.put(seal(pc.public_key))) == "unreachable"
     assert code(await beginning) == "ok"
     assert pc.store.names == set()
+    assert pc.vacuum.read_robots == []  # too late even to ask
+
+
+async def test_a_put_that_waits_its_turn_sees_a_fall_told_alone(pc: Pc) -> None:
+    offered = asyncio.Event()
+
+    async def send(envelope: dict[str, Any]) -> None:
+        pc.sent.append(envelope)
+        offered.set()
+        await asyncio.sleep(0.05)  # `begin` still holds the turn
+
+    pc.send = send  # type: ignore[method-assign]
+    beginning = asyncio.create_task(pc.begin())
+    await offered.wait()
+    putting = asyncio.create_task(pc.put(seal(pc.public_key)))
+    await asyncio.sleep(0)
+    pc.keys.connection_fell()
+    assert code(await putting) == "expired"
+    await beginning
+    assert pc.store.names == set()
+
+
+def test_a_key_kept_during_a_slow_clean_up_stays_listed() -> None:
+    erasing, go = threading.Event(), threading.Event()
+
+    class SlowStore(BrokenStore):
+        def delete(self, name: str) -> None:
+            if name == LIST_NAME:
+                erasing.set()
+                go.wait(5)
+            super().delete(name)
+
+    store = SlowStore()
+    VacuumVault(store, "another-pc").keep(OTHER_ROBOT, KEPT)
+    vault = VacuumVault(store, AGENT)
+    cleaning = threading.Thread(target=vault.retain, args=(None,))
+    cleaning.start()
+    assert erasing.wait(5)
+    keeping = threading.Thread(target=vault.keep, args=(ROBOT, KEPT))
+    keeping.start()
+    keeping.join(0.2)  # it waits for the erasing in course
+    go.set()
+    cleaning.join(5)
+    keeping.join(5)
+    assert (vault.ids(), vault.get(ROBOT)) == ([ROBOT], KEPT)
 
 
 async def test_an_answer_read_after_the_pc_stopped_for_too_long_keeps_nothing(pc: Pc) -> None:
