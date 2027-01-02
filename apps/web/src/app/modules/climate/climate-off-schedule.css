@@ -1,0 +1,150 @@
+/* Inside the power window (power-window.css), on its own card: the same radius, line and targets as the rows above it. */
+:host {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+h3 span {
+  color: var(--a-ink2);
+  font-weight: 400;
+}
+.note {
+  margin: 0;
+  color: var(--a-ink2);
+}
+
+.times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.ways {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.time {
+  min-height: var(--tap);
+  padding: 6px 4px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--dur-fast),
+    border-color var(--dur-fast);
+}
+.time[aria-pressed='true'] {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+.time:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The time that is set. */
+.set {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--a-accent);
+  border-radius: var(--radius-lg);
+  background: var(--a-accent-soft);
+}
+.set app-schedule-clock {
+  grid-row: 1;
+  grid-column: 1;
+  color: var(--a-accent-ink);
+  font-size: 1.5rem;
+}
+.set p {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  padding-left: 2.25rem;
+}
+.set p,
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  line-height: 1.3;
+}
+.set span,
+.result span {
+  color: var(--a-ink2);
+  font-size: 0.875rem;
+}
+.problem strong {
+  color: var(--a-bad);
+}
+
+/* The fields of the two ways. */
+.own {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface);
+}
+.hours {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  gap: var(--space-2);
+  align-items: end;
+}
+.hours .ui-btn {
+  min-height: 48px;
+  padding: 0;
+}
+.hours app-tv-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+label {
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.ui-input {
+  display: block;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.day .ui-input {
+  padding-inline: 10px 6px;
+}
+.hours .ui-input {
+  appearance: textfield;
+  font-size: 1.25rem;
+  text-align: center;
+}
+.hours .ui-input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .time {
+    transition: none;
+  }
+}

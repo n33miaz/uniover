@@ -226,7 +226,7 @@ describe('ClimatePage', () => {
     expect(el.querySelector('.winds')).toBeNull();
     button('Desligar Sala')!.click();
     await tick();
-    expect(el.querySelector('app-power-schedule')).toBeNull();
+    expect(el.querySelector('app-climate-off-schedule .time')).toBeNull();
   });
 
   it('changes the degrees with the two buttons and confirms after the answer', async () => {
@@ -333,23 +333,21 @@ describe('ClimatePage', () => {
     await tick();
     expect(el.querySelector('dialog')!.getAttribute('aria-label')).toBe('Desligar o ar?');
     http.expectNone(`${UNITS}/Sala/state`);
-    expect(button('Cancelar agendamento')).toBeUndefined();
+    expect(button('Cancelar')).toBeUndefined();
 
     button('30 min')!.click();
-    await tick();
-    el.querySelector<HTMLButtonElement>('.schedule-confirm')!.click();
     const put = http.expectOne(`${UNITS}/Sala/off-timer`);
     expect(put.request.body).toEqual({ minutes: 30 });
     put.flush(makeUnit('Sala', { state: { offInMinutes: 30 } }));
     await tick();
-    expect(text('.schedule-active')).toContain('Desliga às 22:30');
+    expect(text('.set')!.replaceAll('\u00a0', ' ')).toContain('Desliga hoje às 22:30');
 
-    button('Cancelar agendamento')!.click();
+    button('Cancelar')!.click();
     const drop = http.expectOne(`${UNITS}/Sala/off-timer`);
     expect(drop.request.method).toBe('DELETE');
     drop.flush(makeUnit('Sala'));
     await tick();
-    expect(button('Cancelar agendamento')).toBeUndefined();
+    expect(button('Cancelar')).toBeUndefined();
 
     button('Desligar')!.click();
     const off = http.expectOne(`${UNITS}/Sala/state`);
