@@ -9,6 +9,18 @@ export const HOME_TV_ID = 'sala';
 export interface HomePc {
   available: boolean;
   online: boolean;
+  agentId?: string;
+  name?: string;
+  capabilities?: readonly string[];
+  /** The PCs of the person, as `GET /pc/status` lists them. */
+  pcs?: readonly {
+    agentId: string;
+    name: string;
+    online: boolean;
+    current: boolean;
+    shared?: boolean;
+    scopes?: readonly string[];
+  }[];
 }
 
 /**

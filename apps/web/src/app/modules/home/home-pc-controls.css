@@ -1,0 +1,136 @@
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Two in a row, as the free height lets them grow; the last one, or one without a pair, takes the row. */
+.grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--tap), 5.5rem);
+  gap: var(--space-2);
+  align-content: center;
+  min-width: 0;
+}
+
+.grid > * {
+  display: flex;
+  min-width: 0;
+}
+
+.wide,
+li:nth-child(odd):last-child,
+li:nth-child(odd):has(+ .wide) {
+  grid-column: 1 / -1;
+}
+
+.ui-skeleton {
+  --skeleton-base: var(--a-surface);
+  border-radius: var(--radius);
+}
+
+.tile {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .tile:hover {
+    background: var(--a-elev);
+  }
+}
+
+svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--a-accent-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.words {
+  display: grid;
+  min-width: 0;
+  text-align: start;
+}
+
+.more {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.calm {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: center;
+}
+
+.calm p {
+  max-width: 26em;
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Phone lying down: one row, the drawing over the name. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .grid {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-template-rows: minmax(var(--tap), 3.5rem);
+  }
+
+  .grid > * {
+    grid-column: auto !important;
+  }
+
+  .tile {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 2px;
+    font-size: var(--fs-label);
+  }
+
+  .more {
+    display: none;
+  }
+
+  .calm {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    text-align: start;
+  }
+
+  .calm .ui-btn {
+    flex: none;
+  }
+}

@@ -463,13 +463,13 @@ test('wide screen: the arrows change the card and stay whole on the screen', asy
 });
 
 for (const size of [SIZES[1], SIZES[3], SIZES[4]]) {
-  test(`icon and name are at the same height in every card, with and without a state, at ${size.width} x ${size.height}`, async ({
+  test(`icon and name are at the same height in every card without controls, with and without a state, at ${size.width} x ${size.height}`, async ({
     page,
   }) => {
     identity.soonModules = ['health'];
     await page.setViewportSize(size);
     await openHome(page);
-    const cards = await page.locator('article.card').evaluateAll((all) =>
+    const cards = await page.locator('article.card:not(.with-controls)').evaluateAll((all) =>
       all.map((card) => {
         const top = (selector: string) => card.querySelector(selector)!.getBoundingClientRect().top;
         return {

@@ -1,0 +1,61 @@
+@switch (view()) {
+  @case ('on') {
+    <ul class="grid ui-plain">
+      @for (item of shortcuts(); track item.id) {
+        <li>
+          <a class="tile" [routerLink]="item.path">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+            <span class="name">{{ item.label }}</span>
+          </a>
+        </li>
+      }
+      @if (power()) {
+        <li class="wide">
+          <a class="tile" routerLink="/pc/energia">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="powerIcon" /></svg>
+            <span class="words">
+              <span class="name" i18n="@@home.pc.power">Energia</span>
+              <span class="more" i18n="@@home.pc.power-hint">Bloquear ou desligar</span>
+            </span>
+          </a>
+        </li>
+      }
+    </ul>
+  }
+  @case ('waiting') {
+    <div class="grid" aria-hidden="true">
+      @for (place of places; track place) {
+        <span class="ui-skeleton" [class.wide]="$last"></span>
+      }
+    </div>
+    <p class="ui-visually-hidden" i18n="@@home.pc.waiting">Procurando o PC</p>
+  }
+  @case ('off') {
+    <div class="calm">
+      @if (helper(); as other) {
+        <p i18n="@@home.pc.helper">
+          {{ other.name }} está conectado e pode ligar este PC, se estiver na mesma rede.
+        </p>
+        <a class="ui-btn secondary" routerLink="/pc">
+          <span class="name" i18n="@@home.pc.wake">Ver Como Ligar</span>
+        </a>
+      } @else {
+        <p i18n="@@home.pc.off">O PC está sem conexão. Com ele ligado, os atalhos aparecem aqui.</p>
+      }
+    </div>
+  }
+  @case ('no-service') {
+    <div class="calm">
+      <p i18n="@@home.pc.no-service">
+        Sem conexão com o servidor. Os atalhos voltam quando ele responder.
+      </p>
+    </div>
+  }
+  @case ('no-network') {
+    <div class="calm">
+      <p i18n="@@home.pc.no-network">
+        Este aparelho está sem internet. Os atalhos voltam com a conexão.
+      </p>
+    </div>
+  }
+}

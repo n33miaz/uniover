@@ -157,7 +157,7 @@ Colunas com teto (3.10): `--col-read` 40rem e `--col-control` 36rem, em `styles.
 | `--fs-title` | 1.25rem | Título de folha e de seção | `styles.css:46` |
 | `--fs-display` | 1.75rem | Destaque | `styles.css:47` |
 
-Pesos em uso: 600 (data, aviso), 650 (título de linha, botão, rótulo de campo, chip), 700 (ação de texto, nome de módulo), 750 (títulos: `apps/web/src/app/modules/home/home-page.css:167`), 800 (marca "UniOver": `home-page.css:28`). Letter-spacing de títulos: `-0.02em`; rótulo de seção `0.08em`; marca `0.06em`. Números que mudam usam `font-variant-numeric: tabular-nums` (`home-page.css:178`).
+Pesos em uso: 600 (data, aviso), 650 (título de linha, botão, rótulo de campo, chip), 700 (ação de texto, nome de módulo), 750 (títulos: `h1` em `apps/web/src/app/modules/home/home-hero.css`), 800 (marca "UniOver": `.brand` em `home-page.css`). Letter-spacing de títulos: `-0.02em`; rótulo de seção `0.08em`; marca `0.06em`. Números que mudam usam `font-variant-numeric: tabular-nums` (`version-line.ts`).
 
 **Tipografia fluida** (`clamp(mínimo, vw, teto)`), fórmulas reais:
 
@@ -165,10 +165,9 @@ Pesos em uso: 600 (data, aviso), 650 (título de linha, botão, rótulo de campo
 | --- | --- | --- |
 | Título de estado de entrada | `clamp(1.25rem, 6.4vw, 1.5rem)` | `apps/web/src/app/core/auth/auth-state.css:60` |
 | Título de boas-vindas | `clamp(1.25rem, 5.9vw, 1.75rem)` | `apps/web/src/app/core/auth/welcome.page.css:8` |
-| Marca na Início | `clamp(1.5rem, 7vw, 2rem)` | `home-page.css:27` |
-| Saudação na Início | `clamp(1.125rem, 5.5vw, 2rem)` | `home-page.css:166` |
-| Hora na Início | `clamp(2rem, 5vw, 2.5rem)` | `home-page.css:174` |
-| Nome do módulo (cartão) | `clamp(0.8125rem, 3.7vw, 1.0625rem)` | `home-page.css:313` |
+| Marca na Início | `clamp(1.5rem, 7vw, 2rem)` | `.brand` em `home-page.css` |
+| Saudação na Início | `clamp(1.25rem, 6vw, 1.75rem)` | `h1` em `home-hero.css` |
+| Nome do módulo (cartão da Início) | `clamp(1.5rem, 7.4vw, 1.875rem)`; com controles, `1.375rem` | `h3` em `home-deck.css` |
 | Título do Treino (hoje) | `clamp(1.125rem, 5.6vw, 1.375rem)` | `apps/web/src/app/modules/training/today/today-home.css:92` |
 | Título do dia de treino | `clamp(1.125rem, 5.6vw, 1.5rem)` | `apps/web/src/app/modules/training/today/workout-day.css:54` |
 | Próxima rotina | `clamp(1rem, 4.7vw, 1.25rem)` | `apps/web/src/app/modules/training/routines/routines-list.page.css` |
@@ -245,7 +244,7 @@ Diálogos e folhas usam a camada superior nativa do `<dialog>` modal, sem z-inde
 
 ### 3.9 Pontos de quebra, área segura, viewport
 
-- Não há tokens de breakpoint. Principais quebras em uso (lista parcial: há ajustes locais como `max-width: 350px/359px/360px`, `min-width: 560px` e `max-height: 480px/500px/520px`): `min-width: 600px` / `max-width: 599px` (grade da Início: `home-page.css:238-267`), `min-width: 640px` (folha vira cartão centrado: `apps/web/src/app/modules/devices/pair-sheet.css:21-26`), `min-width: 520px` (nome da TV: `tv-page.css:193-197`), `max-height: 700px` (entrada compacta: `apps/web/src/app/core/auth/auth-layout.css:76-90`), `min-aspect-ratio: 6/5` (TV deitada: `tv-page.css:384-401`).
+- Não há tokens de breakpoint. Principais quebras em uso (lista parcial: há ajustes locais como `max-width: 350px/359px/360px`, `min-width: 560px` e `max-height: 480px/500px/520px`): `min-width: 600px` (setas ao lado do cartão da Início: `home-deck.css`), `max-height: 480px` deitado (cartão da Início numa faixa: `home-deck.css`), `min-width: 640px` (folha vira cartão centrado: `apps/web/src/app/modules/devices/pair-sheet.css:21-26`), `min-width: 520px` (nome da TV: `tv-page.css:193-197`), `max-height: 700px` (entrada compacta: `apps/web/src/app/core/auth/auth-layout.css:76-90`), `min-aspect-ratio: 6/5` (TV deitada: `tv-page.css:384-401`).
 - Meta viewport: `width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content` (`apps/web/src/index.html:6-9`).
 - Área segura de baixo, num lugar só: `--safe-inset: env(safe-area-inset-bottom, 0px)`, `--safe-floor: 0px` (8px no app instalado com ponteiro de toque), `--safe-bottom: max(var(--safe-inset), var(--safe-floor))`, `--kb-inset: 0px` (altura que o teclado virtual cobre; posto por `apps/web/src/app/core/layout/keyboard-inset.ts`). Todo rodapé, folha, aviso ou botão fixo embaixo usa `--safe-bottom`, nunca `env(safe-area-inset-bottom)` solto (`styles.css:52-62`, `248-253`).
 - Laterais e topo: `max(var(--gutter), env(safe-area-inset-left|right))` e `env(safe-area-inset-top)` (`apps/web/src/app/shared/ui/page-top-bar.ts:51-57`, `styles.css:555-556`).
@@ -284,7 +283,7 @@ O que cabe acima de 664 px de altura é o que se vê sem rolar: a hierarquia pre
 
 | Tela | Teto | Fonte |
 | --- | --- | --- |
-| Início | 46rem | `home-page.css:10` |
+| Início | 26rem (40rem deitado) | `.home` em `home-page.css` |
 | Ajustes, Dispositivos, Hoje do Treino | 40rem (`--col-read`) | `apps/web/src/app/modules/settings/settings.page.css:10`, `devices.page.css:5` |
 | Barra de ação fixa (conteúdo) | 40rem | `styles.css:565` |
 | Controle da TV | 36rem (60rem deitado) | `tv-page.css:19`, `386-391` |
@@ -323,7 +322,7 @@ Círculo de 44px (voltar, energia, mais): borda `--a-line`, fundo `--a-surface`,
 | `.ui-press` | Cartão tocável: afunda (scale 0.985), hover realça borda (acento 38% sobre `--a-line`) e `--shadow-2` | `856-875` |
 | `.ui-group` | Cartão que reúne linhas separadas por fio; `overflow: hidden`, raio `--radius-lg` | `329-340`, `352-355` |
 
-Cartão de módulo na Início: centrado, `min-height: clamp(160px, 42vw, 176px)`, padding `16px 12px`; planejado: borda tracejada 2px `--a-line`, fundo transparente, sem sombra (`home-page.css:269-296`).
+Cartão grande da Início (`home-deck.css`): fundo `--a-hero`, borda em degradê `--a-rim` de 2px, raio 32px, `--shadow-2`; a altura é a que sobra na tela (teto de 36rem). Há duas formas. **Sem controles**: ícone de 138px, nome, para que serve o módulo (só com 720px de altura ou mais) e estado, no meio; o botão "Abrir" embaixo. **Com controles** (`.with-controls`): ícone de 56px no alto com o nome e o estado (até duas linhas) ao lado, a altura livre para os controles e o mesmo botão embaixo. Planejado: borda tracejada 2px `--a-line`, fundo transparente, sem sombra.
 
 ### 5.3 Linha e lista `.ui-row`
 
@@ -387,7 +386,7 @@ Ativo marcado por `aria-current="page"`, calculado pelo caminho (`nested`, `also
 
 - **`.ui-chip`**: pílula `min-height: 26px`, padding `2px 10px`, fundo `--a-elev`, `0.8125rem`, peso 650; tons `.accent`, `.ok`, `.warn`, `.bad` (fundo `-soft`, texto `-ink`) (`434-467`).
 - **`.ui-dot`**: 8px, cor `currentColor` (`469-480`). Estado nunca só por cor: o ponto vem com texto ou forma.
-- **Ponto de estado do agente na Início**: 9px; `--a-ok`, `--a-warn`, `--a-ink3` (neutro); conectando usa `--a-accent` com halo leve de 1.8s (`home-page.css:98-126`); tem `role="status"` e rótulo.
+- **Ponto de estado do agente na Início**: o ícone do UniOver (`app-brand-state-mark`); `--a-ok`, `--a-warn`, `--a-ink3` (neutro); conectando usa `--a-accent` com halo leve de 1.8s (`home-page.css:98-126`); tem `role="status"` e rótulo.
 - **Ponto de estado da TV `app-status-dot`**: 24px (`1.5rem`), cada fase com cor e forma: conectada (cheio, `--a-ok`), dormindo (anel, `--dot-sleep`), conectando (alvo que pulsa, `--a-ok`), sem resposta (cheio com exclamação, `--a-warn`), agente desligado (anel com traço, `--a-ink3`), PC desligado (monitor dormindo, `--a-ink3`), sem rede (círculo cortado, `--a-bad`), atenção (exclamação, `--a-bad`) (`apps/web/src/app/modules/tv/ui/status-dot.css:55-93`, `status-dot.ts:6-14`). Pulso só sem movimento reduzido.
 - **Faixa de conexão do app (removida)**: o padrão de conexão agora usa o ponto de estado (`app-status-dot`) e avisos em linha (`.ui-notice`).
 - **Estado do PC**: o mesmo ponto liso (`app-status-dot`) no cabeçalho do controle e, nas páginas com o cabeçalho do app, à direita, acima do conteúdo; a palavra do estado fica só para o leitor de tela, porque a tela sem conexão já a diz no título (`apps/web/src/app/modules/pc/pc-page.css`).
@@ -406,7 +405,7 @@ Uma forma por estado, igual em toda tela; a pessoa aprende uma vez.
 
 Vazio e erro, no detalhe:
 
-- Vazio: ícone ou desenho, título curto centrado (Title Case no Treino: "Nenhum Exercício Achado"), uma frase em caixa de frase com o próximo passo, e uma ação ("Limpar Filtros"). Exemplo: `library.page.html`. Na Início, vazio ocupa a linha toda (`home-page.css:246-248`).
+- Vazio: ícone ou desenho, título curto centrado (Title Case no Treino: "Nenhum Exercício Achado"), uma frase em caixa de frase com o próximo passo, e uma ação ("Limpar Filtros"). Exemplo: `library.page.html`. Na Início, sem módulo nenhum, o vazio fica no lugar do cartão e da barra (`.empty` em `home-page.css`).
 - Erro de leitura: frase curta ("O aparelho não conseguiu ler o catálogo.") e "Tentar de Novo" (`library.page.html`).
 - Erro de formulário: `.ui-notice.bad`, e o foco vai para o aviso depois de um envio recusado (`auth-notice.css`).
 
@@ -456,7 +455,9 @@ Regra número 1 do desenho, vale para toda tela lançada daqui em diante (decis�
 
 ## 7. Notas por módulo
 
-- **Início** (`apps/web/src/app/modules/home/`): sem barra de módulo nem abas. Topo próprio em grade `44px | 1fr | 44px`: engrenagem à esquerda, marca "UniOver" centrada (800, fluida, `nowrap`), ponto de estado do agente à direita (`home-page.css:14-44`). Faixa de saudação `--a-hero` com raio `--radius-xl` e `--shadow-2` (`47-62`). Cabeçalho de seção "Módulos" + "Editar". Grade de 2 colunas (6 colunas, cartões de span 2, a partir de 600px); com número ímpar, o último centraliza (`225-267`). Ícone de módulo `clamp(72px, 19vw, 80px)` (`299-304`). Módulo sem tela: cartão calmo tracejado com "Em Breve".
+- **Início** (`apps/web/src/app/modules/home/`): sem barra de módulo nem abas. Topo próprio em grade `44px | 1fr | 44px`: engrenagem à esquerda, marca "UniOver" centrada (800, fluida, `nowrap`), ponto de estado do agente à direita (`home-page.css`). Saudação com a data e a cena da hora do dia, sem superfície própria (`home-hero.css`). Um cartão grande por vez, com a ponta do próximo à direita (52px); o dedo, as setas e a barra de baixo, com os ícones e os nomes, trocam o cartão (`home-deck.*`, `home-module-bar.*`). A linha entre o cartão e a barra ensina a segurar um ícone só enquanto a ordem é a do catálogo; depois fica só "Ordenar". Módulo sem tela: cartão calmo tracejado com "Em Breve".
+  - Controles no cartão: uma linha por módulo em `HOME_CARD_CONTROLS` (`home-card-controls.ts`), com a função que importa o componente. Ele carrega quando o cartão vira o atual, depois da Início desenhada, e se não carregar o cartão fica na forma sem controles. O toque num controle, ou entre dois, não abre o módulo nem troca o cartão; o gesto de lado que começa num controle troca. O lugar dos controles tem a mesma altura em todo estado: desconhecido é esqueleto, sem conexão e sem rede são uma frase calma, e o que a pessoa não pode usar não aparece.
+  - PC: Mouse, Teclado, Tela, Arquivos e Energia abrem direto no lugar certo do módulo (bloquear e desligar continuam lá, com a confirmação de lá). Com o PC sem conexão, "Ver Como Ligar" só aparece quando outro PC da pessoa está conectado.
 - **TV** (`apps/web/src/app/modules/tv/`): sem barra de abas; o controle usa a altura útil inteira (`--tv-avail`, mínimo `--tv-min: 500px`) e só rola abaixo dela (`tv-page.css:1-22`). Cabeçalho em uma linha, grade `minmax(side,1fr) auto minmax(side,1fr)`: voltar e três pontos à esquerda, nome ao centro (reduz por tamanho do nome; até 2 linhas), ponto de estado (disco liso e parado, do mesmo tamanho em todos os estados: verde funciona, amarelo a TV não respondeu, vermelho alguém precisa agir) e energia (`--a-bad`) à direita (`43-52`, `85-87`, `120-200`). Anel direcional 220px (`directional-ring.css:8`), teclado numérico, folhas Personalizar, Desligar, Limpeza. Deitado (`min-aspect-ratio: 6/5`): duas colunas (`384-401`).
   - The big TV of the sheets is `shared/ui/tv-scene.*`: one element from the first scene to the last, with a dark screen in both themes, a thin line at its edge and the time left around it. It is only a picture (`aria-hidden`); `--tv-scene-scale` changes its size.
   - The permission sheet has one main button per phase and one sentence that says what to do. It names a cause only when the answer proves it. The steps in the menu of the TV stay behind "Como liberar na TV".

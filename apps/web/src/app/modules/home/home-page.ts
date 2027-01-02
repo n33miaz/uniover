@@ -15,9 +15,11 @@ import {
 import { RouterLink } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
 import { BrandState, brandStateOfTone } from '../../core/brand/brand-state';
+import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { ClimateAvailability } from '../../core/modules/climate-availability';
 import { ModulePrefs, WidgetPref } from '../../core/modules/module-prefs';
 import { ModuleDefinition, ModuleRegistry, ModuleStatus } from '../../core/modules/module-registry';
+import { PcAvailability } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
@@ -108,6 +110,8 @@ export class HomePage {
   private readonly prefs = inject(ModulePrefs);
   private readonly session = inject(SessionState);
   private readonly pcCard = inject(HomePcCard);
+  private readonly pc = inject(PcAvailability);
+  private readonly connectivity = inject(ConnectivityService);
   private readonly climate = inject(ClimateAvailability);
   private readonly lastCard = inject(HomeLastCard);
   private readonly controls = inject(HOME_CARD_CONTROLS);
@@ -177,18 +181,22 @@ export class HomePage {
     const status = this.status();
     return this.widgets().map(({ definition }) => {
       const connect = definition.id === CONNECT_PC;
+      const path = this.pathOf(definition);
+      // Sem rede ninguém sabe do PC agora: os controles do cartão dele dizem isso, e a linha do estado não os contradiz.
+      const told = path && (definition.id !== 'pc' || this.connectivity.online());
       return {
         id: definition.id,
         title: definition.title,
         icon: definition.icon,
-        path: this.pathOf(definition),
+        path,
         openLabel:
           (connect && definition.actionLabel) ||
           $localize`:@@home.open-module:Abrir ${definition.title}:title:`,
         soon: this.stateOf(definition) === 'soon',
         note: connect ? this.nearbyNote() : null,
-        state: this.pathOf(definition) ? cardStateOf(definition.id, status) : null,
-        controls: this.controls[definition.id] ?? null,
+        state: told ? cardStateOf(definition.id, status, this.pc.status()) : null,
+        about: connect ? null : definition.description,
+        controls: (path && this.controls[definition.id]) || null,
       };
     });
   });
@@ -214,8 +222,19 @@ export class HomePage {
     return [...items.slice(0, place), room, ...items.slice(place)];
   });
 
-  /** Há dois módulos que podem trocar de lugar: só então a dica de segurar diz a verdade. */
-  protected readonly canOrder = computed(() => {
+  /**
+   * A dica de segurar um ícone: só com dois módulos que podem trocar de lugar e enquanto a ordem é a do catálogo. Quem já tem
+   * uma ordem sua sabe mudar, e a linha fica só com "Ordenar".
+   */
+  protected readonly teachesOrder = computed(() => {
+    const catalogue = this.registry.modules.map(({ id }) => id).join();
+    if (
+      this.prefs
+        .widgets()
+        .map(({ id }) => id)
+        .join() !== catalogue
+    )
+      return false;
     const groups = this.barItems().flatMap(({ group }) => group ?? []);
     return new Set(groups).size < groups.length;
   });
@@ -404,7 +423,7 @@ export class HomePage {
     if (active.closest('app-home-module-bar')) return [CURRENT_ICON];
     if (active.closest('app-home-deck')) {
       const arrow = active.closest('.arrow');
-      if (!arrow) return ['article.current a', CURRENT_ICON];
+      if (!arrow) return ['article.current .card-link', CURRENT_ICON];
       return [arrow.classList.contains('next') ? '.arrow.next' : '.arrow.previous', '.arrow'];
     }
     return null;

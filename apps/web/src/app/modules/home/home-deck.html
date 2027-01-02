@@ -13,6 +13,7 @@
             class="card ui-card"
             [class.current]="card.id === current()"
             [class.planned]="!card.path"
+            [class.with-controls]="controlled(card)"
             [attr.data-module]="card.id"
             [attr.inert]="card.id === current() ? null : ''"
           >
@@ -28,16 +29,24 @@
             }
             <!-- A linha do estado tem sempre o lugar dela, mesmo vazia: o ícone e o nome não mudam de altura entre cartões. -->
             <div class="says">
+              @if (card.about && !controlled(card)) {
+                <p class="about">{{ card.about }}</p>
+              }
               @if (card.note) {
                 <p class="card-note">{{ card.note }}</p>
               }
               @if (card.state; as state) {
                 <p class="state" [class.on]="state.on">
-                  <span class="state-dot" aria-hidden="true"></span>{{ state.label }}
+                  <span class="state-dot" aria-hidden="true"></span
+                  ><span class="state-text" [title]="state.label">{{ state.label }}</span>
                 </p>
               }
-              @if (card.controls; as controls) {
-                <div class="controls"><ng-container *ngComponentOutlet="controls" /></div>
+              @if (controlled(card)) {
+                <div class="controls">
+                  @if (loaded().get(card.id); as controls) {
+                    <ng-container *ngComponentOutlet="controls" />
+                  }
+                </div>
               }
             </div>
             @if (card.path) {

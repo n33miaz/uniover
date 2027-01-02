@@ -18,6 +18,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { ModuleIcon } from '../../core/modules/module-registry';
 import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
+import type { HomeCardControls } from './home-card-controls';
 import type { HomeCardState } from './home-card-state';
 import { HomeGlyph } from './home-glyph';
 import { HomeLight } from './home-light';
@@ -36,7 +37,9 @@ export interface HomeCard {
   readonly soon: boolean;
   readonly note: string | null;
   readonly state: HomeCardState | null;
-  readonly controls: Type<unknown> | null;
+  /** What the module is for, in a card without controls. */
+  readonly about: string | null;
+  readonly controls: HomeCardControls | null;
 }
 
 /** A finger that moved less than this has not chosen a direction yet. */
@@ -93,6 +96,10 @@ export class HomeDeck {
   /** The card with the light going around it; it goes around once and leaves. */
   protected readonly lit = signal<string | null>(null);
 
+  /** The controls that came, by card; `null` for the ones that could not be loaded. */
+  protected readonly loaded = signal<ReadonlyMap<string, Type<unknown> | null>>(new Map());
+  private readonly asked = new Set<string>();
+
   private litAt = 0;
   private swipe: Swipe | null = null;
   /** The finger that just left was swiping: the click that follows is not a tap. */
@@ -114,7 +121,24 @@ export class HomeDeck {
         this.lit.set(id);
       });
     });
+    // The controls of the current card, once the home is drawn.
+    effect(() => {
+      const { id, controls } = this.cards()[this.at()] ?? {};
+      if (id === undefined || id !== this.current() || !controls || this.asked.has(id)) return;
+      this.asked.add(id);
+      afterNextRender(() => void this.load(id, controls), { injector: this.injector });
+    });
     afterNextRender(() => this.listen());
+  }
+
+  /** The card has, or is about to have, its own controls: its neighbours already see it in that shape. */
+  protected controlled(card: HomeCard): boolean {
+    return card.controls !== null && this.loaded().get(card.id) !== null;
+  }
+
+  private async load(id: string, controls: HomeCardControls): Promise<void> {
+    const component = await controls().catch(() => null);
+    this.loaded.update((known) => new Map(known).set(id, component));
   }
 
   protected lightEnded(event: AnimationEvent): void {
