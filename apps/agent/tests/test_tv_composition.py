@@ -41,7 +41,17 @@ from uniover_agent.core import (
 )
 from uniover_agent.ports import TextFieldStatus, TvNotPaired, TvUnreachable
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, FakeAudio, dump, envelope, read_until
+from .support import (
+    AGENT_ID,
+    ANDROID_KEYS,
+    TOKEN,
+    UNLISTED_KEYS,
+    FakeApi,
+    FakeAudio,
+    dump,
+    envelope,
+    read_until,
+)
 from .support_pc_composition import FakeInput, FakeLauncher, FakePower
 from .support_pc_direct import FakePeer
 from .support_tv import write_certificate
@@ -175,8 +185,9 @@ def test_host_with_certificate_builds_the_session(monkeypatch: pytest.MonkeyPatc
         "tv.permission.lease.v1",
     }
     assert "tv.pair.v1" in setup.background_commands
-    # o resumo dos tempos das teclas, o relógio do laço e a validade da tela de espera
-    assert len(setup.background) == 3
+    # o resumo dos tempos das teclas, o relógio do laço e a validade da tela de espera,
+    # and the one of the other known TVs
+    assert len(setup.background) == 4
     assert setup.after_hello == []
 
 
@@ -658,8 +669,8 @@ async def test_run_declares_the_capability_and_serves_tv_commands(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # These two wait for the API to list them in `features`.
-        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
+        # These wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in UNLISTED_KEYS],
     ]
     # A tela do dono mostra o tipo e o endereço da TV que este PC controla.
     assert hello["body"]["tv"] == {"kind": "android", "host": TV_HOST}
@@ -802,8 +813,8 @@ async def test_later_deliveries_extend_the_composition_with_one_line_each(
         "agent.diagnostics.v1",
         "tv.remote",
         "tv.kind.android",
-        # These two wait for the API to list them in `features`.
-        *[key for key in ANDROID_KEYS if key not in {"tv.select.v1", "tv.target.v1"}],
+        # These wait for the API to list them in `features`.
+        *[key for key in ANDROID_KEYS if key not in UNLISTED_KEYS],
         "tv.adb",
     ]
     assert sorted(ran) == ["apps", "fundo"]

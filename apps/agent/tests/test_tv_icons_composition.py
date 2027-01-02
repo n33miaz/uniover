@@ -37,8 +37,8 @@ def test_without_aapt_there_is_no_icon_task_and_the_reason_is_logged(
         setup = make_tv(Settings(tv_host=TV_HOST, tv_watchdog=False))
     assert setup is not None
     # tempos das teclas, relógio do laço, anunciante, limpeza, laço do modo foco, validade da tela
-    # de espera
-    assert len(setup.background) == 6
+    # de espera, the other known TVs
+    assert len(setup.background) == 7
     assert "aapt2 não encontrado" in caplog.text
 
 
@@ -62,7 +62,7 @@ def test_with_aapt_the_icon_task_is_registered_and_listens_to_the_session(
     )
     assert setup is not None
     (publisher,) = created
-    assert len(setup.background) == 7
+    assert len(setup.background) == 8
     assert publisher.run in setup.background
     # Sessão que volta a ficar quente retoma o que ficou pela metade (e só isso).
     publisher.request([AppEntry("com.cnvs.apptv", "CineVS")])
