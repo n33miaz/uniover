@@ -134,6 +134,14 @@ for (const { colorScheme, width, height } of SCREENS) {
     await expect(whose).toBeVisible();
     await expectReadable(page);
 
+    // Only the holder can give the key again, and who received the robot is told so.
+    api.refuse = 'not_paired';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByRole('alert')).toContainText(
+      'O dono do robô precisa entregar a chave de novo.',
+    );
+    await expectReadable(page);
+
     api.ended = 404;
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.getByRole('alert')).toHaveText('Seu acesso acabou.');
@@ -153,6 +161,8 @@ for (const { colorScheme, width, height } of SCREENS) {
     );
     await page.goto('/familia/convidar');
     await expect(page.getByRole('switch', { name: 'Todos os aspiradores' })).toBeVisible();
+    const tile = page.locator('app-module-icon').first();
+    await expect(tile.locator('path')).toHaveCount(3);
     await page.getByRole('button', { name: 'Escolher aspiradores' }).click();
     await expect(page.getByRole('switch', { name: 'Robô do Quarto' })).toBeVisible();
     await expectReadable(page);

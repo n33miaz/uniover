@@ -182,7 +182,10 @@ export class VacuumPage {
   protected readonly blank = computed<VacuumBlank | null>(() => {
     const unit = this.unit();
     const failure = unit ? unit.failure : this.store.failure();
-    if (failure) return blankOf(failure, unit?.way ?? (this.store.byPhone ? 'phone' : 'pc'));
+    if (failure) {
+      const way = unit?.way ?? (this.store.byPhone ? 'phone' : 'pc');
+      return blankOf(failure, way, unit?.received);
+    }
     if (unit) return null;
     return {
       title: $localize`:@@vacuum.none.title:Nenhum Robô Conectado`,

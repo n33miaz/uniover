@@ -117,6 +117,24 @@ describe('VacuumPage of a robot received from the family', () => {
     expect(text(WHOSE)).toBe('De Bia');
   });
 
+  it.each(['no_pc', 'unknown_robot', 'not_paired'])(
+    'does not send who received the robot to give the key after %s',
+    async (code) => {
+      await open([RECEIVED], false, code);
+      expect(text('.empty p')).toContain('O dono do robô precisa entregar');
+      expect(text('.empty p')).not.toContain('celular');
+    },
+  );
+
+  it('says in the notice of a command who gives the key', async () => {
+    await open([RECEIVED]);
+    await press('Limpar');
+    refuse(COMMANDS, 409, { type: 'x/vacuum-refused', code: 'not_paired' });
+    await tick(1_000);
+    expect(el.textContent).toContain('O dono do robô precisa entregar');
+    expect(el.textContent).not.toContain('pelo app do celular');
+  });
+
   it('offers in the app only the connection of another robot', async () => {
     await open([RECEIVED], true);
     await press('Mais opções');

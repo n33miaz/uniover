@@ -1,5 +1,16 @@
+import { TestBed } from '@angular/core/testing';
+import { ModuleIcon } from '../../shared/usage/module-icon';
 import { untilText } from '../../shared/ui/received-from';
-import { moduleName } from './family-words';
+import { FAMILY_MODULES, moduleName } from './family-words';
+
+describe('the drawing of a module', () => {
+  it.each(FAMILY_MODULES)('has one for %s', (module) => {
+    const fixture = TestBed.createComponent(ModuleIcon);
+    fixture.componentRef.setInput('module', module);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
+});
 
 describe('the name of a module', () => {
   it.each([
