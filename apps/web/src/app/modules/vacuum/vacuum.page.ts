@@ -24,6 +24,7 @@ import { VacuumConnect } from './vacuum-connect';
 import { SEARCH, blankOf, type VacuumBlank } from './vacuum-errors';
 import { VacuumForget } from './vacuum-forget';
 import { VacuumIcon } from './vacuum-icon';
+import { VacuumPcSheet } from './vacuum-pc-sheet';
 import { VacuumRing } from './vacuum-ring';
 import { VacuumRows } from './vacuum-rows';
 import { VacuumStore } from './vacuum-store';
@@ -62,6 +63,7 @@ const READING_MS = 45_000;
     VacuumConnect,
     VacuumForget,
     VacuumIcon,
+    VacuumPcSheet,
     VacuumRing,
     VacuumRows,
     VacuumSwitchSheet,
@@ -106,6 +108,8 @@ export class VacuumPage {
   protected readonly moreOpen = signal(false);
   private readonly moreSheet = viewChild<CardSheet>('sheet');
   private readonly wayOut = viewChild<ElementRef<HTMLButtonElement>>('wayOut');
+  /** The robot whose key the sheet gives to a PC. */
+  protected readonly usingPc = signal<VacuumUnit | null>(null);
   /** The robot that the window asks about. */
   protected readonly forgetting = signal<VacuumUnit | null>(null);
 
@@ -203,6 +207,12 @@ export class VacuumPage {
     if (this.hasMenu()) return;
     // Without an animation the menu closes before the way out is drawn.
     afterNextRender(() => this.wayOut()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** A PC may have the key now, or not any more. */
+  protected leavePcs(): void {
+    this.usingPc.set(null);
+    void this.store.refresh();
   }
 
   protected leave({ way }: VacuumBlank): void {

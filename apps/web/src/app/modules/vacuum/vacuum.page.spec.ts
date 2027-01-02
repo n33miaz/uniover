@@ -416,6 +416,7 @@ describe('VacuumPage', () => {
         'Tempo de Limpeza 34 min',
         'Área Limpa 21 m²',
         'Conectar Outro Robô',
+        'Usar pelo PC',
         'Esquecer Este Robô',
       ]);
       row('Achar o Robô')!.click();
@@ -457,6 +458,7 @@ describe('VacuumPage', () => {
       expect(all('dialog .ui-row')).toEqual([
         'Tempo de Limpeza 34 min',
         'Conectar Outro Robô',
+        'Usar pelo PC',
         'Esquecer Este Robô',
       ]);
     });
@@ -517,7 +519,11 @@ describe('VacuumPage', () => {
       expect(button('Limpar')).toBeUndefined();
       // Only what does not need the robot.
       await press('Mais opções');
-      expect(all('dialog .ui-row')).toEqual(['Conectar Outro Robô', 'Esquecer Este Robô']);
+      expect(all('dialog .ui-row')).toEqual([
+        'Conectar Outro Robô',
+        'Usar pelo PC',
+        'Esquecer Este Robô',
+      ]);
     });
 
     it('has a way out when the app does not tell its robots', async () => {

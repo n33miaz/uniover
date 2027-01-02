@@ -85,8 +85,8 @@ describe('VacuumPage by the PC', () => {
       'Achar o Robô',
       'Tempo de Limpeza 34 min',
       'Área Limpa 21 m²',
+      'Usar pelo PC',
     ]);
-    expect(el.querySelectorAll('dialog ul')).toHaveLength(1);
   });
 
   it.each([
@@ -171,7 +171,7 @@ describe('VacuumPage by the PC', () => {
     await open([], [ROBOT]);
     await answer('agent_offline');
     await press('Mais opções');
-    expect(all('dialog .ui-row')).toEqual(['Conectar Outro Robô']);
+    expect(all('dialog .ui-row')).toEqual(['Conectar Outro Robô', 'Usar pelo PC']);
   });
 
   it('keeps the words of the phone for a robot of this phone', async () => {
@@ -183,6 +183,31 @@ describe('VacuumPage by the PC', () => {
     await tick();
     expect(text('.empty p')).toBe('Veja se ele está ligado e se o celular está no Wi-Fi da casa.');
     await press('Mais opções');
-    expect(all('dialog .ui-row')).toEqual(['Conectar Outro Robô', 'Esquecer Este Robô']);
+    expect(all('dialog .ui-row')).toEqual([
+      'Conectar Outro Robô',
+      'Usar pelo PC',
+      'Esquecer Este Robô',
+    ]);
+  });
+
+  it('opens the sheet of the PCs from the menu, and reads the robots again when it closes', async () => {
+    await open(null);
+    await answer();
+    await press('Mais opções');
+    await press('Usar pelo PC');
+    await tick(1_000);
+    http.expectOne(ROBOTS).flush({ robots: [ROBOT] });
+    http.expectOne('/api/v1/devices/agents/own').flush([]);
+    await tick();
+    expect(all('dialog h2')).toEqual(['Usar pelo PC']);
+    expect(text('dialog .robot')).toBe('Robô da Sala');
+    expect(text('dialog li')).toContain('Com a chave desde');
+    await press('Fechar');
+    await tick(1_000);
+    expect(el.querySelector('dialog')).toBeNull();
+    http.expectOne(ROBOTS).flush({ robots: [ROBOT] });
+    await tick();
+    await answer();
+    expect(text('.state')).toBe('Carregando');
   });
 });
