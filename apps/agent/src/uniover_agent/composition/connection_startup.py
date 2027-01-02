@@ -51,6 +51,7 @@ class ConnectionStartup:
         takeover_seconds: Callable[[], float],
         log_seconds: float,
         poll_seconds: float,
+        take_over_vacuum: Callable[[], None] = lambda: None,
     ) -> None:
         self._tv = tv
         self._tv_hop = tv_hop
@@ -75,6 +76,7 @@ class ConnectionStartup:
         self._takeover_seconds = takeover_seconds
         self._log_seconds = log_seconds
         self._poll_seconds = poll_seconds
+        self._take_over_vacuum = take_over_vacuum
 
     async def _prepare_tv(self) -> None:
         """Preparo da TV (o ADB) de quem acabou de virar a dona, e o `hello` com o que ele declarou.
@@ -159,6 +161,7 @@ class ConnectionStartup:
             pc.on_lane(pc.approvals.note_api)
         if pc is not None and pc.files_access is not None:
             pc.on_lane(pc.files_access.take_over)
+        self._take_over_vacuum()
         # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
         # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
         self._owner.set()

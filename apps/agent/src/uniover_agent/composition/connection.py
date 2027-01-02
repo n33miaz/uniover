@@ -677,6 +677,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     # Sem TV configurada, este PC ainda procura as da rede e passa a controlar a escolhida no app.
     tv_commands = tv if tv is not None else build_search(None, TvKnown(), transport, envelopes)
     vacuum = build_vacuum(settings, agent_id, secrets, transport, gate, clock)
+    if not handover:
+        vacuum.take_over()
     lanes.append(tv_hop)
     tv_hop.start()
     if tv is None or (not handover and not tv.prepare):
@@ -1130,6 +1132,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         confirm_until=lambda: confirm_until[0],
         hello_now=supervisor.hello_now,
         start_background=start_background,
+        take_over_vacuum=vacuum.take_over,
         tasks=handover_tasks,
         after_connect_wait_seconds=AFTER_CONNECT_WAIT_SECONDS,
         tv_prepare_seconds=HANDOVER_TV_PREPARE_SECONDS,
